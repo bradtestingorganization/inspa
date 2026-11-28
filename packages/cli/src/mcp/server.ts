@@ -30,11 +30,12 @@ export async function callTool(
   name: string,
   args: Record<string, unknown> | undefined,
   root: string,
+  client?: string,
 ): Promise<McpToolResult> {
   const tool = tools.find((t) => t.name === name);
   if (!tool) return errorResult(`Unknown tool "${name}". Available: ${tools.map((t) => t.name).join(", ")}.`);
   try {
-    return await tool.run(args ?? {}, { root });
+    return await tool.run(args ?? {}, { root, ...(client ? { client } : {}) });
   } catch (e) {
     return errorResult(`${name} failed: ${(e as Error)?.message ?? String(e)}`);
   }
@@ -58,7 +59,8 @@ export function createMcpServer(opts: McpServerOptions): Server {
     tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema as never })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const result = await callTool(tools, req.params.name, req.params.arguments, root);
+    // #141: the client's name says which agent called (record_step credits it on the step).
+    const result = await callTool(tools, req.params.name, req.params.arguments, root, server.getClientVersion()?.name);
     return { ...result };
   });
   return server;

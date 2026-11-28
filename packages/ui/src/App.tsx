@@ -97,6 +97,7 @@ import {
   type ReorderPreviewMessage,
   type LayerNode,
   usesLabel,
+  selectionName,
 } from "./protocol.js";
 import { STRESS_TEXT_REASON, stressTextOn } from "./StressTest.js";
 import {
@@ -2582,7 +2583,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     openCheatsheet: () => setOverlayUi("cheatsheet"),
   } satisfies Partial<AppCommandContext>;
 
-  const selectionLabel = multiOn ? `${multi.length} elements` : target ? (target.component ? `<${target.component}>` : target.tag) : undefined;
+  // Simple names the selection plainly here too (#31: "Stat card"), as the chip and the Inspector do.
+  const selectionLabel = multiOn ? `${multi.length} elements` : target ? selectionName(target, filePaths) : undefined;
   const omnibar = useOmnibar({
     session, componentView, route, selectionLabel, target, multiOn, layerTree, multiBlocked, variantsRunning, stressText, pending, queueing,
     submitPrompt, setRightCollapsed, setPrompt, thread,
@@ -2749,9 +2751,11 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           >
             <span id="ip-path-slot" className="ip-path-slot" />
           </Menu>
-          <span className="ip-design-src" data-testid="design-src">
-            {selection.src.replace(/:(\d+):\d+$/, ":$1")}
-          </span>
+          {filePaths && (
+            <span className="ip-design-src" data-testid="design-src">
+              {selection.src.replace(/:(\d+):\d+$/, ":$1")}
+            </span>
+          )}
         </div>
       )}
       {matchingNote(matching, multiOn ? multi.length : 1) && (
@@ -2839,7 +2843,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
         ref={inputRef}
         className="ip-input"
         aria-label="Describe the change"
-        placeholder={multiOn ? `Change ${multi.length} elements` : target ? `Change ${target.usageOf ? target.usageOf.component : `<${target.component}>`}` : "Describe the change…"}
+        // Simple spells the selection plainly here too, the same as the element chip beside it ("Change Status pill").
+        placeholder={multiOn ? `Change ${multi.length} elements` : target ? `Change ${!filePaths ? selectionName(target, false) : target.usageOf ? target.usageOf.component : `<${target.component}>`}` : "Describe the change…"}
         value={prompt}
         // Perf: the field shows each key itself; the editor re-renders for the prompt in a transition (PromptInput.tsx).
         onText={setPrompt}
@@ -3298,7 +3303,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const controlsUi = useControls({
     api,
     selectionSrc: selection && !multiOn ? selection.src : null,
-    selectionLabel: selection && !multiOn ? `<${selection.component}>` : null,
+    selectionLabel: selection && !multiOn ? (filePaths ? `<${selection.component}>` : selectionName(selection, false)) : null,
     broadcast,
     sendTo,
     componentView: !!componentView,

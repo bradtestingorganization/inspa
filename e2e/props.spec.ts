@@ -58,6 +58,15 @@ test("change one Button's variant from the props panel → that line only, no ag
   await expect(panel).toContainText("InvoicesPage.tsx:32");
   const variant = panel.getByLabel("variant");
   await expect(variant).toHaveValue("secondary", { timeout: 10_000 });
+
+  // Simple's selection is an outline and a plain name (#15, master doc "What each depth shows"): no props panel.
+  const depth = page.getByTestId("depth-switch");
+  await depth.getByRole("button", { name: "Simple" }).click();
+  await expect(depth).toHaveAttribute("data-depth", "simple");
+  await expect(panel).toHaveCount(0);
+  await depth.getByRole("button", { name: "Pro" }).click();
+  await expect(depth).toHaveAttribute("data-depth", "pro");
+  await expect(variant).toHaveValue("secondary", { timeout: 10_000 });
   await variant.selectOption("primary");
 
   await expect(page.getByRole("status")).toHaveAttribute("data-state", "done", { timeout: 60_000 });

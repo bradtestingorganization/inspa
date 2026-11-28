@@ -124,7 +124,8 @@
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
 
   /* ---- 2. Motion (docs/polish.md). One easing family; only transform and opacity move; reduced motion zeroes every
-     duration below. Springs are Motion's, not CSS: camera { stiffness: 260, damping: 32 },
+     duration below. JS reads the same values, with the springs, from @inspa/kit/motion (kept in step by
+     packages/kit/test/motion.test.ts). Springs are Motion's, not CSS: camera { stiffness: 260, damping: 32 },
      cursor { stiffness: 500, damping: 40 }, pick { stiffness: 320, damping: 30 }. ---- */
   --dur-instant: 0ms;
   --dur-1: 80ms;
@@ -361,6 +362,11 @@
     --warn-soft: rgba(245, 184, 74, 0.14);
     --danger: #ff6b5c;
     --danger-soft: rgba(255, 107, 92, 0.14);
+    /* --live and --note had no dark values, so the "here now" label and the note badge stayed light-theme colours on
+       a dark ground (#132). These are the master doc's DS-Dark values for the two. */
+    --live: #34d399;
+    --note: #fb923c;
+    --note-soft: rgba(251, 146, 60, 0.14);
     --component: #a78bfa;
     --sh-1: 0 1px 2px rgba(0, 0, 0, 0.5);
     --sh-2: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 8px 24px rgba(0, 0, 0, 0.5);

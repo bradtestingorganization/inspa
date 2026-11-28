@@ -50,6 +50,7 @@ import { Icon } from "./Icon.js";
 import { expectOf, propControls, selectValue, toggleOn, toggleValue, type PropControl } from "./instancePropsModel.js";
 import { Menu, type MenuEntry } from "./kit/index.js";
 import { isInspaMessage, PROTOCOL_VERSION, type Selection, type StyleChange, type UiToOverlayMessage } from "./protocol.js";
+import { useSelectionProps } from "./selectionDepth.js";
 import type { Token } from "./tokens.js";
 
 /** The ⋯ menu's actions: the shortcuts' own commands. */
@@ -250,10 +251,12 @@ export function ElementBar(p: ElementBarProps) {
   const { box, moving } = useLiveBox(selection, !off, p.sessionWindow, p.sessionOrigin);
   const tokens = useTokens(p.loadTokens);
   const kind = elementKind(selection, computed);
+  // The prop quick picks are Pro only: Simple's selection shows no props (master doc, What each depth shows).
+  const showProps = useSelectionProps();
   const options = barOptions(kind, computed, {
     editText: !!p.onEditText,
     replaceImage: !!p.onReplaceImage,
-    props: !!p.props && !!selection.usage,
+    props: showProps && !!p.props && !!selection.usage,
     goToComponent: !!p.onGoToComponent,
     editComponent: !!p.editComponent,
   });

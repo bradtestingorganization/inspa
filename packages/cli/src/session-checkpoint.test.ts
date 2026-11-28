@@ -92,6 +92,21 @@ describe("POST /api/session/checkpoint (#990)", () => {
     });
   });
 
+  it("credits the step to the host and the outside agent, and the session API sends it as `author` (#141)", async () => {
+    await state.ensure();
+    await writeFile(path.join(repo, "note.txt"), "denser\n");
+    const r = await post("checkpoint", { summary: "Denser rows", agent: "claude", model: "claude-sonnet-4-5" });
+    expect(r.status).toBe(200);
+    const s = (await getSession()) as { steps: Array<Step & { author?: unknown }> } | null;
+    expect(s!.steps[1]!.author).toEqual({ person: "T", agent: "claude", model: "claude-sonnet-4-5" });
+
+    // Without an agent (a hand edit recorded from the terminal), only the person.
+    await writeFile(path.join(repo, "note.txt"), "by hand\n");
+    expect((await post("checkpoint", { summary: "By hand" })).status).toBe(200);
+    expect(((await getSession()) as { steps: Array<{ author?: unknown }> }).steps[2]!.author).toEqual({ person: "T" });
+    expect((await post("checkpoint", { summary: "Bad", agent: 12 })).status).toBe(400);
+  });
+
   it("answers 409 no-changes when the files equal the current step (and on a session it just started)", async () => {
     const first = await post("checkpoint", { summary: "Nothing yet" });
     expect(first.status).toBe(409);

@@ -17,7 +17,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "./api/http.js";
 import type { IntentionalApi } from "./api/intentional.js";
-import { publishLiveCheck } from "./designCheckBus.js";
+import { publishLiveCheck, publishLiveFindings } from "./designCheckBus.js";
+import { checkFindings } from "./designEmptyModel.js";
 import { checkMarks, checkSummary, designCheck, tokenLabel, type CheckItem, type DesignCheckView, type IntentionalMap } from "./designCheckModel.js";
 import { fixBatch, isAuditElements, MAX_FIX_ELEMENTS, type AuditFix, type FixBatch } from "./pageAuditModel.js";
 import { MAX_CHECK_MARKS, PROTOCOL_VERSION, isInspaMessage, type AuditElement, type UiToOverlayMessage } from "./protocol.js";
@@ -285,6 +286,13 @@ export function useDesignCheck(o: UseDesignCheckOptions): DesignCheckState {
     publishLiveCheck(mine);
     return () => publishLiveCheck(null);
   }, [enabled]);
+  // The Design tab with nothing selected (#146): the chip's count, by kind.
+  const findings = useMemo(() => (view ? checkFindings(view.open) : null), [view]);
+  useEffect(() => {
+    if (!enabled) return;
+    publishLiveFindings(findings);
+    return () => publishLiveFindings(null);
+  }, [enabled, findings]);
 
   return {
     view,

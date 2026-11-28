@@ -8,6 +8,8 @@
 export type {
   PeerCursor,
   PeerCursorsMessage,
+  PeerSelection,
+  PeerSelectionsMessage,
   PointerCursor,
   PointerMessage,
   PresenceToOverlayMessage,

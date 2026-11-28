@@ -4,9 +4,12 @@
  * "Edits made outside Inspa" step.
  *
  * Reads `.inspa/server.json` (written by `inspa` on start: url + per-run token) and POSTs
- * `/api/session/checkpoint { summary, prompt?, src? }` with `X-Inspa-Token`. Inspa not
+ * `/api/session/checkpoint { summary, prompt?, src?, agent?, model? }` with `X-Inspa-Token`. Inspa not
  * running is a plain-text hint, not an error: the changes are still on disk. No MCP SDK
  * import, so it is unit-testable by calling `tool.run()` directly.
+ *
+ * Credit (#141): the step names the agent, read from the MCP client that called (`agentOfClient`), and the model
+ * when the agent passes it; the Inspa server adds the person.
  */
 import { readServerInfo } from "../../selection-api.js";
 import { TOKEN_HEADER } from "../../guard.js";
@@ -20,6 +23,19 @@ const FETCH_TIMEOUT_MS = 15_000;
 
 const text = (t: string): McpToolResult => ({ content: [{ type: "text", text: t }] });
 const fail = (t: string): McpToolResult => ({ isError: true, content: [{ type: "text", text: t }] });
+
+/**
+ * The agent an MCP client is (#141), named as Inspa's own adapters are (`claude`, `openai` for Codex, `cursor`), so
+ * History credits a step recorded from the user's terminal like one Inspa ran. Another client keeps its own name.
+ */
+export function agentOfClient(client: string | undefined): string | undefined {
+  const name = client?.trim().slice(0, 100);
+  if (!name) return undefined;
+  if (/claude/i.test(name)) return "claude";
+  if (/codex|openai/i.test(name)) return "openai";
+  if (/cursor/i.test(name)) return "cursor";
+  return name;
+}
 
 interface CheckpointAnswer {
   ok?: boolean;
@@ -42,6 +58,7 @@ export const tool: McpTool = {
       summary: { type: "string", description: "One line naming the change, e.g. \"Denser invoice table rows\"." },
       prompt: { type: "string", description: "The request the change answers, e.g. the designer's words." },
       src: { type: "string", description: "The element the change targeted, as file:line, e.g. src/InvoiceTable.tsx:42." },
+      model: { type: "string", description: "The model you are running on, e.g. claude-sonnet-4-5, credited on the step." },
     },
     required: ["summary"],
     additionalProperties: false,
@@ -51,13 +68,17 @@ export const tool: McpTool = {
     if (typeof a.summary !== "string" || !a.summary.trim()) return fail("`summary` is required: one line naming the change.");
     if (a.summary.includes("\n")) return fail("`summary` must be one line; put details in `prompt`.");
     if (a.prompt !== undefined && typeof a.prompt !== "string") return fail("`prompt` must be a string.");
+    if (a.model !== undefined && typeof a.model !== "string") return fail("`model` must be a string.");
     if (a.src !== undefined && (typeof a.src !== "string" || !/^[^\s:][^:]*:\d+(:\d+)?$/.test(a.src.trim()))) {
       return fail("`src` must be file:line, e.g. src/App.tsx:12.");
     }
+    const agent = agentOfClient(ctx.client);
     const body = {
       summary: a.summary.trim(),
       ...(typeof a.prompt === "string" && a.prompt.trim() ? { prompt: a.prompt.trim() } : {}),
       ...(typeof a.src === "string" ? { src: a.src.trim() } : {}),
+      ...(agent ? { agent } : {}),
+      ...(typeof a.model === "string" && a.model.trim() ? { model: a.model.trim().slice(0, 100) } : {}),
     };
 
     const info = readServerInfo(ctx.root);

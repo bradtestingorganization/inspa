@@ -7,7 +7,7 @@ import { Menu } from "./Menu.js";
 import { Icon } from "../Icon.js";
 import { statusOf } from "../Workspace.js";
 import { AgentFailurePop, failureLabel, type LiveFailure } from "../AgentFailure.js";
-import { DepthGate, DepthSwitch } from "../modes/index.js";
+import { DepthGate, DepthSwitch, MakeItReal } from "../modes/index.js";
 
 export interface TopBarProps {
   /** The project's name, the first crumb (Ink v8). */
@@ -261,6 +261,8 @@ export function TopBar(p: TopBarProps) {
       {p.settings}
       {p.onActivity && <TerminalButton open={!!p.activityOpen} onToggle={p.onActivity} />}
       {p.share}
+      {/* Simple leaves by Make it real (#136), Pro by Hand off: the same hand-off flow either way. */}
+      <MakeItReal testId="topbar-make-it-real" changeCount={p.changeCount} disabled={!p.boardReady && !p.canHandoffSession} onHandoff={p.onHandOff}>
       <button
         type="button"
         className="ip-handoff"
@@ -282,6 +284,7 @@ export function TopBar(p: TopBarProps) {
           </span>
         ) : null}
       </button>
+      </MakeItReal>
     </header>
   );
 }

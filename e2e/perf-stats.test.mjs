@@ -126,4 +126,10 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(budgets.hover.enforce).not.toBe(false);
     expect(budgets.preview.enforce).not.toBe(false);
   });
+
+  it("the new architecture budgets are reported as written but not enforced until a baseline (#125): written 300 ms, agent sign 1 s", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(budgets.written).toMatchObject({ p95: 300, enforce: false });
+    expect(budgets.agentSign).toMatchObject({ p95: 1000, enforce: false });
+  });
 });

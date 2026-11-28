@@ -1,13 +1,14 @@
 // Simple hides file paths (#31, `useDepthFlags().filePaths`): the selection chip, the steps and the omnibar
 // name things plainly ("Stat card"); Pro keeps `src/Card.tsx:14`.
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "./api.js";
 import { App } from "./App.js";
 import { EditResult } from "./EditResult.js";
 import { elementChip, stepElements } from "./History.js";
 import { depthStore } from "./modes/index.js";
-import { chipLabel, plainName, PROTOCOL_VERSION, type SelectMessage, type Selection } from "./protocol.js";
+import { chipLabel, plainName, PROTOCOL_VERSION, selectionName, type SelectMessage, type Selection } from "./protocol.js";
+import { openPanel } from "./test/panels.js";
 
 afterEach(() => {
   cleanup();
@@ -45,6 +46,15 @@ describe("plain names (#31)", () => {
     expect(chipLabel(sel, false)).toBe("Invoice table");
     expect(chipLabel({ ...sel, usageOf: { component: "DatePicker", from: "package", package: "date-kit" } }, false)).toBe("Date picker");
     expect(chipLabel({ ...sel, component: "" }, false)).toBe("td");
+  });
+
+  it("the selection's short name is <Component> in Pro and the same plain name as the chip in Simple", () => {
+    expect(selectionName(sel)).toBe("<InvoiceTable>");
+    expect(selectionName(sel, false)).toBe("Invoice table");
+    expect(selectionName(sel, false)).toBe(chipLabel(sel, false));
+    expect(selectionName({ ...sel, component: "" })).toBe("td");
+    expect(selectionName({ ...sel, component: "" }, false)).toBe("td");
+    expect(selectionName({ ...sel, usageOf: { component: "DatePicker", from: "package", package: "date-kit" } }, false)).toBe("Date picker");
   });
 
   it("a step's element chip drops the path in Simple", () => {
@@ -106,5 +116,62 @@ describe("the selection chip (#31)", () => {
     expect(chip.getAttribute("title")).not.toContain(FILE);
     act(() => depthStore.set("pro"));
     expect(chip.textContent).toContain(`${FILE}:42`);
+  });
+});
+
+describe("Simple spells a selection one way (#31, QA on #112)", () => {
+  function selectMsg(): SelectMessage {
+    return { type: "inspa:select", version: PROTOCOL_VERSION, ...sel } as SelectMessage;
+  }
+
+  it("the Design tab head, the omnibar's element chip and the Inspector head all read the plain name", async () => {
+    const api = {
+      getConfig: vi.fn(async () => ({ appUrl: APP })),
+      edit: vi.fn(async () => ({ ok: true as const, files: [] })),
+    } satisfies InspaApi;
+    render(<App api={api} search="" />);
+    await screen.findByTitle("Your app");
+    await act(async () => {});
+    openPanel("Inspector");
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { data: selectMsg(), origin: APP }));
+    });
+    const panel = screen.getByRole("complementary", { name: "Inspector" });
+    const head = () => screen.getByTestId("crumb-selection");
+    // The omnibar's chips, as the dock's Ask tray shows them on focus.
+    const tray = within(screen.getByTestId("dock")).getByTestId("dock-ask");
+    fireEvent.focusIn(screen.getByLabelText("Describe the change"));
+    await waitFor(() => expect(tray.hidden).toBe(false));
+    const omniChip = () => within(tray).getByTestId("dock-ask-chips");
+    await screen.findByTestId("design-src");
+    // Pro: the component, its file and line.
+    expect(head().textContent).toContain("<InvoiceTable>");
+    expect(screen.getByTestId("design-src").textContent).toBe(`${FILE}:42`);
+    expect(omniChip().textContent).toContain("<InvoiceTable>");
+    expect(within(panel).getByTestId("inspector-target").textContent).toBe(`<InvoiceTable> ${FILE}:42`);
+    expect(panel.querySelector(".ip-insp-title")!.textContent).toBe("InvoiceTable");
+    const placeholder = () => screen.getByLabelText("Describe the change").getAttribute("placeholder");
+    expect(placeholder()).toBe("Change <InvoiceTable>");
+
+    act(() => depthStore.set("simple"));
+    // The composer's placeholder uses the chip's spelling too (QA on #154).
+    expect(placeholder()).toBe("Change Invoice table");
+    expect(head().textContent).toContain("Invoice table");
+    expect(head().textContent).not.toContain("InvoiceTable");
+    expect(screen.queryByTestId("design-src")).toBeNull();
+    expect(omniChip().textContent).toContain("Invoice table");
+    expect(omniChip().textContent).not.toContain("InvoiceTable");
+    expect(omniChip().textContent).not.toContain(FILE);
+    // The Inspector head is one line: the plain name as its title, no second spelling under it.
+    const target = within(panel).getByTestId("inspector-target");
+    expect(target.textContent).toBe("Invoice table");
+    expect(target.getAttribute("aria-hidden")).toBeNull();
+    expect(panel.querySelector(".ip-insp-head")!.textContent).not.toContain("InvoiceTable");
+    expect(panel.querySelector(".ip-insp-head .ip-tokens-sub")).toBeNull();
+
+    act(() => depthStore.set("pro"));
+    expect(head().textContent).toContain("<InvoiceTable>");
+    expect(placeholder()).toBe("Change <InvoiceTable>");
+    expect(screen.getByTestId("design-src")).toBeTruthy();
   });
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunner, HandoffError, type CommandRunner, type ScreenshotRequest, type Screenshotter } from "../handoff.js";
-import { type FlowReportInput, flowReportSection, forcedRequestState, handoffSession, MAX_FLOW_REPORT_ROWS, sessionDesignCheck, sessionPrBody, sessionShots, srcSelector, stepElement } from "./handoff.js";
+import { type FlowReportInput, flowReportSection, forcedRequestState, handoffSession, MAX_FLOW_REPORT_ROWS, sessionDesignCheck, sessionPrBody, sessionShots, srcSelector, stepCreditLine, stepElement } from "./handoff.js";
 import { checkpoint, createSession, loadSession, type Session } from "./session.js";
 
 const PNG = Buffer.from(
@@ -92,11 +92,18 @@ beforeAll(async () => {
   s = await createSession(root, { name: "Invoice polish" });
   sessionId = s.id;
   write("src/Header.tsx", "export const Header = () => <h1>All invoices</h1>;\n");
-  await checkpoint(s, { kind: "prompt", prompt: "rename the header\nto All invoices", src: "src/Header.tsx:1:29", component: "Header" });
+  await checkpoint(s, {
+    kind: "prompt",
+    prompt: "rename the header\nto All invoices",
+    src: "src/Header.tsx:1:29",
+    component: "Header",
+    author: { agent: "claude", model: "sonnet" },
+    usage: { provider: "claude", model: "sonnet", costUsd: 0.0412 },
+  });
   write("src/Button.tsx", "export const Button = () => <button>Pay now</button>;\n");
-  await checkpoint(s, { kind: "inspector", summary: "Button label: Pay now", src: "src/Button.tsx:1:29", component: "Button" });
+  await checkpoint(s, { kind: "inspector", summary: "Button label: Pay now", src: "src/Button.tsx:1:29", component: "Button", direct: true });
   write("src/tokens.css", ":root { --space-2: 8px; --space-3: 12px; }\n");
-  await checkpoint(s, { kind: "variant", prompt: "add a roomier spacing step (option b)" });
+  await checkpoint(s, { kind: "variant", prompt: "add a roomier spacing step (option b)", author: { agent: "fake", model: "fake" }, vote: { votes: 3, of: 4 } });
 }, 60_000);
 
 afterAll(() => {
@@ -136,9 +143,17 @@ describe("handoffSession", () => {
 
     const body = prCreates()[0]!.body!;
     expect(body).toContain("**Session:** Invoice polish · 3 steps");
-    expect(body).toContain("1. rename the header to All invoices\n   - Element: `Header · src/Header.tsx:1:29`\n   - Files: `src/Header.tsx`");
-    expect(body).toContain("2. Button label: Pay now\n   - Element: `Button · src/Button.tsx:1:29`\n   - Files: `src/Button.tsx`");
-    expect(body).toContain("3. add a roomier spacing step (option b)\n   - Files: `src/tokens.css`");
+    // #141: a line per step naming the person (the host's user.name), the agent and model, and the cost when known.
+    expect(body).toContain(
+      "1. rename the header to All invoices\n   - Element: `Header · src/Header.tsx:1:29`\n   - By: Dee Signer · Claude Code · sonnet · $0.04\n   - Files: `src/Header.tsx`",
+    );
+    expect(body).toContain("2. Button label: Pay now\n   - Element: `Button · src/Button.tsx:1:29`\n   - By: Dee Signer · Direct write\n   - Files: `src/Button.tsx`");
+    expect(body).toContain("3. add a roomier spacing step (option b)\n   - By: Dee Signer · Fake agent · fake\n   - Vote: picked with 3 of 4 votes\n   - Files: `src/tokens.css`");
+    expect(res.steps.map((x) => x.author)).toEqual([
+      { person: "Dee Signer", agent: "claude", model: "sonnet" },
+      { person: "Dee Signer" },
+      { person: "Dee Signer", agent: "fake", model: "fake" },
+    ]);
     expect(body).toContain("Header copy per PM.");
     expect(body).toContain("## Design-system check");
     expect(body).toContain("Screenshots were skipped: no preview URLs were given.");
@@ -383,6 +398,36 @@ describe("session handoff helpers", () => {
       designCheck: { error: "n/a" },
     } as unknown as Parameters<typeof sessionPrBody>[0]);
     expect(body).toContain("| _new screen_ | `shot-1-after.png` |");
+  });
+});
+
+describe("credit on every step in the PR body (#141)", () => {
+  const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+
+  it("names the person, the agent and model, the prompt and the cost of each step", () => {
+    const body = sessionPrBody({
+      ...base,
+      steps: [
+        { n: 1, kind: "prompt", text: "denser rows", files: ["src/A.tsx"], author: { person: "Bea", agent: "claude", model: "claude-sonnet" }, costUsd: 0.04 },
+        { n: 2, kind: "prompt", text: "calmer header", files: ["src/A.tsx"], author: { person: "Maya", agent: "openai", model: "default" } },
+        { n: 3, kind: "inspector", text: "padding 16px", files: ["src/A.tsx"], author: { person: "Bea" }, direct: true },
+        { n: 4, kind: "variant", text: "option B", files: ["src/A.tsx"], author: { person: "Bea", agent: "fake" }, costUsd: 0.001, vote: { votes: 1, of: 1 } },
+        { n: 5, kind: "manual", text: "edits from the terminal", files: ["src/A.tsx"], author: { person: "Bea", agent: "my-mcp-client" } },
+      ],
+    });
+    expect(body).toContain("1. denser rows\n   - By: Bea · Claude Code · claude-sonnet · $0.04\n");
+    expect(body).toContain("2. calmer header\n   - By: Maya · Codex · default model\n");
+    expect(body).toContain("3. padding 16px\n   - By: Bea · Direct write\n");
+    expect(body).toContain("4. option B\n   - By: Bea · Fake agent · <$0.01\n   - Vote: picked with 1 of 1 vote\n");
+    expect(body).toContain("5. edits from the terminal\n   - By: Bea · my-mcp-client\n");
+  });
+
+  it("leaves the line out of a step that names nobody, and keeps names from breaking the markdown", () => {
+    expect(stepCreditLine({})).toBeUndefined();
+    expect(stepCreditLine({ author: {} })).toBeUndefined();
+    // A step saved before #141 that recorded only its model still says it.
+    expect(stepCreditLine({ author: { model: "opus" } })).toBe("opus");
+    expect(stepCreditLine({ author: { person: "@octocat `x`\nhi" } })).toBe("@‍octocat \\`x\\` hi");
   });
 });
 

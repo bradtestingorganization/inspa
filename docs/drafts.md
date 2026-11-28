@@ -49,7 +49,11 @@ The canvas document (frames, layout, sections, notes, sketch marks, comment anch
 
 A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with no route. Everything inplace kept in `.inspa/prototypes/` and `.inspa/proposals/` moves here (#28).
 
-- A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions.
+- A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions, through one check: `checkDraftImports(root)` (`packages/core/src/draft-imports.ts`, #135), which returns `{ file, line, specifier, rule }` findings and only reads.
+  - `app-imports-draft`: a source file outside `inspa/` whose import (a relative path, or a tsconfig/jsconfig `paths` or `baseUrl` alias) resolves into `inspa/`.
+  - `draft-imports-outside`: a file under `inspa/drafts/` that imports a bare package not in the root `package.json` `dependencies` or `devDependencies`, a path through a `.inspa/` folder, or a path that leaves the project root.
+  - Allowed from a draft: the app's own files (`src/` and anything else in the project outside `.inspa/`), the draft's other files, **other drafts** (a take can reuse a proposal's component before it is promoted), Node built-ins, and the app's declared packages.
+  - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
@@ -93,6 +97,21 @@ C  split layout               # rejected: weak on phone
 ## Off-system
 --radius-xl: 20px  proposed token, not in tokens.css
 ```
+
+Read and written only by `packages/core/src/draft-intent.ts` (public from `@inspa/core`):
+
+- `parseIntent(text)` → `IntentRecord` (`draft`, `status`, `by`, `references`, `asked`, `takes`, `offSystem`, and `source`, the text it came from). Never throws; a missing key or section is empty.
+- `formatIntent(record)` → the text. For a parsed record it rewrites only what the record changed: keys and sections it does not know, comments, blank lines and the spacing of untouched lines come back byte for byte, so a hand-edited file survives.
+- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withStatus(record, status)`.
+- `readIntent(root, name)` (undefined when the draft has none) and `writeIntent(root, name, record)` (calls `ensureDesignWorkspace`, creates the draft folder, refuses a bad name or a record for another draft, writes through a temp file, returns the record as written). `isIntentStatus` and `pickedTake` read the status.
+
+The rules the reader follows:
+
+- Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, or `picked <A-Z>`; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
+- `## Asked`: the prompt, in double quotes; lines after the first are set in one space.
+- `## Takes`: one line per take, `<letter>  <summary>`, then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
+- `## Off-system`: one line per proposed token, `<token>: <value>`, then two or more spaces and a note.
+- Headings match without case (`## off system` is Off-system). Anything else, other `##` sections and text before the first one included, is the team's and is kept where it is.
 
 ### `shots/`
 

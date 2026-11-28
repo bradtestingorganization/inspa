@@ -11,11 +11,17 @@
   "exports": {
     "./package.json": "./package.json",
     "./fonts.css": "./fonts.css",
-    "./canvas.css": "./canvas.css"
+    "./canvas.css": "./canvas.css",
+    "./motion": {
+      "types": "./motion.d.ts",
+      "default": "./motion.js"
+    }
   },
   "files": [
     "fonts.css",
-    "canvas.css"
+    "canvas.css",
+    "motion.js",
+    "motion.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
