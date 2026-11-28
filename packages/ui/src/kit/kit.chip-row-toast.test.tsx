@@ -9,11 +9,13 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Chip, Row, Toast, ToastRegion, TOAST_DURATION } from "./index.js";
+import { Chip, followOmnibarLine, OMNIBAR_LINE_VAR, Row, Toast, ToastRegion, TOAST_DURATION } from "./index.js";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   delete document.documentElement.dataset.theme;
 });
 
@@ -135,6 +137,12 @@ describe("Toast (#221)", () => {
     expect(() => render(<Toast>Saving…</Toast>)).not.toThrow();
   });
 
+  it("the full stop check is development only: in a build, copy built from a name ending in '.' still renders", () => {
+    vi.stubEnv("DEV", false);
+    render(<Toast>Updated to v2.</Toast>);
+    expect(screen.getByRole("status").textContent).toBe("Updated to v2.");
+  });
+
   it("dismisses when its timer runs out, and after its action", () => {
     vi.useFakeTimers();
     const onDismiss = vi.fn();
@@ -202,6 +210,86 @@ describe("Toast (#221)", () => {
       </ToastRegion>,
     );
     expect(screen.getByRole("status").parentElement!.className).toBe("ip-kit-toasts");
+  });
+});
+
+/**
+ * jsdom has no layout, so these give the home, the bar and the region layout offsets by hand: the home is 900 px tall
+ * and the bar's offset parent; the bar's top is `barTop`. The real geometry (a wrapped tool group in Chromium with the
+ * built CSS) is e2e/kit-toast-region.spec.ts.
+ */
+function fakeLayout(barTop: () => number) {
+  vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("ip-home") ? null : this.closest(".ip-home");
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    return this.matches(".ip-dock, .ip-home > .ip-omnibar-rest") ? barTop() : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("ip-home") ? 900 : 0;
+  });
+}
+
+describe("ToastRegion follows the omnibar's line (#221)", () => {
+  it("sets the line on itself from the resting bar in its .ip-home, and follows the lift as the tool group wraps", async () => {
+    let top = 836; // 900 - (lift 40 + 24): the bar's top at rest
+    fakeLayout(() => top);
+    const { container } = render(
+      <div className="ip-home">
+        <div className="ip-omnibar-rest" />
+        <div className="ip-tools--home" />
+        <ToastRegion>
+          <Toast>Option B applied</Toast>
+        </ToastRegion>
+      </div>,
+    );
+    const region = container.querySelector<HTMLElement>(".ip-kit-toasts")!;
+    expect(region.style.getPropertyValue(OMNIBAR_LINE_VAR)).toBe("64px");
+    // OmnibarBar sets the lift inline on the bar when the tools wrap; the region re-measures before paint.
+    top = 788;
+    container.querySelector<HTMLElement>(".ip-omnibar-rest")!.style.setProperty("--ip-omnibar-lift", "88px");
+    await Promise.resolve();
+    expect(region.style.getPropertyValue(OMNIBAR_LINE_VAR)).toBe("112px");
+  });
+
+  it("in the home dock the line is the dock's top", () => {
+    fakeLayout(() => 780);
+    const { container } = render(
+      <div className="ip-home">
+        <div className="ip-dock ip-dock--home">
+          <div className="ip-dockbar">
+            <div className="ip-omnibar-rest" />
+          </div>
+        </div>
+        <ToastRegion />
+      </div>,
+    );
+    expect(container.querySelector<HTMLElement>(".ip-kit-toasts")!.style.getPropertyValue(OMNIBAR_LINE_VAR)).toBe("120px");
+  });
+
+  it("picks up a bar that mounts after the region when the next toast arrives, and drops the line on unmount", () => {
+    fakeLayout(() => 836);
+    function Home({ bar, toast }: { bar: boolean; toast: boolean }) {
+      return (
+        <div className="ip-home">
+          {bar ? <div className="ip-omnibar-rest" /> : null}
+          <ToastRegion>{toast ? <Toast>Branch pushed</Toast> : null}</ToastRegion>
+        </div>
+      );
+    }
+    const { container, rerender } = render(<Home bar={false} toast={false} />);
+    const region = container.querySelector<HTMLElement>(".ip-kit-toasts")!;
+    expect(region.style.getPropertyValue(OMNIBAR_LINE_VAR)).toBe("");
+    rerender(<Home bar toast />);
+    expect(region.style.getPropertyValue(OMNIBAR_LINE_VAR)).toBe("64px");
+    const line = followOmnibarLine(region);
+    line.stop();
+    expect(region.style.getPropertyValue(OMNIBAR_LINE_VAR)).toBe("");
+  });
+
+  it("outside a .ip-home it sets nothing, and kit.css keeps the bar's resting line", () => {
+    render(<ToastRegion />);
+    expect(document.querySelector<HTMLElement>(".ip-kit-toasts")!.getAttribute("style")).toBeNull();
   });
 });
 
@@ -310,7 +398,10 @@ describe("kit.css: chips, rows and toasts match the master doc (#221)", () => {
     const region = body("kit.css", ".ip-kit-toasts");
     // omnibar.css: the resting bar's bottom is lift + 16 + 8 and it is --ip-bar tall; the region starts 8 px above it.
     expect(css("omnibar.css")).toMatch(/bottom: calc\(var\(--ip-omnibar-lift, var\(--ip-bar\)\) \+ var\(--space-16\) \+ var\(--space-8\)\)/);
-    expect(decl(region, "bottom")).toBe("calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-24) + var(--ip-bar) + var(--space-8))");
+    // ToastRegion sets --ip-kit-toasts-line to the measured line; the fallback is the bar's resting line.
+    expect(decl(region, "bottom")).toBe(
+      "calc(var(--ip-kit-toasts-line, calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-24) + var(--ip-bar))) + var(--space-8))",
+    );
     expect(decl(region, "z-index")).toBe("var(--ip-z-toast)");
     expect(decl(region, "pointer-events")).toBe("none");
     expect(decl(body("kit.css", ".ip-kit-toast"), "pointer-events")).toBe("auto");

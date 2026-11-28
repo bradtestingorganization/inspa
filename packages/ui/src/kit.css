@@ -518,11 +518,13 @@ kbd, .ip-kbd,
 
 /* Toast (#221): the doc's i-toast. 38 px, 8 px radius, 13 px, 14 px in front and 8 px behind the action, sh-2. Ink is
    the default (its small button is on-ink at 12%, 10% in dark, as DS-Dark draws it); paper is the teammate toast with
-   the --live dot. The region sits bottom left above the omnibar's resting line (omnibar.css: lift + 24 px + its 40 px
-   bar), so a toast never covers it. motion.css raises it in; outside that block (reduced motion) it is still. */
+   the --live dot. The region sits bottom left, 8 px above the omnibar's line: ToastRegion measures that line in its
+   .ip-home (kit/omnibarLine.ts) and sets --ip-kit-toasts-line on itself, so it rises with the bar as the home tool
+   group wraps; without it, the bar's resting line (omnibar.css: lift + 24 px + its 40 px bar). So a toast never covers
+   the omnibar. motion.css raises it in; outside that block (reduced motion) it is still. */
 .ip-kit-toasts {
   position: absolute; left: var(--space-24); z-index: var(--ip-z-toast);
-  bottom: calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-24) + var(--ip-bar) + var(--space-8));
+  bottom: calc(var(--ip-kit-toasts-line, calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-24) + var(--ip-bar))) + var(--space-8));
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8);
   max-width: calc(100% - var(--space-48)); pointer-events: none;
 }
