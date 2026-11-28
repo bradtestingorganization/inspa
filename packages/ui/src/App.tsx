@@ -116,6 +116,7 @@ import {
 } from "./design.js";
 import { editStateOf, stateTarget, type StateScope } from "./stateScope.js";
 import { canvasWidth, chooseBreakpoint, isNarrow, scopePrompt, type ScopeInfo, type SizeScope } from "./breakpointScope.js";
+import { ScopeChip } from "./ScopeChip.js";
 import { isA11yFacts, regression } from "./a11yModel.js";
 import { sharedStyles } from "./multiselect.js";
 import { optionsPrompt, tokenChange } from "./inspectorModel.js";
@@ -2786,6 +2787,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
               {selection.src.replace(/:(\d+):\d+$/, ":$1")}
             </span>
           )}
+          {/* Scope chip (#237): the breakpoint and theme an edit here is made at. */}
+          <ScopeChip scope={scopeBp ? sizeScope : "all"} breakpoint={scopeBp} theme={theme} simple={!filePaths} loadTokens={loadTokens} />
         </div>
       )}
       {matchingNote(matching, multiOn ? multi.length : 1) && (
