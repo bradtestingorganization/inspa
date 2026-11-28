@@ -29,6 +29,15 @@ describe("createViewStore", () => {
     expect(store.getState().camera).toEqual({ x: 1, y: 2, zoom: 1 });
   });
 
+  it("holds the editor's stop question, tour demo and auto-fit zoom (#15): asked no, closed, fitting", () => {
+    const store = createViewStore();
+    expect(store.getState()).toMatchObject({ stopAsk: false, tourDemo: false, zoomAuto: true });
+    store.getState().setStopAsk(true);
+    store.getState().setTourDemo((o) => !o);
+    store.getState().setZoomAuto(false);
+    expect(store.getState()).toMatchObject({ stopAsk: true, tourDemo: true, zoomAuto: false });
+  });
+
   it("setting the same value tells no one, as useState bails out", () => {
     const store = createViewStore();
     let calls = 0;
