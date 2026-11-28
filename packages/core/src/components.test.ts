@@ -12,7 +12,7 @@ import {
 } from "./components.js";
 import { countUsages } from "./context.js";
 
-const invoices = fileURLToPath(new URL("../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 
 describe("extractComponents: props (#210)", () => {
   it("reads an interface, its literal unions, optionality, JSDoc and destructuring defaults", () => {
@@ -132,7 +132,7 @@ describe("findCallSites (#210)", () => {
   });
 });
 
-describe("componentCatalog on examples/invoices (#210)", () => {
+describe("componentCatalog on examples/ledgerly (#210)", () => {
   const catalog = componentCatalog(invoices);
   const byName = new Map(catalog.map((c) => [c.name, c]));
 

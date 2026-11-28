@@ -67,6 +67,19 @@ describe("startSetup (#184)", () => {
     expect(out).toBe("");
   });
 
+  it("names the cloud provider the agent runs through, and a misconfigured one gets its own fix (#241)", () => {
+    const files: Record<string, string> = {};
+    const readFile = (p: string): string | undefined => files[p.replace(/\\/g, "/")];
+    const deps = { env: { INSPA_CONFIG_DIR: "/cfg" }, readFile, homeDir: "/home/d", platform: "linux" };
+    files["/cfg/settings.json"] = JSON.stringify({ agentProvider: { kind: "bedrock", region: "eu-west-1" } });
+    const s = startSetup({ deps, browser: false, out: () => {} });
+    expect(s.info().signIn).toEqual({ signedIn: true, message: "Claude Code is signed in through Amazon Bedrock (eu-west-1)." });
+    files["/cfg/settings.json"] = JSON.stringify({ agentProvider: { kind: "vertex", region: "us-east5" } });
+    const off = s.info().signIn;
+    expect(off).toMatchObject({ signedIn: false, message: expect.stringContaining('"projectId"'), fix: expect.stringContaining("Google Cloud project id") });
+    expect(off?.fix).not.toContain("`claude`");
+  });
+
   it("does no browser work at startup: the browser is unknown until a screenshot resolves it (#1451)", () => {
     let out = "";
     const p = probe();

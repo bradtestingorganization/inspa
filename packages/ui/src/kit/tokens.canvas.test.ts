@@ -1,13 +1,12 @@
 // Neutral canvas (#216; master doc › Designer panel actions › P1-7). With <html data-canvas="neutral"> the ground
 // behind the frames is a grey (R = G = B) of the same OKLCH lightness as the theme's warm --canvas, in light, in OS
 // dark and in the pinned themes; without it the warm grounds are untouched. Parses tokens.css itself (vitest stubs CSS
-// imports); the cascade in a real browser is on the PR's screenshots.
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+// imports), with the kit's inspa tokens in place of its import (#220); the cascade in a real browser is on the PR's
+// screenshots.
 import { describe, expect, it } from "vitest";
+import { readCss, rootTokens } from "../test/css.js";
 
-const raw = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "tokens.css"), "utf8");
+const raw = readCss("tokens.css");
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The body of the first `{...}` block at or after `from`, with nested braces balanced. */
@@ -64,8 +63,8 @@ function oklchL(hex: string): number {
 const WARM_LIGHT = "#e9e7e0";
 const WARM_DARK = "#141311";
 
-const warmLight = canvasIn(css, ":root");
-const warmDark = darkMedias(css).map((body) => canvasIn(body, ":root")).find(Boolean);
+const warmLight = rootTokens("light").get("--canvas");
+const warmDark = rootTokens("dark").get("--canvas");
 const neutralLight = canvasIn(css, ':root[data-canvas="neutral"]');
 const neutralOsDark = darkMedias(css).map((body) => canvasIn(body, ':root[data-canvas="neutral"]:not([data-theme="light"])')).find(Boolean);
 const neutralPinnedDark = canvasIn(css, ':root[data-canvas="neutral"][data-theme="dark"]');
@@ -98,7 +97,7 @@ describe("neutral canvas tokens (#216)", () => {
   });
 
   it("re-points --canvas only, so --ip-canvas follows and paper, panels and --white stay", () => {
-    expect(declarations(blockAfter(css, css.search(/^:root\s*\{/m))).get("--ip-canvas")).toBe("var(--canvas)");
+    expect(rootTokens("light").get("--ip-canvas")).toBe("var(--canvas)");
     const neutralRules = [...css.matchAll(/:root\[data-canvas="neutral"\][^{]*\{([^}]*)\}/g)];
     expect(neutralRules.length).toBe(4);
     for (const [, body] of neutralRules) expect([...declarations(body!).keys()]).toEqual(["--canvas"]);

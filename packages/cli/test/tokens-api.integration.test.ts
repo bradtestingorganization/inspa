@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startInspaServer, type InspaServer } from "../src/index.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
-const invoices = fileURLToPath(new URL("../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 
 let dir: string;
 let server: InspaServer | undefined;

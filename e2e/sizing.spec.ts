@@ -10,7 +10,7 @@
 // #768: after an Apply + hot reload the Inspector re-reads the selection's computed style, so the Width
 // control shows the applied mode without reselecting (the main test relies on it, the last test pins it).
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

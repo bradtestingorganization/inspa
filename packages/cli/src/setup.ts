@@ -13,6 +13,7 @@ import {
   openaiSignInStatus,
   selectedAgent,
   sharedScreenshotBrowser,
+  signedInMessage,
   signInHint,
   SIGN_IN_FIX,
   type BrowserStatus,
@@ -54,15 +55,16 @@ export function signInInfo(deps: Pick<DoctorDeps, "env" | "readFile" | "platform
   const agent = selectedAgent(deps.env);
   if (agent === "claude") {
     const s = claudeSignInStatus(deps as DoctorDeps);
+    // #241: a provider that can't be used as saved says what to fix, not "sign in to Claude Code".
     return s.signedIn
-      ? { signedIn: true, message: `Claude Code is signed in (${s.via}).` }
-      : { signedIn: false, message: "Claude Code isn't signed in yet, so prompts will fail.", fix: signInHint("claude") };
+      ? { signedIn: true, message: `${signedInMessage("Claude Code", s)}.` }
+      : { signedIn: false, message: s.message ?? "Claude Code isn't signed in yet, so prompts will fail.", fix: s.fix ?? signInHint("claude") };
   }
   if (agent === "openai") {
     const s = openaiSignInStatus(deps as DoctorDeps);
     return s.signedIn
-      ? { signedIn: true, message: `OpenAI Codex is signed in (${s.via}).` }
-      : { signedIn: false, message: "OpenAI Codex isn't signed in yet, so prompts will fail.", fix: signInHint("openai") };
+      ? { signedIn: true, message: `${signedInMessage("OpenAI Codex", s)}.` }
+      : { signedIn: false, message: s.message ?? "OpenAI Codex isn't signed in yet, so prompts will fail.", fix: s.fix ?? signInHint("openai") };
   }
   if (agent === "fake") {
     // The fake agent told to fail as signed out (#1509's fail file) reports so here too, so tests can sign "in" by deleting it.

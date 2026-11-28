@@ -18,13 +18,18 @@
  * and **warm**, the next message of a process kept alive for the design session
  * (claude-warm.ts). The warm path is used for single edits when `warm` is on; when it cannot
  * serve an edit, the edit runs cold, so the designer never sees a warm-path error.
+ *
+ * Providers (#241, provider.ts): with Amazon Bedrock or Google Vertex AI picked, every Claude Code
+ * process this adapter starts (cold, warm and planning) gets that provider's env; with none, it
+ * inherits inspa's own env, as before.
  */
 import { formatSourceLabel } from "../source.js";
 import { splitHeadline } from "./headline.js";
 import { buildPlanPrompt, type PlanRequest } from "../plan.js";
 import { buildEditPlanPrompt, type EditPlanRequest } from "../edit-plan.js";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
-import { withAgentErrors } from "./errors.js";
+import { AgentError, withAgentErrors } from "./errors.js";
+import { providerEnv, providerFor, providerKey, type AgentProviderConfig, type ProviderConfigError } from "./provider.js";
 import { throwIfAborted } from "./types.js";
 import { claudeUsage } from "./usage.js";
 import {
@@ -94,6 +99,15 @@ export interface ClaudeAgentOptions {
   warmIdleMs?: number;
   /** Give up on a warm agent that sends nothing for this long after a prompt. Default 20 s. */
   warmFirstMessageMs?: number;
+  /**
+   * The cloud the model calls go through (#241). Bedrock and Vertex apply; any other provider means
+   * Claude Code's own login. `getAgentFor` passes the user's saved provider.
+   */
+  provider?: AgentProviderConfig;
+  /** The saved provider can't be used (#241): every run fails with its plain fix instead of starting. */
+  providerError?: ProviderConfigError;
+  /** The env the provider's switches are added to. Default: `process.env`. */
+  env?: Record<string, string | undefined>;
 }
 
 const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
@@ -132,10 +146,34 @@ export class ClaudeAgent implements AgentAdapter {
     return this.options.query ?? (await loadSdk()).query;
   }
 
+  /** The provider this adapter runs through (#241): Bedrock, Vertex, or `anthropic` (Claude Code's own login). */
+  get provider(): AgentProviderConfig {
+    return providerFor("claude", this.options.provider);
+  }
+
+  /**
+   * The env for a Claude Code process (#241): the provider's, or undefined to inherit inspa's own (the
+   * SDK's `env` replaces the child's whole environment, so it is only set when a provider needs it).
+   * Throws the saved provider's plain fix when it can't be used.
+   */
+  childEnv(): Record<string, string | undefined> | undefined {
+    const bad = this.options.providerError;
+    if (bad) throw new AgentError(bad.message, "auth", "claude", bad.fix, { cause: bad });
+    const p = this.provider;
+    return p.kind === "anthropic" ? undefined : providerEnv(p, this.options.env ?? process.env).env;
+  }
+
+  /** The warm pool's key for this adapter's provider; undefined for Claude Code's own login (#241). */
+  private get warmProviderKey(): string | undefined {
+    const p = this.provider;
+    return p.kind === "anthropic" ? undefined : providerKey(p);
+  }
+
   /** Failures are classified (#1222): `AgentError` with a kind and a one-line fix. */
   run(task: EditTask, opts: RunOptions): Promise<EditResult> {
     return withAgentErrors("claude", async () => {
       throwIfAborted(opts.signal);
+      this.childEnv(); // #241: a provider that can't be used fails here, before any warm or cold start
       // #1370: scoped for a one-element edit, retried once as the open task when it cannot finish.
       return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
     });
@@ -151,11 +189,13 @@ export class ClaudeAgent implements AgentAdapter {
   }
 
   private async startWarm(cwd: string, primer?: () => SessionPrimer): Promise<void> {
+    const env = this.childEnv();
     const startup = this.options.startup ?? (await loadSdk()).startup;
     if (typeof startup !== "function") return; // an SDK without startup(): every edit runs cold
     this.pool.prepare({
       cwd,
       model: this.options.model,
+      ...(env ? { env, provider: this.warmProviderKey } : {}),
       startup,
       primer,
       idleMs: this.options.warmIdleMs,
@@ -168,7 +208,7 @@ export class ClaudeAgent implements AgentAdapter {
     const maxTurns = attempt.mode === "scoped" ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     // Options run cold in their own worktrees; a Figma MCP server is loaded per run, which a warm process cannot do.
     const warmable = this.warmEnabled && task.variant === undefined && !task.figma?.mcp;
-    const session = warmable ? this.pool.take(opts.cwd, this.options.model) : undefined;
+    const session = warmable ? this.pool.take(opts.cwd, this.options.model, this.warmProviderKey) : undefined;
     if (session) {
       try {
         return await session.run(task, attempt, opts, { maxTurns });
@@ -213,6 +253,8 @@ export class ClaudeAgent implements AgentAdapter {
     // the project's own settings allow without asking.
     options.hooks = preToolUseHooks((toolName, input) => guard.preToolUse(toolName, input));
     if (this.options.model) options.model = this.options.model;
+    const env = this.childEnv(); // #241: Bedrock / Vertex
+    if (env) options.env = env;
     // Build from a Figma frame (#738): load the project's Figma MCP server for this run.
     if (task.figma?.mcp) options.mcpServers = { [task.figma.mcp.server]: task.figma.mcp.config };
 
@@ -262,14 +304,16 @@ export class ClaudeAgent implements AgentAdapter {
 
   plan(req: PlanRequest, opts: RunOptions): Promise<string> {
     return withAgentErrors("claude", async () => {
-      return runPlan(await this.query(), buildPlanPrompt(req), `planning ${req.n} directions`, opts, this.options.model);
+      const env = this.childEnv();
+      return runPlan(await this.query(), buildPlanPrompt(req), `planning ${req.n} directions`, opts, this.options.model, env);
     });
   }
 
   /** Plan first (#736): the same read-only planning query, asking for a plan and questions. */
   planEdit(req: EditPlanRequest, opts: RunOptions): Promise<string> {
     return withAgentErrors("claude", async () => {
-      return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options.model);
+      const env = this.childEnv();
+      return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options.model, env);
     });
   }
 }
@@ -278,7 +322,14 @@ export class ClaudeAgent implements AgentAdapter {
 export const PLAN_TOOLS = ["Read", "Glob", "Grep", "LS"] as const;
 
 /** Run a planning query: read-only tools inside `cwd`, returns the final answer text. */
-async function runPlan(query: QueryFn, prompt: string, what: string, opts: RunOptions, model?: string): Promise<string> {
+async function runPlan(
+  query: QueryFn,
+  prompt: string,
+  what: string,
+  opts: RunOptions,
+  model?: string,
+  env?: Record<string, string | undefined>,
+): Promise<string> {
   throwIfAborted(opts.signal);
   const emit = opts.onEvent ?? (() => {});
   const abortController = new AbortController();
@@ -299,6 +350,7 @@ async function runPlan(query: QueryFn, prompt: string, what: string, opts: RunOp
     },
   };
   if (model) options.model = model;
+  if (env) options.env = env; // #241
   emit({ type: "status", message: `Claude: ${what}` });
   let answer = "";
   try {

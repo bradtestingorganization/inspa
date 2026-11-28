@@ -65,11 +65,13 @@ test("2 prompts → Hand off → one branch with both edits; working tree unchan
   await expect(page.getByTestId("topbar-handoff")).toBeDisabled();
 
   await promptOn(page, frame.getByRole("columnheader", { name: "Customer" }), "InvoiceTable", "Bolder header");
-  await promptOn(page, frame.getByRole("heading", { level: 1 }), "PageHeader", "Make the title pop");
+  // #239: `fake:sort` also adds a sort to the header's file, so this step is a behaviour change and the first is visual.
+  await promptOn(page, frame.getByRole("heading", { level: 1 }), "PageHeader", "Make the title pop fake:sort");
 
   const files = { table: readFileSync(join(app, tableRel), "utf8"), header: readFileSync(join(app, headerRel), "utf8") };
   expect(files.table).toContain('data-inspa-edit="a"');
   expect(files.header).toContain('data-inspa-edit="a"');
+  expect(files.header).toContain("const fakeOverdueFirst = ");
   const before = {
     head: git(app, "rev-parse", "HEAD"),
     status: git(app, "status", "--porcelain"),
@@ -142,6 +144,12 @@ test("2 prompts → Hand off → one branch with both edits; working tree unchan
     // The PR body carries the pinned note (#290).
     await expect(sheet.getByTestId("manual-steps")).toContainText("## Designer notes");
     await expect(sheet.getByTestId("manual-steps")).toContainText("Kept the title at 28px to match the table");
+    // Visual only (#239): the sort step is marked "Behaviour change", with a line at the top; the table's step is not.
+    const body = (await sheet.getByTestId("manual-steps").textContent()) ?? "";
+    expect(body).toContain("**Behaviour change** in 1 of 2 steps");
+    expect(body).toMatch(/2\. Make the title pop fake:sort\s+- \*\*Behaviour change\*\*: src\/layout\/PageHeader\.tsx: sorting\/logic: /);
+    expect(body).toMatch(/1\. Bolder header\s+- Element:/);
+    expect(body.match(/- \*\*Behaviour change\*\*/g)).toHaveLength(1);
     // Before (a dev server on the base) / after (the live app) screenshots were taken.
     await expect(sheet.getByTestId("screenshots-skipped")).toHaveCount(0);
     await expect(sheet.getByTestId("manual-steps")).toContainText("shot-1-before.png");

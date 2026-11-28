@@ -44,7 +44,8 @@ describe("GET/PUT /api/rules and /api/controls", () => {
 
   it("reads empty rules and default controls, then saves both", async () => {
     expect(JSON.parse((await send("GET", "/api/rules", json())).body)).toMatchObject({ file: ".inspa/rules.md", text: "" });
-    expect(JSON.parse((await send("GET", "/api/controls", json())).body)).toEqual({ scope: "component", locks: [], askFirst: false });
+    const approval = { maxFiles: 5, newDependencies: true, lockedElements: true };
+    expect(JSON.parse((await send("GET", "/api/controls", json())).body)).toEqual({ scope: "component", locks: [], askFirst: false, visualOnly: true, approval });
 
     const put = await send("PUT", "/api/rules", json(), JSON.stringify({ text: "- Use tokens.\n- Allow `2px`" }));
     expect(put.status).toBe(200);
@@ -52,8 +53,27 @@ describe("GET/PUT /api/rules and /api/controls", () => {
     expect(readFileSync(join(dir, ".inspa", "rules.md"), "utf8")).toBe("- Use tokens.\n- Allow `2px`\n");
 
     const c = await send("PUT", "/api/controls", json(), JSON.stringify({ scope: "element", lock: "src/App.tsx:7:7", askFirst: true }));
-    expect(JSON.parse(c.body)).toEqual({ scope: "element", locks: ["src/App.tsx:7"], askFirst: true });
+    expect(JSON.parse(c.body)).toEqual({ scope: "element", locks: ["src/App.tsx:7"], askFirst: true, visualOnly: true, approval });
+    // #239: Visual only is on by default and can be turned off.
+    expect(JSON.parse((await send("PUT", "/api/controls", json(), JSON.stringify({ visualOnly: false }))).body)).toMatchObject({ visualOnly: false });
     expect(JSON.parse((await send("GET", "/api/controls", json())).body).locks).toEqual(["src/App.tsx:7"]);
+  });
+
+  it("saves the ask-first rules one at a time (#142) and still reads an old controls.json", async () => {
+    const a = await send("PUT", "/api/controls", json(), JSON.stringify({ approval: { maxFiles: 3, newDependencies: false } }));
+    expect(a.status).toBe(200);
+    expect(JSON.parse(a.body).approval).toEqual({ maxFiles: 3, newDependencies: false, lockedElements: true });
+    expect(JSON.parse(readFileSync(join(dir, ".inspa", "controls.json"), "utf8")).approval).toEqual({ maxFiles: 3, newDependencies: false, lockedElements: true });
+    expect((await send("PUT", "/api/controls", json(), JSON.stringify({ approval: { maxFiles: "lots" } }))).status).toBe(400);
+
+    writeFileSync(join(dir, ".inspa", "controls.json"), JSON.stringify({ scope: "screen", locks: [], askFirst: true }));
+    expect(JSON.parse((await send("GET", "/api/controls", json())).body)).toEqual({
+      scope: "screen",
+      locks: [],
+      askFirst: true,
+      visualOnly: true,
+      approval: { maxFiles: 5, newDependencies: true, lockedElements: true },
+    });
   });
 
   it("refuses a bad field with 400 and a write without the token with 403", async () => {

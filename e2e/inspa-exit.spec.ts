@@ -6,7 +6,7 @@
 //   packages/cli/src/launcher/owned.ts stops the server) each leave nothing answering at the dev server's address.
 // - Attached to (the developer ran `npm run dev` first): each of those leaves it answering.
 //
-// Runs against a throwaway copy of examples/invoices (examples/.e2e-inspa-exit-<random>/, gitignored).
+// Runs against a throwaway copy of examples/ledgerly (examples/.e2e-inspa-exit-<random>/, gitignored).
 import { spawn, type ChildProcess } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { cliBin, isUp, isWindows, killTree, makeDemoCopy, removeDir } from "./helpers";

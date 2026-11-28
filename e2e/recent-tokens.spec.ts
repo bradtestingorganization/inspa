@@ -5,7 +5,7 @@
 // row lists the token → select the subtitle → click the Recent chip → Apply → the subtitle's source
 // line now uses var(--color-accent), and History has a second step for it.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

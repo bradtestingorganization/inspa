@@ -12,7 +12,7 @@
 // source it knows; without the plugin that comes from the runtime source lookup, which #1420 wires
 // into the overlay.
 //
-// Runs against a throwaway copy of examples/invoices (examples/.e2e-zero-config-<random>/, gitignored).
+// Runs against a throwaway copy of examples/ledgerly (examples/.e2e-zero-config-<random>/, gitignored).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

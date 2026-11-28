@@ -5,7 +5,7 @@
 // (#340) drag "New invoice" before "Export": the JSX moves in the source with no agent, as one History
 // step that Undo reverts; and the same with Ctrl+Alt+↓ on "Export".
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
