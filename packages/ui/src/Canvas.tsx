@@ -78,6 +78,8 @@ import { CanvasLoading, CanvasLoadingCard, LOADING_FADE_MS } from "./CanvasLoadi
 import { canvasUseful, loadConcurrency, nextFrames } from "./canvasLoad.js";
 import { CanvasPanel, type CanvasPanelProps } from "./CanvasPanel.js";
 import { useScreenChecks } from "./screenChecks.js";
+import { DesignEmptyProject, type DesignEmptyApi } from "./DesignEmpty.js";
+import { canvasAllClear, sumFindings } from "./designEmptyModel.js";
 import { ghost } from "./motion.js";
 import { CanvasScreenSettings } from "./CanvasScreenSettings.js";
 import type { DesignerNoteInfo } from "./api.js";
@@ -214,6 +216,11 @@ export interface CanvasProps {
   system?: SystemTokensApi;
   /** Flow report (#1379): the tokens and intentional marks its off-system count needs. */
   checks?: ReportChecks;
+  /**
+   * The Design tab with nothing selected (#146): the project's facts (framework, styling, tokens, components, agent)
+   * are read from these. Omitted = the panel shows the session there instead.
+   */
+  projectApi?: DesignEmptyApi;
   /** The System tab's token detail: the source lines that use a token (`GET /api/tokens/usage`); omitted = not listed. */
   loadTokenRefs?: (name: string) => Promise<{ refs: TokenRef[]; truncated: boolean }>;
   /** Flow report (#1379): the pages changed after the session's handoff, when it has one. */
@@ -357,7 +364,7 @@ export interface HostedFrame {
  * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
  * survives a trip to the editor.
  */
-export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
+export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -1841,6 +1848,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           : {}),
       }
     : null;
+  // The Design tab with nothing selected (#146): every checked screen's findings, by kind; Review is the health's open.
+  const canvasFindings = sumFindings(checkedScreens.map((s) => screenChecks.findings[s.id]));
   // The System tab leads with what the selected (or focused) screen is made of.
   const contextScreen = doc.screens.find((x) => x.id === (hosting?.id ?? (sel.length === 1 ? sel[0] : undefined)));
   const contextRoute = contextScreen ? routes.find((r) => r.path === routePath(contextScreen.route)) : undefined;
@@ -2457,6 +2466,18 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         onHandOff={onHandOff}
         {...(onChangeAct ? { onAct: onChangeAct } : {})}
         cur={changeCount}
+        {...(projectApi && !sel.length && !selSection
+          ? {
+              empty: (
+                <DesignEmptyProject
+                  api={projectApi}
+                  check={canvasFindings}
+                  allClear={canvasAllClear(checkedScreens.length)}
+                  {...(systemHealth?.onOpen ? { onReview: systemHealth.onOpen } : {})}
+                />
+              ),
+            }
+          : {})}
         selectedView={(() => {
           const p = selProposal && proposalActions ? proposals?.find((x) => x.name === selProposal) : undefined;
           if (!p || !proposalActions) return undefined;
