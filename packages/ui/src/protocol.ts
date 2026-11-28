@@ -218,6 +218,16 @@ export function plainName(component: string): string {
 }
 
 /**
+ * A selection's name where there is no room for where it is (the top bar's breadcrumb, the omnibar's element chip,
+ * the Design tab's head): `<StatCard>` (a plain element: its tag) in Pro; in Simple (no `filePaths`) the same plain
+ * name `chipLabel` gives (`Stat card`), so Simple spells a selection one way everywhere.
+ */
+export function selectionName(sel: Pick<Selection, "component" | "tag" | "usageOf">, filePaths = true): string {
+  if (!filePaths) return plainName(sel.usageOf?.component || sel.component || sel.tag);
+  return sel.component ? `<${sel.component}>` : sel.tag;
+}
+
+/**
  * Chip text: `<Component> path:line` (falls back to the raw src if it didn't parse). For an element
  * with no source of its own (#1611), whose location is the usage that rendered it: `Button, used in src/App.tsx:12`.
  * Without `filePaths` (Simple, `useDepthFlags().filePaths`) it is only the plain name: `Stat card`.

@@ -387,15 +387,18 @@ export function Inspector({
   return (
     <aside className="ip-insp" aria-label="Inspector">
       {/* Ink v8: what is selected, as a title with its kind's icon, then where it is in the code. */}
+      {/* Simple (#31): one line, the plain name ("Invoice table") as the title; no file, so no second line. */}
       <div className="ip-tokens-head ip-insp-head">
         <strong className="ip-sr-only">Inspector</strong>
-        <span className="ip-insp-title" aria-hidden="true">
+        <span className="ip-insp-title" {...(filePaths ? { "aria-hidden": true } : { "data-testid": "inspector-target" })}>
           <Icon name={count > 1 ? "box" : target.usageOf || /^[A-Z]/.test(target.component) ? "component" : "box"} />
-          <b>{count > 1 ? `${count} elements` : target.usageOf ? target.usageOf.component : target.component}</b>
+          <b>{count > 1 ? `${count} elements` : filePaths ? (target.usageOf ? target.usageOf.component : target.component) : chipLabel(target, false)}</b>
         </span>
-        <span className="ip-tokens-sub" {...(filePaths ? { title: target.label } : {})} data-testid="inspector-target">
-          {count > 1 ? `${count} elements` : chipLabel(target, filePaths)}
-        </span>
+        {filePaths && (
+          <span className="ip-tokens-sub" title={target.label} data-testid="inspector-target">
+            {count > 1 ? `${count} elements` : chipLabel(target, true)}
+          </span>
+        )}
       </div>
       {onSwap && count <= 1 && (
         <button
