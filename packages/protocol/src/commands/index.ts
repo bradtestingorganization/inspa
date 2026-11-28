@@ -5,7 +5,9 @@
  */
 
 import { matchCommandPath, type Command, type HttpMethod } from "./command.js";
+import { handoffApiCommands } from "./handoff.js";
 import { launcherCommands } from "./launcher.js";
+import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
 import { tokensCommands } from "./tokens.js";
 
@@ -13,8 +15,16 @@ export * from "./command.js";
 export * from "./setup.js";
 export * from "./tokens.js";
 export * from "./launcher.js";
+export * from "./session.js";
+export * from "./handoff.js";
 
-export const COMMANDS: readonly Command[] = [...setupCommands, ...tokensCommands, ...launcherCommands];
+export const COMMANDS: readonly Command[] = [
+  ...setupCommands,
+  ...tokensCommands,
+  ...launcherCommands,
+  ...sessionCommands,
+  ...handoffApiCommands,
+];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */
 export function findCommand(method: HttpMethod | "HEAD", path: string): Command | undefined {
