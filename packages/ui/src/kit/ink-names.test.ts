@@ -82,6 +82,9 @@ export const ON_INSPA_NAMES = [
   "run-strip.css",
   "tour.css",
   "tour-demo.css",
+  "quick-design.css",
+  "option-frames.css",
+  "home-bar.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */
