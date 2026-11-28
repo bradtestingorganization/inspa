@@ -1,0 +1,50 @@
+# e2e on every push to main: the safety net for two PRs that pass alone and break together. `check` and `perf` don't
+# run here: the merge queue lands the exact commit its merge group already checked in ci.yml. All pushes to main share
+# one concurrency group that never cancels a running run, so at most one run goes and one waits; a newer push replaces
+# the waiting one. main's e2e can't pile up behind the merge queue again (it did on 28 Nov: 9 runs waiting).
+name: main-e2e
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: main-e2e
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      INSPA_AGENT: fake
+      # perf.spec.ts runs in ci.yml's `perf` job (pull requests and merge groups), alone on its runner.
+      INSPA_E2E_SKIP_PERF: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=list
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
