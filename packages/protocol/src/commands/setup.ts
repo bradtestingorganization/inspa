@@ -18,9 +18,18 @@ export const configCommand = defineCommand({
   group: "setup",
   method: "GET",
   path: "/api/config",
-  summary: "What the editor needs at start: the app's URL, whether edits are on, the project's name for the breadcrumb.",
+  summary:
+    "What the editor needs at start: the app's URL, whether edits are on, the project's name for the breadcrumb, and the app's framework and styling for the Design tab's Project rows (each left out when it can't be told).",
   request: NoRequestSchema,
-  response: z.object({ appUrl: z.string(), edit: z.boolean(), project: z.string().optional() }),
+  response: z.object({
+    appUrl: z.string(),
+    edit: z.boolean(),
+    project: z.string().optional(),
+    /** Display label: `Vite + React`, `Next.js + React` (cli `projectFramework`). */
+    framework: z.string().optional(),
+    /** `Tailwind v4`, `Tailwind v3`, `CSS Modules` or `Plain CSS` (cli `projectStyling`). */
+    styling: z.string().optional(),
+  }),
 });
 
 /** Where the screenshot browser stands (core `BrowserStatus`). */

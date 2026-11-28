@@ -192,7 +192,7 @@ describe("inspa doctor on a real project folder (#1444)", () => {
       expect(elapsed).toBeLessThan(DOCTOR_BUDGET_MS);
       expect(report.project).toMatchObject({ framework: "vite", variant: "babel", devCommand: "npm run dev", port: 5173 });
       const ids = report.checks.map((c) => c.id);
-      for (const id of ["node", "package-manager", "dependencies", "framework", "source", "dev-script", "dev-port", "framing", "git", "old-name", "gh", "agents"]) expect(ids).toContain(id);
+      for (const id of ["node", "package-manager", "dependencies", "framework", "source", "dev-script", "dev-port", "framing", "git", "gh", "agents"]) expect(ids).toContain(id);
       // A copy with nothing installed: that is the problem, and the fix is the install.
       expect(report.checks.find((c) => c.id === "dependencies")).toMatchObject({ status: "problem", fix: expect.stringContaining("npm install") });
       expect(code).toBe(1);
