@@ -222,8 +222,8 @@ describe("ElementBar", () => {
   it("sits above the element at the frame's zoom, and follows the box the overlay reports", async () => {
     const frame = { postMessage: vi.fn() } as unknown as Window;
     renderBar({ zoom: 50, sessionWindow: () => frame, sessionOrigin: "http://localhost:5173" });
-    // 120 × 0.5 = 60, minus the strip kept for design mode's knobs (12 × 0.5), the 8px gap and the 32px bar.
-    expect(bar()!.style.top).toBe("14px");
+    // 120 × 0.5 = 60, minus the strip kept for the overlay's selection chip (28 × 0.5), the 8px gap and the 32px bar.
+    expect(bar()!.style.top).toBe("6px");
     expect(bar()!.style.left).toBe("20px");
     await waitFor(() => expect(frame.postMessage).toHaveBeenCalledWith({ type: "inspa:get-view", version: PROTOCOL_VERSION }, "http://localhost:5173"));
     const view = (selected: { x: number; y: number; width: number; height: number }) =>
@@ -237,7 +237,7 @@ describe("ElementBar", () => {
         );
       });
     view({ x: 100, y: 400, width: 200, height: 30 });
-    await waitFor(() => expect(bar()!.style.top).toBe("154px"));
+    await waitFor(() => expect(bar()!.style.top).toBe("146px"));
     expect(bar()!.style.left).toBe("50px");
     expect(bar()!.hasAttribute("data-away")).toBe(false);
     // Once the overlay answers, it is asked again while the bar shows.
@@ -247,6 +247,6 @@ describe("ElementBar", () => {
     view({ x: 100, y: 300, width: 200, height: 30 });
     expect(bar()!.hasAttribute("data-away")).toBe(true);
     await waitFor(() => expect(bar()!.hasAttribute("data-away")).toBe(false));
-    expect(bar()!.style.top).toBe("104px");
+    expect(bar()!.style.top).toBe("96px");
   });
 });

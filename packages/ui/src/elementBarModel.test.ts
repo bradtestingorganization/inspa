@@ -8,6 +8,7 @@ import {
   directionOf,
   elementKind,
   elementLabel,
+  OVERLAY_CLEARANCE,
   placeBar,
   scaleBox,
   shortToken,
@@ -174,6 +175,18 @@ describe("placement", () => {
     const q = placeBar({ x: 100, y: 50, width: 300, height: 40 }, bar, area, clear)!;
     expect(q).toEqual({ x: 100, y: 110, side: "below" });
     expect(q.y).toBeGreaterThanOrEqual(50 + 40 + clear.below);
+  });
+
+  it("keeps the bar off the overlay's selection chip (20px, its top 24px above the box) at any zoom", () => {
+    expect(OVERLAY_CLEARANCE.above).toBeGreaterThanOrEqual(28);
+    const box = { x: 100, y: 200, width: 300, height: 40 };
+    for (const zoom of [50, 100, 200]) {
+      const s = zoom / 100;
+      const p = placeBar(scaleBox(box, zoom), bar, area, { above: OVERLAY_CLEARANCE.above * s, below: OVERLAY_CLEARANCE.below * s })!;
+      expect(p.side).toBe("above");
+      // The bar's bottom is above the chip's top (24px above the box), with room to spare.
+      expect(p.y + bar.height).toBeLessThanOrEqual((box.y - 24) * s - 4 * s);
+    }
   });
 
   it("scales the element's box by the zoom", () => {

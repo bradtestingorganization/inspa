@@ -217,11 +217,14 @@ export interface Box {
 export const BAR_GAP = 8;
 export const BAR_MARGIN = 4;
 /**
- * The overlay's own controls next to the selection, in the app's CSS pixels: design mode's margin knobs (8px out, 6px thick) on every side (the selection has no label any more:
- * its name is on this bar). The bar
- * keeps clear of them so it never covers them.
+ * The overlay's own controls next to the selection, in the app's CSS pixels, that the bar keeps clear of so
+ * it never covers them. Above: the selection chip with the component's name (the canvas kit's `.k-selchip`,
+ * #63), 20px tall with its top 24px above the box (the overlay's `SELCHIP_ABOVE`,
+ * `packages/vite-plugin/src/overlay/constants.ts`); 28 puts the bar's bottom (after `BAR_GAP`) 36px above
+ * the box, 12px clear of the chip. Below: design mode's margin knobs (8px out, 6px thick); the chip never
+ * goes below the box.
  */
-export const OVERLAY_CLEARANCE = { above: 12, below: 12 } as const;
+export const OVERLAY_CLEARANCE = { above: 28, below: 12 } as const;
 
 /**
  * Where the bar goes, in the frame box's pixels (the element's box already scaled by the zoom). Just above
