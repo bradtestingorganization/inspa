@@ -117,7 +117,12 @@ const GRADIENT_ALLOWED = [
 const GRADIENT_NOT_GUARDED: Record<string, string> = {
   "tokens.css": "defines --ip-shimmer, the one gradient token (checked above)",
   "theme-force.css": "generated from tokens.css (theme-force.test.ts): it copies --ip-shimmer for the pinned chrome theme",
-  "ink.css": "the Y2K kit (#1324): the spark, live mark, progress blocks and sticker are drawn with gradients; ink.test.ts guards it",
+  "changes.css": "the Y2K kit (#1324), moved from ink.css (#26): the burst on a change that just landed, drawn with gradients; ink.test.ts guards it",
+  "live-mark.css": "the Y2K kit (#1324), moved from ink.css (#26): the live mark's comet, drawn with gradients; ink.test.ts guards it",
+  "omnibar.css": "the Y2K kit (#1324), moved from ink.css (#26): the wheel's lit slice, drawn with gradients; ink.test.ts guards it",
+  "pending.css": "the Y2K kit (#1324), moved from ink.css (#26): the generating frame, the dither and the screen ghost, drawn with gradients; ink.test.ts guards it",
+  "spark.css": "the Y2K kit (#1324), moved from ink.css (#26): the comet, the shimmer, the sweeps, the sparkle burst and the splash, drawn with gradients; ink.test.ts guards it",
+  "y2k.css": "the Y2K kit (#1324), moved from ink.css (#26): the sticker's foil and the marquee, drawn with gradients; ink.test.ts guards it",
   "skeleton.css": "outside this check since it landed (#908): the skeleton sweep is a neutral --ip-hover gradient (#1152)",
 };
 

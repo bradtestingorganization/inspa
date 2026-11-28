@@ -1,0 +1,41 @@
+/* Sessions: the top bar's Sessions button, the Sessions view, its cards and starred changes. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* ---------- Sessions (#1378): the Sessions view, starred changes and the canvas's session filter ----------
+   A card per session. The status badge is read-only (the server derives it from the handoff and the PR):
+   neutral for a draft, ink for in review, --ip-ok once approved or shipped, --ip-warn for "Changed since handoff". */
+.ip-crumb-sessions { flex: none; width: var(--ip-control-sm); height: var(--ip-control-sm); min-height: 0; padding: 0; color: var(--ip-muted); background: none; }
+.ip-crumb-sessions svg { width: 12px; height: 12px; }
+.ip-sessions { width: min(720px, 100%); }
+.ip-sessions > .ip-note { margin: 0; font-size: var(--ip-fs-sm); }
+.ip-session-cards { display: flex; flex-direction: column; gap: var(--ip-space-8); margin: 0; padding: 0; list-style: none; }
+.ip-session-card { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; padding: var(--ip-space-12); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: inset 0 0 0 1px var(--ip-border); }
+.ip-session-card[data-current] { box-shadow: inset 0 0 0 1px var(--ip-border-strong); }
+.ip-session-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); min-width: 0; }
+.ip-session-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ip-fs-md); font-weight: 600; }
+.ip-session-tag { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-session-status { display: inline-flex; flex: none; align-items: center; gap: var(--ip-space-4); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; line-height: var(--ip-lh-md); color: var(--ip-text-2); background: var(--ip-fill); border-radius: var(--ip-radius-sm); }
+.ip-session-status[data-status="in-review"] { color: var(--ip-text); background: var(--ip-fill-pressed); }
+.ip-session-status:is([data-status="approved"], [data-status="shipped"]) { color: var(--ip-ok); background: var(--ip-ok-soft); }
+.ip-session-status svg { width: 12px; height: 12px; }
+.ip-session-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4) var(--ip-space-12); margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text-2); }
+.ip-session-meta .ip-history-chip { display: inline-block; margin-right: var(--ip-space-4); vertical-align: middle; }
+.ip-session-check, .ip-session-pr { display: inline-flex; align-items: center; gap: var(--ip-space-4); }
+.ip-session-check svg, .ip-session-pr svg { flex: none; width: 14px; height: 14px; }
+.ip-session-check[data-tone="ok"] svg { color: var(--ip-ok); }
+.ip-session-check[data-tone="warn"] svg { color: var(--ip-warn); }
+.ip-session-pr { font-weight: 500; color: var(--ip-text); border-radius: var(--ip-radius-sm); }
+a.ip-session-pr { text-decoration: underline; text-underline-offset: 2px; }
+a.ip-session-pr:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-session-changed { padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; line-height: var(--ip-lh-md); color: var(--ip-warn); background: var(--ip-warn-soft); border-radius: var(--ip-radius-sm); }
+.ip-session-stars { display: flex; flex-direction: column; gap: var(--ip-space-4); margin: 0; padding: 0; list-style: none; font-size: var(--ip-fs-sm); }
+.ip-session-stars li { display: flex; align-items: baseline; gap: var(--ip-space-6); min-width: 0; }
+.ip-session-stars svg, .ip-history-star svg { flex: none; width: 12px; height: 12px; color: var(--ip-text-2); }
+.ip-session-star-title { font-weight: 500; }
+.ip-session-star-reason { display: block; color: var(--ip-text-2); }
+.ip-session-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4); }
+.ip-session-actions .ip-link-btn { min-height: var(--ip-control-md); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-sm); }
+.ip-session-confirm { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-8) var(--ip-space-12); background: var(--ip-warn-soft); border-radius: var(--ip-radius-md); }
+.ip-session-confirm p { margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text); }
+.ip-session-rename, .ip-star-form { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-session-rename input.ip-input, .ip-star-form input.ip-input { flex: 1 1 140px; min-height: var(--ip-control-md); padding: var(--ip-space-4) var(--ip-space-8); font-size: var(--ip-fs-sm); }
+.ip-session-card .ip-warning, .ip-sessions > .ip-warning { margin: 0; font-size: var(--ip-fs-sm); font-weight: 400; }
+.ip-session-card .ip-note { margin: 0; font-size: var(--ip-fs-xs); }

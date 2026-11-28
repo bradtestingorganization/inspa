@@ -1,0 +1,43 @@
+/* The live mark: the small orb that is the agent's status, and the popover it opens. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+@property --ip-live-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+
+/* ---------- The live mark: a small orb that is the agent's status (§10.4, Ink v8). Blue at rest, the one blue thing
+   with nothing selected; while the agent works the core turns the spark's cyan and a comet runs round a ring. ---------- */
+.ip-live { position: relative; display: inline-block; flex: none; width: var(--ip-icon); height: var(--ip-icon); }
+.ip-live::before { content: ""; position: absolute; inset: 22%; border-radius: var(--ip-radius-full); background: var(--ip-accent); box-shadow: 0 0 0 2px var(--ip-accent-soft); }
+.ip-live::after {
+  content: ""; display: none; position: absolute; inset: 0; border-radius: var(--ip-radius-full);
+  background: conic-gradient(from var(--ip-live-angle), transparent 0 50%, color-mix(in srgb, var(--ip-spark-1) 50%, transparent) 70%, var(--ip-spark-2) 90%, white 95%, transparent 96%);
+  -webkit-mask: radial-gradient(circle, transparent 54%, var(--ip-text) 57%); mask: radial-gradient(circle, transparent 54%, var(--ip-text) 57%);
+}
+.ip-live[data-state="busy"]::before { inset: 32%; background: var(--ip-spark-2); box-shadow: none; }
+.ip-live[data-state="busy"]::after { display: block; }
+.ip-live[data-state="warn"]::before { background: var(--ip-warn); box-shadow: 0 0 0 2px var(--ip-warn-soft); }
+.ip-live[data-state="unknown"]::before { background: var(--ip-border-strong); box-shadow: none; }
+/* Failed (#1508): the orb in --ip-danger, and still. It has no rule in the motion block below: a failure waits for you. */
+.ip-live[data-state="error"]::before, .ip-live[data-state="error"]::after { background: var(--ip-danger); }
+.ip-live[data-state="error"]::before { box-shadow: 0 0 0 2px var(--ip-danger-soft); }
+.ip-live[data-state="error"]::after { display: none; }
+.ip-live--lg { width: 28px; height: 28px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-live[data-state="busy"]::after { animation: ip-chase 1s linear infinite; }
+}
+@keyframes ip-chase { to { --ip-live-angle: 360deg; } }
+
+/* The live mark opens the agent's status (§10.4). */
+.ip-menu-trigger.ip-live-btn { width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; justify-content: center; }
+.ip-live-pop { display: flex; flex-direction: column; gap: var(--ip-space-8); width: 300px; padding: var(--ip-space-8); font-size: var(--ip-fs-sm); white-space: normal; }
+.ip-live-pop-head { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ip-live-pop-head strong { font-weight: 600; }
+.ip-live-pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ip-space-8); min-width: 0; color: var(--ip-text-2); }
+.ip-live-pop-row > span:first-child { flex: 1 1 0; min-width: 0; color: var(--ip-text); }
+.ip-live-pop-url > span:first-child { color: var(--ip-text-2); }
+.ip-live-pop-url code { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Pending states and the comet (Ink v8, change list I1–I6). No checker anywhere something is pending. ---------- */
+/* I5: the orb runs the same comet while busy; its core breathes in four steps (the prototype's v4 and v8 timings). */
+@media (prefers-reduced-motion: no-preference) {
+  .ip-live[data-state="busy"]::before { animation: ip-breathe 960ms steps(4) infinite; }
+}
+@keyframes ip-breathe { 50% { transform: scale(0.7); } }

@@ -1,0 +1,11 @@
+/* Options (VariantTile): a tile is a card with its edge in its shadow. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* ---------- Options (VariantTile, §10.7): a tile is a card with its edge in its shadow ---------- */
+.ip-board .ip-tile { gap: var(--ip-space-8); padding: var(--ip-space-8); border: 0; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-sm); outline-color: transparent; }
+.ip-board .ip-tile:is(:hover, :focus-within) { box-shadow: var(--ip-shadow-md); }
+.ip-board .ip-tile-chip, .ip-board .ip-tile-chip--original { gap: var(--ip-space-6); padding: 0 var(--ip-space-8) 0 0; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); border: 0; }
+.ip-board .ip-tile-chip strong { display: inline-grid; place-items: center; min-width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font-family: var(--ip-font); font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text); background: var(--ip-fill-pressed); border-radius: var(--ip-radius-sm); }
+.ip-tile-state { padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; line-height: var(--ip-lh-md); border-radius: var(--ip-radius-sm); }
+.ip-tile-progress { padding: var(--ip-space-2) var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-text-2); border: 0; border-radius: var(--ip-radius-sm); }
+.ip-board-status { padding: var(--ip-space-8) var(--ip-space-12); font-size: var(--ip-fs-sm); color: var(--ip-text-2); background: none; border: 0; }
+.ip-board .ip-tile-preview { border: 0; border-radius: var(--ip-radius-md); box-shadow: inset 0 0 0 1px var(--ip-border); overflow: hidden; }
+.ip-board .ip-tile .ip-tile-direction { margin: 0; font-size: var(--ip-fs-sm); font-weight: 600; }

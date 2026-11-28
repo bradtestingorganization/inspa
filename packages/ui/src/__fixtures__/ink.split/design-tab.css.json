@@ -1,0 +1,10 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [256,".ip-insp > *, .ip-insp .ip-box",["flex-shrink: 0"]],
+  [257,".ip-insp > .ip-tokens-head > strong",["position: absolute","width: 1px","height: 1px","overflow: hidden","clip-path: inset(50%)","white-space: nowrap"]],
+  [258,".ip-insp > .ip-tokens-head .ip-tokens-sub",["font-family: var(--ip-mono)","font-size: var(--ip-fs-sm)","font-weight: 600","color: var(--ip-text)"]],
+  [259,".ip-insp .ip-link-btn",["justify-content: flex-start"]],
+  [260,".ip-box-tag",["text-transform: none","letter-spacing: 0"]]
+ ]
+}

@@ -1,0 +1,13 @@
+/* Empty states: the pixel icons and the centred placeholder. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* ---------- Pixel icons (#1340): 16-grid bitmaps as masks, for empty panels only, at whole multiples of 16 ---------- */
+.ip-px { display: block; flex: none; width: var(--ip-space-32); height: var(--ip-space-32); margin-bottom: var(--ip-space-8); color: var(--ip-muted); background: currentColor; image-rendering: pixelated; }
+.ip-px-pointer { -webkit-mask: url("./assets/pixel/pointer.svg") center / contain no-repeat; mask: url("./assets/pixel/pointer.svg") center / contain no-repeat; }
+.ip-px-history { -webkit-mask: url("./assets/pixel/history.svg") center / contain no-repeat; mask: url("./assets/pixel/history.svg") center / contain no-repeat; }
+.ip-px-options { -webkit-mask: url("./assets/pixel/options.svg") center / contain no-repeat; mask: url("./assets/pixel/options.svg") center / contain no-repeat; }
+.ip-px-note { -webkit-mask: url("./assets/pixel/note.svg") center / contain no-repeat; mask: url("./assets/pixel/note.svg") center / contain no-repeat; }
+.ip-px-screen { -webkit-mask: url("./assets/pixel/screen.svg") center / contain no-repeat; mask: url("./assets/pixel/screen.svg") center / contain no-repeat; }
+/* Empty states: the pixel icon, the state, then what to do. Centred, quiet. */
+.ip-placeholder { display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-6); padding: var(--ip-space-32) var(--ip-space-16) var(--ip-space-24); text-align: center; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-text-2); }
+.ip-placeholder > .ip-px { order: -1; margin-bottom: var(--ip-space-4); color: var(--ip-muted); }
+.ip-placeholder strong { font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text); }
+.ip-placeholder p { margin: 0; max-width: 28ch; }

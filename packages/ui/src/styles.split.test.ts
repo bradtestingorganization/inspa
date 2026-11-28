@@ -25,7 +25,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cssFiles, readCss, SRC, styleImports } from "./test/css.js";
+import { cssFiles, INK_AREAS, readCss, SRC, styleImports } from "./test/css.js";
 
 /** Step 1's files (#1240): they load ahead of the rules they used to sit among. */
 export const SPLIT_FILES = ["canvas-home.css", "notes.css", "tokens-panel.css"] as const;
@@ -36,7 +36,10 @@ export const SPLIT_FILES = ["canvas-home.css", "notes.css", "tokens-panel.css"] 
  */
 export const ORDER = [
   "tokens.css", "kit.css", "motion.css", "skeleton.css", "pixel.css", "native.css",
-  "canvas-home.css", "notes.css", "tokens-panel.css", "ink.css", "popovers.css", "forced-colors.css",
+  "canvas-home.css", "notes.css", "tokens-panel.css",
+  // ink.css, split by area where it was (#26): its rules verbatim, in a cascade order that changes no element's style.
+  ...INK_AREAS,
+  "popovers.css", "forced-colors.css",
   // Step 2 (#1310): styles.css's own rules, in the order its sections had.
   "base.css", "topbar.css", "canvas.css", "prompt.css", "edit-result.css", "panels.css", "tokens-list.css", "setup.css",
   "inspector.css", "compare.css", "components.css", "library.css", "history.css", "layers.css", "handoff.css",

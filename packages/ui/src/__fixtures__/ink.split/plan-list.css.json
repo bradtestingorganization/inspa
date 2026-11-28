@@ -1,0 +1,15 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [527,".ip-plan",["width: min(520px, calc(100vw - var(--ip-space-32)))"]],
+  [528,".ip-plan-list",["display: flex","flex-direction: column","gap: var(--ip-space-2)","margin: 0","padding: 0","list-style: none","max-height: 40vh","overflow-y: auto"]],
+  [529,".ip-plan-row",["display: flex","flex-direction: column","gap: var(--ip-space-2)","padding: var(--ip-space-6) var(--ip-space-8)","border-radius: var(--ip-radius-md)"]],
+  [530,".ip-plan-row:hover",["background: var(--ip-hover)"]],
+  [531,".ip-plan-row label",["display: flex","align-items: center","gap: var(--ip-space-8)","min-width: 0","font-size: var(--ip-fs-md)"]],
+  [532,".ip-plan-title",["min-width: 0","overflow: hidden","text-overflow: ellipsis","white-space: nowrap","font-weight: 500"]],
+  [533,".ip-plan-count",["flex: none","font-size: var(--ip-fs-xs)","color: var(--ip-text-2)"]],
+  [534,".ip-plan-file",["padding-left: calc(var(--ip-space-16) + var(--ip-space-8))","font-family: var(--ip-mono)","font-size: var(--ip-fs-xs)","color: var(--ip-text-2)","overflow: hidden","text-overflow: ellipsis","white-space: nowrap"]],
+  [535,".ip-plan-row:not([data-state=\"found\"]) .ip-plan-file",["font-family: inherit"]],
+  [536,".ip-plan-row[data-state=\"missing\"] .ip-plan-file",["color: var(--ip-warn)"]]
+ ]
+}

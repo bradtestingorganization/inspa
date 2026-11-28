@@ -1,0 +1,20 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [3,".ip-logo",["justify-content: center","width: var(--ip-control-md)","height: var(--ip-control-md)","flex: none"]],
+  [4,".ip-crumbs",["display: flex","align-items: center","gap: 2px","min-width: 0"]],
+  [5,".ip-crumb",["display: inline-flex","align-items: center","gap: 4px","min-width: 0","height: var(--ip-control-sm)","padding: 0 var(--ip-space-6)","font: inherit","font-size: var(--ip-fs-sm)","color: var(--ip-text-2)","white-space: nowrap","overflow: hidden","text-overflow: ellipsis","background: none","border: 0","border-radius: var(--ip-radius-md)"]],
+  [6,"button.ip-crumb",["cursor: pointer"]],
+  [7,"button.ip-crumb:hover",["color: var(--ip-text)","background: var(--ip-hover)"]],
+  [8,".ip-crumb--current",["color: var(--ip-text)","font-weight: 600"]],
+  [9,".ip-crumb-sep",["flex: none","color: var(--ip-border-strong)"]],
+  [10,".ip-route",["display: inline-flex","align-items: center","gap: 0"]],
+  [11,".ip-handoff-count",["display: inline-grid","place-items: center","min-width: 16px","height: 16px","padding: 0 4px","margin-right: -4px","font-size: var(--ip-fs-xs)","font-weight: 600","font-variant-numeric: tabular-nums","color: var(--ip-primary)","background: var(--ip-on-primary)","border-radius: var(--ip-radius-sm)"]],
+  [76,".ip-undo-redo",["display: inline-flex","align-items: center","gap: var(--ip-space-2)"]],
+  [77,".ip-undo-redo .ip-icon-btn",["width: var(--ip-control-md)","height: var(--ip-control-md)"]],
+  [125,".ip-crumb",["display: inline-flex","align-items: center","gap: var(--ip-space-4)"]],
+  [126,".ip-crumb > svg",["width: 12px","height: 12px","color: var(--ip-muted)"]],
+  [127,".ip-crumb .ip-crumb-icon",["width: 14px","height: 14px","color: var(--ip-component)"]],
+  [128,".ip-route .ip-icon-btn:disabled",["display: none"]]
+ ]
+}

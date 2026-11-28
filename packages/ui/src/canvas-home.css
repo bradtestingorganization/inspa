@@ -107,7 +107,7 @@
 /* A live frame still loading sits over its screenshot, invisible, so the screen never flashes white (canvas zoom/pan). */
 .ip-screen-frame-under { position: absolute; inset: 0; pointer-events: none; }
 .ip-screen-frame[data-loading] { opacity: 0; }
-/* A live frame comes alive over its screenshot or dither ghost (ink.css `.ip-screen-ghost`) with a short fade (`--dur-base`,
+/* A live frame comes alive over its screenshot or dither ghost (pending.css `.ip-screen-ghost`) with a short fade (`--dur-base`,
    0 with reduced motion); what is under it stays until the fade is done (Canvas.tsx `settled`), so nothing flashes. */
 .ip-screen-frame { transition: opacity var(--dur-base) var(--ease-standard); }
 /* A screen's Focus (Canvas.tsx): in its title bar, shown on hover and on the selected screen, never cut off. */

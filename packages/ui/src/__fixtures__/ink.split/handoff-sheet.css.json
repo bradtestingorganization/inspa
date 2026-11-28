@@ -1,0 +1,15 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [261,".ip-sheet",["gap: var(--ip-space-12)","padding: var(--ip-space-16) var(--ip-space-16) var(--ip-space-12)","border: 0","border-radius: var(--ip-radius-xl)","box-shadow: var(--ip-shadow-lg)"]],
+  [262,".ip-sheet .ip-compare-title",["font-size: var(--ip-fs-lg)","font-weight: 600"]],
+  [263,".ip-sheet-session",["font-weight: 400","color: var(--ip-text-2)"]],
+  [264,".ip-sheet-foot",["justify-content: flex-end","gap: var(--ip-space-8)","padding-top: var(--ip-space-4)"]],
+  [265,".ip-sheet-foot .ip-note",["margin-right: auto"]],
+  [266,".ip-sheet-cancel",["min-height: var(--ip-control-md)","padding: 0 var(--ip-space-12)","font-size: var(--ip-fs-sm)","background: none"]],
+  [267,".ip-sheet .ip-handoff svg",["width: 14px","height: 14px"]],
+  [268,".ip-sheet-steps",["margin: 0","padding: var(--ip-space-8) var(--ip-space-12)","border: 0","border-radius: var(--ip-radius-lg)","background: var(--ip-bg-raised)"]],
+  [269,".ip-sheet-steps legend",["float: left","width: 100%","padding: 0 0 var(--ip-space-4)","font-size: var(--ip-fs-xs)","font-weight: 500","color: var(--ip-text-2)"]],
+  [270,".ip-sheet-step",["clear: both"]]
+ ]
+}

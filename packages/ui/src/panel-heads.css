@@ -1,0 +1,6 @@
+/* The left panel's System views and Pages head. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* ---------- Left panel (§10.6): the System views and the Pages head ---------- */
+.ip-system-views { display: flex; padding: var(--ip-space-4) var(--ip-panel-pad-x) var(--ip-space-8); }
+.ip-system-views .ip-seg { flex: 1 1 0; }
+.ip-system-views .ip-toggle { flex: 1 1 0; }
+.ip-pages-head { display: flex; align-items: center; justify-content: space-between; padding: var(--ip-space-4) var(--ip-space-8) 0 var(--ip-panel-pad-x); }
