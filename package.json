@@ -22,7 +22,7 @@
     "postinstall": "node scripts/lockfile-libc.mjs",
     "typecheck": "npm run typecheck:built",
     "typecheck:built": "turbo run typecheck --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=@inspa/next --filter=invoices && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
-    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content .",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content . && node scripts/lint-raw-hex.mjs",
     "test": "npm run lockfile:libc:check && npm run test:unit && npm run e2e",
     "test:unit": "vitest run",
     "test:watch": "vitest",
