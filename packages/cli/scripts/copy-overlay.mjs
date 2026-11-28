@@ -5,8 +5,9 @@
 //   node scripts/copy-overlay.mjs [from] [to]
 //
 // Defaults: from = ../overlay/dist (@inspa/overlay's build, #140), to = dist/overlay (both relative to packages/cli).
-// The overlay modules only import each other by relative path (no bare imports), so the
-// browser loads them as they are: no bundler. Only `.js` files are copied (no .d.ts, no maps).
+// The browser loads the overlay as one module, `client.bundle.js` (the proxy serves it for `client.js`): the
+// modules import their protocol constants from `@inspa/protocol/overlay/constants` (#51), which the bundle inlines
+// and a browser could not resolve on its own. Only `.js` files are copied (no .d.ts, no maps).
 // Runs after `tsc` in the CLI's `build` script; @inspa/overlay must be built first
 // (the root `npm run build` and `pree2e` already build it before the CLI).
 import { cpSync, existsSync, rmSync, statSync } from "node:fs";

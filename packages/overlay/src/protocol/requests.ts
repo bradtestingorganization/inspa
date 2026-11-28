@@ -2,10 +2,11 @@
  * Inspa overlay protocol: request holds (loading / error / network states). Re-exported by `../protocol.ts`; see its header for the rules.
  *
  * The message shapes are zod schemas in `@inspa/protocol` (packages/protocol/src/overlay/requests.ts) and their types
- * are re-exported here. This file keeps what the overlay runs: the constants and the helpers.
+ * are re-exported here, and the constants the schemas are built from come from the zod-free
+ * `@inspa/protocol/overlay/constants` (#51). This file keeps what the overlay runs: its own constants and the helpers.
  */
 
-import type * as Protocol from "@inspa/protocol";
+import { REQUEST_HOLD_MODES } from "@inspa/protocol/overlay/constants";
 import type { RequestHold, RequestHoldMode } from "@inspa/protocol";
 
 export type {
@@ -17,18 +18,7 @@ export type {
   RequestsToUiMessage,
 } from "@inspa/protocol";
 
-/**
- * Forced request states (#307): the overlay holds the page's same-origin `fetch`
- * calls (Loading) or answers them with an error (Request error: a 500, or a
- * network error), so a designer can see and design those states with no app
- * changes. The state lives in the app's URL as `?__inspa_requests=<mode>`
- * (plus `__inspa_requests_match=<filter>`), so it survives a reload, is
- * recorded on every session step's route, and step screenshots are shot in it.
- * The UI switches it with `inspa:request-hold`; the overlay reloads the page
- * so its data is fetched again (switching Loading off just releases the held
- * requests) and reports `inspa:requests` whenever the count changes.
- */
-export const REQUEST_HOLD_MODES = ["loading", "error", "network"] as const satisfies typeof Protocol.REQUEST_HOLD_MODES;
+export { REQUEST_HOLD_MODES };
 
 /** The app URL query parameters that carry the forced request state. */
 export const REQUESTS_QUERY = "__inspa_requests";

@@ -1,6 +1,7 @@
 // The protocol barrel (#960): `overlay/protocol.ts` re-exports the feature files
 // under `overlay/protocol/`, and the message unions are unchanged by the split.
 import { describe, expect, expectTypeOf, it } from "vitest";
+import * as constants from "@inspa/protocol/overlay/constants";
 import * as barrel from "../src/protocol.js";
 import {
   isInspaMessage,
@@ -118,6 +119,14 @@ describe("overlay protocol barrel (#960)", () => {
       }
     }
     expect(barrel.PROTOCOL_VERSION).toBe(1);
+  });
+
+  it("re-exports @inspa/protocol's own constants, not copies (#51)", () => {
+    const names = Object.keys(constants);
+    expect(names.length).toBe(11);
+    for (const name of names) {
+      expect((barrel as Record<string, unknown>)[name], name).toBe((constants as Record<string, unknown>)[name]);
+    }
   });
 
   it("keeps isInspaMessage and modeOf working", () => {

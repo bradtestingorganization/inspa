@@ -640,8 +640,11 @@ describe("the overlay build copy", () => {
     }
   });
 
-  it("the overlay sources have no bare imports, so the browser can load the built modules as they are", () => {
+  it("the overlay sources import only each other and the zod-free protocol constants, which the bundle inlines", () => {
     const overlaySrc = path.resolve(here, "..", "..", "..", "overlay", "src");
+    // #51: the one bare import the overlay may make. It is a module with no imports of its own (a test in
+    // @inspa/protocol holds that), so client.bundle.js stays self-contained and carries no zod.
+    const allowed = new Set(["@inspa/protocol/overlay/constants"]);
     const bare: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -649,10 +652,10 @@ describe("the overlay build copy", () => {
         if (entry.isDirectory()) walk(file);
         else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
           const code = readFileSync(file, "utf8");
-          // Type-only imports are erased by tsc; every other specifier must be relative and end in .js.
+          // Type-only imports are erased by tsc; every other specifier must be relative (and end in .js) or allowed.
           for (const m of code.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gm)) {
             const spec = m[1] ?? m[2] ?? m[3]!;
-            if (!/^\.{1,2}\/.*\.js$/.test(spec)) bare.push(`${path.relative(overlaySrc, file)}: ${spec}`);
+            if (!/^\.{1,2}\/.*\.js$/.test(spec) && !allowed.has(spec)) bare.push(`${path.relative(overlaySrc, file)}: ${spec}`);
           }
         }
       }
