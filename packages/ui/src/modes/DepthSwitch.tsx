@@ -24,14 +24,17 @@ const OPTIONS = [
   { value: "pro" as const, label: "Pro" },
 ];
 
+/** The switch's tooltip. Neutral on purpose: it names no panel until the editor's panels read the flags (#31). */
+export const DEPTH_SWITCH_TITLE = "Simple or Pro: how much of the machinery you see";
+
 /**
- * The switch in the top bar: Simple or Pro, per person, remembered. It only changes what is visible; the canvas,
- * the drafts and the files stay as they are.
+ * The switch in the top bar (the editor's and the canvas's): Simple or Pro, per person, remembered. It only changes
+ * what is visible; the canvas, the drafts and the files stay as they are.
  */
 export function DepthSwitch({ store = depthStore }: { store?: DepthStore }) {
   const depth = useDepth(store);
   return (
-    <span className="ip-depth" data-testid="depth-switch" data-depth={depth} title="Simple hides layers, the terminal, diffs, file paths and token names">
+    <span className="ip-depth" data-testid="depth-switch" data-depth={depth} title={DEPTH_SWITCH_TITLE}>
       <ToggleGroup aria-label="Depth" value={depth} options={OPTIONS} onValueChange={(d) => store.set(d)} />
     </span>
   );

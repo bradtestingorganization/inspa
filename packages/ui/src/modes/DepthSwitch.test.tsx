@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEPTH_KEY, createDepthStore } from "./depth.js";
-import { DepthGate, DepthSwitch, useDepthFlags } from "./DepthSwitch.js";
+import { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepthFlags } from "./DepthSwitch.js";
 
 function memory() {
   const m = new Map<string, string>();
@@ -50,6 +50,13 @@ describe("DepthSwitch", () => {
     // Pressing the pressed one keeps it: the switch never goes empty.
     fireEvent.click(simple);
     expect(simple.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("has a neutral tooltip: it claims nothing is hidden while no panel reads the flags", () => {
+    render(<DepthSwitch store={createDepthStore(memory())} />);
+    const title = screen.getByTestId("depth-switch").getAttribute("title");
+    expect(title).toBe(DEPTH_SWITCH_TITLE);
+    expect(title).not.toMatch(/hide|layers|terminal|diff|file path|token/i);
   });
 
   it("follows a change made elsewhere (the project default, another window)", () => {
