@@ -20,7 +20,7 @@ One engine on the designer's machine; everything else is a view of it. A local d
 | Editor state | `App.tsx` 3,602 lines, 56 `useState`, a reducer; `Canvas.tsx` 2,927 lines | **Rebuild** | Three stores (doc, session, view) so a hover never re-renders the inspector. |
 | Overlay protocol | postMessage, `PROTOCOL_VERSION = 1`, 91 message types in 16 files | **Port** | Same messages; types and validators from `@inspa/protocol`. |
 | Canvas frames | one live iframe per screen, culled offscreen | **Keep** | Add snapshot tiles at far zoom and a live-frame budget. |
-| Styles | 83 CSS files, 5,520 lines; Ink and Ink v8 side by side | **Drop** | Rebuilt from the Paper tokens: one token file and a kit. Raw hex outside tokens fails lint. |
+| Styles | 83 CSS files, 5,520 lines; Ink and Ink v8 side by side | **Drop** | Rebuilt from the inspa tokens: one token file and a kit. Raw hex outside tokens fails lint. |
 | Presence | Cloud room in one process's memory (SSE + POST), cursors and focus only | **Rebuild** | A shared canvas document (Yjs) relayed by Cloud; cursors on the same socket. |
 | Names | 14 legacy-name files and shims (Inplace, Respa, Inseam, Inspa) | **Drop** | One name. Old project folders are not migrated. |
 | Repo and CI | private monorepo exporting to public; CI on the founder's Mac; custom merge train | **Rebuild** | This public repo is the source; GitHub-hosted Actions (free on public repos). |
@@ -53,7 +53,7 @@ One engine on the designer's machine; everything else is a view of it. A local d
 | `@inspa/overlay` | `packages/vite-plugin/src/overlay` | injected client: runtime source, hover, measure, text edit, presence pointers |
 | `@inspa/vite`, `@inspa/next` | `packages/vite-plugin`, `packages/next` | optional build plugins that stamp exact sources |
 | `@inspa/editor` | `packages/ui` | the editor, rebuilt on three stores and the kit |
-| `@inspa/kit` | new | Paper tokens and components on Base UI; also used by Cloud |
+| `@inspa/kit` | new | inspa tokens and components on Base UI; also used by Cloud |
 | `apps/desktop` | `apps/desktop` | Tauri shell, signing, auto-update, deep links |
 | `examples/ledgerly` | `examples/invoices` | the demo app and e2e target |
 

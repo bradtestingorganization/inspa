@@ -4,7 +4,7 @@
 
 Input is answered at once; animation explains the result. One easing family, transform and opacity only, every animation interruptible, none of it blocks the next click. Reduced motion keeps the meaning and drops the movement.
 
-## Motion tokens (add to the Paper tokens)
+## Motion tokens (add to the inspa tokens)
 ```css
 --dur-instant: 0ms; --dur-1: 80ms; --dur-2: 140ms; --dur-3: 220ms; --dur-4: 320ms; --dur-settle: 600ms;
 --ease-out: cubic-bezier(.2, .8, .2, 1);
