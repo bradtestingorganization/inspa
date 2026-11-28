@@ -130,6 +130,7 @@ test("the workspace by keyboard: focus order, palette, nudge and undo", async ({
       ["button", /back to the canvas$/],
       ["button", "Sessions"], // beside the session name: every session with its status (#1378)
       ["button", /^\//], // the page on the canvas, e.g. /invoices
+      ["button", /^(Simple|Pro)$/], // the Simple and Pro switch (#31)
       ["button", /^View /], // the view menu: zoom and overlays (ui-revamp §10.1)
       ["button", "Settings"], // the top bar's gear (#524)
       ["button", /^Share/], // Share: Inspa Cloud review links (ui-revamp §12.12)

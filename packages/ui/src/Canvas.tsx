@@ -84,6 +84,7 @@ import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicke
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
 import { Select } from "./kit/index.js";
 import { InspaHome } from "./shell/InspaHome.js";
+import { DepthSwitch } from "./modes/index.js"; // Simple and Pro (#31): the switch in the canvas bar too
 import { Menu as ShellMenu } from "./shell/Menu.js";
 import { Present } from "./Present.js";
 import { type ComponentAction, SystemView } from "./SystemView.js"; // the System tab
@@ -2010,6 +2011,7 @@ function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: o
           </button>
         </span>
         <span className="ip-topbar-spacer" />
+        <DepthSwitch />
         {people}
         {/* Ink v8: the zoom is "− 55% ▾ +": a step either way, and the menu (steps, fit, 50 / 100 / 200%, the gestures). */}
         <span className="ip-zoom-control" data-testid="canvas-zoom-control" hidden={page === "system"}>
