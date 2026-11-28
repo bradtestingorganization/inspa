@@ -634,14 +634,14 @@ describe("the overlay build copy", () => {
 
       const missing = spawnSync(process.execPath, [script, path.join(dir, "nowhere"), to], { encoding: "utf8" });
       expect(missing.status).toBe(1);
-      expect(missing.stderr).toContain("Build @inspa/vite-plugin first");
+      expect(missing.stderr).toContain("Build @inspa/overlay first");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("the overlay sources have no bare imports, so the browser can load the built modules as they are", () => {
-    const overlaySrc = path.resolve(here, "..", "..", "..", "vite-plugin", "src", "overlay");
+    const overlaySrc = path.resolve(here, "..", "..", "..", "overlay", "src");
     const bare: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
