@@ -43,7 +43,7 @@ import time
 LANES = ["platform", "engine", "editor", "kit", "drafts"]
 HOLDS = {"blocked", "needs-human", "parked", "epic"}
 PRIO = {"P1": 1, "P2": 2, "P3": 3}
-WIP_LIMIT = 4  # open PRs per lane before claims stop
+WIP_LIMIT = 6  # open PRs per lane before claims stop (two slots can run in one lane)
 # `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded (e2e/perf-budgets.json).
 REQUIRED_CHECKS = ["check", "perf"]
 FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
