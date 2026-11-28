@@ -161,15 +161,22 @@ describe("Y2K as accents only (#908)", () => {
     });
   }
 
+  // Text on solid blue is --on-sel (#130, DS-Dark: white on the lifted dark blue is 3.6:1). No stylesheet paints
+  // --ip-accent-hover, so the accent itself is the only solid blue text sits on.
   for (const [theme, vars] of Object.entries(themes)) {
-    it(`${theme}: --ip-on-accent keeps AA (4.5:1) on the accent and its hover`, () => {
-      const text = resolve(vars.get("--ip-on-accent")!, vars);
-      for (const bg of ["--ip-accent", "--ip-accent-hover"]) {
+    it(`${theme}: --on-sel keeps AA (4.5:1) on the accent`, () => {
+      const text = resolve(vars.get("--on-sel")!, vars);
+      for (const bg of ["--sel", "--ip-accent"]) {
         const fill = resolve(vars.get(bg)!, vars);
         expect(contrast(text, fill), `${text} on ${bg} ${fill}`).toBeGreaterThanOrEqual(4.5);
       }
     });
   }
+
+  it("no stylesheet paints the accent hover, so --on-sel has no other solid blue to read on", () => {
+    const users = guardedCss({ "tokens.css": "defines it", "theme-force.css": "generated from tokens.css" }).filter((f) => /var\(--ip-accent-hover\)/.test(read(f)));
+    expect(users).toEqual([]);
+  });
 
   it("paints gradients only on the logo, the Hand off shimmer and two neutral patterns", () => {
     const found: string[] = [];
