@@ -12,6 +12,8 @@ describe("createViewStore", () => {
     expect(s.leftCollapsed).toBe(false);
     expect(s.menu).toBeNull();
     expect(s.hover).toBeNull();
+    // The canvas's transient state (#15): no marquee, rename, Link, Present or Report.
+    expect([s.marquee, s.renaming, s.linkFrom, s.presenting, s.reportFor]).toEqual([null, null, null, null, null]);
     expect(s.leftWidth).toBe(VIEW_DEFAULTS.leftWidth);
   });
 

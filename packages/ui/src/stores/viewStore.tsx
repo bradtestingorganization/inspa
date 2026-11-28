@@ -1,5 +1,5 @@
 import { createContext, type DependencyList, type ReactNode, type SetStateAction, useContext, useEffect, useState } from "react";
-import type { Camera } from "../canvasModel.js";
+import type { Bounds, Camera } from "../canvasModel.js";
 import type { OutlineView } from "../CanvasOutline.js";
 import type { LeftTab } from "../shell/LeftPanel.js";
 import type { RightTab } from "../shell/RightPanel.js";
@@ -16,7 +16,8 @@ import { createStore, type StoreApi } from "zustand/vanilla";
  * Each owner opens its own scope (`ViewScope`): the canvas home view (the camera, and the canvas's outline tab,
  * palette and screen settings: the canvas lives as long as the home view does) and each editor (its panels and
  * menus). A scope lives exactly as long as the component that opens it, as the `useState` it replaces did: a
- * screen's editor opens with its panels as new.
+ * screen's editor opens with its panels as new. The canvas's own transient state (`CANVAS_TRANSIENT`) is cleared when
+ * the canvas unmounts (a trip to the full editor or a component view), so it comes back as new, as its `useState` did.
  */
 export interface ViewState {
   /** The canvas camera, kept by the home view so it survives a trip to the editor. Null = fit on first size. */
@@ -42,6 +43,17 @@ export interface ViewState {
   /** The layer row hovered in the Layers panel (the frame outlines it). */
   hover: string | null;
 
+  /** The canvas: the Shift+drag marquee (#330), in canvas px, while it is drawn. Only the marquee itself reads it. */
+  marquee: Bounds | null;
+  /** The canvas: the screen whose title is being renamed. */
+  renaming: string | null;
+  /** The canvas: the screen a Link (#331) starts from, while the next click picks where it goes. */
+  linkFrom: string | null;
+  /** The canvas: the flow being presented (#331). */
+  presenting: { flow: string } | null;
+  /** The canvas: the flow whose Report (#1379) is open. */
+  reportFor: string | null;
+
   setCamera: Setter<Camera | null>;
   setLeftTab: Setter<LeftTab>;
   setRightTab: Setter<RightTab>;
@@ -56,6 +68,11 @@ export interface ViewState {
   setPaletteOpen: Setter<boolean>;
   setScreenSettings: Setter<string | null>;
   setHover: Setter<string | null>;
+  setMarquee: Setter<Bounds | null>;
+  setRenaming: Setter<string | null>;
+  setLinkFrom: Setter<string | null>;
+  setPresenting: Setter<{ flow: string } | null>;
+  setReportFor: Setter<string | null>;
 }
 
 export type ViewMenu = "palette" | "cheatsheet";
@@ -80,7 +97,21 @@ export const VIEW_DEFAULTS: ViewData = {
   menu: null,
   screenSettings: null,
   hover: null,
+  marquee: null,
+  renaming: null,
+  linkFrom: null,
+  presenting: null,
+  reportFor: null,
 };
+
+/** The canvas's state that lives only while the canvas is mounted: `Canvas` puts it back to these on unmount. */
+export const CANVAS_TRANSIENT = {
+  marquee: null,
+  renaming: null,
+  linkFrom: null,
+  presenting: null,
+  reportFor: null,
+} satisfies Partial<ViewData>;
 
 export type ViewStore = StoreApi<ViewState>;
 
@@ -114,6 +145,11 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         }),
       setScreenSettings: setter("screenSettings"),
       setHover: setter("hover"),
+      setMarquee: setter("marquee"),
+      setRenaming: setter("renaming"),
+      setLinkFrom: setter("linkFrom"),
+      setPresenting: setter("presenting"),
+      setReportFor: setter("reportFor"),
     };
   });
 }
