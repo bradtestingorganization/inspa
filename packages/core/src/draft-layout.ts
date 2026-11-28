@@ -9,7 +9,7 @@
  *   vertical extents don't overlap, else into bands side by side (a `row`) where their horizontal
  *   extents don't overlap.
  * - Equal-sized items in 2+ rows and 2+ columns become a `grid`, at any depth (a heading above a
- *   2×3 set of tiles is a column of [item, grid]).
+ *   2×3 set of tiles is a column of [item, grid]; a sidebar beside a 2×2 set is a row of [item, grid]).
  * - Boxes that overlap so neither cut separates them are stacked in reading order (top-left first,
  *   ties by id) in a column with no gap. Nothing is ever dropped.
  * - Every gap and the root's padding snap to the nearest spacing token (`--space-*`, `--spacing-*`,
@@ -194,7 +194,7 @@ class Builder {
     if (stacked.length > 1) return this.flex(groupGrids(stacked), "column", path);
 
     const side = bands(items, "x");
-    if (side.length > 1) return this.flex(side, "row", path);
+    if (side.length > 1) return this.flex(groupGrids(side), "row", path);
 
     // Overlapping in both directions: kept, one after another in reading order.
     const ordered = [...items].sort(readingOrder);
@@ -232,13 +232,16 @@ class Builder {
   }
 }
 
-/** Consecutive stacked bands that together form a grid become one group (one grid child). */
-function groupGrids(stacked: DraftPlacement[][]): DraftPlacement[][] {
+/**
+ * Consecutive bands (stacked or side by side) that together form a grid become one group (one grid
+ * child), so a heading above tiles or a sidebar beside them is [item, grid].
+ */
+function groupGrids(bandsInOrder: DraftPlacement[][]): DraftPlacement[][] {
   const out: DraftPlacement[][] = [];
-  for (let i = 0; i < stacked.length; ) {
+  for (let i = 0; i < bandsInOrder.length; ) {
     let j = i;
-    while (j + 1 < stacked.length && asGrid(stacked.slice(i, j + 2).flat())) j++;
-    out.push(stacked.slice(i, j + 1).flat());
+    while (j + 1 < bandsInOrder.length && asGrid(bandsInOrder.slice(i, j + 2).flat())) j++;
+    out.push(bandsInOrder.slice(i, j + 1).flat());
     i = j + 1;
   }
   return out;

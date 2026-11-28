@@ -83,6 +83,21 @@ describe("inferDraftLayout", () => {
     });
   });
 
+  it("makes a sidebar beside a 2x2 grid a row of [item, grid]", () => {
+    const items = [box("side", 0, 0, 200, 216, "Sidebar")];
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) items.push(box(`t${r}${c}`, 216 + c * 116, r * 116, 100, 100, "Tile"));
+    const { root, offToken } = inferDraftLayout(items, SPACE);
+    expect(shape(root)).toEqual({
+      kind: "flex",
+      direction: "row",
+      gap: "--space-4",
+      align: "start",
+      justify: "start",
+      children: ["side", { kind: "grid", columns: 2, gap: "--space-4", children: ["t00", "t01", "t10", "t11"] }],
+    });
+    expect(offToken).toEqual([]);
+  });
+
   it("snaps a 17px gap beside --space-4: 16px to space-4", () => {
     const { root, offToken } = inferDraftLayout([box("a", 0, 0, 100, 50), box("b", 117, 0, 100, 50)], SPACE);
     expect(root).toMatchObject({ kind: "flex", direction: "row", gap: "--space-4" });
