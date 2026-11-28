@@ -1,0 +1,14 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [182,".ip-people",["display: inline-flex","align-items: center","flex: none","padding-right: var(--ip-space-4)"]],
+  [183,".ip-person",["display: inline-grid","place-items: center","flex: none","width: var(--ip-control-sm)","height: var(--ip-control-sm)","padding: 0","font-size: var(--ip-fs-xs)","font-weight: 600","color: var(--ip-on-accent)","border: 0","border-radius: var(--ip-radius-full)","box-shadow: 0 0 0 2px var(--ip-bg)","cursor: pointer"]],
+  [184,".ip-person + .ip-person",["margin-left: calc(-1 * var(--ip-space-6))"]],
+  [185,".ip-person:disabled",["cursor: default","opacity: 1"]],
+  [186,".ip-person[data-here]",["box-shadow: 0 0 0 2px var(--ip-bg), 0 0 0 4px var(--ip-border-strong)"]],
+  [187,".ip-person:focus-visible",["box-shadow: var(--ip-focus-ring)"]],
+  [188,".ip-person--more",["color: var(--ip-text)","background: var(--ip-fill-pressed)","cursor: default"]],
+  [189,".ip-screen-people",["display: inline-flex","align-items: center","flex: none"]],
+  [190,".ip-person--sm",["width: var(--ip-space-16)","height: var(--ip-space-16)","font-size: var(--ip-fs-xs)","box-shadow: 0 0 0 1px var(--ip-bg)"]]
+ ]
+}

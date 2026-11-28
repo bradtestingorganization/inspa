@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cssFiles, INK_AREAS } from "./test/css.js";
+import { cssFiles, INK_AREAS, INK_V8_AREAS } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(here, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -142,7 +142,7 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
   const rule = (css: string, sel: string) => css.match(new RegExp(`(?:^|[}\\s;])${esc(sel)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
   const keyframes = (css: string, name: string) => css.match(new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?\\})\\s*\\}`))?.[1] ?? "";
   const animated = mediaBlock(motion, "(prefers-reduced-motion: no-preference)");
-  const inkV8Css = read("ink-v8.css");
+  const inkV8Css = read("canvas-motion.css");
   const inkV8 = mediaBlock(inkV8Css.slice(inkV8Css.indexOf(".ip-palette.ip-omni {")), "(prefers-reduced-motion: no-preference)");
 
   it("menus and popovers scale .97→1 and fade in 80 ms, ease-out, from the trigger's corner", () => {
@@ -196,7 +196,7 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
   // Nothing animates layout. These are the transitions and keyframes that still move a layout property; the list only
   // shrinks (the dock's fold and the agent-landed sweep are their own slices, written down on #25).
   const LAYOUT = /^(width|height|min-width|min-height|max-width|max-height|top|left|right|bottom|inset|margin[\w-]*|padding[\w-]*|flex[\w-]*|gap)$/;
-  const KNOWN = ["ink-v8.css transition max-width", "ink-v8.css transition width", "ink-v8.css transition min-height", "spark.css @keyframes ip-land-sweep left"];
+  const KNOWN = ["dock-open.css transition max-width", "dock-open.css transition width", "dock-open.css transition min-height", "spark.css @keyframes ip-land-sweep left"];
   it("no new transition or keyframes moves a layout property (width, height, top, left, margin, ...)", () => {
     const found = new Set<string>();
     for (const { file, css } of everySheet()) {
@@ -215,7 +215,7 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
 });
 
 // The omnibar's reveal and the agent-landed sweep (#25): motion-moments.css loads after the Ink sheets (the area files
-// ink.css was split into, #26, and ink-v8.css) and replaces their clip-path reveal (380 ms, literal curve) and their `left` sweep (900 ms) with transform and opacity on tokens.
+// ink.css and ink-v8.css were split into, #26) and replaces their clip-path reveal (380 ms, literal curve) and their `left` sweep (900 ms) with transform and opacity on tokens.
 describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
   const moments = read("motion-moments.css");
   const animated = mediaBlock(moments, "(prefers-reduced-motion: no-preference)");
@@ -223,16 +223,16 @@ describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
   const rule = (css: string, sel: string) => css.match(new RegExp(`(?:^|[}\\s;])${esc(sel)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
   const imports = [...styles.matchAll(/@import\s+"\.\/([\w-]+\.css)";/g)].map((m) => m[1]!);
 
-  it("loads after the ink.css area files and ink-v8.css, so it wins where its selectors tie with theirs", () => {
+  it("loads after the ink.css and ink-v8.css area files, so it wins where its selectors tie with theirs", () => {
     const at = imports.indexOf("motion-moments.css");
-    for (const area of [...INK_AREAS, "ink-v8.css"]) {
+    for (const area of [...INK_AREAS, ...INK_V8_AREAS]) {
       expect(imports, area).toContain(area);
       expect(at, area).toBeGreaterThan(imports.indexOf(area));
     }
     // The rules it overrides have exactly these selectors, so specificity ties and the import order decides.
-    const inkV8 = read("ink-v8.css");
-    expect(inkV8).toMatch(/\.ip-palette\.ip-omni\s*\{\s*animation:/);
-    expect(inkV8).toMatch(/\.ip-dock-ask:not\(\[hidden\]\)\s*\{\s*animation:/);
+    // ink-v8.css's two moved to its area files, canvas-motion.css and dock-open.css (#26).
+    expect(read("canvas-motion.css")).toMatch(/\.ip-palette\.ip-omni\s*\{\s*animation:/);
+    expect(read("dock-open.css")).toMatch(/\.ip-dock-ask:not\(\[hidden\]\)\s*\{\s*animation:/);
     // The land sweep moved from ink.css to its area file, spark.css (#26).
     expect(read("spark.css")).toMatch(/\.ip-land-sweep::after\s*\{\s*animation:/);
   });

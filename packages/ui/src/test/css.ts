@@ -16,6 +16,15 @@ export const INK_AREAS = [
   "omnibar.css", "flow-report.css", "plan-list.css", "tickets.css",
 ] as const;
 
+/** The stylesheets ink-v8.css was split into (#26), each one contiguous run of it, rules verbatim; styles.css imports them, in this order, where ink-v8.css was. */
+export const INK_V8_AREAS = [
+  "dock.css", "chrome-heads.css", "main-menu.css", "tour.css", "activity.css", "scratch.css", "share.css", "design-scope.css",
+  "people.css", "tour-demo.css", "splash.css", "scratch-images.css", "composer-controls.css", "design-head.css", "quick-design.css",
+  "outline-tabs.css", "dock-narrow.css", "focus.css", "canvas-panel.css", "canvas-menus.css", "canvas-motion.css", "change-cards.css",
+  "check-badge.css", "option-frames.css", "run-strip.css", "dock-open.css", "frame-heads.css", "design-scope-control.css",
+  "home-bar.css", "change-groups.css",
+] as const;
+
 /** Every stylesheet in packages/ui/src (`src/*.css`), sorted by name. */
 export function cssFiles(): string[] {
   return readdirSync(SRC)

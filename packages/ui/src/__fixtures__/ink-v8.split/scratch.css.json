@@ -1,0 +1,29 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [144,".ip-scratch-note",["position: absolute","display: flex","flex-direction: column","gap: var(--ip-space-12)","padding: var(--ip-space-24)","background: color-mix(in srgb, var(--ip-warn-soft) 60%, var(--ip-bg))","border-radius: var(--ip-radius-xl)","box-shadow: var(--ip-shadow-md)","cursor: grab"]],
+  [145,".ip-scratch-note-text",["flex: 1 1 auto","min-height: 0","padding: 0","font: inherit","font-size: var(--ip-fs-2xl)","line-height: 1.35","color: var(--ip-text)","background: none","border: 0","resize: none","cursor: text"]],
+  [146,".ip-scratch-note-text:focus-visible",["outline: none","box-shadow: var(--ip-focus-ring)"]],
+  [147,".ip-scratch-by",["font-size: var(--ip-fs-lg)","font-weight: 600","color: var(--ip-warn)"]],
+  [148,".ip-scratch-x",["position: absolute","top: var(--ip-space-8)","right: var(--ip-space-8)","display: grid","place-items: center","width: var(--ip-control-lg)","height: var(--ip-control-lg)","padding: 0","color: var(--ip-text-2)","background: var(--ip-bg)","border: 0","border-radius: var(--ip-radius-full)","box-shadow: var(--ip-shadow-sm)","cursor: pointer"]],
+  [149,".ip-scratch-x:focus-visible",["outline: none","box-shadow: var(--ip-focus-ring)"]],
+  [150,".ip-scratch-draft",["position: absolute"]],
+  [151,".ip-scratch-head",["position: absolute","left: 0","bottom: 100%","display: flex","align-items: center","gap: var(--ip-space-6)","height: var(--ip-control-lg)","padding-bottom: var(--ip-space-6)","transform-origin: 0 100%","white-space: nowrap","cursor: grab"]],
+  [152,".ip-scratch-name",["width: 160px","height: var(--ip-control-sm)","padding: 0 var(--ip-space-6)","font: inherit","font-size: var(--ip-fs-sm)","font-weight: 600","color: var(--ip-text)","background: transparent","border: 1px solid transparent","border-radius: var(--ip-radius-md)"]],
+  [153,".ip-scratch-name:hover",["border-color: var(--ip-border)"]],
+  [154,".ip-scratch-name:focus-visible",["outline: none","background: var(--ip-bg)","box-shadow: var(--ip-focus-ring)"]],
+  [155,".ip-scratch-meta",["font-size: var(--ip-fs-xs)","color: var(--ip-text-2)"]],
+  [156,".ip-scratch-head .ip-toggle, .ip-scratch-head .ip-submit",["min-height: var(--ip-control-sm)","padding: 0 var(--ip-space-8)","font-size: var(--ip-fs-xs)"]],
+  [157,".ip-scratch-body",["position: absolute","inset: 0","background: var(--ip-bg)","box-shadow: 0 0 0 1px var(--ip-border), var(--ip-shadow-sm)"]],
+  [158,".ip-scratch-body::before",["content: \"\"","position: absolute","inset: var(--ip-space-24)","border: 2px dashed var(--ip-border-strong)","border-radius: var(--ip-radius-xl)","pointer-events: none"]],
+  [159,".ip-scratch-hint",["position: absolute","left: 50%","top: 50%","transform: translate(-50%, -50%)","display: flex","flex-direction: column","align-items: center","gap: var(--ip-space-12)","width: min(560px, 80%)","text-align: center","color: var(--ip-text-2)"]],
+  [160,".ip-scratch-hint strong",["font-size: var(--ip-fs-3xl)","color: var(--ip-text)"]],
+  [161,".ip-scratch-hint span",["font-size: var(--ip-fs-xl)","line-height: 1.45"]],
+  [162,".ip-scratch-block",["position: absolute","display: flex","align-items: center","justify-content: center","padding: var(--ip-space-12)","background: var(--ip-bg)","border: 2px dashed var(--ip-border-strong)","border-radius: var(--ip-radius-xl)"]],
+  [163,".ip-scratch-block:hover",["border-color: var(--ip-text-2)"]],
+  [164,".ip-scratch-block-label",["width: 100%","font: inherit","font-size: var(--ip-fs-2xl)","font-weight: 500","text-align: center","color: var(--ip-text)","background: none","border: 0"]],
+  [165,".ip-scratch-block-label:focus-visible",["outline: none","box-shadow: var(--ip-focus-ring)"]],
+  [166,".ip-scratch-block .ip-scratch-x",["top: calc(-1 * var(--ip-space-16))","right: calc(-1 * var(--ip-space-16))","display: none"]],
+  [167,".ip-scratch-block:hover .ip-scratch-x, .ip-scratch-block:focus-within .ip-scratch-x",["display: grid"]]
+ ]
+}

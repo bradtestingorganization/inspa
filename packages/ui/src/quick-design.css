@@ -1,0 +1,12 @@
+/* The Design tab's token chips (QuickDesign.tsx). Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* ---------- The Design tab's token chips, as in the canvas prototype (Ink v8 B5/B7) ---------- */
+.ip-quick { display: flex; flex-direction: column; }
+.ip-quick-section { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-12); border-top: 1px solid var(--ip-border); }
+.ip-quick-section h3 { margin: 0; font-size: var(--ip-fs-sm); font-weight: 600; }
+.ip-quick-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: var(--ip-space-8); }
+.ip-quick-label { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-quick-control { display: flex; flex-direction: column; gap: var(--ip-space-4); min-width: 0; }
+.ip-quick-field { display: flex; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-quick-field > .ip-fsel { flex: 1 1 0; }
+.ip-quick-meta { margin: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-quick-more { display: flex; flex-wrap: wrap; gap: var(--ip-space-6); }

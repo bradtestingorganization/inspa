@@ -76,8 +76,38 @@
 @import "./tidy.css";
 @import "./draw.css";
 @import "./token-impact.css";
-/* Ink v8 (the inspa canvas design): the dock (tools and composer in one bar), the Review tab, the canvas home dock. */
-@import "./ink-v8.css";
+/* ink-v8.css's rules (the inspa canvas design: the dock, the Review tab, the canvas home dock), by area (#26): each file
+   is one run of it, so in this order they are ink-v8.css line for line, at its place in the cascade. */
+@import "./dock.css";
+@import "./chrome-heads.css";
+@import "./main-menu.css";
+@import "./tour.css";
+@import "./activity.css";
+@import "./scratch.css";
+@import "./share.css";
+@import "./design-scope.css";
+@import "./people.css";
+@import "./tour-demo.css";
+@import "./splash.css";
+@import "./scratch-images.css";
+@import "./composer-controls.css";
+@import "./design-head.css";
+@import "./quick-design.css";
+@import "./outline-tabs.css";
+@import "./dock-narrow.css";
+@import "./focus.css";
+@import "./canvas-panel.css";
+@import "./canvas-menus.css";
+@import "./canvas-motion.css";
+@import "./change-cards.css";
+@import "./check-badge.css";
+@import "./option-frames.css";
+@import "./run-strip.css";
+@import "./dock-open.css";
+@import "./frame-heads.css";
+@import "./design-scope-control.css";
+@import "./home-bar.css";
+@import "./change-groups.css";
 @import "./focus-host.css";
 /* Ink v8: groups with kinds (B2) and drawing on the empty canvas (H3). */
 @import "./canvas-groups.css";

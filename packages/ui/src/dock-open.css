@@ -1,0 +1,48 @@
+/* The dock fills when you write, and the Ask tray above it. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* ---------- The dock fills when you write (Ink v8, the prototype's omni-open) ----------
+   Click into the composer and the bar becomes a text bar: the tools fold to nothing and fade, the dock widens to 780px
+   and the field grows to 44px with larger type. It folds back when you leave it empty. In the editor the dock is open
+   while its field has focus (data-open, set by useDockOpen) or holds text; on the canvas home, while the omnibar that
+   the resting bar opened is up. The moves are the prototype's (320ms, the field's 300ms spring), on the motion tokens,
+   so reduced motion snaps. */
+.ip-dock { interpolate-size: allow-keywords; }
+.ip-dock:not(.ip-dock--home) > .ip-dock-stack { transition: max-width calc(var(--dur-base) + var(--dur-1) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ip-dock--home { transition: width calc(var(--dur-base) + var(--dur-1) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* Leaving the field, the tools come straight back: no wait before they show (they used to fade in after 200ms and
+   take 400ms in all, which read as the bar lagging behind). */
+.ip-dock .ip-dockbar > :is(.ip-tools, .ip-undo-redo) {
+  width: auto; visibility: visible;
+  transition: width var(--dur-1) ease-out, opacity var(--dur-1) ease;
+}
+.ip-dock .ip-promptbar, .ip-dock .ip-omnibar-rest, .ip-dock .ip-omnibar-open {
+  transition: min-height calc(var(--dur-base) + var(--dur-1)) cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))) > .ip-dock-stack { max-width: 780px; }
+.ip-home:has(.ip-palette.ip-omni) .ip-dock--home { width: min(780px, calc(100% - var(--ip-space-32))); }
+:is(.ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))), .ip-home:has(.ip-palette.ip-omni) .ip-dock--home) .ip-dockbar > :is(.ip-tools, .ip-undo-redo) {
+  width: 0; min-width: 0; overflow: hidden; opacity: 0; visibility: hidden; pointer-events: none;
+  transition: width calc(var(--dur-base) + var(--dur-1) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1), opacity calc(var(--dur-1) * 2.5) ease, visibility calc(var(--dur-base) + var(--dur-1) * 1.25);
+}
+:is(.ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))), .ip-home:has(.ip-palette.ip-omni) .ip-dock--home) .ip-dockbar > .ip-toolbar-sep { display: none; }
+.ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))) .ip-promptbar { min-height: calc(var(--ip-control-lg) + var(--ip-space-12)); background: var(--ip-bg); }
+.ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))) .ip-composer-card .ip-input.ip-input { height: calc(var(--ip-control-lg) + var(--ip-space-12)); font-size: var(--ip-fs-lg); }
+.ip-home:has(.ip-palette.ip-omni) .ip-dock--home :is(.ip-omnibar-rest, .ip-omnibar-open) { min-height: calc(var(--ip-control-lg) + var(--ip-space-12)); background: var(--ip-bg); }
+.ip-home:has(.ip-palette.ip-omni) .ip-dock--home .ip-omnibar-text { font-size: var(--ip-fs-lg); }
+/* The Ask tray (DockAsk.tsx): while you write in the editor's composer, the omnibar's Ask options grow out of the dock,
+   just above the bar, as the prototype's #omni: chips, Ask / Options / Ticket, Recent, then the keys. */
+.ip-dock-ask {
+  display: flex; flex-direction: column; width: 100%; max-height: min(440px, calc(100vh - 220px)); padding: var(--ip-space-6);
+  background: var(--ip-bg); border-radius: var(--ip-radius-xl); box-shadow: var(--ip-shadow-lg); transform-origin: 50% 100%;
+}
+.ip-dock-ask[hidden] { display: none; }
+.ip-dock-ask .ip-omni-chips { padding: 0 var(--ip-space-6) var(--ip-space-6); border-bottom: 1px solid var(--ip-border); }
+.ip-dock-ask .ip-omni-chip[data-off] { color: var(--ip-muted); font-weight: 400; }
+.ip-dock-ask-hint { margin-left: auto; font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-dock-ask .ip-palette-list { flex: 1 1 auto; min-height: 0; padding: var(--ip-space-4) 0; }
+.ip-dock-ask .ip-palette-item { width: 100%; font: inherit; color: var(--ip-text); text-align: left; background: none; border: 0; }
+.ip-dock-ask .ip-palette-item:hover { background: var(--ip-hover); }
+.ip-dock-ask .ip-palette-item:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-dock-ask .ip-omni-foot { min-height: 0; padding: var(--ip-space-6) var(--ip-space-6) 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-dock-ask:not([hidden]) { animation: ip-omni-reveal 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+}

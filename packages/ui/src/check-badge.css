@@ -1,0 +1,9 @@
+/* The frame header's check badge, and its open menu above the screens around it. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* A screen header's open ⋯ menu is not clipped by the header, and sits above the screens around it. */
+.ip-screen-title:has(.ip-menu[data-open]), .ip-screen-title:has(.ip-menu[data-open]) .ip-title-actions { z-index: var(--ip-z-raised); overflow: visible; }
+.ip-screen:has(.ip-menu[data-open]) { z-index: var(--ip-z-raised); }
+/* The frame header's check badge (Ink v8, B11): "N off-system" in warn, "On system" in ok, as in the prototype. */
+.ip-check-badge { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 var(--ip-space-6); font: inherit; font-size: var(--ip-fs-xs); font-weight: 500; white-space: nowrap; border: 0; border-radius: var(--ip-radius-sm); cursor: pointer; }
+/* On the canvas's grey a tinted fill is too dark for the text (3.6:1): the badge sits on the surface, tinted at its edge. */
+.ip-check-badge[data-state="warn"] { color: var(--ip-warn); background: var(--ip-bg); box-shadow: inset 0 0 0 1px var(--ip-warn-soft); }
+.ip-check-badge[data-state="ok"] { color: var(--ip-ok); background: var(--ip-bg); box-shadow: inset 0 0 0 1px var(--ip-ok-soft); }

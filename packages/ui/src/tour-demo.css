@@ -1,0 +1,16 @@
+/* Watch the tour: the spotlight and its caption. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* ---------- Watch the tour (§12.9): a spotlight on where each step happens, with its line ---------- */
+.ip-tourdemo { position: fixed; inset: 0; z-index: var(--ip-z-tooltip); pointer-events: none; }
+.ip-tourdemo-dim { position: fixed; inset: 0; background: var(--ip-scrim); }
+.ip-tourdemo-ring { position: fixed; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-focus-ring), 0 0 0 100vmax var(--ip-scrim); }
+.ip-tourdemo-cap { position: fixed; display: flex; flex-direction: column; gap: var(--ip-space-8); width: 320px; padding: var(--ip-space-12) var(--ip-space-16); color: var(--ip-text); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-lg); pointer-events: auto; }
+.ip-tourdemo-cap p { margin: 0; font-size: var(--ip-fs-md); font-weight: 500; }
+.ip-tourdemo-count { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-tourdemo-bar { height: 2px; overflow: hidden; background: var(--ip-fill); border-radius: var(--ip-radius-full); }
+.ip-tourdemo-bar span { display: block; height: 100%; background: var(--ip-text); transform-origin: 0 50%; }
+.ip-tourdemo-actions { display: flex; align-items: center; gap: var(--ip-space-4); }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-tourdemo-bar span { animation: ip-tourdemo-fill 4s linear both; }
+  .ip-tourdemo-bar span[data-paused] { animation-play-state: paused; }
+}
+@keyframes ip-tourdemo-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }

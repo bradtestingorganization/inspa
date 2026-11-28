@@ -1,0 +1,11 @@
+/* Who else is here: avatars in the top bar and on a frame's header. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* ---------- Who else is here (§12.14): avatars in the top bar and on a frame's header ---------- */
+.ip-people { display: inline-flex; align-items: center; flex: none; padding-right: var(--ip-space-4); }
+.ip-person { display: inline-grid; place-items: center; flex: none; width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0; font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-on-accent); border: 0; border-radius: var(--ip-radius-full); box-shadow: 0 0 0 2px var(--ip-bg); cursor: pointer; }
+.ip-person + .ip-person { margin-left: calc(-1 * var(--ip-space-6)); }
+.ip-person:disabled { cursor: default; opacity: 1; }
+.ip-person[data-here] { box-shadow: 0 0 0 2px var(--ip-bg), 0 0 0 4px var(--ip-border-strong); }
+.ip-person:focus-visible { box-shadow: var(--ip-focus-ring); }
+.ip-person--more { color: var(--ip-text); background: var(--ip-fill-pressed); cursor: default; }
+.ip-screen-people { display: inline-flex; align-items: center; flex: none; }
+.ip-person--sm { width: var(--ip-space-16); height: var(--ip-space-16); font-size: var(--ip-fs-xs); box-shadow: 0 0 0 1px var(--ip-bg); }

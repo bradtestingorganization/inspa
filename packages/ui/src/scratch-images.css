@@ -1,0 +1,6 @@
+/* Scratch reference images. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* Scratch reference images (§12.11): the picture at its own shape, labelled as not code. */
+.ip-scratch-image { position: absolute; display: flex; flex-direction: column; background: var(--ip-bg); border-radius: var(--ip-radius-md); box-shadow: var(--ip-shadow-md); cursor: grab; }
+.ip-scratch-image img { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; border-radius: var(--ip-radius-md) var(--ip-radius-md) 0 0; pointer-events: none; user-select: none; }
+.ip-scratch-image .ip-scratch-by { padding: var(--ip-space-4) var(--ip-space-8); }
+.ip-scratch-image .ip-scratch-x { position: absolute; top: var(--ip-space-4); right: var(--ip-space-4); }

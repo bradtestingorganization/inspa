@@ -1,0 +1,13 @@
+/* Share and you: the avatar and the Share menu. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* Share and "you" (Ink v8, §12.12). */
+.ip-avatar > svg { width: 12px; height: 12px; }
+.ip-avatar { display: inline-grid; place-items: center; flex: none; width: var(--ip-control-sm); height: var(--ip-control-sm); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-on-primary); background: var(--ip-primary); border-radius: var(--ip-radius-full); box-shadow: 0 0 0 2px var(--ip-bg); }
+.ip-menu-trigger.ip-share-btn { gap: var(--ip-space-6); height: var(--ip-control-md); padding: 0 var(--ip-space-12); font-weight: 500; color: var(--ip-text); background: var(--ip-fill); }
+.ip-menu-trigger.ip-share-btn > svg { width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-text); }
+.ip-share-pop { display: flex; flex-direction: column; gap: var(--ip-space-6); width: 300px; padding: var(--ip-space-8); white-space: normal; }
+.ip-share-pop p { margin: 0; }
+.ip-share-dim { color: var(--ip-text-2); }
+.ip-share-dim code { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); /* allow-mono: path -- the Cloud address */ }
+.ip-share-error { color: var(--ip-danger); }
+.ip-share-ws { display: flex; flex-direction: column; }
+.ip-share-pop a.ip-live-pop-item { text-decoration: none; }
