@@ -41,6 +41,21 @@ const dimmedScreens = () =>
     .getAllByTestId("canvas-screen")
     .filter((el) => el.hasAttribute("data-dim"))
     .map((el) => el.getAttribute("data-route"));
+/**
+ * Frames start a few at a time (the load queue, ./canvasLoad.ts: half the machine's cores, at least 2), and the next
+ * ones start as those load. jsdom never loads a frame, so say each started one loaded until every screen has one.
+ */
+function loadFrames() {
+  const loaded = new Set<HTMLIFrameElement>();
+  for (;;) {
+    const fresh = [...document.querySelectorAll("iframe")].filter((f) => !loaded.has(f));
+    if (!fresh.length) return;
+    for (const f of fresh) {
+      loaded.add(f);
+      fireEvent.load(f);
+    }
+  }
+}
 
 describe("Only screens this session changed", () => {
   it("is off at first; on, it dims the screens the session didn't change (a query is the same page)", () => {
@@ -60,16 +75,13 @@ describe("Only screens this session changed", () => {
     expect(dimmedScreens()).toEqual([]);
   });
 
-  // Quarantined at import (fails deterministically on the imported tree: the selected screen has no live frame in jsdom).
-  // Platform ticket "Unquarantine the import's failing test" fixes the cause and removes this skip.
-  it.skip("a screen whose app redirected to a changed page is not dimmed (the frame says where it landed)", () => {
+  it("a screen whose app redirected to a changed page is not dimmed (the frame says where it landed)", () => {
     canvas({ changedRoutes: ["/invoices"] });
     fireEvent.click(screen.getByRole("checkbox", { name: "Only screens this session changed" }));
     expect(dimmedScreens()).toEqual(["/settings", "/"]);
     // The `/` screen's live frame reports that the app took it to /invoices.
     const root = screen.getAllByTestId("canvas-screen").find((el) => el.getAttribute("data-route") === "/")!;
-    // The selected screen always keeps a live frame.
-    fireEvent.pointerDown(root);
+    loadFrames();
     const frame = root.querySelector("iframe");
     expect(frame?.contentWindow).toBeTruthy();
     act(() => {
