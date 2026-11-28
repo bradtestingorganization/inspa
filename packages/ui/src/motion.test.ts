@@ -122,3 +122,166 @@ describe("micro-interactions (#744)", () => {
     }
   });
 });
+
+/** Every stylesheet under src (nested ones included), comments stripped, as paths relative to src. */
+const everySheet = (dir = here): { file: string; css: string }[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? e.name === "node_modules"
+        ? []
+        : everySheet(join(dir, e.name))
+      : e.name.endsWith(".css")
+        ? [{ file: relative(here, join(dir, e.name)), css: readFileSync(join(dir, e.name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "") }]
+        : [],
+  );
+
+// The motion pass (#25): select, menus, dialogs and toasts, against docs/polish.md's "Every moment" table.
+describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /** The declarations of the rule whose selector is exactly `sel` in `css`. */
+  const rule = (css: string, sel: string) => css.match(new RegExp(`(?:^|[}\\s;])${esc(sel)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+  const keyframes = (css: string, name: string) => css.match(new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?\\})\\s*\\}`))?.[1] ?? "";
+  const animated = mediaBlock(motion, "(prefers-reduced-motion: no-preference)");
+  const inkV8Css = read("ink-v8.css");
+  const inkV8 = mediaBlock(inkV8Css.slice(inkV8Css.indexOf(".ip-palette.ip-omni {")), "(prefers-reduced-motion: no-preference)");
+
+  it("menus and popovers scale .97→1 and fade in 80 ms, ease-out, from the trigger's corner", () => {
+    expect(keyframes(motion, "ip-menu-popin")).toMatch(/from\s*\{\s*opacity:\s*0;\s*transform:\s*scale\(0\.97\);\s*\}/);
+    const menu = rule(inkV8, ".ip-menu[data-open] > .ip-menu-pop");
+    expect(decl(menu, "animation")).toBe("ip-menu-popin var(--dur-1) var(--ease-out) both");
+    expect(decl(menu, "transform-origin")).toBe("top left");
+    expect(decl(rule(inkV8, '.ip-menu[data-open] > .ip-menu-pop[data-align="end"]'), "transform-origin")).toBe("top right");
+    expect(decl(rule(inkV8, ".ip-dock .ip-menu[data-open] > .ip-menu-pop"), "transform-origin")).toBe("bottom left");
+    // Anchored popovers (audit, eyedropper and friends, @ mentions) share the menus' keyframes, each from its anchor corner.
+    expect(decl(rule(animated, ".ip-audit, .ip-eye, .ip-mention"), "animation")).toBe("ip-menu-popin var(--dur-1) var(--ease-out) both");
+    expect(decl(rule(animated, ".ip-audit"), "transform-origin")).toBe("top right");
+    expect(decl(rule(animated, ".ip-eye, .ip-replace, .ip-swap, .ip-cm"), "transform-origin")).toBe("top left");
+    expect(animated).toMatch(/\}\s*\.ip-mention\s*\{\s*transform-origin:\s*bottom left;\s*\}/);
+    expect(keyframes(motion, "ip-pop-in")).toBe("");
+    expect(decl(rule(mediaBlock(read("element-bar.css"), "(prefers-reduced-motion: no-preference)"), ".ip-ebar"), "animation")).toBe("ip-menu-popin var(--dur-1) var(--ease-out) both");
+    // The kit's Base UI popups (Menu, Select, Popover): 80 ms in, 60 ms out, none when one of a group is already open.
+    expect(decl(rule(animated, ".ip-kit-popup"), "transition")).toBe("opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out)");
+    expect(decl(rule(animated, ".ip-kit-popup[data-ending-style]"), "transition-duration")).toBe("calc(var(--dur-1) * 0.75)");
+    expect(animated).toMatch(/:is\(\.ip-kit-popup, \.ip-kit-tooltip\)\[data-instant\]\s*\{\s*transition:\s*none;/);
+  });
+
+  it("dialogs rise 8 px and fade in 220 ms, ease-out, with the backdrop; kit dialogs close in 140 ms", () => {
+    expect(keyframes(motion, "ip-dialog-in")).toMatch(/from\s*\{\s*opacity:\s*0;\s*transform:\s*translateY\(8px\);\s*\}/);
+    expect(decl(rule(animated, ".ip-compare, .ip-palette"), "animation")).toBe("ip-dialog-in var(--dur-3) var(--ease-out) both");
+    expect(decl(rule(animated, ".ip-compare-backdrop"), "animation")).toBe("ip-fade-in var(--dur-3) var(--ease-out) both");
+    expect(decl(rule(animated, ".ip-kit-dialog"), "transition")).toBe("opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out)");
+    expect(decl(rule(animated, ".ip-kit-dialog[data-ending-style]"), "transition-duration")).toBe("var(--dur-2)");
+    expect(decl(rule(animated, ".ip-kit-backdrop"), "transition")).toBe("opacity var(--dur-3) var(--ease-out)");
+    expect(decl(rule(animated, ".ip-kit-backdrop[data-ending-style]"), "transition-duration")).toBe("var(--dur-2)");
+  });
+
+  it("toasts rise 12 px and fade in 220 ms, ease-out", () => {
+    expect(keyframes(motion, "ip-toast-in")).toMatch(/from\s*\{\s*opacity:\s*0;\s*transform:\s*translateY\(12px\);\s*\}/);
+    for (const sel of ['.ip-status[data-state="done"], .ip-status[data-state="error"]', ".ip-board-status:not(:empty)"]) {
+      expect(decl(rule(animated, sel), "animation"), sel).toBe("ip-toast-in var(--dur-3) var(--ease-out) both");
+    }
+    expect(decl(rule(read("change-undo.css"), ".ip-change-toast"), "animation")).toBe("ip-toast-in var(--dur-3) var(--ease-out) both");
+  });
+
+  it("each keyframes name is defined once across the editor's stylesheets", () => {
+    const seen = new Map<string, string>();
+    for (const { file, css } of everySheet()) {
+      for (const [, name] of css.matchAll(/@keyframes\s+([\w-]+)/g)) {
+        expect(seen.get(name!), `${name} in ${file} and ${seen.get(name!)}`).toBeUndefined();
+        seen.set(name!, file);
+      }
+    }
+  });
+
+  // Nothing animates layout. These are the transitions and keyframes that still move a layout property; the list only
+  // shrinks (the dock's fold and the agent-landed sweep are their own slices, written down on #25).
+  const LAYOUT = /^(width|height|min-width|min-height|max-width|max-height|top|left|right|bottom|inset|margin[\w-]*|padding[\w-]*|flex[\w-]*|gap)$/;
+  const KNOWN = ["ink-v8.css transition max-width", "ink-v8.css transition width", "ink-v8.css transition min-height", "ink.css @keyframes ip-land-sweep left"];
+  it("no new transition or keyframes moves a layout property (width, height, top, left, margin, ...)", () => {
+    const found = new Set<string>();
+    for (const { file, css } of everySheet()) {
+      for (const [, value] of css.matchAll(/(?:^|[;{\s])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
+        for (const part of value!.split(",")) {
+          const prop = part.trim().split(/\s+/)[0]!;
+          if (LAYOUT.test(prop) || prop === "all") found.add(`${file} transition ${prop}`);
+        }
+      }
+      for (const [, name, body] of css.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?\})\s*\}/g)) {
+        for (const [, prop] of body!.matchAll(/([a-z-]+)\s*:/g)) if (LAYOUT.test(prop!)) found.add(`${file} @keyframes ${name} ${prop}`);
+      }
+    }
+    expect([...found].sort()).toEqual([...KNOWN].sort());
+  });
+});
+
+describe("motion.ts one-offs (#25)", () => {
+  it("DUR and EASE are the motion tokens of tokens.css", async () => {
+    const { DUR, EASE } = await import("./motion.js");
+    for (const [k, ms] of Object.entries(DUR)) expect(decl(tokens, `--dur-${k}`), k).toBe(`${ms}ms`);
+    expect(decl(tokens, "--ease-out")).toBe(EASE.out);
+    expect(decl(tokens, "--ease-in-out")).toBe(EASE.inOut);
+    expect(decl(tokens, "--ease-exit")).toBe(EASE.exit);
+  });
+
+  type Call = { keyframes: Keyframe[]; options: KeyframeAnimationOptions };
+  /** Runs `run` with motion allowed and Element.animate recorded (each animation finishes on the next microtask). */
+  const withMotion = async (run: (calls: Call[]) => Promise<void>) => {
+    const calls: Call[] = [];
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    const had = Object.prototype.hasOwnProperty.call(proto, "animate");
+    const prev = proto.animate;
+    const prevMatch = window.matchMedia;
+    proto.animate = function (keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+      calls.push({ keyframes, options });
+      const anim = { onfinish: null as null | (() => void) };
+      queueMicrotask(() => anim.onfinish?.());
+      return anim;
+    };
+    window.matchMedia = ((q: string) => ({ matches: false, media: q })) as unknown as typeof window.matchMedia;
+    try {
+      await run(calls);
+    } finally {
+      if (had) proto.animate = prev;
+      else delete proto.animate;
+      window.matchMedia = prevMatch;
+      document.querySelectorAll(".ip-ghost, .ip-spk").forEach((n) => n.remove());
+    }
+  };
+  const onlyTransformOpacity = (calls: Call[]) => {
+    for (const { keyframes } of calls) for (const kf of keyframes) for (const k of Object.keys(kf)) expect(["transform", "opacity", "offset"]).toContain(k);
+  };
+
+  it("ghost() keeps the source's size and scales to the target: transform and opacity only, on the in-out curve", async () => {
+    const { ghost, EASE } = await import("./motion.js");
+    await withMotion(async (calls) => {
+      const done = ghost({ x: 10, y: 20, w: 100, h: 50 }, { x: 300, y: 40, w: 50, h: 25 });
+      const g = document.querySelector<HTMLElement>(".ip-ghost")!;
+      expect(g.style.width).toBe("100px");
+      expect(g.style.height).toBe("50px");
+      await done;
+      expect(calls[0]!.options.easing).toBe(EASE.inOut);
+      expect(calls[0]!.keyframes[0]!.transform).toBe("translate(10px,20px) scale(1,1)");
+      expect(calls[0]!.keyframes.at(-1)!.transform).toBe("translate(300px,40px) scale(0.5,0.5)");
+      onlyTransformOpacity(calls);
+    });
+  });
+
+  it("ghost() of an empty box does nothing", async () => {
+    const { ghost } = await import("./motion.js");
+    await withMotion(async (calls) => {
+      await ghost({ x: 0, y: 0, w: 0, h: 10 });
+      expect(calls).toHaveLength(0);
+    });
+  });
+
+  it("burst() sparks take 900 ms, ease-out, transform and opacity only", async () => {
+    const { burst, BURST_MS, EASE } = await import("./motion.js");
+    expect(BURST_MS).toBe(900);
+    await withMotion(async (calls) => {
+      burst(100, 100, 3);
+      expect(calls).toHaveLength(3);
+      for (const { options } of calls) expect(options).toMatchObject({ duration: 900, easing: EASE.out });
+      onlyTransformOpacity(calls);
+    });
+  });
+});
