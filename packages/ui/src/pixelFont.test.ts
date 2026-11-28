@@ -25,10 +25,10 @@ function rulesUsing(src: string, needle: string): { selectors: string[]; body: s
 const ALLOWED = new Set(["kbd", ".ip-kbd", ".ip-logo", ".ip-cm-badge", ".ip-tokens-count", ".ip-audit-count", ".ip-empty > p:first-child"]);
 
 describe("Geist Pixel accent font (#743)", () => {
-  it("is a token in tokens.css, bundled from @fontsource/geist-pixel with a Geist Mono fallback", () => {
+  it("is a token in tokens.css, bundled from @fontsource/geist-pixel with the Studio mono fallback", () => {
     const tokens = css("tokens.css");
     expect(tokens).toContain('@import "@fontsource/geist-pixel/index.css";');
-    expect(tokens).toMatch(/--ip-font-pixel:\s*"Geist Pixel",\s*"Geist Mono Variable"/);
+    expect(tokens).toMatch(/--ip-font-pixel:\s*"Geist Pixel",\s*"IBM Plex Mono"/);
   });
 
   it("ships the font files and its SIL OFL 1.1 licence", () => {

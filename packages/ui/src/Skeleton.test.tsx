@@ -138,9 +138,10 @@ describe("skeleton.css (#1152)", () => {
     const after = rule(skeletonCss, ".ip-skeleton::after");
     expect(decl(after, "opacity")).toBe("0");
     expect(decl(after, "animation")).toBeUndefined();
-    // tokens.css zeroes --dur-base under reduce as a second guard.
+    // tokens.css zeroes --dur-base under reduce as a second guard: it aliases --dur-3, which reduce sets to 0 (#21).
     const reduce = mediaBlock(tokens, "(prefers-reduced-motion: reduce)");
-    expect(decl(reduce, "--dur-base")).toBe("0ms");
+    expect(decl(tokens, "--dur-base")).toBe("var(--dur-3)");
+    expect(decl(reduce, "--dur-3")).toBe("0ms");
   });
 
   it("only animates transform", () => {

@@ -69,7 +69,7 @@ describe("no colour transitions (#1155)", () => {
     expect(bad).toEqual(["background-color", "color", "all"]);
   });
 
-  it("kit.css eases only border and box-shadow, with --dur-instant", () => {
+  it("kit.css eases only border and box-shadow, with --dur-1", () => {
     const kit = rules(read("kit.css"));
     const withTransition = kit.filter((r) => /transition\s*:/.test(r.body));
     expect(withTransition.length).toBeGreaterThan(0);
@@ -77,7 +77,7 @@ describe("no colour transitions (#1155)", () => {
       for (const p of transitioned(r.body)) expect(["border-color", "box-shadow"]).toContain(p);
       const value = r.body.match(/transition\s*:\s*([^;]+)/)![1]!;
       expect(value).not.toMatch(/--dur-(fast|base)/);
-      expect(value).toMatch(/var\(--dur-instant\)/);
+      expect(value).toMatch(/var\(--dur-1\)/);
     }
   });
 });

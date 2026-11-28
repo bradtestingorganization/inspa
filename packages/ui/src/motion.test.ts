@@ -28,22 +28,30 @@ function mediaBlock(css: string, query: string): string {
 
 const decl = (css: string, name: string) => css.match(new RegExp(`${name}\\s*:\\s*([^;]+);`))?.[1]?.trim();
 
-describe("motion tokens (#744)", () => {
-  it("defines the durations and easings on :root", () => {
-    expect(decl(tokens, "--dur-instant")).toBe("80ms");
-    expect(decl(tokens, "--dur-fast")).toBe("140ms");
-    expect(decl(tokens, "--dur-base")).toBe("220ms");
-    for (const ease of ["--ease-standard", "--ease-emphasized", "--ease-spring"]) {
-      expect(decl(tokens, ease)).toMatch(/^cubic-bezier\(/);
+describe("motion tokens (#744, docs/polish.md #21)", () => {
+  it("defines the polish durations and easings on :root", () => {
+    expect(decl(tokens, "--dur-instant")).toBe("0ms");
+    expect(decl(tokens, "--dur-1")).toBe("80ms");
+    expect(decl(tokens, "--dur-2")).toBe("140ms");
+    expect(decl(tokens, "--dur-3")).toBe("220ms");
+    expect(decl(tokens, "--dur-4")).toBe("320ms");
+    expect(decl(tokens, "--dur-settle")).toBe("600ms");
+    expect(decl(tokens, "--ease-out")).toBe("cubic-bezier(0.2, 0.8, 0.2, 1)");
+    expect(decl(tokens, "--ease-in-out")).toBe("cubic-bezier(0.65, 0, 0.35, 1)");
+    expect(decl(tokens, "--ease-exit")).toBe("cubic-bezier(0.4, 0, 1, 1)");
+  });
+
+  it("keeps the Ink motion names as aliases in the one easing family (no bounce)", () => {
+    expect(decl(tokens, "--dur-fast")).toBe("var(--dur-2)");
+    expect(decl(tokens, "--dur-base")).toBe("var(--dur-3)");
+    for (const ease of ["--ease", "--ease-standard", "--ease-emphasized", "--ease-spring"]) {
+      expect(decl(tokens, ease), ease).toBe("var(--ease-out)");
     }
-    // The spring overshoots: its first control point's y is above 1.
-    const spring = decl(tokens, "--ease-spring")!.match(/cubic-bezier\(([^)]+)\)/)![1]!.split(",").map(Number);
-    expect(spring[1]).toBeGreaterThan(1);
   });
 
   it("collapses every duration to 0 under prefers-reduced-motion", () => {
     const reduce = mediaBlock(tokens, "(prefers-reduced-motion: reduce)");
-    for (const d of ["--dur-instant", "--dur-fast", "--dur-base"]) expect(decl(reduce, d)).toBe("0ms");
+    for (const d of ["--dur-1", "--dur-2", "--dur-3", "--dur-4", "--dur-settle"]) expect(decl(reduce, d), d).toBe("0ms");
   });
 
   it("styles.css loads motion.css", () => {
