@@ -10,6 +10,8 @@
 //                                              cell died, timed out or wrote nothing
 //   <fixture>/<mode>[.<browser>]/log.txt       what the cell printed
 //   _checks/<id>/check.json                    one per check: ok, exit code, the end of its output
+//   _checks/<id>/...                           what the check writes itself (INSPA_COMPAT_CHECK_DIR):
+//                                              render-diff.json and the screenshots of a render-diff check
 //   matrix.json                                the plan, written before the first cell, and how long
 //                                              each cell took, written after the last
 // One cell at a time: run.mjs takes the lock of its cache folder anyway, and the runner is an 8 GB laptop.
@@ -338,8 +340,8 @@ export async function main(argv, { log = (line) => console.log(`[matrix] ${line}
   // Where each cell writes down the process groups it starts (lib/prepare.mjs registerGroup).
   const groupsDir = mkdtempSync(join(tmpdir(), "inspa-compat-groups-"));
   const cellEnv = { ...process.env, INSPA_COMPAT_GROUPS: groupsDir };
-  const runCell = async (args) => {
-    const r = await run(args, { cwd: root, timeoutMs: opts.cellTimeoutMs, env: cellEnv, graceMs: Math.min(graceMs, 10_000) });
+  const runCell = async (args, extraEnv = {}) => {
+    const r = await run(args, { cwd: root, timeoutMs: opts.cellTimeoutMs, env: { ...cellEnv, ...extraEnv }, graceMs: Math.min(graceMs, 10_000) });
     sweepAfterCell({ groupsDir, pid: r.pid, env: cellEnv, log });
     return r;
   };
@@ -422,7 +424,8 @@ export async function main(argv, { log = (line) => console.log(`[matrix] ${line}
       let record;
       if (check.skip) record = { ...base, ok: false, skipped: check.skip, exitCode: null, timedOut: false, durationMs: 0, tail: "" };
       else {
-        const r = await runCell([join(root, check.run[0]), ...check.run.slice(1)]);
+        // A check that writes files of its own (render-diff's screenshots) writes them next to its check.json.
+        const r = await runCell([join(root, check.run[0]), ...check.run.slice(1)], { INSPA_COMPAT_CHECK_DIR: dir });
         writeFileSync(join(dir, "log.txt"), r.output);
         record = { ...base, ok: r.code === 0 && !r.timedOut && !r.stopped, skipped: null, exitCode: r.code, timedOut: r.timedOut, stopped: r.stopped, durationMs: r.durationMs, tail: r.output.slice(-3000) };
       }
