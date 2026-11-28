@@ -2843,7 +2843,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
         ref={inputRef}
         className="ip-input"
         aria-label="Describe the change"
-        placeholder={multiOn ? `Change ${multi.length} elements` : target ? `Change ${target.usageOf ? target.usageOf.component : `<${target.component}>`}` : "Describe the change…"}
+        placeholder={multiOn ? `Change ${multi.length} elements` : target ? `Change ${filePaths ? (target.usageOf ? target.usageOf.component : `<${target.component}>`) : selectionName(target, false)}` : "Describe the change…"}
         value={prompt}
         // Perf: the field shows each key itself; the editor re-renders for the prompt in a transition (PromptInput.tsx).
         onText={setPrompt}
