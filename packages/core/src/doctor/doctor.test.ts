@@ -565,3 +565,53 @@ describe("checkAgents (#1444)", () => {
     expect(checkAgents("/a", f.deps)).toMatchObject({ ok: true });
   });
 });
+
+describe("sign-in status through a cloud provider (#241)", () => {
+  const home = "/home/d";
+  const settings = `${home}/.config/inspa/settings.json`;
+  const withProvider = (agentProvider: unknown, env: Record<string, string> = {}) =>
+    fakeDeps({ env: { HOME: home, ...env }, files: { [settings]: JSON.stringify({ schemaVersion: 1, agentProvider }) } }).deps;
+  /** A value standing in for a key, made at run time. */
+  const fakeKey = () => ["test", "azure", String(Date.now())].join("-");
+
+  it("names the configured provider: Signed in through Amazon Bedrock (eu-west-1)", () => {
+    const d = withProvider({ kind: "bedrock", region: "eu-west-1" });
+    expect(claudeSignInStatus(d)).toEqual({ signedIn: true, via: "Amazon Bedrock (eu-west-1)", provider: "Amazon Bedrock (eu-west-1)" });
+    expect(checkSignIn(d)).toEqual({ id: "signin", ok: true, message: "Claude Code is signed in through Amazon Bedrock (eu-west-1)" });
+    const v = withProvider({ kind: "vertex", projectId: "acme-design-42", region: "us-east5" });
+    expect(checkSignIn(v).message).toBe("Claude Code is signed in through Google Vertex AI (acme-design-42, us-east5)");
+  });
+
+  it("Vertex with no project id: a fix line naming the missing field, not `run claude`", () => {
+    const r = checkSignIn(withProvider({ kind: "vertex", region: "us-east5" }));
+    expect(r).toMatchObject({ id: "signin", ok: false, severity: "warning" });
+    expect(r.message).toContain('Google Vertex AI needs "projectId"');
+    expect(r.fix).toContain('"projectId"');
+    expect(r.fix).toContain("Google Cloud project id");
+    expect(r.fix).not.toContain("`claude`");
+    expect(r.fix).not.toBe(SIGN_IN_FIX);
+  });
+
+  it("Azure OpenAI for Codex: signed in when its key variable is set, a plain fix naming it when not", () => {
+    const azure = { kind: "azure-openai", endpoint: "https://acme-ai.openai.azure.com", deployment: "gpt-6-sol-prod" };
+    const ok = checkSignIn(withProvider(azure, { INSPA_AGENT: "openai", AZURE_OPENAI_API_KEY: fakeKey() }));
+    expect(ok).toEqual({ id: "signin", ok: true, message: "OpenAI Codex is signed in through Azure OpenAI (gpt-6-sol-prod at acme-ai.openai.azure.com)" });
+    const missing = checkSignIn(withProvider(azure, { INSPA_AGENT: "openai", OPENAI_API_KEY: fakeKey() }));
+    expect(missing).toMatchObject({ ok: false, severity: "warning" });
+    expect(missing.fix).toMatch(/^Set AZURE_OPENAI_API_KEY to your Azure OpenAI key/);
+    expect(missing.fix).not.toContain("codex login");
+    // Azure serves Codex only: Claude keeps its own login.
+    expect(claudeSignInStatus(withProvider(azure, { ANTHROPIC_API_KEY: fakeKey() }))).toEqual({ signedIn: true, via: "ANTHROPIC_API_KEY" });
+  });
+
+  it("checkAgents names the provider too, and a broken settings file is a plain problem", () => {
+    const f = fakeDeps({
+      env: { HOME: home },
+      files: { [settings]: JSON.stringify({ agentProvider: { kind: "bedrock", region: "eu-west-1" } }) },
+      packages: { "/a": [CLAUDE_SDK] },
+    });
+    expect(checkAgents("/a", f.deps).message).toContain("Claude Code signed in through Amazon Bedrock (eu-west-1)");
+    const broken = fakeDeps({ env: { HOME: home }, files: { [settings]: "{ nope" } }).deps;
+    expect(checkSignIn(broken).fix).toContain(settings);
+  });
+});

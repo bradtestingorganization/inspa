@@ -11,8 +11,6 @@ try {
   }
   throw error;
 }
-// Pre-rename env vars and settings folder (#1641): read once, before anything else.
-cli.applyLegacyUserState();
 const code = await cli.run(process.argv.slice(2), {
   out: (text) => process.stdout.write(text),
   err: (text) => process.stderr.write(text),

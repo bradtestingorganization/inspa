@@ -121,7 +121,7 @@ const isFolder = (dir: string): boolean => {
  * Is every package the folder's package.json names found in a node_modules at or above it? That is how Node
  * itself looks them up, so a package that sits inside a repository installed from its top needs nothing more.
  */
-export function dependenciesInPlace(dir: string): boolean {
+export function dependenciesResolvable(dir: string): boolean {
   let manifest: { dependencies?: unknown; devDependencies?: unknown };
   try {
     manifest = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as typeof manifest;
@@ -143,7 +143,7 @@ export function checkInstall(dir: string, jobs?: ReadonlyMap<string, Job>): { ne
   const state = installState(dir);
   if (jobs?.get(state.root)?.status === "running") return { needed: true, reason: "installing" };
   if (!state.needed) return { needed: false, reason: state.reason };
-  if (state.reason === "no-node-modules" && dependenciesInPlace(dir)) return { needed: false, reason: "installed-above" };
+  if (state.reason === "no-node-modules" && dependenciesResolvable(dir)) return { needed: false, reason: "installed-above" };
   return { needed: true, reason: state.reason };
 }
 

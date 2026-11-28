@@ -1,6 +1,6 @@
 ---
 name: polish-reviewer
-description: Runs the polish-pass checks on a UI PR for inspa and posts the screenshots and video on the PR via the polish-evidence branch. Spawned by QA for PRs that change packages/ui.
+description: Runs the polish-pass checks on a UI PR for inspa and posts the screenshots and video on the PR via the polish-evidence branch. Spawned by the orchestrator for PRs that change packages/ui; QA runs the same skill itself when it reviews one.
 model: sonnet
 isolation: worktree
 disallowedTools: Edit, Write, NotebookEdit

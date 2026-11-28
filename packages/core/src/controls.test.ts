@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CONTROLS_FILE,
+  DEFAULT_ASK_FIRST,
   DEFAULT_CONTROLS,
   describeControls,
   HOUSE_RULES_FILE,
@@ -49,7 +50,7 @@ describe("readAgentControls / writeAgentControls", () => {
   });
 
   it("merges a patch, locks and unlocks one location, and keeps the file", () => {
-    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true });
+    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true, approval: DEFAULT_ASK_FIRST });
     writeAgentControls(dir, { lock: "src/App.tsx:7:7" });
     writeAgentControls(dir, { lock: "src/App.tsx:7:9" });
     expect(readAgentControls(dir).locks).toEqual(["src/App.tsx:7"]);
@@ -62,14 +63,41 @@ describe("readAgentControls / writeAgentControls", () => {
     expect(() => writeAgentControls(dir, { askFirst: "yes" })).toThrow(/askFirst/);
     expect(() => writeAgentControls(dir, { lock: "nowhere" })).toThrow(/source location/);
     expect(() => writeAgentControls(dir, [])).toThrow(/JSON object/);
+    expect(() => writeAgentControls(dir, { approval: { maxFiles: -1 } })).toThrow(/maxFiles/);
+    expect(() => writeAgentControls(dir, { approval: { maxFiles: 2.5 } })).toThrow(/maxFiles/);
+    expect(() => writeAgentControls(dir, { approval: { newDependencies: "yes" } })).toThrow(/newDependencies/);
+    expect(() => writeAgentControls(dir, { approval: true })).toThrow(/approval must be an object/);
     expect(readAgentControls(dir)).toEqual(DEFAULT_CONTROLS);
+  });
+});
+
+describe("ask first rules (#142)", () => {
+  it("default to 5 files, new dependencies and locked elements", () => {
+    expect(DEFAULT_ASK_FIRST).toEqual({ maxFiles: 5, newDependencies: true, lockedElements: true });
+    expect(readAgentControls(dir).approval).toEqual(DEFAULT_ASK_FIRST);
+  });
+
+  it("still loads an old controls.json with the boolean askFirst: true holds everything, as before", () => {
+    mkdirSync(path.join(dir, ".inspa"));
+    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "screen", locks: ["src/A.tsx:3"], askFirst: true }));
+    expect(readAgentControls(dir)).toEqual({ scope: "screen", locks: ["src/A.tsx:3"], askFirst: true, approval: DEFAULT_ASK_FIRST });
+    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "component", locks: [], askFirst: false }));
+    expect(readAgentControls(dir)).toMatchObject({ askFirst: false, approval: DEFAULT_ASK_FIRST });
+  });
+
+  it("merges one rule at a time and keeps the others; a broken saved rule reads as its default", () => {
+    expect(writeAgentControls(dir, { approval: { maxFiles: 2 } }).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: true });
+    expect(writeAgentControls(dir, { approval: { lockedElements: false } }).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
+    expect(JSON.parse(readFileSync(path.join(dir, CONTROLS_FILE), "utf8")).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
+    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ approval: { maxFiles: "many", newDependencies: false } }));
+    expect(readAgentControls(dir).approval).toEqual({ maxFiles: 5, newDependencies: false, lockedElements: true });
   });
 });
 
 describe("describeControls and lockedAmong", () => {
   it("says nothing for the defaults; names the scope and every lock otherwise", () => {
     expect(describeControls(DEFAULT_CONTROLS)).toEqual([]);
-    const text = describeControls({ scope: "element", locks: ["src/A.tsx:3"], askFirst: false }).join("\n");
+    const text = describeControls({ ...DEFAULT_CONTROLS, scope: "element", locks: ["src/A.tsx:3"] }).join("\n");
     expect(text).toContain("Change only the selected element");
     expect(text).toContain("src/A.tsx:3");
     expect(lockedAmong({ locks: ["src/A.tsx:3"] }, ["src/B.tsx:1:1", "src/A.tsx:3:9"])).toBe("src/A.tsx:3");

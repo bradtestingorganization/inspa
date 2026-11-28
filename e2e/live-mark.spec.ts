@@ -45,7 +45,7 @@ async function paint(mark: Locator) {
   return mark.evaluate((el) => {
     const of = (pseudo: string) => {
       const s = getComputedStyle(el, pseudo);
-      return { animation: s.animationName, image: s.backgroundImage, color: s.backgroundColor, transform: s.transform };
+      return { animation: s.animationName, duration: s.animationDuration, image: s.backgroundImage, color: s.backgroundColor, transform: s.transform };
     };
     return { frame: of("::before"), spiral: of("::after") };
   });
@@ -81,6 +81,8 @@ async function runOnce(page: Page, opts: { frameInk: string; moving: boolean; pr
   expect(busy.frame.animation).toBe("none");
   expect(busy.frame.transform).toBe("none");
   expect(busy.spiral.animation).toBe(opts.moving ? "ip-wind" : "none");
+  // POL-Motion › Agent working (#201): one turn per 2.4 s, slower than the comet's 1.6 s lap.
+  if (opts.moving) expect(busy.spiral.duration).toBe("2.4s");
   await page.waitForTimeout(400);
   const later = await paint(mark);
   if (opts.moving) expect(later.spiral.transform, "the spiral turns").not.toBe(busy.spiral.transform);
