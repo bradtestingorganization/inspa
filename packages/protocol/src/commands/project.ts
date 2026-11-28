@@ -40,7 +40,12 @@ export const AgentSettingsSchema = z.object({
 
 /** What each agent call runs on after the environment, the file and the defaults (core `ResolvedAgentSettings`). */
 export const ResolvedAgentSettingsSchema = z.object({
-  provider: AgentProviderSchema,
+  /**
+   * The agent each call runs: `INSPA_AGENT` (lower-cased) over `settings.provider` over `claude`. Usually one of
+   * core `AGENT_NAMES` (claude, fake, openai, cursor), wider than the providers a settings file may name. Core does
+   * not check the environment value, so this is any string: the reply carries whatever `INSPA_AGENT` says.
+   */
+  provider: z.string().min(1),
   edit: z.string(),
   options: z.string(),
   plan: z.string(),

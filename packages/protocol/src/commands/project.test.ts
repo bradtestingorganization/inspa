@@ -38,6 +38,13 @@ describe("project commands", () => {
     expect(get.response.safeParse(reply).success).toBe(true);
     expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, provider: "gemini" } }).success).toBe(false);
 
+    // INSPA_AGENT=cursor: core resolveAgentSettings answers the environment's agent, which is not a settings provider.
+    const cursor = { ...reply, resolved: { ...reply.resolved, provider: "cursor", env: { provider: "cursor" } } };
+    expect(get.response.safeParse(cursor).success).toBe(true);
+    expect(cmd("PUT", "/api/settings").response.safeParse(cursor).success).toBe(true);
+    expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, provider: "cursor" } }).success).toBe(false);
+    expect(get.response.safeParse({ ...reply, providers: [{ ...reply.providers[0], id: "cursor" }] }).success).toBe(false);
+
     const put = cmd("PUT", "/api/settings");
     expect(put.request.safeParse({ provider: "openai", model: "claude-sonnet-5", planModel: "" }).success).toBe(true);
     expect(put.request.safeParse({ model: null }).success).toBe(true);
