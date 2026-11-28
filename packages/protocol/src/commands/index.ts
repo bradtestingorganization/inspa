@@ -9,6 +9,7 @@ import { handoffApiCommands } from "./handoff.js";
 import { canvasCommands } from "./canvas.js";
 import { componentsCommands } from "./components.js";
 import { directEditCommands } from "./direct-edits.js";
+import { inspectorWriteCommands } from "./inspector-writes.js";
 import { launcherCommands } from "./launcher.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
@@ -26,6 +27,7 @@ export * from "./components.js";
 export * from "./canvas.js";
 export * from "./variants.js";
 export * from "./direct-edits.js";
+export * from "./inspector-writes.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -37,6 +39,7 @@ export const COMMANDS: readonly Command[] = [
   ...canvasCommands,
   ...variantsCommands,
   ...directEditCommands,
+  ...inspectorWriteCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */
