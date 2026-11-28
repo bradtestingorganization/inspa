@@ -1,0 +1,9 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [47,".ip-system-views",["display: flex","padding: var(--ip-space-4) var(--ip-panel-pad-x) var(--ip-space-8)"]],
+  [48,".ip-system-views .ip-seg",["flex: 1 1 0"]],
+  [49,".ip-system-views .ip-toggle",["flex: 1 1 0"]],
+  [50,".ip-pages-head",["display: flex","align-items: center","justify-content: space-between","padding: var(--ip-space-4) var(--ip-space-8) 0 var(--ip-panel-pad-x)"]]
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [70,".ip-px",["display: block","flex: none","width: var(--ip-space-32)","height: var(--ip-space-32)","margin-bottom: var(--ip-space-8)","color: var(--ip-muted)","background: currentColor","image-rendering: pixelated"]],
+  [71,".ip-px-pointer",["-webkit-mask: url(\"./assets/pixel/pointer.svg\") center / contain no-repeat","mask: url(\"./assets/pixel/pointer.svg\") center / contain no-repeat"]],
+  [72,".ip-px-history",["-webkit-mask: url(\"./assets/pixel/history.svg\") center / contain no-repeat","mask: url(\"./assets/pixel/history.svg\") center / contain no-repeat"]],
+  [73,".ip-px-options",["-webkit-mask: url(\"./assets/pixel/options.svg\") center / contain no-repeat","mask: url(\"./assets/pixel/options.svg\") center / contain no-repeat"]],
+  [74,".ip-px-note",["-webkit-mask: url(\"./assets/pixel/note.svg\") center / contain no-repeat","mask: url(\"./assets/pixel/note.svg\") center / contain no-repeat"]],
+  [75,".ip-px-screen",["-webkit-mask: url(\"./assets/pixel/screen.svg\") center / contain no-repeat","mask: url(\"./assets/pixel/screen.svg\") center / contain no-repeat"]],
+  [224,".ip-placeholder",["display: flex","flex-direction: column","align-items: center","gap: var(--ip-space-6)","padding: var(--ip-space-32) var(--ip-space-16) var(--ip-space-24)","text-align: center","font-size: var(--ip-fs-xs)","line-height: var(--ip-lh-sm)","color: var(--ip-text-2)"]],
+  [225,".ip-placeholder > .ip-px",["order: -1","margin-bottom: var(--ip-space-4)","color: var(--ip-muted)"]],
+  [226,".ip-placeholder strong",["font-size: var(--ip-fs-sm)","font-weight: 600","color: var(--ip-text)"]],
+  [227,".ip-placeholder p",["margin: 0","max-width: 28ch"]]
+ ]
+}

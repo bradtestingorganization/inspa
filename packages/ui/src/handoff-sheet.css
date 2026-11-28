@@ -1,0 +1,12 @@
+/* The hand-off sheet: the check first, then what is sent; Cancel and one primary. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* ---------- The handoff sheet (§10.5): the check first, then what is sent; Cancel and one primary ---------- */
+.ip-sheet { gap: var(--ip-space-12); padding: var(--ip-space-16) var(--ip-space-16) var(--ip-space-12); border: 0; border-radius: var(--ip-radius-xl); box-shadow: var(--ip-shadow-lg); }
+.ip-sheet .ip-compare-title { font-size: var(--ip-fs-lg); font-weight: 600; }
+.ip-sheet-session { font-weight: 400; color: var(--ip-text-2); }
+.ip-sheet-foot { justify-content: flex-end; gap: var(--ip-space-8); padding-top: var(--ip-space-4); }
+.ip-sheet-foot .ip-note { margin-right: auto; }
+.ip-sheet-cancel { min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); font-size: var(--ip-fs-sm); background: none; }
+.ip-sheet .ip-handoff svg { width: 14px; height: 14px; }
+.ip-sheet-steps { margin: 0; padding: var(--ip-space-8) var(--ip-space-12); border: 0; border-radius: var(--ip-radius-lg); background: var(--ip-bg-raised); }
+.ip-sheet-steps legend { float: left; width: 100%; padding: 0 0 var(--ip-space-4); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); }
+.ip-sheet-step { clear: both; }

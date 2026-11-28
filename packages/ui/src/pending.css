@@ -1,0 +1,51 @@
+/* Pending states: a generating option or frame, a new frame, a missing screen, the ghost and the dither of what is not real yet. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* ---------- A generating option (#1334, Ink v8 I2): a clean sheet with the page's shape building in, under the comet. ---------- */
+.ip-tile-preview--pending { overflow: hidden; background: var(--ip-bg); }
+/* I1: a new frame is a clean sheet with a dashed outline, inset 28px, where the content will go. */
+.ip-scratch-body::before { content: ""; position: absolute; inset: 28px; border: 2px dashed var(--ip-border-strong); border-radius: var(--ip-radius-xl); pointer-events: none; }
+/* I2: a generating frame shows the page's shape building in, a scan line passing, the bars glinting (the prototype's .gen). */
+.ip-gen { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: 4.5%; padding: 6% 7%; overflow: hidden; pointer-events: none; background: var(--ip-bg); }
+.ip-gk { display: flex; flex-direction: column; gap: 6px; }
+.ip-gk i { display: block; height: 8px; border-radius: var(--ip-radius-sm); background: linear-gradient(90deg, var(--ip-fill) 0 40%, var(--ip-fill-hover) 50%, var(--ip-fill) 60% 100%) 0 0 / 300% 100%; }
+.ip-gk-head { flex-direction: row; align-items: center; justify-content: space-between; }
+.ip-gk-head i:first-child { height: 14px; }
+.ip-gk-head .ip-gk-btn { width: 18%; height: 16px; border-radius: var(--ip-radius-md); }
+.ip-gk-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8%; }
+.ip-gk-card { padding: 10%; border-radius: var(--ip-radius-lg); box-shadow: inset 0 0 0 2px var(--ip-fill); }
+.ip-gk-table { flex: 1 1 auto; padding: 4% 5%; border-radius: var(--ip-radius-lg); box-shadow: inset 0 0 0 2px var(--ip-fill); gap: 8px; }
+.ip-gen-scan { position: absolute; left: 0; right: 0; top: 0; height: 14%; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ip-spark-2) 10%, transparent) 75%, color-mix(in srgb, var(--ip-spark-2) 28%, transparent) 99%, transparent); }
+.ip-tile-progress { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-gen .ip-gk { animation: ip-gk-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .ip-gen .ip-gk-head { animation-delay: 80ms; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(1) { animation-delay: 260ms; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(2) { animation-delay: 380ms; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(3) { animation-delay: 500ms; }
+  .ip-gen .ip-gk-table { animation-delay: 680ms; }
+  .ip-gen .ip-gk i { animation: ip-gk-glint 1.8s linear infinite; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(2) i { animation-delay: 0.15s; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(3) i { animation-delay: 0.3s; }
+  .ip-gen .ip-gk-table i { animation-delay: 0.45s; }
+  .ip-gen-scan { animation: ip-gen-scan 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
+}
+@keyframes ip-gk-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+@keyframes ip-gk-glint { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@keyframes ip-gen-scan { 0% { transform: translateY(-110%); } 100% { transform: translateY(560%); } }
+/* I6: a missing screen is a plain surface with a warn inset edge. */
+.ip-sframe-missing-edge { position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--ip-warn); pointer-events: none; }
+/* The ghost (Ink v8, the prototype's ghost()): a copy that carries a thing to where it went. */
+.ip-ghost { position: fixed; left: 0; top: 0; z-index: var(--ip-z-sheet); pointer-events: none; border-radius: var(--ip-radius-md); }
+.ip-ghost--comp { background: color-mix(in srgb, var(--ip-component) 10%, transparent); box-shadow: 0 0 0 2px var(--ip-component), var(--ip-shadow-lg); }
+
+/* Ink VariantTile, generating (CanvasOptions): "not real yet", the skeleton on a 25% dither under the spark stroke. */
+.ip-option-dither { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0.5; background-image: conic-gradient(var(--ip-border-strong) 25%, transparent 0); background-size: 2px 2px; }
+/* Ink Badge, dither (Scratch, CanvasProposals): the "Proposal" badge on the same 25% dither, in the component colour. */
+.ip-badge--scratch, .ip-kind-badge.ip-badge--scratch {
+  color: var(--ip-component);
+  background-color: color-mix(in srgb, var(--ip-component) 10%, var(--ip-bg));
+  background-image: conic-gradient(color-mix(in srgb, var(--ip-component) 28%, transparent) 25%, transparent 0);
+  background-size: 2px 2px;
+}
+/* A canvas screen with no picture yet (Canvas.tsx, load perf): "not real yet", a dither ghost at its real place and size
+   until its kept screenshot or its live frame is there. */
+.ip-screen-ghost { position: absolute; inset: 0; pointer-events: none; background-color: var(--ip-bg-raised); background-image: conic-gradient(var(--ip-border-strong) 25%, transparent 0); background-size: 2px 2px; }

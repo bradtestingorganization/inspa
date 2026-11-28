@@ -1,0 +1,9 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [64,".ip-sticker",["display: inline-flex","align-items: center","gap: var(--ip-space-6)","flex: none","height: 24px","padding: 0 var(--ip-space-8)","font-family: var(--ip-mono)","font-size: var(--ip-fs-xs)","font-weight: 500","letter-spacing: 0.06em","text-transform: uppercase","white-space: nowrap","color: var(--ip-foil-ink)","background: linear-gradient(115deg, var(--ip-foil-1), var(--ip-foil-2) 45%, var(--ip-foil-3) 80%, var(--ip-foil-1))","border-radius: var(--ip-radius-sm)","box-shadow: inset 0 0 0 1px var(--ip-foil-ink), 2px 2px 0 var(--ip-foil-ink)","transform: rotate(-2deg)"]],
+  [65,".ip-marquee",["position: absolute","pointer-events: none","background-color: var(--ip-accent-soft)","background-image: linear-gradient(90deg, var(--ip-accent) 50%, transparent 0), linear-gradient(90deg, var(--ip-accent) 50%, transparent 0), linear-gradient(0deg, var(--ip-accent) 50%, transparent 0), linear-gradient(0deg, var(--ip-accent) 50%, transparent 0)","background-size: 8px 1px, 8px 1px, 1px 8px, 1px 8px","background-position: 0 0, 0 100%, 0 0, 100% 0","background-repeat: repeat-x, repeat-x, repeat-y, repeat-y"]],
+  [66,".ip-marquee",["animation: ip-ants 480ms steps(4) infinite"]],
+  [67,"to",["background-position: 8px 0, -8px 100%, 0 -8px, 100% 8px"]]
+ ]
+}

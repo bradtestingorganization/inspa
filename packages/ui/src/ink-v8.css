@@ -316,7 +316,7 @@
 }
 @keyframes ip-tourdemo-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-/* ---------- The splash (Ink v8): the chrome wordmark on a dark ground while the canvas opens (glows in ink.css) ---------- */
+/* ---------- The splash (Ink v8): the chrome wordmark on a dark ground while the canvas opens (glows in spark.css) ---------- */
 .ip-splash { position: fixed; inset: 0; z-index: var(--ip-z-sheet); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ip-space-32); min-height: 100vh; overflow: hidden; color: silver; }
 .ip-splash-in { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-16); }
 .ip-splash-word { width: min(440px, 72vw); height: auto; }
@@ -596,8 +596,8 @@
 .ip-home[data-full] .ip-canvas-layer > :is(.ip-option-frame, .ip-options-group, .ip-options-bar) { opacity: 0; pointer-events: none; }
 
 /* ---------- The agent at work (Ink v8, the prototype's #strip, comet and shimmer) ----------
-   A running edit is one strip just above the dock's bar (RunStrip.tsx): the live mark, the step (it shimmers, ink.css),
-   the time, what waits, Cancel. The composer under it carries the comet (ink.css). On the canvas home the strip is the
+   A running edit is one strip just above the dock's bar (RunStrip.tsx): the live mark, the step (it shimmers, spark.css),
+   the time, what waits, Cancel. The composer under it carries the comet (spark.css). On the canvas home the strip is the
    dock's own child, after the bar in the DOM, so it is ordered first. */
 .ip-strip {
   display: inline-flex; align-items: center; gap: var(--ip-space-8); flex: none; box-sizing: border-box; max-width: 100%; height: var(--ip-bar);

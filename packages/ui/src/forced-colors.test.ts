@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { styleImports } from "./test/css.js";
+import { INK_AREAS, styleImports } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(here, f), "utf8");
@@ -18,7 +18,8 @@ describe("forced colors (#1237)", () => {
     // It was the last @import while styles.css still held rules of its own. Those rules came after it then, and the
     // area files they moved to (#1310) are imported after it now, in the same place: the split changed no order.
     // What must stay true is that nothing it used to follow has moved behind it.
-    expect(imports.slice(0, at)).toEqual(["tokens.css", "kit.css", "motion.css", "skeleton.css", "pixel.css", "native.css", "canvas-home.css", "notes.css", "tokens-panel.css", "ink.css", "popovers.css"]);
+    // ink.css was split by area where it was (#26): INK_AREAS, in order.
+    expect(imports.slice(0, at)).toEqual(["tokens.css", "kit.css", "motion.css", "skeleton.css", "pixel.css", "native.css", "canvas-home.css", "notes.css", "tokens-panel.css", ...INK_AREAS, "popovers.css"]);
     expect(imports.filter((f) => f === "forced-colors.css")).toHaveLength(1);
   });
 

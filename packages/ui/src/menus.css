@@ -1,0 +1,38 @@
+/* Menus: a quiet trigger and one floating surface, and the focus ring of the controls that came with them. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* ---------- Menus (ui-revamp §10.1, §10.2): a quiet trigger and one floating surface ---------- */
+.ip-menu { position: relative; display: inline-flex; flex: none; }
+.ip-menu-trigger {
+  display: inline-flex; align-items: center; gap: var(--ip-space-2); min-height: var(--ip-control-sm); padding: 0 var(--ip-space-6);
+  font: inherit; font-size: var(--ip-fs-sm); font-weight: 400; color: var(--ip-text-2); white-space: nowrap;
+  background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-menu-trigger:not(:disabled):hover, .ip-menu[data-open] > .ip-menu-trigger { color: var(--ip-text); background: var(--ip-fill-hover); }
+.ip-menu-trigger > svg:last-child { width: 12px; height: 12px; color: var(--ip-muted); }
+.ip-menu-pop {
+  display: none; position: absolute; top: calc(100% + var(--ip-space-4)); left: 0; z-index: var(--ip-z-popover);
+  flex-direction: column; gap: var(--ip-space-2); min-width: 200px; padding: var(--ip-space-4);
+  color: var(--ip-text); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+}
+.ip-menu-pop[data-align="end"] { left: auto; right: 0; }
+.ip-menu[data-open] > .ip-menu-pop { display: flex; }
+/* Inside a menu, a segmented group is a list and its toggles are menu items; the chosen one has a tick. */
+.ip-menu-pop .ip-seg, .ip-menu-pop .ip-viewbar { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; background: none; border: 0; }
+.ip-menu-pop .ip-seg .ip-toggle {
+  justify-content: flex-start; width: 100%; min-height: var(--ip-row); padding: 0 var(--ip-space-8);
+  font-size: var(--ip-fs-sm); font-weight: 400; color: var(--ip-text); background: transparent; border-radius: var(--ip-radius-md); box-shadow: none;
+}
+.ip-menu-pop .ip-seg .ip-toggle:not(:disabled, [aria-disabled="true"]):hover { background-color: var(--ip-hover); }
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"],
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { font-weight: 500; background-color: transparent; box-shadow: none; }
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):hover { background-color: var(--ip-hover); }
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"]::after { content: "\2713" / ""; margin-left: auto; padding-left: var(--ip-space-12); color: var(--ip-text-2); }
+.ip-menu-pop .ip-seg.ip-zoom { flex-direction: row; align-items: center; margin-top: var(--ip-space-2); padding-top: var(--ip-space-4); border-top: 1px solid var(--ip-border); border-radius: 0; }
+.ip-menu-pop .ip-seg.ip-zoom .ip-toggle { justify-content: center; width: auto; flex: 1 1 0; }
+.ip-menu-pop .ip-seg.ip-zoom .ip-toggle::after { content: none; }
+.ip-menu-note { margin: 0; padding: var(--ip-space-4) var(--ip-space-8) var(--ip-space-6); max-width: 260px; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); white-space: normal; }
+.ip-path-slot { display: block; min-width: 240px; max-width: 420px; padding: var(--ip-space-4) var(--ip-space-8); }
+.ip-path-slot:empty::before { content: "No parent elements"; font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-view-slot { display: inline-flex; }
+
+/* Every new control shows the ring. */
+:is(.ip-menu-trigger, .ip-history-toggle, .ip-outline-row, .ip-history-actions button, .ip-sheet-cancel, .ip-live-pop button):focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }

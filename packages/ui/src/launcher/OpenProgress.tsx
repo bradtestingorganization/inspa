@@ -20,7 +20,7 @@ export const STATE_WORDS: Record<StepState, string> = {
   done: "Done",
 };
 
-// The kit's status dot (ink.css `.ip-live`): green by default, moving while busy, red for an error, grey for unknown.
+// The kit's status dot (live-mark.css `.ip-live`): green by default, moving while busy, red for an error, grey for unknown.
 const DOT: Record<StepState, string | undefined> = { pending: "unknown", running: "busy", "needs-you": "busy", failed: "error", done: undefined };
 
 export function OpenProgress({ progress }: { progress: Progress }) {

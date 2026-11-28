@@ -5,7 +5,7 @@
  * `content: ""`: decorative, with no text and nothing new for screen readers.
  *   - empty:   above an empty state (.ip-empty, and .ip-empty-note on the Layers/Library notes)
  *   - sparkle: in front of the prompt's options control (the select is the row's first child)
- * A running edit or option is not a spinner (Ink v8): the live mark, the comet and the shimmer (ink.css).
+ * A running edit or option is not a spinner (Ink v8): the live mark, the comet and the shimmer (live-mark.css, spark.css).
  * The animation sits inside `prefers-reduced-motion: no-preference`: with reduced motion the
  * icons stay still.
  */
