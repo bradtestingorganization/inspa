@@ -153,7 +153,7 @@ export function touchedLocks(locks: readonly string[], changed: ReadonlyMap<stri
 export function askFirstNote(verdict: AskFirstVerdict, change: StepChangeSet, rules: AskFirstRules): string {
   const why: string[] = [];
   for (const r of verdict.reasons) {
-    if (r === "files") why.push(`it changes ${change.files.length} files (more than ${rules.maxFiles})`);
+    if (r === "files") why.push(`it changes ${change.files.length} ${change.files.length === 1 ? "file" : "files"} (more than ${rules.maxFiles})`);
     if (r === "dependency") why.push(`it adds ${change.dependencies!.length === 1 ? "a dependency" : "dependencies"}: ${change.dependencies!.join(", ")}`);
     if (r === "locked") why.push(`it changes ${change.locked!.length === 1 ? "a locked element" : "locked elements"}: ${change.locked!.join(", ")}`);
   }

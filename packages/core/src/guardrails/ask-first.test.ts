@@ -19,8 +19,19 @@ import {
   writeAgentControls,
   type AgentAdapter,
 } from "../index.js";
+import { askFirstNote } from "./ask-first.js";
 
 const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
+
+describe("askFirstNote", () => {
+  it("says file for one and files for more", () => {
+    const rules = { ...DEFAULT_ASK_FIRST, maxFiles: 0 };
+    const one = askFirstNote({ needsApproval: true, reasons: ["files"] }, { files: ["src/a.tsx"] }, rules);
+    expect(one).toContain("it changes 1 file (more than 0)");
+    const two = askFirstNote({ needsApproval: true, reasons: ["files"] }, { files: ["src/a.tsx", "src/b.tsx"] }, rules);
+    expect(two).toContain("it changes 2 files (more than 0)");
+  });
+});
 
 describe("askFirst", () => {
   const files = (n: number) => Array.from({ length: n }, (_, i) => `src/f${i}.tsx`);
