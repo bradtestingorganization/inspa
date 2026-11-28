@@ -174,7 +174,7 @@ export interface InspaPluginOptions {
 export { previewDecision, previewLogLine } from "./preview-env.js";
 export type { PreviewDecision } from "./preview-env.js";
 
-/** Is this build in preview mode by its environment: `INSPA_PREVIEW=1` (or its pre-rename name), `./preview-env.ts`? */
+/** Is this build in preview mode by its environment: `INSPA_PREVIEW=1`, `./preview-env.ts`? */
 export function isPreviewEnv(env: NodeJS.ProcessEnv = process.env): boolean {
   return previewDecision(env).on;
 }

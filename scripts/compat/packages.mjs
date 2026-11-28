@@ -2,8 +2,8 @@
 // Listed in build order (a package comes after the ones it depends on). `install: false` packs a package without
 // pinning it into the fixture app.
 export const PACKAGES = [
-  { name: "@inspa/core", dir: "packages/core", required: ["package.json", "LICENSE", "dist/index.js", "dist/index.d.ts"] },
   { name: "@inspa/protocol", dir: "packages/protocol", required: ["package.json", "LICENSE", "dist/index.js", "dist/index.d.ts"] },
+  { name: "@inspa/core", dir: "packages/core", required: ["package.json", "LICENSE", "dist/index.js", "dist/index.d.ts"] },
   { name: "@inspa/overlay", dir: "packages/overlay", required: ["package.json", "LICENSE", "dist/client.js", "dist/client.bundle.js"] },
   { name: "@inspa/vite-plugin", dir: "packages/vite-plugin", required: ["package.json", "LICENSE", "dist/index.js", "dist/overlay/client.js"] },
   {

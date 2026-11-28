@@ -127,9 +127,17 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(budgets.preview.enforce).not.toBe(false);
   });
 
-  it("the new architecture budgets are reported as written but not enforced until a baseline (#125): written 300 ms, agent sign 1 s", () => {
+  it("the four new architecture budgets are enforced as written since main's baseline (#180): written 300 ms, agent sign 1 s, 40 screens at 60 fps, dev server to canvas 5 s", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
-    expect(budgets.written).toMatchObject({ p95: 300, enforce: false });
-    expect(budgets.agentSign).toMatchObject({ p95: 1000, enforce: false });
+    expect(budgets.written).toMatchObject({ p95: 300 });
+    expect(budgets.agentSign).toMatchObject({ p95: 1000 });
+    expect(budgets.frame40).toMatchObject({ p95: 16, slack: 1 });
+    expect(budgets.devToCanvas).toMatchObject({ p95: 5000 });
+    for (const key of ["written", "agentSign", "frame40", "devToCanvas"]) expect(budgets[key].enforce, key).not.toBe(false);
+  });
+
+  it("every budget in perf-budgets.json is enforced: a metric left reported only needs a follow-up ticket (#180)", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(Object.keys(budgets).filter((key) => budgets[key].enforce === false)).toEqual([]);
   });
 });

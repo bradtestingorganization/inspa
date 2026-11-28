@@ -55,6 +55,8 @@
   --danger-soft: rgba(180, 35, 24, 0.1);
   --note: #c2410c;
   --note-soft: rgba(194, 65, 12, 0.1);
+  /* Text or an icon on solid --note (pins, badges; #201, DS-Dark). White here; dark lifts --note, so it takes ink. */
+  --on-note: #ffffff;
   --component: #6d28d9;
   /* Canvas kit (#24, @inspa/kit/canvas.css): drawn over the user's app, so the same in both themes. The spark's
      resting ring under the comet; measurements and the padding they show; the fixed set of teammate colours, one per
@@ -206,7 +208,7 @@
   --ip-accent-hover: var(--ip-accent-10);
   --ip-accent-text: var(--sel-text);
   --ip-accent-soft: var(--sel-soft);
-  /* White text on a fixed-hue fill (teammate avatars, note pins). Text on solid --sel is --on-sel, not this. */
+  /* White text on a fixed-hue fill (teammate avatars). Text on solid --sel is --on-sel and on solid --note is --on-note, not this. */
   --ip-on-accent: #ffffff;
   /* The agent: --ip-agent is its solid colour (the working dot, an agent badge); the three spark stops are the logo's
      violet, cyan and pink, used only as a stroke around whatever the agent is making (spark.css) and as the lit
@@ -374,6 +376,8 @@
     --danger-soft: rgba(255, 138, 128, 0.14);
     --note: #fb923c;
     --note-soft: rgba(251, 146, 60, 0.14);
+    /* White on the lifted orange is 2.3:1, so text on solid orange goes ink. */
+    --on-note: #1c1b18;
     --component: #b69cff;
     /* Depth without shadows: shadows stay, but a 1 px line (--line) does the work they did on paper. */
     --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
@@ -424,6 +428,31 @@
     --ip-shimmer: linear-gradient(100deg, transparent 20%, rgba(167, 139, 250, 0.24) 38%, rgba(34, 211, 238, 0.24) 50%, rgba(244, 114, 182, 0.26) 62%, transparent 80%);
     color-scheme: dark;
   }
+}
+
+/* Neutral canvas (#216; master doc › Designer panel actions › P1-7): a grey ground behind the frames, because the
+   warm --canvas skews colour judgement. <html data-canvas="neutral"> (kit/appearance.ts) re-points --canvas only, so
+   --ip-canvas and everything behind the frames follow; paper, panels, --white and the user's frames do not change.
+   The master doc gives no hex, so the rule is: the same OKLCH lightness as that theme's warm --canvas, chroma 0
+   (R = G = B), rounded to the nearest sRGB grey.
+     light  #e9e7e0 (L 0.928)  ->  #e7e7e7 (L 0.928)
+     dark   #141311 (L 0.187)  ->  #131313 (L 0.187)
+   Kept out of the light and dark blocks (theme-force.mjs copies those), so the pinned themes are matched here: each
+   rule outranks theme-force.css's :root[data-theme] (one more attribute), whatever the import order. Present mode
+   keeps its own always-dark stage. tokens.canvas.test.ts checks the values and the rule. */
+:root[data-canvas="neutral"] {
+  --canvas: #e7e7e7;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-canvas="neutral"]:not([data-theme="light"]) {
+    --canvas: #131313;
+  }
+}
+:root[data-canvas="neutral"][data-theme="dark"] {
+  --canvas: #131313;
+}
+:root[data-canvas="neutral"][data-theme="light"] {
+  --canvas: #e7e7e7;
 }
 
 /* Present mode (#331) is always dark, whatever the OS theme: a black stage that frames the app. Custom properties

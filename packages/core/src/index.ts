@@ -82,7 +82,6 @@ export * from "./html-stamp.js";
 export * from "./icons.js";
 export * from "./init/configSyntax.js";
 export * from "./init/viteConfig.js";
-export * from "./legacy-names.js";
 export * from "./naming.js";
 export * from "./plan.js";
 export * from "./pr-body.js";
