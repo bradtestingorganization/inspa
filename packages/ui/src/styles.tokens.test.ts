@@ -293,10 +293,11 @@ describe("UI CSS stays on tokens.css (#462)", () => {
 
 /**
  * Control heights (#898): in kit.css, a `height` / `min-height` / `max-height` takes only a control
- * token (24/28/32), `--ip-icon` (16), or a keyword (auto, none, 0, 100%). A px literal or a
+ * token (Ink 24/28/32; the design system's --control-sm / --control / --control-lg 24/30/38 and --row 28, which the
+ * Base UI kit uses since #22), `--ip-icon` (16), or a keyword (auto, none, 0, 100%). A px literal or a
  * calc() that lands off the scale fails, naming file:line and the selector.
  */
-const HEIGHT_OK = /^(var\(--ip-control-(sm|md|lg)\)|var\(--ip-icon\)|auto|none|0|100%)$/;
+const HEIGHT_OK = /^(var\(--ip-control-(sm|md|lg)\)|var\(--control(-sm|-lg)?\)|var\(--row\)|var\(--ip-icon\)|auto|none|0|100%)$/;
 /**
  * Heights in kit.css that are not controls (popup bounds, scrollbar track) carry an `allow-height` comment in their
  * rule, naming the declaration and the reason: `/* allow-height: max-height: 76vh -- a sheet is bounded by the viewport *\/`.
