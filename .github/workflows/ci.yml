@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # GitHub's merge queue (#128): each queue entry's merge group (refs/heads/gh-readonly-queue/main/...) runs the same
+  # jobs, so the ruleset can require `check` and `perf` on it. Only this workflow runs on merge groups.
+  merge_group:
 
 permissions:
   contents: read
@@ -14,9 +17,10 @@ env:
   TURBO_TELEMETRY_DISABLED: "1"
 
 # A new push to a PR replaces that PR's running check. Pushes to main are never cancelled: every commit on main
-# gets its own verdict (cancelling them left main with nothing but cancelled runs).
+# gets its own verdict (cancelling them left main with nothing but cancelled runs). A merge group keys on its own ref
+# (one per queue entry) and is never cancelled, so queue entries never cancel each other or a PR's run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.ref) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -54,6 +58,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck:built
       - run: npx vitest run
+      # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
+      - run: python3 -m unittest discover -s tools -p 'test_*.py'
 
   # The Playwright suite in 4 shards: each starts its own dev and production servers on free ports. INSPA_AGENT=fake
   # makes deterministic edits with no AI, so no agent login is needed.
@@ -122,7 +128,9 @@ jobs:
   # REQUIRED_CHECKS), so it never blocks a merge. It used to name `macos-14`, an image GitHub's hosted runners no longer start ("The
   # configuration 'macos-14-arm64-us-default' is not supported"): the job was cancelled before its first step and
   # turned every run cancelled. `macos-latest` follows GitHub's current image.
+  # Not run on merge groups: nothing requires it there, and a queue entry should not wait on a macOS runner.
   desktop:
+    if: github.event_name != 'merge_group'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
