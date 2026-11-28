@@ -348,6 +348,7 @@ describe("neither function throws", () => {
     const ws = findWorkspace(join(cli, "src", "workspace"), nodeWorkspaceFs);
     expect(ws).toMatchObject({ single: false, packageManager: "npm" });
     expect(ws.markers).toContain("workspaces");
+    expect(ws.markers).toContain("pnpm-workspace.yaml");
     expect(ws.packages.find((p) => p.dir === cli)?.path).toBe(ws.current);
     expect(listApps(ws, nodeWorkspaceFs).some((a) => a.dir === cli)).toBe(false);
     expect(nodeWorkspaceFs.listDirs(join(cli, "nope"))).toEqual([]);

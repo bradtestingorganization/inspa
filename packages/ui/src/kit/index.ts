@@ -14,3 +14,7 @@ export { ToggleGroup, type ToggleOption, type ToggleGroupProps } from "./ToggleG
 export { Switch, type SwitchProps } from "./Switch.js";
 export { Checkbox, type CheckboxProps } from "./Checkbox.js";
 export { ScrollArea, type ScrollAreaProps } from "./ScrollArea.js";
+export { Badge, type BadgeProps, type BadgeVariant } from "./Badge.js";
+export { Kbd, type KbdProps } from "./Kbd.js";
+export { Avatar, Avatars, initialsOf, type AvatarsProps, type Person, type PersonColor } from "./Avatars.js";
+export { Progress, type ProgressProps } from "./Progress.js";

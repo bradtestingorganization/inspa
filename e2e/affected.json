@@ -146,7 +146,8 @@
       "packages/ui/**",
       "packages/vite-plugin/**",
       "e2e/perf-budgets.json",
-      "e2e/perf-stats.mjs"
+      "e2e/perf-stats.mjs",
+      "e2e/canvas-screens.mjs"
     ],
     "edit-queue": [
       "packages/ui/src/Thread.tsx"

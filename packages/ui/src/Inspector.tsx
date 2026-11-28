@@ -84,6 +84,8 @@ export interface InspectorProps {
   onDataState?: (value: string | null) => void;
   /** Forced request states (#307): the Requests part of the States row, shown with or without a selection. */
   requestRow?: ReactNode;
+  /** Nothing selected (#146): what the tab shows instead of its one-line hint (./DesignEmpty.tsx). */
+  empty?: ReactNode;
   /** A keyboard-nudge note (#305), e.g. "at the end of the scale". */
   note?: string | null;
   /**
@@ -316,6 +318,7 @@ export function Inspector({
   dataState = null,
   onDataState,
   requestRow = null,
+  empty = null,
   note = null,
   fonts,
   onFontAdded,
@@ -374,10 +377,15 @@ export function Inspector({
         <div className="ip-tokens-head">
           <strong>Inspector</strong>
         </div>
+        {empty}
         {dataRow}
         {requestRow}
-        <span className="ip-px ip-px-pointer" aria-hidden="true" />
-        <p className="ip-tokens-note">Select an element in your app to inspect and change its styles.</p>
+        {!empty && (
+          <>
+            <span className="ip-px ip-px-pointer" aria-hidden="true" />
+            <p className="ip-tokens-note">Select an element in your app to inspect and change its styles.</p>
+          </>
+        )}
       </aside>
     );
   }

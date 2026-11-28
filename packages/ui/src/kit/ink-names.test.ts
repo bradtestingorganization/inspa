@@ -75,6 +75,9 @@ export const ON_INSPA_NAMES = [
   "dock-open.css",
   "people.css",
   "share.css",
+  "main-menu.css",
+  "outline-tabs.css",
+  "run-strip.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */
