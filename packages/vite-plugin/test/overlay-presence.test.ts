@@ -6,7 +6,10 @@ import {
   anchorFor,
   createPresence,
   parsePeers,
+  parseSelections,
   personSlot,
+  selectionChipText,
+  MAX_PEER_SELECTIONS,
   resolveAnchor,
   stepSpring,
   CURSOR_SPRING,
@@ -285,6 +288,104 @@ describe("presence in the overlay (#739)", () => {
       presence.destroy();
       layer.remove();
     }
+  });
+
+  describe("a teammate's selection in their colour (#63, the master doc's C08)", () => {
+    const boxes = () => [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="peer-select"]`)] as HTMLElement[];
+    const chips = () => [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="peer-selchip"]`)] as HTMLElement[];
+
+    it("draws .k-sel with no handles on the element, and a 'Name · Component' chip above it", async () => {
+      send({
+        type: "inspa:peer-selections",
+        selections: [
+          { id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9", n: 1, label: "<StatCard>" },
+          { id: "dev", name: "Dev <i>", color: "#2B59FF", src: "src/T.tsx:5:9" },
+          { id: "gone", name: "Gone", color: "#0e7490", src: "src/Missing.tsx:1:1", label: "X" },
+        ],
+      });
+      await flush();
+      const [maya, dev, gone] = boxes();
+      const [mayaChip, devChip, goneChip] = chips();
+      expect(maya!.className).toBe("k-sel");
+      expect(maya!.children).toHaveLength(0);
+      expect(maya!.getAttribute("data-person")).toBe("1");
+      expect(maya!.style.pointerEvents).toBe("none");
+      // On #b (110, 20, 200 x 40), the second element with that src.
+      expect(maya!.style.transform).toBe("translate(110px, 20px)");
+      expect([maya!.style.width, maya!.style.height]).toEqual(["200px", "40px"]);
+      expect(mayaChip!.className).toBe("k-selchip");
+      expect(mayaChip!.textContent).toBe("Maya · StatCard");
+      expect(mayaChip!.getAttribute("data-person")).toBe("1");
+      // 24 px above the box (a 20 px chip, 4 px clear); #b's top is 20, so no room above: just inside it.
+      expect(mayaChip!.style.transform).toBe("translate(110px, 22px)");
+      // No n: the first element with the src (#a). A colour outside the set gets a slot, never blue; names stay text.
+      expect(dev!.style.transform).toBe("translate(10px, 20px)");
+      expect(dev!.getAttribute("data-person")).toMatch(/^[1-4]$/);
+      expect(devChip!.textContent).toBe("Dev <i>");
+      expect(devChip!.querySelector("i")).toBeNull();
+      // Not on this page: not drawn.
+      expect(gone!.style.display).toBe("none");
+      expect(goneChip!.style.display).toBe("none");
+      // Under your own selection and hover: teammates' boxes come first in the layer.
+      const layer = maya!.parentElement!;
+      const own = layer.querySelector(`[${OVERLAY_ATTRIBUTE}="select"]`)!;
+      expect(maya!.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("follows its element through layout changes and re-renders, moves to a new src, and clears", async () => {
+      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9", label: "Card" }] });
+      await flush();
+      const [box] = boxes();
+      $("a").getBoundingClientRect = () => rect(40, 200, 100, 40);
+      window.dispatchEvent(new Event("resize"));
+      await flush();
+      expect(box!.style.transform).toBe("translate(40px, 200px)");
+      expect(chips()[0]!.style.transform).toBe("translate(40px, 176px)");
+
+      // Re-rendered (a hot reload): the same src on a new node.
+      const fresh = document.createElement("td");
+      fresh.setAttribute("data-inspa-src", "src/T.tsx:5:9");
+      fresh.getBoundingClientRect = () => rect(60, 300, 80, 30);
+      $("a").replaceWith(fresh);
+      window.dispatchEvent(new Event("resize"));
+      await flush();
+      expect(box!.style.transform).toBe("translate(60px, 300px)");
+
+      // Another element: the same node travels there (data-glide, the kit's transition).
+      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9", n: 1, label: "Row" }] });
+      await flush();
+      expect(boxes()).toEqual([box]);
+      expect(box!.style.transform).toBe("translate(110px, 20px)");
+      expect(box!.hasAttribute("data-glide")).toBe(true);
+      expect(chips()[0]!.hasAttribute("data-glide")).toBe(true);
+      expect(chips()[0]!.textContent).toBe("Maya · Row");
+
+      send({ type: "inspa:peer-selections", selections: [] });
+      await flush();
+      expect(boxes()).toHaveLength(0);
+      expect(chips()).toHaveLength(0);
+    });
+
+    it("validates and caps the list", () => {
+      expect(parseSelections("nope")).toEqual([]);
+      expect(parseSelections([{ id: "a" }, { src: "s" }, { id: "", src: "s" }, null])).toEqual([]);
+      expect(parseSelections([{ id: "a", name: "A", color: "red", src: "s", n: -1, label: 3 }])).toEqual([{ id: "a", name: "A", color: "", src: "s" }]);
+      const many = Array.from({ length: 50 }, (_, i) => ({ id: `p${i}`, name: "x", color: "#000", src: "s" }));
+      expect(parseSelections(many)).toHaveLength(MAX_PEER_SELECTIONS);
+      expect(selectionChipText({ name: "Maya", label: "<StatCard>" })).toBe("Maya · StatCard");
+      expect(selectionChipText({ name: "Maya" })).toBe("Maya");
+      expect(selectionChipText({ name: "", label: "Card" })).toBe("Card");
+    });
+
+    it("destroy removes them", async () => {
+      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9" }] });
+      await flush();
+      expect(boxes()).toHaveLength(1);
+      overlay.destroy();
+      expect(boxes()).toHaveLength(0);
+      expect(chips()).toHaveLength(0);
+      overlay = installOverlay({ post: () => {} });
+    });
   });
 
   it("destroy removes the cursors and stops posting", async () => {
