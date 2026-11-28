@@ -204,10 +204,26 @@ export function usesLabel(uses: number | undefined): string {
 export const SELECTION_LOST_HINT = "Selection changed after the edit, click to reselect";
 
 /**
+ * Simple's name for a selection (#31; master doc, "What each depth shows": "Outline and a plain name ("Stat card")"):
+ * `StatCard` → `Stat card`, `HTMLPreview` → `HTML preview`. A plain element keeps its tag (`button`).
+ */
+export function plainName(component: string): string {
+  const words = component
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+  if (!words.length) return component;
+  return words.map((w, i) => (i === 0 || /^[A-Z0-9]+$/.test(w) ? w : w.toLowerCase())).join(" ");
+}
+
+/**
  * Chip text: `<Component> path:line` (falls back to the raw src if it didn't parse). For an element
  * with no source of its own (#1611), whose location is the usage that rendered it: `Button, used in src/App.tsx:12`.
+ * Without `filePaths` (Simple, `useDepthFlags().filePaths`) it is only the plain name: `Stat card`.
  */
-export function chipLabel(sel: Selection): string {
+export function chipLabel(sel: Selection, filePaths = true): string {
+  if (!filePaths) return plainName(sel.usageOf?.component || sel.component || sel.tag);
   const where = sel.source ? `${sel.source.file}:${sel.source.line}` : sel.src;
   if (sel.usageOf) return `${sel.usageOf.component}, used in ${where}`;
   return `<${sel.component}> ${where}`;

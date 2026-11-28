@@ -481,7 +481,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const previewSent = useRef(new Map<string, string>());
   /** Options count from the control; a prompt like "give me 3 options" overrides it. Until the person sets it, the
    * depth's default (#53): ×3 in Simple, one edit in Pro. */
-  const depthOptions = useDepthFlags().defaultOptions;
+  // Simple hides file paths too (#31): the selection chip is a plain name.
+  const { defaultOptions: depthOptions, filePaths } = useDepthFlags();
   const [optionsChoice, setOptions] = useState<number | null>(null);
   const options = optionsChoice ?? depthOptions;
   const [boardLocal, setBoardLocal] = useState<BoardState>({ kind: "none" });
@@ -2800,8 +2801,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
         </div>
       ) : target ? (
         <div className="ip-composer-head">
-          <span className="ip-chip" data-testid="selection-chip" title={`${target.label} (double-click its text in the app to edit it)`}>
-            <span className="ip-chip-text">{chipLabel(target)}</span>
+          <span className="ip-chip" data-testid="selection-chip" title={filePaths ? `${target.label} (double-click its text in the app to edit it)` : "Double-click its text in the app to edit it"}>
+            <span className="ip-chip-text">{chipLabel(target, filePaths)}</span>
             <button type="button" className="ip-chip-x" aria-label="Clear selection" onClick={clearSelection}>
               ×
             </button>
