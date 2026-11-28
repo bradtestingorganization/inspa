@@ -7,20 +7,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type InlineConfig, type Plugin, type ResolvedConfig } from "vite";
 import { importsOf } from "./generated.js";
 import inspa from "../src/index.js";
-import { PROPOSAL_MODULE, PROPOSAL_PATH, isProposalName, proposalModuleSource, proposalNameFromPath } from "../src/proposal.js";
+import { PROPOSAL_MODULE, PROPOSAL_PATH, isProposalName, proposalModuleFile, proposalModuleSource, proposalNameFromPath } from "../src/proposal.js";
 
 let root: string;
 
 beforeAll(() => {
   root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "inspa-proposal-")));
   mkdirSync(path.join(root, "src"), { recursive: true });
-  mkdirSync(path.join(root, ".inspa", "proposals"), { recursive: true });
+  mkdirSync(path.join(root, "inspa", "drafts", "status-cell"), { recursive: true });
   writeFileSync(path.join(root, "index.html"), `<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`);
   writeFileSync(path.join(root, "src", "tokens.css"), `:root { --color-accent: #2b59ff; }\n`);
   writeFileSync(path.join(root, "src", "main.tsx"), `import "./tokens.css";\nexport const h = (t: unknown, p: unknown) => ({ t, p });\n`);
   writeFileSync(
-    path.join(root, ".inspa", "proposals", "StatusCell.tsx"),
-    `import { h } from "../../src/main";\nexport function StatusCell({ status }: { status: string }) {\n  return <td>{status}</td>;\n}\nexport const proposalVariants = { Default: { status: "paid" } };\n`,
+    path.join(root, "inspa", "drafts", "status-cell", "StatusCell.tsx"),
+    `import { h } from "../../../src/main";\nexport function StatusCell({ status }: { status: string }) {\n  return <td>{status}</td>;\n}\nexport const proposalVariants = { Default: { status: "paid" } };\n`,
   );
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -39,8 +39,13 @@ describe("component proposal sheet", () => {
     for (const bad of ["", "statusCell", "../x", "A-b", null]) expect(isProposalName(bad)).toBe(false);
     expect(proposalNameFromPath(`${PROPOSAL_PATH}/StatusCell/`)).toBe("StatusCell");
     expect(proposalNameFromPath("/__inspa/proto/x")).toBeNull();
-    const code = proposalModuleSource({ name: "StatusCell", file: ".inspa/proposals/StatusCell.tsx", styles: ["src/tokens.css"] });
-    expect(importsOf(code).map((i) => i.from)).toEqual(["react", "react-dom/client", "/src/tokens.css", "/.inspa/proposals/StatusCell.tsx"]);
+    expect(proposalModuleFile("StatusCell")).toBe("inspa/drafts/status-cell/StatusCell.tsx");
+    expect(proposalModuleFile("HTMLBox")).toBe("inspa/drafts/html-box/HTMLBox.tsx");
+    // A name whose folder would be over 64 characters has no draft folder, so no file.
+    expect(proposalModuleFile(`A${"b".repeat(64)}`)).toBeUndefined();
+    expect(proposalModuleFile("../x")).toBeUndefined();
+    const code = proposalModuleSource({ name: "StatusCell", file: "inspa/drafts/status-cell/StatusCell.tsx", styles: ["src/tokens.css"] });
+    expect(importsOf(code).map((i) => i.from)).toEqual(["react", "react-dom/client", "/src/tokens.css", "/inspa/drafts/status-cell/StatusCell.tsx"]);
     expect(code).toContain("proposalVariants");
     expect(proposalModuleSource({ name: "Gone", styles: [] })).toContain(`No proposal named \\"Gone\\"`);
   });
@@ -56,9 +61,9 @@ describe("component proposal sheet", () => {
       const script = /src="(\/@inspa\/proposal\?[^"]+)"/.exec(html)![1]!.replace(/&amp;/g, "&");
       const id = (await server.pluginContainer.resolveId(script))!.id;
       const out = await server.pluginContainer.load(id);
-      expect(typeof out === "string" ? out : out?.code).toContain("/.inspa/proposals/StatusCell.tsx");
-      const mod = await server.transformRequest("/.inspa/proposals/StatusCell.tsx");
-      expect(mod?.code).toContain(".inspa/proposals/StatusCell.tsx:3");
+      expect(typeof out === "string" ? out : out?.code).toContain("/inspa/drafts/status-cell/StatusCell.tsx");
+      const mod = await server.transformRequest("/inspa/drafts/status-cell/StatusCell.tsx");
+      expect(mod?.code).toContain("inspa/drafts/status-cell/StatusCell.tsx:3");
       expect((await fetch(`${url}${PROPOSAL_PATH}/Missing`)).status).toBe(404);
       expect((await fetch(`${url}${PROPOSAL_PATH}/..%2Fx`)).status).toBe(404);
     } finally {

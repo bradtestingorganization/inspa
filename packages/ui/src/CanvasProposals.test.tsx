@@ -23,11 +23,11 @@ const P: ProposalInfo = {
   from: "src/billing/InvoiceTable.tsx:31:13",
   tag: "td",
   target: "src/components/StatusCell.tsx",
-  proposalFile: ".inspa/proposals/StatusCell.tsx",
+  proposalFile: "inspa/drafts/status-cell/StatusCell.tsx",
   route: "/__inspa/proposal/StatusCell",
   props: ["inv"],
   variants: ["Default", "Paid"],
-  rootSrc: ".inspa/proposals/StatusCell.tsx:12:5",
+  rootSrc: "inspa/drafts/status-cell/StatusCell.tsx:12:5",
 };
 
 const BASE: WorkspaceDoc = { schemaVersion: 2, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
@@ -148,7 +148,7 @@ describe("proposal sheets in Scratch", () => {
 
   it("the agent's prompt keeps the edit to the proposal file and its variants export", () => {
     const text = proposalPrompt(P, "Add a Hover variant.");
-    expect(text).toContain("Change only .inspa/proposals/StatusCell.tsx");
+    expect(text).toContain("Change only inspa/drafts/status-cell/StatusCell.tsx");
     expect(text).toContain("proposalVariants");
     expect(text).toContain("Add a Hover variant.");
   });

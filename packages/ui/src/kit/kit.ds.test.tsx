@@ -320,13 +320,15 @@ describe("kit.css follows the design-system components (#22)", () => {
 
 describe("kit.css: badges, keys, people and progress (#132, Chips, badges, people; Toasts and progress)", () => {
   it("badges are a soft fill with the signal's text colour, 3 px radius as the doc draws them", () => {
+    // #219: ok, warn and note words take their --*-text (contrast on the soft fill); their dots keep the signal.
     const pairs: Record<string, [string, string]> = {
-      ok: ["var(--ok)", "var(--ok-soft)"],
+      ok: ["var(--ok-text)", "var(--ok-soft)"],
       sel: ["var(--sel-text)", "var(--sel-soft)"],
-      warn: ["var(--warn)", "var(--warn-soft)"],
+      warn: ["var(--warn-text)", "var(--warn-soft)"],
       danger: ["var(--danger)", "var(--danger-soft)"],
-      note: ["var(--note)", "var(--note-soft)"],
+      note: ["var(--note-text)", "var(--note-soft)"],
     };
+    for (const v of ["ok", "warn", "note"]) expect(decl(body("kit.css", `.ip-kit-badge--${v} > .ip-kit-dot`), "background"), v).toBe(`var(--${v})`);
     for (const [v, [color, bg]] of Object.entries(pairs)) {
       const b = body("kit.css", `.ip-kit-badge--${v}`);
       expect(decl(b, "color"), v).toBe(color);
@@ -345,14 +347,22 @@ describe("kit.css: badges, keys, people and progress (#132, Chips, badges, peopl
     expect(pills.sort()).toEqual([".ip-kit-av", ".ip-kit-dot", ".ip-kit-scroll-thumb", ".ip-kit-switch"]);
   });
 
-  it("Kbd is Mono on the fill at 3 px; avatars use the person colours in order; the live label is --live", () => {
+  it("Kbd is Mono on the fill at 3 px; avatars use the person colours in order; the live label is --live-text", () => {
     const k = body("kit.css", ".ip-kit-kbd");
     expect(decl(k, "font-family")).toBe("var(--mono)");
     expect(decl(k, "background")).toBe("var(--fill)");
     expect(decl(k, "border-radius")).toBe("var(--r-1)");
     expect(decl(body("kit.css", ".ip-kit-av"), "--ip-kit-person")).toBe("var(--person-1)");
-    for (const n of [2, 3, 4]) expect(decl(body("kit.css", `.ip-kit-av[data-person="${n}"]`), "--ip-kit-person")).toBe(`var(--person-${n})`);
-    expect(decl(body("kit.css", ".ip-kit-live"), "color")).toBe("var(--live)");
+    expect(decl(body("kit.css", ".ip-kit-av"), "--ip-kit-on-person")).toBe("var(--on-person-1)");
+    expect(decl(body("kit.css", ".ip-kit-av"), "color")).toBe("var(--ip-kit-on-person)");
+    for (const n of [2, 3, 4]) {
+      const av = body("kit.css", `.ip-kit-av[data-person="${n}"]`);
+      expect(decl(av, "--ip-kit-person")).toBe(`var(--person-${n})`);
+      expect(decl(av, "--ip-kit-on-person")).toBe(`var(--on-person-${n})`);
+    }
+    // #219: the word is --live-text, the dot stays --live.
+    expect(decl(body("kit.css", ".ip-kit-live"), "color")).toBe("var(--live-text)");
+    expect(decl(body("kit.css", ".ip-kit-live > .ip-kit-dot"), "background")).toBe("var(--live)");
   });
 
   it("progress is ink on the pressed fill, grown by transform; indeterminate sweeps by transform only", () => {

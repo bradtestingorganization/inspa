@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentLabel, checkFindings, checkSentence, projectRows, tailwindStyling, tokensValue } from "./designEmptyModel.js";
+import { agentLabel, canvasAllClear, checkFindings, checkSentence, projectRows, sumFindings, tailwindStyling, tokensValue } from "./designEmptyModel.js";
 import type { Token } from "./tokens.js";
 
 const tok = (name: string, dark?: string): Token => ({ name, value: "#fff", file: "src/tokens.css", ...(dark ? { themes: { dark } } : {}) });
@@ -64,5 +64,20 @@ describe("Design check card (#146)", () => {
       "1 colour, 2 spacing values, 1 font size and 2 corner radii bypass your tokens.",
     );
     expect(checkSentence({ count: 0, byKind: {} })).toBe("Every value on this screen uses your tokens.");
+  });
+
+  it("the canvas adds up every checked screen, by kind; no screen checked is no card", () => {
+    expect(sumFindings([])).toBeNull();
+    expect(sumFindings([null, undefined])).toBeNull();
+    expect(sumFindings([{ count: 2, byKind: { color: 2 } }, null, { count: 3, byKind: { color: 1, spacing: 2 } }])).toEqual({ count: 5, byKind: { color: 3, spacing: 2 } });
+    // A screen with nothing off still counts as checked: the canvas is all clear, not unknown.
+    expect(sumFindings([{ count: 0, byKind: {} }])).toEqual({ count: 0, byKind: {} });
+  });
+
+  it("the canvas's all-clear names how many screens were checked", () => {
+    expect(canvasAllClear(1)).toBe("Every value on the 1 checked screen uses your tokens.");
+    expect(canvasAllClear(6)).toBe("Every value on the 6 checked screens uses your tokens.");
+    expect(checkSentence({ count: 0, byKind: {} }, canvasAllClear(6))).toBe("Every value on the 6 checked screens uses your tokens.");
+    expect(checkSentence({ count: 1, byKind: { color: 1 } }, canvasAllClear(6))).toBe("1 colour bypasses your tokens.");
   });
 });

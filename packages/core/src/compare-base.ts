@@ -17,7 +17,6 @@ import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer
 import { repoPaths } from "./edit/git.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { excludeDevServerDirs } from "./variants.js";
-import { resolveConfigFile } from "./legacy-names.js";
 
 export interface CompareBaseInfo {
   /** The branch (or ref) asked for, e.g. `main`. */
@@ -92,7 +91,7 @@ export async function resolveBaseRef(root: string, ref?: string): Promise<{ reso
 /** `"baseBranch"` from `<root>/inspa.config.json`, if it names one. */
 export async function configuredBaseBranch(root: string): Promise<string | undefined> {
   try {
-    const cfg = JSON.parse(await readFile(resolveConfigFile(root) ?? path.join(root, "inspa.config.json"), "utf8")) as unknown;
+    const cfg = JSON.parse(await readFile(path.join(root, "inspa.config.json"), "utf8")) as unknown;
     const v = cfg && typeof cfg === "object" ? (cfg as Record<string, unknown>)["baseBranch"] : undefined;
     return typeof v === "string" && v.trim() ? v.trim() : undefined;
   } catch {

@@ -41,6 +41,12 @@ export interface OverlayFeature {
   onMessage?: MessageHandlers;
   /** Re-place this feature's boxes; runs on every overlay frame, after the built-in outlines. */
   render?(): void;
+  /**
+   * True while this feature draws over `el` in the selection's place (the agent comet, ./features/glint.ts): the
+   * selection's blue box and chip leave that element until it lets go. Asked for each selected element every frame,
+   * before the outlines are placed, so keep it cheap.
+   */
+  holds?(el: Element): boolean;
   /** The overlay is being destroyed: clear timers and observers. */
   dispose?(): void;
 }

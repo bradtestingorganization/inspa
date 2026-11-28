@@ -326,7 +326,7 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
     if (!raw || typeof raw !== "object") continue;
     const o = raw as Record<string, unknown>;
     if (typeof o.id !== "string" || !o.id || ids.has(o.id) || (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") || !box(o)) continue;
-    // A component proposal's sheet (./proposals.ts): its file is `.inspa/proposals/<name>.tsx`.
+    // A component proposal's sheet (./proposals.ts): its file is `inspa/drafts/<kebab-name>/<name>.tsx` (#28).
     if (o.kind === "proposal" && !(typeof o.name === "string" && /^[A-Z][A-Za-z0-9]{0,79}$/.test(o.name))) continue;
     if (o.kind === "image" && !(typeof o.image === "string" && SCRATCH_IMAGE_NAME.test(o.image))) continue;
     ids.add(o.id);

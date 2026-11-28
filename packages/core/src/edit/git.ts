@@ -5,7 +5,7 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -77,39 +77,10 @@ export async function snapshotTree(root: string): Promise<TreeSnapshot> {
     const rel = path.slice(prefix.length);
     snap.set(rel, `${status}:${await hashFile(join(root, rel))}`);
   }
-  // Prototype screens (#436) live in the git-ignored `.inspa/prototypes/`, so git status
-  // never lists them; add them by hand so an edit to one is seen (diff, Design Check).
-  let protos: string[];
-  try {
-    protos = await readdir(join(root, PROTOTYPES_DIR));
-  } catch {
-    protos = [];
-  }
-  for (const name of protos.sort()) {
-    if (!name.endsWith(".tsx")) continue;
-    const rel = `${PROTOTYPES_DIR}/${name}`;
-    if (!snap.has(rel)) snap.set(rel, `??:${await hashFile(join(root, rel))}`);
-  }
-  // Component proposals (../proposals.ts) too: the module and its sidecar.
-  let proposals: string[];
-  try {
-    proposals = await readdir(join(root, PROPOSALS_DIR));
-  } catch {
-    proposals = [];
-  }
-  for (const name of proposals.sort()) {
-    if (!/\.(?:tsx|json)$/.test(name)) continue;
-    const rel = `${PROPOSALS_DIR}/${name}`;
-    if (!snap.has(rel)) snap.set(rel, `??:${await hashFile(join(root, rel))}`);
-  }
+  // Drafts (prototype screens and component proposals, #28) live in the committed `inspa/drafts/`,
+  // so git status lists them like any other file: no hand listing needed.
   return snap;
 }
-
-/** Folder (root-relative, git-ignored) where prototype screens live (#436); see @inspa/vite-plugin. */
-export const PROTOTYPES_DIR = ".inspa/prototypes";
-
-/** Folder (root-relative, git-ignored) where component proposals live (../proposals.ts): scratch until promoted. */
-export const PROPOSALS_DIR = ".inspa/proposals";
 
 /** Files whose status or content differs between two snapshots, sorted. */
 export function diffSnapshots(before: TreeSnapshot, after: TreeSnapshot): string[] {

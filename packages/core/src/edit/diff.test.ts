@@ -44,6 +44,21 @@ describe("fileDiffs", () => {
     expect(d!.diff).not.toContain("diff --git");
   });
 
+  it("sees a new draft (#28) like any other file, and nothing in the git-ignored .inspa/", async () => {
+    await writeFile(join(repo, ".gitignore"), ".inspa/\n");
+    git("add", ".gitignore");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "ignore");
+    await mkdir(join(root, "inspa/drafts/welcome"), { recursive: true });
+    await mkdir(join(root, ".inspa/prototypes"), { recursive: true });
+    await writeFile(join(root, ".inspa/prototypes/old.tsx"), "export default () => null;\n");
+    const base = await captureBaseline(root, await snapshotTree(root));
+    await writeFile(join(root, "inspa/drafts/welcome/A.tsx"), "export default () => null;\n");
+    const after = await snapshotTree(root);
+    expect([...after.keys()]).toEqual(["inspa/drafts/welcome/A.tsx"]);
+    const [d] = await fileDiffs(root, ["inspa/drafts/welcome/A.tsx"], base);
+    expect(d).toMatchObject({ file: "inspa/drafts/welcome/A.tsx", status: "added", added: 1 });
+  });
+
   it("diffs an already-dirty file against its pre-edit content, not HEAD", async () => {
     await writeFile(join(root, "src/B.tsx"), "b\nlocal\n");
     const base = await captureBaseline(root, await snapshotTree(root));

@@ -66,6 +66,15 @@
  * undo.ts (`/api/undo`) and detach.ts (`/api/detach`, #495). They share this API's busy flag,
  * undo point and history (edit-routes/shared.ts). This file also serves `POST /api/prototypes` (#436) and the thread.
  *
+ * Ask first (#142): an edit over the designer's ask-first rules (`approval` in `.inspa/controls.json`: more than
+ * `maxFiles` files, a new dependency, a locked element) does not land. Its step is held on `refs/inspa/runs/<jobId>`,
+ * the files stay as they were, no session step is made, and `done` (and the JSON answer) carry `needsApproval`:
+ *
+ *   GET  /api/runs/held          → { runs: [{ id, at, prompt, reasons, files, locked?, dependencies?, summary? }] }
+ *   POST /api/runs/approve { id } → { ok: true, id, files, step? }: the files are written and the step is recorded
+ *        (409 `conflict` with `files` when one changed since, nothing written; 404 `not-found`; 409 `busy`)
+ *   POST /api/runs/reject  { id } → { ok: true, id }: dropped, the files are not touched (404 `not-found`)
+ *
  * Validation failures (bad JSON, missing `selection.src` or `prompt`) are always a
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
@@ -96,6 +105,11 @@ import {
   checkpoint,
   checkpointAs,
   handEditedFiles,
+  dropHeldRun,
+  HeldRunError,
+  landHeldRun,
+  listHeldRuns,
+  type CheckpointInput,
   promotionTarget,
   EditHistory,
   AssetError,
@@ -452,6 +466,19 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.seed ? { seed: input.seed } : {}),
       queuedAt,
       onSplit: (x) => (split = x),
+      // Ask first (#142): what the session step records if the run is held and then approved.
+      askFirst: {
+        step: {
+          kind: "prompt",
+          prompt: input.prompt,
+          src: input.selection.src,
+          ...(input.selection.component ? { component: input.selection.component } : {}),
+          ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
+          ...(input.selection.count ? { count: input.selection.count } : {}),
+          ...(input.route ? { route: input.route } : {}),
+          model: agent.model ?? DEFAULT_MODEL,
+        },
+      },
       signal: controller.signal, // a cancel during setup cancels the job at once
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
     });
@@ -484,6 +511,11 @@ export function createEditApi(opts: EditApiOptions) {
         }).catch(() => undefined);
       }
       if (last.type !== "done" || last.files.length === 0) return;
+      // Ask first (#142): held for approval, so no step yet (approve records it). Someone else's save is still its own step.
+      if (last.needsApproval) {
+        if (session && split) await checkpointAs(session, { kind: "manual", summary: "Edits made outside Inspa" }, split.before).catch(() => undefined);
+        return;
+      }
       history.add(
         historyStep({
           prompt: input.prompt,
@@ -577,6 +609,7 @@ export function createEditApi(opts: EditApiOptions) {
         ...(last.outOfScope ? { outOfScope: last.outOfScope } : {}),
         ...(last.groups ? { groups: last.groups } : {}),
         ...(last.partial ? { partial: true } : {}),
+        ...(last.needsApproval ? { needsApproval: last.needsApproval } : {}),
         durationMs: last.durationMs,
         history: steps.length,
         thread: threadId,
@@ -593,8 +626,90 @@ export function createEditApi(opts: EditApiOptions) {
     });
   }
 
+  /** Ask first (#142): `POST /api/runs/approve|reject { id }`. */
+  async function handleHeld(req: IncomingMessage, res: ServerResponse, action: "approve" | "reject"): Promise<void> {
+    let id: string;
+    try {
+      const raw = JSON.parse((await readBody(req, MAX_EDIT_BODY)) || "{}") as { id?: unknown };
+      if (!raw || typeof raw.id !== "string" || !raw.id) throw new BadRequest("id is required");
+      id = raw.id;
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON: { id }", reason: "invalid-request" });
+    }
+    const refused = (e: unknown) => {
+      if (e instanceof HeldRunError) {
+        const status = e.reason === "not-found" ? 404 : e.reason === "conflict" ? 409 : 400;
+        return sendJson(res, status, { ok: false, error: e.message, reason: e.reason, ...(e.files.length ? { files: e.files } : {}) });
+      }
+      return sendJson(res, 500, { ok: false, error: (e as Error).message });
+    };
+    if (action === "reject") {
+      try {
+        await dropHeldRun(opts.root, id);
+        return sendJson(res, 200, { ok: true, id });
+      } catch (e) {
+        return refused(e);
+      }
+    }
+    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish or cancel it.", reason: "busy" });
+    }
+    st.busy = true;
+    try {
+      const session = await opts.session?.ensure().catch(() => undefined);
+      // Hand edits since the last step are their own step, so the approved one holds only the run's change.
+      if (session && (await handEditedFiles(session).catch(() => [])).length) {
+        await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" }).catch(() => undefined);
+      }
+      let landed: Awaited<ReturnType<typeof landHeldRun>>;
+      try {
+        landed = await landHeldRun(opts.root, id);
+      } catch (e) {
+        return refused(e);
+      }
+      const step = { ...landed.info.step, kind: "prompt" } as CheckpointInput;
+      history.add(
+        historyStep({
+          prompt: landed.info.prompt,
+          ...(typeof step.src === "string" ? { src: step.src } : {}),
+          ...(typeof step.component === "string" ? { component: step.component } : {}),
+          files: landed.files,
+          summary: landed.info.summary ?? "",
+        }),
+      );
+      st.lastEdit = undefined;
+      const cp = session ? await checkpoint(session, step).catch(() => undefined) : undefined;
+      return sendJson(res, 200, { ok: true, id, files: landed.files, ...(cp && session ? { step: session.cur } : {}) });
+    } finally {
+      st.busy = false;
+    }
+  }
 
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (path === "/api/runs/held") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { allow: "GET", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use GET" }));
+        return true;
+      }
+      listHeldRuns(opts.root).then(
+        (runs) => sendJson(res, 200, { runs: runs.map(({ step: _step, ...run }) => run) }),
+        (e: unknown) => sendJson(res, 500, { error: (e as Error).message }),
+      );
+      return true;
+    }
+    if (path === "/api/runs/approve" || path === "/api/runs/reject") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use POST" }));
+        return true;
+      }
+      handleHeld(req, res, path === "/api/runs/approve" ? "approve" : "reject").catch((e: unknown) => {
+        if (!res.headersSent) sendJson(res, 500, { ok: false, error: (e as Error).message });
+        else res.end();
+      });
+      return true;
+    }
     if (path === "/api/prototypes") {
       if (req.method === "GET") {
         // `promote` (#437): where the handoff would put the page by default (the sheet shows it).

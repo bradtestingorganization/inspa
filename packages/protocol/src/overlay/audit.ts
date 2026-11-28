@@ -1,31 +1,10 @@
 /** Overlay protocol: page audit, design check marks and stress test. */
 
 import { z } from "zod";
+import { AUDIT_PROPERTIES, STRESS_MODES } from "./constants.js";
 import { VersionSchema } from "./version.js";
 
-/**
- * Page audit (#351): the computed properties the overlay reports for every
- * stamped element. Colours, spacing longhands, font size and corner radii.
- */
-export const AUDIT_PROPERTIES = [
-  "color",
-  "background-color",
-  "padding-top",
-  "padding-right",
-  "padding-bottom",
-  "padding-left",
-  "margin-top",
-  "margin-right",
-  "margin-bottom",
-  "margin-left",
-  "row-gap",
-  "column-gap",
-  "font-size",
-  "border-top-left-radius",
-  "border-top-right-radius",
-  "border-bottom-right-radius",
-  "border-bottom-left-radius",
-] as const;
+/** Page audit (#351): one of `AUDIT_PROPERTIES`, the computed properties the overlay reports. */
 export const AuditPropertySchema = z.enum(AUDIT_PROPERTIES);
 export type AuditProperty = z.infer<typeof AuditPropertySchema>;
 
@@ -128,7 +107,6 @@ export type CheckApplyMessage = z.infer<typeof CheckApplyMessageSchema>;
  * visible text, `long-words` adds one unbroken 40-character token per text node.
  * Nothing is written to source; turning a mode off restores the page exactly.
  */
-export const STRESS_MODES = ["long-text", "rtl", "text-200", "empty-text", "long-words"] as const;
 export const StressModeSchema = z.enum(STRESS_MODES);
 export type StressMode = z.infer<typeof StressModeSchema>;
 

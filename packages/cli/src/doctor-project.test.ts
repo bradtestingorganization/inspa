@@ -56,7 +56,6 @@ function deps(dir: string, over: Partial<ProjectDoctorDeps> & { commands?: Recor
     mtime: () => null,
     onPath: (name) => `/usr/local/bin/${name}`,
     findServer: async () => ({ server: null, reason: "", checked: [] }),
-    legacy: () => [],
     gitPreflight: async () => GOOD_GIT,
     cliVersion: "0.0.0",
     rememberedFile: join(dir, ".no-remembered-apps.json"),
@@ -456,14 +455,6 @@ describe("doctor project checks (#1444)", () => {
       expect(remoteHost(`https://u:${"p".repeat(12)}@gitlab.com/a/b`)).toBe("gitlab.com");
       expect(remoteHost("/srv/repo.git")).toBe("a local folder");
     });
-  });
-
-  it("old-name: what an older setup left, with its fix", async () => {
-    const dir = project({ "package.json": viteApp(), "vite.config.ts": "export default {}" });
-    const r = await check(dir, { legacy: () => [{ file: "vite.config.ts", found: "@old/vite-plugin", fix: "import from @inspa/vite-plugin instead" }] });
-    expect(r.status("old-name")).toBe("warning");
-    expect(r.line("old-name").fix).toContain("vite.config.ts: import from @inspa/vite-plugin instead.");
-    expect((await check(dir)).status("old-name")).toBe("ok");
   });
 
   it("every line has an id, a status and a message; a line that is not ok has a fix", async () => {

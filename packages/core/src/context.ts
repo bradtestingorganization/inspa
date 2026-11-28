@@ -14,7 +14,6 @@ import { resolveSource } from "./source-resolve.js";
 import { FileCache, fileStamp } from "./file-cache.js";
 import { isTailwindV4Css, parseTailwindTheme, stripTailwindTheme } from "./tailwind-tokens.js";
 import { parseCssTokenPlaces, resolveTokenPlaces, type ThemedToken, type TokenPlaces } from "./token-themes.js";
-import { resolveConfigFile } from "./legacy-names.js";
 
 /** Optional `inspa.config.json` at the project root. */
 export interface InspaConfig {
@@ -187,8 +186,8 @@ export function resolveInsideRoot(root: string, rel: string): string {
 
 /** Read `inspa.config.json` from root, or `{}` if absent. Throws on invalid JSON. */
 export function loadConfig(root: string): InspaConfig {
-  const file = resolveConfigFile(root); // or the pre-rename name (#1641)
-  if (!file) return {};
+  const file = path.join(root, "inspa.config.json");
+  if (!existsSync(file)) return {};
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
@@ -303,7 +302,7 @@ export function saveRecipe(root: string, recipe: Recipe): Recipe[] {
     throw new Error(`A recipe's "${(e as Error).message}`, { cause: e });
   }
   loadConfig(root); // refuse to rewrite a config that is already broken
-  const file = resolveConfigFile(root) ?? path.join(root, "inspa.config.json"); // keep a team's settings in the file they have
+  const file = path.join(root, "inspa.config.json");
   const raw = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : {};
   const list = Array.isArray(raw.recipes) ? [...(raw.recipes as Recipe[])] : [];
   const at = list.findIndex((r) => r.name.trim().toLowerCase() === name.toLowerCase());

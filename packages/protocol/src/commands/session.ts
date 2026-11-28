@@ -91,6 +91,12 @@ export const SessionSnapshotSchema = z.object({
   steps: z.array(SessionStepSchema),
 });
 
+/**
+ * The step a write outside History just added (a kept component preview, a picked option), as cli `api.ts` answers
+ * it beside the whole session: its number, kind and what History shows for it.
+ */
+export const AddedStepSchema = SessionStepSchema.pick({ n: true, kind: true, prompt: true, summary: true });
+
 /** What every history action answers. `restored` / `removed` are there when the files moved. */
 const historyReply = z.object({
   ok: z.literal(true),
