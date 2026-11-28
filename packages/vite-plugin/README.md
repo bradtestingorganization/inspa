@@ -180,12 +180,12 @@ It is served by the dev server only (`configureServer`): never by `vite build` (
 
 ## Prototype screens: `/__inspa/proto/<slug>` (dev only, #332)
 
-New screens the designer asks for live outside your source tree, in `.inspa/prototypes/<slug>.tsx` (slug: lowercase letters, digits and dashes).
+New screens the designer asks for are drafts in the committed design workspace, `inspa/drafts/<slug>/A.tsx` (slug: lowercase letters, digits and dashes), outside your app's source: the app never imports them.
 Each is a normal React module that imports your app's real components and tokens and default-exports the page:
 
 ```tsx
-// .inspa/prototypes/invoice-onboarding.tsx
-import { Button } from "../../src/components/Button";
+// inspa/drafts/invoice-onboarding/A.tsx
+import { Button } from "../../../src/components/Button";
 export default function InvoiceOnboarding() {
   return <main><h1>No invoices yet</h1><Button>New invoice</Button></main>;
 }
@@ -194,6 +194,8 @@ export default function InvoiceOnboarding() {
 `http://localhost:5173/__inspa/proto/invoice-onboarding` renders it with the app's global CSS and inside `componentHarness.wrapper` (your providers), through the same transforms as app code:
 it is stamped (so the overlay can select and edit it) and hot-reloads.
 An unknown slug is a 404.
+Component proposals are drafts too: `/__inspa/proposal/<Name>` renders `inspa/drafts/<kebab-name>/<Name>.tsx` (`StatCardDense` is in `stat-card-dense/`) once per variant.
+The component view's scan of your source skips `inspa/drafts/`, so drafts are never listed as app components.
 Like the component view, it exists only on the dev server:
 `componentHarness: false` turns it off, and no build (preview builds included) contains it.
 
@@ -237,15 +239,13 @@ cd product && npm test -w packages/vite-plugin
 ### + New screen (#436)
 
 The canvas's **+ New screen** asks for a description;
-the CLI (`POST /api/prototypes { prompt, name? }`) creates a placeholder `.inspa/prototypes/<slug>.tsx` and runs the agent on it with instructions to build the page from the app's own components and tokens (default export = the page).
+the CLI (`POST /api/prototypes { prompt, name? }`) creates a placeholder `inspa/drafts/<slug>/A.tsx` and runs the agent on it with instructions to build the page from the app's own components and tokens (default export = the page).
 The screen is added to the canvas at `/__inspa/proto/<slug>`, so select, prompt, Inspector, variants and Present work on it.
 `GET /api/prototypes` lists them.
-Edits to prototype files show up in diffs and the Design Check like any other change (core's working-tree snapshot includes `.inspa/prototypes/`, which git ignores).
-Session checkpoints force-add `.inspa/prototypes/*.tsx` (nothing else under `.inspa/`),
-so Undo/Redo restore or remove a prototype like any other file,
-but a session handoff branch never carries `.inspa/prototypes/` (see #437 below).
+Drafts are ordinary files to git, so edits to them show up in diffs and the Design Check, and session checkpoints cover them (Undo/Redo restore or remove a prototype like any other file),
+but a session handoff branch never carries `inspa/drafts/` (see #437 below).
 Options (variants) on a prototype screen:
-each option's worktree gets a copy of the prototypes in its own commit ("Inspa: prototype screens", the option's `baseCommit`),
+each option's worktree gets a copy of the drafts, committed or not, in its own commit ("Inspa: drafts", the option's `baseCommit`, when any differ from HEAD),
 so its dev server can serve them and its patch (Continue with this option) holds only the agent's change.
 
 ### Links between screens and handoff promotion (#437)
@@ -259,6 +259,6 @@ so its dev server can serve them and its patch (Continue with this option) holds
   the branch gets the page at the place shown (picked from the repo's conventions by core's `promotionTarget`: `app/<slug>/page.tsx` for Next's App Router, else `src/pages` / `src/routes` / `pages` named like the files already there, else `src/pages/<Name>.tsx`; the designer can edit the file and the route).
   Relative imports are re-pointed for the new folder, and links to other promoted prototypes become their routes (links to unpromoted ones are left and listed in the PR body).
   The PR body has a **New pages** section; wiring the route into a hand-rolled router is left to the reviewing engineer.
-  Unticked prototypes stay local in `.inspa/prototypes`.
+  Unticked prototypes stay in `inspa/drafts/`, out of the branch.
   `GET /api/prototypes` answers each prototype's default `promote: { file, route }`;
   `POST /api/session/handoff` takes `prototypes: [{ slug, file, route }]`.

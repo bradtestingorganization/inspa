@@ -319,6 +319,33 @@ describe("Claude in a guest's run (#240, stubbed query)", () => {
     expect(guard.changed.size).toBe(0);
   });
 
+  it("refuses a guest's run through Bedrock or Vertex before it starts (#241)", async () => {
+    let ran = false;
+    const query = () => {
+      ran = true;
+      return (async function* (): AsyncGenerator<SdkMessage> {})();
+    };
+    const env = { PATH: "/usr/bin", AWS_SECRET_ACCESS_KEY: secret("aws") };
+    for (const provider of [{ kind: "bedrock", region: "eu-west-1" }, { kind: "vertex", projectId: "p", region: "us-east5" }] as const) {
+      await expect(new ClaudeAgent({ query, env, provider }).run({ ...guestTask(), mode: "open" }, { cwd: dir })).rejects.toThrow(
+        /can't run this as a guest's run: it would need the host's cloud keys.*was not started/,
+      );
+    }
+    expect(ran).toBe(false);
+  });
+
+  it("a host's run through Bedrock still gets the provider env", async () => {
+    let seen: Record<string, unknown> = {};
+    const query = (params: { prompt: unknown; options: Record<string, unknown> }) => {
+      seen = params.options;
+      return (async function* (): AsyncGenerator<SdkMessage> {
+        yield { type: "result", subtype: "success", result: "Done." };
+      })();
+    };
+    await new ClaudeAgent({ query, env: { PATH: "/usr/bin" }, provider: { kind: "bedrock", region: "eu-west-1" } }).run({ ...guestTask(), sandbox: undefined, mode: "open" }, { cwd: dir });
+    expect(seen.env).toMatchObject({ PATH: "/usr/bin", CLAUDE_CODE_USE_BEDROCK: "1" });
+  });
+
   it("refuses a sandbox it doesn't know instead of running unsandboxed", async () => {
     let ran = false;
     const query = () => {
@@ -351,7 +378,7 @@ function stubCodex(events: CodexEvent[]): CodexLike {
 describe("Codex in a guest's run (#240)", () => {
   it("builds a client with the network off and the reduced env", () => {
     const env = { PATH: "/usr/bin", HOME: "/home/host", CODEX_API_KEY: secret("codex"), GITHUB_TOKEN: secret("github"), STRIPE_SECRET: secret("stripe") };
-    const guest = codexClientOptions(env, "guest");
+    const guest = codexClientOptions(env, undefined, "guest");
     expect(guest.config.sandbox_workspace_write.network_access).toBe(false);
     expect(guest.config).toMatchObject({ shell_environment_policy: { inherit: "core" } });
     expect(guest.env).toEqual({ PATH: "/usr/bin", HOME: "/home/host", CODEX_API_KEY: env.CODEX_API_KEY });
@@ -359,6 +386,15 @@ describe("Codex in a guest's run (#240)", () => {
     expect(codexThreadOptions(dir, "edit")).toMatchObject({ sandboxMode: "workspace-write", networkAccessEnabled: false, webSearchMode: "disabled" });
     // The host's own run is unchanged.
     expect(codexClientOptions(env)).toEqual({ config: CODEX_CONFIG, apiKey: env.CODEX_API_KEY });
+  });
+
+  it("keeps only the Azure key's own variable on top of the guest env (#241)", () => {
+    const azure = { kind: "azure-openai", endpoint: "https://example.openai.azure.com", deployment: "dep" } as const;
+    const env = { PATH: "/usr/bin", AZURE_OPENAI_API_KEY: secret("azure"), GITHUB_TOKEN: secret("github") };
+    const guest = codexClientOptions(env, azure, "guest");
+    expect(guest.config).toMatchObject({ model_provider: "azure", shell_environment_policy: { inherit: "core" }, sandbox_workspace_write: { network_access: false } });
+    expect(guest.env).toEqual({ PATH: "/usr/bin", AZURE_OPENAI_API_KEY: env.AZURE_OPENAI_API_KEY });
+    expect(codexClientOptions(env, azure).env).toBeUndefined();
   });
 
   it("stops at a command, an MCP call, a web search or a secret file", () => {

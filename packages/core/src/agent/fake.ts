@@ -556,6 +556,18 @@ export function fakeConduct(prompt: string, options: Pick<FakeAgentOptions, "loc
   return { locate, stale: has("stale") || !!options.stale, silent: has("silent") || !!options.silent, blind: has("blind") || !!options.blind };
 }
 
+/**
+ * In a prompt, makes the FakeAgent also add a sort to the selected element's file (#239): a behaviour change,
+ * so tests can see a step flagged "Behaviour change" next to its usual (visual) edit.
+ */
+export const FAKE_SORT_HINT = "fake:sort";
+
+/** The sort a `fake:sort` run adds at the end of the file: valid JS and TS, and never called, so the app still renders. */
+export function fakeSortLine(file: string): string {
+  const typed = /\.[cm]?tsx?$/i.test(file) ? ": Array<{ overdue?: boolean }>" : "";
+  return `const fakeOverdueFirst = (rows${typed}) => [...rows].sort((a, b) => Number(!!b.overdue) - Number(!!a.overdue));`;
+}
+
 /** The line added by a FakeAgent that changes something other than the element (`locate: "elsewhere"`). */
 export const FAKE_ELSEWHERE_LINE = "// FakeAgent: a change that is not on the selected element";
 
@@ -772,6 +784,7 @@ export class FakeAgent implements AgentAdapter {
     const byFile = new Map<string, typeof targets>();
     for (const t of targets) byFile.set(t.file, [...(byFile.get(t.file) ?? []), t]);
     const done: string[] = [];
+    const sorts = new RegExp(`(^|[^\\w:])${FAKE_SORT_HINT}(?![\\w-])`).test(task.prompt);
     let first: { tag: string; edit: FakeEdit } | undefined;
     // What each target was shown as (#1592): the source around it, from its context.
     const shownOf = new Map<unknown, { source?: string | undefined; startLine?: number | undefined }>([
@@ -802,6 +815,11 @@ export class FakeAgent implements AgentAdapter {
         if (t === target) first = { tag: r.tag, edit: r.edit };
         done.push(`${rel}:${t.line}`);
       }
+      // #239: `fake:sort` also adds logic to the selected element's file, once.
+      if (sorts && file === target.file) {
+        const line = fakeSortLine(rel);
+        if (!source.includes(line)) source = `${source}${source.endsWith("\n") ? "" : "\n"}${line}\n`;
+      }
       throwIfAborted(opts.signal);
       announce(abs, source);
       await writeFileAtomic(abs, source, "utf8");
@@ -820,6 +838,8 @@ export class FakeAgent implements AgentAdapter {
       `FakeAgent set data-inspa-edit="${edit.marker}" and ${what} on <${tag}> at ${rel}:${target.line}${more}` +
       // #207: the FakeAgent ignores history but reports how much it got, for tests.
       (stateDone.length ? `; and ${stateDone.join("; ")}` : "") +
+      // #239: the sort it added (a behaviour change).
+      (sorts ? ` and sorted overdue rows first in ${rel}` : "") +
       // #240: the tool calls it tried, and which the guard refused.
       (tried.length ? ` (tools: ${tried.join(", ")})` : "") +
       // #444: retries and "more like this" say so, for tests.

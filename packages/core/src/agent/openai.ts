@@ -24,6 +24,10 @@
  *
  * The SDK is loaded lazily on first use, so tests and the FakeAgent never load it. Tests
  * inject a `codex` stub instead (see `OpenAIAgentOptions.codex`).
+ *
+ * Azure OpenAI (#241, provider.ts): with the `azure-openai` provider picked, the client gets a Codex
+ * `model_provider` for the endpoint and runs the deployment as its model; Codex reads the key from the
+ * user's environment variable (`env_key`), so inspa never passes it on.
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -34,7 +38,8 @@ import { buildClaudePrompt } from "./claude.js";
 import { withoutFigmaMcp, type EditPromptOptions } from "./prompt.js";
 import { splitHeadline } from "./headline.js";
 import { isInside, resolveInside } from "./paths.js";
-import { withAgentErrors } from "./errors.js";
+import { AgentError, withAgentErrors } from "./errors.js";
+import { ProviderConfigError, providerEnv, providerFor, type AgentProviderConfig, type CodexProviderConfig } from "./provider.js";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, type ModeAttempt } from "./mode.js";
 import { throwIfAborted } from "./types.js";
 import { codexUsage } from "./usage.js";
@@ -138,17 +143,26 @@ export const CODEX_GUEST_CONFIG = {
 } as const;
 
 export interface OpenAIAgentOptions {
-  /** Model id. `default`/empty = the user's Codex default. */
+  /** Model id. `default`/empty = the user's Codex default. With an Azure provider, the deployment runs instead. */
   model?: string;
   /** Maximum agent steps (commands, file changes, tool calls) per run. Default 30. */
   maxTurns?: number;
   /** Inject the Codex client (tests use a stub; production loads the SDK lazily). */
   codex?: CodexLike;
+  /** Inject `new Codex(options)` (tests assert on the options; production loads the SDK lazily). */
+  createCodex?: (options: CodexClientOptions) => CodexLike;
+  /** The cloud the model calls go through (#241). Azure OpenAI applies; any other means Codex's own login. */
+  provider?: AgentProviderConfig;
+  /** The saved provider can't be used (#241): every run fails with its plain fix instead of starting. */
+  providerError?: ProviderConfigError;
+  /** The env keys and the Azure key variable are read from. Default: `process.env`. */
+  env?: Record<string, string | undefined>;
 }
 
 /** Options for the SDK's `new Codex(...)`. */
 export interface CodexClientOptions {
-  config: typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG;
+  /** `CODEX_CONFIG` (`CODEX_GUEST_CONFIG` for a guest's run, #240), plus the Azure `model_provider` (#241). */
+  config: typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG | ((typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG) & CodexProviderConfig);
   /** API key for `codex exec`; the SDK passes it to the CLI as `CODEX_API_KEY`. */
   apiKey?: string;
   /** Guest runs (#240): the CLI's whole environment (the SDK then does not inherit `process.env`). */
@@ -162,18 +176,37 @@ export interface CodexClientOptions {
  * when both are set; with neither, Codex uses its own login (`codex login`).
  *
  * A guest's run (#240) gets `CODEX_GUEST_CONFIG` and `env: guestEnv(env, "openai")`: the CLI sees PATH, HOME,
- * the locale and Codex's own sign-in, and nothing else of the host's environment.
+ * the locale and Codex's own sign-in, and nothing else of the host's environment. (`OpenAIAgent` refuses guest
+ * runs for now, before this is built; see the header.)
+ *
+ * With the Azure OpenAI provider (#241) the config also names Azure's `model_provider`, and no `apiKey`
+ * is passed: Codex reads the Azure key from the provider's `env_key` variable itself. Throws a
+ * `ProviderConfigError` when that variable is not set.
  */
-export function codexClientOptions(env: NodeJS.ProcessEnv = process.env, sandbox?: RunSandbox): CodexClientOptions {
+export function codexClientOptions(
+  env: Record<string, string | undefined> = process.env,
+  provider?: AgentProviderConfig,
+  sandbox?: RunSandbox,
+): CodexClientOptions {
+  const p = providerFor("openai", provider);
+  if (p.kind === "azure-openai") {
+    const { codex } = providerEnv(p, env);
+    if (sandbox === "guest") {
+      // The Azure key's own variable is the provider's sign-in, so the guest env keeps it (and only it).
+      const keyEnv = codex!.config.model_providers.azure.env_key;
+      return { config: { ...CODEX_GUEST_CONFIG, ...codex!.config }, env: { ...guestEnv(env, "openai"), [keyEnv]: env[keyEnv]! } };
+    }
+    return { config: { ...CODEX_CONFIG, ...codex!.config } };
+  }
   const apiKey = env.CODEX_API_KEY?.trim() || env.OPENAI_API_KEY?.trim();
   if (sandbox === "guest") return { config: CODEX_GUEST_CONFIG, ...(apiKey ? { apiKey } : {}), env: guestEnv(env, "openai") };
   return { config: CODEX_CONFIG, ...(apiKey ? { apiKey } : {}) };
 }
 
-async function loadCodex(sandbox?: RunSandbox): Promise<CodexLike> {
+async function loadCodex(options: CodexClientOptions): Promise<CodexLike> {
   try {
     const mod = (await import(OPENAI_SDK)) as { Codex: new (opts?: CodexClientOptions) => CodexLike };
-    return new mod.Codex(codexClientOptions(process.env, sandbox));
+    return new mod.Codex(options);
   } catch (err) {
     throw new Error(
       `Inspa could not load ${OPENAI_SDK}, which ships with Inspa; its install looks incomplete. ` +
@@ -366,9 +399,33 @@ export class OpenAIAgent implements AgentAdapter {
   readonly name = "openai";
   constructor(private readonly options: OpenAIAgentOptions = {}) {}
 
-  /** The model id this agent passes to Codex, or `undefined` for Codex's default. */
+  /** The model id this agent passes to Codex, or `undefined` for Codex's default. Azure (#241): the deployment. */
   get model(): string | undefined {
-    return openaiModelId(this.options.model);
+    const p = this.provider;
+    return p.kind === "azure-openai" ? p.deployment : openaiModelId(this.options.model);
+  }
+
+  /** The provider this adapter runs through (#241): Azure OpenAI, or `anthropic` (Codex's own login). */
+  get provider(): AgentProviderConfig {
+    return providerFor("openai", this.options.provider);
+  }
+
+  /**
+   * The Codex client for one run (#241: built on every run, so the provider and the env are read fresh).
+   * Throws the saved provider's plain fix when it can't be used.
+   */
+  private async client(sandbox?: RunSandbox): Promise<CodexLike> {
+    const bad = this.options.providerError;
+    if (bad) throw new AgentError(bad.message, "auth", "openai", bad.fix, { cause: bad });
+    let options: CodexClientOptions;
+    try {
+      options = codexClientOptions(this.options.env ?? process.env, this.provider, sandbox);
+    } catch (err) {
+      if (err instanceof ProviderConfigError) throw new AgentError(err.message, "auth", "openai", err.fix, { cause: err });
+      throw err;
+    }
+    if (this.options.codex) return this.options.codex;
+    return this.options.createCodex ? this.options.createCodex(options) : loadCodex(options);
   }
 
   /** Failures are classified (#1222): `AgentError` with a kind and a one-line fix. */
@@ -395,8 +452,8 @@ export class OpenAIAgent implements AgentAdapter {
     const scoped = attempt.mode === "scoped" && !!attempt.files;
     const maxTurns = scoped ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     const prompt: EditPromptOptions = { ...(scoped ? { scopedFiles: attempt.files! } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
-    const codex = this.options.codex ?? (await loadCodex(task.sandbox));
-    const thread = codex.startThread(codexThreadOptions(opts.cwd, "edit", this.options.model));
+    const codex = await this.client(task.sandbox);
+    const thread = codex.startThread(codexThreadOptions(opts.cwd, "edit", this.model));
     emit({ type: "status", message: `OpenAI Codex: working on ${formatSourceLabel(task.context.target)}` });
     const { answer, changed, usage: raw } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run", task.sandbox)).catch(
       (err: unknown) => {
@@ -422,8 +479,8 @@ export class OpenAIAgent implements AgentAdapter {
   private async runPlan(req: PlanRequest, opts: RunOptions): Promise<string> {
     throwIfAborted(opts.signal);
     const emit = opts.onEvent ?? (() => {});
-    const codex = this.options.codex ?? (await loadCodex());
-    const thread = codex.startThread(codexThreadOptions(opts.cwd, "plan", this.options.model));
+    const codex = await this.client();
+    const thread = codex.startThread(codexThreadOptions(opts.cwd, "plan", this.model));
     emit({ type: "status", message: `OpenAI Codex: planning ${req.n} directions` });
     const { answer } = await runTurn(thread, buildPlanPrompt(req), opts, 8, "planning");
     return answer;

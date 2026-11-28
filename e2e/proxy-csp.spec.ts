@@ -7,7 +7,7 @@
 // fresh nonce of the proxy's (never the page's), and only the Inspa UI's own origin may frame the page. `inspa` says once what the
 // proxy changed. The page's other directives reach the browser as the app sent them.
 //
-// Runs against a throwaway copy of examples/invoices (examples/.e2e-proxy-csp-<random>/, gitignored).
+// Runs against a throwaway copy of examples/ledgerly (examples/.e2e-proxy-csp-<random>/, gitignored).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -10,3 +10,4 @@ export * from "./commands/index.js";
 export * from "./history.js";
 export * from "./run.js";
 export * from "./mcp/index.js";
+export * from "./fixtures.js";

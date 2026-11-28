@@ -1,7 +1,7 @@
 // The desktop launcher's page (#1465): `inspa desktop` serves it at `/` with no project chosen.
 //   - the home shows one action, Open a folder, and its path field has focus: the whole flow is done from the keyboard
 //   - a folder that is not a project says why in plain words and stays on the launcher, with the path still there
-//   - opening a copy of examples/invoices lands on that project's editor (fake agent)
+//   - opening a copy of examples/ledgerly lands on that project's editor (fake agent)
 //   - the page follows the OS theme (Ink tokens, light and dark)
 // The spec starts the launcher (launcher-helpers.ts: its own config dir and git config) and stops it, with every project it opened, at the end.
 import { mkdtempSync } from "node:fs";

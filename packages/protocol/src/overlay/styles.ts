@@ -3,47 +3,11 @@
 import { z } from "zod";
 import { A11yFactsSchema } from "./a11y.js";
 import { InspaStylesSchema } from "./core.js";
+import { INSPECTED_PROPERTIES } from "./constants.js";
 import { AriaStateSchema, ForcedStateSchema, StateRuleSchema } from "./states.js";
 import { VersionSchema } from "./version.js";
 
-/** CSS properties (kebab-case) the style inspector reads and may preview (#189). */
-export const INSPECTED_PROPERTIES = [
-  "width",
-  "height",
-  "padding",
-  "margin",
-  "gap",
-  "display",
-  "flex-direction",
-  "align-items",
-  "justify-content",
-  "font-family",
-  "font-size",
-  "font-weight",
-  "line-height",
-  "letter-spacing",
-  "text-align",
-  "color",
-  "background-color",
-  "border",
-  "border-radius",
-  "box-shadow",
-  "opacity",
-  "overflow",
-  // Hug / Fill / Fixed sizing (#422): what Fill writes in a flex parent.
-  "flex",
-  "flex-grow",
-  "min-width",
-  "min-height",
-  "align-self",
-  // Grid (#429): the container's template and gaps, and a grid child's span.
-  "grid-template-columns",
-  "grid-template-rows",
-  "column-gap",
-  "row-gap",
-  "grid-column",
-  "grid-row",
-] as const;
+/** One of `INSPECTED_PROPERTIES`, the CSS properties the style inspector reads and may preview (#189). */
 export const InspectedPropertySchema = z.enum(INSPECTED_PROPERTIES);
 export type InspectedProperty = z.infer<typeof InspectedPropertySchema>;
 

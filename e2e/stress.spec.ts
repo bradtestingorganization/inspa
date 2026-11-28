@@ -5,7 +5,7 @@
 // (or says "No breaks found"), clicking a row selects that element in the Inspector, inline text
 // editing is paused, and turning it off puts the original text back with the repo still clean.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";

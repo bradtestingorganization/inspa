@@ -22,6 +22,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parse } from "@babel/parser";
 import { IMPORT_REACT, importBare, importModOrEmpty, importWrapperOrNone, moduleCode } from "./codegen.js";
+import { DRAFTS_DIR } from "./prototype.js";
 
 /** The harness page. */
 export const HARNESS_PATH = "/__inspa/component";
@@ -59,9 +60,10 @@ const isNode = (v: unknown): v is Node => typeof v === "object" && v !== null &&
 
 const toPosix = (p: string) => p.split(path.sep).join("/");
 
-/** Root-relative POSIX paths of the project's `.jsx`/`.tsx` files (tests and stories skipped). */
+/** Root-relative POSIX paths of the project's `.jsx`/`.tsx` files (tests, stories and `inspa/drafts/` skipped). */
 export function jsxFiles(root: string, limit = 5000): string[] {
   const out: string[] = [];
+  const drafts = path.join(root, DRAFTS_DIR);
   const walk = (dir: string) => {
     let entries: string[];
     try {
@@ -80,7 +82,8 @@ export function jsxFiles(root: string, limit = 5000): string[] {
         continue;
       }
       if (st.isDirectory()) {
-        if (!SKIP_DIRS.has(name)) walk(full);
+        // The drafts folder (#28) is not the app: its screens and proposals are not app components, nor uses of them.
+        if (!SKIP_DIRS.has(name) && full !== drafts) walk(full);
       } else if (JSX_FILE.test(name) && !SKIP_FILE.test(name)) out.push(toPosix(path.relative(root, full)));
     }
   };

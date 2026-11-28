@@ -424,17 +424,21 @@ kbd, .ip-kbd,
   font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: var(--lh-ui); font-weight: var(--fw-semibold);
   color: var(--ink-2); background: var(--fill); border-radius: var(--r-1);
 }
-.ip-kit-badge--ok { color: var(--ok); background: var(--ok-soft); }
+.ip-kit-badge--ok { color: var(--ok-text); background: var(--ok-soft); }
 .ip-kit-badge--sel { color: var(--sel-text); background: var(--sel-soft); }
-.ip-kit-badge--warn { color: var(--warn); background: var(--warn-soft); }
+.ip-kit-badge--warn { color: var(--warn-text); background: var(--warn-soft); }
 .ip-kit-badge--danger { color: var(--danger); background: var(--danger-soft); }
-.ip-kit-badge--note { color: var(--note); background: var(--note-soft); }
+.ip-kit-badge--note { color: var(--note-text); background: var(--note-soft); }
 .ip-kit-badge--scratch {
   background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px);
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-/* The live dot: a pill in the current colour (a badge's, or --live on the "here now" label). */
+/* The live dot: a pill in the current colour (a badge's text colour), or --live on the "here now" label. Where the
+   word takes a darker --*-text (#219), the dot keeps the signal itself. */
 .ip-kit-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: currentColor; /* allow-height: height: 8px -- the live dot is a mark as tall as it is wide, not a control */ }
+.ip-kit-badge--ok > .ip-kit-dot { background: var(--ok); }
+.ip-kit-badge--warn > .ip-kit-dot { background: var(--warn); }
+.ip-kit-badge--note > .ip-kit-dot { background: var(--note); }
 
 /* Kbd (#132): the doc's i-kbd. Mono 11/500 on the fill, 3 px radius, a hairline under it; 18 px tall from its line. */
 .ip-kit-kbd {
@@ -444,28 +448,31 @@ kbd, .ip-kbd,
 }
 .ip-kit-tooltip .ip-kit-kbd { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) 14%, transparent); box-shadow: none; }
 
-/* Avatars (#132): initials on the person's colour (the fixed --person-1..4 set, the same in both themes, so the
-   initials are white like the canvas kit's chips), a pill, a 2 px paper ring so the stack overlaps cleanly. */
+/* Avatars (#132): initials on the person's colour (the fixed --person-1..4 set, the same in both themes) in that
+   person's --on-person-n (#219: ink on the green, white on the rest), a pill, a 2 px paper ring so the stack overlaps. */
 .ip-kit-people { display: inline-flex; align-items: center; gap: var(--space-8); }
 .ip-kit-avs { display: inline-flex; align-items: center; }
 .ip-kit-av {
   --ip-kit-person: var(--person-1);
+  --ip-kit-on-person: var(--on-person-1);
   box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: var(--control-sm); height: var(--control-sm); overflow: hidden;
-  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-semibold); color: var(--white);
+  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-semibold); color: var(--ip-kit-on-person);
   background: var(--ip-kit-person); border-radius: var(--r-pill); box-shadow: 0 0 0 2px var(--paper);
   user-select: none;
 }
-.ip-kit-av[data-person="2"] { --ip-kit-person: var(--person-2); }
-.ip-kit-av[data-person="3"] { --ip-kit-person: var(--person-3); }
-.ip-kit-av[data-person="4"] { --ip-kit-person: var(--person-4); }
+.ip-kit-av[data-person="2"] { --ip-kit-person: var(--person-2); --ip-kit-on-person: var(--on-person-2); }
+.ip-kit-av[data-person="3"] { --ip-kit-person: var(--person-3); --ip-kit-on-person: var(--on-person-3); }
+.ip-kit-av[data-person="4"] { --ip-kit-person: var(--person-4); --ip-kit-on-person: var(--on-person-4); }
 .ip-kit-av--more { color: var(--ink-2); background: var(--fill-on); }
 .ip-kit-avs > .ip-kit-av + .ip-kit-av { margin-left: calc(-1 * var(--space-4)); }
 .ip-kit-av-img { width: 100%; height: 100%; object-fit: cover; }
 .ip-kit-live {
   display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap;
-  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-semibold); color: var(--live);
+  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-semibold); color: var(--live-text);
 }
+/* The word is --live-text (#219); the dot stays the signal. */
+.ip-kit-live > .ip-kit-dot { background: var(--live); }
 
 /* Progress (#132): a 4 px ink bar on the pressed fill; the caption under it names the file. The bar is always full
    width and scaled from the start edge (motion.css eases the scale), so nothing is sized by width. Indeterminate is a
@@ -479,3 +486,67 @@ kbd, .ip-kbd,
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); color: var(--muted);
 }
+
+/* Chip (#221): the doc's i-chip. A name from the user's code in Mono 11/500, 24 px, 3 px radius. The component chip
+   is the selection's soft blue with a 1 px blue line; the token chip is the plain fill with no line. Not a control. */
+.ip-kit-chip {
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--ip-space-6); flex: none;
+  height: var(--control-sm); padding: 0 var(--space-8); white-space: nowrap;
+  font-family: var(--mono); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-medium);
+  border-radius: var(--r-1);
+}
+.ip-kit-chip--component { color: var(--sel-text); background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ip-kit-chip--token { color: var(--ink-2); background: var(--fill); box-shadow: none; }
+
+/* Row (#221): the doc's i-row. 28 px, 10 px side padding, 6 px side margin, 3 px radius, 12 px; the trailing value is
+   muted 11 px. on = the fill and semibold; sel = soft blue with a 1 px blue line, semibold; in/in2 indent to 26/42 px.
+   Hover changes the fill in the same frame (no transition). In a kit Menu it sits on the menu's 4 px padding. */
+.ip-kit-row {
+  --ip-kit-row-pad: calc(var(--space-8) + var(--ip-space-2));
+  box-sizing: border-box; display: flex; align-items: center; gap: var(--space-8); min-width: 0;
+  height: var(--row); padding: 0 var(--ip-kit-row-pad); margin: 0 var(--ip-space-6); overflow: hidden;
+  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-regular);
+  color: var(--ink); white-space: nowrap; border-radius: var(--r-1); cursor: default; user-select: none;
+}
+.ip-kit-row:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill); }
+.ip-kit-row--on { background: var(--fill); font-weight: var(--fw-semibold); }
+.ip-kit-row--on:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill-hover); }
+.ip-kit-row--sel, .ip-kit-row--sel:not(:disabled, [aria-disabled="true"]):hover { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); font-weight: var(--fw-semibold); }
+.ip-kit-row--in { padding-left: calc(var(--ip-kit-row-pad) + var(--space-16)); }
+.ip-kit-row--in2 { padding-left: calc(var(--ip-kit-row-pad) + var(--space-32)); }
+.ip-kit-row:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-kit-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-kit-row-value { margin-left: auto; flex: none; color: var(--muted); font-size: var(--ip-fs-xs); font-weight: var(--fw-regular); }
+.ip-kit-menu .ip-kit-row { margin: 0; }
+/* The icon: a 9 px square in --muted for a screen or element; an 8 px diamond in --component for a user component. */
+.ip-kit-row-icon { box-sizing: border-box; flex: none; border: 1.5px solid var(--muted); }
+.ip-kit-row-icon--square { width: 9px; height: 9px; border-radius: 2px; /* allow-height: height: 9px -- the row's screen and element mark is a 9 px square, not a control */ /* allow-off-grid: 2 */ /* allow-literal: 2px -- the doc's i-sq corner on a 9 px mark */ }
+.ip-kit-row-icon--component { width: 8px; height: 8px; border-color: var(--component); transform: rotate(45deg); /* allow-height: height: 8px -- the component diamond is an 8 px mark, not a control */ }
+
+/* Toast (#221): the doc's i-toast. 38 px, 8 px radius, 13 px, 14 px in front and 8 px behind the action, sh-2. Ink is
+   the default (its small button is on-ink at 12%, 10% in dark, as DS-Dark draws it); paper is the teammate toast with
+   the --live dot. The region sits bottom left, 8 px above the omnibar's line: ToastRegion measures that line in its
+   .ip-home (kit/omnibarLine.ts) and sets --ip-kit-toasts-line on itself, so it rises with the bar as the home tool
+   group wraps; without it, the bar's resting line (omnibar.css: lift + 24 px + its 40 px bar). So a toast never covers
+   the omnibar. motion.css raises it in; outside that block (reduced motion) it is still. */
+.ip-kit-toasts {
+  position: absolute; left: var(--space-24); z-index: var(--ip-z-toast);
+  bottom: calc(var(--ip-kit-toasts-line, calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-24) + var(--ip-bar))) + var(--space-8));
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8);
+  max-width: calc(100% - var(--space-48)); pointer-events: none;
+}
+.ip-kit-toast {
+  --ip-kit-toast-action: 12%;
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: calc(var(--space-8) + var(--ip-space-2)); max-width: 100%;
+  height: var(--control-lg); padding: 0 var(--space-8) 0 calc(var(--space-12) + var(--ip-space-2));
+  font-family: var(--sans); font-size: var(--ip-fs-md); line-height: var(--lh-ui); white-space: nowrap;
+  border-radius: var(--r-3); box-shadow: var(--sh-2); pointer-events: auto;
+}
+.ip-kit-toast--ink { color: var(--on-ink); background: var(--ink); }
+.ip-kit-toast--paper { color: var(--ink); background: var(--paper); }
+.ip-kit-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-kit-toast-live { color: var(--live); }
+.ip-kit-toast--ink .ip-kit-btn { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) var(--ip-kit-toast-action), transparent); }
+.ip-kit-toast--ink .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background: color-mix(in srgb, var(--on-ink) calc(var(--ip-kit-toast-action) * 2), transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip-kit-toast { --ip-kit-toast-action: 10%; } }
+:root[data-theme="dark"] .ip-kit-toast { --ip-kit-toast-action: 10%; }

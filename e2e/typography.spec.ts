@@ -5,7 +5,7 @@
 // another heading token and the weight to a different weight token (both preview live) → Apply is
 // one History step that writes both tokens into the code → Undo puts the file back.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";

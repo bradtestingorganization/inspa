@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { discoverTokens } from "../context.js";
 import { addedLines, checkDiff, parseColor } from "./offSystem.js";
 
-// Same shape as examples/invoices/src/tokens.json (a plain name → value map).
+// Same shape as examples/ledgerly/src/tokens.json (a plain name → value map).
 const tokens = {
   "color-accent": "#2b59ff",
   "color-ink": "#0e0f12",
@@ -117,7 +117,7 @@ describe("checkDiff", () => {
 
   it("suggests only spacing tokens for spacing findings (real invoices tokens)", () => {
     const real = JSON.parse(
-      readFileSync(new URL("../../../../examples/invoices/src/tokens.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../../../examples/ledgerly/src/tokens.json", import.meta.url), "utf8"),
     ) as Record<string, string>;
     // 13px is font-size-sm and 12px is also radius-lg: neither may be suggested for spacing.
     const css = `.a {\n  padding: 13px;\n  margin: 12px 8px;\n}\n`;
@@ -131,7 +131,7 @@ describe("checkDiff", () => {
   });
 
   it("accepts the context builder's discovered tokens (EditContext.tokens) for the invoices demo", () => {
-    const root = fileURLToPath(new URL("../../../../examples/invoices/", import.meta.url));
+    const root = fileURLToPath(new URL("../../../../examples/ledgerly/", import.meta.url));
     const discovered = discoverTokens(root).tokens; // e.g. { name: "--color-accent", value: "#2b59ff", file }
     expect(discovered.length).toBeGreaterThan(0);
     const tsx = `<td style={{ color: "#2c5afe", paddingLeft: "13px", gap: 8 }} />\n`;
@@ -170,7 +170,7 @@ describe("parseColor", () => {
 });
 
 describe("property-aware colour suggestions (#193)", () => {
-  // The demo's tokens (examples/invoices/src/tokens.css).
+  // The demo's tokens (examples/ledgerly/src/tokens.css).
   const demo = {
     "--color-accent": "#2b59ff",
     "--color-ink": "#0e0f12",
@@ -226,7 +226,7 @@ describe("property-aware colour suggestions (#193)", () => {
 describe("font sizes and radii (#752)", () => {
   // Real invoices tokens: font-size-sm 13px, -md 14px, -lg 18px, -xl 24px; radius-sm 4px, -md 8px, -lg 12px, -pill 999px.
   const real = JSON.parse(
-    readFileSync(new URL("../../../../examples/invoices/src/tokens.json", import.meta.url), "utf8"),
+    readFileSync(new URL("../../../../examples/ledgerly/src/tokens.json", import.meta.url), "utf8"),
   ) as Record<string, string>;
   const check = (file: string, text: string, t: Record<string, string> = real) =>
     checkDiff({ before: {}, after: { [file]: text }, tokens: t });
