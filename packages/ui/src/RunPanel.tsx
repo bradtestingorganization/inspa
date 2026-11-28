@@ -69,7 +69,7 @@ export function ruleLines(text: string): string[] {
   return text
     .split("\n")
     .map((l) => l.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "").trim())
-    .filter((l) => l && !l.startsWith("#"));
+    .filter((l) => l && !/^#{1,6}(?:\s|$)/.test(l)); // a markdown heading, not a rule like "#fff never"
 }
 
 /** The house rules on one line: "Tokens only · no new deps", cut with "…" past `max` characters. */
@@ -149,7 +149,7 @@ export function RunPanel({ run, leash, agent, filePaths: forced, onOpenControls,
             <dd data-testid="run-locks">
               {leash.locks.length
                 ? leash.locks.map((l, i) => (
-                    <span key={l.key} data-testid="run-lock">
+                    <span key={`${i}:${l.key}`} data-testid="run-lock">
                       {i ? ", " : ""}
                       {l.name || lockName(l.key)}
                       {filePaths && <code className="ip-run-path"> {l.key}</code>}

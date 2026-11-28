@@ -84,6 +84,8 @@ export interface InspectorProps {
   onDataState?: (value: string | null) => void;
   /** Forced request states (#307): the Requests part of the States row, shown with or without a selection. */
   requestRow?: ReactNode;
+  /** Nothing selected (#146): what the tab shows instead of its one-line hint (./DesignEmpty.tsx). */
+  empty?: ReactNode;
   /** A keyboard-nudge note (#305), e.g. "at the end of the scale". */
   note?: string | null;
   /**
@@ -316,6 +318,7 @@ export function Inspector({
   dataState = null,
   onDataState,
   requestRow = null,
+  empty = null,
   note = null,
   fonts,
   onFontAdded,
@@ -374,10 +377,15 @@ export function Inspector({
         <div className="ip-tokens-head">
           <strong>Inspector</strong>
         </div>
+        {empty}
         {dataRow}
         {requestRow}
-        <span className="ip-px ip-px-pointer" aria-hidden="true" />
-        <p className="ip-tokens-note">Select an element in your app to inspect and change its styles.</p>
+        {!empty && (
+          <>
+            <span className="ip-px ip-px-pointer" aria-hidden="true" />
+            <p className="ip-tokens-note">Select an element in your app to inspect and change its styles.</p>
+          </>
+        )}
       </aside>
     );
   }
@@ -387,15 +395,18 @@ export function Inspector({
   return (
     <aside className="ip-insp" aria-label="Inspector">
       {/* Ink v8: what is selected, as a title with its kind's icon, then where it is in the code. */}
+      {/* Simple (#31): one line, the plain name ("Invoice table") as the title; no file, so no second line. */}
       <div className="ip-tokens-head ip-insp-head">
         <strong className="ip-sr-only">Inspector</strong>
-        <span className="ip-insp-title" aria-hidden="true">
+        <span className="ip-insp-title" {...(filePaths ? { "aria-hidden": true } : { "data-testid": "inspector-target" })}>
           <Icon name={count > 1 ? "box" : target.usageOf || /^[A-Z]/.test(target.component) ? "component" : "box"} />
-          <b>{count > 1 ? `${count} elements` : target.usageOf ? target.usageOf.component : target.component}</b>
+          <b>{count > 1 ? `${count} elements` : filePaths ? (target.usageOf ? target.usageOf.component : target.component) : chipLabel(target, false)}</b>
         </span>
-        <span className="ip-tokens-sub" {...(filePaths ? { title: target.label } : {})} data-testid="inspector-target">
-          {count > 1 ? `${count} elements` : chipLabel(target, filePaths)}
-        </span>
+        {filePaths && (
+          <span className="ip-tokens-sub" title={target.label} data-testid="inspector-target">
+            {count > 1 ? `${count} elements` : chipLabel(target, true)}
+          </span>
+        )}
       </div>
       {onSwap && count <= 1 && (
         <button

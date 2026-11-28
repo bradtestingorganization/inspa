@@ -44,8 +44,37 @@ export const PeerCursorsMessageSchema = z.object({
 });
 export type PeerCursorsMessage = z.infer<typeof PeerCursorsMessageSchema>;
 
+/**
+ * What someone else has selected (#63): the element's `data-inspa-src`, which of the elements with that src it is
+ * (document order; the first when absent), and the name its chip shows (the component's).
+ */
+export const PeerSelectionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  color: z.string(),
+  src: z.string(),
+  n: z.number().int().nonnegative().optional(),
+  label: z.string().optional(),
+});
+export type PeerSelection = z.infer<typeof PeerSelectionSchema>;
+
+/**
+ * UI → app (#63, the master doc's C08): draw these people's selections, each in their person colour with a chip
+ * "Name · Component" (replaces the previous list; `[]` clears).
+ */
+export const PeerSelectionsMessageSchema = z.object({
+  type: z.literal("inspa:peer-selections"),
+  version: VersionSchema,
+  selections: z.array(PeerSelectionSchema),
+});
+export type PeerSelectionsMessage = z.infer<typeof PeerSelectionsMessageSchema>;
+
 /** This family's messages by direction: `./index.ts` builds `OverlayToUiMessage` / `UiToOverlayMessage` from these. */
 export const PresenceToUiMessageSchema = PointerMessageSchema;
 export type PresenceToUiMessage = z.infer<typeof PresenceToUiMessageSchema>;
-export const PresenceToOverlayMessageSchema = z.discriminatedUnion("type", [WatchPointerMessageSchema, PeerCursorsMessageSchema]);
+export const PresenceToOverlayMessageSchema = z.discriminatedUnion("type", [
+  WatchPointerMessageSchema,
+  PeerCursorsMessageSchema,
+  PeerSelectionsMessageSchema,
+]);
 export type PresenceToOverlayMessage = z.infer<typeof PresenceToOverlayMessageSchema>;

@@ -6,7 +6,25 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContextMenu, Dialog, Menu, Popover, ScrollArea, Select, Tabs, ToggleGroup, Tooltip, TooltipProvider } from "./index.js";
+import {
+  Avatars,
+  Badge,
+  Checkbox,
+  ContextMenu,
+  Dialog,
+  initialsOf,
+  Kbd,
+  Menu,
+  Popover,
+  Progress,
+  ScrollArea,
+  Select,
+  Switch,
+  Tabs,
+  ToggleGroup,
+  Tooltip,
+  TooltipProvider,
+} from "./index.js";
 
 afterEach(cleanup);
 
@@ -480,6 +498,114 @@ describe("ToggleGroup", () => {
   });
 });
 
+describe("Switch", () => {
+  it("is a named role=switch; a click and Space toggle it and aria-checked follows", () => {
+    const onChange = vi.fn();
+    function Harness() {
+      const [on, setOn] = useState(true);
+      return (
+        <Switch
+          label="Ask before big changes"
+          checked={on}
+          onCheckedChange={(next) => {
+            setOn(next);
+            onChange(next);
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    const sw = screen.getByRole("switch", { name: "Ask before big changes" });
+    expect(sw.className).toBe("ip-kit-switch");
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.hasAttribute("data-checked")).toBe(true);
+    expect(sw.getAttribute("tabindex")).toBe("0");
+    fireEvent.click(sw);
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.querySelector(".ip-kit-switch-thumb")?.hasAttribute("data-unchecked")).toBe(true);
+    act(() => sw.focus());
+    key(sw, " ");
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("the label is part of the hit target: clicking it toggles once", () => {
+    const onChange = vi.fn();
+    render(<Switch label="Dark" onCheckedChange={onChange} />);
+    fireEvent.click(screen.getByText("Dark"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole("switch", { name: "Dark" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("without a label it takes an aria-label and the className", () => {
+    render(<Switch aria-label="Snap to grid" defaultChecked className="x" />);
+    const sw = screen.getByRole("switch", { name: "Snap to grid" });
+    expect(sw.className).toBe("ip-kit-switch x");
+    expect(sw.closest("label")).toBeNull();
+  });
+
+  it("disabled never toggles, by click, label or Space, and marks the row disabled", () => {
+    const onChange = vi.fn();
+    render(<Switch label="Dark" disabled onCheckedChange={onChange} />);
+    const sw = screen.getByRole("switch", { name: "Dark" });
+    expect(sw.getAttribute("aria-disabled")).toBe("true");
+    expect(sw.hasAttribute("data-disabled")).toBe(true);
+    expect(sw.closest(".ip-kit-toggle-row")?.hasAttribute("data-disabled")).toBe(true);
+    fireEvent.click(sw);
+    fireEvent.click(screen.getByText("Dark"));
+    key(sw, " ");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("Checkbox", () => {
+  it("is a named role=checkbox; a click and Space toggle it, and the mark shows only when checked", () => {
+    const onChange = vi.fn();
+    render(<Checkbox label="Light" onCheckedChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: "Light" });
+    expect(box.className).toBe("ip-kit-check");
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    expect(box.querySelector(".ip-kit-check-mark")).toBeNull();
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    expect(box.querySelector(".ip-kit-check-mark svg")?.getAttribute("aria-hidden")).toBe("true");
+    act(() => box.focus());
+    key(box, " ");
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByText("Light"));
+    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(box.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("indeterminate reads as mixed, shows the dash, and a click reports checked", () => {
+    const onChange = vi.fn();
+    render(<Checkbox aria-label="All screens" indeterminate onCheckedChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: "All screens" });
+    expect(box.getAttribute("aria-checked")).toBe("mixed");
+    expect(box.hasAttribute("data-indeterminate")).toBe(true);
+    expect(box.querySelector(".ip-kit-check-mark path")?.getAttribute("d")).toBe("M4.5 8h7");
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it("disabled never toggles", () => {
+    const onChange = vi.fn();
+    render(<Checkbox label="Light" disabled defaultChecked onCheckedChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: "Light" });
+    expect(box.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(box);
+    fireEvent.click(screen.getByText("Light"));
+    key(box, " ");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(box.getAttribute("aria-checked")).toBe("true");
+  });
+});
+
 describe("ScrollArea", () => {
   it("renders its content in a named, scrollable region", () => {
     render(
@@ -490,5 +616,123 @@ describe("ScrollArea", () => {
     const region = screen.getByRole("region", { name: "Layers" });
     expect(region.textContent).toBe("Row");
     expect(region.closest(".ip-kit-scroll")).not.toBeNull();
+  });
+});
+
+describe("Badge (#132)", () => {
+  it("is a word on its variant's fill, with the live dot when asked", () => {
+    render(
+      <>
+        <Badge variant="ok" dot>
+          Merged
+        </Badge>
+        <Badge variant="note">{3} comments</Badge>
+        <Badge>Draft</Badge>
+      </>,
+    );
+    const merged = screen.getByText("Merged");
+    expect(merged.className).toBe("ip-kit-badge ip-kit-badge--ok");
+    expect(merged.querySelector(".ip-kit-dot")?.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByText("3 comments").className).toBe("ip-kit-badge ip-kit-badge--note");
+    expect(screen.getByText("Draft").className).toBe("ip-kit-badge ip-kit-badge--neutral");
+  });
+
+  it("throws without text: status is never a colour alone", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => render(<Badge variant="danger">{""}</Badge>)).toThrow(/needs a word/);
+      expect(() =>
+        render(
+          <Badge variant="ok" dot>
+            {"  "}
+          </Badge>,
+        ),
+      ).toThrow(/needs a word/);
+      expect(() =>
+        render(
+          <Badge variant="warn">
+            <svg aria-hidden="true" />
+          </Badge>,
+        ),
+      ).toThrow(/needs a word/);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  it("finds the word inside elements", () => {
+    render(
+      <Badge variant="sel">
+        <span>In review</span>
+      </Badge>,
+    );
+    expect(screen.getByText("In review").parentElement?.className).toBe("ip-kit-badge ip-kit-badge--sel");
+  });
+});
+
+describe("Kbd (#132)", () => {
+  it("is a <kbd> with the kit class", () => {
+    render(<Kbd>⌘K</Kbd>);
+    const k = screen.getByText("⌘K");
+    expect(k.tagName).toBe("KBD");
+    expect(k.className).toBe("ip-kit-kbd");
+  });
+});
+
+describe("Avatars (#132)", () => {
+  const people = [{ name: "Maya Chen" }, { name: "Dev Patel" }, { name: "Bo Hughes", color: 4 as const }];
+
+  it("renders initials on the person colours in order, named for screen readers, and the live count", () => {
+    render(<Avatars people={people} live />);
+    const group = screen.getByRole("group", { name: "Maya Chen, Dev Patel, Bo Hughes" });
+    const avatars = screen.getAllByRole("img");
+    expect(avatars.map((a) => a.getAttribute("aria-label"))).toEqual(["Maya Chen", "Dev Patel", "Bo Hughes"]);
+    expect(avatars.map((a) => a.textContent)).toEqual(["MC", "DP", "BH"]);
+    expect(avatars.map((a) => a.getAttribute("data-person"))).toEqual(["1", "2", "4"]);
+    expect(avatars.every((a) => group.contains(a))).toBe(true);
+    const here = screen.getByText("3 here now");
+    expect(here.className).toBe("ip-kit-live");
+    expect(here.querySelector(".ip-kit-dot")).not.toBeNull();
+  });
+
+  it("wraps colours after four, folds the rest into +N, and has no live label unless asked", () => {
+    const six = ["Ann Lee", "Ben Ito", "Cy Moss", "Di Park", "Ed Ruiz", "Flo Ng"].map((name) => ({ name }));
+    render(<Avatars people={six} max={5} />);
+    const imgs = screen.getAllByRole("img");
+    expect(imgs.slice(0, 5).map((a) => a.getAttribute("data-person"))).toEqual(["1", "2", "3", "4", "1"]);
+    expect(imgs[5]!.getAttribute("aria-label")).toBe("1 more");
+    expect(imgs[5]!.textContent).toBe("+1");
+    expect(screen.queryByText(/here now/)).toBeNull();
+  });
+
+  it("takes two letters from a name", () => {
+    expect(initialsOf("Maya Chen")).toBe("MC");
+    expect(initialsOf("Maya van der Berg")).toBe("MB");
+    expect(initialsOf("maya")).toBe("MA");
+    expect(initialsOf("  ")).toBe("");
+  });
+});
+
+describe("Progress (#132)", () => {
+  it("is a progressbar with aria-valuenow, named by its caption; the bar scales instead of sizing", () => {
+    const { rerender } = render(<Progress value={2} max={3} caption="Writing option 2 of 3 · InvoiceDetail.tsx" />);
+    const bar = screen.getByRole("progressbar", { name: "Writing option 2 of 3 · InvoiceDetail.tsx" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("2");
+    expect(bar.getAttribute("aria-valuemax")).toBe("3");
+    const fill = bar.querySelector<HTMLElement>(".ip-kit-progress-bar")!;
+    expect(fill.style.width).toBe("100%");
+    expect(Number(fill.style.getPropertyValue("--ip-kit-progress"))).toBeCloseTo(2 / 3);
+    rerender(<Progress value={3} max={3} caption="Writing option 3 of 3 · InvoiceDetail.tsx" />);
+    expect(bar.getAttribute("aria-valuenow")).toBe("3");
+    expect(fill.style.getPropertyValue("--ip-kit-progress")).toBe("1");
+    expect(bar.hasAttribute("data-complete")).toBe(true);
+  });
+
+  it("is indeterminate with value null: no aria-valuenow, no scale", () => {
+    render(<Progress value={null} aria-label="Starting the dev server" />);
+    const bar = screen.getByRole("progressbar", { name: "Starting the dev server" });
+    expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+    expect(bar.hasAttribute("data-indeterminate")).toBe(true);
+    expect(bar.querySelector<HTMLElement>(".ip-kit-progress-bar")!.style.getPropertyValue("--ip-kit-progress")).toBe("");
   });
 });

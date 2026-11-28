@@ -177,6 +177,11 @@ export type EditEvent =
       /** What the agent run cost (#995), as the provider reported it; absent when it reported nothing. */
       usage?: AgentUsage;
       /**
+       * Credit (#141): the adapter that ran (`claude`, `openai`, `cursor`, `fake`) and the model it ran on (the
+       * provider's report first, else the one it was asked for). The session adds the person to the step.
+       */
+      author?: { agent: string; model?: string };
+      /**
        * Where the time went (#1372), from queued to the agent finishing, with the model and mode.
        * The caller adds when it recorded the step and when the hot reload was seen.
        */

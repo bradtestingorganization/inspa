@@ -16,6 +16,10 @@
       "desktop": {
         "schemes": ["inspa"]
       }
+    },
+    "updater": {
+      "pubkey": "",
+      "endpoints": ["https://github.com/bradtestingorganization/inspa/releases/latest/download/latest.json"]
     }
   },
   "bundle": {

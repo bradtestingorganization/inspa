@@ -81,7 +81,8 @@ function expectCleared(sent: () => Array<{ type: string }>, before: number) {
   expect(chip()).toContain("Click an element");
   expect(screen.queryByTestId("selection-list")).toBeNull();
   tab("Inspector");
-  expect(within(inspector()).getByText(/Select an element in your app/)).toBeTruthy();
+  // Nothing selected (#146): the Design tab's empty state.
+  expect(within(inspector()).getByText("Nothing selected")).toBeTruthy();
   expect(sent().slice(before).some((m) => m.type === "inspa:clear")).toBe(true);
 }
 

@@ -5,7 +5,7 @@
  * location is only given while it is true of the file as it is now, and the edit token binds it to
  * that text). On webpack that is told by the module execution interceptors of the runtime
  * (`__webpack_require__.i`, development builds with hot updates), and the early script's capture
- * (packages/vite-plugin/src/overlay/runtime-source/react19/capture.ts) needs `__webpack_require__`
+ * (packages/overlay/src/runtime-source/react19/capture.ts) needs `__webpack_require__`
  * to add one. Next hands it over through its chunk array (`webpackChunk_N_E`); any other webpack app
  * (a hand-written config, Create React App) has no such door. Nothing in the page is patched to find
  * it: the proxy, which serves the runtime anyway, adds a few statements to its text.

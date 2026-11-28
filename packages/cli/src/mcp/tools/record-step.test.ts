@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeServerInfo } from "../../selection-api.js";
-import { NOT_RUNNING, tool } from "./record-step.js";
+import { agentOfClient, NOT_RUNNING, tool } from "./record-step.js";
 
 const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((c) => c.text ?? "").join("\n");
 
@@ -104,5 +104,29 @@ describe("MCP record_step (#990)", () => {
     expect((await tool.run({}, { root })).isError).toBe(true);
     expect((await tool.run({ summary: "a\nb" }, { root })).isError).toBe(true);
     expect((await tool.run({ summary: "ok", src: "App.tsx" }, { root })).isError).toBe(true);
+  });
+});
+
+describe("MCP record_step credit (#141)", () => {
+  it("names the agent from the MCP client that called, and the model it passes", async () => {
+    const root = tmpRoot();
+    const seen: Seen[] = [];
+    const url = await stubServer(200, { ok: true, files: [], session: { id: "s1", name: "S", cur: 1, steps: [] } }, seen);
+    await writeServerInfo(root, { url, pid: process.pid });
+    await tool.run({ summary: "Denser rows", model: " claude-sonnet-4-5 " }, { root, client: "claude-code" });
+    expect(seen[0]!.body).toEqual({ summary: "Denser rows", agent: "claude", model: "claude-sonnet-4-5" });
+    await tool.run({ summary: "No client" }, { root });
+    expect(seen[1]!.body).toEqual({ summary: "No client" });
+    expect((await tool.run({ summary: "ok", model: 3 }, { root })).isError).toBe(true);
+    expect(seen).toHaveLength(2);
+  });
+
+  it("maps known clients to Inspa's adapter names and keeps another client's own name", () => {
+    expect(agentOfClient("claude-code")).toBe("claude");
+    expect(agentOfClient("codex-mcp-client")).toBe("openai");
+    expect(agentOfClient("cursor-vscode")).toBe("cursor");
+    expect(agentOfClient("my-agent")).toBe("my-agent");
+    expect(agentOfClient("  ")).toBeUndefined();
+    expect(agentOfClient(undefined)).toBeUndefined();
   });
 });

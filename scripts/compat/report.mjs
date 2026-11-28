@@ -9,6 +9,7 @@ import { renderTable } from "./lib/result.mjs";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { findFixtures, loadBudgets, planMatrix, renderPlan } from "./lib/matrix.mjs";
 import { buildReport, flipMarker } from "./lib/trend.mjs";
+import { electronGate, gateIssueBody } from "./lib/electron-gate.mjs";
 
 /** Every result.json under `dir`, parsed, sorted by fixture then mode. */
 export function collectResults(dir) {
@@ -24,7 +25,7 @@ export function collectResults(dir) {
 }
 
 // The matrix report (#1459): node scripts/compat/report.mjs [dir] --trend [--previous <dir>] [--budgets <file>]
-//   [--summary <file>] [--regressions <file>] [--flips <file>], or --dry-run.
+//   [--summary <file>] [--regressions <file>] [--flips <file>] [--issues <file>] [--gate <file>], or --dry-run.
 // One row per fixture, mode and browser: React version, first-selectable time, accuracy (n of 20),
 // direct edit, outcome, and what changed since the run in --previous. With <dir>/matrix.json (written
 // by matrix.mjs) a planned cell without a result is a row too. Exit code 1 when a required cell or
@@ -34,6 +35,12 @@ export function collectResults(dir) {
 // either run that cannot be read is left out and named, never fatal. --dry-run starts nothing and
 // writes nothing: it prints the plan of the full matrix, checks budgets.json against it, and the
 // table of whatever results exist.
+// Both end with the Electron gate (#181, lib/electron-gate.mjs): the open WebKit/WebView2 rendering
+// bugs against the threshold. --issues is the open `webview-rendering` issues as the GitHub REST API
+// returns them (the workflow fetches them; the report itself never goes to the network); without it,
+// or when it cannot be read, only the WebKit cells are counted and the section says so. --gate
+// <file> is written only when the gate is reached: the body of the issue that says so. The gate
+// never changes the exit code.
 
 /**
  * Every result.json and check.json under a folder, read without trusting it: a file that is not JSON,
@@ -96,11 +103,11 @@ export function readMatrix(dir) {
   }
 }
 
-const TREND_FLAGS = ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips"];
+const TREND_FLAGS = ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate"];
 export const isTrendRun = (argv) => argv.some((arg) => TREND_FLAGS.includes(arg));
 
 export function parseTrendArgs(argv) {
-  const opts = { dir: null, previous: null, budgets: null, summary: null, regressions: null, flips: null, dryRun: false };
+  const opts = { dir: null, previous: null, budgets: null, summary: null, regressions: null, flips: null, issues: null, gate: null, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -114,6 +121,8 @@ export function parseTrendArgs(argv) {
     else if (arg === "--summary") opts.summary = value();
     else if (arg === "--regressions") opts.regressions = value();
     else if (arg === "--flips") opts.flips = value();
+    else if (arg === "--issues") opts.issues = value();
+    else if (arg === "--gate") opts.gate = value();
     else if (arg.startsWith("-")) throw new Error(`unknown option ${arg}`);
     else if (opts.dir) throw new Error(`one results folder per report (got "${opts.dir}" and "${arg}")`);
     else opts.dir = arg;
@@ -126,6 +135,22 @@ export function unknownBudgetCells(budgets, plan) {
   const ids = new Set(plan.cells.map((c) => c.id));
   const pairs = new Set(plan.cells.map((c) => `${c.fixture}/${c.mode}`));
   return Object.keys(budgets.cells ?? {}).filter((key) => !(key.split("/").length === 3 ? ids.has(key) : pairs.has(key)));
+}
+
+/**
+ * The issue list of --issues: `{ issues }`, or `{ issues: null, unread }` saying why there is none. A
+ * file that is missing (the fetch failed) or not a JSON list costs the issues' share of the count,
+ * never the report.
+ */
+export function readIssues(file) {
+  if (!file) return { issues: null, unread: "no issue list was given (--issues)" };
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return { issues: null, unread: `the issue list could not be read (${file})` };
+  }
+  return Array.isArray(parsed) ? { issues: parsed } : { issues: null, unread: `the issue list is not a JSON list (${file})` };
 }
 
 const fence = "```";
@@ -166,6 +191,8 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
       return 2;
     }
     if (results.length) out(`\nThe results under ${dir}:\n\n${buildReport({ results, budgets, plan: matrix?.plan ?? null, checks: current.checks, hadPreviousRun: false }).markdown}`);
+    // The gate over the full plan of this checkout and whatever results exist.
+    out(`\n${electronGate({ results, plan, budgets, ...readIssues(opts.issues) }).markdown}`);
     out("\ndry run: nothing was started and nothing was written");
     return 0;
   }
@@ -191,9 +218,11 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
   const commit = matrix?.environment?.commit ?? results[0]?.environment?.commit ?? "unknown";
   const notes = [...(matrix?.notes ?? []), ...(matrix?.stopped ? [matrix.stopped] : []), ...(matrix && !matrix.full ? ["a part of the matrix, not all of it"] : [])];
   const body = [report.markdown, ...(notes.length ? ["", ...notes.map((n) => `- ${n}`)] : [])].join("\n");
-  out(body);
+  const gate = electronGate({ results, plan: matrix?.plan ?? null, budgets, partial: Boolean(matrix && !matrix.full), ...readIssues(opts.issues) });
+  out(`${body}\n\n${gate.markdown}`);
 
-  if (opts.summary) appendFileSync(opts.summary, `## Compat matrix at \`${commit}\`: ${report.ok ? "no required cell regressed" : `${report.regressions.length} regressed`}\n\n${body}\n`);
+  if (opts.summary) appendFileSync(opts.summary, `## Compat matrix at \`${commit}\`: ${report.ok ? "no required cell regressed" : `${report.regressions.length} regressed`}\n\n${body}\n\n${gate.markdown}\n`);
+  if (opts.gate && gate.reached) writeFileSync(opts.gate, gateIssueBody(gate, commit));
   if (opts.regressions && !report.ok) {
     const lines = [body, ""];
     for (const r of report.regressions.filter((x) => x.log).slice(0, 3)) lines.push(`<details><summary>${r.id}: the end of its output</summary>`, "", fence, tail(r.log, 25), fence, "", "</details>", "");

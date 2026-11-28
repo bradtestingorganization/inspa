@@ -42,9 +42,10 @@ describe("Ink (#1324)", () => {
     }
   });
 
-  it("the only accent fill in the kit and ink.css's areas is the active tool, the live mark's orb and the marquee", () => {
+  it("the only accent fill in the kit and ink.css's areas is the active tool and the marquee (the live mark's blue is its art's selection frame, #133)", () => {
     const fills = [...INK_AREAS.map(read).join("\n").matchAll(/([^{}]+)\{[^{}]*background(?:-color)?:\s*var\(--ip-accent\)[^{}]*\}/g)].map((m) => m[1]!.trim().replace(/\s+/g, " "));
-    for (const sel of fills) expect(sel).toMatch(/\.ip-tools|\.ip-live::before/);
+    for (const sel of fills) expect(sel).toMatch(/\.ip-tools/);
+    expect(read("live-mark.css")).not.toMatch(/--ip-accent/);
     expect(read("kit.css")).not.toMatch(/background(-color)?:\s*var\(--ip-accent(-hover)?\)/);
   });
 
@@ -59,8 +60,12 @@ describe("Ink (#1324)", () => {
     }
   });
 
-  it("the live mark's comet runs linearly, the spark's comet laps in 1.5s on the prototype's curve (Ink v8)", () => {
-    expect(read("live-mark.css")).toMatch(/\.ip-live\[data-state="busy"\]::after \{ animation: ip-chase 1s linear infinite; \}/);
+  it("the live mark's spiral turns linearly once per 1.6 s while busy (POL-Motion, #133), the spark's comet laps in 1.5s on the prototype's curve (Ink v8)", () => {
+    const live = read("live-mark.css");
+    expect(live).toMatch(/\.ip-live\[data-state="busy"\]::after \{ animation: ip-wind 1\.6s linear infinite; \}/);
+    expect(live).toMatch(/@keyframes ip-wind \{ to \{ transform: rotate\(360deg\); \} \}/);
+    // Only the spiral moves: the frame (::before) never animates.
+    expect(live).not.toMatch(/::before[^{}]*\{[^{}]*animation/);
     const css = read("spark.css");
     expect(css).toMatch(/\.ip-spark::after[^{}]*\{ animation: ip-comet 1\.5s cubic-bezier\(0\.45, 0\.05, 0\.55, 0\.95\) infinite; \}/);
     // One comet: no second, older orbit left to fight it.
@@ -71,9 +76,9 @@ describe("Ink (#1324)", () => {
     for (const f of CSS) expect(read(f), f).not.toMatch(/\.ip-progress\b|\.ip-dither\b|ip-pixel-spin|loader\.svg/);
   });
 
-  it("the failed live mark is --ip-danger, the whole orb, and never moves (#1508)", () => {
+  it("the failed live mark's spiral is --ip-danger, and never moves (#1508, #133)", () => {
     const css = read("live-mark.css");
-    expect(css).toMatch(/\.ip-live\[data-state="error"\]::before, \.ip-live\[data-state="error"\]::after \{ background: var\(--ip-danger\); \}/);
+    expect(css).toMatch(/\.ip-live\[data-state="error"\]::after \{ background: var\(--ip-danger\); \}/);
     const moving = [...INK_AREAS.map(read).join("\n").matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g)].map((m) => m[1]!);
     expect(moving.length).toBeGreaterThan(0);
     for (const sel of moving) expect(sel).not.toMatch(/data-state="error"/);
@@ -82,10 +87,13 @@ describe("Ink (#1324)", () => {
   it("the failed live mark differs from warn by shape in forced colours (#1508)", () => {
     const fc = read("forced-colors.css");
     const rule = (sel: string) => fc.match(new RegExp(`\\n\\s*${sel.replace(/[.[\]()*"]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
-    expect(rule(".ip-live::before")).toMatch(/forced-color-adjust: none/);
-    expect(rule('.ip-live:not([data-state="busy"])::before')).toMatch(/background: CanvasText/);
-    expect(rule(".ip-live::after")).toMatch(/forced-color-adjust: none; background: Highlight/);
-    // Warn keeps the orb and its Highlight ring; failed is one solid CanvasText square.
+    expect(rule(".ip-live::before")).toMatch(/forced-color-adjust: none; background: CanvasText;[\s\S]*mask: url\("\.\/assets\/live-mark\/frame\.svg"\)/);
+    expect(rule(".ip-live::after")).toMatch(/forced-color-adjust: none/);
+    // The spiral is CanvasText (over warn's colour) and Highlight while busy (over the spark gradient): each rule ties
+    // with live-mark.css's in specificity and comes later.
+    expect(rule('.ip-live:not([data-state="busy"])::after')).toMatch(/background: CanvasText/);
+    expect(rule('.ip-live[data-state="busy"]::after')).toMatch(/background: Highlight/);
+    // Warn keeps the frame and the spiral; failed is one solid CanvasText square.
     expect(rule('.ip-live[data-state="error"]::after')).toMatch(/inset: 0;.*background: CanvasText/);
     expect(fc).not.toMatch(/\.ip-live\[data-state="warn"\]/);
   });

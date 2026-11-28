@@ -5,13 +5,7 @@
   "engines": {
     "node": ">=20.19.0"
   },
-  "devEngines": {
-    "packageManager": {
-      "name": "npm",
-      "version": "^10.9.0",
-      "onFail": "ignore"
-    }
-  },
+  "packageManager": "npm@10.9.0",
   "workspaces": [
     "packages/*",
     "apps/*",
@@ -19,11 +13,11 @@
   ],
   "scripts": {
     "build": "turbo run build --output-logs=new-only",
-    "postinstall": "node scripts/lockfile-libc.mjs",
+    "postinstall": "node scripts/lockfile-libc.mjs && node scripts/lockfile-pnpm.mjs --postinstall",
     "typecheck": "npm run typecheck:built",
     "typecheck:built": "turbo run typecheck --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=@inspa/next --filter=invoices && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
-    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content .",
-    "test": "npm run lockfile:libc:check && npm run test:unit && npm run e2e",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content . && node scripts/lint-raw-hex.mjs",
+    "test": "npm run lockfile:libc:check && npm run lockfile:pnpm:check && npm run test:unit && npm run e2e",
     "test:unit": "vitest run",
     "test:watch": "vitest",
     "pree2e": "turbo run build --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=invoices",
@@ -33,7 +27,9 @@
     "theme:shots": "node scripts/theme-shots.mjs",
     "pack:install": "node scripts/compat/from-tarballs.mjs",
     "lockfile:libc": "node scripts/lockfile-libc.mjs",
-    "lockfile:libc:check": "node scripts/lockfile-libc.mjs --check"
+    "lockfile:libc:check": "node scripts/lockfile-libc.mjs --check",
+    "lockfile:pnpm": "node scripts/lockfile-pnpm.mjs",
+    "lockfile:pnpm:check": "node scripts/lockfile-pnpm.mjs --check"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.1",

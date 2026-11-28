@@ -95,6 +95,12 @@ describe("RunPanel (#147)", () => {
     expect(screen.queryByTestId("run-leash")).toBeNull();
   });
 
+  it("two locks on the same key both show", () => {
+    const key = "src/components/InvoiceTable.tsx:42";
+    render(<RunPanel run={{ state: "running" }} leash={{ ...leash, locks: [{ name: "td", key }, { name: "button", key }] }} agent="Claude" filePaths={false} />);
+    expect(screen.getByTestId("run-locks").textContent).toBe("td, button");
+  });
+
   it("shows the agent and what happens when it lands", () => {
     render(<RunPanel run={{ state: "running" }} leash={leash} agent="Fake agent" />);
     expect(screen.getByTestId("run-agent-name").textContent).toBe("Fake agent");
@@ -137,6 +143,7 @@ describe("helpers", () => {
   it("ruleLines reads .inspa/rules.md into rules, without list markers, headings or blank lines", () => {
     expect(ruleLines("# House rules\n\n- Tokens only\n* no new deps\n1. Reuse components\n  plain line  \n")).toEqual(["Tokens only", "no new deps", "Reuse components", "plain line"]);
     expect(ruleLines("")).toEqual([]);
+    expect(ruleLines("## Colours\n#\n- #fff never, tokens only")).toEqual(["#fff never, tokens only"]);
   });
   it("rulesLine joins with · and cuts past the limit", () => {
     expect(rulesLine(["Tokens only", "no new deps"])).toBe("Tokens only · no new deps");
