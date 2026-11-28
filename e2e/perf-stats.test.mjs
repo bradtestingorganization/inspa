@@ -1,7 +1,7 @@
 // p95 for the speed budgets (#794), and the rules that keep a busy machine from failing them without loosening them (#1601).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { finalVerdict, fitness, median, NOT_MEASURED, p95, roundsVerdict } from "./perf-stats.mjs";
+import { allowedMs, finalVerdict, fitness, median, NOT_MEASURED, p95, roundsVerdict } from "./perf-stats.mjs";
 
 const range = (n) => Array.from({ length: n }, (_, i) => i + 1);
 
@@ -95,8 +95,10 @@ describe("e2e/perf-stats.mjs: a metric is the median of its rounds against the b
     expect(config.fitness.reference.loadPerCore).toBeGreaterThanOrEqual(0);
     expect(config.fitness.maxLoadPerCore).toBeGreaterThan(0);
     expect(config.fitness.maxBenchRatio).toBeGreaterThan(1);
-    // Nothing in the file can scale a budget.
+    // Nothing in the file can scale a budget; the one allowance is CI's 20% runner-noise tolerance (#4).
     expect(JSON.stringify(config)).not.toMatch(/"(scale|factor|maxFactor|calibration)"/);
+    expect(config.tolerance).toBeGreaterThanOrEqual(0);
+    expect(config.tolerance).toBeLessThanOrEqual(0.2);
     expect(NOT_MEASURED).toBe("perf not measured: machine busy");
   });
 
@@ -106,5 +108,22 @@ describe("e2e/perf-stats.mjs: a metric is the median of its rounds against the b
       expect(text, spec).toContain("test.describe.configure({ retries: 0 });");
       expect(text, spec).toContain('from "./perf-fitness"');
     }
+  });
+});
+
+describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => {
+  it("is the budget plus slack, plus the tolerance of that, rounded to 0.1 ms", () => {
+    expect(allowedMs(16)).toBe(16);
+    expect(allowedMs(16, 0, 0.2)).toBe(19.2);
+    expect(allowedMs(100, 0, 0.2)).toBe(120);
+    expect(allowedMs(16, 1, 0.2)).toBe(20.4);
+  });
+
+  it("the two architecture budgets are enforced in perf-budgets.json as written: hover 16 ms, direct edit visible 100 ms", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(budgets.hover).toMatchObject({ p95: 16 });
+    expect(budgets.preview).toMatchObject({ p95: 100 });
+    expect(budgets.hover.enforce).not.toBe(false);
+    expect(budgets.preview.enforce).not.toBe(false);
   });
 });

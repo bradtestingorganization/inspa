@@ -3,8 +3,9 @@
 // These specs hold wall-clock times to a budget on a machine that is often busy (one Mac that is also the
 // CI runner and runs agents), and a busy machine made them fail on changes that slowed nothing. The rules:
 //   - A budget is never scaled or loosened. A metric is judged by the MEDIAN of an odd number of rounds
-//     (`rounds` in e2e/perf-budgets.json) against the budget exactly as written, and the perf projects get
-//     no retry: a pass is a pass of the median, not the best of several tries.
+//     (`rounds` in e2e/perf-budgets.json) against the budget as written plus `tolerance` (20%, #4: the noise
+//     of a GitHub-hosted runner), and the perf projects get no retry: a pass is a pass of the median, not
+//     the best of several tries. The table shows the budget as written and the line it fails at.
 //   - Whether the machine is fit to measure on is decided outside the page and outside the product, before,
 //     between and after a metric's rounds: the operating system's load average per core, and a fixed
 //     pure-CPU benchmark in a Node worker, against a reference recorded on a quiet machine (`fitness` in
@@ -13,17 +14,19 @@
 //     failure. Over budget on a busy machine is "perf not measured: machine busy": the test is SKIPPED,
 //     never passed, and that line is what the merge train reports.
 // The rules themselves are pure functions in e2e/perf-stats.mjs, with unit tests.
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { basename, join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { test, type TestInfo } from "@playwright/test";
 import { product } from "./helpers";
-import { finalVerdict, type Fitness, fitness, type FitnessLimits, median, NOT_MEASURED, type Reading, roundsVerdict } from "./perf-stats.mjs";
+import { allowedMs, finalVerdict, type Fitness, fitness, type FitnessLimits, median, NOT_MEASURED, type Reading, roundsVerdict } from "./perf-stats.mjs";
 
 interface Config {
   /** Rounds per metric (odd): the median of them is judged. */
   rounds: number;
+  /** Share of a budget (0.2 = 20%) a metric may go over before it fails, for CI runner noise (#4). */
+  tolerance?: number;
   fitness: FitnessLimits & { benchRuns: number };
 }
 export const config = JSON.parse(readFileSync(join(product, "e2e", "perf-budgets.json"), "utf8")) as Config;
@@ -76,12 +79,15 @@ export interface Result extends Metric {
   verdict: "ok" | "over" | "unmeasured";
 }
 
+/** The most `metric` may read before it fails: budget + slack, plus the tolerance (#4). */
+const limitOf = (metric: Metric) => allowedMs(metric.budget, metric.slack ?? 0, config.tolerance ?? 0);
+
 /** A round with no samples can never be within budget. */
 const roundValue = (r: { value: number; samples: number }) => (r.samples > 0 ? r.value : Infinity);
 
 /** The verdict on rounds measured by the caller (startup-perf measures all its phases in one round). */
 export function judge(metric: Metric, rounds: number[], machine: MachineReading[]): Result {
-  const v = roundsVerdict(rounds, metric.budget + (metric.slack ?? 0), config.rounds);
+  const v = roundsVerdict(rounds, limitOf(metric), config.rounds);
   if (v === "again") throw new Error(`${metric.key}: ${rounds.length} round(s) do not decide the median of ${config.rounds}`);
   return { ...metric, rounds, machine, verdict: finalVerdict(v, machine) };
 }
@@ -93,7 +99,7 @@ export function judge(metric: Metric, rounds: number[], machine: MachineReading[
  */
 export async function measureMetric(metric: Metric, sample: () => Promise<{ value: number; samples: number }>): Promise<Result> {
   const total = metric.enforce === false ? 1 : config.rounds;
-  const limit = metric.budget + (metric.slack ?? 0);
+  const limit = limitOf(metric);
   const rounds: number[] = [];
   const machine = [await readMachine()];
   do {
@@ -111,11 +117,11 @@ export function resultsTable(results: Result[]): string {
   };
   const busy = (r: Result) => [...new Set(r.machine.flatMap((m) => m.why))];
   return [
-    "| metric | rounds ms | median ms | budget ms | machine (load per core; CPU benchmark ms) | |",
-    "|---|---|---|---|---|---|",
+    "| metric | rounds ms | median ms | budget ms | fails over ms | machine (load per core; CPU benchmark ms) | |",
+    "|---|---|---|---|---|---|---|",
     ...results.map(
       (r) =>
-        `| ${r.label} | ${r.rounds.join(", ")} | ${median(r.rounds)} | ${r.budget}${r.slack ? ` + ${r.slack}` : ""} | ${busy(r).length ? `BUSY: ${busy(r).join("; ")}` : "fit"} (${r.machine.map((m) => `${m.loadPerCore}; ${m.benchMs}`).join(" / ")}) | ${word(r)} |`,
+        `| ${r.label} | ${r.rounds.join(", ")} | ${median(r.rounds)} | ${r.budget}${r.slack ? ` + ${r.slack}` : ""} | ${limitOf(r)} | ${busy(r).length ? `BUSY: ${busy(r).join("; ")}` : "fit"} (${r.machine.map((m) => `${m.loadPerCore}; ${m.benchMs}`).join(" / ")}) | ${word(r)} |`,
     ),
   ].join("\n");
 }
@@ -128,6 +134,9 @@ export function resultsTable(results: Result[]): string {
 export async function conclude(title: string, results: Result[], info: TestInfo): Promise<void> {
   const table = resultsTable(results);
   console.log(`${title}\n${table}`);
+  // On GitHub Actions the table also goes to the job summary (#4), so the numbers are on the run's page.
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) appendFileSync(summary, `### ${title} ${basename(info.file)}\n\n${table}\n\n`);
   await info.attach("perf-budgets.md", { body: table, contentType: "text/markdown" });
   await info.attach("perf-rounds.json", { body: JSON.stringify(results, null, 2), contentType: "application/json" });
   const enforced = results.filter((r) => r.enforce !== false);

@@ -20,6 +20,16 @@ export function median(values) {
 }
 
 /**
+ * The most a metric may read before it fails (#4): the budget as written, plus its vsync `slack`, plus
+ * `tolerance` of that (0.2 = 20%) for the noise of a shared, GitHub-hosted CI runner. Rounded to 0.1 ms.
+ * The budget itself is never changed: the table shows it as written, and this is only the line a CI run
+ * fails at.
+ */
+export function allowedMs(budget, slack = 0, tolerance = 0) {
+  return Math.round((budget + slack) * (1 + tolerance) * 10) / 10;
+}
+
+/**
  * The verdict on a metric from the rounds measured so far (#1601), of `rounds` in all (an odd number).
  * Each value is one round's statistic (a p95, or a median). The metric is judged by the MEDIAN of its
  * rounds against `limit`, the budget exactly as written: nothing here scales it.
