@@ -6,6 +6,7 @@
 
 import { parseScratch, type ScratchItem } from "./scratchModel.js";
 import { type DataStates, PRESENT_QUERY, withDataState, withRequestHold } from "./protocol.js";
+import { isStateRecipe, type StateRecipe } from "./stateRecipe.js";
 
 export type ScreenPreset = "desktop" | "tablet" | "phone";
 /** A preset, or `custom`: the screen's own `w` × `h` (#328). */
@@ -167,6 +168,23 @@ export interface Screen {
    * in a row to its right (see `stateFrames`). Absent = the States control is off.
    */
   states?: string[];
+  /**
+   * Pinned states (#234): an open modal, drawer or wizard step pinned as a named frame, drawn in the
+   * screen's state row after its `states` (see `pinnedFrames`). Absent = none.
+   */
+  pinned?: PinnedState[];
+}
+
+/**
+ * A pinned state (#234): the screen's app on `route`, put back in a state the overlay captured. The
+ * `recipe` is the overlay's (./stateRecipe.ts) and opaque here: it is only stored and handed back.
+ * Stored on its screen (so it follows the screen and goes with it), which is its `screenId`.
+ */
+export interface PinnedState {
+  id: string;
+  name: string;
+  route: string;
+  recipe: StateRecipe;
 }
 
 export type ScreenBranch = "main";
@@ -316,6 +334,7 @@ export function parseDoc(v: unknown): WorkspaceDoc {
       ...(name(s.theme) ? { theme: s.theme } : {}),
       ...(name(s.dataState) ? { dataState: s.dataState } : {}),
       ...(parseStates(s.states) ? { states: parseStates(s.states)! } : {}),
+      ...(parsePinned(s.pinned) ? { pinned: parsePinned(s.pinned)! } : {}),
       ...(s.branch === "main" ? { branch: "main" as const } : {}),
     });
   }
@@ -338,6 +357,22 @@ export function parseDoc(v: unknown): WorkspaceDoc {
 function parseStates(v: unknown): string[] | null {
   if (!Array.isArray(v)) return null;
   const out = [...new Set(v.filter(name))].slice(0, MAX_SCREEN_STATES);
+  return out.length ? out : null;
+}
+
+/** A screen's pinned states (#234) from untrusted JSON: well-formed ones, each id once, at most `MAX_PINNED_STATES`; null when none. */
+function parsePinned(v: unknown): PinnedState[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: PinnedState[] = [];
+  for (const raw of v as unknown[]) {
+    if (!raw || typeof raw !== "object") continue;
+    const p = raw as Record<string, unknown>;
+    if (typeof p.id !== "string" || !p.id || out.some((x) => x.id === p.id)) continue;
+    const label = pinnedName(p.name);
+    if (!label || typeof p.route !== "string" || !p.route.startsWith("/") || !isStateRecipe(p.recipe)) continue;
+    out.push({ id: p.id.slice(0, 64), name: label, route: p.route.slice(0, 2000), recipe: p.recipe });
+    if (out.length >= MAX_PINNED_STATES) break;
+  }
   return out.length ? out : null;
 }
 
@@ -1354,9 +1389,9 @@ export function statesFor(s: Pick<Screen, "dataState">, decl: DataStates | null)
 
 const stateSize = (s: Pick<Screen, "w" | "h">) => ({ w: Math.round(s.w * STATE_SCALE), h: Math.round(s.h * STATE_SCALE) });
 
-/** How wide a screen is with its row of states: what placement, bounds and sections reserve for it. */
-export function extentWidth(s: Pick<Screen, "w" | "h" | "states">): number {
-  const n = s.states?.length ?? 0;
+/** How wide a screen is with its row of states (pinned ones included, #234): what placement, bounds and sections reserve for it. */
+export function extentWidth(s: Pick<Screen, "w" | "h" | "states" | "pinned">): number {
+  const n = (s.states?.length ?? 0) + (s.pinned?.length ?? 0);
   return n ? s.w + n * (STATE_GAP + stateSize(s).w) : s.w;
 }
 
@@ -1377,12 +1412,18 @@ export function stateFrames(s: Screen): StateFrame[] {
 export function setScreenStates(doc: WorkspaceDoc, id: string, states: string[] | null): WorkspaceDoc {
   const list = states ? [...new Set(states.filter(name))].slice(0, MAX_SCREEN_STATES) : [];
   if (!doc.screens.some((s) => s.id === id)) return doc;
-  let screens = doc.screens.map((s): Screen => {
+  const screens = doc.screens.map((s): Screen => {
     if (s.id !== id) return s;
     const { states: _old, ...rest } = s;
     return list.length ? { ...rest, states: list } : rest;
   });
   if (!list.length) return { ...doc, screens };
+  return withRoomFor({ ...doc, screens }, id);
+}
+
+/** Screen `id`'s row grew: a screen it now covers moves right, past it (and so on); the sections grow around their screens. */
+function withRoomFor(doc: WorkspaceDoc, id: string): WorkspaceDoc {
+  let screens = doc.screens;
   // Make room, left to right: `fixed` are the boxes that stay; a screen one of them covers moves past it.
   const moved: string[] = [];
   const fixed: Bounds[] = [boxOf(screens.find((s) => s.id === id)!)];
@@ -1405,6 +1446,82 @@ export function setScreenStates(doc: WorkspaceDoc, id: string, states: string[] 
 
 /** The route a state frame loads: its screen's route in that state. */
 export const stateRoute = (s: Screen, state: string, decl: DataStates | null): string => screenRoute({ ...s, dataState: state }, decl);
+
+// ---- Pinned states (#234): an open modal, drawer or wizard step as a named frame ----
+
+/** Most states one screen pins. */
+export const MAX_PINNED_STATES = 8;
+const MAX_PINNED_NAME = 120;
+
+/** A pinned state's name, trimmed and capped; null when there is none. */
+export function pinnedName(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.replace(/\s+/g, " ").trim().slice(0, MAX_PINNED_NAME);
+  return t || null;
+}
+
+/** The name "Pin this state" offers (#234): the screen's title and the open dialog's ("Invoices · New invoice"). */
+export function defaultPinnedName(s: Screen, title: string | null | undefined): string {
+  const t = pinnedName(title);
+  return `${screenTitle(s)} · ${t ?? "Pinned state"}`.slice(0, MAX_PINNED_NAME);
+}
+
+/** One pinned state's frame (#234): drawn like a state frame, after the screen's `states` in its row. `x` / `y` / `w` / `h` is its body. */
+export interface PinnedFrame {
+  screen: string;
+  pin: PinnedState;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A screen's pinned frames (#234), in the state row after its data-state frames (`stateFrames`). Only the pins are saved, so they follow the screen. */
+export function pinnedFrames(s: Screen): PinnedFrame[] {
+  const { w, h } = stateSize(s);
+  const after = s.states?.length ?? 0;
+  return (s.pinned ?? []).map((pin, i) => ({ screen: s.id, pin, x: s.x + s.w + STATE_GAP + (after + i) * (w + STATE_GAP), y: s.y, w, h }));
+}
+
+/**
+ * Pin a state on screen `id` (#234): a named frame at the end of its state row, making room as the
+ * States control does. Null when there is no such screen, no name, or the screen has `MAX_PINNED_STATES`.
+ */
+export function pinState(doc: WorkspaceDoc, id: string, pin: { name: string; route: string; recipe: StateRecipe }): { doc: WorkspaceDoc; id: string } | null {
+  const s = doc.screens.find((x) => x.id === id);
+  const label = pinnedName(pin.name);
+  if (!s || !label || !pin.route.startsWith("/") || !isStateRecipe(pin.recipe) || (s.pinned?.length ?? 0) >= MAX_PINNED_STATES) return null;
+  const taken = new Set((s.pinned ?? []).map((p) => p.id));
+  let n = 1;
+  while (taken.has(`p${n}`)) n++;
+  const added: PinnedState = { id: `p${n}`, name: label, route: pin.route, recipe: pin.recipe };
+  const screens = doc.screens.map((x) => (x.id === id ? { ...x, pinned: [...(x.pinned ?? []), added] } : x));
+  return { doc: withRoomFor({ ...doc, screens }, id), id: added.id };
+}
+
+/** Rename a pinned state (#234); an empty name keeps the old one. */
+export function renamePinnedState(doc: WorkspaceDoc, id: string, pinId: string, name: string): WorkspaceDoc {
+  const label = pinnedName(name);
+  const s = doc.screens.find((x) => x.id === id);
+  const pin = s?.pinned?.find((p) => p.id === pinId);
+  if (!label || !pin || pin.name === label) return doc;
+  return { ...doc, screens: doc.screens.map((x) => (x.id === id ? { ...x, pinned: (x.pinned ?? []).map((p) => (p.id === pinId ? { ...p, name: label } : p)) } : x)) };
+}
+
+/** Remove a pinned state (#234). */
+export function removePinnedState(doc: WorkspaceDoc, id: string, pinId: string): WorkspaceDoc {
+  const s = doc.screens.find((x) => x.id === id);
+  if (!s?.pinned?.some((p) => p.id === pinId)) return doc;
+  return {
+    ...doc,
+    screens: doc.screens.map((x): Screen => {
+      if (x.id !== id) return x;
+      const { pinned: _old, ...rest } = x;
+      const left = (x.pinned ?? []).filter((p) => p.id !== pinId);
+      return left.length ? { ...rest, pinned: left } : rest;
+    }),
+  };
+}
 
 // ---- Token nodes (design-system canvas, the Design system canvas docs page) ----
 

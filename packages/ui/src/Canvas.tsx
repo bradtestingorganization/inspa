@@ -65,6 +65,9 @@ import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentD
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
 import { CanvasStates } from "./CanvasStates.js"; // #1375
+import { CanvasPinned } from "./CanvasPinned.js"; // #234
+import { PinStateDialog, type PinStateRequest } from "./PinStateDialog.js"; // #234
+import { routeOf } from "./stateRecipe.js"; // #234
 import { type BeforeShot, CanvasPeek } from "./CanvasChanged.js"; // #1369
 import { FlowReportSheet, type ReportChecks } from "./FlowReport.js"; // #1379
 import { CanvasFlows } from "./CanvasFlows.js";
@@ -114,6 +117,9 @@ import {
   setScreenStates,
   stateRoute,
   statesFor,
+  pinState,
+  renamePinnedState,
+  removePinnedState,
   connectScreens,
   createFlow,
   flowScreens,
@@ -1678,6 +1684,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   };
   const linkScreen = linkFrom ? doc.screens.find((s) => s.id === linkFrom) : undefined;
   const presentFlow = presenting ? flowsOf(doc).find((f) => f.id === presenting.flow) : undefined;
+  const pinTarget = hostId ?? (sel.length === 1 && doc.screens.some((s) => s.id === sel[0]) ? sel[0]! : null);
   const paletteCommands: Command[] = [
     ...flowsOf(doc).map((f) => ({
       id: `present-${f.id}`,
@@ -1695,6 +1702,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     ...(sel.length === 1 && doc.screens.some((s) => s.id === sel[0])
       ? [{ id: "screen-states", title: doc.screens.find((s) => s.id === sel[0])?.states?.length ? "Hide this screen's states" : "Show this screen's states", group: "Canvas", keywords: "states empty loading error missing", run: () => toggleStates(sel[0]!) }]
       : []),
+    // #234: pin what is open in the selected (or focused) screen as a named frame.
+    ...(pinTarget ? [{ id: "pin-state", title: "Pin this state", group: "Canvas", keywords: "pin modal drawer dialog wizard step open state frame", run: () => startPin(pinTarget) }] : []),
     // #1377: put a library component on the canvas.
     ...(library && library.harness
       ? library.list
@@ -1787,6 +1796,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const toggleStates = (id: string) => {
     const s = doc.screens.find((x) => x.id === id);
     if (s) setStates(id, s.states?.length ? null : statesFor(s, dataStates));
+  };
+  // #234: pin what is open in a screen's live frame (a modal, a drawer, a wizard step) as a named frame in its state row.
+  const [pinning, setPinning] = useState<PinStateRequest | null>(null);
+  const startPin = (id: string) => {
+    const s = doc.screens.find((x) => x.id === id);
+    if (!s) return;
+    setPalette(false);
+    setPinning({ kind: "pin", screen: s, frame: () => frames.current.get(id)?.contentWindow ?? null, route: routeOf(frameHref.current.get(id)) ?? s.route });
   };
   /** Open the editor on a screen with a state forced (a state frame, or a cell of the flow report). */
   const openState = (s: Screen, state: string | null) => (state ? onOpen(s, { route: stateRoute(s, state, dataStates) }) : onOpen(s));
@@ -2318,6 +2335,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
             setRenaming={setRenaming}
             setLinkFrom={setLinkFrom}
             setStates={setStates}
+            onPinState={startPin}
             toggleSettings={toggleSettings}
             deleteScreen={deleteScreen}
             setFocusing={setFocusing}
@@ -2328,6 +2346,25 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
           {/* #1375: each screen's states, in a row beside it. */}
           <CanvasStates screens={drawn} appUrl={appUrl} mainUrl={mainUrl} dataStates={dataStates} cam={cam} size={size} chrome={chrome} reloadKey={reloadKey} shotUrl={shotUrl} ready={(id) => !booting || isLoaded(id)} onOpen={openState} onSetStates={(x, states) => setStates(x.id, states)} onSelect={() => { setSel([]); setSelSection(null); }} />
+          {/* #234: each screen's pinned states, after its states in the row. */}
+          <CanvasPinned
+            screens={drawn}
+            appUrl={appUrl}
+            mainUrl={mainUrl}
+            cam={cam}
+            size={size}
+            chrome={chrome}
+            reloadKey={reloadKey}
+            shotUrl={shotUrl}
+            ready={(id) => !booting || isLoaded(id)}
+            onOpen={(x, pin) => onOpen(x, { route: pin.route })}
+            onRename={(x, pin) => setPinning({ kind: "rename", screen: x, pinId: pin.id, name: pin.name })}
+            onRemove={(x, pin) => change(removePinnedState(doc, x.id, pin.id))}
+            onSelect={() => {
+              setSel([]);
+              setSelSection(null);
+            }}
+          />
           {/* #1369: hold \ over a changed screen for its before shot. */}
           {beforeShots && <CanvasPeek screens={drawn} changed={changed} before={beforeShots} selected={selected} chrome={chrome} />}
           {/* #1377: component nodes, and the outlines of the selected one's instances on the live screens. */}
@@ -2658,6 +2695,17 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           {...(onAsk ? { onAsk: (ask: OmnibarAsk) => onAsk(ask, ask.level === "screen" ? (chipScreen ?? null) : null) } : {})}
           askBlocked={(level, options) => (askBlocked ? askBlocked(level, options) : onAsk ? null : "Open a screen to ask for a change")}
           {...(onCreateTicket ? { onCreateTicket: (ticket: OmnibarTicket) => onCreateTicket(ticket, ticket.level === "screen" ? (chipScreen ?? null) : null) } : {})}
+        />
+      )}
+      {pinning && (
+        <PinStateDialog
+          request={pinning}
+          onPin={(x, pin) => {
+            const r = pinState(docRef.current, x.id, pin);
+            if (r) change(r.doc);
+          }}
+          onRename={(x, pinId, name) => change(renamePinnedState(docRef.current, x.id, pinId, name))}
+          onClose={() => setPinning(null)}
         />
       )}
       {/* #1379: a flow's report. */}
