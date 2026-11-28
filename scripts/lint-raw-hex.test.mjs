@@ -96,7 +96,7 @@ describe("raw colours outside the token files (#127)", () => {
       "packages/ui/test/css.ts",
       "packages/ui/dist/styles.css",
       "packages/ui/node_modules/x/a.css",
-      "examples/invoices/src/app.css",
+      "examples/ledgerly/src/app.css",
       "apps/desktop/src-tauri/target/a.css",
       "packages/ui/src/tokens.css",
     ]) {
