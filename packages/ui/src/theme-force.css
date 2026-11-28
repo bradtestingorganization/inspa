@@ -33,6 +33,10 @@
   --note-soft: rgba(251, 146, 60, 0.14);
   --on-note: #1c1b18;
   --component: #b69cff;
+  --ok-text: #5fcf8f;
+  --warn-text: #e8a93f;
+  --note-text: #fb923c;
+  --live-text: #34d399;
   --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
   --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
@@ -110,6 +114,10 @@
     --note-soft: rgba(194, 65, 12, 0.1);
     --on-note: #ffffff;
     --component: #6d28d9;
+    --ok-text: #1a6940;
+    --warn-text: #864f00;
+    --note-text: #a5370a;
+    --live-text: #0a7350;
     --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
     --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
     --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
