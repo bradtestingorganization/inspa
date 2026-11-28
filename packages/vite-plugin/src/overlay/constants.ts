@@ -46,18 +46,28 @@ export const AUDIT_SETTLE_MS = 200;
 export const INSPECT_WAIT_MS = 3000;
 /** Marks the overlay's own nodes so they are never picked. */
 export const OVERLAY_ATTRIBUTE = "data-inspa-overlay";
+/** The selection chip's label (#76): a span in the chip, so the name can crossfade while the chip's colour stays. */
+export const CHIP_LABEL = "chiplabel";
+/** How long the chip's label crossfades when one selection follows another (docs/polish.md: 80 ms, linear). */
+export const CHIP_FADE_MS = 80;
 /**
- * Overlay motion (#744): the hover tag fades in. The values mirror the UI's motion tokens; this sheet lives in the
- * user's app, which has no access to them. Nothing moves under `prefers-reduced-motion: reduce`.
+ * Overlay motion (#744, #76), per docs/polish.md. The values are literals that mirror the UI's motion tokens; this
+ * sheet lives in the user's app, which has no access to them. Nothing moves under `prefers-reduced-motion: reduce`.
+ *
+ * Hover never animates: the hover tag appears in the same frame as the pointer (it used to fade in 140 ms).
+ * The chip's label crossfades in 80 ms, linear, when one selection follows another: the script marks the new label
+ * `data-fade` (it fades in from its starting style) and the old one `data-out` (absolute over the new, fading out,
+ * then removed). Under reduced motion the old one is hidden at once.
  *
  * The selection's own motion is the canvas kit's (#63, ./kit-css.ts, docs/polish.md's Select row): only while one
  * selection follows another (`data-glide`) do the box and its chip travel, by transform, 140 ms ease-out, together;
  * the handles fade in 80 ms; the size snaps; from nothing selected the box appears at once. No rule here may target
  * the selection box or chip: one that did (it glided 180 ms, in size too) won over the kit's and left the chip behind.
  */
-export const MOTION_CSS = `@media (prefers-reduced-motion: no-preference) {
-[${OVERLAY_ATTRIBUTE}="label"] { transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1); }
-@starting-style { [${OVERLAY_ATTRIBUTE}="label"] { opacity: 0; } }
+export const MOTION_CSS = `[${OVERLAY_ATTRIBUTE}="${CHIP_LABEL}"][data-out] { position: absolute; inset: 0; padding: inherit; display: inherit; align-items: inherit; overflow: hidden; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+[${OVERLAY_ATTRIBUTE}="${CHIP_LABEL}"] { transition: opacity ${CHIP_FADE_MS}ms linear; }
+@starting-style { [${OVERLAY_ATTRIBUTE}="${CHIP_LABEL}"][data-fade] { opacity: 0; } }
 }`;
 /** The selection chip's height (the kit's `.k-selchip`, #63). */
 export const SELCHIP_HEIGHT = 20;

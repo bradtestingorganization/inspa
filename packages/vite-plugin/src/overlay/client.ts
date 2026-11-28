@@ -91,6 +91,8 @@
 import { createCheckOverlay } from "./check.js";
 import type { OverlayContext } from "./context.js";
 import {
+  CHIP_FADE_MS,
+  CHIP_LABEL,
   COMPONENT_ACCENT,
   COMPONENT_ATTRIBUTE,
   MOTION_CSS,
@@ -473,7 +475,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     selectChip.style.display = "";
     if (selectChip.dataset.text !== name) {
       selectChip.dataset.text = name;
-      selectChip.textContent = name;
+      setChipLabel(name);
       selectChip.dataset.width = String(selectChip.getBoundingClientRect().width || 0);
     }
     const vw = win.innerWidth || doc.documentElement?.clientWidth || Infinity;
@@ -483,6 +485,35 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     const above = rect.top - SELCHIP_ABOVE;
     const top = clamp(above >= 0 ? above : Math.max(0, rect.top) + 2, vh - SELCHIP_HEIGHT);
     selectChip.style.transform = `translate(${left}px, ${top}px)`;
+  }
+
+  let chipFadeTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The chip's name (#76, docs/polish.md's Selection chip row): while one selection follows another (`data-glide`) the
+   * label crossfades in CHIP_FADE_MS, linear (MOTION_CSS); otherwise, and from nothing selected, it changes at once.
+   * The chip's width is the new name's at once: the old label is drawn absolute over it while it fades out. A change
+   * mid-fade drops the older label at once, so the fade never blocks the next selection.
+   */
+  function setChipLabel(name: string) {
+    if (chipFadeTimer) clearTimeout(chipFadeTimer);
+    chipFadeTimer = undefined;
+    const prev = selectChip.querySelector<HTMLElement>(`[${OVERLAY_ATTRIBUTE}="${CHIP_LABEL}"]:not([data-out])`);
+    const next = doc.createElement("span");
+    next.setAttribute(OVERLAY_ATTRIBUTE, CHIP_LABEL);
+    next.textContent = name;
+    if (!prev || !selectChip.hasAttribute("data-glide")) {
+      selectChip.replaceChildren(next);
+      return;
+    }
+    for (const old of Array.from(selectChip.querySelectorAll("[data-out]"))) old.remove();
+    next.setAttribute("data-fade", "");
+    prev.setAttribute("data-out", "");
+    prev.setAttribute("aria-hidden", "true");
+    selectChip.insertBefore(next, prev);
+    chipFadeTimer = setTimeout(() => {
+      chipFadeTimer = undefined;
+      prev.remove();
+    }, CHIP_FADE_MS);
   }
 
   /** The tag's text, the same as before (`<Name> file:line`), with the name in purple and the rest muted. */

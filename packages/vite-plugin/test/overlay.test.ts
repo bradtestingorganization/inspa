@@ -261,7 +261,15 @@ describe("installOverlay", () => {
 
     // The motion sheet is adopted by the document (#63, ./sheets.ts), so a strict CSP style-src cannot drop it.
     expect(document.adoptedStyleSheets.map(sheetKind)).toContain("motion");
-    expect(MOTION_CSS).toMatch(/^@media \(prefers-reduced-motion: no-preference\)/);
+    // Every transition is under no-preference; the one rule outside it only hides the old chip label (#76).
+    const [outside, inside] = MOTION_CSS.split("@media (prefers-reduced-motion: no-preference)");
+    expect(inside).toBeDefined();
+    expect(outside).not.toMatch(/transition|animation/);
+    // Hover never animates (docs/polish.md): nothing here touches the hover tag (#76).
+    expect(MOTION_CSS).not.toMatch(/"label"/);
+    // The chip label crossfades in 80 ms, linear; every curve is in the easing family or linear.
+    expect(MOTION_CSS).toContain("transition: opacity 80ms linear;");
+    expect(MOTION_CSS).not.toMatch(/cubic-bezier\(0\.2, 0, 0, 1\)/);
     // Only transform and opacity move, never width or height.
     const props = [...MOTION_CSS.matchAll(/transition:\s*([^;]+);/g)].flatMap((m) => [...m[1]!.matchAll(/([a-z-]+)\s+\d+ms/g)].map((t) => t[1]));
     expect(props.length).toBeGreaterThan(0);
