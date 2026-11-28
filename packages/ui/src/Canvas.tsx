@@ -46,6 +46,10 @@
  */
 import type { SessionStep } from "./api/session.js";
 import { CanvasScratch } from "./CanvasScratch.js";
+import { CanvasBlankDrafts } from "./CanvasBlankDraft.js"; // #236
+import { addBlankDraft, BLANK_DRAFT_SIZE, blankDraftsOf, withBlankDrafts } from "./blankDraftModel.js";
+import { type DraftCodegen, fakeDraftCodegen } from "./draftCodegen.js";
+import { initialProps } from "./library.js";
 import { addDraft, addImage, addNote as addScratchNote, DRAFT_SIZE, draftPrompt, NOTE_SIZE, removeItem, type ScratchItem, scratchLabel, withScratch } from "./scratchModel.js";
 import { useCanvasSketch } from "./CanvasSketch.js"; // Ink v8 H3: drawing on the empty canvas
 import type { SketchAttachment } from "./sketchImage.js";
@@ -295,6 +299,8 @@ export interface CanvasProps {
     blocked: (level: OmnibarLevel, options: number) => string | null;
     ticket?: (ticket: OmnibarTicket) => void;
   }) => ReactNode;
+  /** Blank drafts' Make code (#236): the drafts lane's codegen; omitted = the fake, which writes nothing and says so. */
+  draftCodegen?: DraftCodegen;
   /** Build a Scratch draft or sketch (Ink v8): the agent writes a new route from this prompt (a sketch also sends its image). Omitted = no Build. */
   onBuild?: (prompt: string, name?: string, sketch?: SketchAttachment) => void;
   /** Store a reference image for Scratch (Ink v8): base64 bytes in, its stored name out; omitted = no images. */
@@ -364,7 +370,7 @@ export interface HostedFrame {
  * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
  * survives a trip to the editor.
  */
-export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
+export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -1325,6 +1331,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (action.kind === "draft") addScratch(addDraft(doc.scratch ?? [], besideContent(DRAFT_SIZE.w, DRAFT_SIZE.h)).items);
     else addScratch(addScratchNote(doc.scratch ?? [], besideContent(NOTE_SIZE.w, NOTE_SIZE.h)).items);
   }, [action?.n]);
+  /** #236: a new blank draft beside everything, shown with the rest of the canvas. */
+  const fakeCodegen = useMemo(() => fakeDraftCodegen(), []);
+  const addBlank = () => {
+    const r = addBlankDraft(blankDraftsOf(doc), besideContent(BLANK_DRAFT_SIZE.w, BLANK_DRAFT_SIZE.h));
+    const next = withBlankDrafts(doc, r.drafts);
+    change(next);
+    fitTo(next);
+  };
   /** Add a Scratch item and show the whole canvas with it. */
   const addScratch = (items: ScratchItem[]) => {
     const added = items.find((i) => !(doc.scratch ?? []).some((x) => x.id === i.id));
@@ -1708,6 +1722,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           .filter((c) => c.shared || c.uses >= 2)
           .map((c) => ({ id: `component-${c.file}#${c.name}`, title: `Add component to canvas… ${c.name}`, group: "Components", keywords: "component library system variants grid", run: () => addNode(c) }))
       : []),
+    { id: "blank-draft-new", title: "New blank draft", group: "Canvas", keywords: "empty draft frame drag components library arrange layout make code", run: addBlank },
     { id: "zoom-fit", title: "Zoom to fit", group: "Canvas", run: () => zoomToFit() },
     { id: "group-by-kind", title: "Group by kind", group: "Canvas", keywords: "groups sections route areas system scratch arrange tidy", run: () => groupKinds() },
     // The wheel's Open, for the keyboard (#1360): into the selected screen, or up to every session.
@@ -2388,6 +2403,18 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                 }
               : {})}
           />
+          {/* #236: blank drafts, library components arranged freely, then Make code. */}
+          <CanvasBlankDrafts
+            drafts={blankDraftsOf(doc)}
+            zoom={cam.zoom}
+            appUrl={appUrl}
+            resolve={(c) => {
+              const e = library?.harness ? library.list.find((x) => x.name === c.name && x.file === c.file) : undefined;
+              return e ? { component: e.name, import: e.file, props: initialProps(e) } : null;
+            }}
+            onChange={(drafts) => change(withBlankDrafts(doc, drafts))}
+            codegen={draftCodegen ?? fakeCodegen}
+          />
           {/* Component proposals: a sheet of each one's variants, in Scratch (never in the repo until Promote). */}
           {proposals && (
             <CanvasProposals
@@ -2571,6 +2598,10 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                 >
                   <Icon name="section" />
                   <span>+ Section</span>
+                </button>
+                <button type="button" className="ip-live-pop-item" data-menu-close="" data-testid="canvas-add-blank-draft" title="An empty draft: drag components into it, arrange them, then Make code" onClick={addBlank}>
+                  <Icon name="frame" />
+                  <span>+ Blank draft</span>
                 </button>
                 {onUploadImage && (
                   <button type="button" className="ip-live-pop-item" data-menu-close="" data-testid="scratch-add-image" title="A reference picture beside the screens (or paste one)" onClick={() => imageInput.current?.click()}>
