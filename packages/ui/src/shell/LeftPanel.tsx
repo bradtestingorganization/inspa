@@ -5,6 +5,7 @@ import type { ComponentsPanelProps } from "../ComponentsPanel.js";
 import { initialProps, insertSpec } from "../library.js";
 import { LayersPanel, type LayersPanelProps } from "../LayersPanel.js";
 import { LibraryPanel, type LibraryPanelProps } from "../LibraryPanel.js";
+import { useDepthFlags } from "../modes/index.js";
 import { PagesPanel, type PagesPanelProps } from "../PagesPanel.js";
 import type { LayerNode } from "../protocol.js";
 import { useView, useViewApi } from "../stores/viewStore.js";
@@ -118,7 +119,11 @@ export function LeftPanel(p: LeftPanelProps) {
 
 type Handler = (...args: unknown[]) => unknown;
 
+/** Simple hides the layers tree (#53): no Layers tab, and a Layers choice shows System instead. */
+const SIMPLE_TABS = LEFT_TABS.filter((t) => t.id !== "layers");
+
 const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
+  const { layers } = useDepthFlags();
   const { api, appUrl, loadComponents, componentView } = p;
   // The System tab reads tokens as a list (the Tokens API answers with the files too).
   const loadTokens = useMemo(() => async () => (await p.loadTokens()).tokens, [p.loadTokens]);
@@ -127,7 +132,8 @@ const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
   const routeList = p.routes?.routes;
   const current = routeList?.find((r) => r.path === p.route);
   const systemContext = useMemo(() => (current && routeList ? { route: current, routes: routeList } : null), [current, routeList]);
-  const tab = useView((s) => s.leftTab);
+  const storedTab = useView((s) => s.leftTab);
+  const tab = layers || storedTab !== "layers" ? storedTab : "components";
   const width = useView((s) => s.leftWidth);
   const collapsed = useView((s) => s.leftCollapsed);
   const { setLeftTab, setLeftWidth, setLeftCollapsed } = useViewApi().getState();
@@ -135,7 +141,7 @@ const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
     <Panel
       side="left"
       label="Sidebar"
-      tabs={LEFT_TABS}
+      tabs={layers ? LEFT_TABS : SIMPLE_TABS}
       active={tab === "library" ? "components" : tab}
       onTab={setLeftTab}
       width={width}
@@ -206,7 +212,7 @@ const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
         <>
           <div className="ip-pages-head">
             <span className="ip-t-title">Pages</span>
-            <button type="button" className="ip-icon-btn" aria-label="Back to Layers" title="Back to Layers" onClick={() => setLeftTab("layers")}>
+            <button type="button" className="ip-icon-btn" aria-label={layers ? "Back to Layers" : "Back to System"} title={layers ? "Back to Layers" : "Back to System"} onClick={() => setLeftTab(layers ? "layers" : "components")}>
               ×
             </button>
           </div>

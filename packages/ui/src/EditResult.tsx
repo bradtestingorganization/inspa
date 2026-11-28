@@ -10,6 +10,7 @@ import { regressionText, type ContrastRegression } from "@inspa/core/contrast";
 import type { FileDiff, Finding } from "./api.js";
 import { findingKinds, findingText, isClientBoundary } from "./diff.js";
 import { DiffDialog } from "./DiffViewer.js";
+import { useDepthFlags } from "./modes/index.js";
 
 export { findingText };
 
@@ -152,6 +153,8 @@ export function ContrastGuard({ regression }: { regression?: ContrastRegression 
 
 export function EditResult({ outcome, anchor, testId = "edit-result", contrast }: EditResultProps) {
   const [viewing, setViewing] = useState<string | null>(null);
+  // Simple hides diffs (#53): the file list stays, View changes goes.
+  const { diff } = useDepthFlags();
   if (!outcome || outcome.kind !== "done") return null;
   const { files, durationMs } = outcome;
   const diffList = outcome.diffs ?? [];
@@ -187,12 +190,12 @@ export function EditResult({ outcome, anchor, testId = "edit-result", contrast }
           })}
         </ul>
       )}
-      {diffList.length > 0 && (
+      {diff && diffList.length > 0 && (
         <button type="button" className="ip-result-view" data-testid="view-changes" onClick={() => setViewing(diffList[0]!.file)}>
           View changes
         </button>
       )}
-      {viewing !== null && (
+      {diff && viewing !== null && (
         <DiffDialog
           diffs={diffList}
           initialFile={viewing}
