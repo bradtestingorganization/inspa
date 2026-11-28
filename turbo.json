@@ -77,12 +77,76 @@
       ],
       "outputs": []
     },
-    // Each package's own tests (`turbo run test --filter=<package>`). Not cached: tests read fixtures, templates
-    // and the root vitest.config.ts from outside their package, and a stale "pass" is worse than a rerun. The full
-    // suite is still `npx vitest run` at the root (it also has scripts/, e2e/ and apps/ tests no package owns).
+    // Each package's own tests, cached (#183): `npm run test:cached` = `turbo run test test:root`. A test task's key is
+    // its package's files, the root vitest.config.ts and the builds it depends on (`^build`), so touching a package
+    // re-runs its tests and its dependents' tests only. The overrides below add what a package's tests read from
+    // outside it without a dependency. `npx vitest run` at the root stays the full suite CI and CLAUDE.md call.
     "test": {
       "dependsOn": ["^build"],
-      "cache": false
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest.config.ts"],
+      "outputs": []
+    },
+    // core's tests import @inspa/vite-plugin (built: the doctor and init tests), its overlay source, and
+    // examples/invoices.
+    "@inspa/core#test": {
+      "dependsOn": ["^build", "@inspa/vite-plugin#build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/examples/invoices/**",
+        "!$TURBO_ROOT$/examples/invoices/node_modules/**",
+        "!$TURBO_ROOT$/examples/invoices/dist/**"
+      ],
+      "outputs": []
+    },
+    "@inspa/vite-plugin#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/examples/invoices/**",
+        "!$TURBO_ROOT$/examples/invoices/node_modules/**",
+        "!$TURBO_ROOT$/examples/invoices/dist/**"
+      ],
+      "outputs": []
+    },
+    // The CLI's tests run against examples/invoices and core's test fixtures (core#build already keys core's files).
+    "inspa#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/examples/invoices/**",
+        "!$TURBO_ROOT$/examples/invoices/node_modules/**",
+        "!$TURBO_ROOT$/examples/invoices/dist/**"
+      ],
+      "outputs": []
+    },
+    // Same sources as @inspa/ui#build: the UI's tests compile parts of core and vite-plugin from source.
+    "@inspa/ui#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/packages/kit/**"
+      ],
+      "outputs": []
+    },
+    // The tests no package owns: e2e/*.test.mjs, scripts/*.test.mjs and apps/desktop/test (root script `test:root`).
+    // Several read the real workspace (package.json files, the lockfiles, ESLint boundaries over packages/), so any
+    // package change re-runs them; they are about 20 quick files.
+    "//#test:root": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/**",
+        "$TURBO_ROOT$/examples/**",
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/**/dist/**"
+      ],
+      "outputs": []
     }
   }
 }
