@@ -11,4 +11,6 @@ export { Select, type SelectOption, type SelectProps } from "./Select.js";
 export { Dialog, type DialogProps } from "./Dialog.js";
 export { Tabs, type TabItem, type TabsProps } from "./Tabs.js";
 export { ToggleGroup, type ToggleOption, type ToggleGroupProps } from "./ToggleGroup.js";
+export { Switch, type SwitchProps } from "./Switch.js";
+export { Checkbox, type CheckboxProps } from "./Checkbox.js";
 export { ScrollArea, type ScrollAreaProps } from "./ScrollArea.js";

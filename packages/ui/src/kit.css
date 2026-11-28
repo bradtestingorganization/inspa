@@ -220,7 +220,7 @@ kbd, .ip-kbd,
 
 /* ---------------------------------------------------------------------------------------------
  * Base UI kit (#899, restyled in #22): the look of the wrappers in ./kit/ (Button, Field, Menu, ContextMenu,
- * Popover, Tooltip, Select, Dialog, Tabs, ToggleGroup, ScrollArea), on the inspa design system (master doc,
+ * Popover, Tooltip, Select, Dialog, Tabs, ToggleGroup, Switch, Checkbox, ScrollArea), on the inspa design system (master doc,
  * Design system › Components) and its unprefixed tokens in tokens.css: controls 30 px (24 small, 38 large),
  * radii 3 controls / 5 tabs and chips / 8 menus / 12 dialogs, sh-1 chips, sh-2 menus, sh-3 dialogs.
  * Base UI ships no styles; state comes from its data attributes ([data-highlighted], [data-popup-open],
@@ -377,6 +377,35 @@ kbd, .ip-kbd,
 .ip-kit-seg-item[data-pressed] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--paper); box-shadow: var(--sh-1); }
 .ip-kit-seg-item[data-disabled] { opacity: 0.6; cursor: default; }
 .ip-kit-seg-item:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+
+/* Switch and Checkbox (#131, master doc › Components › Fields and toggles: i-toggle, i-check). A fill, no outline:
+   at rest --fill-on, on or checked --ink (never blue). Hover changes colour in the same frame, from the control or
+   its label; nothing here transitions, the thumb jumps. Each control's ::before widens its hit target to 24 px. */
+.ip-kit-toggle-row {
+  display: inline-flex; align-items: center; gap: var(--space-8); min-height: var(--control-sm);
+  font-family: var(--sans); font-size: var(--ip-fs-md); line-height: var(--lh-ui); color: var(--ink); cursor: pointer;
+}
+.ip-kit-toggle-row[data-disabled] { color: var(--muted); cursor: default; }
+.ip-kit-toggle-row[data-disabled] > .ip-kit-toggle-label { opacity: 0.6; }
+.ip-kit-switch, .ip-kit-check {
+  box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  height: var(--ip-icon); background: var(--fill-on); border: 0; cursor: pointer;
+}
+.ip-kit-switch::before, .ip-kit-check::before { content: ""; position: absolute; inset: -4px; }
+.ip-kit-switch { width: 28px; border-radius: var(--r-pill); }
+.ip-kit-check { width: var(--ip-icon); border-radius: var(--r-1); color: var(--on-ink); }
+.ip-kit-switch:not([data-disabled]):hover, .ip-kit-toggle-row:hover > .ip-kit-switch:not([data-disabled]),
+.ip-kit-check:not([data-disabled]):hover, .ip-kit-toggle-row:hover > .ip-kit-check:not([data-disabled]) { background-color: var(--line-strong); }
+.ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate]) { background-color: var(--ink); }
+.ip-kit-switch[data-checked]:not([data-disabled]):hover, .ip-kit-toggle-row:hover > .ip-kit-switch[data-checked]:not([data-disabled]),
+.ip-kit-check:is([data-checked], [data-indeterminate]):not([data-disabled]):hover,
+.ip-kit-toggle-row:hover > .ip-kit-check:is([data-checked], [data-indeterminate]):not([data-disabled]) { background-color: var(--ink-2); }
+.ip-kit-switch-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: 12px; border-radius: 50%; background: var(--paper); box-shadow: var(--sh-1); }
+.ip-kit-switch-thumb[data-checked] { left: auto; right: 2px; }
+.ip-kit-check-mark { display: flex; width: 100%; height: 100%; }
+.ip-kit-check-mark svg { width: 100%; height: 100%; }
+.ip-kit-switch[data-disabled], .ip-kit-check[data-disabled] { opacity: 0.6; cursor: default; }
+.ip-kit-switch:focus-visible:focus-visible, .ip-kit-check:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 
 /* ScrollArea: native scrolling, thin overlay bar. */
 .ip-kit-scroll { position: relative; min-height: 0; overflow: hidden; }

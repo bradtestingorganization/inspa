@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContextMenu, Dialog, Menu, Popover, ScrollArea, Select, Tabs, ToggleGroup, Tooltip, TooltipProvider } from "./index.js";
+import { Checkbox, ContextMenu, Dialog, Menu, Popover, ScrollArea, Select, Switch, Tabs, ToggleGroup, Tooltip, TooltipProvider } from "./index.js";
 
 afterEach(cleanup);
 
@@ -477,6 +477,114 @@ describe("ToggleGroup", () => {
     fireEvent.click(code);
     expect(onChange).not.toHaveBeenCalled();
     expect(code.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("Switch", () => {
+  it("is a named role=switch; a click and Space toggle it and aria-checked follows", () => {
+    const onChange = vi.fn();
+    function Harness() {
+      const [on, setOn] = useState(true);
+      return (
+        <Switch
+          label="Ask before big changes"
+          checked={on}
+          onCheckedChange={(next) => {
+            setOn(next);
+            onChange(next);
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    const sw = screen.getByRole("switch", { name: "Ask before big changes" });
+    expect(sw.className).toBe("ip-kit-switch");
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.hasAttribute("data-checked")).toBe(true);
+    expect(sw.getAttribute("tabindex")).toBe("0");
+    fireEvent.click(sw);
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.querySelector(".ip-kit-switch-thumb")?.hasAttribute("data-unchecked")).toBe(true);
+    act(() => sw.focus());
+    key(sw, " ");
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("the label is part of the hit target: clicking it toggles once", () => {
+    const onChange = vi.fn();
+    render(<Switch label="Dark" onCheckedChange={onChange} />);
+    fireEvent.click(screen.getByText("Dark"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole("switch", { name: "Dark" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("without a label it takes an aria-label and the className", () => {
+    render(<Switch aria-label="Snap to grid" defaultChecked className="x" />);
+    const sw = screen.getByRole("switch", { name: "Snap to grid" });
+    expect(sw.className).toBe("ip-kit-switch x");
+    expect(sw.closest("label")).toBeNull();
+  });
+
+  it("disabled never toggles, by click, label or Space, and marks the row disabled", () => {
+    const onChange = vi.fn();
+    render(<Switch label="Dark" disabled onCheckedChange={onChange} />);
+    const sw = screen.getByRole("switch", { name: "Dark" });
+    expect(sw.getAttribute("aria-disabled")).toBe("true");
+    expect(sw.hasAttribute("data-disabled")).toBe(true);
+    expect(sw.closest(".ip-kit-toggle-row")?.hasAttribute("data-disabled")).toBe(true);
+    fireEvent.click(sw);
+    fireEvent.click(screen.getByText("Dark"));
+    key(sw, " ");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("Checkbox", () => {
+  it("is a named role=checkbox; a click and Space toggle it, and the mark shows only when checked", () => {
+    const onChange = vi.fn();
+    render(<Checkbox label="Light" onCheckedChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: "Light" });
+    expect(box.className).toBe("ip-kit-check");
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    expect(box.querySelector(".ip-kit-check-mark")).toBeNull();
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    expect(box.querySelector(".ip-kit-check-mark svg")?.getAttribute("aria-hidden")).toBe("true");
+    act(() => box.focus());
+    key(box, " ");
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByText("Light"));
+    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(box.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("indeterminate reads as mixed, shows the dash, and a click reports checked", () => {
+    const onChange = vi.fn();
+    render(<Checkbox aria-label="All screens" indeterminate onCheckedChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: "All screens" });
+    expect(box.getAttribute("aria-checked")).toBe("mixed");
+    expect(box.hasAttribute("data-indeterminate")).toBe(true);
+    expect(box.querySelector(".ip-kit-check-mark path")?.getAttribute("d")).toBe("M4.5 8h7");
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it("disabled never toggles", () => {
+    const onChange = vi.fn();
+    render(<Checkbox label="Light" disabled defaultChecked onCheckedChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: "Light" });
+    expect(box.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(box);
+    fireEvent.click(screen.getByText("Light"));
+    key(box, " ");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(box.getAttribute("aria-checked")).toBe("true");
   });
 });
 

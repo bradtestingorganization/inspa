@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import axe from "axe-core";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Button, Field, Menu, Tabs, Tooltip, TooltipProvider } from "./index.js";
+import { Button, Checkbox, Field, Menu, Switch, Tabs, Tooltip, TooltipProvider } from "./index.js";
 
 afterEach(cleanup);
 
@@ -169,6 +169,20 @@ describe("axe on the other kit components", () => {
     expect(await violations()).toEqual([]);
   });
 
+  it("Switch and Checkbox, labelled, bare, checked, mixed and disabled", async () => {
+    const { container } = render(
+      <div>
+        <Switch label="Ask before big changes" defaultChecked />
+        <Switch aria-label="Dark" />
+        <Switch label="Off" disabled />
+        <Checkbox label="Light" defaultChecked />
+        <Checkbox aria-label="All screens" indeterminate />
+        <Checkbox label="Locked" disabled />
+      </div>,
+    );
+    expect(await violations(container)).toEqual([]);
+  });
+
   it("a shown Tooltip", async () => {
     render(
       <main>
@@ -241,6 +255,29 @@ describe("kit.css follows the design-system components (#22)", () => {
     expect(decl(body("kit.css", ".ip-kit-input:focus-visible, .ip-kit-input:focus"), "box-shadow")).toBe(RING);
     expect(decl(body("kit.css", ".ip-kit-menu-item:focus-visible"), "box-shadow")).toBe("var(--ip-focus-ring-inset)");
     expect(decl(css("tokens.css"), "--ip-accent")).toBe("var(--sel)");
+  });
+
+  it("switch and checkbox: --fill-on at rest, ink when on (never blue), paper thumb, 16 px controls, 24 px hit target (#131)", () => {
+    const both = body("kit.css", ".ip-kit-switch, .ip-kit-check");
+    expect(decl(both, "background")).toBe("var(--fill-on)");
+    expect(decl(both, "height")).toBe("var(--ip-icon)");
+    expect(decl(body("kit.css", ".ip-kit-switch"), "width")).toBe("28px");
+    expect(decl(body("kit.css", ".ip-kit-switch"), "border-radius")).toBe("var(--r-pill)");
+    expect(decl(body("kit.css", ".ip-kit-check"), "width")).toBe("var(--ip-icon)");
+    expect(decl(body("kit.css", ".ip-kit-check"), "border-radius")).toBe("var(--r-1)");
+    expect(decl(body("kit.css", ".ip-kit-check"), "color")).toBe("var(--on-ink)");
+    expect(decl(body("kit.css", ".ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate])"), "background-color")).toBe("var(--ink)");
+    const thumb = body("kit.css", ".ip-kit-switch-thumb");
+    expect(decl(thumb, "background")).toBe("var(--paper)");
+    expect(decl(thumb, "box-shadow")).toBe("var(--sh-1)");
+    // 16 px control + 4 px each side = 24 px (docs/polish.md, POL-Feel: hit targets at least 24 px).
+    expect(decl(body("kit.css", ".ip-kit-switch::before, .ip-kit-check::before"), "inset")).toBe("-4px");
+    const row = body("kit.css", ".ip-kit-toggle-row");
+    expect([decl(row, "font-size"), decl(row, "line-height"), decl(row, "min-height")]).toEqual(["var(--ip-fs-md)", "var(--lh-ui)", "var(--control-sm)"]);
+    expect(decl(body("kit.css", ".ip-kit-switch[data-disabled], .ip-kit-check[data-disabled]"), "opacity")).toBe("0.6");
+    expect(decl(body("kit.css", ".ip-kit-switch:focus-visible:focus-visible, .ip-kit-check:focus-visible:focus-visible"), "box-shadow")).toBe(RING);
+    const toggles = [...css("kit.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /ip-kit-(switch|check|toggle)/.test(m[1]!));
+    expect(toggles.filter((m) => /var\(--(sel|ip-accent)/.test(m[2]!)).map((m) => m[1]!.trim())).toEqual([]);
   });
 
   it("hover is 0 ms: no kit control rule transitions anything", () => {
