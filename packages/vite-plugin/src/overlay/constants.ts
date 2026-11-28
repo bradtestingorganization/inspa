@@ -47,20 +47,25 @@ export const INSPECT_WAIT_MS = 3000;
 /** Marks the overlay's own nodes so they are never picked. */
 export const OVERLAY_ATTRIBUTE = "data-inspa-overlay";
 /**
- * Overlay motion (#744): the selection outline glides to its new element and the hover / selection
- * labels fade in. The values mirror the UI's motion tokens (packages/ui/src/tokens.css: --dur-instant,
- * --dur-fast, --ease-standard); this sheet lives in the user's app, which has no access to them.
- * Only transform and opacity move (the boxes are placed with `transform`, see place()); a box's size
- * snaps, since animating width/height would re-lay out every frame, except for the 220ms after one selection
- * follows another (Ink v8: `data-glide`), when the outline glides to its new element in size too. Nothing moves under
- * `prefers-reduced-motion: reduce`. A short duration keeps the outline glued to its element on scroll.
+ * Overlay motion (#744): the hover tag fades in. The values mirror the UI's motion tokens; this sheet lives in the
+ * user's app, which has no access to them. Nothing moves under `prefers-reduced-motion: reduce`.
+ *
+ * The selection's own motion is the canvas kit's (#63, ./kit-css.ts, docs/polish.md's Select row): only while one
+ * selection follows another (`data-glide`) do the box and its chip travel, by transform, 140 ms ease-out, together;
+ * the handles fade in 80 ms; the size snaps; from nothing selected the box appears at once. No rule here may target
+ * the selection box or chip: one that did (it glided 180 ms, in size too) won over the kit's and left the chip behind.
  */
 export const MOTION_CSS = `@media (prefers-reduced-motion: no-preference) {
-[${OVERLAY_ATTRIBUTE}="select"] { transition: transform 80ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1); }
-[${OVERLAY_ATTRIBUTE}="select"][data-glide] { transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), width 180ms cubic-bezier(0.2, 0.8, 0.2, 1), height 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1); }
 [${OVERLAY_ATTRIBUTE}="label"] { transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1); }
-@starting-style { [${OVERLAY_ATTRIBUTE}="select"], [${OVERLAY_ATTRIBUTE}="label"] { opacity: 0; } }
+@starting-style { [${OVERLAY_ATTRIBUTE}="label"] { opacity: 0; } }
 }`;
+/** The selection chip's height (the kit's `.k-selchip`, #63). */
+export const SELCHIP_HEIGHT = 20;
+/**
+ * How far above the selection box the chip's top sits (#63, the master doc's DS-Canvas and C04: a 20 px chip, 4 px
+ * clear of the box). The editor's element bar must keep at least this clear above the selection.
+ */
+export const SELCHIP_ABOVE = 24;
 /** Marks the selected element while Selection colours (#515) previews a swap inside it. */
 export const COLOUR_SCOPE_ATTRIBUTE = "data-inspa-colour-scope";
 /** Colour of the designer-note markers (#299). */

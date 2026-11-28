@@ -29,6 +29,7 @@ import {
   INSPECT_WAIT_MS,
   readStyles,
 } from "../src/overlay/client.js";
+import { sheetKind } from "../src/overlay/sheets.js";
 import { PROTOCOL_VERSION, STYLE_PROPERTIES, isInspaMessage, modeOf, type OverlayToUiMessage, type PinMessage } from "../src/overlay/protocol.js";
 
 function fixture() {
@@ -258,17 +259,15 @@ describe("installOverlay", () => {
     expect(hover.style.left).toBe("0px");
     expect(hover.style.width).toBe("30px");
 
-    const style = document.querySelector(`style[${OVERLAY_ATTRIBUTE}="motion"]`)!;
-    expect(style.textContent).toBe(MOTION_CSS);
+    // The motion sheet is adopted by the document (#63, ./sheets.ts), so a strict CSP style-src cannot drop it.
+    expect(document.adoptedStyleSheets.map(sheetKind)).toContain("motion");
     expect(MOTION_CSS).toMatch(/^@media \(prefers-reduced-motion: no-preference\)/);
-    // Only transform and opacity move, except the brief glide (Ink v8: `[data-glide]`, 220ms after one selection
-    // follows another), which also eases the box's size, as the prototype's selection does.
-    const steady = MOTION_CSS.replace(/^.*\[data-glide\].*$/m, "");
-    const props = [...steady.matchAll(/transition:\s*([^;]+);/g)].flatMap((m) => [...m[1]!.matchAll(/([a-z-]+)\s+\d+ms/g)].map((t) => t[1]));
+    // Only transform and opacity move, never width or height.
+    const props = [...MOTION_CSS.matchAll(/transition:\s*([^;]+);/g)].flatMap((m) => [...m[1]!.matchAll(/([a-z-]+)\s+\d+ms/g)].map((t) => t[1]));
     expect(props.length).toBeGreaterThan(0);
     for (const p of props) expect(["transform", "opacity"]).toContain(p);
-    expect(MOTION_CSS).toMatch(/\[data-glide\] \{ transition: transform 180ms/);
-    expect(MOTION_CSS).toContain("80ms");
+    // The selection's glide is the canvas kit's (140 ms, box and chip together): nothing here may override it.
+    expect(MOTION_CSS).not.toMatch(/"select"|selchip|data-glide/);
   });
 
   it("click selects, blocks the app's handler and posts inspa:select", async () => {

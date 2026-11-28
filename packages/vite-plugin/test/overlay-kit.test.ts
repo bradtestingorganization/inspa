@@ -6,8 +6,10 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OVERLAY_ATTRIBUTE, REDLINE, THREAD_ACCENT, installOverlay, type OverlayHandle } from "../src/overlay/client.js";
+import { MOTION_CSS, OVERLAY_ATTRIBUTE, REDLINE, THREAD_ACCENT, installOverlay, type OverlayHandle } from "../src/overlay/client.js";
+import { SELCHIP_ABOVE } from "../src/overlay/constants.js";
 import { KIT_CSS } from "../src/overlay/kit-css.js";
+import { createSheet, sheetKind } from "../src/overlay/sheets.js";
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 const rect = (left: number, top: number, width: number, height: number) =>
@@ -58,14 +60,25 @@ describe("the overlay draws the kit (#63)", () => {
   });
   afterEach(() => overlay.destroy());
 
-  it("injects the kit's sheet into the layer, before the motion sheet", () => {
-    const layer = document.querySelector(`[${OVERLAY_ATTRIBUTE}=""]`)!;
-    const kit = one("kit");
-    expect(kit.tagName).toBe("STYLE");
-    expect(kit.parentElement).toBe(layer);
-    expect(kit.textContent).toBe(KIT_CSS);
-    const order = [...layer.children];
-    expect(order.indexOf(kit)).toBe(order.indexOf(one("motion")) - 1);
+  it("adopts the kit's sheet into the document, before the motion sheet, so a strict CSP style-src cannot drop it", () => {
+    // A constructable sheet, not a <style> element: CSP blocks inline <style> without 'unsafe-inline', never these.
+    expect(document.adoptedStyleSheets.map(sheetKind)).toEqual(["kit", "motion"]);
+    expect(document.querySelector(`style[${OVERLAY_ATTRIBUTE}]`)).toBeNull();
+    const kit = document.adoptedStyleSheets[0]!;
+    expect([...kit.cssRules].some((r) => r.cssText.includes(".k-selchip"))).toBe(true);
+  });
+
+  it("puts the kit back when the app replaces document.adoptedStyleSheets, and takes it out on destroy", async () => {
+    const app = new CSSStyleSheet();
+    document.adoptedStyleSheets = [app];
+    overlay.setMode(true);
+    click($("pay"));
+    await flush();
+    expect(document.adoptedStyleSheets.map((s) => sheetKind(s) ?? "app")).toEqual(["app", "kit", "motion"]);
+    overlay.destroy();
+    expect(document.adoptedStyleSheets).toEqual([app]);
+    document.adoptedStyleSheets = [];
+    overlay = installOverlay({ post: () => {} });
   });
 
   it("selection: `.k-sel` with its four handles, no inline stroke; hover: `.k-hover`", () => {
@@ -88,12 +101,14 @@ describe("the overlay draws the kit (#63)", () => {
     expect(overlay.selected).toBe($("pay"));
     expect(chip.style.display).toBe("");
     expect(chip.textContent).toBe("Button");
-    // Above the box's top-left handle, placed with a transform so it rides with the box.
-    expect(chip.style.transform).toBe("translate(40px, 74px)");
+    // On the box's top-left handle (its top 24 px above the box: the master doc's 20 px chip, 4 px clear), placed with
+    // a transform so it rides with the box.
+    expect(SELCHIP_ABOVE).toBe(24);
+    expect(chip.style.transform).toBe("translate(40px, 76px)");
     click($("card"));
     await flush();
     expect(chip.textContent).toBe("InvoiceCard");
-    expect(chip.style.transform).toBe("translate(40px, 174px)");
+    expect(chip.style.transform).toBe("translate(40px, 176px)");
     // One selection followed another: the chip glides with the box.
     expect(chip.hasAttribute("data-glide")).toBe(true);
     expect(one("select").hasAttribute("data-glide")).toBe(true);
@@ -102,12 +117,57 @@ describe("the overlay draws the kit (#63)", () => {
     expect(chip.style.display).toBe("none");
   });
 
-  it("the chip stays inside the viewport for an element at the top edge", async () => {
+  it("the chip stays inside the viewport for an element at the top edge: just inside the box", async () => {
     $("pay").getBoundingClientRect = () => rect(40, 0, 80, 30);
     overlay.setMode(true);
     click($("pay"));
     await flush();
-    const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(one("selchip").style.transform)!;
-    expect(Number(m[2])).toBeGreaterThanOrEqual(0);
+    expect(one("selchip").style.transform).toBe("translate(40px, 2px)");
+  });
+});
+
+describe("the overlay's sheets (#63, ./sheets.ts)", () => {
+  afterEach(() => {
+    document.adoptedStyleSheets = [];
+  });
+
+  it("fall back to a <style> for the layer where the browser has no constructable sheets", () => {
+    const win = { CSSStyleSheet: undefined } as unknown as Window;
+    const sheet = createSheet(win, document, "kit", KIT_CSS);
+    expect(sheet.adopted).toBe(false);
+    expect(sheet.node!.tagName).toBe("STYLE");
+    expect(sheet.node!.getAttribute(OVERLAY_ATTRIBUTE)).toBe("kit");
+    expect(sheet.node!.textContent).toBe(KIT_CSS);
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+    document.body.append(sheet.node!);
+    sheet.remove();
+    expect(sheet.node!.isConnected).toBe(false);
+  });
+
+  it("fall back to a <style> when the engine refuses the text", () => {
+    class Refusing extends CSSStyleSheet {
+      override replaceSync(): void {
+        throw new DOMException("refused", "NotAllowedError");
+      }
+    }
+    const sheet = createSheet({ CSSStyleSheet: Refusing } as unknown as Window, document, "motion", MOTION_CSS);
+    expect(sheet.adopted).toBe(false);
+    expect(sheet.node!.textContent).toBe(MOTION_CSS);
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+  });
+
+  it("are adopted when the browser has them, once, and leave the app's own adopted sheets alone", () => {
+    const app = new CSSStyleSheet();
+    document.adoptedStyleSheets = [app];
+    const sheet = createSheet(window, document, "kit", KIT_CSS);
+    expect(sheet.adopted).toBe(true);
+    expect(sheet.node).toBeNull();
+    sheet.ensure();
+    expect(document.adoptedStyleSheets.map((s) => sheetKind(s) ?? "app")).toEqual(["app", "kit"]);
+    sheet.remove();
+    expect(document.adoptedStyleSheets).toEqual([app]);
+    // A late render of a destroyed overlay does not bring its sheet back.
+    sheet.ensure();
+    expect(document.adoptedStyleSheets).toEqual([app]);
   });
 });

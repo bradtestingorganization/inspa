@@ -95,12 +95,15 @@ import {
   COMPONENT_ATTRIBUTE,
   MOTION_CSS,
   OVERLAY_ATTRIBUTE,
+  SELCHIP_ABOVE,
+  SELCHIP_HEIGHT,
   SELECTION_STORAGE_KEY,
   SRC_ATTRIBUTE,
   USAGE_ATTRIBUTE,
   USAGE_OF_ATTRIBUTE,
 } from "./constants.js";
 import { KIT_CSS } from "./kit-css.js";
+import { createSheet } from "./sheets.js";
 import { describeElement, findStamped, labelOf, selectMessage, labelPosition, labelText, pinAnchor, stampedAncestor, toRect } from "./element.js";
 import { pointedElement, pointedTarget } from "./pointed.js";
 import { createEyedropper } from "./eyedropper.js";
@@ -244,6 +247,11 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   /** Pending `lost()` after a hot reload left the selected element missing (#1058). */
   let lostTimer: ReturnType<typeof setTimeout> | undefined;
   const settleMs = options.settleMs ?? 30;
+  // The kit's sheet and the tokens it reads, scoped to the layer: the app's origin cannot read the editor's sheets.
+  // Adopted as constructable sheets, so a strict CSP style-src cannot drop them; a <style> in the layer otherwise
+  // (./sheets.ts). Up here, like the observer below, because render() re-adopts them.
+  const sheets = [createSheet(win, doc, "kit", KIT_CSS), createSheet(win, doc, "motion", MOTION_CSS)];
+  const sheetNodes = sheets.flatMap((sh) => (sh.node ? [sh.node] : []));
   // #768: declared up here so a synchronous render() during install can already use it.
   const SelectionMO = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
   const selectionObserver = typeof SelectionMO === "function" ? new SelectionMO(() => scheduleHoverRefresh()) : null;
@@ -350,14 +358,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   // Layers (#235): ./features/layers.ts. Accessibility (#281): ./features/a11y.ts
   const tree = installLayers(ctx);
   const a11y = installA11y(ctx);
-  // The kit's sheet and the tokens it reads, scoped to this layer: the app's origin cannot read the editor's sheets.
-  const kitStyle = doc.createElement("style");
-  kitStyle.setAttribute(OVERLAY_ATTRIBUTE, "kit");
-  kitStyle.textContent = KIT_CSS;
-  const motionStyle = doc.createElement("style");
-  motionStyle.setAttribute(OVERLAY_ATTRIBUTE, "motion");
-  motionStyle.textContent = MOTION_CSS;
-  layer.append(kitStyle, motionStyle, hoverBox, selectBox, highlight.box, hoverLabel, selectLabel, selectChip, highlight.label);
+  layer.append(...sheetNodes, hoverBox, selectBox, highlight.box, hoverLabel, selectLabel, selectChip, highlight.label);
   // Tokens (#356 where used, #423 preview): ./features/tokens.ts. Style-inspector previews (#189): ./features/style-preview.ts
   const tokens = installTokens(ctx);
   const stylePreviews = installStylePreview(ctx);
@@ -457,8 +458,11 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   }
 
   /**
-   * Put the selection chip just above `rect`'s top-left handle, inside the viewport. Placed with a transform so it
-   * rides with the box when one selection follows another (`data-glide`). Its size is read only when its text changes.
+   * Put the selection chip just above `rect`'s top-left handle, inside the viewport: its top SELCHIP_ABOVE px above the
+   * box (the master doc's DS-Canvas and C04: 20 px tall, 4 px clear of the box, on the handle), just inside the box's
+   * top edge when there is no room above. Placed with a transform so it rides with the box when one selection follows
+   * another (`data-glide`). Its size is read only when its text changes. The editor's element bar keeps clear of the
+   * SELCHIP_ABOVE px above the selection (packages/ui/src/elementBarModel.ts OVERLAY_CLEARANCE.above).
    */
   function placeChip(el: Element | null, rect: DOMRect | null) {
     if (!el || !rect) {
@@ -472,15 +476,13 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       selectChip.textContent = name;
       selectChip.dataset.width = String(selectChip.getBoundingClientRect().width || 0);
     }
-    const pos = labelPosition(
-      { left: rect.left, top: rect.top - 5 },
-      { width: Number(selectChip.dataset.width) || 0, height: 20 },
-      {
-        width: win.innerWidth || doc.documentElement?.clientWidth || Infinity,
-        height: win.innerHeight || doc.documentElement?.clientHeight || Infinity,
-      },
-    );
-    selectChip.style.transform = `translate(${pos.left}px, ${pos.top}px)`;
+    const vw = win.innerWidth || doc.documentElement?.clientWidth || Infinity;
+    const vh = win.innerHeight || doc.documentElement?.clientHeight || Infinity;
+    const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
+    const left = clamp(rect.left, vw - (Number(selectChip.dataset.width) || 0));
+    const above = rect.top - SELCHIP_ABOVE;
+    const top = clamp(above >= 0 ? above : Math.max(0, rect.top) + 2, vh - SELCHIP_HEIGHT);
+    selectChip.style.transform = `translate(${left}px, ${top}px)`;
   }
 
   /** The tag's text, the same as before (`<Name> file:line`), with the name in purple and the rest muted. */
@@ -539,6 +541,8 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
 
   function render() {
     frame = 0;
+    // An app that sets document.adoptedStyleSheets outright would drop the kit: put it back.
+    for (const sh of sheets) sh.ensure();
     insert.render();
     dropper.render();
     highlight.refresh();
@@ -1403,6 +1407,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       presence.destroy();
       stress.destroy();
       layer.remove();
+      for (const sh of sheets) sh.remove();
       delete (win as unknown as { __INSPA_OVERLAY__?: OverlayHandle }).__INSPA_OVERLAY__;
     },
   };
