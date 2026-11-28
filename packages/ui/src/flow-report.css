@@ -1,18 +1,18 @@
-/* The flow report (FlowReport.tsx). Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* The flow report (FlowReport.tsx). Moved from ink.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* ---------- Flow report (#1379, FlowReport.tsx) ---------- */
-.ip-flowreport { width: min(920px, calc(100vw - var(--ip-space-32))); max-height: calc(100vh - var(--ip-space-32)); overflow: auto; }
-.ip-flowreport > .ip-note { margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text-2); }
-.ip-flowreport-summary { margin: 0; font-size: var(--ip-fs-md); font-weight: 500; color: var(--ip-text); }
+.ip-flowreport { width: min(920px, calc(100vw - var(--space-32))); max-height: calc(100vh - var(--space-32)); overflow: auto; }
+.ip-flowreport > .ip-note { margin: 0; font-size: var(--ip-fs-sm); color: var(--ink-2); }
+.ip-flowreport-summary { margin: 0; font-size: var(--ip-fs-md); font-weight: 500; color: var(--ink); }
 .ip-flowreport-summary .ip-muted { font-weight: 400; }
 .ip-flowreport-table { width: 100%; font-size: var(--ip-fs-sm); border-collapse: collapse; }
-.ip-flowreport-table :is(th, td) { padding: var(--ip-space-4) var(--ip-space-8); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--ip-border); }
-.ip-flowreport-table thead th { font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); }
+.ip-flowreport-table :is(th, td) { padding: var(--space-4) var(--space-8); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.ip-flowreport-table thead th { font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ink-2); }
 .ip-flowreport-table tbody th { font-weight: 500; white-space: normal; }
-.ip-flowreport-stepcell { display: flex; align-items: center; gap: var(--ip-space-8); }
-.ip-flowreport-flag { flex: none; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-warn); background: var(--ip-warn-soft); border-radius: var(--ip-radius-sm); }
-.ip-flowreport-cell { display: inline-flex; align-items: center; min-height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font: inherit; color: var(--ip-text); background: none; border: 0; border-radius: var(--ip-radius-sm); }
+.ip-flowreport-stepcell { display: flex; align-items: center; gap: var(--space-8); }
+.ip-flowreport-flag { flex: none; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: var(--r-1); }
+.ip-flowreport-cell { display: inline-flex; align-items: center; min-height: var(--control-sm); padding: 0 var(--ip-space-6); font: inherit; color: var(--ink); background: none; border: 0; border-radius: var(--r-1); }
 button.ip-flowreport-cell { cursor: pointer; }
-button.ip-flowreport-cell:hover { background: var(--ip-fill-hover); }
+button.ip-flowreport-cell:hover { background: var(--fill-hover); }
 button.ip-flowreport-cell:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-.ip-flowreport-cell[data-cell="missing"], .ip-flowreport-cell[data-cell="off"] { font-weight: 600; color: var(--ip-warn); background: var(--ip-warn-soft); }
-.ip-flowreport-cell:is([data-cell="n/a"], [data-cell="checking"], [data-cell="unknown"]) { color: var(--ip-muted); }
+.ip-flowreport-cell[data-cell="missing"], .ip-flowreport-cell[data-cell="off"] { font-weight: 600; color: var(--warn); background: var(--warn-soft); }
+.ip-flowreport-cell:is([data-cell="n/a"], [data-cell="checking"], [data-cell="unknown"]) { color: var(--muted); }
