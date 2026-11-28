@@ -35,9 +35,11 @@ import { PROPOSALS_DIR, PROTOTYPES_DIR } from "./edit/git.js";
 import { findJsxElement } from "./edit/text.js";
 import { commitSource, readResolved, resolveSource } from "./source-resolve.js";
 
-// A draft's intent record (#29) is public through this drafts module until engine gives
-// `draft-intent.ts` its own line in index.ts (the barrel is engine's seam).
+// A draft's intent record (#29) and its recorder are public through this drafts module until
+// engine gives `draft-intent.ts` and `draft-record.ts` their own lines in index.ts (the barrel is
+// engine's seam).
 export * from "./draft-intent.js";
+export * from "./draft-record.js";
 
 /** The hidden dev route the Vite plugin renders a proposal's sheet at: `/__inspa/proposal/<Name>`. */
 export const PROPOSAL_ROUTE = "/__inspa/proposal";
