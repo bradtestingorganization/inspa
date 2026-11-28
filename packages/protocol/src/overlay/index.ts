@@ -33,6 +33,7 @@ import { StylesToOverlayMessageSchema, StylesToUiMessageSchema } from "./styles.
 import { ThemesToOverlayMessageSchema, ThemesToUiMessageSchema } from "./themes.js";
 import { TokensToOverlayMessageSchema, TokensToUiMessageSchema } from "./tokens.js";
 
+export * from "./constants.js";
 export * from "./version.js";
 export * from "./core.js";
 export * from "./selection.js";
