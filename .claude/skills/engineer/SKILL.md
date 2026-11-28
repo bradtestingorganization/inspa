@@ -10,7 +10,7 @@ You run in your own git worktree. Do everything there. Never touch another check
 1. **Claim**: `python3 tools/board.py claim --lane <lane>` (or `claim <N>`). `NOTHING_TO_CLAIM` → reply `IDLE` and stop. Read the whole output: acceptance criteria and every comment (earlier attempts and QA send-backs are there).
 2. **Branch**: `git fetch origin`. If a comment names an existing branch, continue it: `git checkout -B <branch> origin/<branch>` (merge `origin/main` only if the PR conflicts). Otherwise `git checkout -B agent/<N>-<short-slug> origin/main`.
 3. **Install**: `npm ci --no-audit --no-fund` at the repo root (each worktree needs its own `node_modules`), then `npm run build`.
-4. **Build it**: read `docs/architecture.md` (and `docs/polish.md` for UI). Stay in your lane's paths (`docs/ownership.md`). For a port slice, follow `.claude/skills/port-module/SKILL.md`. Add or move tests with the code. Keep the diff to what the ticket asks.
+4. **Build it**: read `docs/architecture.md` (and `docs/polish.md` for UI), and the master doc board your ticket names (`Source: master doc › ...`) if your prompt gave you the master doc's link: read it with the Artifact tool, never write it. The master doc wins where they disagree; say so on the ticket. Stay in your lane's paths (`docs/ownership.md`). For a port slice, follow `.claude/skills/port-module/SKILL.md`. Add or move tests with the code. Keep the diff to what the ticket asks.
 5. **Check** what you touched, and fix what breaks:
    ```
    npm run lint

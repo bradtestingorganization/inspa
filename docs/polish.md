@@ -47,6 +47,6 @@ Build: CSS transitions with tokens; WAAPI for one-offs; Motion (motion.dev) only
 - Speed: warm agent session; snapshot tiles at far zoom, at most 8 live frames; preload neighbours; overlay bundle size budget; hover hit-testing from a cached box tree; daemon start < 1 s.
 
 ## The loop
-Every UI PR includes before/after screenshots and a short Playwright video of the interaction. e2e checks no long task > 50 ms during hover, drag and camera moves. The polish-reviewer agent compares screenshots with the master doc screens. Anything that feels off goes on the kit lane's area ticket.
+Every UI PR includes before/after screenshots and a short Playwright video of the interaction, published with `python3 tools/polish_evidence.py <PR> <files> --comment "..."` (they live on the `polish-evidence` branch and show inline on the PR). e2e checks no long task > 50 ms during hover, drag and camera moves. The polish-reviewer agent compares screenshots with the master doc screens. Anything that feels off goes on the kit lane's area ticket.
 
 Not polish: animation that hides waiting, bounce or decorative motion in the tools, celebrations on every action, a pass at the end.
