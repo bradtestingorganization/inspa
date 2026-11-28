@@ -19,6 +19,7 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { AskFirstRulesSchema } from "./runs.js";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Agent settings
@@ -152,7 +153,10 @@ export const AgentControlsSchema = z.object({
   scope: AgentScopeSchema,
   /** `file:line`, at most 200. */
   locks: z.array(z.string()).max(200),
+  /** The editor holds every landed change for Keep or Discard (an old `controls.json` with only this keeps working). */
   askFirst: z.boolean(),
+  /** Ask first (#142): which runs stop for approval before they land (see `./runs.ts`). */
+  approval: AskFirstRulesSchema,
 });
 
 export const getControlsCommand = defineCommand({
@@ -160,7 +164,7 @@ export const getControlsCommand = defineCommand({
   group: "project",
   method: "GET",
   path: "/api/controls",
-  summary: "The designer controls: the edit scope, the locked elements, and whether each change waits for Keep or Discard.",
+  summary: "The designer controls: the edit scope, the locked elements, whether each change waits for Keep or Discard, and which runs ask first.",
   request: NoRequestSchema,
   response: AgentControlsSchema,
 });
@@ -174,6 +178,8 @@ export const putControlsCommand = defineCommand({
   request: z.object({
     scope: AgentScopeSchema.optional(),
     askFirst: z.boolean().optional(),
+    /** Merged one rule at a time; a rule left out keeps its saved value. */
+    approval: AskFirstRulesSchema.partial().optional(),
     /** Replaces every lock. */
     locks: z.array(z.string()).optional(),
     lock: LockLocationSchema.optional(),

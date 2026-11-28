@@ -17,6 +17,7 @@ import { intentionalCommands } from "./intentional.js";
 import { launcherCommands } from "./launcher.js";
 import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
+import { runsCommands } from "./runs.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
 import { systemCommands } from "./system.js";
@@ -44,6 +45,7 @@ export * from "./system.js";
 export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
 export * from "./intentional.js";
+export * from "./runs.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -64,6 +66,7 @@ export const COMMANDS: readonly Command[] = [
   ...agentEditCommands,
   ...inspectorAssetCommands,
   ...intentionalCommands,
+  ...runsCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */
