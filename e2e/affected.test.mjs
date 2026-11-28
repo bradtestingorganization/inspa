@@ -1,0 +1,146 @@
+// Affected-only CI (#526): the map selects what the ticket promises; the projects map is computed, not committed (#680).
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe as group, expect, it } from "vitest";
+import { computeProjects, configProjects, describe, globToRegExp, kebab, loadMap, select, workspaceTests } from "./affected.mjs";
+
+const product = fileURLToPath(new URL("..", import.meta.url));
+
+group("e2e/affected.mjs", () => {
+  it("affected.json holds only the hand-written parts; projects are computed (#680)", () => {
+    const raw = JSON.parse(readFileSync(join(product, "e2e", "affected.json"), "utf8"));
+    expect(Object.keys(raw).filter((k) => k !== "_readme").sort()).toEqual(["always", "manual", "shared", "smoke", "trainOnly", "unitAll"]);
+    // The PR tier (the CI runner's `pr_tier`): both lists must name real projects, and the smoke set includes the always-run loop.
+    const names = configProjects().map((p) => p.name);
+    for (const p of [...raw.smoke, ...raw.trainOnly]) expect(names).toContain(p);
+    for (const p of raw.always) expect(raw.smoke).toContain(p);
+    expect(raw.smoke.filter((p) => raw.trainOnly.includes(p))).toEqual([]);
+    expect(loadMap().projects["box-model"]).toEqual(["e2e/box-model.spec.ts", "packages/ui/src/BoxModel.tsx"]);
+  });
+
+  it("a new spec needs no edit to affected.json: its project comes from the spec file (#544)", () => {
+    const specs = ["full-loop.spec.ts", "frobnicate.spec.ts", "helpers.ts"];
+    const projects = computeProjects(configProjects(specs), ["packages/ui/src/Frobnicate.tsx", "packages/ui/src/FrobnicatePanel.tsx",
+      "packages/ui/src/Other.tsx"]);
+    expect(projects.frobnicate).toEqual(["e2e/frobnicate.spec.ts", "packages/ui/src/Frobnicate.tsx", "packages/ui/src/FrobnicatePanel.tsx"]);
+    const sel = select(["product/e2e/frobnicate.spec.ts"], { ...loadMap(), projects });
+    expect(sel.projects.sort()).toEqual(["frobnicate", "full-loop"]);
+  });
+
+  it("selects the same as the committed map did before #680 (one input per rule)", () => {
+    const cases = {
+      "e2e/swap.spec.ts": ["edit-loop", "full-loop", "swap"], // a spec
+      "packages/ui/src/BoxModel.tsx": ["box-model", "edit-loop", "full-loop", "perf"], // a UI component (name rule)
+      "packages/ui/src/LibraryPanel.tsx": ["edit-loop", "full-loop", "library", "perf"], // name-prefix rule
+      "packages/ui/src/Inspector.tsx": ["appearance", "aria-states", "edit-loop", "full-loop", "grid-controls",
+        "inspector-handoff", "perf", "states", "typography"], // manual + name rule
+      "packages/ui/src/NotAThing.tsx": ["edit-loop", "full-loop", "perf"], // only perf's packages/ui/** glob
+    };
+    for (const [f, want] of Object.entries(cases)) {
+      const sel = select([`product/${f}`]);
+      expect(sel.all, f).toBe(false);
+      expect(sel.projects.sort(), f).toEqual(want);
+    }
+    expect(select(["product/packages/ui/src/App.tsx"]).all).toBe(true); // a shared file
+  });
+
+  it("maps every Playwright project, and every manual glob names a real file", () => {
+    const map = loadMap();
+    expect(Object.keys(map.projects)).toEqual(configProjects().map((p) => p.name));
+    for (const p of [...map.always, ...Object.keys(map.manual)]) expect(Object.keys(map.projects)).toContain(p);
+    for (const globs of Object.values(map.manual))
+      for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
+  });
+
+  it("a one-component change runs its project plus the always-run loop", () => {
+    const sel = select(["product/packages/ui/src/BoxModel.tsx"]);
+    expect(sel.all).toBe(false);
+    // perf (#742) runs on every packages/ui change: any of them can slow the editor down.
+    expect(sel.projects.sort()).toEqual(["box-model", "edit-loop", "full-loop", "perf"]);
+    expect(describe(sel)).toBe(`e2e: 4 of ${sel.total} projects (affected by packages/ui/src/BoxModel.tsx)`);
+    expect(sel.unitAll).toBe(false);
+    expect(sel.unitFiles).toEqual(["packages/ui/src/BoxModel.tsx"]);
+  });
+
+  it("a shared file runs everything", () => {
+    for (const f of ["packages/ui/src/App.tsx", "e2e/helpers.ts", "packages/core/src/index.ts", "packages/cli/src/server.ts",
+      "playwright.config.ts", "package-lock.json"]) {
+      const sel = select([`product/${f}`]);
+      expect(sel.all, f).toBe(true);
+      expect(sel.projects.length).toBe(sel.total);
+      expect(describe(sel)).toContain(`all ${sel.total} projects`);
+    }
+  });
+
+  it("a global CSS change runs the fixed visual set, not everything (#867)", () => {
+    for (const f of ["packages/ui/src/styles.css", "packages/ui/src/tokens.css", "packages/ui/src/kit.css"]) {
+      const sel = select([`product/${f}`]);
+      expect(sel.all, f).toBe(false);
+      expect(sel.projects.length, f).toBeLessThan(sel.total);
+      for (const p of ["full-loop", "edit-loop", "theme", "canvas", "canvas-perf", "design", "present"]) expect(sel.projects, f).toContain(p);
+      expect(sel.reasons.theme, f).toEqual([f]);
+    }
+    // ... but CSS next to a shared file still runs everything
+    expect(select(["product/packages/ui/src/styles.css", "product/packages/ui/src/App.tsx"]).all).toBe(true);
+  });
+
+  it("the api.ts barrel no longer runs everything; core, cli and vite-plugin still do (#867)", () => {
+    expect(select(["product/packages/ui/src/api.ts"]).all).toBe(false);
+    expect(loadMap().shared).not.toContain("packages/ui/src/api.ts");
+    for (const f of ["packages/core/src/index.ts", "packages/cli/src/server.ts", "packages/vite-plugin/src/index.ts"])
+      expect(select([`product/${f}`]).all, f).toBe(true);
+  });
+
+  it("core and cli changes run the whole unit suite; ui changes don't", () => {
+    expect(select(["product/packages/core/src/index.ts"]).unitAll).toBe(true);
+    expect(select(["product/packages/cli/src/server.ts"]).unitAll).toBe(true);
+    expect(select(["product/packages/ui/src/BoxModel.tsx"]).unitAll).toBe(false);
+  });
+
+  it("a workspace's package.json or tsconfig.json runs that workspace's unit tests, not all of them (#872)", () => {
+    for (const ws of ["packages/ui", "examples/invoices", "packages/next", "packages/vite-plugin"]) {
+      for (const f of [`${ws}/package.json`, `${ws}/tsconfig.json`]) {
+        const sel = select([`product/${f}`]);
+        expect(sel.unitAll, f).toBe(false);
+        expect(sel.unitFiles.length, f).toBeGreaterThan(0);
+        expect(sel.unitFiles, f).toEqual(workspaceTests(ws));
+        for (const t of sel.unitFiles) expect(t.startsWith(`${ws}/`) && /\.test\.[cm]?[jt]sx?$/.test(t), t).toBe(true);
+      }
+    }
+    expect(select(["product/packages/ui/package.json"]).unitFiles).toContain("packages/ui/src/App.inspector.test.tsx");
+    // ... plus whatever else the change touches, once each
+    const both = select(["product/packages/ui/package.json", "product/packages/ui/src/BoxModel.tsx", "product/packages/ui/tsconfig.json"]);
+    expect(both.unitFiles[0]).toBe("packages/ui/src/BoxModel.tsx");
+    expect(new Set(both.unitFiles).size).toBe(both.unitFiles.length);
+  });
+
+  it("root, core/cli and non-workspace config files still run the whole unit suite (#872)", () => {
+    for (const f of ["package.json", "package-lock.json", "tsconfig.base.json", "packages/core/package.json",
+      "packages/cli/tsconfig.json", "packages/core/test/fixtures/basic/package.json", "packages/ui/src/nested/package.json",
+      "packages/ui/vitest.config.ts", "packages/ui/src/test-setup.ts"])
+      expect(select([`product/${f}`]).unitAll, f).toBe(true);
+  });
+
+  it("changes outside product/ run no e2e project", () => {
+    const sel = select(["tools/ci.py", ".github/workflows/ci.yml"]);
+    expect(sel.projects).toEqual([]);
+    expect(sel.productFiles).toEqual([]);
+  });
+
+  it("a new spec's own file selects its project; an unknown source is listed as unmapped", () => {
+    // (Not under packages/ui: the perf project (#742) claims every file there.)
+    const sel = select(["product/e2e/swap.spec.ts", "product/apps/other/src/NotAThing.tsx"]);
+    expect(sel.projects).toContain("swap");
+    expect(sel.unmapped).toEqual(["apps/other/src/NotAThing.tsx"]);
+  });
+
+  it("globs and kebab-case", () => {
+    expect(globToRegExp("packages/core/**").test("packages/core/src/a/b.ts")).toBe(true);
+    expect(globToRegExp("**/package.json").test("package.json")).toBe(true);
+    expect(globToRegExp("packages/ui/src/*.css").test("packages/ui/src/x/board.css")).toBe(false);
+    expect(kebab("BoxModel")).toBe("box-model");
+    expect(kebab("a11yModel")).toBe("a11y-model");
+    expect(readFileSync(join(product, "e2e", "affected.json"), "utf8").endsWith("\n")).toBe(true);
+  });
+});

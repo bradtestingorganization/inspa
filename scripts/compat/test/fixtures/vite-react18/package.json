@@ -1,0 +1,19 @@
+{
+  "name": "compat-vite-react18",
+  "version": "0.0.0",
+  "description": "Compat fixture: a small Vite app on React 18 with no Inspa plugin.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.2.1",
+    "vite": "8.3.5"
+  }
+}

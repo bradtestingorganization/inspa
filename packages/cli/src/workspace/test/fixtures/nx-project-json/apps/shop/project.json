@@ -1,0 +1,10 @@
+{
+  "name": "shop",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/shop/src",
+  "projectType": "application",
+  "targets": {
+    "build": { "executor": "@nx/vite:build", "options": { "outputPath": "dist/apps/shop" } },
+    "serve": { "executor": "@nx/vite:dev-server", "options": { "buildTarget": "shop:build", "port": 4200 } }
+  }
+}

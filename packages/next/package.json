@@ -1,0 +1,47 @@
+{
+  "name": "@inspa/next",
+  "version": "0.2.0",
+  "description": "Next.js integration for Inspa: stamps JSX elements with their source location and loads the Inspa overlay in development.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./loader": {
+      "types": "./dist/loader.d.ts",
+      "import": "./dist/loader.js"
+    },
+    "./client": {
+      "types": "./dist/overlay-client.d.ts",
+      "import": "./dist/overlay-client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json",
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. packages/next"
+  },
+  "peerDependencies": {
+    "next": ">=14",
+    "react": ">=18"
+  },
+  "dependencies": {
+    "@inspa/vite-plugin": "0.2.0"
+  }
+}

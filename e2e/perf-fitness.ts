@@ -1,0 +1,142 @@
+// How the speed-budget specs judge a metric (#1601): perf.spec.ts, canvas-perf.spec.ts, startup-perf.spec.ts.
+//
+// These specs hold wall-clock times to a budget on a machine that is often busy (one Mac that is also the
+// CI runner and runs agents), and a busy machine made them fail on changes that slowed nothing. The rules:
+//   - A budget is never scaled or loosened. A metric is judged by the MEDIAN of an odd number of rounds
+//     (`rounds` in e2e/perf-budgets.json) against the budget exactly as written, and the perf projects get
+//     no retry: a pass is a pass of the median, not the best of several tries.
+//   - Whether the machine is fit to measure on is decided outside the page and outside the product, before,
+//     between and after a metric's rounds: the operating system's load average per core, and a fixed
+//     pure-CPU benchmark in a Node worker, against a reference recorded on a quiet machine (`fitness` in
+//     e2e/perf-budgets.json, with the date and the load at the time). A product regression cannot move either.
+//   - Within budget is a pass (a busy machine only makes things slower). Over budget on a fit machine is a
+//     failure. Over budget on a busy machine is "perf not measured: machine busy": the test is SKIPPED,
+//     never passed, and that line is what the merge train reports.
+// The rules themselves are pure functions in e2e/perf-stats.mjs, with unit tests.
+import { readFileSync } from "node:fs";
+import os from "node:os";
+import { basename, join } from "node:path";
+import { Worker } from "node:worker_threads";
+import { test, type TestInfo } from "@playwright/test";
+import { product } from "./helpers";
+import { finalVerdict, type Fitness, fitness, type FitnessLimits, median, NOT_MEASURED, type Reading, roundsVerdict } from "./perf-stats.mjs";
+
+interface Config {
+  /** Rounds per metric (odd): the median of them is judged. */
+  rounds: number;
+  fitness: FitnessLimits & { benchRuns: number };
+}
+export const config = JSON.parse(readFileSync(join(product, "e2e", "perf-budgets.json"), "utf8")) as Config;
+
+// The benchmark: a fixed number of integer multiply-adds, nothing else. It runs in its own thread, so
+// neither the page nor this process's event loop is part of what it times. The first run warms the JIT.
+const BENCH = `
+const { parentPort, workerData } = require("node:worker_threads");
+const once = () => {
+  const t = performance.now();
+  let x = 1;
+  for (let i = 0; i < 40000000; i++) x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+  return [performance.now() - t, x][0];
+};
+once();
+parentPort.postMessage(Array.from({ length: workerData }, once));
+`;
+
+/** The fixed CPU benchmark, ms: the median of `benchRuns` runs in a Node worker. */
+export function benchmark(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(BENCH, { eval: true, workerData: config.fitness.benchRuns });
+    worker.once("message", (times: number[]) => resolve(Math.round(median(times) * 10) / 10));
+    worker.once("error", reject);
+  });
+}
+
+export type MachineReading = Reading & Fitness;
+
+/** One reading of the machine, and whether it is fit to measure on. */
+export async function readMachine(): Promise<MachineReading> {
+  const reading = { loadPerCore: Math.round((os.loadavg()[0]! / os.cpus().length) * 100) / 100, benchMs: await benchmark() };
+  return { ...reading, ...fitness(reading, config.fitness) };
+}
+
+export interface Metric {
+  key: string;
+  label: string;
+  /** ms, as written in the budget file. Never scaled. */
+  budget: number;
+  slack?: number;
+  /** false: reported in the table, never fails or skips the run. */
+  enforce?: boolean;
+}
+export interface Result extends Metric {
+  /** Each round's statistic (a p95 or a median), ms. */
+  rounds: number[];
+  /** The machine before the first round, between rounds and after the last. */
+  machine: MachineReading[];
+  verdict: "ok" | "over" | "unmeasured";
+}
+
+/** A round with no samples can never be within budget. */
+const roundValue = (r: { value: number; samples: number }) => (r.samples > 0 ? r.value : Infinity);
+
+/** The verdict on rounds measured by the caller (startup-perf measures all its phases in one round). */
+export function judge(metric: Metric, rounds: number[], machine: MachineReading[]): Result {
+  const v = roundsVerdict(rounds, metric.budget + (metric.slack ?? 0), config.rounds);
+  if (v === "again") throw new Error(`${metric.key}: ${rounds.length} round(s) do not decide the median of ${config.rounds}`);
+  return { ...metric, rounds, machine, verdict: finalVerdict(v, machine) };
+}
+
+/**
+ * Measure one metric: rounds of `sample` (which returns the statistic to judge and how many samples it is
+ * made of) until the median of `rounds` is decided, with a reading of the machine before, between and
+ * after them. A metric that is not enforced gets one round.
+ */
+export async function measureMetric(metric: Metric, sample: () => Promise<{ value: number; samples: number }>): Promise<Result> {
+  const total = metric.enforce === false ? 1 : config.rounds;
+  const limit = metric.budget + (metric.slack ?? 0);
+  const rounds: number[] = [];
+  const machine = [await readMachine()];
+  do {
+    rounds.push(roundValue(await sample()));
+    machine.push(await readMachine());
+  } while (roundsVerdict(rounds, limit, total) === "again");
+  return { ...metric, rounds, machine, verdict: finalVerdict(roundsVerdict(rounds, limit, total) as "ok" | "over", machine) };
+}
+
+export function resultsTable(results: Result[]): string {
+  const word = (r: Result) => {
+    if (r.verdict === "ok") return "ok";
+    if (r.enforce === false) return r.verdict === "over" ? "over (not enforced)" : "not measured (not enforced)";
+    return r.verdict === "over" ? "OVER" : "NOT MEASURED: machine busy";
+  };
+  const busy = (r: Result) => [...new Set(r.machine.flatMap((m) => m.why))];
+  return [
+    "| metric | rounds ms | median ms | budget ms | machine (load per core; CPU benchmark ms) | |",
+    "|---|---|---|---|---|---|",
+    ...results.map(
+      (r) =>
+        `| ${r.label} | ${r.rounds.join(", ")} | ${median(r.rounds)} | ${r.budget}${r.slack ? ` + ${r.slack}` : ""} | ${busy(r).length ? `BUSY: ${busy(r).join("; ")}` : "fit"} (${r.machine.map((m) => `${m.loadPerCore}; ${m.benchMs}`).join(" / ")}) | ${word(r)} |`,
+    ),
+  ].join("\n");
+}
+
+/**
+ * Print and attach the table, then: fail when an enforced metric is over on a fit machine; otherwise,
+ * when an enforced metric is over on a busy machine, print the "perf not measured: machine busy" line
+ * and skip the test (a skip is not a pass, and the line is what the merge train reports); otherwise pass.
+ */
+export async function conclude(title: string, results: Result[], info: TestInfo): Promise<void> {
+  const table = resultsTable(results);
+  console.log(`${title}\n${table}`);
+  await info.attach("perf-budgets.md", { body: table, contentType: "text/markdown" });
+  await info.attach("perf-rounds.json", { body: JSON.stringify(results, null, 2), contentType: "application/json" });
+  const enforced = results.filter((r) => r.enforce !== false);
+  const over = enforced.filter((r) => r.verdict === "over");
+  if (over.length) throw new Error(`${title} over budget: ${over.map((r) => r.key).join(", ")}\n${table}`);
+  const unmeasured = enforced.filter((r) => r.verdict === "unmeasured");
+  if (!unmeasured.length) return;
+  const line = `${NOT_MEASURED} (${basename(info.file, ".spec.ts")}: ${unmeasured.map((r) => `${r.key} ${median(r.rounds)} ms over ${r.budget}`).join(", ")})`;
+  console.log(`\n!!!!!!!! SPEED BUDGETS NOT CHECKED !!!!!!!!\n${line}\n`);
+  info.annotations.push({ type: "perf-not-measured", description: line });
+  test.skip(true, line);
+}

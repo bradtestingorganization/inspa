@@ -1,0 +1,40 @@
+{
+  "name": "inspa",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Inspa CLI: attach to a React + Vite dev server and open the Inspa UI.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "bin": {
+    "inspa": "./bin/inspa.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json && node scripts/copy-overlay.mjs",
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@inspa/core": "0.2.0",
+    "@inspa/ui": "0.2.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}

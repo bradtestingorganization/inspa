@@ -1,0 +1,28 @@
+/* Pages tab (split from styles.css, #1310): the Pages list and the top bar's route (#264). Also here, at their original place in the cascade: `.ip-history-step { flex-wrap }` and the `.ip-history-offer` row. Imported by styles.css. */
+/* Pages tab and the top bar's route (#264) */
+.ip-route { min-width: 0; }
+.ip-route-path {
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); /* allow-mono: path */
+}
+.ip-pages { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; }
+.ip-pages-head {
+  margin: var(--ip-panel-pad-y) var(--ip-panel-pad-x) 2px; font-family: var(--ip-font); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-muted);
+}
+.ip-pages-list { list-style: none; margin: 0; padding: 0 4px; display: flex; flex-direction: column; }
+.ip-page {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: var(--ip-row);
+  font: inherit; font-size: var(--ip-fs-sm); text-align: left; color: var(--ip-text); background: none;
+  border: 0; border-radius: var(--ip-radius-sm); padding: 0 8px; cursor: pointer;
+}
+.ip-page:hover:not(:disabled) { background: var(--ip-hover); }
+.ip-page:disabled { opacity: 0.5; cursor: default; }
+.ip-page[aria-current="page"] { background: var(--ip-selected); font-weight: 600; }
+.ip-page-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-page-path { flex: none; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-muted); /* allow-mono: path */ }
+.ip-pages-go { display: flex; align-items: center; gap: 6px; margin: var(--ip-panel-pad-y) var(--ip-panel-pad-x) 0; font-size: var(--ip-fs-sm); /* allow-off-grid: 1 */ }
+.ip-pages-go input {
+  flex: 1; min-width: 0; font-family: var(--ip-mono); /* allow-mono: path */
+}
+.ip-history-step { flex-wrap: wrap; }
+.ip-history-offer { flex-basis: 100%; margin: 0 8px 6px; font-size: var(--ip-fs-xs); color: var(--ip-muted); /* allow-off-grid: 1 */ }
+.ip-history-offer .ip-history-drop { margin: 0 0 0 4px; }

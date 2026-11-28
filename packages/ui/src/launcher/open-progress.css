@@ -1,0 +1,9 @@
+/* Where the open-project pipeline is (#1484): a count and the steps, each with its state in words. Tokens only. */
+.ipl-progress { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; }
+.ipl-progress-count { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); font-weight: 600; color: var(--ip-text-2); font-variant-numeric: tabular-nums; }
+.ipl-progress-list { display: flex; flex-direction: column; gap: var(--ip-space-4); margin: 0; padding: var(--ip-space-8) var(--ip-space-12); list-style: none; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); }
+.ipl-progress-item { display: flex; align-items: center; gap: var(--ip-space-8); min-width: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); color: var(--ip-text-2); }
+.ipl-progress-item[aria-current="step"], .ipl-progress-item[data-state="failed"] { color: var(--ip-text); }
+.ipl-progress-item[aria-current="step"] .ipl-progress-name { font-weight: 600; }
+.ipl-progress-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ipl-progress-state { flex: none; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); }

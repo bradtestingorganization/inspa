@@ -1,0 +1,283 @@
+/**
+ * Request parsing shared by the edit routes (split out of edit-api.ts, #957): `POST /api/edit`'s
+ * body, reference images, the `route` every step records, and where a step's screenshots are taken.
+ */
+import {
+  srcSelector,
+  parseAssetUpload,
+  type AssetUpload,
+  parseNewToken,
+  type NewToken,
+  normalizeApprovedPlan,
+  type ApprovedPlan,
+  EDIT_IMAGE_TYPES,
+  MAX_EDIT_IMAGES,
+  MAX_EDIT_IMAGE_BYTES,
+  type DrawnMark,
+  type EditImage,
+  MAX_SELECTED,
+  type Selection,
+} from "@inspa/core";
+import { BadRequest } from "./shared.js";
+
+
+/** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
+export type RequestImage = EditImage | { ref: string };
+
+function mb(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+/** Validate the request's `images` (#269). Throws BadRequest with a message the designer can act on. */
+export function parseRequestImages(v: unknown): RequestImage[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) throw new BadRequest("images must be an array");
+  if (v.length > MAX_EDIT_IMAGES) throw new BadRequest(`Attach at most ${MAX_EDIT_IMAGES} images to one prompt`);
+  return (v as unknown[]).map((raw, i) => {
+    const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    if (typeof r.ref === "string") {
+      if (!/^t\d+\/\d+$/.test(r.ref)) throw new BadRequest(`images[${i}].ref is not an image reference`);
+      return { ref: r.ref };
+    }
+    if (!(EDIT_IMAGE_TYPES as readonly unknown[]).includes(r.mediaType)) {
+      throw new BadRequest(`images[${i}] must be a PNG, JPEG or WebP image`);
+    }
+    if (typeof r.data !== "string" || !r.data || !/^[A-Za-z0-9+/]+={0,2}$/.test(r.data)) {
+      throw new BadRequest(`images[${i}].data must be base64`);
+    }
+    const bytes = Math.floor((r.data.length * 3) / 4) - (r.data.endsWith("==") ? 2 : r.data.endsWith("=") ? 1 : 0);
+    if (bytes > MAX_EDIT_IMAGE_BYTES) {
+      throw new BadRequest(`images[${i}] is too large (${mb(bytes)}); images can be at most ${mb(MAX_EDIT_IMAGE_BYTES)}`);
+    }
+    return {
+      mediaType: r.mediaType as EditImage["mediaType"],
+      data: r.data,
+      ...(typeof r.name === "string" && r.name ? { name: r.name.slice(0, 200) } : {}),
+    };
+  });
+}
+
+/** The app route a step was made on (#264): a same-origin path, capped. Anything else is dropped. */
+export function parseRoute(v: unknown): string | undefined {
+  if (typeof v !== "string" || v.length > 500 || !/^\/(?![/\\])/.test(v)) return undefined;
+  for (let i = 0; i < v.length; i++) if (v.charCodeAt(i) < 0x20) return undefined;
+  return v;
+}
+
+/** The other call sites of a multi-select (#277), as the session checkpoint records them. */
+export function checkpointAlso(also: NonNullable<Selection["also"]>): Array<{ src: string; component?: string }> {
+  return also.map((a) => ({ src: a.src, ...(a.component ? { component: a.component } : {}) }));
+}
+
+/**
+ * CSS selector for a step's element close-up (#230). An instance edit of a shared
+ * component (`<Button>`) has `src` = the call site, which the Vite plugin stamps as
+ * `data-inspa-usage` on the rendered element (its `data-inspa-src` points into the
+ * component definition). Anything else is matched by `data-inspa-src`.
+ */
+export function shotSelector(selection: Pick<Selection, "src"> & { scope?: string }): string {
+  if (selection.scope === "instance") {
+    const esc = selection.src.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    return /:\d+:\d+$/.test(selection.src) ? `[data-inspa-usage="${esc}"]` : `[data-inspa-usage^="${esc}:"]`;
+  }
+  return srcSelector(selection.src);
+}
+
+/**
+ * Where a step's screenshots are taken: the app at the route the step was made on, so a
+ * step made on another page or with a data state shown (#291, e.g. `/invoices?state=empty`)
+ * is shot in that same state. No route (or a bad one): the app's URL as before.
+ */
+export function shotUrl(appUrl: string, route: string | undefined): string {
+  if (!route) return appUrl;
+  try {
+    const u = new URL(route, appUrl);
+    return u.origin === new URL(appUrl).origin ? u.toString() : appUrl;
+  } catch {
+    return appUrl;
+  }
+}
+
+/** The designer's frame when a step was made (#1369): its size in CSS px and the theme forced in it. */
+export interface ShotView {
+  width: number;
+  height: number;
+  theme?: string;
+}
+
+/** Validate the request's `view` (#1369). Anything out of range is dropped: the step is then shot at the default size. */
+export function parseShotView(v: unknown): ShotView | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  const side = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n >= 100 && n <= 4000 ? Math.round(n) : undefined);
+  const width = side(o.width);
+  const height = side(o.height);
+  if (!width || !height) return undefined;
+  const theme = typeof o.theme === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(o.theme) ? o.theme : undefined;
+  return { width, height, ...(theme ? { theme } : {}) };
+}
+
+/** A step's shot conditions (#1369): the view, plus the route it was made on. */
+export function shotConditions(view: ShotView | undefined, route: string | undefined): (ShotView & { route?: string }) | undefined {
+  return view ? { ...view, ...(route ? { route } : {}) } : undefined;
+}
+
+/** Draw on the page (#734): at most this many marks per edit, each note at most this long. */
+export const MAX_DRAWN_MARKS = 20;
+const MAX_MARK_TEXT = 300;
+const MARK_KINDS: ReadonlySet<string> = new Set(["pen", "box", "arrow", "note"]);
+
+/** Validate the request's `marks` (#734): `[{ n, kind, text?, src?, component?, tag?, rect? }]`. Throws BadRequest. */
+export function parseDrawnMarks(v: unknown): DrawnMark[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new BadRequest("marks must be an array");
+  if (v.length > MAX_DRAWN_MARKS) throw new BadRequest(`Draw at most ${MAX_DRAWN_MARKS} marks for one prompt`);
+  const str = (x: unknown, max: number) => (typeof x === "string" && x && x.length <= max && ![...x].some((c) => c.charCodeAt(0) < 0x20) ? x : undefined);
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x) : 0);
+  return v.map((raw, i) => {
+    const m = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    if (typeof m.kind !== "string" || !MARK_KINDS.has(m.kind)) throw new BadRequest(`marks[${i}].kind must be pen, box, arrow or note`);
+    const src = str(m.src, 1000);
+    if (src && !/^[^:]+:\d+(:\d+)?$/.test(src)) throw new BadRequest(`marks[${i}].src must be a file:line:col string`);
+    const text = typeof m.text === "string" ? m.text.replace(/\s+/g, " ").trim().slice(0, MAX_MARK_TEXT) : "";
+    const component = str(m.component, 100);
+    const tag = str(m.tag, 40);
+    const r = m.rect && typeof m.rect === "object" ? (m.rect as Record<string, unknown>) : null;
+    return {
+      n: i + 1,
+      kind: m.kind as DrawnMark["kind"],
+      ...(text ? { text } : {}),
+      ...(src ? { src } : {}),
+      ...(component ? { component } : {}),
+      ...(tag ? { tag } : {}),
+      ...(r ? { rect: { x: num(r.x), y: num(r.y), width: num(r.width), height: num(r.height) } } : {}),
+    };
+  });
+}
+
+/** Validate and normalise the request body into runEdit's inputs. Throws BadRequest. */
+export function parseEditRequest(raw: string): {
+  selection: Selection;
+  prompt: string;
+  fresh?: boolean;
+  replaces?: string;
+  images?: RequestImage[];
+  asset?: AssetUpload;
+  route?: string;
+  token?: NewToken;
+  marks?: DrawnMark[];
+  plan?: ApprovedPlan;
+  view?: ShotView;
+} {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    throw new BadRequest("Body must be JSON: { selection: { src }, prompt }");
+  }
+  if (!body || typeof body !== "object") throw new BadRequest("Body must be a JSON object");
+  const { selection: sel, prompt, fresh, replaces, images: rawImages, asset: rawAsset, route: rawRoute, token: rawToken, marks: rawMarks, plan: rawPlan, view: rawView } = body as {
+    selection?: unknown;
+    prompt?: unknown;
+    fresh?: unknown;
+    replaces?: unknown;
+    images?: unknown;
+    asset?: unknown;
+    route?: unknown;
+    token?: unknown;
+    marks?: unknown;
+    plan?: unknown;
+    view?: unknown;
+  };
+  const route = parseRoute(rawRoute);
+  const view = parseShotView(rawView);
+  if (!sel || typeof sel !== "object") throw new BadRequest("selection is required");
+  const s = sel as Record<string, unknown>;
+  if (typeof s.src !== "string" || !s.src.trim()) throw new BadRequest("selection.src is required");
+  if (typeof prompt !== "string" || !prompt.trim()) throw new BadRequest("prompt is required");
+  // Keep only what the edit job uses; the overlay also sends rect, text, label, …
+  const selection: Selection = { src: s.src };
+  if (typeof s.component === "string" && s.component) selection.component = s.component;
+  if (typeof s.usage === "string" && s.usage) selection.usage = s.usage;
+  if (s.scope === "instance" || s.scope === "component") selection.scope = s.scope;
+  if (typeof s.definition === "string" && s.definition) selection.definition = s.definition;
+  // #1611: `src` is the usage of a component with no source in the project; the agent is told so.
+  const of = s.usageOf as Record<string, unknown> | undefined;
+  if (of && typeof of === "object" && typeof of.component === "string" && of.component && (of.from === "outside" || of.from === "package" || of.from === "unknown")) {
+    const short = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 1024 && !/[\r\n]/.test(v);
+    selection.usageOf = {
+      component: of.component.slice(0, 200).replace(/[\r\n]/g, " "),
+      from: of.from,
+      ...(of.from === "outside" && short(of.definedIn) ? { definedIn: of.definedIn } : {}),
+      ...(of.from === "package" && short(of.package) ? { package: of.package } : {}),
+    };
+  }
+  if (typeof s.uses === "number" && Number.isInteger(s.uses) && s.uses >= 0) selection.uses = s.uses;
+  if (s.props && typeof s.props === "object" && !Array.isArray(s.props)) {
+    selection.props = s.props as Record<string, unknown>;
+  }
+  // Multi-select (#257): the other selected elements, applied in the same job.
+  if (s.also !== undefined) {
+    if (!Array.isArray(s.also)) throw new BadRequest("selection.also must be an array");
+    if (s.also.length > MAX_SELECTED - 1) throw new BadRequest(`Select at most ${MAX_SELECTED} elements at once`);
+    const also: NonNullable<Selection["also"]> = [];
+    for (const raw of s.also as unknown[]) {
+      const a = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      if (typeof a.src !== "string" || !a.src.trim()) throw new BadRequest("selection.also[].src is required");
+      also.push({
+        src: a.src,
+        ...(typeof a.component === "string" && a.component ? { component: a.component } : {}),
+        ...(typeof a.usage === "string" && a.usage ? { usage: a.usage } : {}),
+        ...(a.props && typeof a.props === "object" && !Array.isArray(a.props) ? { props: a.props as Record<string, unknown> } : {}),
+        // Their components (#1368): this element is a shared component edited at its definition, or one call site.
+        ...(a.scope === "instance" || a.scope === "component" ? { scope: a.scope } : {}),
+        ...(typeof a.definition === "string" && a.definition ? { definition: a.definition } : {}),
+        ...(typeof a.uses === "number" && Number.isInteger(a.uses) && a.uses >= 0 ? { uses: a.uses } : {}),
+      });
+    }
+    if (also.length) selection.also = also;
+  }
+  // Select matching (#445): how many elements, for the History step's name.
+  if (typeof s.count === "number" && Number.isInteger(s.count) && s.count > 1 && s.count <= MAX_SELECTED) selection.count = s.count;
+  const images = parseRequestImages(rawImages);
+  let asset: AssetUpload | undefined;
+  if (rawAsset !== undefined) {
+    try {
+      asset = parseAssetUpload(rawAsset);
+    } catch (e) {
+      throw new BadRequest((e as Error).message);
+    }
+  }
+  // Make token (#409): a new design token the edit writes to the tokens file first.
+  let token: NewToken | undefined;
+  if (rawToken !== undefined) {
+    try {
+      token = parseNewToken(rawToken);
+    } catch (e) {
+      throw new BadRequest((e as Error).message);
+    }
+  }
+  const marks = parseDrawnMarks(rawMarks);
+  // Plan first (#736): the plan the designer approved; the agent carries it out in this edit.
+  let plan: ApprovedPlan | undefined;
+  if (rawPlan !== undefined) {
+    try {
+      plan = normalizeApprovedPlan(rawPlan);
+    } catch (e) {
+      throw new BadRequest(`Bad plan: ${(e as Error).message}`);
+    }
+  }
+  return {
+    ...(asset ? { asset } : {}),
+    ...(token ? { token } : {}),
+    ...(marks.length ? { marks } : {}),
+    ...(plan ? { plan } : {}),
+    selection,
+    prompt: prompt.trim(),
+    ...(images.length ? { images } : {}),
+    ...(fresh === true ? { fresh: true } : {}),
+    ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
+    ...(route ? { route } : {}),
+    ...(view ? { view } : {}),
+  };
+}

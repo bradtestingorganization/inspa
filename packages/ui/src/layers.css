@@ -1,0 +1,56 @@
+/* Layers tab (split from styles.css, #1310): the tree and its rows (#235), find, hidden only and the eye toggle (#496), reorder (#418) and the breadcrumbs. Imported by styles.css. */
+/* allow-accent: 5 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+/* Layers tab (#235) */
+.ip-layers { display: flex; flex-direction: column; min-height: 0; }
+.ip-layers-tree { display: flex; flex-direction: column; padding: var(--ip-panel-pad-y) 0; font-size: var(--ip-fs-sm); }
+.ip-layer {
+  display: flex; align-items: center; gap: 4px; height: var(--ip-row); flex: none; padding-right: 8px;
+  cursor: default; white-space: nowrap; overflow: hidden; color: var(--ip-text-2); border-radius: var(--ip-radius-md); margin: 0 var(--ip-space-8);
+}
+.ip-layer:hover { background: var(--ip-hover); color: var(--ip-text); }
+.ip-layer:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-layer--component { color: var(--ip-text); font-weight: 500; }
+.ip-layer--component .ip-layer-icon { color: var(--ip-component); }
+.ip-layer--selected, .ip-layer--selected:hover { background: var(--ip-selected); color: var(--ip-text); }
+.ip-layer-twisty {
+  flex: none; width: 14px; height: 14px; padding: 0; border: 0; background: none; color: inherit; /* allow-off-grid: 2 */
+  font-size: var(--ip-fs-xs); line-height: 14px; text-align: center; cursor: pointer;
+}
+.ip-layer-icon { flex: none; width: 16px; text-align: center; font-size: var(--ip-fs-xs); }
+.ip-layers-find { display: flex; align-items: center; gap: 6px; padding: var(--ip-panel-pad-y) var(--ip-panel-pad-x) var(--ip-space-4); /* allow-off-grid: 1 */ }
+.ip-layers-find-input { flex: 1; min-width: 0; }
+.ip-layers-find-count { font-size: var(--ip-fs-xs); color: var(--ip-muted); white-space: nowrap; }
+.ip-layers-select-matching { font-size: var(--ip-fs-xs); white-space: nowrap; }
+/* Hidden only (#496): a toggle chip next to the find box. */
+.ip-layers-hidden-only { font-size: var(--ip-fs-xs); white-space: nowrap; padding: 0 6px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-full); /* allow-off-grid: 1 */ }
+.ip-layers-hidden-only--on { border-color: var(--ip-accent); color: var(--ip-accent-text); background: var(--ip-accent-soft); }
+.ip-layer--context { opacity: 0.6; }
+.ip-layer--active { outline: 1px solid var(--ip-accent); outline-offset: -1px; }
+/* Layers reorder (#418): the drop indicator on the sibling row's top (before) or bottom (after) edge. */
+.ip-layer[data-drop="before"] { box-shadow: inset 0 2px 0 var(--ip-accent); }
+.ip-layer[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--ip-accent); }
+.ip-layer-mark { background: color-mix(in srgb, var(--ip-accent) 35%, transparent); color: inherit; border-radius: var(--ip-radius-sm); }
+.ip-layer-label { overflow: hidden; text-overflow: ellipsis; font-family: var(--ip-font); font-size: var(--ip-fs-xs); }
+.ip-layer--component .ip-layer-label { font-family: var(--ip-font); font-size: var(--ip-fs-sm); }
+.ip-layer-text { color: var(--ip-muted); }
+.ip-layer--hidden .ip-layer-label { text-decoration: line-through; color: var(--ip-muted); }
+/* Eye toggle (#496): on hover or focus, always on a hidden row. */
+.ip-layer-eye {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: auto; /* allow-off-grid: 2 */
+  padding: 0; border: 0; border-radius: var(--ip-radius-sm); background: none; color: var(--ip-muted); cursor: pointer; visibility: hidden;
+}
+.ip-layer:hover .ip-layer-eye, .ip-layer:focus-within .ip-layer-eye, .ip-layer-eye--hidden { visibility: visible; }
+.ip-layer-eye:hover { color: inherit; background: var(--ip-hover); }
+.ip-layer-hidden + .ip-layer-eye { margin-left: 4px; }
+.ip-layer-hidden { margin-left: auto; flex: none; font-size: var(--ip-fs-xs); color: var(--ip-muted); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); padding: 0 4px; }
+.ip-crumbs { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--ip-border); background: var(--ip-bg); overflow-x: auto; }
+.ip-crumbs ol { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.ip-crumbs li + li::before { content: "›"; color: var(--ip-muted); margin: 0 4px; }
+.ip-crumb {
+  padding: 1px 4px; border: 0; border-radius: var(--ip-radius-sm); background: none; color: var(--ip-muted);
+  font: 500 var(--ip-fs-xs)/18px var(--ip-font);
+}
+button.ip-crumb { cursor: pointer; }
+button.ip-crumb:hover { background: var(--ip-hover); color: var(--ip-text); }
+.ip-crumb--component { font-family: var(--ip-font); }
+.ip-crumb[aria-current] { color: var(--ip-text); }

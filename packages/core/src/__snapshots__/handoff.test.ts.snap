@@ -1,0 +1,71 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`handoff design-system check > lists off-system values the picked branch added, with suggested tokens 1`] = `
+"## Design handoff from Inspa
+
+**Prompt**
+
+> make the header blue
+> and bigger
+
+**Designer's notes**
+
+Uses --color-primary.
+
+**Source:** \`<App> src/App.tsx:1\`
+
+## Design-system check
+
+3 hard-coded values added instead of design tokens:
+
+- \`App.tsx:2\` color \`#3b82f6\` → use \`--color-primary\`
+- \`App.tsx:2\` spacing \`12px\` → use \`--space-3\`
+- \`App.tsx:2\` spacing \`13px\` (no matching token)
+
+## Before / after
+
+| | Before | After |
+| --- | --- | --- |
+| Element | \`before-element.png\` | \`after-element.png\` |
+| Page | \`before.png\` | \`after.png\` |
+
+Screenshots are not on this branch (merging adds no images to history). They are in commit \`<sha>\` on the ref \`refs/inspa/screenshots/blue-header-a\`; view one with \`git fetch origin refs/inspa/screenshots/blue-header-a && git show FETCH_HEAD:before.png > before.png\`. Delete the ref after review with \`git push origin :refs/inspa/screenshots/blue-header-a\`.
+
+- \`before.png\`
+- \`before-element.png\`
+- \`after.png\`
+- \`after-element.png\`
+
+_Opened as a draft by Inspa. An engineer reviews, finishes and merges; Inspa never merges._"
+`;
+
+exports[`handoff design-system check > prBody snapshot: clean change 1`] = `
+"## Design handoff from Inspa
+
+**Prompt**
+
+> make the header blue
+
+**Designer's notes**
+
+Uses tokens
+
+**Source:** \`<App> src/App.tsx:3\`
+
+## Design-system check
+
+No off-system values found.
+
+## Before / after
+
+| | Before | After |
+| --- | --- | --- |
+| Page | ![before](https://github.com/acme/app/blob/inspa/x-a/.inspa/handoffs/x-a/before.png?raw=true) | ![after](https://github.com/acme/app/blob/inspa/x-a/.inspa/handoffs/x-a/after.png?raw=true) |
+
+Screenshots are committed on \`inspa/x-a\`:
+
+- \`.inspa/handoffs/x-a/before.png\`
+- \`.inspa/handoffs/x-a/after.png\`
+
+_Opened as a draft by Inspa. An engineer reviews, finishes and merges; Inspa never merges._"
+`;

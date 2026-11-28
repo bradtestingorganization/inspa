@@ -1,0 +1,33 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderComment > renders marker, summary, table and suggestion blocks 1`] = `
+"<!-- inspa-design-check -->
+### Inspa Design Check
+
+❌ **3 findings** (2 errors, 1 warning) in the lines this PR adds vs \`origin/main\`. Checked against 8 tokens from \`src/tokens.css\`.
+
+| Severity | Location | Finding | Value | Use instead |
+| --- | --- | --- | --- | --- |
+| error | \`src/App.css:2\` | Off-palette colour | \`#ff0000\` | \`var(--color-accent)\` |
+| error | \`src/Card.tsx:9\` | Off-palette colour | \`rgb(1, 2, 3)\` | — |
+| warn | \`src/App.css:3\` | Off-scale spacing | \`12px\` | \`var(--space-3)\` |
+
+<details><summary>Suggested replacements</summary>
+
+\`src/App.css:2\`
+\`\`\`diff
+- color: #ff0000;
++ color: var(--color-accent);
+\`\`\`
+
+\`src/App.css:3\`
+\`\`\`diff
+- padding: 12px;
++ padding: var(--space-3);
+\`\`\`
+
+</details>
+
+<sub>Updated on every push by \`inspa check\`. Values already in the base branch are never flagged.</sub>
+"
+`;

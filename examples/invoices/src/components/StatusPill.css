@@ -1,0 +1,22 @@
+.pill {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.pill--paid {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.pill--pending {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.pill--overdue {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}

@@ -1,0 +1,37 @@
+
+> dev:env-t3
+> node scripts/env-t3.mjs
+
+❌ Invalid environment variables: [
+  {
+    expected: 'string',
+    code: 'invalid_type',
+    path: [ 'DATABASE_URL' ],
+    message: 'Invalid input: expected string, received undefined'
+  },
+  {
+    expected: 'string',
+    code: 'invalid_type',
+    path: [ 'NEXTAUTH_SECRET' ],
+    message: 'Invalid input: expected string, received undefined'
+  },
+  {
+    expected: 'string',
+    code: 'invalid_type',
+    path: [ 'STRIPE_SECRET_KEY' ],
+    message: 'Invalid input: expected string, received undefined'
+  }
+]
+file:///Users/dev/team-app/node_modules/@t3-oss/env-core/dist/index.js:32
+		throw new Error("Invalid environment variables");
+		      ^
+
+Error: Invalid environment variables
+    at onValidationError (file:///Users/dev/team-app/node_modules/@t3-oss/env-core/dist/index.js:32:9)
+    at createEnv (file:///Users/dev/team-app/node_modules/@t3-oss/env-core/dist/index.js:37:28)
+    at file:///Users/dev/team-app/scripts/env-t3.mjs:4:20
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.4

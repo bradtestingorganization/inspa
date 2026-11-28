@@ -1,0 +1,106 @@
+{
+ "toolchain": "Vite 8.3.8 + @vitejs/plugin-react 6.3.0 (oxc compiles the JSX), React 19.3.1, react-router 8.5.1: the fixture scripts/compat/test/fixtures/vite-react19-data-router, zero-config (through the Inspa proxy)",
+ "engine": "Firefox 155.0 (Playwright 1.63), the page in the Inspa editor's app frame",
+ "expected": {
+  "f01": {
+   "kind": "host",
+   "element": "div.marketing",
+   "where": "src/layouts/MarketingLayout.tsx:6:5",
+   "route": "/"
+  },
+  "f02": {
+   "kind": "host",
+   "element": "a",
+   "where": "src/layouts/MarketingLayout.tsx:25:9",
+   "route": "/"
+  },
+  "f03": {
+   "kind": "host",
+   "element": "div.auth",
+   "where": "src/layouts/AuthLayout.tsx:5:5",
+   "route": "/login"
+  },
+  "f04": {
+   "kind": "host",
+   "element": "span.field-label",
+   "where": "src/ui/TextField.tsx:8:7",
+   "route": "/login"
+  },
+  "f05": {
+   "kind": "host",
+   "element": "div.shell",
+   "where": "src/layouts/AppShell.tsx:6:5",
+   "route": "/app"
+  },
+  "f06": {
+   "kind": "host",
+   "element": "li.row",
+   "where": "src/pages/DashboardPage.tsx:15:11",
+   "route": "/app"
+  },
+  "f07": {
+   "kind": "host",
+   "element": "div.shell",
+   "where": "src/layouts/AppShell.tsx:6:5",
+   "route": "/app/projects/harbor"
+  },
+  "f08": {
+   "kind": "host",
+   "element": "main.shell-main",
+   "where": "src/layouts/AppShell.tsx:20:7",
+   "route": "/app/projects/harbor"
+  },
+  "f09": {
+   "kind": "host",
+   "element": "div.shell",
+   "where": "src/layouts/AppShell.tsx:6:5",
+   "route": "/app/settings"
+  },
+  "f10": {
+   "kind": "host",
+   "element": "path",
+   "where": "src/ui/Icon.tsx:11:7",
+   "route": "/app/settings"
+  },
+  "f11": {
+   "kind": "host",
+   "element": "button.button",
+   "where": "src/ui/Button.tsx:8:5",
+   "route": "/app/settings"
+  },
+  "f12": {
+   "kind": "host",
+   "element": "p.not-found",
+   "where": "src/router.tsx:49:14",
+   "route": "/nope"
+  },
+  "f13": {
+   "kind": "host",
+   "element": "p.not-found",
+   "where": "src/router.tsx:49:14",
+   "route": "/nope"
+  },
+  "f14": {
+   "kind": "host",
+   "element": "p.not-found",
+   "where": "src/router.tsx:49:14",
+   "route": "/nope"
+  }
+ },
+ "stacks": {
+  "f01": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nMarketingLayout@http://127.0.0.1:5173/src/layouts/MarketingLayout.tsx:6:25\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f02": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nMarketingLayout@http://127.0.0.1:5173/src/layouts/MarketingLayout.tsx:69:31\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f03": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nAuthLayout@http://127.0.0.1:5173/src/layouts/AuthLayout.tsx:5:25\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f04": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nTextField@http://127.0.0.1:5173/src/ui/TextField.tsx:7:30\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateForwardRef@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5594:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6452:21\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f05": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:6:25\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f06": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nDashboardPage/<.children<.children<@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:63\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:23\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\n",
+  "f07": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:6:25\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f08": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:75:29\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f09": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:6:25\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f10": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nIcon@http://127.0.0.1:5173/src/ui/Icon.tsx:18:29\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f11": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\nButton@http://127.0.0.1:5173/src/ui/Button.tsx:5:25\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12\nrenderWithHooksAgain@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17\nupdateFunctionComponent@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16\nbeginWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20\nrunWithFiberInDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:123\nperformUnitOfWork@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92\n",
+  "f12": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\n@http://127.0.0.1:5173/src/router.tsx:105:28\n",
+  "f13": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\n@http://127.0.0.1:5173/src/router.tsx:105:28\n",
+  "f14": "require_react_jsx_dev_runtime_development</exports.jsxDEV@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:38\n@http://127.0.0.1:5173/src/router.tsx:105:28\n"
+ }
+}

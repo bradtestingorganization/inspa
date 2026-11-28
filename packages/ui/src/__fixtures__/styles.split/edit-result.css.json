@@ -1,0 +1,28 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 189-215",
+ "rules": [
+  [".ip-status",["flex: 1","min-width: 0","min-height: 16px","font-size: var(--ip-fs-sm)","color: var(--ip-muted)","overflow-wrap: anywhere"]],
+  [".ip-status[data-state=\"done\"]",["color: var(--ip-ok)"]],
+  [".ip-status[data-state=\"error\"]",["color: var(--ip-danger)"]],
+  [".ip-result",["margin-top: 4px","font-size: var(--ip-fs-sm)","color: var(--ip-muted)"]],
+  [".ip-result-files",["margin: 2px 0 0","padding-left: 16px","max-height: 40vh","overflow: auto"]],
+  [".ip-result-files code",["font-size: var(--ip-fs-xs)"]],
+  [".ip-diff-file > summary",["cursor: pointer"]],
+  [".ip-diff-stat, .ip-diff-status",["font-family: var(--ip-mono)","font-size: var(--ip-fs-xs)"]],
+  [".ip-diff-plus",["color: var(--ip-ok)"]],
+  [".ip-diff-minus",["color: var(--ip-danger)"]],
+  [".ip-diff",["margin: 4px 0 6px","padding: 6px 0","max-height: 240px","overflow: auto","background: var(--ip-bg-raised)","border: 1px solid var(--ip-border)","border-radius: var(--ip-radius-md)","font-family: var(--ip-mono)","font-size: var(--ip-fs-xs)","line-height: 1.45","color: var(--ip-text)"]],
+  [".ip-diff > span",["display: block","padding: 0 8px","white-space: pre"]],
+  [".ip-diff-add",["background: var(--ip-ok-soft)"]],
+  [".ip-diff-del",["background: var(--ip-danger-soft)"]],
+  [".ip-diff-hunk",["color: var(--ip-muted)"]],
+  [".ip-guard",["margin: 2px 0 4px","font-size: var(--ip-fs-sm)"]],
+  [".ip-guard-ok",["color: var(--ip-ok)"]],
+  [".ip-guard-warn",["color: var(--ip-warn)","background: var(--ip-warn-soft)","border: 1px solid transparent","border-radius: var(--ip-radius-md)","padding: 4px 8px"]],
+  [".ip-guard-list li",["color: var(--ip-text)"]],
+  [".ip-guard-head",["font-weight: 600"]],
+  [".ip-guard-list",["margin: 2px 0 0","padding-left: 16px"]],
+  [".ip-guard-list code",["font-size: var(--ip-fs-xs)"]],
+  [".ip-diff-note",["margin: 2px 0 6px","font-style: italic"]]
+ ]
+}

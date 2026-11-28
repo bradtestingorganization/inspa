@@ -1,0 +1,48 @@
+/** Start from zero (Ink v8): describe it → POST /api/launcher/new → the project opens and the editor gets ?build=. */
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LauncherApi } from "../../api.js";
+import { Launcher, withBuild } from "../../Launcher.js";
+import { screen as newProject } from "./index.js";
+
+afterEach(cleanup);
+
+describe("Starting from zero", () => {
+  it("withBuild puts the description on the editor's address", () => {
+    expect(withBuild("http://127.0.0.1:4557/?view=canvas", "A habit tracker")).toBe("http://127.0.0.1:4557/?view=canvas&build=A+habit+tracker");
+  });
+
+  it("makes the project, opens it, and navigates to the editor with the description", async () => {
+    const post = vi.fn(async () => ({ path: "/home/me/Inspa/habit-tracker", name: "Habit tracker", prompt: "A habit tracker" }));
+    const open = vi.fn(async () => ({ editorUrl: "http://127.0.0.1:4557/" }));
+    const navigate = vi.fn();
+    const api = { get: vi.fn(), post, open } as unknown as LauncherApi;
+    render(<Launcher screens={[newProject]} steps={[]} api={api} navigate={navigate} pickFolder={null} />);
+    fireEvent.change(screen.getByLabelText("Describe what you are making"), { target: { value: "A habit tracker" } });
+    // The starter kit (change list C2): the kit is the default; pick the app shell.
+    expect(screen.getByRole("radio", { name: "Starter kit" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "App shell" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    });
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledWith("/api/launcher/new", { prompt: "A habit tracker", kit: "shell" });
+    expect(open).toHaveBeenCalledWith("/home/me/Inspa/habit-tracker", undefined);
+    expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4557/?build=A+habit+tracker");
+  });
+
+  it("starts an HTML/CSS project when that kit is picked (the HTML/CSS workflow docs page)", async () => {
+    const post = vi.fn(async () => ({ path: "/home/me/Inspa/landing", name: "Landing", prompt: "A landing page", kind: "html" }));
+    const open = vi.fn(async () => ({ editorUrl: "http://127.0.0.1:4557/" }));
+    const api = { get: vi.fn(), post, open } as unknown as LauncherApi;
+    render(<Launcher screens={[newProject]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
+    fireEvent.click(screen.getByRole("radio", { name: "HTML/CSS" }));
+    expect(screen.getByText(/no build step, and your agent designs the first page/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Describe what you are making"), { target: { value: "A landing page" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    });
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith("/home/me/Inspa/landing", undefined));
+    expect(post).toHaveBeenCalledWith("/api/launcher/new", { prompt: "A landing page", kit: "html" });
+  });
+});

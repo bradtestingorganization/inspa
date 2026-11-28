@@ -1,0 +1,19 @@
+/* Resolution presets (ResolutionPicker.tsx): one Ink dropdown (icon, name, size), grouped list, Rotate beside it. */
+.ip-res { display: flex; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-res > .ip-menu { flex: 1 1 auto; min-width: 0; }
+.ip-res-trigger.ip-menu-trigger { display: flex; align-items: center; gap: var(--ip-space-6); width: 100%; min-width: 0; height: var(--ip-control-md); padding: 0 var(--ip-space-8); font: inherit; color: var(--ip-text); background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md); }
+.ip-res-trigger.ip-menu-trigger:hover { border-color: var(--ip-border-strong); }
+.ip-res-trigger > .ip-icon { flex: none; color: var(--ip-text-2); }
+.ip-res-name { min-width: 0; overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.ip-res-dims { margin-left: auto; flex: none; font-size: var(--ip-fs-xs); color: var(--ip-muted); font-variant-numeric: tabular-nums; }
+.ip-res-pop { display: flex; flex-direction: column; width: 248px; max-height: 360px; overflow: auto; padding: var(--ip-space-4) 0; }
+.ip-res-head { display: flex; align-items: center; gap: var(--ip-space-6); }
+.ip-res-head > .ip-icon { width: 12px; height: 12px; }
+.ip-res-item { gap: var(--ip-space-6); }
+.ip-res-check { display: inline-grid; place-items: center; flex: none; width: 16px; color: var(--ip-text); }
+.ip-res-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ip-res-item-dims { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-muted); font-variant-numeric: tabular-nums; }
+.ip-res-item[aria-pressed="true"] { font-weight: 500; }
+.ip-res-rotate { flex: none; }
+.ip-res-rotate[aria-pressed="true"] { color: var(--ip-text); background: var(--ip-fill); }
+.ip-res-rotate:disabled { opacity: 0.4; }

@@ -1,0 +1,938 @@
+/*
+ * Ink (#1324) and Three Levels (ui-revamp §10): the pieces that are new with the revamp.
+ *   - the top bar's breadcrumb and the live mark (§10.1, §10.4)
+ *   - the frame header, the floating tools and the view controls on the canvas (§10.2, §10.7)
+ *   - the System views and Pages head in the left panel (§10.6)
+ *   - the comet: the agent-working stroke (#1331, Ink v8)
+ *   - the Y2K kit: the sticker and the marching-ants marquee (#1341, #1342)
+ * Colours, sizes and radii come from tokens.css. The comet, the shimmer, the sticker foil and
+ * the marquee are the only gradients here (tokens.accents.test.ts lists them).
+ */
+/* allow-accent: 6 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+@property --ip-spark-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+@property --ip-live-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+
+.ip-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* ---------- Top bar: the breadcrumb (session / page / selection) ---------- */
+.ip-logo { justify-content: center; width: var(--ip-control-md); height: var(--ip-control-md); flex: none; }
+.ip-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.ip-crumb {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: var(--ip-control-sm); padding: 0 var(--ip-space-6);
+  font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: none; border: 0; border-radius: var(--ip-radius-md);
+}
+button.ip-crumb { cursor: pointer; }
+button.ip-crumb:hover { color: var(--ip-text); background: var(--ip-hover); }
+.ip-crumb--current { color: var(--ip-text); font-weight: 600; }
+.ip-crumb-sep { flex: none; color: var(--ip-border-strong); }
+.ip-route { display: inline-flex; align-items: center; gap: 0; }
+.ip-handoff-count {
+  display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; margin-right: -4px;
+  font-size: var(--ip-fs-xs); font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--ip-primary); background: var(--ip-on-primary); border-radius: var(--ip-radius-sm);
+}
+
+/* ---------- The live mark: a small orb that is the agent's status (§10.4, Ink v8). Blue at rest, the one blue thing
+   with nothing selected; while the agent works the core turns the spark's cyan and a comet runs round a ring. ---------- */
+.ip-live { position: relative; display: inline-block; flex: none; width: var(--ip-icon); height: var(--ip-icon); }
+.ip-live::before { content: ""; position: absolute; inset: 22%; border-radius: var(--ip-radius-full); background: var(--ip-accent); box-shadow: 0 0 0 2px var(--ip-accent-soft); }
+.ip-live::after {
+  content: ""; display: none; position: absolute; inset: 0; border-radius: var(--ip-radius-full);
+  background: conic-gradient(from var(--ip-live-angle), transparent 0 50%, color-mix(in srgb, var(--ip-spark-1) 50%, transparent) 70%, var(--ip-spark-2) 90%, white 95%, transparent 96%);
+  -webkit-mask: radial-gradient(circle, transparent 54%, var(--ip-text) 57%); mask: radial-gradient(circle, transparent 54%, var(--ip-text) 57%);
+}
+.ip-live[data-state="busy"]::before { inset: 32%; background: var(--ip-spark-2); box-shadow: none; }
+.ip-live[data-state="busy"]::after { display: block; }
+.ip-live[data-state="warn"]::before { background: var(--ip-warn); box-shadow: 0 0 0 2px var(--ip-warn-soft); }
+.ip-live[data-state="unknown"]::before { background: var(--ip-border-strong); box-shadow: none; }
+/* Failed (#1508): the orb in --ip-danger, and still. It has no rule in the motion block below: a failure waits for you. */
+.ip-live[data-state="error"]::before, .ip-live[data-state="error"]::after { background: var(--ip-danger); }
+.ip-live[data-state="error"]::before { box-shadow: 0 0 0 2px var(--ip-danger-soft); }
+.ip-live[data-state="error"]::after { display: none; }
+.ip-live--lg { width: 28px; height: 28px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-live[data-state="busy"]::after { animation: ip-chase 1s linear infinite; }
+}
+@keyframes ip-chase { to { --ip-live-angle: 360deg; } }
+
+/* ---------- The banner (#1508): the one pattern for a message that sits above content until it is dealt with.
+   <div class="ip-banner" data-kind="error|warn|info" role="alert|status">
+     <Icon className="ip-banner-icon" />  <span class="ip-banner-text">One line.</span>
+     <span class="ip-banner-action">kit button(s)</span>  <button class="ip-icon-btn ip-banner-close" aria-label="Dismiss">
+   The kind tints the ground and the icon; the text stays --ip-text and the controls are kit controls. No accent, no motion. ---------- */
+.ip-banner {
+  display: flex; align-items: center; gap: var(--ip-space-8); box-sizing: border-box; min-width: 0; min-height: var(--ip-control-lg);
+  padding: var(--ip-space-2) var(--ip-space-4) var(--ip-space-2) var(--ip-space-12);
+  font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); color: var(--ip-text); background: var(--ip-fill); border-radius: var(--ip-radius-md);
+}
+.ip-banner[data-kind="error"] { background: var(--ip-danger-soft); }
+.ip-banner[data-kind="warn"] { background: var(--ip-warn-soft); }
+.ip-banner-icon { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-text-2); }
+.ip-banner[data-kind="error"] > .ip-banner-icon { color: var(--ip-danger); }
+.ip-banner[data-kind="warn"] > .ip-banner-icon { color: var(--ip-warn); }
+.ip-banner-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-banner-action { display: flex; flex: none; align-items: center; gap: var(--ip-space-4); }
+.ip-banner-action:empty { display: none; }
+.ip-banner-close { flex: none; }
+
+/* ---------- Canvas chrome (§10.2): the frame header, the floating tools, the view controls ---------- */
+.ip-framehead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.ip-framehead-spacer { flex: 1 1 0; }
+.ip-framehead--board { padding: var(--ip-space-8) var(--ip-space-12) 0; }
+.ip-viewbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* On the canvas ground a control's resting fill is one step up, so it still reads as a control. */
+:is(.ip-framehead, .ip-viewbar) .ip-seg { background: var(--ip-fill-hover); }
+/* The tools float at the bottom centre of the canvas: one island, element tools only. */
+.ip-tools {
+  position: absolute; left: 50%; bottom: var(--ip-space-16); transform: translateX(-50%); z-index: var(--ip-z-canvas-overlay);
+  display: flex; align-items: center; gap: var(--ip-space-2); height: var(--ip-bar); padding: 0 var(--ip-space-4);
+  background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+}
+.ip-tools .ip-seg { gap: var(--ip-space-2); padding: 0; background: transparent; }
+.ip-tools .ip-toggle { min-height: var(--ip-control-lg); color: var(--ip-text-2); background: transparent; border-radius: var(--ip-radius-md); }
+.ip-tools .ip-toggle:not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: var(--ip-hover); }
+/* The active tool is the one control that takes the accent: it is "where you are". */
+.ip-tools.ip-tools .ip-toggle[aria-pressed="true"],
+.ip-tools.ip-tools .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { color: var(--ip-on-accent); background-color: var(--ip-accent); }
+.ip-tools.ip-tools .ip-toggle { box-shadow: none; }
+.ip-tools.ip-tools .ip-toggle:focus-visible { box-shadow: var(--ip-focus-ring); }
+
+/* ---------- Left panel (§10.6): the System views and the Pages head ---------- */
+.ip-system-views { display: flex; padding: var(--ip-space-4) var(--ip-panel-pad-x) var(--ip-space-8); }
+.ip-system-views .ip-seg { flex: 1 1 0; }
+.ip-system-views .ip-toggle { flex: 1 1 0; }
+.ip-pages-head { display: flex; align-items: center; justify-content: space-between; padding: var(--ip-space-4) var(--ip-space-8) 0 var(--ip-panel-pad-x); }
+
+/* ---------- The comet (#1331, Ink v8 I3): the agent at work. One bright head runs round the outline of whatever the
+   agent is making, a violet-to-cyan tail over a faint resting ring, a lap every 1.5s (the prototype's .ip-spark). It is
+   on Inspa's own surfaces only: anything with .ip-spark, the running prompt, a generating option, a screen being edited,
+   the dock's composer while an edit runs, an option being remade. Never a fill, never at rest. ---------- */
+:where(.ip-spark) { position: relative; }
+.ip-thread-entry[data-status="running"], .ip-tile-preview--pending, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview, .ip-screen[data-working] > .ip-screen-body, .ip-dock .ip-promptbar:has(.ip-composer-card[data-running]) { position: relative; }
+.ip-thread-entry[data-status="running"] { border-color: transparent; }
+.ip-spark::after, .ip-thread-entry[data-status="running"]::after, .ip-tile-preview--pending::after, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview::after, .ip-screen[data-working] > .ip-screen-body::after, .ip-dock .ip-promptbar:has(.ip-composer-card[data-running])::after {
+  content: ""; position: absolute; inset: -2px; z-index: 1; padding: 2px; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(from var(--ip-spark-angle), var(--ip-agent-soft) 0 58%, color-mix(in srgb, var(--ip-spark-1) 55%, transparent) 72%, var(--ip-spark-2) 88%, white 93%, var(--ip-spark-3) 95%, var(--ip-agent-soft) 97%);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ip-spark-2) 70%, transparent));
+  -webkit-mask: linear-gradient(var(--ip-text) 0 0) content-box, linear-gradient(var(--ip-text) 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(var(--ip-text) 0 0) content-box exclude, linear-gradient(var(--ip-text) 0 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ip-spark::after, .ip-thread-entry[data-status="running"]::after, .ip-tile-preview--pending::after, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview::after, .ip-screen[data-working] > .ip-screen-body::after, .ip-dock .ip-promptbar:has(.ip-composer-card[data-running])::after { animation: ip-comet 1.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
+}
+@keyframes ip-comet { to { --ip-spark-angle: 360deg; } }
+
+/* ---------- The shimmer (Ink v8): the words of what the agent is doing right now, with light passing through them
+   (the prototype's .ip-shimmer): the run strip's step, a screen's step on the canvas, a running prompt's last line, a
+   generating option's line, a file of a parallel edit. Plain text with reduced motion. ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .ip-shimmer, .ip-screen-working > span:last-child, .ip-tile-progress, .ip-tile-regen, .ip-thread-entry[data-status="running"] .ip-thread-progress > li:last-child, .ip-group[data-state="running"] .ip-group-step {
+    background: linear-gradient(90deg, var(--ip-text-2) 35%, var(--ip-text) 50%, var(--ip-text-2) 65%) 0 0 / 300% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: ip-text-shimmer 1800ms linear infinite;
+  }
+  .ip-activity-running .ip-shimmer { background-image: linear-gradient(90deg, color-mix(in srgb, var(--ip-inverse-text) 55%, transparent) 35%, var(--ip-inverse-text) 50%, color-mix(in srgb, var(--ip-inverse-text) 55%, transparent) 65%); }
+  .ip-activity-spin { display: inline-block; animation: ip-spin 900ms steps(4) infinite; }
+}
+@keyframes ip-text-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes ip-spin { to { transform: rotate(90deg); } }
+
+/* ---------- Y2K kit (#1341, #1342): accents with one job each, never on a control at rest ---------- */
+/* Sticker: the one place the holo is a fill. One per screen, for a first or for something new. */
+.ip-sticker {
+  display: inline-flex; align-items: center; gap: var(--ip-space-6); flex: none; height: 24px; padding: 0 var(--ip-space-8);
+  font-family: var(--ip-mono); font-size: var(--ip-fs-xs); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--ip-foil-ink);
+  background: linear-gradient(115deg, var(--ip-foil-1), var(--ip-foil-2) 45%, var(--ip-foil-3) 80%, var(--ip-foil-1));
+  border-radius: var(--ip-radius-sm); box-shadow: inset 0 0 0 1px var(--ip-foil-ink), 2px 2px 0 var(--ip-foil-ink); transform: rotate(-2deg);
+}
+/* Marquee: marching ants for a drag-select, stepping four frames. */
+.ip-marquee {
+  position: absolute; pointer-events: none; background-color: var(--ip-accent-soft);
+  background-image: linear-gradient(90deg, var(--ip-accent) 50%, transparent 0), linear-gradient(90deg, var(--ip-accent) 50%, transparent 0), linear-gradient(0deg, var(--ip-accent) 50%, transparent 0), linear-gradient(0deg, var(--ip-accent) 50%, transparent 0);
+  background-size: 8px 1px, 8px 1px, 1px 8px, 1px 8px; background-position: 0 0, 0 100%, 0 0, 100% 0; background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ip-marquee { animation: ip-ants 480ms steps(4) infinite; }
+}
+@keyframes ip-ants { to { background-position: 8px 0, -8px 100%, 0 -8px, 100% 8px; } }
+
+/* ---------- Right panel (§10.3): the composer is docked under both tabs, and never takes the whole panel ---------- */
+.ip-panel--right .ip-panel-body { min-height: 30%; }
+.ip-panel--right .ip-promptbar { min-height: 0; max-height: 60%; overflow-y: auto; }
+
+/* ---------- Pixel icons (#1340): 16-grid bitmaps as masks, for empty panels only, at whole multiples of 16 ---------- */
+.ip-px { display: block; flex: none; width: var(--ip-space-32); height: var(--ip-space-32); margin-bottom: var(--ip-space-8); color: var(--ip-muted); background: currentColor; image-rendering: pixelated; }
+.ip-px-pointer { -webkit-mask: url("./assets/pixel/pointer.svg") center / contain no-repeat; mask: url("./assets/pixel/pointer.svg") center / contain no-repeat; }
+.ip-px-history { -webkit-mask: url("./assets/pixel/history.svg") center / contain no-repeat; mask: url("./assets/pixel/history.svg") center / contain no-repeat; }
+.ip-px-options { -webkit-mask: url("./assets/pixel/options.svg") center / contain no-repeat; mask: url("./assets/pixel/options.svg") center / contain no-repeat; }
+.ip-px-note { -webkit-mask: url("./assets/pixel/note.svg") center / contain no-repeat; mask: url("./assets/pixel/note.svg") center / contain no-repeat; }
+.ip-px-screen { -webkit-mask: url("./assets/pixel/screen.svg") center / contain no-repeat; mask: url("./assets/pixel/screen.svg") center / contain no-repeat; }
+
+/* ---------- Top bar: the session's Undo and Redo are icon buttons ---------- */
+.ip-undo-redo { display: inline-flex; align-items: center; gap: var(--ip-space-2); }
+.ip-undo-redo .ip-icon-btn { width: var(--ip-control-md); height: var(--ip-control-md); }
+.ip-tools .ip-toggle { min-width: var(--ip-control-lg); padding: 0 var(--ip-space-8); }
+
+/* ---------- A generating option (#1334, Ink v8 I2): a clean sheet with the page's shape building in, under the comet. ---------- */
+.ip-tile-preview--pending { overflow: hidden; background: var(--ip-bg); }
+
+/* ---------- Canvas home (§10.2): the same top bar and floating tools as the editor ---------- */
+.ip-home { position: relative; }
+.ip-tools--home { height: auto; min-height: var(--ip-bar); max-width: calc(100% - var(--ip-space-32)); flex-wrap: wrap; gap: var(--ip-space-4); padding: var(--ip-space-4); }
+.ip-tools--home .ip-canvas-add, .ip-tools--home .ip-canvas-new-screen { display: inline-flex; align-items: center; gap: var(--ip-space-4); }
+.ip-tools--home .ip-canvas-arrange { background: transparent; }
+
+/* ---------- The design check on the screen (§10.5): one chip in the frame header ---------- */
+.ip-check-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 500; white-space: nowrap; border-radius: var(--ip-radius-sm); }
+.ip-check-chip { background: var(--ip-bg); }
+.ip-check-chip[data-state="ok"] { color: var(--ip-ok); }
+.ip-check-chip[data-state="warn"] { color: var(--ip-warn); }
+
+/* Changes (#1345): a prompt drawn inside its step's row. The row has the title, chip and actions. */
+.ip-thread-entry--row { margin: var(--space-1) 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+
+/* Hand off succeeded (#1335): one spark sweep across the result, once. */
+.ip-sweep { position: relative; overflow: hidden; }
+.ip-sweep > .ip-sticker { margin-bottom: var(--space-2); }
+.ip-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--ip-spark-1), var(--ip-spark-2), var(--ip-spark-3), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ip-sweep::after { animation: ip-sweep 900ms var(--ease-standard) 1; }
+}
+@keyframes ip-sweep {
+  0% { transform: translateX(-100%); opacity: 0; }
+  20% { opacity: 0.35; }
+  100% { transform: translateX(260%); opacity: 0; }
+}
+
+/* ---------- Menus (ui-revamp §10.1, §10.2): a quiet trigger and one floating surface ---------- */
+.ip-menu { position: relative; display: inline-flex; flex: none; }
+.ip-menu-trigger {
+  display: inline-flex; align-items: center; gap: var(--ip-space-2); min-height: var(--ip-control-sm); padding: 0 var(--ip-space-6);
+  font: inherit; font-size: var(--ip-fs-sm); font-weight: 400; color: var(--ip-text-2); white-space: nowrap;
+  background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-menu-trigger:not(:disabled):hover, .ip-menu[data-open] > .ip-menu-trigger { color: var(--ip-text); background: var(--ip-fill-hover); }
+.ip-menu-trigger > svg:last-child { width: 12px; height: 12px; color: var(--ip-muted); }
+.ip-menu-pop {
+  display: none; position: absolute; top: calc(100% + var(--ip-space-4)); left: 0; z-index: var(--ip-z-popover);
+  flex-direction: column; gap: var(--ip-space-2); min-width: 200px; padding: var(--ip-space-4);
+  color: var(--ip-text); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+}
+.ip-menu-pop[data-align="end"] { left: auto; right: 0; }
+.ip-menu[data-open] > .ip-menu-pop { display: flex; }
+/* Inside a menu, a segmented group is a list and its toggles are menu items; the chosen one has a tick. */
+.ip-menu-pop .ip-seg, .ip-menu-pop .ip-viewbar { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; background: none; border: 0; }
+.ip-menu-pop .ip-seg .ip-toggle {
+  justify-content: flex-start; width: 100%; min-height: var(--ip-row); padding: 0 var(--ip-space-8);
+  font-size: var(--ip-fs-sm); font-weight: 400; color: var(--ip-text); background: transparent; border-radius: var(--ip-radius-md); box-shadow: none;
+}
+.ip-menu-pop .ip-seg .ip-toggle:not(:disabled, [aria-disabled="true"]):hover { background-color: var(--ip-hover); }
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"],
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { font-weight: 500; background-color: transparent; box-shadow: none; }
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):hover { background-color: var(--ip-hover); }
+.ip-menu-pop .ip-seg .ip-toggle[aria-pressed="true"]::after { content: "\2713" / ""; margin-left: auto; padding-left: var(--ip-space-12); color: var(--ip-text-2); }
+.ip-menu-pop .ip-seg.ip-zoom { flex-direction: row; align-items: center; margin-top: var(--ip-space-2); padding-top: var(--ip-space-4); border-top: 1px solid var(--ip-border); border-radius: 0; }
+.ip-menu-pop .ip-seg.ip-zoom .ip-toggle { justify-content: center; width: auto; flex: 1 1 0; }
+.ip-menu-pop .ip-seg.ip-zoom .ip-toggle::after { content: none; }
+.ip-menu-note { margin: 0; padding: var(--ip-space-4) var(--ip-space-8) var(--ip-space-6); max-width: 260px; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); white-space: normal; }
+.ip-path-slot { display: block; min-width: 240px; max-width: 420px; padding: var(--ip-space-4) var(--ip-space-8); }
+.ip-path-slot:empty::before { content: "No parent elements"; font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-view-slot { display: inline-flex; }
+
+/* The frame header is one quiet row (§10.2). */
+.ip-canvasbar { padding: var(--ip-space-6) var(--ip-space-16) 0; }
+.ip-framehead { gap: var(--ip-space-2); flex-wrap: nowrap; min-height: var(--ip-control-md); color: var(--ip-text-2); white-space: nowrap; }
+.ip-framehead-name { margin-right: var(--ip-space-6); font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text); font-family: var(--ip-mono); }
+.ip-framehead .ip-viewswitch { margin-left: var(--ip-space-6); }
+.ip-menu-trigger.ip-check-chip { gap: var(--ip-space-4); height: var(--ip-control-sm); background: none; }
+.ip-menu-trigger.ip-check-chip > span:not(.ip-sr-only) { display: inline-flex; align-items: center; gap: var(--ip-space-4); }
+.ip-menu-trigger.ip-check-chip[data-state="ok"] { color: var(--ip-ok); }
+.ip-menu-trigger.ip-check-chip[data-state="warn"] { color: var(--ip-warn); }
+.ip-menu-trigger.ip-check-chip svg { width: 14px; height: 14px; color: inherit; }
+
+/* Breadcrumb parts with icons. */
+.ip-crumb { display: inline-flex; align-items: center; gap: var(--ip-space-4); }
+.ip-crumb > svg { width: 12px; height: 12px; color: var(--ip-muted); }
+.ip-crumb .ip-crumb-icon { width: 14px; height: 14px; color: var(--ip-component); }
+.ip-route .ip-icon-btn:disabled { display: none; }
+
+/* ---------- The composer (PromptComposer): the chip, then one card with the field and a bar ---------- */
+.ip-panel--right .ip-promptbar { gap: var(--ip-space-8); padding: var(--ip-space-12); }
+.ip-composer-head { display: flex; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-composer-head > .ip-chip { flex: 0 1 auto; min-width: 0; }
+.ip-composer-head > .ip-menu { margin-left: auto; }
+.ip-promptbar .ip-chip { align-self: flex-start; max-width: 100%; min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-md); }
+.ip-promptbar .ip-chip--empty { color: var(--ip-muted); background: none; padding-left: 0; }
+.ip-composer-card { position: relative; display: flex; flex-direction: column; gap: var(--ip-space-6); padding: var(--ip-space-6); background: var(--ip-fill); border-radius: var(--ip-radius-lg); }
+.ip-composer-card .ip-input,
+.ip-composer-card input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); padding: var(--ip-space-4) var(--ip-space-6); font-size: var(--ip-fs-md); background: none; border: 0; box-shadow: none; }
+.ip-composer-card .ip-input:focus-visible:focus-visible { box-shadow: var(--ip-focus-ring-inset); }
+.ip-composer-card .ip-promptrow { gap: var(--ip-space-2); flex-wrap: nowrap; }
+.ip-composer-card .ip-attach-btn { min-width: var(--ip-control-sm); min-height: var(--ip-control-sm); padding: 0 var(--ip-space-4); color: var(--ip-text-2); background: none; }
+.ip-composer-card .ip-attach-btn:not(:disabled):hover { color: var(--ip-text); background-color: var(--ip-fill-hover); }
+.ip-composer-card .ip-options { min-height: var(--ip-control-sm); margin-left: var(--ip-space-4); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); background-color: var(--ip-raise); box-shadow: var(--ip-shadow-sm); }
+.ip-composer-card .ip-review { font-size: var(--ip-fs-xs); color: var(--ip-text-2); white-space: nowrap; }
+.ip-composer-card .ip-preview-btn { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); }
+.ip-send.ip-send { flex: none; width: var(--ip-control-md); min-width: 0; height: var(--ip-control-md); min-height: 0; padding: 0; margin-left: auto; border-radius: var(--ip-radius-full); }
+.ip-composer-card .ip-attach:not(:has(*:not([hidden]))) { display: none; }
+.ip-composer-card .ip-recipes:not(:has(.ip-recipe, .ip-recipe-save, .ip-recipe-note, .ip-recipe-add:not(:disabled))) { display: none; }
+.ip-composer-card .ip-recipes { padding: 0 var(--ip-space-4); }
+/* A recipe names the scope it expects (#1381): a quiet tag after its name. */
+.ip-recipe-scope { margin-left: var(--ip-space-6); font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-composer-card .ip-refining { background: none; border: 0; padding: 0 var(--ip-space-6); }
+/* The scope choice is a compact segmented row. */
+.ip-promptbar .ip-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-2) var(--ip-space-8); margin: 0; padding: 0; border: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-promptbar .ip-scope-option { gap: var(--ip-space-4); }
+.ip-promptbar .ip-scope-option input { accent-color: var(--ip-primary); }
+/* The status line: plain while running, an error in danger. The result of a finished edit is on its change. */
+.ip-panel-foot .ip-status { font-size: var(--ip-fs-xs); }
+.ip-panel-foot .ip-status:is([data-state="done"], [data-state="pending"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ip-panel-foot:has(.ip-status:is([data-state="done"], [data-state="pending"])):not(:has(.ip-cancel)) { padding: 0; border: 0; min-height: 0; }
+
+/* ---------- Changes (§10.3): one row per change. The current one is open; older ones are one line. ---------- */
+.ip-history { padding: var(--ip-space-4) var(--ip-space-8); }
+.ip-history-list { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.ip-history-step.ip-history-step { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: var(--ip-space-2) var(--ip-space-4); border: 0; border-radius: var(--ip-radius-md); }
+.ip-history-step:hover { background: var(--ip-hover); }
+.ip-history-step[data-open] { padding-bottom: var(--ip-space-8); background: var(--ip-bg-raised); }
+.ip-history-step[data-current] { border: 0; }
+.ip-history-row { display: flex; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-history-toggle { display: inline-grid; place-items: center; flex: none; width: var(--ip-control-sm); min-width: 0; height: var(--ip-control-sm); min-height: 0; padding: 0; color: var(--ip-muted); background: none; border: 0; border-radius: var(--ip-radius-md); }
+button.ip-history-toggle:hover { color: var(--ip-text); background: var(--ip-fill-hover); }
+.ip-history-jump.ip-history-jump { flex: 1 1 0; min-width: 0; min-height: var(--ip-control-md); flex-direction: column; align-items: stretch; justify-content: center; gap: 0; padding: 0 var(--ip-space-4); font-size: var(--ip-fs-sm); font-weight: 400; white-space: normal; text-align: left; background: none; border: 0; border-radius: var(--ip-radius-md); opacity: 1; }
+.ip-history-jump:not(:disabled):hover { background: none; }
+.ip-history-head { display: flex; align-items: center; gap: var(--ip-space-6); min-width: 0; }
+.ip-history-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ip-history-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-text); }
+.ip-history-step[data-open] .ip-history-title { font-weight: 600; white-space: normal; }
+.ip-history-current { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ip-history-undone { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-history-step[data-undone] { opacity: 1; }
+.ip-history-step[data-undone] .ip-history-title { color: var(--ip-muted); text-decoration: line-through; }
+.ip-history-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4) var(--ip-space-6); padding: var(--ip-space-2) 0 var(--ip-space-4); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-history-step:not([data-open]) .ip-history-meta, .ip-history-step:not([data-open]) .ip-history-body { display: none; }
+.ip-history-chip { max-width: 100%; padding: 0 var(--ip-space-6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-text-2); background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-sm); }
+.ip-history-more-btn { flex: none; opacity: 0; }
+.ip-history-step:hover .ip-history-more-btn, .ip-history-step[data-open] .ip-history-more-btn, .ip-history-more-btn:focus-visible, .ip-menu[data-open] > .ip-history-more-btn { opacity: 1; }
+.ip-history-body { display: flex; flex-direction: column; gap: var(--ip-space-6); min-width: 0; padding: 0 var(--ip-space-4) 0 calc(var(--ip-control-sm) + var(--ip-space-8)); }
+.ip-history-body:empty { display: none; }
+/* Row actions are menu items. */
+.ip-menu-pop .ip-history-drop { justify-content: flex-start; width: 100%; min-height: var(--ip-row); margin: 0; padding: 0 var(--ip-space-8); font-size: var(--ip-fs-sm); font-weight: 400; background: none; }
+.ip-menu-pop .ip-history-drop:not(:disabled):hover { background: var(--ip-hover); }
+/* The prompt's detail inside its row: plain, no card of its own. */
+.ip-thread-entry--row { gap: var(--ip-space-4); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-thread-entry--row .ip-thread-status strong { font-weight: 500; color: var(--ip-text); }
+.ip-thread-entry--row .ip-thread-actions button { background: var(--ip-bg); }
+/* The last edit's result in the current row: the check first, quiet. */
+.ip-history-body .ip-insp-result { display: flex; flex-direction: column; gap: var(--ip-space-6); font-size: var(--ip-fs-xs); }
+.ip-history-body .ip-insp-result:empty { display: none; }
+.ip-history-body .ip-warning { margin: 0; padding: var(--ip-space-6) var(--ip-space-8); font-size: var(--ip-fs-xs); border: 0; border-radius: var(--ip-radius-md); }
+/* Buttons inside a change sit on paper, so text on them (diff counts) keeps AA contrast. */
+.ip-history-body button { background: var(--ip-bg); }
+.ip-history-body button:not(:disabled):hover { background: var(--ip-fill); }
+/* Scope as two pills. */
+.ip-promptbar .ip-scope-where, .ip-promptbar .ip-scope-uses { color: var(--ip-muted); }
+.ip-history-row { align-items: flex-start; }
+.ip-history-actions { display: flex; flex-wrap: wrap; gap: var(--ip-space-4); }
+.ip-history-actions .ip-history-undo { background: none; color: var(--ip-text-2); }
+.ip-history-body .ip-edit-files, .ip-history-body ul { min-width: 0; overflow-wrap: anywhere; }
+.ip-history-body li { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-composer-card .ip-promptrow::before { display: none; }
+/* Scope: two pills, the details are in each one's tooltip. */
+.ip-promptbar .ip-scope { display: inline-flex; flex-wrap: nowrap; gap: var(--ip-space-2); padding: 1px; align-self: flex-start; max-width: 100%; background: var(--ip-fill); border-radius: var(--ip-radius-md); }
+.ip-promptbar .ip-scope-legend, .ip-promptbar .ip-scope-where, .ip-promptbar .ip-scope-uses { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ip-promptbar .ip-scope-option { position: relative; min-height: calc(var(--ip-control-sm) - 2px); padding: 0 var(--ip-space-8); color: var(--ip-text-2); border-radius: var(--ip-radius-sm); white-space: nowrap; }
+.ip-promptbar .ip-scope-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ip-promptbar .ip-scope-option:has(input:checked) { font-weight: 500; color: var(--ip-text); background: var(--ip-raise); box-shadow: var(--ip-shadow-sm); }
+.ip-promptbar .ip-scope-option:has(input:focus-visible) { box-shadow: var(--ip-focus-ring); }
+
+/* ---------- Layers: a find field, then rows with an icon for what each one is ---------- */
+.ip-layers-find { position: relative; gap: var(--ip-space-4); padding: var(--ip-space-4) var(--ip-space-12) var(--ip-space-6); }
+.ip-find-icon { position: absolute; left: calc(var(--ip-space-12) + var(--ip-space-8)); top: 50%; display: inline-flex; color: var(--ip-muted); transform: translateY(-50%); pointer-events: none; }
+.ip-find-icon svg { width: 14px; height: 14px; }
+.ip-layers-find .ip-layers-find-input { padding-left: calc(var(--ip-space-8) + 14px + var(--ip-space-6)); }
+.ip-layers-find .ip-menu-pop .ip-link-btn { justify-content: flex-start; width: 100%; min-height: var(--ip-row); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-sm); color: var(--ip-text); text-decoration: none; background: none; border-radius: var(--ip-radius-md); }
+.ip-layers-find .ip-menu-pop .ip-link-btn:hover { background: var(--ip-hover); }
+.ip-layers-find .ip-menu-pop .ip-link-btn[aria-pressed="true"]::after { content: "\2713" / ""; margin-left: auto; color: var(--ip-text-2); }
+.ip-layer-twisty { display: inline-grid; place-items: center; min-width: 0; min-height: 0; padding: 0; color: var(--ip-muted); background: none; border: 0; }
+.ip-layer-twisty svg { width: 12px; height: 12px; }
+.ip-layer-icon { display: inline-grid; place-items: center; width: 16px; color: var(--ip-muted); }
+.ip-layer-icon svg { width: 14px; height: 14px; }
+.ip-layer--component .ip-layer-label { color: var(--ip-component); }
+.ip-layer-label { font-size: var(--ip-fs-sm); }
+
+/* The app sits on the canvas with air around it and its edge in its shadow. */
+.ip-canvas-scroll { padding: var(--ip-space-8) var(--ip-space-16) 0; }
+.ip-frame-box[data-viewport="fit"] { border-radius: var(--ip-radius-lg) var(--ip-radius-lg) 0 0; box-shadow: var(--ip-shadow-sm); }
+/* A warning inside a change is a line, not a box. */
+.ip-history-body .ip-warning { padding: 0; background: none; }
+.ip-history-body .ip-warning ul { margin: var(--ip-space-2) 0 0; padding-left: var(--ip-space-16); color: var(--ip-text-2); }
+.ip-history-body .ip-thread-log { font-size: var(--ip-fs-xs); }
+
+.ip-layers-find { position: sticky; top: 0; z-index: var(--ip-z-raised); background: var(--ip-bg); }
+/* Empty states: the pixel icon, the state, then what to do. Centred, quiet. */
+.ip-placeholder { display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-6); padding: var(--ip-space-32) var(--ip-space-16) var(--ip-space-24); text-align: center; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-text-2); }
+.ip-placeholder > .ip-px { order: -1; margin-bottom: var(--ip-space-4); color: var(--ip-muted); }
+.ip-placeholder strong { font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text); }
+.ip-placeholder p { margin: 0; max-width: 28ch; }
+
+/* The live mark opens the agent's status (§10.4). */
+.ip-menu-trigger.ip-live-btn { width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; justify-content: center; }
+.ip-live-pop { display: flex; flex-direction: column; gap: var(--ip-space-8); width: 300px; padding: var(--ip-space-8); font-size: var(--ip-fs-sm); white-space: normal; }
+.ip-live-pop-head { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ip-live-pop-head strong { font-weight: 600; }
+.ip-live-pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ip-space-8); min-width: 0; color: var(--ip-text-2); }
+.ip-live-pop-row > span:first-child { flex: 1 1 0; min-width: 0; color: var(--ip-text); }
+.ip-live-pop-url > span:first-child { color: var(--ip-text-2); }
+.ip-live-pop-url code { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- The canvas home at session level (§10.1, §10.6): a Screens outline beside the canvas ---------- */
+.ip-home-main { display: flex; flex: 1 1 0; min-height: 0; }
+.ip-home-main > .ip-canvas-space { min-width: 0; }
+.ip-home-outline .ip-panel-head { padding: 0 var(--ip-space-12); }
+.ip-outline-title { font-size: var(--ip-fs-sm); font-weight: 600; }
+.ip-outline { display: flex; flex-direction: column; margin: 0; padding: 0 var(--ip-space-8); list-style: none; }
+.ip-outline-row { justify-content: flex-start; gap: var(--ip-space-8); width: 100%; min-height: var(--ip-row); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-sm); font-weight: 400; background: none; border-radius: var(--ip-radius-md); }
+.ip-outline-row:hover { background: var(--ip-hover); }
+.ip-outline-row[aria-current] { background: var(--ip-selected); }
+.ip-outline-row svg { flex: none; width: 14px; height: 14px; color: var(--ip-muted); }
+.ip-outline-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.ip-outline-meta { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-outline-label { padding: var(--ip-space-12) var(--ip-space-16) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-muted); }
+/* A screen's header on the canvas is quiet text; its actions show when you point at it or select it. */
+.ip-screen-title .ip-link-btn { opacity: 0; }
+.ip-screen:hover .ip-screen-title .ip-link-btn, .ip-screen[data-selected] .ip-screen-title .ip-link-btn, .ip-screen-title .ip-link-btn:focus-visible, .ip-screen-title .ip-link-btn[aria-pressed="true"], .ip-screen-title .ip-link-btn[aria-expanded="true"] { opacity: 1; }
+@media (max-width: 900px) { .ip-home-outline { display: none; } }
+/* The composer never scrolls sideways: its bar wraps before it overflows. */
+.ip-panel--right .ip-promptbar { overflow-x: hidden; }
+.ip-promptbar > * { min-width: 0; max-width: 100%; }
+.ip-composer-card .ip-promptrow { flex-wrap: wrap; row-gap: var(--ip-space-4); }
+.ip-composer-card .ip-input { width: 100%; min-width: 0; }
+.ip-promptbar .ip-scope-option { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Design tab: the selection's name leads; sections never squash ---------- */
+.ip-insp > *, .ip-insp .ip-box { flex-shrink: 0; }
+.ip-insp > .ip-tokens-head > strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ip-insp > .ip-tokens-head .ip-tokens-sub { font-family: var(--ip-mono); font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text); }
+.ip-insp .ip-link-btn { justify-content: flex-start; }
+.ip-box-tag { text-transform: none; letter-spacing: 0; }
+
+/* ---------- The handoff sheet (§10.5): the check first, then what is sent; Cancel and one primary ---------- */
+.ip-sheet { gap: var(--ip-space-12); padding: var(--ip-space-16) var(--ip-space-16) var(--ip-space-12); border: 0; border-radius: var(--ip-radius-xl); box-shadow: var(--ip-shadow-lg); }
+.ip-sheet .ip-compare-title { font-size: var(--ip-fs-lg); font-weight: 600; }
+.ip-sheet-session { font-weight: 400; color: var(--ip-text-2); }
+.ip-sheet-foot { justify-content: flex-end; gap: var(--ip-space-8); padding-top: var(--ip-space-4); }
+.ip-sheet-foot .ip-note { margin-right: auto; }
+.ip-sheet-cancel { min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); font-size: var(--ip-fs-sm); background: none; }
+.ip-sheet .ip-handoff svg { width: 14px; height: 14px; }
+.ip-sheet-steps { margin: 0; padding: var(--ip-space-8) var(--ip-space-12); border: 0; border-radius: var(--ip-radius-lg); background: var(--ip-bg-raised); }
+.ip-sheet-steps legend { float: left; width: 100%; padding: 0 0 var(--ip-space-4); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); }
+.ip-sheet-step { clear: both; }
+
+/* ---------- Options (VariantTile, §10.7): a tile is a card with its edge in its shadow ---------- */
+.ip-board .ip-tile { gap: var(--ip-space-8); padding: var(--ip-space-8); border: 0; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-sm); outline-color: transparent; }
+.ip-board .ip-tile:is(:hover, :focus-within) { box-shadow: var(--ip-shadow-md); }
+.ip-board .ip-tile-chip, .ip-board .ip-tile-chip--original { gap: var(--ip-space-6); padding: 0 var(--ip-space-8) 0 0; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); border: 0; }
+.ip-board .ip-tile-chip strong { display: inline-grid; place-items: center; min-width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font-family: var(--ip-font); font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text); background: var(--ip-fill-pressed); border-radius: var(--ip-radius-sm); }
+.ip-tile-state { padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; line-height: var(--ip-lh-md); border-radius: var(--ip-radius-sm); }
+.ip-tile-progress { padding: var(--ip-space-2) var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-text-2); border: 0; border-radius: var(--ip-radius-sm); }
+.ip-board-status { padding: var(--ip-space-8) var(--ip-space-12); font-size: var(--ip-fs-sm); color: var(--ip-text-2); background: none; border: 0; }
+.ip-board .ip-tile-preview { border: 0; border-radius: var(--ip-radius-md); box-shadow: inset 0 0 0 1px var(--ip-border); overflow: hidden; }
+.ip-board .ip-tile .ip-tile-direction { margin: 0; font-size: var(--ip-fs-sm); font-weight: 600; }
+/* A warning's heading inside a change reads in ink (the icon keeps the warn colour): AA on the raised row. */
+.ip-history-body .ip-guard-head { color: var(--ip-text); }
+
+/* Every new control shows the ring. */
+:is(.ip-menu-trigger, .ip-history-toggle, .ip-outline-row, .ip-history-actions button, .ip-sheet-cancel, .ip-live-pop button):focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+
+/* ---------- Sessions (#1378): the Sessions view, starred changes and the canvas's session filter ----------
+   A card per session. The status badge is read-only (the server derives it from the handoff and the PR):
+   neutral for a draft, ink for in review, --ip-ok once approved or shipped, --ip-warn for "Changed since handoff". */
+.ip-crumb-sessions { flex: none; width: var(--ip-control-sm); height: var(--ip-control-sm); min-height: 0; padding: 0; color: var(--ip-muted); background: none; }
+.ip-crumb-sessions svg { width: 12px; height: 12px; }
+.ip-sessions { width: min(720px, 100%); }
+.ip-sessions > .ip-note { margin: 0; font-size: var(--ip-fs-sm); }
+.ip-session-cards { display: flex; flex-direction: column; gap: var(--ip-space-8); margin: 0; padding: 0; list-style: none; }
+.ip-session-card { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; padding: var(--ip-space-12); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: inset 0 0 0 1px var(--ip-border); }
+.ip-session-card[data-current] { box-shadow: inset 0 0 0 1px var(--ip-border-strong); }
+.ip-session-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); min-width: 0; }
+.ip-session-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ip-fs-md); font-weight: 600; }
+.ip-session-tag { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-session-status { display: inline-flex; flex: none; align-items: center; gap: var(--ip-space-4); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; line-height: var(--ip-lh-md); color: var(--ip-text-2); background: var(--ip-fill); border-radius: var(--ip-radius-sm); }
+.ip-session-status[data-status="in-review"] { color: var(--ip-text); background: var(--ip-fill-pressed); }
+.ip-session-status:is([data-status="approved"], [data-status="shipped"]) { color: var(--ip-ok); background: var(--ip-ok-soft); }
+.ip-session-status svg { width: 12px; height: 12px; }
+.ip-session-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4) var(--ip-space-12); margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text-2); }
+.ip-session-meta .ip-history-chip { display: inline-block; margin-right: var(--ip-space-4); vertical-align: middle; }
+.ip-session-check, .ip-session-pr { display: inline-flex; align-items: center; gap: var(--ip-space-4); }
+.ip-session-check svg, .ip-session-pr svg { flex: none; width: 14px; height: 14px; }
+.ip-session-check[data-tone="ok"] svg { color: var(--ip-ok); }
+.ip-session-check[data-tone="warn"] svg { color: var(--ip-warn); }
+.ip-session-pr { font-weight: 500; color: var(--ip-text); border-radius: var(--ip-radius-sm); }
+a.ip-session-pr { text-decoration: underline; text-underline-offset: 2px; }
+a.ip-session-pr:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-session-changed { padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; line-height: var(--ip-lh-md); color: var(--ip-warn); background: var(--ip-warn-soft); border-radius: var(--ip-radius-sm); }
+.ip-session-stars { display: flex; flex-direction: column; gap: var(--ip-space-4); margin: 0; padding: 0; list-style: none; font-size: var(--ip-fs-sm); }
+.ip-session-stars li { display: flex; align-items: baseline; gap: var(--ip-space-6); min-width: 0; }
+.ip-session-stars svg, .ip-history-star svg { flex: none; width: 12px; height: 12px; color: var(--ip-text-2); }
+.ip-session-star-title { font-weight: 500; }
+.ip-session-star-reason { display: block; color: var(--ip-text-2); }
+.ip-session-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4); }
+.ip-session-actions .ip-link-btn { min-height: var(--ip-control-md); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-sm); }
+.ip-session-confirm { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-8) var(--ip-space-12); background: var(--ip-warn-soft); border-radius: var(--ip-radius-md); }
+.ip-session-confirm p { margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text); }
+.ip-session-rename, .ip-star-form { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-session-rename input.ip-input, .ip-star-form input.ip-input { flex: 1 1 140px; min-height: var(--ip-control-md); padding: var(--ip-space-4) var(--ip-space-8); font-size: var(--ip-fs-sm); }
+.ip-session-card .ip-warning, .ip-sessions > .ip-warning { margin: 0; font-size: var(--ip-fs-sm); font-weight: 400; }
+.ip-session-card .ip-note { margin: 0; font-size: var(--ip-fs-xs); }
+/* A starred change in History: the star beside its title, its one-line reason in the row. */
+.ip-history-star { display: inline-grid; flex: none; place-items: center; width: var(--ip-control-sm); height: var(--ip-control-sm); }
+.ip-history-star-reason { margin: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+/* The canvas home's session filter: the screens the session didn't change step back; nothing is hidden. */
+.ip-outline-filter { display: flex; align-items: flex-start; gap: var(--ip-space-8); padding: var(--ip-space-4) var(--ip-space-16) var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-text-2); cursor: pointer; }
+.ip-outline-row[data-dim] .ip-outline-name { color: var(--ip-muted); }
+.ip-screen[data-dim] { opacity: 0.35; }
+/* ---------- Direct write (#1373): the preview chip in the composer, before sending ---------- */
+.ip-direct-chip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ip-space-2) var(--ip-space-6); min-width: 0; margin: 0 var(--ip-space-4); padding: var(--ip-space-4) var(--ip-space-8); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-md); color: var(--ip-text-2); background: var(--ip-raise); border-radius: var(--ip-radius-md); box-shadow: var(--ip-shadow-sm); }
+.ip-direct-chip-label { flex: none; font-weight: 600; color: var(--ip-text); }
+/* The change is the point: it takes its own line in a narrow panel and wraps instead of being cut. */
+.ip-direct-chip-change { order: 1; flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-text); background: none; }
+.ip-direct-chip-hint { flex: none; margin-left: auto; white-space: nowrap; }
+/* ---------- The omnibar (#1357, ui-revamp §11.1 to §11.3): the command palette with chips for what it
+   acts on, two fixed rows (Ask, Ticket), then Commands and Find under quiet headings, and a line of keys.
+   Its base (the panel, the input, a row) is the palette's in styles.css. ---------- */
+.ip-omni { width: min(640px, calc(100% - var(--ip-space-32))); }
+.ip-omni-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4); min-width: 0; padding: var(--ip-space-8) var(--ip-space-12) 0; }
+.ip-omni-chip { display: inline-flex; align-items: center; gap: var(--ip-space-4); min-width: 0; max-width: 100%; min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-text-2); background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-md); cursor: pointer; }
+.ip-omni-chip:last-of-type { font-weight: 600; color: var(--ip-text); }
+.ip-omni-chip:hover:not(:disabled) { background: var(--ip-fill-hover); }
+.ip-omni-chip:disabled { opacity: 1; cursor: default; }
+.ip-omni-chip:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-omni-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-omni-detail { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); font-weight: 400; color: var(--ip-text-2); }
+.ip-omni-icon { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-text-2); }
+.ip-omni-chip .ip-omni-icon { width: var(--ip-space-12); height: var(--ip-space-12); }
+.ip-omni-chip[data-level="element"] .ip-omni-icon { color: var(--ip-component); }
+/* The field: the search icon and Esc sit over the input's own padding, so its focus ring spans the row. */
+.ip-omni-field { position: relative; display: flex; align-items: center; border-bottom: 1px solid var(--ip-border); }
+.ip-omni-field > .ip-omni-icon { position: absolute; left: var(--ip-space-12); pointer-events: none; }
+.ip-omni-field > .ip-kbd { position: absolute; right: var(--ip-space-12); color: var(--ip-text-2); pointer-events: none; }
+.ip-omni-field .ip-palette-input { flex: 1; min-width: 0; padding-left: calc(var(--ip-space-12) + var(--ip-icon) + var(--ip-space-8)); padding-right: calc(var(--ip-space-32) + var(--ip-space-24)); border-bottom: 0; }
+.ip-omni .ip-palette-item[aria-selected="true"] .ip-omni-icon { color: var(--ip-text); }
+.ip-omni .ip-palette-item[data-row="ask"] .ip-omni-icon { color: var(--ip-text); }
+.ip-omni .ip-palette-item[data-row="ask"] .ip-palette-title { font-weight: 500; }
+.ip-omni-quote { font-weight: 400; color: var(--ip-text-2); }
+.ip-omni-head { padding: var(--ip-space-8) var(--ip-space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); }
+.ip-omni-foot { display: flex; align-items: center; gap: var(--ip-space-12); min-height: var(--ip-control-lg); padding: var(--ip-space-4) var(--ip-space-12); font-size: var(--ip-fs-xs); color: var(--ip-text-2); border-top: 1px solid var(--ip-border); }
+.ip-omni-note { color: var(--ip-text); }
+.ip-omni-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ip-space-4) var(--ip-space-12); margin-left: auto; }
+/* ---------- Design check on the live screen (#1376): the chip's popover lists what the page outlines ---------- */
+.ip-check { display: flex; flex-direction: column; gap: var(--ip-space-4); width: 340px; max-width: 80vw; }
+.ip-check .ip-menu-note, .ip-check-session { max-width: none; }
+.ip-check-note { margin: 0; padding: var(--ip-space-4) var(--ip-space-8); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-warn); white-space: normal; }
+.ip-check-actions { display: flex; align-items: center; gap: var(--ip-space-8); padding: 0 var(--ip-space-8) var(--ip-space-4); }
+/* The one primary of the popover: ink, never the accent. */
+.ip-check-fix-all { flex: none; min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-on-primary); background: var(--ip-primary); }
+.ip-check-fix-all:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { background-color: var(--ip-primary-hover); }
+.ip-check-aside { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); white-space: normal; }
+.ip-check-list { display: flex; flex-direction: column; gap: var(--ip-space-2); max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ip-check-row { display: flex; flex-direction: column; gap: var(--ip-space-2); padding: var(--ip-space-6) var(--ip-space-8); border-radius: var(--ip-radius-md); }
+.ip-check-row:hover, .ip-check-row[data-hot] { background: var(--ip-hover); }
+.ip-check-what { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ip-space-6); font-size: var(--ip-fs-sm); }
+.ip-check-what code { font-family: var(--ip-mono); font-weight: 500; color: var(--ip-text); }
+.ip-check-prop, .ip-check-where { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-check-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-check-where code { font-family: var(--ip-mono); }
+.ip-check-far { font-size: var(--ip-fs-xs); color: var(--ip-warn); }
+.ip-check-row-actions { display: flex; flex-wrap: wrap; gap: var(--ip-space-4); padding-top: var(--ip-space-2); }
+.ip-check-mark { color: var(--ip-text-2); background: none; }
+.ip-check-mark:not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: var(--ip-fill-hover); }
+/* Intentional values: apart and closed, never counted. */
+.ip-check-intentional { margin-top: var(--ip-space-2); padding-top: var(--ip-space-4); border-top: 1px solid var(--ip-border); }
+.ip-check-intentional > summary { display: flex; align-items: center; gap: var(--ip-space-6); min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); border-radius: var(--ip-radius-md); cursor: pointer; }
+.ip-check-intentional > summary:hover { color: var(--ip-text); background: var(--ip-hover); }
+.ip-check-intentional > summary:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-check-intentional .ip-check-row:hover { background: none; }
+.ip-check-session { margin-top: var(--ip-space-2); padding-top: var(--ip-space-6); border-top: 1px solid var(--ip-border); }
+/* Page audit and Stress test follow the check as the popover's tools. */
+.ip-menu-pop :is(.ip-check, .ip-check-session) + .ip-seg { margin-top: var(--ip-space-2); padding-top: var(--ip-space-4); border-top: 1px solid var(--ip-border); border-radius: 0; }
+/* ---------- Before and after (#1369): thumbnails on a change, the peek over the canvas, the compare's caption ---------- */
+/* On a change's row: the element (or the screen) before and after, small, side by side. */
+.ip-shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ip-space-6); max-width: 264px; }
+.ip-shot { display: flex; flex-direction: column; gap: var(--ip-space-2); min-width: 0; margin: 0; }
+.ip-shot figcaption { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); }
+.ip-history-body .ip-shot-btn, .ip-shot-skeleton, .ip-shot-none {
+  display: grid; place-items: center; width: 100%; height: 64px; padding: 0; overflow: hidden;
+  background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-md); box-shadow: inset 0 0 0 1px var(--ip-border);
+}
+.ip-shot-btn { cursor: zoom-in; }
+.ip-shot-btn img { display: block; max-width: 100%; max-height: 64px; object-fit: contain; }
+.ip-shots[data-of="screen"] .ip-shot-btn img { width: 100%; height: 64px; max-height: none; object-fit: cover; object-position: top left; }
+.ip-history-body .ip-shot-btn:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-shot-none { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-shot-skeleton { animation: ip-shot-wait 1200ms var(--ease-standard) infinite alternate; }
+}
+@keyframes ip-shot-wait { from { opacity: 1; } to { opacity: 0.45; } }
+.ip-shots-why { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-text-2); overflow-wrap: anywhere; }
+
+/* Peek before (hold B): the before shot sits exactly on the app frame. Cropped to the selection, the rest is dimmed. */
+.ip-peek-layer { position: absolute; top: 0; left: 0; z-index: var(--ip-z-raised); overflow: hidden; pointer-events: none; transform-origin: 0 0; }
+.ip-peek-layer[data-cropped] { background: var(--ip-scrim); }
+.ip-peek-clip { position: absolute; inset: 0; overflow: hidden; }
+.ip-peek-img { position: absolute; top: 0; left: 0; display: block; max-width: none; user-select: none; }
+.ip-peek-tag {
+  position: absolute; top: var(--ip-space-8); left: var(--ip-space-8); padding: var(--ip-space-2) var(--ip-space-8);
+  font-size: var(--ip-fs-xs); font-weight: 600; line-height: var(--ip-lh-sm); color: var(--ip-inverse-text);
+  background: var(--ip-inverse-bg); border-radius: var(--ip-radius-sm);
+}
+
+/* Visual compare: what both sides were shot in, under the images. */
+.ip-compare-conditions { margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text-2); text-align: center; }
+/* ---------- Change timing (#1372, ChangeTiming.tsx): the total on a change's row, the four-part bar in its details, the session's time per mode ---------- */
+.ip-timing-total { flex: none; font-size: var(--ip-fs-xs); font-variant-numeric: tabular-nums; color: var(--ip-text-2); white-space: nowrap; }
+.ip-timing { display: flex; flex-direction: column; gap: var(--ip-space-4); min-width: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-timing-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ip-space-2) var(--ip-space-8); }
+.ip-timing-head strong { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ip-text); }
+.ip-timing-bar { display: flex; gap: 1px; height: var(--ip-space-6); border-radius: var(--ip-radius-full); background: var(--ip-fill); overflow: hidden; }
+.ip-timing-seg { flex: 0 0 0; min-width: 2px; }
+.ip-timing-legend { display: flex; flex-wrap: wrap; gap: var(--ip-space-2) var(--ip-space-12); margin: 0; padding: 0; list-style: none; }
+.ip-timing-legend li { display: inline-flex; align-items: center; gap: var(--ip-space-4); white-space: nowrap; }
+.ip-timing-key { flex: none; width: var(--ip-space-6); height: var(--ip-space-6); border-radius: var(--ip-radius-sm); }
+.ip-timing-value { font-variant-numeric: tabular-nums; color: var(--ip-text); }
+/* The four parts are four steps of ink, darkest where the agent writes: no colour, so blue stays "selected". */
+:is(.ip-timing-seg, .ip-timing-key)[data-part="start"] { background: var(--ip-gray-8); }
+:is(.ip-timing-seg, .ip-timing-key)[data-part="reading"] { background: var(--ip-gray-10); }
+:is(.ip-timing-seg, .ip-timing-key)[data-part="writing"] { background: var(--ip-gray-12); }
+:is(.ip-timing-seg, .ip-timing-key)[data-part="reload"] { background: var(--ip-gray-6); }
+.ip-timing-session { margin: 0 var(--ip-space-4) var(--ip-space-6); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-timing-session summary { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-4); line-height: var(--ip-control-sm); border-radius: var(--ip-radius-sm); cursor: pointer; }
+.ip-timing-session summary:hover { background: var(--ip-fill); }
+.ip-timing-session summary:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-timing-groups { display: flex; flex-direction: column; gap: var(--ip-space-8); margin: var(--ip-space-4) 0 0; padding: 0 var(--ip-space-4); list-style: none; }
+.ip-timing-groups > li { display: flex; flex-direction: column; gap: var(--ip-space-4); min-width: 0; }
+/* ==================== Canvas home: zoom rendering, the Screens sidebar, the first run (#1366, #1365, #1374) ====================
+   canvas-home.css is pinned by styles.split.test.ts, so every rule that changes or adds to it lives in this block. */
+
+/* ---------- Zoom rendering (#1366) ---------- */
+/* The layer is a compositor layer only while the camera moves (Canvas.tsx marks it data-moving). At rest the hint is
+   gone at every zoom, so the browser draws the screens at the zoom they are shown at: sharp, never a stretched bitmap
+   (Ink v8: screens were blurry when the canvas opened zoomed out). */
+.ip-canvas-layer { will-change: auto; }
+.ip-canvas-layer[data-moving] { will-change: transform; }
+/* A screen's title and a section's name are scaled back to one size on screen (an inline transform from their
+   bottom-left corner): the title sits on its screen, the name on top of its section, and neither is clipped. */
+.ip-screen-title, .ip-section-label { position: absolute; left: 0; box-sizing: border-box; transform-origin: 0 100%; gap: var(--ip-space-8); font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); }
+.ip-screen-title { padding: 0 var(--ip-space-2); }
+.ip-section-label { bottom: 100%; padding: 0 var(--ip-space-4); }
+/* The name comes first: on a narrow screen the actions give way one by one (they wrap out of sight, whole), then
+   the details, never the name. */
+.ip-screen-name, .ip-section-name { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+:is(.ip-screen-title, .ip-section-label) .ip-screen-meta { flex: 0 1 auto; min-width: 0; margin-right: auto; }
+:is(.ip-screen-title, .ip-section-label) input { flex: 0 1 200px; min-width: 0; height: var(--ip-control-sm); }
+:is(.ip-screen-title, .ip-section-label) .ip-link-btn { flex: none; }
+.ip-title-actions { display: flex; flex: 0 1000 auto; flex-wrap: wrap; align-content: flex-start; justify-content: flex-end; gap: 0 var(--ip-space-8); min-width: 0; height: var(--ip-control-sm); overflow: hidden; }
+.ip-title-actions .ip-link-btn { height: var(--ip-control-sm); }
+/* A section's actions are quiet too: they show when you point at its name or select it. */
+.ip-section-label .ip-link-btn { opacity: 0; }
+.ip-section-label:hover .ip-link-btn, .ip-section[data-selected] .ip-section-label .ip-link-btn, .ip-section-label .ip-link-btn:focus-visible { opacity: 1; }
+
+/* ---------- The Screens sidebar (#1365, CanvasOutline.tsx) ---------- */
+.ip-home-outline .ip-panel-head { gap: var(--ip-space-2); padding: 0 var(--ip-space-4) 0 var(--ip-space-12); }
+.ip-outline--nested { padding: 0 0 0 var(--ip-space-16); }
+.ip-outline-item { position: relative; display: flex; align-items: center; min-width: 0; }
+.ip-outline-item > .ip-outline-row { flex: 1 1 0; width: auto; min-width: 0; }
+.ip-outline-twist { flex: none; }
+.ip-outline-row--section { padding-left: var(--ip-space-2); font-weight: 500; }
+.ip-outline-name { white-space: nowrap; }
+.ip-outline-meta { display: inline-flex; align-items: center; gap: var(--ip-space-6); white-space: nowrap; }
+.ip-outline-count { color: var(--ip-text-2); }
+.ip-outline-dot { flex: none; width: var(--ip-space-6); height: var(--ip-space-6); border-radius: var(--ip-radius-full); background: var(--ip-text); }
+/* A row's actions take the place of its details when you point at it, move focus into it or open its menu. */
+.ip-outline-actions { position: absolute; top: 0; right: var(--ip-space-2); bottom: 0; display: none; align-items: center; gap: var(--ip-space-2); }
+.ip-outline-item:is(:hover, :focus-within, :has([data-popup-open])) > .ip-outline-actions, .ip-outline-item--flow > .ip-outline-actions { display: inline-flex; }
+.ip-outline-item:is(:hover, :focus-within, :has([data-popup-open])) > .ip-outline-row { padding-right: calc(var(--ip-control-sm) * 3 + var(--ip-space-4)); }
+.ip-outline-item:is(:hover, :focus-within, :has([data-popup-open])) > .ip-outline-row .ip-outline-meta { display: none; }
+.ip-outline-group > .ip-outline-item:is(:hover, :focus-within, :has([data-popup-open])) > .ip-outline-row, .ip-outline-item.ip-outline-item--flow > .ip-outline-row { padding-right: calc(var(--ip-control-sm) + var(--ip-space-8)); }
+.ip-outline-item.ip-outline-item--flow > .ip-outline-row .ip-outline-meta { display: inline-flex; }
+.ip-outline-rename { display: flex; align-items: center; }
+.ip-outline-rename input { flex: 1 1 0; min-width: 0; height: var(--ip-control-sm); }
+.ip-outline-label { display: flex; align-items: center; justify-content: space-between; min-height: var(--ip-control-sm); padding-right: var(--ip-space-8); }
+.ip-outline-empty { margin: 0; padding: var(--ip-space-2) var(--ip-space-16) var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-outline-more { justify-content: flex-start; margin: var(--ip-space-4) var(--ip-space-12); }
+.ip-outline-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4); padding: var(--ip-space-4) var(--ip-space-12) var(--ip-space-8); }
+@media (max-width: 900px) { .ip-home-outline-rail { display: none; } }
+
+/* ---------- The first run (#1374, CanvasFirstRun.tsx) ---------- */
+.ip-canvas-notice { display: flex; align-items: center; gap: var(--ip-space-8); min-height: var(--ip-control-lg); padding: 0 var(--ip-space-8) 0 var(--ip-space-12); font-size: var(--ip-fs-sm); color: var(--ip-text); background: var(--ip-bg-raised); border-bottom: 1px solid var(--ip-border); }
+/* The link scan's frame: the size of a desktop screen so the app renders its usual layout, never seen. */
+.ip-canvas-scan { position: fixed; top: 0; left: 0; width: 1280px; height: 800px; border: 0; visibility: hidden; pointer-events: none; }
+
+/* ---------- States beside a screen (#1375, CanvasStates.tsx) ----------
+   A state frame is a smaller sibling of its screen: the screen's title and body classes give it
+   the same look (and the selected ring when it is focused), and it runs the app live like the
+   screens. Its classes are `ip-sframe-*`, never `ip-state-*`: those are the empty / error states'
+   (states.css), whose centred flex layout squeezed these frames into a grey box with a label.
+   A state that renders the same as Live is "missing": a warn edge and the label in the warn colour. */
+.ip-sframe { cursor: default; }
+.ip-sframe-title { cursor: default; }
+.ip-sframe-missing { flex: none; padding: 0 var(--ip-space-6); font-weight: 600; color: var(--ip-warn); background: var(--ip-warn-soft); border-radius: var(--ip-radius-sm); }
+.ip-sframe-frame { transform-origin: 0 0; }
+.ip-sframe-placeholder { font-size: var(--ip-fs-2xl); }
+.ip-sframe:focus-visible, .ip-cnode:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-sframe-title .ip-hbtn.ip-sframe-remove { width: var(--ip-control-sm); padding: 0; justify-content: center; }
+
+/* ---------- Components on the canvas (#1377, CanvasComponentNode.tsx) ----------
+   A node is drawn like a screen (title above, a card for a body); the card holds the facts, the
+   rows bar and the grid of live renders. Its instances on the screens are outlined with the marquee. */
+.ip-cnode-title .ip-ic { flex: none; }
+.ip-cnode-check { flex: none; padding: 0 var(--ip-space-6); font-weight: 500; color: var(--ip-text); background: var(--ip-fill-pressed); border-radius: var(--ip-radius-sm); }
+.ip-cnode-check[data-off] { color: var(--ip-warn); background: var(--ip-warn-soft); }
+.ip-cnode .ip-cnode-card { box-sizing: border-box; display: flex; flex-direction: column; padding: 0 var(--ip-space-24) var(--ip-space-24); font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); color: var(--ip-text); background: var(--ip-bg); }
+.ip-cnode-head { box-sizing: border-box; display: flex; flex: none; flex-direction: column; justify-content: center; gap: var(--ip-space-8); height: 120px; overflow: hidden; }
+.ip-cnode-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ip-space-4) var(--ip-space-16); color: var(--ip-text-2); }
+.ip-cnode-facts strong { font-size: var(--ip-fs-xl); color: var(--ip-text); }
+.ip-cnode-rows { display: flex; align-items: center; gap: var(--ip-space-8); color: var(--ip-text-2); }
+.ip-cnode-rows > span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-cnode-rows:not([data-confirmed]) > span { color: var(--ip-warn); }
+.ip-cnode-note { margin: 0; padding: var(--ip-space-16) 0; color: var(--ip-text-2); }
+.ip-cnode-grid { display: grid; align-items: stretch; }
+.ip-cnode-corner, .ip-cnode-col { height: 28px; }
+.ip-cnode-col, .ip-cnode-rowlabel { display: flex; align-items: center; overflow: hidden; color: var(--ip-text-2); white-space: nowrap; text-overflow: ellipsis; }
+.ip-cnode-col { justify-content: center; font-weight: 500; }
+.ip-cnode-rowlabel { padding-right: var(--ip-space-12); border-top: 1px solid var(--ip-border); }
+.ip-cnode-cell { display: grid; place-items: center; box-sizing: border-box; overflow: hidden; border-top: 1px solid var(--ip-border); border-left: 1px solid var(--ip-border); }
+.ip-cnode-cell iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.ip-cnode-edit { position: absolute; top: 120px; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; gap: var(--ip-space-12); padding: var(--ip-space-16) var(--ip-space-24); overflow: auto; background: var(--ip-bg); border-top: 1px solid var(--ip-border); }
+.ip-cnode-edit .ip-note { margin: 0; }
+.ip-cnode-edit-prop { display: flex; flex-wrap: wrap; gap: var(--ip-space-4) var(--ip-space-16); margin: 0; padding: var(--ip-space-8) var(--ip-space-12); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); }
+.ip-cnode-edit-foot { display: flex; justify-content: flex-end; gap: var(--ip-space-8); }
+.ip-cnode-instances { position: absolute; overflow: hidden; pointer-events: none; }
+.ip-cnode-instance { box-sizing: border-box; }
+/* + Component: the library to drag from. */
+.ip-cnode-picker { display: flex; flex-direction: column; gap: var(--ip-space-8); width: 320px; max-height: 60vh; }
+.ip-cnode-picker .ip-note { margin: 0; font-size: var(--ip-fs-sm); }
+.ip-cnode-list { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ip-cnode-item { display: flex; align-items: center; gap: var(--ip-space-8); min-height: var(--ip-control-md); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-sm); border-radius: var(--ip-radius-sm); }
+.ip-cnode-item[draggable="true"] { cursor: grab; }
+.ip-cnode-item:hover { background: var(--ip-fill-hover); }
+.ip-cnode-item-name { flex: 1 1 0; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Flow report (#1379, FlowReport.tsx) ---------- */
+.ip-flowreport { width: min(920px, calc(100vw - var(--ip-space-32))); max-height: calc(100vh - var(--ip-space-32)); overflow: auto; }
+.ip-flowreport > .ip-note { margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text-2); }
+.ip-flowreport-summary { margin: 0; font-size: var(--ip-fs-md); font-weight: 500; color: var(--ip-text); }
+.ip-flowreport-summary .ip-muted { font-weight: 400; }
+.ip-flowreport-table { width: 100%; font-size: var(--ip-fs-sm); border-collapse: collapse; }
+.ip-flowreport-table :is(th, td) { padding: var(--ip-space-4) var(--ip-space-8); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--ip-border); }
+.ip-flowreport-table thead th { font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); }
+.ip-flowreport-table tbody th { font-weight: 500; white-space: normal; }
+.ip-flowreport-stepcell { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ip-flowreport-flag { flex: none; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-warn); background: var(--ip-warn-soft); border-radius: var(--ip-radius-sm); }
+.ip-flowreport-cell { display: inline-flex; align-items: center; min-height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font: inherit; color: var(--ip-text); background: none; border: 0; border-radius: var(--ip-radius-sm); }
+button.ip-flowreport-cell { cursor: pointer; }
+button.ip-flowreport-cell:hover { background: var(--ip-fill-hover); }
+button.ip-flowreport-cell:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-flowreport-cell[data-cell="missing"], .ip-flowreport-cell[data-cell="off"] { font-weight: 600; color: var(--ip-warn); background: var(--ip-warn-soft); }
+.ip-flowreport-cell:is([data-cell="n/a"], [data-cell="checking"], [data-cell="unknown"]) { color: var(--ip-muted); }
+
+/* ---------- Before and after on the canvas home (#1369, CanvasChanged.tsx): the Changed chip, and the before shot held over a screen with B ---------- */
+.ip-screen-changed { flex: none; padding: 0 var(--ip-space-6); font-weight: 500; color: var(--ip-text); background: var(--ip-fill-pressed); border-radius: var(--ip-radius-sm); }
+.ip-canvas-peek { position: absolute; z-index: var(--ip-z-raised); overflow: hidden; pointer-events: none; background: var(--ip-bg); border-radius: var(--ip-radius-sm); }
+.ip-canvas-peek-img { display: block; width: 100%; max-width: none; user-select: none; }
+.ip-canvas-peek-tag { transform-origin: 0 0; }
+/* ---------- Omnibar 2 to 4 (#1358, #1359, #1360; ui-revamp §11.4 to §11.6) ---------- */
+/* The resting bar (OmnibarBar.tsx): on the canvas home the omnibar rests at the bottom centre, above the tool group.
+   It is Inspa's own surface, so it carries the spark while the agent works; the screens never do (#1364). */
+.ip-omnibar-rest {
+  position: absolute; left: 50%; bottom: calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--ip-space-16) + var(--ip-space-8)); transform: translateX(-50%); z-index: var(--ip-z-canvas-overlay);
+  display: flex; align-items: center; gap: var(--ip-space-4); box-sizing: border-box; width: min(560px, calc(100% - var(--ip-space-32))); min-height: var(--ip-bar); padding: var(--ip-space-4);
+  font-size: var(--ip-fs-md); color: var(--ip-text); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+}
+.ip-omnibar-open { display: flex; align-items: center; gap: var(--ip-space-8); flex: 1 1 0; min-width: 0; min-height: var(--ip-control-lg); padding: 0 var(--ip-space-8) 0 var(--ip-space-4); font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: text; }
+.ip-omnibar-open:hover { background: var(--ip-hover); }
+.ip-omnibar-open:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-omnibar-chip { flex: 0 1 auto; max-width: 45%; font-weight: 600; color: var(--ip-text); cursor: inherit; }
+.ip-omnibar-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-text-2); }
+.ip-omnibar-rest:not([data-state="rest"]) .ip-omnibar-text { color: var(--ip-text); }
+.ip-omnibar-open > .ip-kbd { flex: none; color: var(--ip-text-2); }
+.ip-omnibar-open > .ip-live { flex: none; margin: 0 var(--ip-space-4); }
+.ip-omnibar-queued { flex: none; padding: 0 var(--ip-space-4); font-size: var(--ip-fs-xs); color: var(--ip-text-2); white-space: nowrap; }
+.ip-omnibar-rest > .ip-toggle { flex: none; min-height: var(--ip-control-lg); }
+
+/* A screen being edited from the canvas home: the live mark and the current step under its title (never the spark). */
+.ip-screen-working { position: absolute; left: var(--ip-space-4); display: flex; align-items: center; gap: var(--ip-space-8); box-sizing: border-box; padding: var(--ip-space-4) var(--ip-space-8); transform-origin: 0 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); color: var(--ip-text); white-space: nowrap; background: var(--ip-bg); border-radius: var(--ip-radius-md); box-shadow: var(--ip-shadow-md); pointer-events: none; z-index: 1; }
+.ip-screen-working > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-screen-working > .ip-live { flex: none; }
+
+/* The plan list (sessionPrompt.tsx): the screens a session prompt would change, a checkbox each, and the file found. */
+.ip-plan { width: min(520px, calc(100vw - var(--ip-space-32))); }
+.ip-plan-list { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; }
+.ip-plan-row { display: flex; flex-direction: column; gap: var(--ip-space-2); padding: var(--ip-space-6) var(--ip-space-8); border-radius: var(--ip-radius-md); }
+.ip-plan-row:hover { background: var(--ip-hover); }
+.ip-plan-row label { display: flex; align-items: center; gap: var(--ip-space-8); min-width: 0; font-size: var(--ip-fs-md); }
+.ip-plan-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ip-plan-count { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-plan-file { padding-left: calc(var(--ip-space-16) + var(--ip-space-8)); font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-plan-row:not([data-state="found"]) .ip-plan-file { font-family: inherit; }
+.ip-plan-row[data-state="missing"] .ip-plan-file { color: var(--ip-warn); }
+
+/* Tickets (TicketDraft.tsx): the draft, and the chip on a screen's frame header and on a session. */
+.ip-ticket { width: min(560px, calc(100vw - var(--ip-space-32))); }
+.ip-ticket-shot { display: grid; place-items: center; min-height: 72px; max-height: 200px; margin: 0; overflow: hidden; color: var(--ip-text-2); font-size: var(--ip-fs-sm); background: var(--ip-fill); border-radius: var(--ip-radius-md); }
+.ip-ticket-shot img { display: block; max-width: 100%; max-height: 200px; object-fit: contain; }
+.ip-ticket-facts { display: flex; flex-direction: column; gap: var(--ip-space-4); margin: 0; }
+.ip-ticket-facts > div { display: flex; gap: var(--ip-space-8); min-width: 0; }
+.ip-ticket-facts dt { flex: none; width: 88px; color: var(--ip-text-2); }
+.ip-ticket-facts dd { flex: 1 1 0; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.ip-ticket-how { color: var(--ip-text-2); }
+.ip-ticket-findings { margin: 0; padding: 0; list-style: none; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); }
+.ip-ticket-field { display: flex; flex-direction: column; gap: var(--ip-space-4); font-size: var(--ip-fs-sm); }
+.ip-ticket-field :is(input, textarea) { font: inherit; font-size: var(--ip-fs-md); padding: var(--ip-space-8); color: var(--ip-text); background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md); resize: vertical; }
+.ip-ticket-field input { height: var(--ip-control-lg); padding-block: 0; }
+.ip-ticket-field :is(input, textarea):hover { border-color: var(--ip-border-strong); }
+.ip-ticket-field textarea:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-ticket-status { margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text-2); }
+.ip-ticket-status[data-kind="error"] { color: var(--ip-danger); }
+.ip-ticket-chips { display: inline-flex; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-ticket-chip { display: inline-flex; align-items: center; gap: var(--ip-space-4); min-width: 0; max-width: 220px; height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text); text-decoration: none; background: var(--ip-fill); border-radius: var(--ip-radius-sm); }
+a.ip-ticket-chip:hover { background: var(--ip-fill-hover); }
+a.ip-ticket-chip:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-ticket-chip svg { flex: none; width: var(--ip-space-12); height: var(--ip-space-12); color: var(--ip-text-2); }
+.ip-ticket-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-ticket-more { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-session-card .ip-ticket-chips { flex-wrap: wrap; }
+
+/* The wheel (Wheel.tsx): the omnibar's six verbs at the pointer, while Q is held. Drawn in Inspa's window, never in the app. */
+.ip-wheel-layer { position: fixed; inset: 0; z-index: var(--ip-z-tooltip); cursor: default; }
+.ip-wheel { position: absolute; width: 0; height: 0; font-size: var(--ip-fs-sm); color: var(--ip-text); pointer-events: none; }
+.ip-wheel-ring { position: absolute; left: -132px; top: -132px; width: 264px; height: 264px; border-radius: var(--ip-radius-full); background: var(--ip-bg); box-shadow: var(--ip-shadow-lg); }
+.ip-wheel-ring[data-lit]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: conic-gradient(from var(--ip-wheel-from), var(--ip-fill-hover) 0 var(--ip-wheel-width), transparent var(--ip-wheel-width)); }
+.ip-wheel-slice { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-2); padding: var(--ip-space-4) var(--ip-space-6); font-weight: 500; color: var(--ip-text-2); white-space: nowrap; border-radius: var(--ip-radius-md); }
+.ip-wheel-slice svg { width: var(--ip-icon); height: var(--ip-icon); }
+.ip-wheel-slice[data-active] { color: var(--ip-text); }
+.ip-wheel-slice[data-disabled] { opacity: 0.35; }
+.ip-wheel-centre { position: absolute; left: -44px; top: -44px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 88px; height: 88px; padding: var(--ip-space-4); text-align: center; background: var(--ip-bg); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-full); }
+.ip-wheel-level { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-wheel-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The prototype's wheel: it springs open with a twist, and its slices fly out from the centre one after another. */
+  .ip-wheel-ring, .ip-wheel-centre { animation: ip-wheel-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .ip-wheel-slice { animation: ip-wheel-slice 300ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+  .ip-wheel-slice:nth-of-type(2) { animation-delay: 25ms; }
+  .ip-wheel-slice:nth-of-type(3) { animation-delay: 50ms; }
+  .ip-wheel-slice:nth-of-type(4) { animation-delay: 75ms; }
+  .ip-wheel-slice:nth-of-type(5) { animation-delay: 100ms; }
+  .ip-wheel-slice:nth-of-type(6) { animation-delay: 125ms; }
+  .ip-wheel-slice:nth-of-type(7) { animation-delay: 150ms; }
+  .ip-wheel-slice:nth-of-type(n + 8) { animation-delay: 175ms; }
+}
+@keyframes ip-wheel-in { from { opacity: 0; transform: scale(0.6) rotate(-30deg); } }
+@keyframes ip-wheel-slice { from { opacity: 0; translate: 0 0; scale: 0.4; } }
+
+/* A component node has no row in the Screens sidebar, so its title actions (Open, Remove) must stay reachable at
+   any zoom: the file and usage text gives way first, then the name. */
+.ip-cnode-title .ip-screen-name { flex: 0 1 auto; min-width: 0; }
+.ip-cnode-title .ip-screen-meta { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-cnode-title .ip-cnode-check { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-cnode-title .ip-title-actions { flex: none; flex-wrap: nowrap; overflow: visible; }
+
+/* ---------- Pending states and the comet (Ink v8, change list I1–I6). No checker anywhere something is pending. ---------- */
+/* I5: the orb runs the same comet while busy; its core breathes in four steps (the prototype's v4 and v8 timings). */
+@media (prefers-reduced-motion: no-preference) {
+  .ip-live[data-state="busy"]::before { animation: ip-breathe 960ms steps(4) infinite; }
+}
+/* I1: a new frame is a clean sheet with a dashed outline, inset 28px, where the content will go. */
+.ip-scratch-body::before { content: ""; position: absolute; inset: 28px; border: 2px dashed var(--ip-border-strong); border-radius: var(--ip-radius-xl); pointer-events: none; }
+/* I2: a generating frame shows the page's shape building in, a scan line passing, the bars glinting (the prototype's .gen). */
+.ip-gen { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: 4.5%; padding: 6% 7%; overflow: hidden; pointer-events: none; background: var(--ip-bg); }
+.ip-gk { display: flex; flex-direction: column; gap: 6px; }
+.ip-gk i { display: block; height: 8px; border-radius: var(--ip-radius-sm); background: linear-gradient(90deg, var(--ip-fill) 0 40%, var(--ip-fill-hover) 50%, var(--ip-fill) 60% 100%) 0 0 / 300% 100%; }
+.ip-gk-head { flex-direction: row; align-items: center; justify-content: space-between; }
+.ip-gk-head i:first-child { height: 14px; }
+.ip-gk-head .ip-gk-btn { width: 18%; height: 16px; border-radius: var(--ip-radius-md); }
+.ip-gk-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8%; }
+.ip-gk-card { padding: 10%; border-radius: var(--ip-radius-lg); box-shadow: inset 0 0 0 2px var(--ip-fill); }
+.ip-gk-table { flex: 1 1 auto; padding: 4% 5%; border-radius: var(--ip-radius-lg); box-shadow: inset 0 0 0 2px var(--ip-fill); gap: 8px; }
+.ip-gen-scan { position: absolute; left: 0; right: 0; top: 0; height: 14%; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ip-spark-2) 10%, transparent) 75%, color-mix(in srgb, var(--ip-spark-2) 28%, transparent) 99%, transparent); }
+.ip-tile-progress { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-gen .ip-gk { animation: ip-gk-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .ip-gen .ip-gk-head { animation-delay: 80ms; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(1) { animation-delay: 260ms; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(2) { animation-delay: 380ms; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(3) { animation-delay: 500ms; }
+  .ip-gen .ip-gk-table { animation-delay: 680ms; }
+  .ip-gen .ip-gk i { animation: ip-gk-glint 1.8s linear infinite; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(2) i { animation-delay: 0.15s; }
+  .ip-gen .ip-gk-row .ip-gk:nth-child(3) i { animation-delay: 0.3s; }
+  .ip-gen .ip-gk-table i { animation-delay: 0.45s; }
+  .ip-gen-scan { animation: ip-gen-scan 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
+}
+@keyframes ip-gk-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+@keyframes ip-gk-glint { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@keyframes ip-gen-scan { 0% { transform: translateY(-110%); } 100% { transform: translateY(560%); } }
+/* I6: a missing screen is a plain surface with a warn inset edge. */
+.ip-sframe-missing-edge { position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--ip-warn); pointer-events: none; }
+
+/* The splash's dark ground (Ink v8): near-black with a violet and a cyan glow from the spark stops. */
+.ip-splash { background: radial-gradient(60% 50% at 50% 55%, color-mix(in srgb, var(--ip-spark-1) 22%, transparent), transparent 70%), radial-gradient(40% 30% at 62% 40%, color-mix(in srgb, var(--ip-spark-2) 18%, transparent), transparent 70%), color-mix(in srgb, black 94%, var(--ip-spark-1)); }
+
+/* ---------- Motion (Ink v8, change list J and D1) ---------- */
+/* The omnibar grows out of the dock's bar: it starts as narrow and as low as the bar, and widens into the text bar. */
+@media (prefers-reduced-motion: no-preference) {
+  .ip-omni { transform-origin: 50% 100%; animation: ip-omni-morph 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  /* A small burst on the change that just landed (it becomes the current step). */
+  .ip-history-step[data-current] > .ip-history-row { position: relative; }
+  .ip-history-step[data-current] > .ip-history-row::after {
+    content: ""; position: absolute; left: var(--ip-space-12); top: 50%; width: var(--ip-space-24); height: var(--ip-space-24); margin: calc(var(--ip-space-12) * -1) 0 0 calc(var(--ip-space-12) * -1);
+    border-radius: var(--ip-radius-full); pointer-events: none;
+    background: radial-gradient(circle, transparent 40%, color-mix(in srgb, var(--ip-spark-2) 60%, transparent) 55%, transparent 70%);
+    animation: ip-burst 520ms ease-out both;
+  }
+}
+@keyframes ip-omni-morph { from { opacity: 0.4; transform: translateY(24px) scale(0.72, 0.4); } to { opacity: 1; transform: none; } }
+@keyframes ip-burst { from { opacity: 1; transform: scale(0.3); } to { opacity: 0; transform: scale(2.2); } }
+
+/* A change lands on the screen (Ink v8, the prototype's land()): a foil sweep crosses the frame once, 900ms. */
+.ip-land-sweep { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.ip-land-sweep::after { content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; opacity: 0.55; background: linear-gradient(100deg, transparent, var(--ip-foil-1) 30%, var(--ip-foil-2) 50%, var(--ip-foil-3) 70%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-land-sweep::after { animation: ip-land-sweep 900ms var(--ease-standard) forwards; }
+}
+@media (prefers-reduced-motion: reduce) { .ip-land-sweep { display: none; } }
+@keyframes ip-land-sweep { to { left: 110%; } }
+/* The handoff's sparkle burst (Ink v8): small spark discs flying out of the result, drawn by burst() in motion.ts. */
+.ip-spk { position: fixed; left: 0; top: 0; z-index: var(--ip-z-sheet); width: 10px; height: 10px; margin: -5px 0 0 -5px; pointer-events: none; }
+.ip-spk--lg { width: 16px; height: 16px; margin: -8px 0 0 -8px; }
+.ip-spk > i { display: block; width: 100%; height: 100%; border-radius: var(--ip-radius-full); background: conic-gradient(var(--ip-spark-1), var(--ip-spark-2), var(--ip-spark-3), var(--ip-spark-1)); }
+.ip-spk--lg > i { -webkit-mask: radial-gradient(circle, transparent 40%, var(--ip-text) 46%); mask: radial-gradient(circle, transparent 40%, var(--ip-text) 46%); }
+@keyframes ip-breathe { 50% { transform: scale(0.7); } }
+/* The ghost (Ink v8, the prototype's ghost()): a copy that carries a thing to where it went. */
+.ip-ghost { position: fixed; left: 0; top: 0; z-index: var(--ip-z-sheet); pointer-events: none; border-radius: var(--ip-radius-md); }
+.ip-ghost--comp { background: color-mix(in srgb, var(--ip-component) 10%, transparent); box-shadow: 0 0 0 2px var(--ip-component), var(--ip-shadow-lg); }
+/* An undone step's ⋯ (Redo and the rest) shows at full strength without hovering: the step is greyed, its actions are not. */
+.ip-history-step[data-undone] .ip-history-more-btn { opacity: 1; color: var(--ip-text); }
+
+/* Ink VariantTile, generating (CanvasOptions): "not real yet", the skeleton on a 25% dither under the spark stroke. */
+.ip-option-dither { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0.5; background-image: conic-gradient(var(--ip-border-strong) 25%, transparent 0); background-size: 2px 2px; }
+/* Ink Badge, dither (Scratch, CanvasProposals): the "Proposal" badge on the same 25% dither, in the component colour. */
+.ip-badge--scratch, .ip-kind-badge.ip-badge--scratch {
+  color: var(--ip-component);
+  background-color: color-mix(in srgb, var(--ip-component) 10%, var(--ip-bg));
+  background-image: conic-gradient(color-mix(in srgb, var(--ip-component) 28%, transparent) 25%, transparent 0);
+  background-size: 2px 2px;
+}
+/* A canvas screen with no picture yet (Canvas.tsx, load perf): "not real yet", a dither ghost at its real place and size
+   until its kept screenshot or its live frame is there. */
+.ip-screen-ghost { position: absolute; inset: 0; pointer-events: none; background-color: var(--ip-bg-raised); background-image: conic-gradient(var(--ip-border-strong) 25%, transparent 0); background-size: 2px 2px; }

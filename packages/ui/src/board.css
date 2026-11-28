@@ -1,0 +1,187 @@
+/* allow-accent: 4 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+@import "./tokens.css";
+@import "./kit.css";
+
+.ip-board {
+  font-family: var(--ip-font);
+  background: var(--ip-canvas); color: var(--ip-text);
+  padding: 16px; display: flex; flex-direction: column; gap: 12px; min-height: 0;
+}
+.ip-board--empty { align-items: center; justify-content: center; color: var(--ip-muted); }
+/* Stacked below 1200px; 1–3 side by side at ≥1200px. */
+.ip-board-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (min-width: 1200px) {
+  .ip-board[data-count="2"] .ip-board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ip-board-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ip-board[data-count="1"] .ip-board-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.ip-tile {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  background: var(--ip-bg); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-lg); padding: 12px;
+  outline: 1.5px dashed transparent; outline-offset: 3px;
+}
+.ip-tile:focus-within, .ip-tile:hover { outline-color: var(--ip-border-strong); }
+.ip-tile[data-picked="true"] { border-color: var(--ip-accent); }
+.ip-tile-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* `.ip-board` prefix: outranks the prompt bar's `.ip-chip` (near-white text) from styles.css, which loads later. */
+.ip-board .ip-tile-chip {
+  flex: 1; min-width: 0; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;
+  border: 1px solid transparent;
+  font-family: var(--ip-mono); font-size: var(--ip-fs-sm); /* allow-mono: path -- variant's git branch name */
+  background: var(--ip-fill); color: var(--ip-text); border-radius: var(--ip-radius-md); padding: 4px 8px;
+}
+/* The Original tile (#336): your app as it is now, set apart from the options. */
+.ip-tile--original { border-style: solid; }
+.ip-board .ip-tile-chip--original { background: var(--ip-bg); color: var(--ip-text); border-color: var(--ip-border-strong); border-style: solid; }
+.ip-tile-state { font-size: var(--ip-fs-sm); padding: 2px 8px; border-radius: var(--ip-radius-full); background: var(--ip-canvas); color: var(--ip-muted); }
+.ip-tile-state[data-state="ready"] { color: var(--ip-ok); background: var(--ip-ok-soft); }
+.ip-tile-state[data-state="failed"] { color: var(--ip-danger); background: var(--ip-danger-soft); }
+.ip-tile-preview { aspect-ratio: 4 / 3; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); overflow: hidden; background: var(--ip-bg); /* the user's app */ }
+/* The frame is laid out at a 1280×960 desktop viewport and scaled down to the tile (#154); see ScaledPreview. */
+.ip-tile-viewport { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.ip-tile-frame { display: block; border: 0; transform-origin: 0 0; position: absolute; top: 0; left: 0; }
+.ip-tile-error { height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; color: var(--ip-danger); text-align: center; background: var(--ip-danger-soft); }
+.ip-tile-summary { margin: 0; color: var(--ip-muted); font-size: var(--ip-fs-sm); }
+.ip-tile-noteslabel { font-size: var(--ip-fs-sm); color: var(--ip-muted); }
+.ip-tile-notes {
+  resize: vertical;
+}
+
+.ip-tile-actions { display: flex; gap: 8px; }
+.ip-tile-actions > button { flex: 1; }
+
+.ip-board-status:empty { display: none; }
+.ip-board-status { background: var(--ip-bg); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-lg); padding: 12px; }
+.ip-board-status[data-state="error"] { color: var(--ip-danger); }
+.ip-board-status a { color: var(--ip-accent-text); }
+.ip-board-status code, .ip-manual { font-family: var(--ip-mono); /* allow-mono: code -- manual handoff steps are a <pre> of code */ }
+.ip-manual { margin: 8px 0 0; white-space: pre-wrap; background: var(--ip-canvas); padding: 8px; border-radius: var(--ip-radius-md); font-size: var(--ip-fs-sm); }
+.ip-manual-details { margin-top: 8px; font-size: var(--ip-fs-sm); color: var(--ip-muted); }
+.ip-manual-details summary { cursor: pointer; }
+.ip-warning { margin: 0 0 8px; padding: 8px; border-radius: var(--ip-radius-md); background: var(--ip-danger-soft); color: var(--ip-danger); border: 1px solid transparent; font-weight: 600; }
+.ip-tile-preview--pending {
+  display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center;
+}
+.ip-tile-progress { font-size: var(--ip-fs-sm); color: var(--ip-muted); background: var(--ip-bg); border: 1px solid var(--ip-agent); border-radius: var(--ip-radius-md); padding: 4px 12px; }
+.ip-tile-state[data-state="running"] { color: var(--ip-agent); background: var(--ip-agent-soft); }
+.ip-tile-head { user-select: none; }
+
+.ip-tile-open:hover:not(:disabled) { border-color: var(--ip-accent); }
+
+/* Full-screen option (#187): fixed over the whole Inspa UI. */
+.ip-fs {
+  position: fixed; inset: 0; z-index: var(--ip-z-fullscreen); display: flex; flex-direction: column;
+  background: var(--ip-canvas); color: var(--ip-text);
+  font-family: var(--ip-font); font-size: var(--ip-fs-md);
+}
+.ip-fs:focus { outline: none; /* allow-focus: full-screen dialog container focused by script (tabIndex -1), not a tab stop */ }
+.ip-fs-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--ip-bg); border-bottom: 1px solid var(--ip-border);
+}
+.ip-fs-nav { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ip-board .ip-fs-chip {
+  max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;
+  border: 1px solid transparent;
+  font-family: var(--ip-mono); font-size: var(--ip-fs-sm); /* allow-mono: path -- variant's git branch name */
+  background: var(--ip-fill); color: var(--ip-text); border-radius: var(--ip-radius-md); padding: 4px 8px;
+}
+.ip-fs-summary { flex: 1 1 200px; min-width: 0; margin: 0; color: var(--ip-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-fs-files { color: var(--ip-muted); }
+
+.ip-fs-btn:hover:not(:disabled) { border-color: var(--ip-accent); }
+
+.ip-fs-presets { display: inline-flex; gap: 2px; }
+.ip-fs-link { color: var(--ip-accent-text); white-space: nowrap; }
+.ip-fs-noteslabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ip-fs-notes {
+  width: 220px;
+}
+
+.ip-fs-error { padding: 8px 12px; background: var(--ip-danger-soft); color: var(--ip-danger); }
+.ip-fs-stage { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 12px; }
+.ip-fs-pane { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ip-fs-pane figcaption { font-size: var(--ip-fs-sm); color: var(--ip-muted); }
+/* Real size: a preset wider than the pane scrolls sideways instead of shrinking. */
+/* `margin: 0 auto` (not flex centering) so an overflowing frame stays scrollable from its left edge. */
+.ip-fs-scroller { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.ip-fs-frame {
+  display: block; box-sizing: border-box; margin: 0 auto; width: 100%; height: 100%;
+  border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); background: var(--ip-bg); /* the user's app */
+}
+.ip-note { margin: 8px 0 0; color: var(--ip-muted); }
+/* #188: what each option planned and did. */
+.ip-fs-direction { font-size: var(--ip-fs-md); white-space: nowrap; }
+.ip-fs-details {
+  flex: 0 0 300px; min-width: 0; overflow: auto; background: var(--ip-bg); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-lg); padding: 12px;
+}
+.ip-tile-direction { margin: 0; font-size: var(--ip-fs-lg); font-weight: 600; }
+.ip-tile-changes { display: flex; flex-direction: column; gap: 8px; font-size: var(--ip-fs-sm); }
+.ip-tile-sectionhead { font-family: var(--ip-font); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-text); margin-bottom: 2px; }
+.ip-tile-plan, .ip-tile-styles { margin: 0; padding-left: 20px; }
+.ip-tile-styles code, .ip-tile-outside code { font-family: var(--ip-mono); /* allow-mono: code */ }
+.ip-style-before { color: var(--ip-muted); text-decoration: line-through; }
+.ip-style-after { color: var(--ip-ok); font-weight: 600; }
+.ip-tile-muted { margin: 0; color: var(--ip-muted); }
+.ip-tile-outside { color: var(--ip-warn); background: var(--ip-warn-soft); border: 1px solid transparent; border-radius: var(--ip-radius-md); padding: 8px; }
+.ip-board .ip-result { color: var(--ip-text); }
+.ip-plan-note { margin: 0; color: var(--ip-warn); background: var(--ip-warn-soft); border: 1px solid transparent; border-radius: var(--ip-radius-lg); padding: 8px 12px; }
+.ip-plan-intro { margin: 0; color: var(--ip-muted); }
+.ip-plan-letter { font-size: var(--ip-fs-lg); }
+.ip-plan-name, .ip-plan-change {
+  flex: 1; min-width: 0;
+}
+
+.ip-plan-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ip-plan-changes li { display: flex; gap: 8px; }
+
+.ip-plan-actions { display: flex; gap: 8px; align-items: center; }
+.ip-plan-spacer { flex: 1; }
+
+/* #272: select options on the board, view them full screen side by side. */
+.ip-board-select { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--ip-fs-sm); color: var(--ip-muted); }
+.ip-board-selecthint { flex: 1 1 auto; min-width: 0; }
+.ip-tile-select { margin: 0; width: 16px; height: 16px; accent-color: var(--ip-primary); cursor: pointer; flex: none; }
+.ip-tile-select:disabled { cursor: default; }
+.ip-tile[data-selected="true"] { outline: 2px solid var(--ip-accent); outline-offset: -2px; }
+.ip-cmp-title { font-size: var(--ip-fs-md); white-space: nowrap; }
+.ip-cmp-spacer { flex: 1 1 auto; }
+.ip-cmp-stage {
+  flex: 1; min-height: 0; display: grid; gap: 12px; padding: 12px; overflow: auto;
+  grid-template-columns: repeat(var(--ip-cmp-cols), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr);
+}
+.ip-cmp-stage[data-layout="side"][data-count="2"] { --ip-cmp-cols: 2; }
+.ip-cmp-stage[data-layout="side"][data-count="3"] { --ip-cmp-cols: 3; }
+.ip-cmp-stage[data-layout="side"][data-count="4"] { --ip-cmp-cols: 4; }
+.ip-cmp-stage[data-layout="side"][data-count="5"] { --ip-cmp-cols: 5; }
+.ip-cmp-stage[data-layout="grid"] { --ip-cmp-cols: 2; }
+.ip-cmp-stage[data-layout="grid"][data-count="5"] { --ip-cmp-cols: 3; }
+.ip-cmp-stage[data-layout="stack"] { --ip-cmp-cols: 1; grid-auto-rows: minmax(70vh, 1fr); }
+.ip-cmp-pane { min-width: 0; min-height: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ip-cmp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--ip-fs-sm); color: var(--ip-muted); }
+.ip-cmp-letter {
+  display: inline-grid; place-items: center; min-width: 24px; height: 24px; border-radius: var(--ip-radius-full);
+  background: var(--ip-inverse-bg); color: var(--ip-inverse-text); font-size: var(--ip-fs-sm); font-family: var(--ip-font);
+}
+.ip-cmp-dir { font-size: var(--ip-fs-md); font-weight: 600; color: var(--ip-text); }
+.ip-cmp-edits { color: var(--ip-component); }
+.ip-cmp-notes { width: 160px; }
+.ip-cmp-before { position: absolute; left: -10000px; top: 0; width: 1280px; height: 800px; visibility: hidden; border: 0; }
+
+/* Retry / More like this (#444): the tile being rebuilt keeps its old preview, dimmed, under a note. */
+.ip-tile[data-regenerating] .ip-tile-preview { position: relative; }
+.ip-tile[data-regenerating="retry"] .ip-tile-viewport,
+.ip-tile[data-regenerating="more"] .ip-tile-viewport { opacity: 0.35; }
+.ip-tile-regen { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; font-size: var(--ip-fs-md); color: var(--ip-accent-text); }
+.ip-tile-regenactions { margin-top: 4px; }
+.ip-tile-regenerror { height: auto; margin: 4px 0 0; border-radius: var(--ip-radius-md); font-size: var(--ip-fs-sm); }
+.ip-tile-attempt { font-size: var(--ip-fs-xs); padding: 2px 8px; border-radius: var(--ip-radius-full); background: var(--ip-bg-raised); color: var(--ip-muted); }
+.ip-tile-run { font-size: var(--ip-fs-xs); color: var(--ip-muted); white-space: nowrap; }
+
+/* Combine options (#472): tokens.css variables only. */
+.ip-tile-combined { margin: 0; font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-accent-text); }
+.ip-combine { max-height: 85vh; overflow: auto; }
+.ip-combine-file { display: flex; flex-direction: column; gap: var(--ip-space-4); }
+.ip-combine-filename { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-muted); /* allow-mono: path */ }
+.ip-combine .ip-sheet-step[data-conflict="true"] { color: var(--ip-danger); background: var(--ip-danger-soft); border-radius: var(--ip-radius-sm); }
+.ip-combine-conflicts { margin: 0; padding-left: var(--ip-space-16); color: var(--ip-danger); font-size: var(--ip-fs-sm); }

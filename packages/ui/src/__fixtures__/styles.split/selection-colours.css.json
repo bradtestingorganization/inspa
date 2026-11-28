@@ -1,0 +1,18 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 743-760",
+ "rules": [
+  [".ip-colours-list",["list-style: none","margin: 0","padding: 0","display: flex","flex-direction: column","gap: var(--ip-space-4)"]],
+  [".ip-colours-row",["display: flex","align-items: center","gap: var(--ip-space-8)","width: 100%","padding: var(--ip-space-4) var(--ip-space-6)","font: inherit","font-size: var(--ip-fs-sm)","color: var(--ip-text)","text-align: left","background: transparent","border: 1px solid transparent","border-radius: var(--ip-radius-sm)","cursor: pointer"]],
+  [".ip-colours-row:hover:not(:disabled), .ip-colours-row[aria-expanded=\"true\"]",["background: var(--ip-hover)"]],
+  [".ip-colours-name",["flex: 1","min-width: 0","overflow: hidden","text-overflow: ellipsis","white-space: nowrap"]],
+  [".ip-colours-count",["color: var(--ip-muted)","font-size: var(--ip-fs-xs)","white-space: nowrap"]],
+  [".ip-colours-shared",["margin: 0 0 0 calc(14px + var(--ip-space-16))","color: var(--ip-warn)","font-size: var(--ip-fs-xs)"]],
+  [".ip-colours-edit",["display: flex","flex-direction: column","gap: var(--ip-space-8)","padding: var(--ip-space-8) var(--ip-space-6)"]],
+  [".ip-colours-edit label",["display: flex","flex-direction: column","gap: var(--ip-space-4)","font-size: var(--ip-fs-xs)","color: var(--ip-text-2)"]],
+  [".ip-colours-choice",["margin: 0","padding: 0","border: 0","display: flex","flex-direction: column","gap: var(--ip-space-4)","font-size: var(--ip-fs-xs)"]],
+  [".ip-colours-choice label",["flex-direction: row","align-items: center"]],
+  [".ip-colours-choice legend",["padding: 0","margin-bottom: var(--ip-space-4)","color: var(--ip-text-2)"]],
+  [".ip-colours-actions",["display: flex","justify-content: flex-end","gap: var(--ip-space-8)"]],
+  [".ip-colours-error",["margin: 0","color: var(--ip-danger)","font-size: var(--ip-fs-xs)"]]
+ ]
+}

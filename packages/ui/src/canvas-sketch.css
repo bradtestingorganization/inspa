@@ -1,0 +1,54 @@
+/* Drawing on the empty canvas (Ink v8, change list H3; CanvasSketch.tsx): sketch frames on dotted paper, the mark being
+   drawn, the note field and the tool bar while the Pen is on. */
+.ip-home .ip-canvas-space[data-sketching] { cursor: crosshair; }
+.ip-sketch { position: absolute; }
+.ip-sketch-head {
+  position: absolute; left: 0; bottom: 100%; display: flex; align-items: center; gap: var(--ip-space-6); height: var(--ip-control-lg);
+  padding-bottom: var(--ip-space-6); transform-origin: 0 100%; white-space: nowrap; cursor: grab; color: var(--ip-text-2); font-size: var(--ip-fs-sm);
+}
+.ip-sketch-name {
+  width: 140px; height: var(--ip-control-sm); padding: 0 var(--ip-space-4); border: 1px solid transparent; border-radius: var(--ip-radius-sm);
+  background: transparent; color: var(--ip-text); font: inherit; font-size: var(--ip-fs-md); font-weight: 600;
+}
+.ip-sketch-name:hover, .ip-sketch-name:focus { border-color: var(--ip-border); background: var(--ip-bg); }
+.ip-sketch-meta { color: var(--ip-text-2); }
+.ip-sketch-head .ip-toggle, .ip-sketch-head .ip-submit { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); }
+.ip-sketch-body {
+  position: absolute; inset: 0; overflow: hidden; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+  /* allow-literal: #fffdf6, #26231f -- the sketch is paper and pencil, as in the prototype: the same in either theme */
+  background: #fffdf6; color: #26231f;
+}
+/* The paper's dots: an SVG pattern (CanvasSketch.tsx), so the paper itself stays flat. */
+.ip-sketch-dots { fill: #d9d2c3; stroke: none; /* allow-literal: #d9d2c3 -- the paper's dots, the same in either theme */ }
+.ip-sketch[data-active] .ip-sketch-body { cursor: crosshair; }
+.ip-sketch-svg, .ip-sketch-live {
+  position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none;
+  fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round;
+}
+.ip-sketch-live { color: var(--ip-text); }
+.ip-sketch-note { position: absolute; font-family: var(--ip-font); font-size: var(--ip-fs-2xl); font-weight: 600; line-height: 1.25; white-space: pre; pointer-events: none; }
+.ip-sketch-n {
+  position: absolute; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--ip-radius-full);
+  /* allow-literal: #ffffff, #26231f -- a mark's number on the paper, in the pencil's colour */
+  font-size: var(--ip-fs-xs); font-weight: 700; color: #ffffff; background: #26231f; pointer-events: none;
+}
+.ip-sketch-empty {
+  position: absolute; left: 50%; top: 50%; max-width: 60%; transform: translate(-50%, -50%); text-align: center;
+  font-size: var(--ip-fs-2xl); opacity: 0.45; pointer-events: none;
+}
+.ip-sketch-note-input {
+  position: absolute; width: 240px; padding: var(--ip-space-4) var(--ip-space-8); transform-origin: 0 0;
+  border: 1px solid var(--ip-border-strong); border-radius: var(--ip-radius-sm); background: var(--ip-bg); color: var(--ip-text);
+  font-family: var(--ip-font); font-size: var(--ip-fs-md);
+}
+.ip-sketch-bar {
+  position: absolute; top: var(--ip-space-12); left: 50%; z-index: var(--ip-z-raised); transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--ip-space-6); padding: var(--ip-space-4); cursor: default;
+  border: 1px solid transparent; border-radius: var(--ip-radius-lg); background: var(--ip-bg); box-shadow: var(--ip-shadow-md);
+}
+.ip-sketch-hint { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-text-2); font-size: var(--ip-fs-sm); }
+/* What Build sends (sketchImage.ts): the sketch's picture beside Build, and on the run strip while the agent builds from it. */
+.ip-sketch-head .ip-sketch-thumb { flex: none; width: 40px; height: 24px; background: var(--ip-bg); }
+.ip-sketch-thumb img { object-fit: contain; }
+.ip-sketch-thumb[data-stale] img { opacity: 0.5; }
+.ip-strip-thumb { flex: none; width: 32px; height: 20px; object-fit: contain; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); background: var(--ip-bg); }

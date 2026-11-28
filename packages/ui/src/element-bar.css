@@ -1,0 +1,56 @@
+/* The element bar (in-place editing, ElementBar.tsx): a pill of quick options next to the selected element in the
+   app frame. It sits in the frame box over the iframe, like the peek and mock layers; only the bar takes the pointer.
+   32px tall on the chrome ground with the popover shadow; 28px buttons 4px apart with hairline separators; 12px text.
+   Selected options take the selection tint (blue means selected). Controls are 16px icons named by their tooltip,
+   next to their current value, so the bar stays narrow. */
+.ip-ebar-layer { position: absolute; inset: 0; z-index: var(--ip-z-canvas-overlay); overflow: hidden; pointer-events: none; }
+.ip-ebar {
+  position: absolute; top: 0; left: 0; display: inline-flex; align-items: center; gap: var(--ip-space-4);
+  height: var(--ip-control-lg); max-width: calc(100% - var(--ip-space-8)); padding: 0 var(--ip-space-2);
+  font-size: var(--ip-fs-sm); color: var(--ip-text); white-space: nowrap; background: var(--ip-bg);
+  border: 1px solid transparent; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+  pointer-events: auto; transform-origin: 0 100%;
+}
+.ip-ebar[data-side="below"] { transform-origin: 0 0; }
+/* The element is moving (scroll, drag, hot reload) or out of view: the bar steps away until it settles. */
+.ip-ebar[data-away] { opacity: 0; pointer-events: none; }
+.ip-ebar-chip {
+  display: inline-flex; align-items: center; flex: none; max-width: 160px; height: var(--ip-control-sm); padding: 0 var(--ip-space-8);
+  overflow: hidden; text-overflow: ellipsis; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); font-weight: 500;
+  color: var(--ip-component); background: var(--ip-fill); border-radius: var(--ip-radius-md);
+  /* allow-mono: code -- the element's tag or component name */
+}
+.ip-ebar-sep { flex: none; width: 1px; height: var(--ip-icon); background: var(--ip-border); }
+.ip-ebar-group { display: inline-flex; align-items: center; gap: var(--ip-space-2); }
+.ip-ebar-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-4); flex: none;
+  min-width: var(--ip-control-md); height: var(--ip-control-md); padding: 0 var(--ip-space-6);
+  font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text-2); background: transparent; border: 0;
+  border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-ebar-btn > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); }
+.ip-ebar-btn:not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background: var(--ip-hover); }
+.ip-ebar-btn:not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background: var(--ip-fill-hover); }
+.ip-ebar-btn[aria-pressed="true"],
+.ip-ebar-btn[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { color: var(--ip-accent-text); background: var(--ip-selected); }
+.ip-ebar-btn:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-ebar-btn:disabled, .ip-ebar-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.ip-ebar-group .ip-ebar-btn:not(.ip-ebar-text, .ip-ebar-menu) { min-width: var(--ip-control-sm); width: var(--ip-control-sm); padding: 0; }
+.ip-ebar-menu > svg:last-child { width: var(--ip-space-12); height: var(--ip-space-12); color: var(--ip-muted); }
+.ip-ebar-value {
+  display: inline-flex; align-items: center; gap: var(--ip-space-4); min-width: var(--ip-space-32); padding: 0 var(--ip-space-2);
+  font-size: var(--ip-fs-sm); color: var(--ip-text); font-variant-numeric: tabular-nums;
+}
+.ip-ebar-value > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-muted); }
+.ip-ebar-num { font-variant-numeric: tabular-nums; color: var(--ip-text); }
+/* A colour: its icon with a small swatch of the current colour. */
+.ip-ebar-colour { gap: var(--ip-space-2); padding: 0 var(--ip-space-4); }
+.ip-ebar-colour > .ip-ebar-swatch { width: var(--ip-space-12); height: var(--ip-space-12); }
+.ip-ebar-value-label { color: var(--ip-muted); }
+.ip-ebar-swatch { display: inline-block; flex: none; width: var(--ip-space-16); height: var(--ip-space-16); border-radius: var(--ip-radius-sm); box-shadow: inset 0 0 0 1px var(--ip-border); }
+.ip-ebar-swatch-row { display: inline-flex; align-items: center; gap: var(--ip-space-8); }
+.ip-ebar-swatch-row > svg { width: var(--ip-space-12); height: var(--ip-space-12); color: var(--ip-accent-text); }
+/* It pops in like a menu. */
+@media (prefers-reduced-motion: no-preference) {
+  .ip-ebar { animation: ip-menu-popin var(--dur-instant) var(--ease-standard) both; }
+}

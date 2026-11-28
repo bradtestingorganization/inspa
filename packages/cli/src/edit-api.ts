@@ -1,0 +1,713 @@
+/**
+ * The edit API (#9): `POST /api/edit` and `POST /api/edit/cancel`.
+ *
+ *   POST /api/edit  { selection: { src, component?, usage?, props?, also?: [{ src, component?, usage?, props?, scope?, definition?, uses? }] }, prompt, route? }
+ *   (`also`, #257: the other elements of a multi-selection; the same request applies to each, as one step.
+ *   #1368: an `also` entry with `scope: "component"` is a shared component edited at its definition.
+ *   #1367: elements in several files run as one agent call per file at the same time, at most 4; they
+ *   still land as one step. The stream then has `group` events (`{ index, of, file, elements, state }`)
+ *   and `agent-output` events carry `group: { index, file }`; `done` (and the JSON answer) carry
+ *   `groups: [{ file, elements, ok, changed, summary?, error?, durationMs }]` and, when a call failed
+ *   (its files were put back, the others landed), `partial: true`.)
+ *   `images?: [{ mediaType: "image/png" | "image/jpeg" | "image/webp", data: <base64>, name? } | { ref: "t3/0" }]`
+ *   (#269): reference images for this edit, passed to the agent (Claude: image content blocks). At most
+ *   MAX_EDIT_IMAGES, each at most MAX_EDIT_IMAGE_BYTES decoded; `ref` reuses an earlier thread entry's image
+ *   (Retry / Edit and rerun). Kept in memory only, see thread.ts.
+ *   `marks?: [{ n, kind: "pen" | "box" | "arrow" | "note", text?, src?, component?, tag?, rect? }]` (#734, Draw
+ *   on the page): the marks the designer drew, each with the element under it; added to the agent context
+ *   as `marks` (at most MAX_DRAWN_MARKS). The annotated screenshot comes as an ordinary reference image.
+ *   `asset?: { name, mediaType: "image/svg+xml" | "image/png" | "image/jpeg" | "image/webp", data: <base64> }`
+ *   (#296, "Use here"): a dropped icon/image. It is checked (2 MB cap, no scripts in SVGs), written
+ *   into the assets folder under a new name as part of this edit, and the agent gets its path.
+ *   `plan?: { steps: string[], answers?: [{ question, answer }] }` (#736, Plan first): the plan the
+ *   designer approved after `POST /api/edit-plan`; the agent carries it out as this one edit.
+ *
+ * `route` (here and on /api/text-edit and /api/prop-edit, #264) is the app path the
+ * designer was on; the session step records it so History can reopen that page.
+ *
+ * Runs `runEdit` from @inspa/core (context builder + the configured agent) in the
+ * project root. Two response modes, picked by the `Accept` header:
+ *
+ * - `Accept: application/x-ndjson` → 200 and a stream of `EditEvent`s, one JSON
+ *   object per line, ending with a `done` or `error` event. The UI uses this to show
+ *   progress. Closing the connection early does not cancel the job (a UI reload picks it
+ *   up again from the thread, #266); `POST /api/edit/cancel` does.
+ * - anything else → waits, then answers with one JSON object:
+ *   `{ ok: true, jobId, message, files, diffs?, findings?, durationMs }` (200), or
+ *   `{ ok: false, error, reason, files }` with 400 / 409 / 504 / 500.
+ *
+ * Chain editing (#207): every completed edit that changed files is remembered (an
+ * in-memory `EditHistory` for this server run), and the next edit's agent gets those
+ * steps, newest first and capped at ~4 KB, so "bigger" or "now the footer too" work.
+ * Send `fresh: true` with an edit to forget them first ("start fresh" in the UI). A
+ * successful undo forgets the step it reverted. `done` events and the JSON answer
+ * carry `history: <number of earlier steps the agent was given>`.
+ *
+ * Visual compare (#214): with `shots` set and a design session running, the app is
+ * screenshotted (page + selected element) right before the agent starts and again once
+ * the step is checkpointed. The "after" shots are taken in the background, so `done`
+ * isn't delayed; `GET /api/session/shots` waits for them. Without a screenshot browser
+ * the edit runs as usual and the step records why it has no screenshots.
+ *
+ * Prompt thread (#256): every edit is also an entry of the session's thread, with its
+ * progress lines and result, for the UI's Prompt tab (see thread.ts):
+ *
+ *   GET /api/session/thread → { session, entries }
+ *
+ * The NDJSON stream starts with `{ type: "thread", id }` (the entry's id) and the JSON answer
+ * carries `thread: id`. Send `replaces: <entry id>` with an edit ("Edit and rerun") to mark
+ * that entry as replaced by this one.
+ *
+ * The other edit routes (#957) live in `edit-routes/` and are registered in edit-routes.ts:
+ * text-edit.ts (`/api/text`, `/api/text-edit`), prop-edit.ts (`/api/props`, `/api/prop-edit`,
+ * `/api/link`), insert-move.ts (`/api/insert`, `/api/move`, `/api/structure`,
+ * `/api/create-component`), wrap.ts (`/api/wrap`, `/api/unwrap`), assets.ts (`/api/assets`,
+ * `/api/fonts`), tokens.ts (`/api/make-token`, `/api/tokens/value`), usages.ts (`/api/usages`),
+ * undo.ts (`/api/undo`) and detach.ts (`/api/detach`, #495). They share this API's busy flag,
+ * undo point and history (edit-routes/shared.ts). This file also serves `POST /api/prototypes` (#436) and the thread.
+ *
+ * Validation failures (bad JSON, missing `selection.src` or `prompt`) are always a
+ * plain 400 JSON response, and a busy root is always 409, in both modes.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { SessionState } from "./session-state.js";
+import { progressLine, Thread } from "./thread.js";
+import {
+  freePrototypeSlug,
+  listPrototypes,
+  MAX_PROTOTYPE_NAME,
+  nameFromPrompt,
+  prototypeFile,
+  prototypePrompt,
+  prototypeRoute,
+  prototypeSeed,
+  type PrototypeInfo,
+  type PrototypeSketch,
+  parseSketchBlocks,
+  sketchFile,
+} from "./prototypes.js";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join as joinPath } from "node:path";
+import {
+  startStepShots,
+  sharedStepShooter,
+  sharedScreenshotBrowser,
+  type StepShooter,
+  checkpoint,
+  checkpointAs,
+  handEditedFiles,
+  promotionTarget,
+  EditHistory,
+  AssetError,
+  assetImportHint,
+  prepareAsset,
+  type PreparedAsset,
+  checkNewToken,
+  TokenWriteError,
+  type EditImage,
+  getAgentFor,
+  DEFAULT_MODEL,
+  historyStep,
+  isEditRunning,
+  recordEdit,
+  recordUnchangedEdit,
+  runEdit,
+  sessionPrimer,
+  snapshot,
+  type AgentAdapter,
+  type EditErrorReason,
+  type EditEvent,
+  type EditJob,
+  type EditSplit,
+  type Selection,
+  type Snapshot,
+  type BrowserStatus,
+  type Screenshotter,
+  resolveSelection,
+  resolveSource,
+} from "@inspa/core";
+import { checkpointAlso, parseEditRequest, parseRequestImages, parseRoute, parseShotView, shotConditions, shotSelector, shotUrl } from "./edit-routes/request.js";
+import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
+import { failure } from "./scope-refusal.js";
+
+// Moved in #957; re-exported so existing imports keep working.
+export { BadRequest } from "./edit-routes/shared.js";
+export { checkpointAlso, MAX_DRAWN_MARKS, parseDrawnMarks, parseEditRequest, parseRequestImages, parseRoute, parseShotView, shotConditions, shotSelector, shotUrl, type RequestImage, type ShotView } from "./edit-routes/request.js";
+export { textStepPrompt } from "./edit-routes/text-edit.js";
+export { propStepPrompt } from "./edit-routes/prop-edit.js";
+export { insertStepPrompt, moveStepPrompt } from "./edit-routes/insert-move.js";
+
+export interface EditApiOptions {
+  /** Project root the agent edits (the app's folder). Must be inside a git work tree. */
+  root: string;
+  /** The agent, or a factory called per edit. Defaults to `getAgentFor(root, "edit")` (#524: `.inspa/settings.json` + env). */
+  agent?: AgentAdapter | (() => AgentAdapter);
+  /** Passed to `runEdit` (default 5 minutes). */
+  timeoutMs?: number;
+  /**
+   * The design session (#204): each successful edit that changed files is recorded as a
+   * `prompt` step. Best effort: when the session can't start (e.g. no commits yet), edits
+   * still run.
+   */
+  session?: SessionState;
+  /**
+   * Chain-editing history (#207). Pass one to share it with the variants API, so a
+   * continued option (#208) is an earlier step for follow-up prompts. Default: a new one.
+   */
+  history?: EditHistory;
+  /**
+   * Visual compare (#214): screenshot `url` (the running app) before and after each session
+   * step. `screenshot` / `browserStatus` are for tests (default: the shared screenshot browser,
+   * only once it is ready). Unset: no shots.
+   */
+  shots?: { url: string; screenshot?: Screenshotter; browserStatus?: () => BrowserStatus; timeoutMs?: number; warm?: StepShooter["warm"] };
+}
+
+export const NDJSON = "application/x-ndjson";
+
+const STATUS: Record<EditErrorReason, number> = {
+  "invalid-request": 400,
+  busy: 409,
+  timeout: 504,
+  cancelled: 499,
+  "context-failed": 500,
+  "agent-failed": 500,
+  "git-failed": 500,
+};
+
+/**
+ * Warm agent (#1371): tell the edit agent that an edit in this project is likely (the designer
+ * selected something, or just finished an edit), so an adapter that can keep its agent warm
+ * starts it now and reuses it. The agent is primed with the project's shared components; that
+ * list is only built when a new warm agent starts. Never throws: a bad agent setting is reported
+ * by the edit itself.
+ */
+export function prepareEditAgent(opts: Pick<EditApiOptions, "root" | "agent">): void {
+  try {
+    const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
+    agent.prepare?.({ cwd: opts.root, primer: () => sessionPrimer(opts.root) });
+  } catch {
+    /* nothing to warm */
+  }
+}
+
+/** Creates the request handler for `/api/edit`, its cancel, `/api/prototypes` and the thread. Returns true when it handled the request. */
+export function createEditApi(opts: EditApiOptions) {
+  /** Busy flag, undo point and chain-editing history, shared with the routes in edit-routes/ (#957). */
+  const st = editState(opts);
+  const { history } = st;
+  let current: EditJob | undefined;
+  /** Cancels an edit that is still being set up (before `current` exists). */
+  let setup: AbortController | undefined;
+  /** Prompt thread (#256): this server run's prompt edits. */
+  const thread = new Thread();
+
+  const resolveAgent = (): AgentAdapter =>
+    typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit")); // #524: settings, read per edit
+
+  async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const queuedAt = Date.now(); // #1372: the edit's time is counted from here
+    let input: ReturnType<typeof parseEditRequest>;
+    let agent: AgentAdapter;
+    let images: EditImage[];
+    let asset: PreparedAsset | undefined;
+    try {
+      input = parseEditRequest(await readBody(req, MAX_EDIT_BODY));
+      // The selection is held to the files before anything starts (#1422): the agent is told where
+      // the element is, so a location that is out of date must not reach it.
+      resolveSelection(opts.root, input.selection);
+      // Asset drop (#296): check the file and pick its name now, so a bad one never starts a job.
+      if (input.asset) {
+        try {
+          asset = prepareAsset(opts.root, input.asset);
+        } catch (e) {
+          throw e instanceof AssetError ? new BadRequest(e.message) : e;
+        }
+      }
+      // Reference images (#269): a `ref` is an earlier thread entry's image, sent again.
+      images = (input.images ?? []).map((img) => {
+        if (!("ref" in img)) return img;
+        const found = thread.image(img.ref);
+        if (!found) throw new BadRequest("A reference image from that earlier prompt is no longer available; attach it again");
+        return found;
+      });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: (e as Error).message, reason: "invalid-request" });
+    }
+    // Make token (#409): refuse a duplicate name or a missing tokens file before a job starts.
+    if (input.token) {
+      try {
+        checkNewToken(opts.root, input.token);
+      } catch (e) {
+        if (e instanceof TokenWriteError) return sendJson(res, 422, { ok: false, error: e.message, reason: "token-refused" });
+        throw e;
+      }
+    }
+    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      return sendJson(res, 409, {
+        ok: false,
+        error: "Another edit is still running. Wait for it to finish or cancel it.",
+        reason: "busy",
+      });
+    }
+    try {
+      agent = resolveAgent();
+    } catch (e) {
+      return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
+    }
+
+    // Snapshot the tree first so this edit can be undone. A new edit replaces the
+    // previous undo point. If the snapshot fails (e.g. not a git repo), the edit
+    // still runs (runEdit reports its own git errors); it just isn't undoable.
+    st.lastEdit = undefined;
+    st.busy = true;
+    const controller = new AbortController();
+    setup = controller;
+    // Start the session before the first edit, so its checkpoint 0 is the tree before it.
+    // Hand edits since the last step become their own step, so this edit's step (and its
+    // undo) holds only what the agent changed.
+    const session = await opts.session?.ensure().catch(() => undefined);
+    const entry = thread.start({
+      prompt: input.prompt,
+      selection: input.selection,
+      ...(session ? { session: session.id } : {}),
+      ...(input.replaces ? { replaces: input.replaces } : {}),
+      ...(images.length ? { images } : {}),
+    });
+    try {
+      const { asset: _upload, ...rest } = input;
+      await runJob(req, res, { ...rest, images, ...(asset ? { asset } : {}) }, agent, controller, session, entry.id, queuedAt);
+    } finally {
+      if (thread.get(entry.id)?.status === "running") {
+        thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
+      }
+    }
+  }
+
+  /** New screen (#436): `POST /api/prototypes { prompt, name?, sketch? }`, see prototypes.ts. */
+  async function handleNewPrototype(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const queuedAt = Date.now();
+    let description: string;
+    let name: string;
+    /** Build from a sketch (H3): its picture (checked as a reference image) and its numbered boxes. */
+    let sketch: { image: EditImage; blocks: PrototypeSketch["blocks"] } | undefined;
+    try {
+      const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
+      if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
+      if (typeof raw.prompt !== "string" || !raw.prompt.trim()) throw new BadRequest("Describe the screen (prompt is required)");
+      description = raw.prompt;
+      name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, MAX_PROTOTYPE_NAME) : nameFromPrompt(description);
+      if (raw.sketch !== undefined) {
+        const s = (raw.sketch && typeof raw.sketch === "object" ? raw.sketch : {}) as Record<string, unknown>;
+        if ("ref" in s) throw new BadRequest("sketch must carry its image's bytes");
+        let img;
+        try {
+          [img] = parseRequestImages([{ mediaType: s.mediaType, data: s.data, ...(typeof s.name === "string" ? { name: s.name } : {}) }]);
+        } catch (e) {
+          throw new BadRequest((e as Error).message.replace(/^images\[0\]/, "sketch"));
+        }
+        sketch = { image: img as EditImage, blocks: parseSketchBlocks(s.blocks) };
+      }
+    } catch (e) {
+      const error = e instanceof BadRequest ? e.message : "Body must be JSON: { prompt, name?, sketch? }";
+      return sendJson(res, 400, { ok: false, error, reason: "invalid-request" });
+    }
+    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish or cancel it.", reason: "busy" });
+    }
+    let agent: AgentAdapter;
+    try {
+      agent = resolveAgent();
+    } catch (e) {
+      return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
+    }
+    const slug = freePrototypeSlug(opts.root, name);
+    const file = prototypeFile(slug);
+    const seed = prototypeSeed(name);
+    const selection: Selection = { src: seed.src(file), component: "Prototype" };
+    // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
+    let kept: PrototypeSketch | undefined;
+    if (sketch) {
+      const at = sketchFile(slug, sketch.image.mediaType);
+      try {
+        await mkdir(dirname(joinPath(opts.root, at)), { recursive: true });
+        await writeFile(joinPath(opts.root, at), Buffer.from(sketch.image.data, "base64"));
+        kept = { file: at, blocks: sketch.blocks };
+      } catch {
+        kept = undefined; // not kept on disk: the agent still gets the picture itself
+      }
+    }
+    const prompt = prototypePrompt(file, description, sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined);
+    const route = prototypeRoute(slug);
+    st.lastEdit = undefined;
+    st.busy = true;
+    const controller = new AbortController();
+    setup = controller;
+    const session = await opts.session?.ensure().catch(() => undefined);
+    const images = sketch ? [sketch.image] : [];
+    const entry = thread.start({ prompt: `New screen: ${description.trim()}`, selection, ...(session ? { session: session.id } : {}), ...(images.length ? { images } : {}) });
+    try {
+      await runJob(
+        req,
+        res,
+        { selection, prompt, route, images, seed: { path: file, content: seed.content }, prototype: { slug, file, route } },
+        agent,
+        controller,
+        session,
+        entry.id,
+        queuedAt,
+      );
+    } finally {
+      if (thread.get(entry.id)?.status === "running") {
+        thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
+      }
+    }
+  }
+
+  async function runJob(
+    req: IncomingMessage,
+    res: ServerResponse,
+    input: Omit<ReturnType<typeof parseEditRequest>, "images" | "asset"> & {
+      images: EditImage[];
+      asset?: PreparedAsset;
+      /** New screen (#436): the placeholder page to create, and what to tell the client about it. */
+      seed?: { path: string; content: string };
+      prototype?: PrototypeInfo;
+    },
+    agent: AgentAdapter,
+    controller: AbortController,
+    session: Awaited<ReturnType<SessionState["ensure"]>> | undefined,
+    threadId: string,
+    queuedAt: number,
+  ): Promise<void> {
+    const tracked = st.timings.begin(queuedAt); // #1372: wait for this edit's hot reload
+    let snap: Snapshot | undefined;
+    if (session) {
+      try {
+        if ((await handEditedFiles(session)).length) {
+          await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+        }
+      } catch {
+        /* best effort: the edit still runs */
+      }
+    }
+    // Before / after (#214, #1369): the shots of the step this edit will make. The before shot starts
+    // now and the edit does not wait for it: it is kept only if the files were still untouched when it
+    // was on disk. The after shot is taken once the step exists (see `remember`).
+    const shotStep = session ? session.cur + 1 : undefined;
+    const conditions = shotConditions(input.view, input.route);
+    const shotRun =
+      session && opts.shots
+        ? startStepShots({
+            session,
+            step: shotStep!,
+            url: shotUrl(opts.shots.url, input.route),
+            selector: shotSelector(input.selection),
+            ...(conditions ? { conditions } : {}),
+            ...(session.checkpoints[session.cur] ? { baseSha: session.checkpoints[session.cur]!.sha } : {}),
+            // Nothing can have changed before the agent was started; after that, ask git.
+            dirty: async () => agentStarted && (session.cur !== shotStep! - 1 || (await handEditedFiles(session)).length > 0),
+            ...(opts.shots.screenshot ? { screenshot: opts.shots.screenshot } : {}),
+            ...(opts.shots.browserStatus ? { browserStatus: opts.shots.browserStatus } : {}),
+            ...(opts.shots.timeoutMs !== undefined ? { timeoutMs: opts.shots.timeoutMs } : {}),
+          })
+        : undefined;
+    /** Set once the step's after shot has been asked for; an edit that made no step drops its before shot. */
+    let shotsKept = false;
+    let agentStarted = false;
+    try {
+      snap = await snapshot(opts.root);
+    } catch {
+      snap = undefined;
+    } finally {
+      st.busy = false;
+      setup = undefined;
+    }
+
+    if (input.fresh) history.clear();
+    const steps = history.forAgent();
+    const started = Date.now(); // #524: the step's elapsed time, shown in History
+    agentStarted = true;
+    /** #1595: set when someone else saved files while the agent ran; their change is recorded as its own step. */
+    let split: EditSplit | undefined;
+    const job = runEdit({
+      root: opts.root,
+      selection: input.selection,
+      prompt: input.prompt,
+      agent,
+      ...(steps.length ? { history: steps } : {}),
+      ...(input.images.length ? { images: input.images } : {}),
+      ...(input.token ? { token: input.token } : {}),
+      ...(input.marks?.length ? { marks: input.marks } : {}),
+      ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.asset
+        ? {
+            asset: {
+              path: input.asset.path,
+              bytes: input.asset.bytes,
+              importHint: assetImportHint(input.asset.path, resolveSource(opts.root, input.selection.src).file),
+            },
+          }
+        : {}),
+      ...(input.seed ? { seed: input.seed } : {}),
+      queuedAt,
+      onSplit: (x) => (split = x),
+      signal: controller.signal, // a cancel during setup cancels the job at once
+      ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
+    });
+    current = job;
+    void job.result.finally(() => {
+      if (current === job) current = undefined;
+    });
+    // No step came of it (an error, a cancel, no file changed): its before shot goes too.
+    const dropUnusedShots = () => {
+      if (shotRun && !shotsKept) void shotRun.abandon();
+    };
+    // Called before the client sees `done`, so Undo works as soon as it is shown.
+    const remember = async (last: EditEvent) => {
+      const line = progressLine(last as Parameters<typeof progressLine>[0]);
+      if (line) thread.progress(threadId, line);
+      // #1372: a hot reload seen from the first write on belongs to this edit.
+      if (last.type === "agent-output" && last.event.type === "file-changed") st.timings.wrote(tracked);
+      if (last.type === "done" || last.type === "error") {
+        thread.finish(threadId, last);
+        // #1371: the designer is likely to send another edit: keep (or get) an agent warm for it.
+        prepareEditAgent(opts);
+      }
+      // #1701: the agent ran and changed no file. There is no step to hold its timing, so the session notes it:
+      // `inspa doctor --timings` lists it too.
+      if (last.type === "done" && last.files.length === 0 && session && last.timing) {
+        await recordUnchangedEdit(session, {
+          prompt: input.prompt,
+          ...(last.summary ? { summary: last.summary } : {}),
+          timing: { ...last.timing, doneMs: Math.max(0, Date.now() - queuedAt) },
+        }).catch(() => undefined);
+      }
+      if (last.type !== "done" || last.files.length === 0) return;
+      history.add(
+        historyStep({
+          prompt: input.prompt,
+          src: input.selection.src,
+          ...(input.selection.component ? { component: input.selection.component } : {}),
+          files: last.files,
+          summary: last.summary,
+          ...(last.diffs ? { diffs: last.diffs } : {}),
+        }),
+      );
+      if (session) {
+        const outside = split;
+        // #1595: first the files as they were without the agent's change (the other person's save), so this
+        // edit's step, and its Undo, hold only what the agent changed.
+        if (outside) await checkpointAs(session, { kind: "manual", summary: "Edits made outside Inspa" }, outside.before).catch(() => undefined);
+        const record = (input: Parameters<typeof checkpoint>[1]) =>
+          outside?.after.size ? checkpointAs(session, input, outside.after).then((cp) => cp ?? checkpoint(session, input)) : checkpoint(session, input);
+        await record({
+          kind: "prompt",
+          prompt: input.prompt,
+          src: input.selection.src,
+          ...(input.selection.component ? { component: input.selection.component } : {}),
+          ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
+          ...(input.selection.count ? { count: input.selection.count } : {}),
+          ...(last.summary ? { summary: last.summary } : {}),
+          ...(input.route ? { route: input.route } : {}),
+          model: agent.model ?? DEFAULT_MODEL,
+          elapsedMs: Date.now() - started,
+          ...(last.usage ? { usage: last.usage } : {}),
+          ...(last.timing ? { timing: last.timing } : {}),
+        }).then(
+          async (cp) => {
+            thread.setStep(threadId, cp.at);
+            // #1372: the step exists, so Inspa's own part is over (and a reload seen meanwhile is its reload).
+            if (last.files.length) st.timings.wrote(tracked);
+            await st.timings.recorded(tracked, session, cp.at);
+            if (shotRun && session.cur === shotStep) {
+              shotsKept = true;
+              opts.session?.track(shotRun.after(cp.sha), shotStep);
+            }
+          },
+          () => undefined,
+        );
+      }
+      // Without a session there is one Undo, back to before the edit: not offered when that would take someone else's save with it.
+      if (!snap || split) return;
+      try {
+        st.lastEdit = await recordEdit(snap);
+      } catch {
+        st.lastEdit = undefined;
+      }
+    };
+
+    if ((req.headers.accept ?? "").includes(NDJSON)) {
+      res.writeHead(200, { "content-type": `${NDJSON}; charset=utf-8`, "cache-control": "no-store" });
+      // A closed connection (the UI reloaded, #266) does not cancel the job: it keeps running,
+      // the thread keeps its progress, and the reloaded UI follows it from there. Stop is
+      // POST /api/edit/cancel.
+      let gone = false;
+      res.on("close", () => (gone = true));
+      res.on("error", () => (gone = true));
+      const send = (o: unknown) => {
+        if (!gone && !res.destroyed) res.write(JSON.stringify(o) + "\n");
+      };
+      send({ type: "thread", id: threadId });
+      if (input.prototype) send({ type: "prototype", ...input.prototype });
+      for await (const event of job) {
+        await remember(event);
+        send(event.type === "done" ? { ...event, history: steps.length } : event);
+      }
+      dropUnusedShots();
+      if (!gone && !res.destroyed) res.end();
+      return;
+    }
+
+    // Read the events here too, so the thread (#256) gets the progress lines.
+    for await (const event of job) await remember(event);
+    const last = await job.result;
+    dropUnusedShots();
+    if (last.type === "done") {
+      return sendJson(res, 200, {
+        ok: true,
+        jobId: last.jobId,
+        message: last.summary,
+        ...(last.headline ? { headline: last.headline } : {}),
+        files: last.files,
+        ...(last.diffs ? { diffs: last.diffs } : {}),
+        ...(last.findings ? { findings: last.findings } : {}),
+        ...(last.outOfScope ? { outOfScope: last.outOfScope } : {}),
+        ...(last.groups ? { groups: last.groups } : {}),
+        ...(last.partial ? { partial: true } : {}),
+        durationMs: last.durationMs,
+        history: steps.length,
+        thread: threadId,
+        ...(input.prototype ? { prototype: input.prototype } : {}),
+      });
+    }
+    return sendJson(res, STATUS[last.reason], {
+      ok: false,
+      jobId: last.jobId,
+      error: last.message,
+      reason: last.reason,
+      files: last.files,
+      thread: threadId,
+    });
+  }
+
+
+  return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (path === "/api/prototypes") {
+      if (req.method === "GET") {
+        // `promote` (#437): where the handoff would put the page by default (the sheet shows it).
+        sendJson(res, 200, {
+          prototypes: listPrototypes(opts.root).map((p) => {
+            const t = promotionTarget(opts.root, p.slug);
+            return { ...p, promote: { file: t.file, route: t.route } };
+          }),
+        });
+      } else if (req.method === "POST") {
+        handleNewPrototype(req, res).catch((e: unknown) => {
+          if (!res.headersSent) sendJson(res, ...failure(e, { ok: false, error: (e as Error).message }));
+          else res.end();
+        });
+      } else {
+        res.writeHead(405, { allow: "GET, POST", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use GET or POST" }));
+      }
+      return true;
+    }
+    if (path === "/api/session/shots/warm") {
+      // Before / after (#1369): the UI says which screen the designer is on, at what size and theme,
+      // so the step shooter's page is already showing it when the next edit starts. Best effort.
+      if (req.method !== "POST") {
+        res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use POST" }));
+        return true;
+      }
+      readBody(req, MAX_EDIT_BODY).then(
+        (raw) => {
+          let body: Record<string, unknown> = {};
+          try {
+            const v: unknown = JSON.parse(raw || "{}");
+            if (v && typeof v === "object") body = v as Record<string, unknown>;
+          } catch {
+            /* an empty body warms the default view */
+          }
+          const view = parseShotView(body.view);
+          const warm = opts.shots?.warm ?? ((r: Parameters<StepShooter["warm"]>[0]) => sharedStepShooter().warm(r));
+          const status = (opts.shots?.browserStatus ?? (() => sharedScreenshotBrowser().getStatus()))();
+          const ready = !!opts.shots && (!!opts.shots.warm || status.state === "ready");
+          if (ready) {
+            void warm({
+              url: shotUrl(opts.shots!.url, parseRoute(body.route)),
+              ...(view ? { viewport: { width: view.width, height: view.height } } : {}),
+              ...(view?.theme ? { theme: view.theme } : {}),
+            });
+          }
+          sendJson(res, 200, { ok: true, warming: ready });
+        },
+        (e: unknown) => sendJson(res, 400, { ok: false, error: (e as Error).message }),
+      );
+      return true;
+    }
+    if (path === "/api/session/thread/image") {
+      // Reference images (#269): an entry's attached image, from memory.
+      const q = new URL(req.url ?? "/", "http://x").searchParams;
+      const img = req.method === "GET" ? thread.image(`${q.get("entry") ?? ""}/${q.get("i") ?? ""}`) : undefined;
+      if (req.method !== "GET") {
+        res.writeHead(405, { allow: "GET", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use GET" }));
+      } else if (!img) {
+        sendJson(res, 404, { error: "No such image (it may have been dropped to save memory)" });
+      } else {
+        res.writeHead(200, { "content-type": img.mediaType, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
+        res.end(Buffer.from(img.data, "base64"));
+      }
+      return true;
+    }
+    if (path === "/api/session/thread") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { allow: "GET", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use GET" }));
+        return true;
+      }
+      const ready = opts.session?.ready() ?? Promise.resolve();
+      ready.then(
+        () => {
+          const s = opts.session?.current();
+          sendJson(res, 200, { session: s?.id ?? null, entries: thread.list(s) });
+        },
+        (e: unknown) => sendJson(res, 500, { error: (e as Error).message }),
+      );
+      return true;
+    }
+    if (path === "/api/timing/reloaded") {
+      // Timing (#1372): the UI saw the app hot-reload; it counts for the last edit (see edit-routes/timing.ts).
+      if (req.method !== "POST") {
+        res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use POST" }));
+        return true;
+      }
+      req.resume(); // the body carries nothing: the server's own clock is the time
+      void st.timings.reloadSeen().then((recorded) => sendJson(res, 200, { ok: true, recorded }));
+      return true;
+    }
+    if (path === "/api/edit" || path === "/api/edit/cancel") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use POST" }));
+        return true;
+      }
+      if (path === "/api/edit/cancel") {
+        const job = current;
+        job?.cancel("Cancelled from the Inspa UI");
+        if (!job) setup?.abort(new Error("Cancelled from the Inspa UI"));
+        sendJson(res, 200, { ok: true, cancelled: job ? job.id : null });
+        return true;
+      }
+      handleEdit(req, res).catch((e: unknown) => {
+        if (!res.headersSent) sendJson(res, ...failure(e, { ok: false, error: (e as Error).message }));
+        else res.end();
+      });
+      return true;
+    }
+    return false;
+  };
+}

@@ -1,0 +1,108 @@
+{
+ "toolchain": "Vite 8.3.8 + plugin-react 6.3.0 (oxc), React 19.0.0",
+ "expected": {
+  "m01": {
+   "kind": "host",
+   "where": "src/Marked.jsx:23:5"
+  },
+  "m02": {
+   "kind": "host",
+   "where": "src/Marked.jsx:24:7"
+  },
+  "m03": {
+   "kind": "host",
+   "where": "src/Marked.jsx:25:7"
+  },
+  "m04": {
+   "kind": "host",
+   "where": "src/Marked.jsx:31:12"
+  },
+  "m05": {
+   "kind": "host",
+   "where": "src/Marked.jsx:31:59"
+  },
+  "m06": {
+   "kind": "host",
+   "where": "src/Marked.jsx:32:15"
+  },
+  "m07": {
+   "kind": "host",
+   "where": "src/Marked.jsx:35:11"
+  },
+  "m08": {
+   "kind": "host",
+   "where": "src/Marked.jsx:38:15"
+  },
+  "m09": {
+   "kind": "host",
+   "where": "src/Marked.jsx:41:11"
+  },
+  "m10": {
+   "kind": "host",
+   "where": "src/Marked.jsx:44:7"
+  },
+  "m11": {
+   "kind": "host",
+   "where": "src/Marked.jsx:45:4"
+  },
+  "m12": {
+   "kind": "host",
+   "where": "src/Marked.jsx:46:23"
+  },
+  "m13": {
+   "kind": "usage",
+   "where": "src/Marked.jsx:47:7"
+  },
+  "m14": {
+   "kind": "usage",
+   "where": "src/Marked.jsx:48:7"
+  },
+  "m15": {
+   "kind": "usage",
+   "where": "src/Marked.jsx:49:7"
+  },
+  "m16": {
+   "kind": "host",
+   "where": "src/Marked.jsx:50:9"
+  },
+  "m17": {
+   "kind": "usage",
+   "where": "src/Marked.jsx:53:9"
+  },
+  "m18": {
+   "kind": "usage",
+   "where": "src/Marked.jsx:55:7"
+  },
+  "m19": {
+   "kind": "usage",
+   "where": "src/Marked.jsx:59:26"
+  },
+  "m20": {
+   "kind": "usage",
+   "where": "src/Marked.jsx:59:56"
+  }
+ },
+ "stacks": {
+  "m01": null,
+  "m02": null,
+  "m03": null,
+  "m04": null,
+  "m05": null,
+  "m06": null,
+  "m07": null,
+  "m08": null,
+  "m09": null,
+  "m10": null,
+  "m11": null,
+  "m12": null,
+  "m13": null,
+  "m14": null,
+  "m15": null,
+  "m16": null,
+  "m17": null,
+  "m18": null,
+  "m19": null,
+  "m20": null
+ },
+ "scripts": {}
+}

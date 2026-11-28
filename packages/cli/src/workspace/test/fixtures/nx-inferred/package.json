@@ -1,0 +1,13 @@
+{
+  "name": "inferred-repo",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "libs/*"
+  ],
+  "devDependencies": {
+    "nx": "20.2.0",
+    "@nx/vite": "20.2.0",
+    "@nx/next": "20.2.0"
+  }
+}

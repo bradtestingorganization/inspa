@@ -1,0 +1,14 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 761-770",
+ "rules": [
+  [".ip-settings",["width: min(520px, 100%)"]],
+  [".ip-settings-row",["display: flex","flex-direction: column","gap: var(--ip-space-4)"]],
+  [".ip-settings-label",["font-size: var(--ip-fs-md)","font-weight: 600"]],
+  [".ip-settings-row select, .ip-settings-custom input",["font: inherit","color: var(--ip-text, inherit)","background: var(--ip-bg-raised)","border: 1px solid var(--ip-border)","border-radius: var(--ip-radius-md)","padding: var(--ip-space-4) var(--ip-space-8)","min-width: 0"]],
+  [".ip-settings-custom",["display: flex","gap: var(--ip-space-8)"]],
+  [".ip-settings-custom input",["flex: 1"]],
+  [".ip-settings-row .ip-note",["margin: 0"]],
+  [".ip-sheet-step[data-disabled=\"true\"]",["opacity: 0.5","cursor: not-allowed"]],
+  [".ip-history-run",["color: var(--ip-muted)"]]
+ ]
+}

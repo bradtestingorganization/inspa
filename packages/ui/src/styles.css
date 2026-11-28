@@ -1,0 +1,67 @@
+/* New areas go in their own file: create <area>.css next to this one and add ONE `@import "./<area>.css";` line at the END of
+   this list. This file holds only comments and @import lines, one per line; every rule lives in the file of its area.
+   That is what lets it be `merge=union` (product/.gitattributes): two branches that each add a line merge without a
+   conflict, both lines kept. A rule or a multi-line construct here would break that, and styles.split.test.ts fails on it.
+   The order of the lines is the cascade: where two rules tie on specificity, the file imported later wins. So never
+   reorder the lines or insert one above an existing line (styles.split.test.ts pins the order); a new area loads last. */
+@import "./tokens.css";
+@import "./kit.css";
+@import "./motion.css";
+@import "./skeleton.css";
+@import "./pixel.css";
+@import "./native.css";
+@import "./canvas-home.css";
+@import "./notes.css";
+@import "./tokens-panel.css";
+@import "./ink.css";
+/* Anchored popovers (#1241): audit, find, eyedropper, swap, image, export, contrast, @ mentions. */
+@import "./popovers.css";
+@import "./forced-colors.css";
+/* The areas below were this file's own rules until #1310. Those rules always came after every import above, so their
+   files keep that place, in the order the sections had in this file. */
+@import "./base.css";
+@import "./topbar.css";
+@import "./canvas.css";
+@import "./prompt.css";
+@import "./edit-result.css";
+@import "./panels.css";
+@import "./tokens-list.css";
+@import "./setup.css";
+@import "./inspector.css";
+@import "./compare.css";
+@import "./components.css";
+@import "./library.css";
+@import "./history.css";
+@import "./layers.css";
+@import "./handoff.css";
+@import "./component-view.css";
+@import "./thread.css";
+@import "./instance-props.css";
+@import "./scope-preview.css";
+@import "./palette.css";
+@import "./attachments.css";
+@import "./pages.css";
+@import "./asset-drop.css";
+@import "./viewmore.css";
+@import "./handoff-check.css";
+@import "./mock-overlay.css";
+@import "./selection-colours.css";
+@import "./settings.css";
+@import "./token-previews.css";
+@import "./tidy.css";
+@import "./draw.css";
+@import "./token-impact.css";
+/* Ink v8 (the inspa canvas design): the dock (tools and composer in one bar), the Review tab, the canvas home dock. */
+@import "./ink-v8.css";
+@import "./focus-host.css";
+/* Ink v8: groups with kinds (B2) and drawing on the empty canvas (H3). */
+@import "./canvas-groups.css";
+@import "./canvas-sketch.css";
+@import "./proposals.css";
+/* Ink v8: the chrome theme, pinned to Light or Dark from the main menu (generated from tokens.css). */
+@import "./theme-force.css";
+@import "./element-bar.css";
+/* Ink audit: overflow fixes, loaded last (the Ink audit docs page). */
+@import "./ink-fit.css";
+/* The System view: the design system in the canvas home and the editor (SystemView.tsx). */
+@import "./system-view.css";

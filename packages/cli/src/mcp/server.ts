@@ -1,0 +1,91 @@
+/**
+ * `inspa mcp` (#587): an MCP server over stdio for coding agents (Claude Code, Cursor, Codex).
+ * Built from `ALL_TOOLS`; each tool is a plain `McpTool` (mcp/types.ts) that never imports the SDK.
+ * Only protocol frames go to stdout; anything else goes to stderr.
+ *
+ * This module imports the MCP SDK, so the CLI only loads it lazily for `inspa mcp`.
+ */
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import path from "node:path";
+import { ALL_TOOLS } from "./tools/index.js";
+import type { McpTool, McpToolResult } from "./types.js";
+
+export interface McpServerOptions {
+  /** Project root every tool works in. */
+  root: string;
+  /** Reported to the client in `initialize`. */
+  version?: string;
+  /** Defaults to ALL_TOOLS (tests inject their own). */
+  tools?: McpTool[];
+}
+
+const errorResult = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
+
+/** Run one tool call; unknown tools and thrown errors become `isError` results. */
+export async function callTool(
+  tools: readonly McpTool[],
+  name: string,
+  args: Record<string, unknown> | undefined,
+  root: string,
+): Promise<McpToolResult> {
+  const tool = tools.find((t) => t.name === name);
+  if (!tool) return errorResult(`Unknown tool "${name}". Available: ${tools.map((t) => t.name).join(", ")}.`);
+  try {
+    return await tool.run(args ?? {}, { root });
+  } catch (e) {
+    return errorResult(`${name} failed: ${(e as Error)?.message ?? String(e)}`);
+  }
+}
+
+/** Build the MCP server (not yet connected to a transport). */
+export function createMcpServer(opts: McpServerOptions): Server {
+  const root = path.resolve(opts.root);
+  const tools = opts.tools ?? ALL_TOOLS;
+  const server = new Server(
+    { name: "inspa", version: opts.version ?? "0.0.0" },
+    {
+      capabilities: { tools: {} },
+      instructions:
+        "Inspa knows where every element of this React app lives in source. Elements rendered in dev carry a " +
+        "data-inspa-src attribute (file:line:column); call resolve_element with it to get the file, enclosing " +
+        "component, surrounding source and design tokens.",
+    },
+  );
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema as never })),
+  }));
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const result = await callTool(tools, req.params.name, req.params.arguments, root);
+    return { ...result };
+  });
+  return server;
+}
+
+/**
+ * Serve MCP over stdio until stdin closes. Resolves with the exit code.
+ * `transport` is injectable for tests.
+ */
+export async function runMcpServer(
+  opts: McpServerOptions & { transport?: Transport; stdin?: NodeJS.ReadableStream; log?: (text: string) => void },
+): Promise<number> {
+  const log = opts.log ?? ((t: string) => process.stderr.write(t));
+  const server = createMcpServer(opts);
+  const stdin = opts.stdin ?? process.stdin;
+  const transport = opts.transport ?? new StdioServerTransport();
+  await server.connect(transport);
+  log(`inspa mcp: serving ${path.resolve(opts.root)} over stdio\n`);
+  return new Promise<number>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      void server.close().finally(() => resolve(0));
+    };
+    server.onclose = finish;
+    stdin.once("end", finish);
+    stdin.once("close", finish);
+  });
+}

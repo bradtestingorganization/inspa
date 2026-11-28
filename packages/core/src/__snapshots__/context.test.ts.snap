@@ -1,0 +1,59 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderPrompt > renders the agent instructions (snapshot) 1`] = `
+"You are editing a React app in place for a designer, using the project's real code.
+
+## Designer's request
+Make the pill say PAID
+
+## Selected element
+- File: src/billing/Table.tsx:19:17
+- Component: <Table>
+- Props: {"rows":["a"]}
+
+### Source around src/billing/Table.tsx:19:17 (selected line marked with >)
+\`\`\`tsx
+ 18 |             <td>{helper(r)}</td>
+>19 |             <td><Pill tone="ok" /></td>
+ 20 |           </tr>
+\`\`\`
+
+### Enclosing component <Table> (src/billing/Table.tsx:11-25)
+\`\`\`tsx
+ 11 | export function Table({ rows }: TableProps) {
+ 12 |   const label = \`{ not a brace }\`;
+ 13 |   return (
+ 14 |     <table className="table">
+ 15 |       <tbody>
+ 16 |         {rows.map((r) => (
+ 17 |           <tr key={r}>
+ 18 |             <td>{helper(r)}</td>
+>19 |             <td><Pill tone="ok" /></td>
+ 20 |           </tr>
+ 21 |         ))}
+ 22 |       </tbody>
+ 23 |     </table>
+ 24 |   );
+ 25 | }
+\`\`\`
+
+## Design tokens
+From src/styles/brand.tokens.css, src/styles/tokens.css, src/tokens.json. Use these via var(--name); do not hard-code colors, spacing, radii or fonts.
+- --brand: hotpink
+- --color-accent: red
+- --space-2: 8px
+- --radius-s: 4px
+
+## Shared components
+Reuse these instead of writing new markup for the same thing:
+- <Field> src/components/forms/Field.tsx:1
+- <Pill> src/components/Pill.tsx:1
+
+## Rules
+1. Edit the selected element in place in src/billing/Table.tsx; keep the change as small as the request allows.
+2. Use the existing design tokens and shared components above. If the request needs a value that no token covers, say so in your summary instead of inventing one.
+3. Don't touch unrelated files, and don't add dependencies.
+4. Keep the code compiling: the app hot-reloads and the designer sees the result immediately.
+5. Finish with a one-paragraph summary of what you changed.
+"
+`;

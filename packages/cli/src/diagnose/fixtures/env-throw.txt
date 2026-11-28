@@ -1,0 +1,16 @@
+
+> dev:env-throw
+> node scripts/env-throw.mjs
+
+file:///Users/dev/team-app/scripts/env-throw.mjs:4
+  if (!v) throw new Error(`Missing required environment variable: ${name}`);
+                ^
+
+Error: Missing required environment variable: DATABASE_URL
+    at required (file:///Users/dev/team-app/scripts/env-throw.mjs:4:17)
+    at file:///Users/dev/team-app/scripts/env-throw.mjs:7:22
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.4

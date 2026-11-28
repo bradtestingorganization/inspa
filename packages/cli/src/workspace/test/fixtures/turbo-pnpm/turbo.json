@@ -1,0 +1,8 @@
+{
+  // Turborepo allows comments here.
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": { "dependsOn": ["^build"] },
+    "dev": { "cache": false, "persistent": true },
+  }
+}

@@ -1,0 +1,17 @@
+/* The Inspa logo as the way home (shell/InspaHome.tsx): the mark is a button to the launcher; in the editor the status
+   menu sits on a small chevron beside it (TopBar.tsx LiveMark). Imported by InspaHome.tsx. */
+.ip-inspa-home-wrap { position: relative; display: inline-flex; flex: none; }
+.ip-inspa-home {
+  display: inline-grid; place-items: center; flex: none; width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0;
+  color: inherit; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-inspa-home:hover { background: var(--ip-hover); }
+.ip-inspa-home[aria-busy="true"] { cursor: progress; }
+.ip-inspa-home-note {
+  position: absolute; top: calc(100% + var(--ip-space-4)); left: 0; z-index: var(--ip-z-popover); width: max-content; max-width: 320px;
+  padding: var(--ip-space-6) var(--ip-space-8); font-size: var(--ip-fs-sm); color: var(--ip-text); white-space: normal;
+  background: var(--ip-bg); border-radius: var(--ip-radius-md); box-shadow: var(--ip-shadow-md);
+}
+/* The status menu's trigger beside the mark: a narrow chevron, so the mark keeps its one job. */
+.ip-menu-trigger.ip-live-more { width: var(--ip-control-sm); min-width: 0; height: var(--ip-control-lg); padding: 0; justify-content: center; color: var(--ip-muted); }
+.ip-menu-trigger.ip-live-more:hover { color: var(--ip-text); }

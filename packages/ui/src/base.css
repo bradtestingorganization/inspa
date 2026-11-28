@@ -1,0 +1,6 @@
+/* Base (split from styles.css, #1310): the box-sizing reset, the page (html, body, #root) and the app shell column. Imported by styles.css. */
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--ip-bg); color: var(--ip-text); font-family: var(--ip-font); font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); -webkit-font-smoothing: antialiased; }
+
+.ip-shell { display: flex; flex-direction: column; height: 100%; }

@@ -1,0 +1,20 @@
+/* Recent projects (#1483): one row per project under the open-folder screen. Tokens only; every control is a kit class. */
+.ipl-section[data-screen="recents"]:empty { display: none; }
+.ipl-recents-list { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0; list-style: none; }
+.ipl-recents-row { display: flex; align-items: center; gap: var(--ip-space-8); min-width: 0; }
+.ipl-recents-open, .ipl-recents-gone {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--ip-space-2);
+  min-width: 0; padding: var(--ip-space-6) var(--ip-space-8); text-align: left; white-space: normal;
+}
+.ipl-recents-name { max-width: 100%; font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); font-weight: 500; overflow-wrap: anywhere; }
+.ipl-recents-meta { max-width: 100%; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); overflow-wrap: anywhere; }
+.ipl-recents-row[data-missing] .ipl-recents-name { color: var(--ip-muted); }
+.ipl-recents-actions { flex: none; display: flex; align-items: center; gap: var(--ip-space-4); font-size: var(--ip-fs-xs); }
+.ipl-recents-remove { color: var(--ip-text-2); }
+.ipl-recents-locate { display: flex; gap: var(--ip-space-8); padding: 0 var(--ip-space-8) var(--ip-space-8); }
+.ipl-recents-locate-path { flex: 1 1 auto; min-width: 0; font-family: var(--ip-mono); /* allow-mono: path */ }
+/* Ink v8: recent projects sit in the home's card as rows that light up on hover. */
+.ipl-recents-row { padding: 0 var(--ip-space-4); border-radius: var(--ip-radius-md); }
+.ipl-recents-row:hover { background: var(--ip-hover); }
+.ipl-recents-open.ipl-recents-open { color: var(--ip-text); text-decoration: none; }
+.ipl-recents-name { font-weight: 600; }

@@ -1,0 +1,62 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`edit prompt (#1081) > is byte-for-byte the same full prompt (history, scope, also, variant, images, asset) 1`] = `
+"You are editing a React app on behalf of a designer using Inspa.
+Make the requested change in the real source code, using the project's existing components and design tokens.
+Do not invent new colours, spacing or font sizes when a token exists. Keep the change small and focused. Do not run commands.
+
+Designer's request: make the title bigger
+
+Earlier in this design session (newest first). The designer's request may build on these steps,
+e.g. "bigger", "a bit less" or "do the same to the footer": read it in their light. These changes are already in the code.
+1. "tighten the table" on <InvoiceTable> src/Table.tsx:10
+   Files: src/Table.tsx
+   Result: Smaller row padding
+   Diff:
+\`\`\`diff
+-  padding: 16px
++  padding: 8px
+\`\`\`
+
+Selected element: <App> src/App.tsx:6:5
+Props: {"className":"app"}
+Scope: the designer chose THE <Title> COMPONENT itself (src/Title.tsx:3:1).
+Edit the component definition; the change applies to every use (4 uses in the app).
+The selected element starts on line 6 with: <h1>Invoices</h1>
+Line numbers are from the moment it was selected. If the file has changed since, find each selected element by its source, not by its line number; if you cannot tell which element it is, change nothing and say so.
+
+Surrounding source (src/App.tsx):
+\`\`\`
+    5  <main>
+    6    <h1>Invoices</h1>
+    7  </main>
+\`\`\`
+
+Design tokens:
+- --color-accent: #4f46e5 (src/tokens.css)
+
+The designer selected 2 elements: the one above and the 1 below. Apply the request to EVERY one of them, each at its own location, so they end up consistent.
+2. <Footer> src/Footer.tsx:12 props {"id":"f"}
+   It starts on line 12 with: <h2>Total</h2>
+   Source from line 12:
+\`\`\`tsx
+<h2>Total</h2>
+\`\`\`
+
+This is option B of 3: "Bold". Make exactly these changes, and nothing else:
+- font-size 16→24 (--text-xl)
+- weight 600
+Edit only the selected element/component (src/App.tsx, src/Title.tsx) and its own CSS, unless the change list says otherwise.
+Do not touch other components, pages or shared tokens.
+
+The designer attached a reference image (above) as visual context for this request,
+e.g. "make this look like this". Match what they show using the project's components and tokens; do not save the images into the project.
+
+The designer dropped in a new asset and Inspa has already added it to the project at src/assets/logo.svg.
+Use that file on the selected element as the request says (e.g. as its icon or image). Do not move, rename, copy or recreate it.
+Import it: import logo from "./assets/logo.svg";
+
+When done, reply in this shape:
+Headline: <one plain-language line for the designer, at most 90 characters, no file names, code or CSS, e.g. "Larger, bolder header with more spacing">
+<then one or two sentences summarising what you changed, technical details welcome>"
+`;

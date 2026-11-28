@@ -1,0 +1,16 @@
+/* The git step (#1473): what is missing, in a sentence, and the one thing that fixes it. Tokens only. */
+.ipl-git { display: flex; flex-direction: column; gap: var(--ip-space-12); min-width: 0; }
+.ipl-git-title { margin: 0; font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); font-weight: 600; }
+.ipl-git-text { margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); color: var(--ip-text-2); overflow-wrap: anywhere; }
+.ipl-git-note { display: flex; align-items: center; gap: var(--ip-space-8); margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); overflow-wrap: anywhere; }
+.ipl-git-note:empty { display: none; }
+
+/* A failure: still, in the danger tint, in words (design-system.md). */
+.ipl-git-failure {
+  margin: 0; padding: var(--ip-space-8) var(--ip-space-12); border-radius: var(--ip-radius-md); background: var(--ip-danger-soft);
+  font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); overflow-wrap: anywhere;
+}
+
+.ipl-git-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); }
+.ipl-git-form { display: flex; flex-direction: column; gap: var(--ip-space-12); }
+.ipl-git-field { display: flex; flex-direction: column; gap: var(--ip-space-4); }

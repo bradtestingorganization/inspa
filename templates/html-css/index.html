@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>__PROJECT_NAME__</title>
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/components.css" />
+    <script type="module" src="scripts/include.js"></script>
+  </head>
+  <body>
+    <html-include src="components/site-header.html" data-brand="__PROJECT_NAME__"></html-include>
+    <main class="container section stack">
+      <h1>__PROJECT_NAME__</h1>
+      <p>Design this page in HTML and CSS. Ask inspa's agent for a change, or edit the files yourself: the canvas reloads as you save.</p>
+      <div>
+        <html-include src="components/button.html" data-label="Get started" data-href="pricing.html"></html-include>
+      </div>
+      <section class="grid">
+        <html-include src="components/feature-card.html" data-title="Tokens" data-body="Colours, spaces and type live in styles/tokens.css."></html-include>
+        <html-include src="components/feature-card.html" data-title="Components" data-body="Each partial in components/ becomes a component for your engineers."></html-include>
+        <html-include src="components/feature-card.html" data-title="Hand-off" data-body="Send to engineers writes a spec, screenshots and a token diff."></html-include>
+      </section>
+    </main>
+    <html-include src="components/site-footer.html" data-note="Made with inspa"></html-include>
+  </body>
+</html>

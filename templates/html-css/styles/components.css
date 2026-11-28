@@ -1,0 +1,67 @@
+/* One block per partial in components/. Each block is what an engineer turns into that component's styles. */
+
+/* components/site-header.html */
+.site-header {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.site-header .container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 64px;
+}
+
+.site-header nav {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.site-header nav a {
+  color: var(--color-text-2);
+  text-decoration: none;
+}
+
+.brand {
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+/* components/button.html */
+.button {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-weight: 500;
+  color: var(--color-surface);
+  background: var(--color-accent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+}
+
+/* components/feature-card.html */
+.feature-card {
+  padding: var(--space-5);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.feature-card h3 {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-lg);
+}
+
+/* components/site-footer.html */
+.site-footer {
+  padding: var(--space-6) 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-2);
+  border-top: 1px solid var(--color-border);
+}

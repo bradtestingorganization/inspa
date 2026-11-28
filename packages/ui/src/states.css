@@ -1,0 +1,56 @@
+/*
+ * Empty and error states (#1153): the shared <EmptyState> and <InlineError> from EmptyState.tsx.
+ * Tokens only: no raw colours or sizes outside the token scale (EmptyState.test.tsx checks it).
+ * Both fill the panel area they replace and centre their content, so swapping content for a state
+ * keeps the panel's size. Title 13/600 --ip-text, line 12/400 --ip-text-2: AA on --ip-bg and
+ * --ip-bg-raised in light and dark (tokens.css).
+ */
+
+.ip-state {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%; height: 100%;
+  min-height: calc(var(--ip-control-lg) * 3);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--ip-space-4);
+  padding: var(--ip-space-16) var(--ip-space-16);
+  text-align: center;
+  color: var(--ip-text-2);
+  font-family: var(--ip-font);
+}
+.ip-state p { margin: 0; max-width: 32ch; }
+
+.ip-state-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--ip-muted);
+  margin-bottom: var(--ip-space-4);
+}
+/* The pixel open box (#780): a mask over currentColor, twice size like pixel.css's .ip-empty. */
+.ip-state-pixel-empty {
+  width: var(--ip-space-32); height: var(--ip-space-32);
+  background-color: currentColor;
+  -webkit-mask: url("./assets/pixel/empty.svg") center / contain no-repeat;
+  mask: url("./assets/pixel/empty.svg") center / contain no-repeat;
+}
+/* One pixel icon per kind of empty panel (#1340). */
+.ip-state-pixel { width: var(--ip-space-32); height: var(--ip-space-32); background-color: currentColor; }
+.ip-state-pixel-pointer { -webkit-mask: url("./assets/pixel/pointer.svg") center / contain no-repeat; mask: url("./assets/pixel/pointer.svg") center / contain no-repeat; }
+.ip-state-pixel-history { -webkit-mask: url("./assets/pixel/history.svg") center / contain no-repeat; mask: url("./assets/pixel/history.svg") center / contain no-repeat; }
+.ip-state-pixel-options { -webkit-mask: url("./assets/pixel/options.svg") center / contain no-repeat; mask: url("./assets/pixel/options.svg") center / contain no-repeat; }
+.ip-state-pixel-note { -webkit-mask: url("./assets/pixel/note.svg") center / contain no-repeat; mask: url("./assets/pixel/note.svg") center / contain no-repeat; }
+.ip-state-pixel-screen { -webkit-mask: url("./assets/pixel/screen.svg") center / contain no-repeat; mask: url("./assets/pixel/screen.svg") center / contain no-repeat; }
+
+.ip-state-title {
+  font-size: var(--ip-fs-md); font-weight: 600; line-height: 1.4;
+  color: var(--ip-text);
+}
+.ip-state-line,
+.ip-state-message {
+  font-size: var(--ip-fs-sm); font-weight: 400; line-height: 1.5;
+  color: var(--ip-text-2);
+}
+.ip-state-action { margin-top: var(--ip-space-8); }
+
+/* Error: the message reads in the danger colour; Retry is a kit secondary button (kit.css), only spaced here. */
+.ip-state-error .ip-state-message { color: var(--ip-danger); font-weight: 500; }
+.ip-state-retry { margin-top: var(--ip-space-8); }

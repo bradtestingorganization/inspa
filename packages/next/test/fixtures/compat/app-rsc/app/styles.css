@@ -1,0 +1,91 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+}
+body {
+  margin: 0;
+  color: #1c2530;
+  background: #f6f7f9;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: #fff;
+  border-bottom: 1px solid #dfe3e8;
+}
+.brand {
+  font-weight: 600;
+}
+.topbar nav {
+  display: flex;
+  gap: 16px;
+}
+.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px;
+}
+.lede {
+  color: #55606c;
+}
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+}
+.filter {
+  padding: 4px 10px;
+  border: 1px solid #c5ccd4;
+  border-radius: 6px;
+  background: #fff;
+}
+.filter[aria-pressed="true"] {
+  border-color: #1c2530;
+}
+.orders table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+.orders th,
+.orders td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #e6e9ed;
+  text-align: left;
+}
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e6e9ed;
+  font-size: 13px;
+}
+.badge-open {
+  background: #fde9c8;
+}
+.totals {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+}
+.totals dd {
+  margin: 0;
+}
+.disclosure {
+  margin: 16px 0;
+}
+.disclosure-panel {
+  padding: 8px 0;
+}
+.restock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+}
+.foot {
+  padding: 16px 24px;
+  color: #55606c;
+}

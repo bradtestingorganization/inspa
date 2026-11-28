@@ -1,0 +1,18 @@
+/* Command palette (split from styles.css, #1310): the command palette and the keyboard cheat sheet (#270). Imported by styles.css. */
+/* Command palette and cheat sheet (#270) */
+.ip-palette-backdrop { align-items: flex-start; padding-top: 12vh; }
+.ip-palette { width: min(560px, calc(100% - 32px)); background: var(--ip-bg); border: 1px solid transparent; border-radius: var(--ip-radius-xl); box-shadow: var(--ip-shadow-lg); display: flex; flex-direction: column; overflow: hidden; max-height: 70vh; }
+.ip-palette-input { font: inherit; font-size: var(--ip-fs-lg); padding: var(--ip-space-12) var(--ip-space-16); border: 0; border-bottom: 1px solid var(--ip-border); background: transparent; color: var(--ip-text); outline: none; }
+.ip-palette-input:focus-visible { box-shadow: var(--ip-focus-ring-inset); }
+.ip-palette-list { list-style: none; margin: 0; padding: 4px; overflow-y: auto; }
+.ip-palette-item { display: flex; align-items: center; gap: 8px; min-height: var(--ip-row); padding: 0 var(--ip-space-12); border-radius: var(--ip-radius-md); cursor: pointer; font-size: var(--ip-fs-md); }
+.ip-palette-item[aria-selected="true"] { background: var(--ip-hover); }
+.ip-palette-item[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.ip-palette-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-palette-group { color: var(--ip-muted); font-size: var(--ip-fs-sm); }
+.ip-palette-reason { color: var(--ip-muted); font-size: var(--ip-fs-sm); }
+.ip-palette-empty { padding: 10px; color: var(--ip-muted); font-size: var(--ip-fs-md); /* allow-off-grid: 1 */ }
+.ip-kbd { white-space: nowrap; }
+.ip-cheat-list { margin: 0; padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; /* allow-off-grid: 3 */ }
+.ip-cheat-row { display: flex; justify-content: space-between; gap: 12px; font-size: var(--ip-fs-md); }
+.ip-cheat-row dd { margin: 0; }

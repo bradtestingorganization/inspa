@@ -1,0 +1,73 @@
+/*
+ * Windows High Contrast (#1237): inside `forced-colors: active` the browser swaps our colours for the
+ * user's system palette and drops every box-shadow. That would erase the two-tone focus ring (#777),
+ * the bevels (#774), and every state we draw with a background or shadow alone. This file puts them
+ * back with system colour keywords (Canvas, CanvasText, Highlight, HighlightText, ButtonText, GrayText),
+ * which are not literals, so the token guard (#462) leaves them alone.
+ * `!important` is deliberate: this is the last word for one media query, and the component rules it
+ * overrides (`outline: none` on rows, tabs, fields) are more specific than a shared selector can be.
+ */
+@media (forced-colors: active) {
+  /* Focus: a real outline, since box-shadow rings don't render. Inset on tight rows so it isn't clipped. */
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px !important; /* allow-focus: Windows High Contrast (#1237): box-shadow rings do not render under forced colors, so focus is a real Highlight outline */ }
+  :is(.ip-layer, .ip-token, .ip-token-ref, .ip-site, .ip-audit-row, .ip-palette-input, .ip-mockbar,
+    .ip-canvas-space, .ip-page, .ip-palette-item, [role="treeitem"], [role="option"]):focus-visible {
+    outline-offset: -2px !important;
+  }
+
+  /* Pressed and selected: Highlight fill with HighlightText, the system's own "chosen" pair. */
+  [aria-pressed="true"], [aria-selected="true"], [aria-current="page"], [aria-current="true"],
+  .ip-layer--selected, .ip-layer--selected:hover {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+    border-color: Highlight !important;
+  }
+  /* The active tab keeps its underline as a real border, so it reads even next to a selected row. */
+  .ip-tab[aria-selected="true"] { border-bottom: 2px solid HighlightText !important; }
+  /* A selected canvas screen / section is drawn with a shadow or accent border: give it a Highlight outline. */
+  .ip-screen[data-selected] .ip-screen-body, .ip-section[data-selected] { outline: 3px solid Highlight; outline-offset: 2px; }
+
+  /* Disabled: GrayText, not opacity alone (opacity is kept, but the colour is what reads). */
+  :disabled, [aria-disabled="true"] { color: GrayText !important; border-color: GrayText !important; }
+
+  /* Edges: panels and floating panels keep a 1px CanvasText border (shadows that lifted them are gone). */
+  .ip-topbar { border-bottom: 1px solid CanvasText; }
+  .ip-panel--left { border-right: 1px solid CanvasText; }
+  .ip-panel--right { border-left: 1px solid CanvasText; }
+  .ip-panel-head { border-bottom: 1px solid CanvasText; }
+  .ip-palette, .ip-screen-settings, .ip-flows-panel, .ip-present-notes, .ip-seg,
+  .ip-dv-backdrop > *, .ip-lib-card {
+    border: 1px solid CanvasText;
+  }
+
+  /* Bevelled kit controls lose their shadow: a ButtonText border keeps them looking like buttons. */
+  :is(.ip-toggle, .ip-undo, .ip-options, .ip-insp-state, .ip-fs-btn, .ip-present-btn,
+    .ip-cancel, .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close,
+    .ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply) {
+    border: 1px solid ButtonText;
+  }
+
+  /* Mask icons (pixel.css, #780): `currentColor` fills can be forced to transparent; paint the mask itself. */
+  .ip-empty::before, .ip-empty-note::before, .ip-promptrow:has(> .ip-options)::before {
+    forced-color-adjust: none;
+    background-color: ButtonText;
+    opacity: 1;
+  }
+  .ip-dot { forced-color-adjust: none; background: CanvasText; }
+  .ip-logo-mark { forced-color-adjust: none; --c: CanvasText; }
+  .ip-logo-mark::after { forced-color-adjust: none; background: Highlight; }
+
+  /* The live mark (#1508) is a painted orb and ring, which forced colours would blank: draw the orb in CanvasText and the
+     ring in Highlight. States must not differ by colour alone here, so they differ by shape: unknown is GrayText, and
+     failed fills the whole mark, a solid square with no ring. */
+  .ip-live::before { forced-color-adjust: none; }
+  .ip-live:not([data-state="busy"])::before { background: CanvasText; }
+  .ip-live[data-state="unknown"]::before { background: GrayText; }
+  .ip-live::after { forced-color-adjust: none; background: Highlight; }
+  .ip-live[data-state="error"]::after { display: block; inset: 0; width: auto; height: auto; background: CanvasText; border-radius: 0; -webkit-mask: none; mask: none; }
+
+  /* The banner (#1508) loses its tinted ground: a CanvasText edge keeps it a box, and a failure gets a heavier one. */
+  .ip-banner { border: 1px solid CanvasText; }
+  .ip-banner[data-kind="error"] { border-width: 2px; }
+}

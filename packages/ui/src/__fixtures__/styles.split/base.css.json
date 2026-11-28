@@ -1,0 +1,9 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 17-21",
+ "rules": [
+  ["*",["box-sizing: border-box"]],
+  ["html, body, #root",["height: 100%","margin: 0"]],
+  ["body",["background: var(--ip-bg)","color: var(--ip-text)","font-family: var(--ip-font)","font-size: var(--ip-fs-sm)","line-height: var(--ip-lh-sm)","-webkit-font-smoothing: antialiased"]],
+  [".ip-shell",["display: flex","flex-direction: column","height: 100%"]]
+ ]
+}

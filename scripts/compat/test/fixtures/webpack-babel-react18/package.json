@@ -1,0 +1,29 @@
+{
+  "name": "compat-webpack-babel-react18",
+  "version": "0.0.0",
+  "description": "Compat fixture: the small app on webpack 5 + webpack-dev-server + Babel (React Refresh), React 18, with no Inspa plugin.",
+  "private": true,
+  "scripts": {
+    "dev": "webpack serve --mode development",
+    "build": "webpack --mode production"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.13",
+    "@babel/preset-env": "7.29.14",
+    "@babel/preset-react": "7.29.7",
+    "@babel/preset-typescript": "7.29.7",
+    "@pmmmwh/react-refresh-webpack-plugin": "0.6.3",
+    "babel-loader": "10.1.1",
+    "css-loader": "7.1.5",
+    "html-webpack-plugin": "5.6.8",
+    "react-refresh": "0.19.0",
+    "style-loader": "4.0.0",
+    "webpack": "5.112.2",
+    "webpack-cli": "7.3.1",
+    "webpack-dev-server": "5.2.7"
+  }
+}

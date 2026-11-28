@@ -1,0 +1,8 @@
+/* Setup notices (split from styles.css, #1310): first-run notices (#184) and the "Review directions first" toggle (#188). Imported by styles.css. */
+/* First-run setup notices (#184): sign-in, screenshot-browser download. */
+.ip-setup { border-bottom: 1px solid var(--ip-border); background: var(--ip-bg-raised); padding: 6px 12px; /* allow-off-grid: 1 */ }
+.ip-setup p { margin: 2px 0; }
+.ip-setup-warn { color: var(--ip-warn); }
+.ip-setup-info { color: var(--ip-muted); }
+/* #188: "Review directions first" next to the options control. */
+.ip-review { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ip-fs-sm); color: var(--ip-muted); white-space: nowrap; }

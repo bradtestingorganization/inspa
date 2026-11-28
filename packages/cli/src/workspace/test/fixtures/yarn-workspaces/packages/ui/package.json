@@ -1,0 +1,10 @@
+{
+  "name": "@yarn-repo/ui",
+  "private": true,
+  "scripts": {
+    "build": "tsup"
+  },
+  "dependencies": {
+    "react": "^18.3.1"
+  }
+}

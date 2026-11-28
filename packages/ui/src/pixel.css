@@ -1,0 +1,50 @@
+/*
+ * Pixel-art icons (#780): two 16x16 single-colour SVGs (assets/pixel/) for a few signature
+ * moments, drawn in CSS only. Each icon is a `mask-image` over a `currentColor` box, so it takes
+ * the text colour of whatever it sits in and follows the theme. They are pseudo-elements with
+ * `content: ""`: decorative, with no text and nothing new for screen readers.
+ *   - empty:   above an empty state (.ip-empty, and .ip-empty-note on the Layers/Library notes)
+ *   - sparkle: in front of the prompt's options control (the select is the row's first child)
+ * A running edit or option is not a spinner (Ink v8): the live mark, the comet and the shimmer (ink.css).
+ * The animation sits inside `prefers-reduced-motion: no-preference`: with reduced motion the
+ * icons stay still.
+ */
+
+.ip-empty::before,
+.ip-empty-note::before,
+.ip-promptrow:has(> .ip-options)::before {
+  content: "";
+  flex: none;
+  width: 16px; height: 16px;
+  background-color: currentColor;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+
+/* Empty states: the open box, twice size (each grid pixel is 2 screen pixels). */
+.ip-empty::before, .ip-empty-note::before {
+  -webkit-mask-image: url("./assets/pixel/empty.svg");
+  mask-image: url("./assets/pixel/empty.svg");
+  width: 32px; height: 32px;
+  opacity: 0.6;
+}
+.ip-empty::before { margin-bottom: var(--ip-space-4); }
+.ip-empty-note::before { display: block; margin-bottom: var(--ip-space-6); }
+
+/* Options: a sparkle right before the "1 edit / N options" select. */
+.ip-promptrow:has(> .ip-options)::before {
+  -webkit-mask-image: url("./assets/pixel/sparkle.svg");
+  mask-image: url("./assets/pixel/sparkle.svg");
+  color: var(--ip-accent-text);
+  margin-right: calc(var(--ip-space-4) * -1);
+}
+.ip-promptrow:has(> .ip-options:disabled)::before { color: var(--ip-muted); opacity: 0.5; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ip-promptrow:has(> .ip-options:not(:disabled))::before {
+    animation: ip-pixel-twinkle calc(var(--dur-base) * 8) steps(2, jump-none) infinite alternate;
+  }
+}
+
+@keyframes ip-pixel-twinkle { from { opacity: 1; } to { opacity: 0.55; } }

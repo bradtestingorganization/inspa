@@ -1,0 +1,91 @@
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, rm, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeAgent, captureBaseline, fileDiffs, runEdit, snapshotTree, summarizeHunks, MAX_DIFF_FILE_BYTES } from "../index.js";
+
+let repo: string;
+let root: string; // a subfolder of the repo, like an app inside a monorepo
+const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe" }).toString();
+
+beforeEach(async () => {
+  repo = await mkdtemp(join(tmpdir(), "inspa-diff-test-"));
+  root = join(repo, "app");
+  await mkdir(join(root, "src"), { recursive: true });
+  await writeFile(join(root, "src/A.tsx"), ["one", "two", "three", "four", "five", "six", "seven", "eight"].join("\n") + "\n");
+  await writeFile(join(root, "src/B.tsx"), "b\n");
+  await writeFile(join(root, "src/App.tsx"), "export function App() {\n  return (\n    <main>\n      <section>hi</section>\n    </main>\n  );\n}\n");
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+});
+afterEach(async () => {
+  await rm(repo, { recursive: true, force: true });
+});
+
+describe("summarizeHunks", () => {
+  it("counts lines and finds the first new-side changed line", () => {
+    expect(summarizeHunks("@@ -3,3 +3,3 @@\n two\n-three\n+THREE\n four")).toEqual({ added: 1, removed: 1, line: 4 });
+    expect(summarizeHunks("@@ -0,0 +1,2 @@\n+a\n+b")).toEqual({ added: 2, removed: 0, line: 1 });
+    expect(summarizeHunks("@@ -1,2 +0,0 @@\n-a\n-b")).toEqual({ added: 0, removed: 2, line: 1 });
+    expect(summarizeHunks("")).toEqual({ added: 0, removed: 0 });
+  });
+});
+
+describe("fileDiffs", () => {
+  it("diffs a clean file against HEAD, from a root inside the repo", async () => {
+    const base = await captureBaseline(root, await snapshotTree(root));
+    await writeFile(join(root, "src/A.tsx"), "one\ntwo\nthree\nfour\nFIVE\nsix\nseven\neight\n");
+    const [d] = await fileDiffs(root, ["src/A.tsx"], base);
+    expect(d).toMatchObject({ file: "src/A.tsx", status: "modified", added: 1, removed: 1, line: 5 });
+    expect(d!.diff.startsWith("@@ -2,7 +2,7 @@")).toBe(true);
+    expect(d!.diff).toContain("\n-five\n+FIVE\n");
+    expect(d!.diff).not.toContain("diff --git");
+  });
+
+  it("diffs an already-dirty file against its pre-edit content, not HEAD", async () => {
+    await writeFile(join(root, "src/B.tsx"), "b\nlocal\n");
+    const base = await captureBaseline(root, await snapshotTree(root));
+    await writeFile(join(root, "src/B.tsx"), "b\nlocal\nagent\n");
+    const [d] = await fileDiffs(root, ["src/B.tsx"], base);
+    expect(d).toMatchObject({ status: "modified", added: 1, removed: 0, line: 3 });
+    expect(d!.diff).not.toContain("+local");
+  });
+
+  it("reports added, deleted, binary and too-large files", async () => {
+    const base = await captureBaseline(root, await snapshotTree(root));
+    await writeFile(join(root, "src/New.tsx"), "new\n");
+    await unlink(join(root, "src/B.tsx"));
+    await writeFile(join(root, "src/img.bin"), Buffer.from([0, 1, 2, 0, 255]));
+    await writeFile(join(root, "src/big.txt"), "x".repeat(MAX_DIFF_FILE_BYTES + 1));
+    const diffs = await fileDiffs(root, ["src/B.tsx", "src/New.tsx", "src/big.txt", "src/img.bin"], base);
+    expect(diffs.map((d) => [d.file, d.status])).toEqual([
+      ["src/B.tsx", "deleted"],
+      ["src/New.tsx", "added"],
+      ["src/big.txt", "added"],
+      ["src/img.bin", "added"],
+    ]);
+    expect(diffs[0]).toMatchObject({ added: 0, removed: 1, diff: "@@ -1 +0,0 @@\n-b" });
+    expect(diffs[1]).toMatchObject({ added: 1, removed: 0, line: 1 });
+    expect(diffs[2]).toMatchObject({ truncated: true, diff: "" });
+    expect(diffs[3]).toMatchObject({ binary: true, diff: "" });
+  });
+});
+
+describe("runEdit diffs", () => {
+  it("puts a per-file diff on the done event", async () => {
+    const done = await runEdit({
+      root,
+      selection: { src: "src/App.tsx:4:7", component: "App" },
+      prompt: "make it pop",
+      agent: new FakeAgent(),
+    }).result;
+    expect(done.type).toBe("done");
+    if (done.type !== "done") return;
+    expect(done.diffs).toHaveLength(1);
+    expect(done.diffs![0]).toMatchObject({ file: "src/App.tsx", status: "modified", line: 4 });
+    expect(done.diffs![0]!.added).toBeGreaterThan(0);
+    expect(done.diffs![0]!.diff).toContain('+      <section data-inspa-edit="a"');
+  });
+});

@@ -1,0 +1,38 @@
+/* Top bar (split from styles.css, #1310): the bar, session name and state dot, logo mark, app URL and the data-state chip (#291). Imported by styles.css. */
+/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+.ip-topbar {
+  display: flex; align-items: center; gap: 8px; height: var(--ip-bar); padding: 0 var(--ip-space-8); flex: none;
+  background: var(--ip-bg); border-bottom: 1px solid var(--ip-border);
+}
+.ip-topbar-spacer { flex: 1; }
+.ip-session { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ip-session-name { font-weight: 600; white-space: nowrap; }
+.ip-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ip-muted); }
+.ip-dot[data-state="ok"] { background: var(--ip-ok); }
+.ip-dot[data-state="warn"] { background: var(--ip-warn); }
+.ip-dot[data-state="busy"] { background: var(--ip-agent); }
+
+.ip-logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -0.02em; }
+/* The logo mark (product/brand): the accent block with its eight selection handles, drawn on a 20px box. */
+.ip-logo-mark {
+  --c: var(--ip-text); position: relative; width: 20px; height: 20px; flex: none;
+  background:
+    linear-gradient(var(--c), var(--c)) left top / 2px 2px, linear-gradient(var(--c), var(--c)) center top / 2px 2px,
+    linear-gradient(var(--c), var(--c)) right top / 2px 2px, linear-gradient(var(--c), var(--c)) right center / 2px 2px,
+    linear-gradient(var(--c), var(--c)) right bottom / 2px 2px, linear-gradient(var(--c), var(--c)) center bottom / 2px 2px,
+    linear-gradient(var(--c), var(--c)) left bottom / 2px 2px, linear-gradient(var(--c), var(--c)) left center / 2px 2px;
+  background-repeat: no-repeat;
+}
+.ip-logo-mark::after { content: ""; position: absolute; inset: 6px; background: var(--ip-accent); border-radius: 1.5px; /* allow-off-grid: 1 */ /* allow-literal: 1.5px -- logo geometry (product/brand): the block's corner on the mark's own grid, not a UI radius */ }
+.ip-appurl {
+  min-width: 0; font-size: var(--ip-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--ip-mono); color: var(--ip-muted); /* allow-mono: path */
+}
+/* Data states (#291): the forced data state, while one is shown. */
+.ip-datastate-chip {
+  display: inline-flex; align-items: center; gap: 4px; font-size: var(--ip-fs-sm); white-space: nowrap;
+  color: var(--ip-text); border: 1px solid var(--ip-border-strong); border-radius: var(--ip-radius-full); padding: 1px 4px 1px 9px; /* allow-off-grid: 1 */
+}
+.ip-toggle {
+  white-space: nowrap;
+}

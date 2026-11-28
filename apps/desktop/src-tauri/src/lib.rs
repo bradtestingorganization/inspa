@@ -1,0 +1,472 @@
+//! The Inspa desktop shell (#1462, #1466; design in the desktop-shell decision record).
+//!
+//! The shell does four things and nothing else:
+//! 1. starts `inspa desktop --json --no-open` with the bundled Node (launcher.rs), off the main thread, and reads
+//!    `{url, token, pid}`;
+//! 2. opens one window on that loopback URL. The page comes from the Node server, so the server's own
+//!    Host/Origin guard (packages/cli/src/guard.ts) works exactly as in a browser and the token stays in Rust;
+//! 3. keeps the window on loopback: other http(s) links, and every `target="_blank"` link, go to the
+//!    default browser instead;
+//! 4. owns every process the app starts (procs.rs, lifecycle.rs): quitting stops the launcher off the main thread
+//!    with a deadline, a launcher that dies is noticed and what it started is swept, and the next start sweeps
+//!    what a crashed run left behind.
+//!
+//! The page gets one native permission, the folder dialog (`dialog:allow-open`), and only on the
+//! launcher's own origin (a capability added at run time with the exact port).
+
+pub mod deep_link;
+pub mod launcher;
+pub mod lifecycle;
+pub mod procs;
+#[cfg(target_os = "macos")]
+mod quit_hook;
+#[cfg(feature = "smoke")]
+mod smoke;
+#[cfg(windows)]
+mod winjob;
+
+use lifecycle::{Action, Event, Lifecycle, State};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::ipc::CapabilityBuilder;
+use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct Shell {
+    life: Mutex<Lifecycle>,
+    launcher: Mutex<Option<Arc<launcher::Launcher>>>,
+    run: Option<procs::RunDir>,
+    exit_code: AtomicI32,
+    started_at: Instant,
+    /// An `inspa://` link that arrived before the window was there (#1669): the window opens on it.
+    pending_link: Mutex<Option<deep_link::PullLink>>,
+    link_limit: Mutex<deep_link::RateLimit>,
+}
+
+/// An `inspa://` link (#1669), from a launch or while running. It is checked (deep_link.rs) and only then turned into
+/// the launcher page's address, where the confirmation is shown; nothing is cloned or run from here.
+fn on_link(app: &AppHandle, raw: &str) {
+    let shell = app.state::<Shell>();
+    if !shell.link_limit.lock().unwrap().allow(raw, Instant::now()) {
+        eprintln!("[shell] inspa:// link dropped: too many links at once");
+        return;
+    }
+    let link = match deep_link::parse(raw) {
+        Ok(link) => link,
+        Err(refusal) => {
+            eprintln!("[shell] inspa:// link refused: {refusal}");
+            #[cfg(feature = "smoke")]
+            smoke::refused(&refusal.0);
+            app.dialog().message(refusal.0).title("Inspa").kind(MessageDialogKind::Warning).show(|_| {});
+            return;
+        }
+    };
+    eprintln!("[shell] inspa:// link for {}/{} accepted; the confirmation decides", link.owner, link.repo);
+    let launcher_url = shell.launcher.lock().unwrap().as_ref().and_then(|l| l.info.url.parse::<url::Url>().ok());
+    match (app.get_webview_window("main"), launcher_url) {
+        (Some(w), Some(base)) => {
+            let to = link.launcher_url(&base);
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            if let Err(e) = w.navigate(to) {
+                eprintln!("[shell] could not show the link's pull request: {e}");
+            }
+        }
+        // Not started yet: the window opens on it.
+        _ => *shell.pending_link.lock().unwrap() = Some(link),
+    }
+}
+
+/// Open a non-loopback http(s) URL in the default browser. Anything else (file:, javascript:, custom
+/// schemes) is dropped.
+fn open_outside(app: &AppHandle, url: &url::Url) {
+    if matches!(url.scheme(), "http" | "https") {
+        #[cfg(feature = "smoke")]
+        if smoke::outside(app, url) {
+            return;
+        }
+        if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
+            eprintln!("[shell] could not open {url} in the browser: {e}");
+        }
+    }
+}
+
+/// Feed one event to the lifecycle and perform what it says. Returns true when an exit request must be prevented.
+/// Safe from any thread; nothing here blocks.
+fn dispatch(app: &AppHandle, event: Event) -> bool {
+    let shell = app.state::<Shell>();
+    let actions = {
+        let mut life = shell.life.lock().unwrap();
+        let from = life.state();
+        let label = format!("{event:?}");
+        let actions = life.on(event);
+        if !actions.is_empty() || from != life.state() {
+            eprintln!("[shell] {label}: {from:?} -> {:?} {actions:?}", life.state());
+        }
+        actions
+    };
+    let mut prevent = false;
+    for action in actions {
+        match action {
+            Action::PreventExit => prevent = true,
+            Action::OpenWindow => {
+                let h = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Err(e) = open_window(&h) {
+                        eprintln!("[shell] could not open the window: {e}");
+                        let _ = h.exit(1);
+                    }
+                });
+            }
+            Action::HideWindow => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+            Action::Terminate => {
+                if let Some(l) = shell.launcher.lock().unwrap().as_ref() {
+                    eprintln!("[shell] stopping launcher pid {}", l.pid());
+                    l.terminate();
+                }
+            }
+            Action::ArmDeadline => {
+                let h = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(lifecycle::STOP_GRACE_MS));
+                    dispatch(&h, Event::StopDeadline);
+                });
+            }
+            Action::KillLauncher => {
+                if let Some(l) = shell.launcher.lock().unwrap().as_ref() {
+                    eprintln!("[shell] killing launcher pid {} and its process group", l.pid());
+                    l.kill();
+                }
+            }
+            Action::Sweep(grace_ms) => {
+                let h = app.clone();
+                let dir = shell.run.clone();
+                std::thread::spawn(move || {
+                    if let Some(dir) = dir {
+                        let t = Instant::now();
+                        let r = dir.sweep(Duration::from_millis(grace_ms));
+                        eprintln!("[shell] swept in {} ms: signalled {:?}, killed {:?}, unproven {:?}", t.elapsed().as_millis(), r.signalled, r.killed, r.unproven);
+                        if !r.unproven.is_empty() {
+                            // Not proven to be the app's, so not stopped: say so where the person is looking.
+                            if let Some(w) = h.get_webview_window("main") {
+                                let list = serde_json::to_string(&r.unproven.join(", ")).unwrap_or_default();
+                                let _ = w.eval(format!("(() => {{ const p = document.createElement('p'); p.setAttribute('role','status'); p.textContent = 'These may still be running: ' + {list} + '. Inspa could not confirm they are its own, so it left them alone.'; (document.querySelector('[role=alert]') || document.body).append(p); }})();"));
+                            }
+                        }
+                    }
+                    dispatch(&h, Event::Swept);
+                });
+            }
+            Action::ShowStartError(msg) => {
+                shell.exit_code.store(1, Ordering::SeqCst);
+                let h = app.clone();
+                app.dialog()
+                    .message(format!("Inspa could not start.\n\n{msg}"))
+                    .title("Inspa")
+                    .kind(MessageDialogKind::Error)
+                    .show(move |_| h.exit(1));
+            }
+            Action::ShowDied(how) => {
+                #[cfg(feature = "smoke")]
+                smoke::died(app);
+                match app.get_webview_window("main") {
+                    // In the window, not a modal dialog: Cmd-Q and an AppleEvent quit keep working.
+                    Some(w) => {
+                        let _ = w.show();
+                        let _ = w.eval(died_page(&how));
+                    }
+                    None => {
+                        let h = app.clone();
+                        app.dialog()
+                            .message(format!("Inspa stopped unexpectedly: {how}."))
+                            .title("Inspa stopped")
+                            .kind(MessageDialogKind::Error)
+                            .buttons(MessageDialogButtons::OkCancelCustom("Restart".into(), "Quit".into()))
+                            .show(move |restart| if restart { dispatch(&h, Event::Restart); } else { h.exit(0); });
+                    }
+                }
+            }
+            Action::Relaunch => {
+                eprintln!("[shell] restarting");
+                if let Some(dir) = &shell.run {
+                    dir.remove();
+                }
+                tauri_plugin_single_instance::destroy(app);
+                app.restart();
+            }
+            Action::Exit => {
+                if let Some(dir) = &shell.run {
+                    if procs::read_records(&dir.path).is_empty() {
+                        dir.remove();
+                    }
+                }
+                eprintln!("[shell] exiting {} ms after start", shell.started_at.elapsed().as_millis());
+                // A system quit (Cmd-Q, AppleEvent, logout) is waiting for our answer: let it go ahead, so AppKit
+                // terminates the app and the quit (or the logout) succeeds. Otherwise exit by ourselves.
+                #[cfg(target_os = "macos")]
+                if quit_hook::reply() {
+                    eprintln!("[shell] answered the pending terminate: go ahead");
+                    return prevent;
+                }
+                app.exit(shell.exit_code.load(Ordering::SeqCst));
+            }
+        }
+    }
+    prevent
+}
+
+/// Paths the "Inspa stopped" panel navigates to; the navigation handler acts on them (only in that state) and cancels.
+const SHELL_PATH: &str = "/__inspa-shell__/";
+
+/// Replaces the dead page with "Inspa stopped" and Restart / Quit. The page's server is gone, but its document is
+/// still loaded, so a script can redraw it; the buttons navigate to `SHELL_PATH`, which never leaves the window.
+fn died_page(how: &str) -> String {
+    let how = serde_json::to_string(how).unwrap_or_else(|_| "\"\"".into());
+    format!(
+        r#"(() => {{
+  document.title = "Inspa stopped";
+  const go = (what) => {{ location.href = location.origin + "{SHELL_PATH}" + what; }};
+  document.documentElement.innerHTML = "<head><meta charset='utf-8'></head><body></body>";
+  const b = document.body;
+  b.style.cssText = "margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.5 -apple-system,system-ui,sans-serif;background:Canvas;color:CanvasText";
+  const box = document.createElement("div");
+  box.setAttribute("role", "alert");
+  box.style.cssText = "max-width:420px;padding:24px;text-align:left";
+  const h = document.createElement("h1"); h.textContent = "Inspa stopped"; h.style.cssText = "font-size:20px;margin:0 0 8px";
+  const p = document.createElement("p"); p.textContent = "Inspa stopped unexpectedly (" + {how} + "). The projects that were open have been closed; your files are as you left them.";
+  const row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;margin-top:16px";
+  const btn = (label, what, primary) => {{ const x = document.createElement("button"); x.textContent = label; x.onclick = () => go(what);
+    x.style.cssText = "font:inherit;padding:6px 14px;border-radius:6px;border:1px solid #888;cursor:pointer;" + (primary ? "background:#2563eb;color:#fff;border-color:#2563eb" : "background:transparent;color:inherit"); return x; }};
+  const restart = btn("Restart", "restart", true);
+  row.append(restart, btn("Quit", "quit", false));
+  box.append(h, p, row); b.append(box); restart.focus();
+}})();"#
+    )
+}
+
+/// A click on the "Inspa stopped" panel. True when the navigation was one of its buttons (and is cancelled).
+fn shell_link(app: &AppHandle, url: &url::Url) -> bool {
+    let Some(what) = url.path().strip_prefix(SHELL_PATH) else { return false };
+    if !launcher::is_loopback(url) || app.state::<Shell>().life.lock().unwrap().state() != State::Died {
+        return true;
+    }
+    let h = app.clone();
+    match what {
+        "restart" => {
+            std::thread::spawn(move || dispatch(&h, Event::Restart));
+        }
+        "quit" => h.exit(0),
+        _ => {}
+    }
+    true
+}
+
+/// The window, on the launcher's URL, with the folder dialog for the launcher's exact origin and nothing else.
+fn open_window(app: &AppHandle) -> tauri::Result<()> {
+    let shell = app.state::<Shell>();
+    let Some(l) = shell.launcher.lock().unwrap().clone() else { return Ok(()) };
+    let mut start_url: url::Url = l.info.url.parse().map_err(|e: url::ParseError| tauri::Error::AssetNotFound(e.to_string()))?;
+    let origin_url = start_url.clone();
+    let origin = format!("{}://{}:{}/*", origin_url.scheme(), origin_url.host_str().unwrap_or("127.0.0.1"), origin_url.port().unwrap_or(80));
+    // An inspa:// link that started the app: the window opens on its pull request's confirmation.
+    if let Some(link) = shell.pending_link.lock().unwrap().take() {
+        start_url = link.launcher_url(&origin_url);
+    }
+    app.add_capability(
+        CapabilityBuilder::new("launcher-origin")
+            .remote(origin)
+            .local(false)
+            .window("main")
+            .permission("dialog:allow-open"),
+    )?;
+
+    let started_at = shell.started_at;
+    let first_load = std::sync::Once::new();
+    let nav = app.clone();
+    let popup = app.clone();
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_url))
+        .title("Inspa")
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(720.0, 480.0)
+        .on_page_load(move |window, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                first_load.call_once(|| eprintln!("[shell] first page loaded {} ms after start", started_at.elapsed().as_millis()));
+                #[cfg(feature = "smoke")]
+                smoke::page_loaded(&window, payload.url());
+                let _ = &window;
+            }
+        })
+        .on_navigation(move |url| {
+            #[cfg(feature = "smoke")]
+            if smoke::report(url) {
+                return false;
+            }
+            if shell_link(&nav, url) {
+                return false;
+            }
+            if launcher::is_loopback(url) {
+                return true;
+            }
+            open_outside(&nav, url);
+            false
+        })
+        .on_new_window(move |url, _features| {
+            open_outside(&popup, &url);
+            NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
+}
+
+/// Start the launcher off the main thread; the lifecycle hears `Started` or `StartFailed`, and later
+/// `LauncherExited` from its watcher.
+fn start_launcher(app: &AppHandle) {
+    let h = app.clone();
+    let resources = app.path().resource_dir().ok();
+    std::thread::spawn(move || {
+        let shell = h.state::<Shell>();
+        let opts = launcher::StartOptions { proc_dir: shell.run.as_ref().map(|r| r.path.clone()), run_id: shell.run.as_ref().map(|r| r.id.clone()), env: vec![] };
+        let started = launcher::Runtime::locate(resources.as_deref()).and_then(|rt| {
+            eprintln!("[shell] runtime: node={} cli={} bundled={}", rt.node.display(), rt.cli.display(), rt.bundled);
+            launcher::start(&rt, START_TIMEOUT, &opts)
+        });
+        match started {
+            Ok(l) => {
+                eprintln!("[shell] {} after {} ms", l.info.redacted(), shell.started_at.elapsed().as_millis());
+                let l = Arc::new(l);
+                *shell.launcher.lock().unwrap() = Some(l.clone());
+                let w = h.clone();
+                l.watch(move |how| {
+                    eprintln!("[shell] launcher exited: {how}");
+                    dispatch(&w, Event::LauncherExited(how));
+                });
+                dispatch(&h, Event::Started);
+            }
+            Err(msg) => {
+                eprintln!("[shell] launcher failed: {msg}");
+                dispatch(&h, Event::StartFailed(msg));
+            }
+        }
+    });
+}
+
+pub fn run() {
+    let started_at = Instant::now();
+    let app = tauri::Builder::default()
+        // First, so a second launch exits before it starts anything; it focuses this window instead.
+        // With its deep-link feature, a link that starts a second copy (Windows, Linux) reaches this one's handler.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(move |app| {
+            let base = app.path().app_data_dir().map(|d| d.join("runs"));
+            let run = base.as_ref().ok().and_then(|b| procs::RunDir::create(b).map_err(|e| eprintln!("[shell] no run folder: {e}")).ok());
+            if let (Ok(base), Some(run)) = (base, run.as_ref()) {
+                let (base, current) = (base.clone(), run.path.clone());
+                std::thread::spawn(move || {
+                    let found = procs::sweep_stale(&base, &current, Duration::from_secs(2));
+                    if !found.signalled.is_empty() {
+                        eprintln!("[shell] stopped what an earlier run left running: {:?}", found.signalled);
+                    }
+                    if !found.unproven.is_empty() {
+                        eprintln!("[shell] an earlier run may have left these running (not proven ours, left alone): {:?}", found.unproven);
+                    }
+                });
+            }
+            app.manage(Shell {
+                life: Mutex::new(Lifecycle::default()),
+                launcher: Mutex::new(None),
+                run,
+                exit_code: AtomicI32::new(0),
+                started_at,
+                pending_link: Mutex::new(None),
+                link_limit: Mutex::new(deep_link::RateLimit::default()),
+            });
+            // inspa:// links (#1669): one that launched the app, and every one that arrives while it runs.
+            // The plugin hands over URLs the `url` crate has already parsed; deep_link::parse checks them again.
+            let h = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    on_link(&h, url.as_str());
+                }
+            });
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for url in urls {
+                    on_link(app.handle(), url.as_str());
+                }
+            }
+            // Cmd-Q, the Dock's Quit and an AppleEvent quit reach the lifecycle too, not only a closed window.
+            #[cfg(target_os = "macos")]
+            {
+                let h = app.handle().clone();
+                let last = app.handle().clone();
+                quit_hook::install(
+                    move || {
+                        if h.state::<Shell>().life.lock().unwrap().state() == State::Done {
+                            return true;
+                        }
+                        dispatch(&h, Event::QuitRequested);
+                        false
+                    },
+                    // At the hard deadline, before the forced answer: nothing may outlive the app.
+                    move || {
+                        let shell = last.state::<Shell>();
+                        if let Some(l) = shell.launcher.lock().unwrap().as_ref() {
+                            l.kill();
+                        }
+                        if let Some(dir) = &shell.run {
+                            dir.sweep(Duration::ZERO);
+                        }
+                    },
+                );
+            }
+            start_launcher(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the Inspa shell");
+
+    app.run(|app, event| match event {
+        RunEvent::ExitRequested { api, .. } => {
+            if dispatch(app, Event::QuitRequested) {
+                api.prevent_exit();
+            }
+        }
+        RunEvent::Exit => {
+            // Last resort, for an exit that did not go through the lifecycle (it cannot be held here): stop what
+            // runs in a bounded time, briefly blocking, so nothing outlives the app.
+            let shell = app.state::<Shell>();
+            if shell.life.lock().unwrap().state() != State::Done {
+                eprintln!("[shell] exit outside the lifecycle: stopping the launcher now");
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+                if let Some(l) = shell.launcher.lock().unwrap().as_ref() {
+                    l.stop(Duration::from_secs(2));
+                }
+                if let Some(dir) = &shell.run {
+                    dir.sweep(Duration::from_millis(500));
+                }
+            }
+        }
+        _ => {}
+    });
+}

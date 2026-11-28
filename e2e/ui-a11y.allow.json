@@ -1,0 +1,4 @@
+{
+  "_readme": "Serious/critical axe violations in the Inspa UI that were on main when e2e/ui-a11y.spec.ts landed (#952). Each entry: rule id, the axe selector, why, and the bug ticket that fixes it. Only remove entries (by fixing the bug); never add one without a ticket. See https://inspa.app/docs/testing.html (ui-a11y).",
+  "allow": []
+}

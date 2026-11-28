@@ -1,0 +1,332 @@
+// The measuring half: start the built `inspa` in a working copy, drive its UI in one headless
+// browser, and return the three numbers. Everything is read at the seam the UI itself uses: the
+// `inspa:select` messages the app frame posts to the Inspa page. That holds for the build plugin
+// and for the proxy alike, so a fixture's two modes are measured the same way.
+import { spawn } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cleanEnv, COPY_SKIP, PRODUCT, registerGroup, unregisterGroup } from "./prepare.mjs";
+import { scoreSources } from "./result.mjs";
+
+export const CLI_BIN = join(PRODUCT, "packages", "cli", "bin", "inspa.js");
+const APP_FRAME = 'iframe[title="Your app"]';
+/** The page script of `--stacks javascriptcore` (#1688). */
+export const JSC_STACKS = fileURLToPath(new URL("./jsc-stacks.js", import.meta.url));
+/** What React logs when the page it hydrates differs from the server's HTML (#1630). */
+export const HYDRATION_RE = /hydrat|did not match|expected server html|did not expect server html|server html was replaced|server rendered html didn't match/i;
+
+/**
+ * True when a console message of the app frame is a hydration error. URLs are left out before the test (#1774):
+ * Firefox warns "Loading failed for the module with source .../__inspa/overlay/hydration.js" for every module load
+ * a navigation cancels, and the overlay's module is named `hydration.js`; that is no hydration error.
+ */
+export function isHydrationError(text) {
+  return HYDRATION_RE.test(String(text).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'\u201c\u201d]+/gi, "<url>"));
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Why a browser did not start, with the one-time setup that fixes it. Only Chromium is installed by `npm ci`'s own
+ * steps; Firefox and WebKit are downloaded per machine, and on Linux WebKit also needs system libraries.
+ */
+export function launchHelp(browserName, err) {
+  const first = String(err?.message ?? err)
+    .split("\n")
+    // Playwright draws a box around some messages: its border lines and edges are not words.
+    .map((line) => line.replace(/[\u2500-\u257f]/g, "").trim())
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" ");
+  const deps = browserName === "webkit" ? " On Linux WebKit also needs system libraries: `npx playwright install-deps webkit` (uses the system's package manager, as root)." : "";
+  return `could not start ${browserName} (${first}). Install it once with \`npx playwright install ${browserName}\` in product/.${deps}`;
+}
+
+/** `playwright` is a dependency of @inspa/core; load it from there (the harness adds no dependency). */
+export function loadPlaywright() {
+  return createRequire(join(PRODUCT, "packages", "core", "package.json"))("playwright");
+}
+
+/**
+ * Start `inspa --no-open --port 0` (`bin`, default this repo's build) with the fake agent in `cwd`. Resolves with `{ child, url, t0,
+ * readyMs, log }` once it prints its URL; `t0` is when the command was started, the zero of every timing.
+ */
+export function startInspa(cwd, { args = [], env = {}, timeoutMs = 120_000, bin = CLI_BIN } = {}) {
+  let log = "";
+  const t0 = Date.now();
+  // `bin`: this repo's built CLI by default; an installed copy for the tarball runs (from-tarballs.mjs).
+  const child = spawn(process.execPath, [bin, "--no-open", "--port", "0", ...args], {
+    cwd,
+    env: cleanEnv({ INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1", ...env }),
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32", // own process group: the dev server it starts is stopped with it
+    windowsHide: true,
+  });
+  registerGroup(child.pid);
+  return new Promise((resolve, reject) => {
+    const fail = (message) => {
+      clearTimeout(timer);
+      const err = new Error(`${message}\n${log.slice(-2000)}`);
+      err.child = child;
+      reject(err);
+    };
+    const timer = setTimeout(() => fail(`inspa did not print its URL in ${Math.round(timeoutMs / 1000)}s`), timeoutMs);
+    const onData = (buf) => {
+      log += buf.toString();
+      const m = /Inspa is running at (http:\/\/\S+)/.exec(log);
+      if (m) {
+        clearTimeout(timer);
+        resolve({ child, url: m[1], t0, readyMs: Date.now() - t0, log: () => log });
+      }
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.once("error", (err) => fail(`inspa could not start: ${err.message}`));
+    child.once("exit", (code) => fail(`inspa exited (code ${code}) before starting`));
+  });
+}
+
+/** Stop `inspa` and everything it started: SIGTERM first (its own shutdown), then the whole group. */
+export async function stopInspa(child) {
+  if (!child || child.pid === undefined) return;
+  const killGroup = () => {
+    try {
+      if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      else process.kill(-child.pid, "SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  };
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((r) => child.once("exit", r));
+    if (process.platform === "win32") killGroup();
+    else child.kill("SIGTERM");
+    await Promise.race([exited, sleep(5000)]);
+  }
+  killGroup(); // a dev server that outlived its parent
+  unregisterGroup(child.pid);
+}
+
+/** Text files of a working copy with their content, to see which ones an edit changed. */
+export function snapshotFiles(dir) {
+  const out = new Map();
+  const walk = (d) => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      if (COPY_SKIP.has(entry.name)) continue;
+      const full = join(d, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(tsx?|jsx?|mjs|cjs|json|mdx?|html|css)$/.test(entry.name) && statSync(full).size < 1_000_000) out.set(relative(dir, full).split("\\").join("/"), readFileSync(full, "utf8"));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** Paths whose content differs between two snapshots (changed or new). */
+export function changedFiles(before, after) {
+  return [...after.keys()].filter((file) => before.get(file) !== after.get(file)).sort();
+}
+
+/**
+ * Drive the UI at `url` and measure. Never throws for something the app or Inspa did wrong: that
+ * goes into the returned object (`error`, and the phases that could not run stay empty).
+ */
+export async function measure({ url, t0, manifest, workDir, via = "plugin", browser: browserName = "chromium", stacks = null, timeoutMs = 120_000, headless = true, log = () => {} }) {
+  // A Server Component's element (`server: true`) has no source without the build plugin (#1530, #1433): it must select nothing.
+  const refuses = (el) => el.server === true && via === "proxy";
+  const out = {
+    firstSelectableMs: null,
+    resolutionMs: null,
+    sources: scoreSources([]),
+    edit: { attempted: false, element: null, text: manifest.edit.text, file: null, fileChanged: false, pageChanged: false, pageChangedVia: null, changedFiles: [], success: false },
+    hydration: [],
+    error: null,
+  };
+  let browser;
+  try {
+    browser = await loadPlaywright()[browserName].launch({ headless });
+  } catch (err) {
+    out.error = launchHelp(browserName, err);
+    return out;
+  }
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    // Hydration errors (#1630): a page Inspa changed so that React threw the server HTML away. Only
+    // the app frame counts; the first 300 characters of each message are kept.
+    const noteHydration = (text) => {
+      if (isHydrationError(text) && out.hydration.length < 20) out.hydration.push(text.slice(0, 300));
+    };
+    page.on("console", (msg) => {
+      if ((msg.type() === "error" || msg.type() === "warning") && msg.page() && msg.frame?.() !== page.mainFrame()) noteHydration(msg.text());
+    });
+    page.on("pageerror", (err) => noteHydration(String(err?.message ?? err)));
+    // --stacks javascriptcore: every frame of the page gets the imitation before its own scripts run.
+    if (stacks === "javascriptcore") await page.addInitScript({ path: JSC_STACKS });
+    // Record every selection the app frame reports to the Inspa page (top frame only).
+    await page.addInitScript(() => {
+      if (window.top !== window) return;
+      window.__compatSelects = [];
+      window.addEventListener("message", (event) => {
+        const d = event.data;
+        if (d && d.type === "inspa:select") window.__compatSelects.push({ src: typeof d.src === "string" ? d.src : "", tag: d.tag, t: Date.now() });
+      });
+    });
+    const selects = () => page.evaluate(() => window.__compatSelects ?? []).catch(() => []);
+    await page.goto(new URL("/?view=editor", url).toString(), { waitUntil: "domcontentloaded", timeout: timeoutMs });
+    const app = page.frameLocator(APP_FRAME);
+    const target = (el) => app.locator(el.selector).first();
+    const isRendered = (el) =>
+      target(el)
+        .isVisible({ timeout: 1000 })
+        .catch(() => false);
+    const deadline = t0 + timeoutMs;
+
+    // The route to measure on, when it isn't the app's start page.
+    if ((manifest.route ?? "/") !== "/") {
+      await app.locator("body").waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
+      // The frame starts as about:blank, where "/app" means Inspa's own page: wait for the app's document (#1688),
+      // and for it to finish loading (#1774): a navigation while its modules are on their way cancels them, and
+      // Firefox warns "Loading failed for the module ..." for each one.
+      for (; Date.now() < deadline; await sleep(100)) {
+        const [href, state] = await app
+          .locator("body")
+          .evaluate(() => [window.location.href, document.readyState], null, { timeout: 2000 })
+          .catch(() => ["", ""]);
+        if (/^https?:/.test(href) && state === "complete") break;
+      }
+      await app.locator("body").evaluate((_, route) => window.location.assign(route), manifest.route);
+    }
+
+    // 1. First selectable: click until the app frame answers with a selection that has a source.
+    let rendered = [];
+    let lastReload = Date.now();
+    while (Date.now() < deadline) {
+      rendered = [];
+      for (const el of manifest.elements) if (await isRendered(el)) rendered.push(el);
+      if (rendered.length) break;
+      if (Date.now() - lastReload > 45_000) {
+        // A dev server's first page load can hang under load; ask again (as the e2e specs do).
+        await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+        lastReload = Date.now();
+      }
+      await sleep(250);
+    }
+    if (rendered.length === 0) throw new Error(`none of the manifest's ${manifest.elements.length} elements showed up in the app frame`);
+    // Two clicks on one element within ~500ms are a double-click (which starts a text edit), so one
+    // element is clicked every 700ms; with two or more, alternate between two of them every 250ms.
+    const selectable = rendered.filter((el) => !refuses(el));
+    if (selectable.length === 0) throw new Error("every element on the page is one this mode cannot select (server: true)");
+    const pair = selectable.slice(0, 2);
+    out.resolutionMs = pair.length > 1 ? 250 : 700;
+    let lastClicked = null;
+    for (let i = 0; Date.now() < deadline && out.firstSelectableMs === null; i++) {
+      lastClicked = pair[i % pair.length];
+      await target(lastClicked)
+        .click({ timeout: 2000 })
+        .catch(() => {});
+      for (const until = Date.now() + out.resolutionMs; Date.now() < until; await sleep(40)) {
+        const first = (await selects()).find((s) => s.src);
+        if (first) {
+          out.firstSelectableMs = first.t - t0;
+          break;
+        }
+      }
+    }
+    if (out.firstSelectableMs === null) {
+      const any = (await selects()).length;
+      throw new Error(any ? `the app frame reported ${any} selection(s), none with a source location` : "clicks in the app frame selected nothing before the timeout");
+    }
+    log(`first selectable after ${(out.firstSelectableMs / 1000).toFixed(1)}s`);
+    await sleep(600); // let a last in-flight click land before counting messages
+
+    // Click `el` and return the source of the selection it caused (null when nothing came back).
+    const locate = async (el) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (lastClicked === el) {
+          // Clicking the selected element again need not report it again: select another one first.
+          const other = rendered.find((r) => r !== el && !refuses(r));
+          if (other) await target(other).click({ timeout: 5000 }).catch(() => {});
+          await sleep(600);
+        }
+        const seen = (await selects()).length;
+        await target(el).scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+        await target(el).click({ timeout: 5000 }).catch(() => {});
+        lastClicked = el;
+        for (const until = Date.now() + 4000; Date.now() < until; await sleep(50)) {
+          const fresh = (await selects()).slice(seen);
+          if (fresh.length) {
+            await sleep(150); // a click can report more than once; the last message is the selection
+            return (await selects()).at(-1).src || null;
+          }
+        }
+      }
+      return null;
+    };
+
+    // 2. Click-to-source: every element of the manifest, located vs expected.
+    const entries = [];
+    for (const el of manifest.elements) {
+      const here = rendered.includes(el) || (await isRendered(el));
+      if (here && !rendered.includes(el)) rendered.push(el);
+      entries.push({ id: el.id, selector: el.selector, expected: el.source, located: here ? await locate(el) : null, rendered: here, optional: el.optional === true, refuse: refuses(el) });
+    }
+    out.sources = scoreSources(entries);
+    log(`click-to-source ${out.sources.exact}/${out.sources.total} exact`);
+
+    // 3. One direct text edit: double-click, type, Enter. Did the file change, and the page?
+    try {
+      const wanted = manifest.elements.find((el) => el.id === manifest.edit.element);
+      const el = rendered.includes(wanted) ? wanted : wanted.optional ? rendered[0] : null;
+      if (!el) throw new Error(`the element to edit ("${wanted.id}") is not on the page`);
+      out.edit.element = el.id;
+      out.edit.file = manifest.edit.file ?? el.source.split(":")[0];
+      const before = snapshotFiles(workDir);
+      await locate(el); // selected
+      await sleep(600);
+      await target(el).dblclick({ timeout: 5000 });
+      out.edit.attempted = true;
+      await app.locator("[contenteditable]").first().waitFor({ state: "attached", timeout: 10_000 });
+      await page.keyboard.type(manifest.edit.text); // the text is selected when editing begins, so this replaces it
+      await page.keyboard.press("Enter");
+      for (const until = Date.now() + 30_000; Date.now() < until && !out.edit.fileChanged; await sleep(250)) {
+        const after = snapshotFiles(workDir);
+        out.edit.changedFiles = changedFiles(before, after);
+        const wrote = out.edit.changedFiles.filter((file) => after.get(file).includes(manifest.edit.text));
+        out.edit.fileChanged = manifest.edit.file ? wrote.includes(manifest.edit.file) : wrote.length > 0;
+      }
+      const shown = () =>
+        app
+          .getByText(manifest.edit.text, { exact: true })
+          .first()
+          .waitFor({ state: "visible", timeout: 15_000 })
+          .then(() => true)
+          .catch(() => false);
+      // The optimistic text in the page isn't proof; only look once the edit left edit mode.
+      await app.locator("[contenteditable]").first().waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+      if (out.edit.fileChanged && (await shown())) {
+        // Rendered from the file, not just typed into the DOM: it must survive a reload of the app frame.
+        out.edit.pageChangedVia = "hot-update";
+        await app.locator("body").evaluate(() => window.location.reload());
+        await sleep(500);
+        out.edit.pageChanged = await shown();
+        if (!out.edit.pageChanged) out.edit.pageChangedVia = null;
+      } else if (out.edit.fileChanged) {
+        await app.locator("body").evaluate(() => window.location.reload()).catch(() => {});
+        await sleep(500);
+        out.edit.pageChanged = await shown();
+        if (out.edit.pageChanged) out.edit.pageChangedVia = "reload";
+      }
+      out.edit.success = out.edit.fileChanged && out.edit.pageChanged;
+      if (!out.edit.success) out.edit.error = !out.edit.fileChanged ? "no source file got the new text" : "the page does not show the new text";
+    } catch (err) {
+      out.edit.error = String(err.message ?? err).split("\n")[0];
+    }
+    log(`direct edit ${out.edit.success ? "changed the file and the page" : `failed: ${out.edit.error}`}`);
+  } catch (err) {
+    out.error = String(err.message ?? err).split("\n")[0];
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  return out;
+}

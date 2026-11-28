@@ -1,0 +1,97 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  color: #1c2430;
+  background: #f5f6f8;
+}
+.page {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+.masthead h1 {
+  margin: 0 0 4px;
+  font-size: 28px;
+}
+.lede,
+.hint,
+.empty {
+  margin: 0;
+  color: #5b6675;
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field-input {
+  padding: 6px 8px;
+  border: 1px solid #c3cad4;
+  border-radius: 6px;
+}
+.panel {
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #dfe3e9;
+  border-radius: 8px;
+}
+.panel h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+.rows,
+.tasks {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style-position: inside;
+}
+/* A row is wider than what is in it: its middle is the row itself, not one of its children. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px;
+  border-top: 1px solid #eceff3;
+}
+.row-selected {
+  background: #eef4ff;
+}
+.row .button {
+  margin-left: auto;
+}
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: #e3f4e8;
+}
+.badge-paused {
+  background: #f6ecd6;
+}
+.button {
+  padding: 6px 12px;
+  border: 1px solid #c3cad4;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+}
+.button-primary {
+  color: #fff;
+  background: #2456d6;
+  border-color: #2456d6;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 4px 16px;
+  margin: 0 0 12px;
+}
+.facts dt {
+  color: #5b6675;
+}
+.facts dd {
+  margin: 0;
+}
+.foot {
+  display: flex;
+}

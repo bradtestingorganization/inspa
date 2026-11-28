@@ -1,0 +1,139 @@
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { detectTailwind, tailwindTokens, themeFrom, themeDeclarations } from "../tailwind/theme.js";
+import { editTailwindClasses, rewriteTailwindClassName, TailwindEditError, tailwindEditSummary } from "./tailwind.js";
+
+const theme = themeFrom(themeDeclarations("@theme { --spacing: 0.25rem; --color-blue-600: #2563eb; --radius-md: 0.375rem; }"), 4);
+const pad = [{ prop: "padding", value: "24px" }];
+
+function rewrite(code: string, line: number, column: number, changes = pad) {
+  return rewriteTailwindClassName(code, "src/A.tsx", line, column, changes, theme);
+}
+
+function refusal(fn: () => unknown): string | undefined {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof TailwindEditError) return e.reason;
+    throw e;
+  }
+  return undefined;
+}
+
+describe("rewriteTailwindClassName", () => {
+  it("rewrites a string-literal className in place, nothing else changes", () => {
+    const code = `export const A = () => (\n  <div className="flex p-4 rounded-md">\n    <span className="p-4">x</span>\n  </div>\n);\n`;
+    const r = rewrite(code, 2, 3);
+    expect(r.code).toBe(code.replace('"flex p-4 rounded-md"', '"flex p-6 rounded-md"'));
+    expect(r.before).toBe("flex p-4 rounded-md");
+    expect(r.after).toBe("flex p-6 rounded-md");
+    expect(r.tag).toBe("div");
+  });
+
+  it("keeps braces and quote style of {'…'} and {`…`}", () => {
+    expect(rewrite(`const a = <div className={'p-4'} />;`, 1, 11).code).toBe(`const a = <div className={'p-6'} />;`);
+    expect(rewrite("const a = <div className={`p-4 m-1`} />;", 1, 11).code).toBe("const a = <div className={`p-6 m-1`} />;");
+  });
+
+  it("edits cn()/clsx() string args: removes the old utility, adds to the last literal, keeps conditionals", () => {
+    const code = `const a = <div className={cn("p-4 flex", on && "p-2", "rounded-md")} />;`;
+    const r = rewrite(code, 1, 11);
+    expect(r.code).toBe(`const a = <div className={cn("flex", on && "p-2", "rounded-md p-6")} />;`);
+  });
+
+  it("adds className to a plain element without one", () => {
+    expect(rewrite(`const a = <section id="x">hi</section>;`, 1, 11).code).toBe(`const a = <section className="p-6" id="x">hi</section>;`);
+  });
+
+  it("refuses non-literal classNames and components without one", () => {
+    expect(refusal(() => rewrite("const a = <div className={`p-4 ${x}`} />;", 1, 11))).toBe("expression");
+    expect(refusal(() => rewrite(`const a = <div className={styles.box} />;`, 1, 11))).toBe("expression");
+    expect(refusal(() => rewrite(`const a = <div className={cn(base)} />;`, 1, 11))).toBe("expression");
+    expect(refusal(() => rewrite(`const a = <Card />;`, 1, 11))).toBe("no-classname");
+    expect(refusal(() => rewrite(`const a = <div className="p-6" />;`, 1, 11))).toBe("unchanged");
+    expect(refusal(() => rewrite(`const a = <div className="p-4" />;`, 1, 11, [{ prop: "box-shadow", value: "0 0 1px red" }]))).toBe("unsupported");
+    expect(refusal(() => rewrite(`const a = <div className="p-4" />;`, 3, 1))).toBe("not-found");
+  });
+});
+
+describe("editTailwindClasses", () => {
+  let dir = "";
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = "";
+  });
+
+  it("writes every item (bottom-up in one file) and reports a diff and summary", async () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-edit-"));
+    mkdirSync(join(dir, "src"));
+    const file = join(dir, "src", "A.tsx");
+    writeFileSync(file, `export const A = () => (\n  <div className="p-4">\n    <p className="text-sm">x</p>\n  </div>\n);\n`);
+    const r = await editTailwindClasses(
+      dir,
+      [
+        { src: "src/A.tsx:2:3", changes: pad },
+        { src: "src/A.tsx:3:5", changes: [{ prop: "background-color", value: "#2563eb" }] },
+      ],
+      theme,
+    );
+    expect(readFileSync(file, "utf8")).toContain(`<div className="p-6">`);
+    expect(readFileSync(file, "utf8")).toContain(`<p className="text-sm bg-blue-600">`);
+    expect(r.files).toEqual(["src/A.tsx"]);
+    expect(r.diffs[0]!.added).toBe(2);
+    expect(tailwindEditSummary(r)).toBe("<div> p-4 → p-6; <p> bg-blue-600 (Tailwind classes)");
+  });
+
+  it("writes nothing when one item is refused", async () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-edit-"));
+    mkdirSync(join(dir, "src"));
+    const file = join(dir, "src", "A.tsx");
+    const code = `export const A = () => <div className="p-4"><b className={x} /></div>;\n`;
+    writeFileSync(file, code);
+    await expect(
+      editTailwindClasses(dir, [{ src: "src/A.tsx:1:24", changes: pad }, { src: "src/A.tsx:1:45", changes: pad }], theme),
+    ).rejects.toMatchObject({ reason: "expression" });
+    expect(readFileSync(file, "utf8")).toBe(code);
+  });
+});
+
+describe("detectTailwind", () => {
+  let dir = "";
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = "";
+  });
+
+  it("is null without Tailwind", () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-detect-"));
+    writeFileSync(join(dir, "index.css"), "body { margin: 0 }");
+    expect(detectTailwind(dir)).toBeNull();
+  });
+
+  it("finds v4 by @import and overlays the project's @theme", () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-detect-"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "index.css"), `@import "tailwindcss";\n@theme { --color-brand: #ff3366; --spacing: 5px; }\n`);
+    const info = detectTailwind(dir)!;
+    expect(info.version).toBe(4);
+    expect(info.file).toBe("src/index.css");
+    expect(info.theme.colors.brand).toBe("#ff3366");
+    expect(info.theme.spacingPx).toBe(5);
+    expect(info.theme.radius.md).toBe(6);
+    const tokens = tailwindTokens(info.theme);
+    expect(tokens).toContainEqual({ name: "--spacing-4", value: "20px" });
+    expect(tokens).toContainEqual({ name: "--spacing-0_5", value: "2.5px" });
+    expect(tokens).toContainEqual({ name: "--color-brand", value: "#ff3366" });
+    expect(tokens).toContainEqual({ name: "--text-sm", value: "14px" });
+  });
+
+  it("finds v3 by its config file", () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-detect-"));
+    writeFileSync(join(dir, "tailwind.config.js"), "export default { content: [] };\n");
+    const info = detectTailwind(dir)!;
+    expect(info.version).toBe(3);
+    expect(info.file).toBe("tailwind.config.js");
+    expect(info.theme.fontSize.sm).toBe(14);
+  });
+});

@@ -1,0 +1,7 @@
+{
+  "name": "legacy",
+  "projectType": "application",
+  "targets": {
+    "serve": { "executor": "@nx/webpack:dev-server", "options": { "buildTarget": "legacy:build" } }
+  }
+}

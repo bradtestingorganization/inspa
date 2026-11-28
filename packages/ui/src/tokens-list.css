@@ -1,0 +1,27 @@
+/* Tokens list (split from styles.css, #1310): the Tokens panel body and the token row that Components and the Library detail reuse. Also here, at their original place in the cascade: `.ip-stage[hidden]` and `.ip-stage--board`. Imported by styles.css. */
+.ip-tokens { padding: var(--ip-panel-pad-y) var(--ip-panel-pad-x); }
+.ip-tokens-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.ip-tokens-sub { color: var(--ip-muted); font-size: var(--ip-fs-xs); }
+.ip-tokens-note { color: var(--ip-muted); font-size: var(--ip-fs-sm); line-height: 1.5; }
+.ip-tokens-note code { font-family: var(--ip-mono); color: var(--ip-text); /* allow-mono: code */ }
+.ip-tokens-note--error { color: var(--ip-danger); }
+.ip-tokens-group h3 {
+  margin: 12px 0 4px; font-family: var(--ip-font); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); font-weight: 600; color: var(--ip-text);
+}
+.ip-tokens-count { font-weight: 400; }
+.ip-tokens-group ul { list-style: none; margin: 0; padding: 0; }
+.ip-token {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: var(--ip-row); padding: 0 6px; border: 0; border-radius: var(--ip-radius-sm); /* allow-off-grid: 1 */
+  background: transparent; color: var(--ip-text); font: inherit; font-family: var(--ip-mono); font-size: var(--ip-fs-sm); /* allow-mono: token */
+  text-align: left; cursor: pointer;
+}
+.ip-token:hover { background: var(--ip-bg-raised); }
+/* Doubled so it also wins over the keyboard-highlight .ip-token[data-focused] below. */
+.ip-token:focus-visible:focus-visible { background: var(--ip-bg-raised); outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-swatch { width: 14px; height: 14px; flex: none; border-radius: var(--ip-radius-sm); border: 1px solid var(--ip-border); /* allow-off-grid: 2 */ }
+/* #879: the name keeps its width; the value takes what's left and ellipsises first. */
+.ip-token-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-token-value { flex: 1 1 0; min-width: 0; color: var(--ip-muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-stage[hidden] { display: none; }
+.ip-stage--board { overflow: auto; background: var(--ip-canvas); }
+/* Segmented control (.ip-seg): see kit.css. */

@@ -1,0 +1,13 @@
+{
+  "name": "@compat/ui",
+  "version": "0.0.0",
+  "description": "The workspace's shared components, used from source by apps/web.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "react": "19.3.1"
+  }
+}

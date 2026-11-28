@@ -1,0 +1,64 @@
+/* Tokens panel (split from styles.css, #1240): the font library (#341), Tokens "Where used" (#356) and Tokens "Edit" (#423). Imported by styles.css. */
+/* Font library (#341) */
+.ip-insp-fontlib { padding: 4px 0; }
+.ip-insp-fonts { display: grid; gap: 6px; padding: 6px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); /* allow-off-grid: 2 */ }
+.ip-insp-font-list { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow: auto; display: grid; gap: 2px; }
+.ip-insp-font-file { display: flex; gap: 6px; align-items: center; /* allow-off-grid: 1 */ }
+.ip-insp-maketoken { display: grid; gap: 6px; padding: 6px; margin: 2px 0 8px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); /* allow-off-grid: 2 */ }
+.ip-insp-maketoken-actions { display: flex; gap: 6px; /* allow-off-grid: 1 */ }
+/* Tokens "Where used" (#356) */
+/* #879: the actions sit over the row's right end (the value) on hover/focus instead of taking width from the name.
+   Row 1 is the token button with the actions overlaid; the Edit / Rename / Where used panels span the rows below. */
+.ip-token-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.ip-token-row > * { grid-column: 1 / -1; min-width: 0; }
+.ip-token-row > .ip-token { grid-row: 1; width: 100%; min-width: 0; }
+.ip-token-actions {
+  grid-row: 1; grid-column: 2; align-self: stretch; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 6px; /* allow-off-grid: 1 */
+  border-radius: 0 var(--ip-radius-sm) var(--ip-radius-sm) 0; background: var(--ip-bg-raised); opacity: 0;
+}
+.ip-token-row:hover > .ip-token, .ip-token-row:has(> .ip-token-actions :focus-visible) > .ip-token { background: var(--ip-bg-raised); }
+.ip-token-row:hover > .ip-token-actions, .ip-token-row:focus-within > .ip-token-actions, .ip-token-actions:has([aria-expanded="true"]) { opacity: 1; }
+.ip-token-where {
+  flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--ip-radius-sm); /* allow-off-grid: 2 */
+  background: transparent; color: var(--ip-muted); font: inherit; font-size: var(--ip-fs-xs); cursor: pointer;
+}
+.ip-token-where:hover, .ip-token-where[aria-expanded="true"] { color: var(--ip-text); background: var(--ip-border); }
+/* Tokens "Edit" (#423): layout only; controls use the kit classes (ip-input, ip-submit, ip-cancel). */
+.ip-token-edit {
+  flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: grid; gap: var(--ip-space-6, 6px); /* allow-off-grid: 3 */
+  margin: 2px 0 6px; padding: var(--ip-space-6, 6px) var(--ip-space-8, 8px); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md);
+}
+.ip-token-edit-fields { display: flex; gap: var(--ip-space-6, 6px); align-items: center; min-width: 0; /* allow-off-grid: 1 */ }
+.ip-token-edit-fields input[type="color"] { flex: none; width: 32px; height: 28px; padding: 0; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); background: transparent; cursor: pointer; }
+.ip-token-edit-fields .ip-input { flex: 1 1 0; min-width: 0; font-family: var(--ip-mono); /* allow-mono: value */ }
+.ip-token-edit-fields select.ip-input { flex: none; width: auto; }
+.ip-token-edit-actions { display: flex; gap: var(--ip-space-6, 6px); /* allow-off-grid: 1 */ }
+.ip-token-where[aria-disabled="true"] { cursor: not-allowed; color: var(--ip-muted); }
+/* Tokens "+ New token" (#494): in the group heading, always visible, not uppercased. */
+.ip-tokens-group h3:has(.ip-token-new) { display: flex; align-items: center; gap: 4px; }
+.ip-token-new { margin-left: auto; opacity: 1; text-transform: none; letter-spacing: 0; font-family: var(--ip-font); }
+.ip-token-usage {
+  /* #356 QA: a flex item's default min-width:auto let the nowrap refs and the long properties label widen the panel past the sidebar. */
+  flex: 0 0 100%; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden;
+  margin: 2px 0 6px; padding: 6px 8px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); font-size: var(--ip-fs-sm); /* allow-off-grid: 2 */
+}
+.ip-token-usage-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 6px; /* allow-off-grid: 1 */ }
+.ip-token-usage-head > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.ip-token-usage-head button {
+  flex: none;
+}
+
+.ip-token-usage-props { color: var(--ip-muted); }
+.ip-token-usage-files h4 { margin: 8px 0 2px; font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-muted); }
+.ip-token-usage-files { min-width: 0; }
+.ip-token-usage-files ul { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.ip-token-usage-files li { min-width: 0; }
+.ip-token-ref {
+  display: flex; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden; padding: 2px 4px; border: 0; border-radius: var(--ip-radius-sm); background: transparent; color: var(--ip-text); /* allow-off-grid: 1 */
+  font: inherit; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); text-align: left; cursor: pointer; /* allow-mono: token */
+}
+.ip-token-ref:hover { background: var(--ip-bg-raised); }
+.ip-token-ref:focus-visible { background: var(--ip-bg-raised); outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-token-ref-loc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-accent-text); }
+.ip-token-ref-tag { flex: none; color: var(--ip-muted); }
+.ip-token-ref-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-muted); }

@@ -1,0 +1,14 @@
+/* View more (split from styles.css, #1310): concise results with the technical details behind "View more" (#334). Also here, at their original place in the cascade: the `.ip-history-step` / `.ip-history-more` rows, the pressed Note tool and the `.ip-screen-options` chip (#521). Imported by styles.css. */
+/* #334: concise first, technical details behind "View more". */
+.ip-viewmore { font-size: var(--ip-fs-sm); }
+.ip-viewmore-toggle { cursor: pointer; color: var(--ip-accent-text); font-size: var(--ip-fs-sm); width: fit-content; }
+.ip-viewmore-toggle:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); border-radius: var(--ip-radius-sm); }
+.ip-viewmore-body { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.ip-thread-summary, .ip-history-summary, .ip-tile-fullsummary, .ip-fs-fullsummary { margin: 0; overflow-wrap: anywhere; }
+.ip-history-step { flex-wrap: wrap; }
+.ip-history-more { order: 99; flex: 1 0 100%; padding: 0 8px 6px; /* allow-off-grid: 1 */ }
+
+.ip-note-tool[aria-pressed="true"] { background: var(--ip-note); border-color: var(--ip-note); color: var(--ip-on-accent); }
+
+/* #521: a screen whose editor has an options run shows only this chip; the board is in the editor. */
+.ip-screen-options { color: var(--ip-text); font-weight: 600; background: var(--ip-fill-pressed); border: 1px solid transparent; border-radius: var(--ip-radius-sm); padding: 0 0.6em; }

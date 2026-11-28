@@ -1,0 +1,15 @@
+
+> dev
+> next dev -p 3987
+
+ [31m[1m⨯[22m[39m Failed to start server
+Error: listen EADDRINUSE: address already in use :::3987
+    at <unknown> (Error: listen EADDRINUSE: address already in use :::3987)
+    at new Promise (<anonymous>) {
+  code: 'EADDRINUSE',
+  errno: -48,
+  syscall: 'listen',
+  address: '::',
+  port: 3987
+}
+[?25h

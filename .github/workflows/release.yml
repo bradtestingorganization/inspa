@@ -1,0 +1,125 @@
+# Builds the desktop app for every platform when a version tag is pushed, and attaches the installers to a
+# DRAFT GitHub Release. Nothing is public until a maintainer publishes the draft.
+#
+#   git tag v0.4.0 && git push origin v0.4.0
+#
+# Each app carries its own pinned Node (apps/desktop/runtime.lock.json), so users install nothing else: no npm,
+# no Node. Code signing: macOS builds are ad-hoc signed and Windows builds are unsigned until the signing secrets
+# exist (MACOS_CERTIFICATE / APPLE_* and WINDOWS_CERTIFICATE in the `release` environment); the steps below use
+# them when they are set.
+name: release
+run-name: "release ${{ github.ref_name }}"
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, without the v (a dry run: builds and uploads workflow artifacts, makes no release)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+  TAURI_CLI_VERSION: 2.12.4
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, target: aarch64-apple-darwin, kind: mac }
+          - { os: macos-13, target: x86_64-apple-darwin, kind: mac }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, kind: windows }
+    runs-on: ${{ matrix.os }}
+    environment: release
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: ${{ matrix.target }}
+      - name: Tauri CLI
+        shell: bash
+        run: cargo tauri --version 2>/dev/null | grep -q "$TAURI_CLI_VERSION" || cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+      - name: Build the macOS app
+        if: matrix.kind == 'mac'
+        shell: bash
+        run: |
+          node apps/desktop/scripts/bundle-runtime.mjs --target ${{ matrix.target }}
+          cd apps/desktop/src-tauri
+          cargo tauri build --target ${{ matrix.target }} --bundles app,dmg --config tauri.bundle.json --config "{\"version\":\"$VERSION\"}" -- --locked
+      - name: Sign the macOS app
+        if: matrix.kind == 'mac'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+        run: |
+          app=$(ls -d apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app)
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "::warning::No MACOS_CERTIFICATE: ad-hoc signature only (Gatekeeper will warn on first open)"
+            codesign --force --deep -s - "$app"
+          else
+            echo "::error::Developer ID signing and notarization are not wired yet (see the desktop shell ADR)"; exit 1
+          fi
+      - name: Build the Windows installer
+        if: matrix.kind == 'windows'
+        shell: bash
+        run: node apps/desktop/scripts/build-windows.mjs --version "$VERSION" --no-build
+
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p out
+          b=apps/desktop/src-tauri/target
+          if [ "${{ matrix.kind }}" = mac ]; then
+            arch=$([ "${{ matrix.target }}" = aarch64-apple-darwin ] && echo arm64 || echo x64)
+            cp $b/${{ matrix.target }}/release/bundle/dmg/*.dmg "out/Inspa-$VERSION-macos-$arch.dmg"
+          else
+            cp $b/release/bundle/nsis/*-setup.exe "out/Inspa-$VERSION-windows-x64-setup.exe"
+          fi
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inspa-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        working-directory: out
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" out/* --repo "${GITHUB_REPOSITORY}" --draft --title "Inspa ${GITHUB_REF_NAME#v}" --generate-notes

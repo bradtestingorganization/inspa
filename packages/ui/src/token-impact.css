@@ -1,0 +1,7 @@
+/* Token edit impact (split from styles.css, #1310): the contrast pairs a token edit changes (#751). Imported by styles.css. */
+/* Token edit impact (#751): layout only. */
+.ip-token-impact { display: grid; gap: 2px; min-width: 0; }
+.ip-token-impact-pairs { margin: 0; padding: 0 0 0 var(--ip-space-8, 8px); list-style: none; font-size: var(--ip-fs-sm); }
+.ip-token-impact-pairs li { overflow-wrap: anywhere; }
+.ip-token-impact-pair { font-family: var(--ip-mono); /* allow-mono: token */ }
+.ip-token-impact-ratio { color: var(--ip-muted); font-variant-numeric: tabular-nums; }

@@ -1,0 +1,7 @@
+{
+  "name": "@nested/tokens",
+  "private": true,
+  "scripts": {
+    "build": "style-dictionary build"
+  }
+}

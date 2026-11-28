@@ -1,0 +1,4 @@
+# The demo is also used as a standalone repo (e2e copies, variant worktrees, #150):
+# keep Vite's deps cache and build output out of git there too.
+node_modules/
+dist/

@@ -1,0 +1,102 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ClaudeAgent } from "./agent/claude.js";
+import { FakeAgent } from "./agent/fake.js";
+import { getAgent, getAgentFor } from "./agent/index.js";
+import { parseSettings, readSettings, resolveAgentSettings, settingsPath, writeSettings } from "./settings.js";
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "inspa-settings-"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("agent settings (#524)", () => {
+  it("defaults to Claude on its default model when there is no file", () => {
+    expect(readSettings(root)).toEqual({ schemaVersion: 1 });
+    expect(resolveAgentSettings(root, {})).toEqual({ provider: "claude", edit: "default", options: "default", plan: "default", env: {} });
+  });
+
+  it("writes .inspa/settings.json (git-ignored), merges patches and resets a field with null", async () => {
+    await writeSettings(root, { model: "opus", optionsModel: "sonnet" });
+    expect(readFileSync(path.join(root, ".inspa", ".gitignore"), "utf8")).toContain("*");
+    await writeSettings(root, { planModel: "haiku" });
+    expect(readSettings(root)).toEqual({ schemaVersion: 1, model: "opus", optionsModel: "sonnet", planModel: "haiku" });
+    expect(resolveAgentSettings(root, {})).toMatchObject({ edit: "opus", options: "sonnet", plan: "haiku" });
+    await writeSettings(root, { optionsModel: null, planModel: "" });
+    expect(readSettings(root)).toEqual({ schemaVersion: 1, model: "opus" });
+    // Options and planning fall back to the edit model.
+    expect(resolveAgentSettings(root, {})).toMatchObject({ edit: "opus", options: "opus", plan: "opus" });
+  });
+
+  it("rejects an unknown provider and a malformed model id; accepts openai", async () => {
+    expect(() => parseSettings({ provider: "cursor" })).toThrow(/provider/);
+    expect(() => parseSettings({ model: "two words" })).toThrow(/model id/);
+    // OpenAI Codex is pickable now that its adapter exists (#530).
+    await expect(writeSettings(root, { provider: "openai" })).resolves.toMatchObject({ provider: "openai" });
+    expect(parseSettings({ model: " claude-sonnet-5 " })).toEqual({ schemaVersion: 1, model: "claude-sonnet-5" });
+  });
+
+  it("ignores a corrupt file", () => {
+    mkdirSync(path.join(root, ".inspa"));
+    writeFileSync(settingsPath(root), "{ nope");
+    expect(readSettings(root)).toEqual({ schemaVersion: 1 });
+  });
+
+  it("lets the env override the file", async () => {
+    await writeSettings(root, { provider: "fake", model: "opus", optionsModel: "sonnet" });
+    expect(resolveAgentSettings(root, { INSPA_OPTIONS_MODEL: "haiku" })).toMatchObject({ provider: "fake", edit: "opus", options: "haiku", plan: "opus" });
+    const r = resolveAgentSettings(root, { INSPA_AGENT: "claude", INSPA_MODEL: "sonnet" });
+    expect(r).toMatchObject({ provider: "claude", edit: "sonnet", options: "sonnet", plan: "sonnet" });
+    expect(r.env).toEqual({ provider: "claude", model: "sonnet" });
+  });
+});
+
+describe("getAgent with a model (#524)", () => {
+  it("passes the model to Claude and records it on the fake agent; default means none", () => {
+    expect(getAgent("claude", { model: "sonnet" }).model).toBe("sonnet");
+    expect(getAgent("claude", { model: "default" }).model).toBeUndefined();
+    expect(getAgent("claude").model).toBeUndefined();
+    const fake = getAgent("fake", { model: "haiku" });
+    expect(fake).toBeInstanceOf(FakeAgent);
+    expect(fake.model).toBe("haiku");
+  });
+
+  it("getAgentFor picks the provider and the role's model from the settings file", async () => {
+    await writeSettings(root, { provider: "fake", model: "opus", optionsModel: "sonnet" });
+    const options = getAgentFor(root, "options", {});
+    expect(options).toBeInstanceOf(FakeAgent);
+    expect(options.model).toBe("sonnet");
+    expect(getAgentFor(root, "edit", {}).model).toBe("opus");
+    // Read on every call: a change applies to the next run.
+    await writeSettings(root, { provider: "claude", optionsModel: "haiku" });
+    const next = getAgentFor(root, "options", {});
+    expect(next).toBeInstanceOf(ClaudeAgent);
+    expect(next.model).toBe("haiku");
+  });
+
+  it("the Claude adapter sends the model to the SDK; the fake agent reports it in a status event", async () => {
+    let seen: Record<string, unknown> | undefined;
+    const agent = new ClaudeAgent({
+      model: "sonnet",
+      query: (params) => {
+        seen = params.options;
+        return (async function* () {
+          yield { type: "result", subtype: "success", result: "ok" };
+        })();
+      },
+    });
+    mkdirSync(path.join(root, "src"));
+    writeFileSync(path.join(root, "src", "A.tsx"), "export const A = () => <div>hi</div>;\n");
+    await agent.run({ prompt: "x", context: { target: { file: "src/A.tsx", line: 1, column: 23 } } }, { cwd: root });
+    expect(seen?.model).toBe("sonnet");
+    const events: string[] = [];
+    await new FakeAgent({ model: "haiku" }).run(
+      { prompt: "x", context: { target: { file: "src/A.tsx", line: 1, column: 23 } } },
+      { cwd: root, onEvent: (e) => events.push(e.message) },
+    );
+    expect(events).toContain("FakeAgent: asked for model haiku (ignored)");
+  });
+});

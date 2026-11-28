@@ -1,0 +1,52 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-surface-muted);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  min-height: 100vh;
+}
+
+.app__main {
+  padding: var(--space-6) var(--space-7);
+  min-width: 0;
+}
+
+/* Summary cards under the invoices table (ticket 429): the demo's content grid. */
+.invoice-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.invoice-summary__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.invoice-summary__label {
+  color: var(--color-ink-muted);
+  font-size: var(--font-size-sm);
+}
+
+.invoice-summary__value {
+  font-size: var(--font-size-lg);
+  overflow-wrap: anywhere;
+}

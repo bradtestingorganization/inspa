@@ -1,0 +1,54 @@
+/*
+ * The launcher shell (#1465): the top bar, the home column and the set-up view. Tokens only; controls are kit
+ * classes (kit.css). A screen's own rules live in that screen's stylesheet (screens/<name>/<name>.css), not here.
+ * launcher.guard.test.ts holds every stylesheet under launcher/ to the tokens.
+ */
+.ipl { display: flex; flex-direction: column; min-height: 100%; background: var(--ip-bg); color: var(--ip-text); }
+
+.ipl-bar {
+  display: flex; align-items: center; gap: var(--ip-space-8); flex: none;
+  min-height: calc(var(--ip-control-lg) + var(--ip-space-16)); padding: 0 var(--ip-space-16);
+  border-bottom: 1px solid var(--ip-border);
+}
+.ipl-crumb { padding: 0 var(--ip-space-6); font-size: var(--ip-fs-sm); font-weight: 600; }
+.ipl-bar-end { display: flex; align-items: center; gap: var(--ip-space-8); margin-left: auto; }
+
+.ipl-main { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; padding: var(--ip-space-32) var(--ip-space-16) var(--ip-space-32); }
+.ipl-home, .ipl-setup { display: flex; flex-direction: column; gap: var(--ip-space-24); width: 100%; max-width: 560px; }
+/* The home (Ink v8): a wide column with the wordmark, the hero, then each screen as a card. */
+.ipl-home { max-width: 920px; gap: var(--ip-space-16); padding-top: var(--ip-space-24); }
+.ipl-hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ip-space-8); margin-bottom: var(--ip-space-8); }
+.ipl-brand { margin: 0 0 var(--ip-space-24); line-height: 0; color: var(--ip-text); }
+.ipl-wordmark { display: block; width: auto; height: 26px; overflow: visible; }
+.ipl-hero-title { margin: 0; font-size: var(--ip-fs-3xl); line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
+.ipl-hero-line { margin: 0; max-width: 62ch; font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); color: var(--ip-text-2); }
+.ipl-home > .ipl-section { padding: var(--ip-space-16); background: var(--ip-bg); border-radius: var(--ip-radius-xl); border: 1px solid var(--ip-border); box-shadow: var(--ip-shadow-sm); }
+.ipl-home > .ipl-section:empty { display: none; }
+.ipl-home > .ipl-section[data-screen="open-folder"] { background: var(--ip-bg-raised); box-shadow: none; }
+.ipl-home[hidden] { display: none; }
+
+.ipl-section { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; }
+.ipl-section-title { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); font-weight: 600; color: var(--ip-text-2); }
+
+/* A failed open: still, in the danger colour, in words (design-system.md "A failure is --ip-danger and still"). It wraps: the reason is a sentence. */
+.ipl-failure {
+  margin: 0; padding: var(--ip-space-8) var(--ip-space-12);
+  border-radius: var(--ip-radius-md); background: var(--ip-danger-soft); color: var(--ip-text);
+  font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); overflow-wrap: anywhere;
+}
+
+.ipl-setup { gap: var(--ip-space-12); }
+.ipl-setup-title { margin: 0; font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); font-weight: 600; outline: none; /* allow-focus: focus is moved here by script when the view changes; a heading is not a control */ }
+.ipl-setup-path { margin: 0; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); overflow-wrap: anywhere; }
+.ipl-busy { display: flex; align-items: center; gap: var(--ip-space-8); margin: 0; color: var(--ip-text-2); }
+.ipl-step { display: flex; flex-direction: column; gap: var(--ip-space-12); min-width: 0; }
+.ipl-setup-actions { display: flex; gap: var(--ip-space-8); }
+
+/* Home arriving (Ink v8, the prototype's goHome): its parts rise in one after another. */
+@media (prefers-reduced-motion: no-preference) {
+  .ipl-home > * { animation: ipl-rise var(--dur-base) var(--ease-emphasized) backwards; }
+  .ipl-home > :nth-child(2) { animation-delay: calc(var(--dur-instant) * 0.6); }
+  .ipl-home > :nth-child(3) { animation-delay: calc(var(--dur-instant) * 1.2); }
+  .ipl-home > :nth-child(n + 4) { animation-delay: calc(var(--dur-instant) * 1.8); }
+}
+@keyframes ipl-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }

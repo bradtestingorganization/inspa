@@ -1,0 +1,139 @@
+/* The Design system canvas page (SystemCanvas.tsx, the Design system canvas docs page, the Design system UX docs page): sections
+   of calm token boards and component sheets, the page switch in the canvas top bar, and the panel. Tokens only.
+   Its own namespace (ip-dsc-): the System tab (system-view.css, ip-sys-) is on screen at the same time. */
+
+/* The page switch: Screens | Design system, in the canvas top bar. */
+.ip-canvas-pages { margin-left: var(--ip-space-8); }
+
+/* The Design system page: the screens canvas stays mounted (its frames never reload) but is out of sight. */
+.ip-home-main[data-page="system"] > :not(.ip-dsc) { display: none; }
+.ip-dock[data-page="system"] .ip-tools--home,
+.ip-dock[data-page="system"] .ip-undo-redo { display: none; }
+
+.ip-dsc { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.ip-dsc[hidden] { display: none; }
+.ip-dsc-space { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; background: var(--ip-canvas); cursor: grab; touch-action: none; user-select: none; }
+.ip-dsc-space:active { cursor: grabbing; }
+.ip-dsc-space:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-dsc-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.ip-dsc-empty { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); max-width: 420px; margin: 0; text-align: center; color: var(--ip-text-2); }
+
+/* Sections: no frame, just whitespace and a name drawn at one size at every zoom (scaled by the layer's camera). */
+.ip-dsc-group { position: absolute; box-sizing: border-box; pointer-events: none; }
+.ip-dsc-group-label {
+  position: absolute; left: 0; bottom: 100%; margin: 0; padding-bottom: var(--ip-space-12); transform: scale(var(--dsc-label-scale, 1)); transform-origin: 0 100%;
+  font-size: var(--ip-fs-lg); font-weight: 600; color: var(--ip-text); white-space: nowrap;
+}
+
+/* A token board: plain DOM at canvas size. Only what identifies a token is on it; the rest is in the panel. */
+.ip-dsc-board { position: absolute; box-sizing: border-box; padding: var(--ip-space-32); border-radius: var(--ip-radius-xl); background: var(--ip-bg); contain: layout paint; content-visibility: auto; }
+.ip-dsc-board-title { margin: 0; height: 40px; font-size: var(--ip-fs-md); font-weight: 600; color: var(--ip-text-2); }
+.ip-dsc-lines { display: flex; flex-direction: column; gap: var(--ip-space-16); }
+.ip-dsc-line { display: flex; gap: 40px; }
+.ip-dsc-family h4 { margin: 0; height: 28px; font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text-2); white-space: pre; }
+.ip-dsc-swatches { display: flex; gap: var(--ip-space-16); }
+.ip-dsc-token { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: var(--ip-space-6); padding: 0; border: 0; border-radius: var(--ip-radius-lg); background: transparent; color: var(--ip-text); text-align: left; font: inherit; cursor: pointer; }
+.ip-dsc-token:hover { background: var(--ip-fill-hover); }
+.ip-dsc-token[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ip-selected); }
+.ip-dsc-token:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-dsc-token[data-unused] { opacity: 0.55; }
+.ip-dsc-token--color { width: 128px; height: 120px; box-sizing: border-box; }
+.ip-dsc-swatch { display: flex; flex: none; height: 80px; border-radius: var(--ip-radius-lg); overflow: hidden; box-shadow: inset 0 0 0 1px var(--ip-border); }
+.ip-dsc-swatch > span { flex: 1 1 0; }
+.ip-dsc-token[data-unused] .ip-dsc-swatch { box-shadow: inset 0 0 0 1px var(--ip-border-strong); }
+.ip-dsc-token-name { font-family: var(--ip-mono); /* allow-mono: token -- the token's name on its board */ font-size: var(--ip-fs-sm); color: var(--ip-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-dsc-token-value { font-family: var(--ip-mono); /* allow-mono: value -- the token's raw value */ font-size: var(--ip-fs-sm); color: var(--ip-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Usage heat: a hairline whose length is how much the token is used (log scale); unused tokens have none. */
+.ip-dsc-heat { display: block; height: 2px; border-radius: var(--ip-radius-sm); background: var(--ip-fill); overflow: hidden; }
+.ip-dsc-heat > span { display: block; height: 100%; background: var(--ip-text-2); }
+
+/* Scales: a sample at the token's real value, its name and value on one line. */
+.ip-dsc-scale { display: flex; flex-direction: column; }
+.ip-dsc-scale .ip-dsc-token { display: grid; grid-template-columns: 200px 1fr auto; grid-template-rows: 1fr auto; align-items: center; column-gap: var(--ip-space-16); padding: 0 var(--ip-space-8); }
+.ip-dsc-scale .ip-dsc-heat { grid-column: 1 / -1; }
+.ip-dsc-scale .ip-dsc-heat, .ip-dsc-token--type .ip-dsc-heat { width: 160px; }
+.ip-dsc-scale-sample { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.ip-dsc-token--spacing { height: 48px; box-sizing: border-box; }
+.ip-dsc-token--radius { height: 104px; box-sizing: border-box; }
+.ip-dsc-token--shadow { height: 136px; box-sizing: border-box; }
+.ip-dsc-token--other { height: 44px; box-sizing: border-box; }
+.ip-dsc-bar { display: block; height: var(--ip-space-16); min-width: 1px; max-width: 100%; border-radius: var(--ip-radius-sm); background: var(--ip-text-2); }
+.ip-dsc-radius { display: block; width: 72px; height: 72px; background: var(--ip-fill-pressed); box-shadow: inset 0 0 0 1px var(--ip-border-strong); }
+.ip-dsc-shadow { display: block; width: 120px; height: 96px; border-radius: var(--ip-radius-md); background: var(--ip-bg); }
+
+/* The type ramp: a specimen per step in the app's own values, its step and value in one quiet line. */
+.ip-dsc-ramp { display: flex; flex-direction: column; }
+.ip-dsc-ramp-step { display: flex; flex-direction: column; justify-content: center; gap: var(--ip-space-2); height: 88px; box-sizing: border-box; border-top: 1px solid var(--ip-border); }
+.ip-dsc-ramp-step:first-child { border-top: 0; }
+.ip-dsc-token--type { padding: var(--ip-space-4) var(--ip-space-8); gap: var(--ip-space-2); }
+.ip-dsc-type { display: block; color: var(--ip-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ip-dsc-ramp-meta { display: flex; gap: var(--ip-space-8); font-size: var(--ip-fs-sm); color: var(--ip-text-2); }
+.ip-dsc-ramp-meta code { font-family: var(--ip-mono); /* allow-mono: token -- the step's name and value */ }
+.ip-dsc-ramp-parts { display: flex; gap: var(--ip-space-4); padding: 0 var(--ip-space-4); }
+.ip-dsc-part { height: var(--ip-control-sm); padding: 0 var(--ip-space-4); border: 0; border-radius: var(--ip-radius-md); background: none; color: var(--ip-text-2); font: inherit; font-size: var(--ip-fs-sm); cursor: pointer; }
+.ip-dsc-part code { font-family: var(--ip-mono); /* allow-mono: value -- a type part's value */ }
+.ip-dsc-part:hover { background: var(--ip-fill-hover); color: var(--ip-text); }
+.ip-dsc-part[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ip-selected); }
+.ip-dsc-part:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+
+/* A component sheet: its name and uses, its states across, its variants down; each cell a picture taken once. */
+.ip-dsc-sheet { position: absolute; box-sizing: border-box; border-radius: var(--ip-radius-xl); background: var(--ip-bg); contain: layout paint; }
+.ip-dsc-sheet[data-selected] { box-shadow: 0 0 0 3px var(--ip-selected); }
+.ip-dsc-sheet-head { position: absolute; left: 0; top: 0; right: 0; box-sizing: border-box; display: flex; align-items: center; gap: var(--ip-space-8); border: 0; border-radius: var(--ip-radius-xl) var(--ip-radius-xl) 0 0; background: transparent; color: var(--ip-text); font: inherit; font-size: var(--ip-fs-lg); text-align: left; cursor: pointer; }
+.ip-dsc-sheet-head:hover { background: var(--ip-fill-hover); }
+.ip-dsc-sheet-head:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-dsc-sheet-head > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-component); }
+.ip-dsc-sheet-head strong { font-family: var(--ip-mono); /* allow-mono: code -- the component's tag, <Button> */ font-weight: 600; color: var(--ip-component); }
+.ip-dsc-live { margin-left: auto; padding: 0 var(--ip-space-6); border-radius: var(--ip-radius-sm); background: var(--ip-fill); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-dsc-col, .ip-dsc-rowlabel { position: absolute; box-sizing: border-box; display: flex; align-items: center; padding: 0 var(--ip-space-8); font-size: var(--ip-fs-sm); color: var(--ip-text-2); overflow: hidden; }
+.ip-dsc-cell { position: absolute; box-sizing: border-box; border: 1px solid var(--ip-border); background: var(--ip-bg-raised); overflow: hidden; }
+.ip-dsc-cell iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: none; }
+.ip-dsc-cell-shot { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ip-dsc-cell-shot[data-state="loading"] { background: var(--ip-bg-raised); }
+.ip-dsc-note { position: absolute; left: var(--ip-space-24); right: var(--ip-space-24); bottom: var(--ip-space-16); margin: 0; color: var(--ip-text-2); }
+
+/* The zoom, bottom right of the page. */
+.ip-dsc-zoom { position: absolute; right: var(--ip-space-16); bottom: var(--ip-space-16); display: flex; align-items: center; gap: var(--ip-space-4); padding: var(--ip-space-4); border-radius: var(--ip-radius-lg); background: var(--ip-bg); box-shadow: var(--ip-shadow-md); z-index: 1; }
+
+/* A token's editor, in the panel. */
+.ip-dsc-edit { display: flex; flex-direction: column; gap: var(--ip-space-8); }
+.ip-dsc-edit-head { margin: 0; font-size: var(--ip-fs-sm); }
+.ip-dsc-edit-row { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ip-dsc-edit-row input[type="range"] { flex: 1 1 0; min-width: 0; }
+.ip-dsc-edit-row input[type="number"] { width: 72px; }
+.ip-dsc-edit-sample { align-self: center; }
+.ip-dsc-edit-value { font-family: var(--ip-mono); /* allow-mono: value -- the token value being typed */ }
+.ip-dsc-edit-foot { display: flex; justify-content: flex-end; gap: var(--ip-space-8); }
+.ip-dsc-edit-hint { margin: 0; font-size: var(--ip-fs-xs); }
+.ip-dsc-weights { flex-wrap: wrap; }
+.ip-dsc-modes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--ip-space-2); font-size: var(--ip-fs-sm); }
+.ip-dsc-modes li { display: flex; align-items: center; gap: var(--ip-space-6); padding: var(--ip-space-2) var(--ip-space-4); border-radius: var(--ip-radius-sm); }
+.ip-dsc-modes li[data-active] { background: var(--ip-fill-pressed); }
+.ip-dsc-mode-swatch { width: 12px; height: 12px; border-radius: var(--ip-radius-sm); box-shadow: inset 0 0 0 1px var(--ip-border); }
+
+/* The panel: health with nothing selected; a token or a component's values, reach, uses and actions on select. */
+.ip-dsc-panel { flex: none; width: var(--ip-panel-right); box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--ip-border); background: var(--ip-bg); }
+.ip-dsc-section { padding: var(--ip-space-12); border-top: 1px solid var(--ip-border); }
+.ip-dsc-section:first-child { border-top: 0; }
+.ip-dsc-title { display: flex; align-items: center; gap: var(--ip-space-6); margin: 0 0 var(--ip-space-4); font-size: var(--ip-fs-md); font-weight: 600; }
+.ip-dsc-title code { font-family: var(--ip-mono); /* allow-mono: token -- the selected token's or component's name */ overflow-wrap: anywhere; }
+.ip-dsc-subtitle { margin: 0 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-text); }
+.ip-dsc-muted { margin: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-dsc-file { margin: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); word-break: break-all; }
+.ip-dsc-actions { display: flex; flex-wrap: wrap; gap: var(--ip-space-6); margin-top: var(--ip-space-8); }
+.ip-dsc-details > summary { cursor: pointer; }
+.ip-dsc-details > summary:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); border-radius: var(--ip-radius-sm); }
+.ip-dsc-props, .ip-dsc-refs { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--ip-space-2); font-size: var(--ip-fs-xs); word-break: break-all; }
+.ip-dsc-screens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ip-space-8); margin: 0; padding: 0; list-style: none; }
+.ip-dsc-screen { display: flex; flex-direction: column; gap: var(--ip-space-4); width: 100%; padding: var(--ip-space-4); border: 0; border-radius: var(--ip-radius-md); background: var(--ip-bg-raised); color: var(--ip-text-2); font: inherit; font-size: var(--ip-fs-xs); text-align: left; cursor: pointer; }
+.ip-dsc-screen:hover { background: var(--ip-fill-hover); color: var(--ip-text); }
+.ip-dsc-screen:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-dsc-screen > img, .ip-dsc-screen-blank { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; border-radius: var(--ip-radius-sm); background: var(--ip-canvas); }
+.ip-dsc-screen > code { font-family: var(--ip-mono); /* allow-mono: path -- the screen's route */ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-dsc-ask { display: flex; flex-direction: column; gap: var(--ip-space-6); }
+.ip-dsc-ask textarea { box-sizing: border-box; width: 100%; padding: var(--ip-space-6); border: 0; border-radius: var(--ip-radius-md); background: var(--ip-fill); color: var(--ip-text); font: inherit; resize: vertical; }
+.ip-dsc-ask textarea:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-dsc-ask .ip-submit { align-self: flex-end; }
+.ip-dsc-run { margin: 0; padding: var(--ip-space-12); border-top: 1px solid var(--ip-border); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-dsc-run[data-state="failed"] { color: var(--ip-danger); }

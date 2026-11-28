@@ -1,0 +1,9 @@
+{
+  "name": "fake-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node fake-dev.mjs",
+    "dev-crash": "node -e \"console.error('boom'); process.exit(3)\""
+  }
+}

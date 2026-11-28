@@ -1,0 +1,416 @@
+/**
+ * Canvas screenshots (#415, rest of #386): what a screen shows until its live frame has loaded (and where a screen has
+ * no live frame), so the canvas is never a wall of white while its frames load.
+ *
+ *   GET /api/canvas/shot?route=/invoices&w=1280&h=800&theme=dark&scheme=dark&branch=main&v=<key>[&cache=only]  → image/png
+ * - `scheme` is the viewer's colour scheme (light or dark), so a screen on the System theme looks the same in its
+ *   shot as in its live frame
+ *
+ * - `route` is resolved against the app URL and never leaves its origin (see `shotUrl`).
+ * - `branch=main` shoots the base branch's app (the Compare with main server, #303); 409 while
+ *   it isn't running.
+ * - `theme` is forced in the headless page the way the canvas forces it in a frame
+ *   (`inspa:force-theme` to the overlay, which answers its own window when not framed).
+ * - `v` is the UI's cache key (its reload count): a hot reload bumps it, so the next request misses the cache and
+ *   shoots again.
+ * - `cache=only` (load perf): answer from the cache or not at all (404), and take the shot later, when no shot has
+ *   been asked for a while (`backgroundIdleMs`): the canvas asks this way as it opens, so the headless browser never
+ *   competes with the screens' own frames loading, and the next start finds the shots on disk.
+ *
+ * Load perf: shots are kept on disk (`<root>/.inspa/cache/shots/`, when the API has a project root), keyed by the
+ * request and a fingerprint of the project's source files (`sourceFingerprint`: every file's path, size and mtime), so
+ * a restarted Inspa shows the canvas from its last shots at once, and a changed project never shows an old shot. The
+ * key is also the response's ETag (`Cache-Control: no-cache`): the browser keeps the image and asks again with
+ * `If-None-Match`, a 304 when nothing changed.
+ *
+ * Shots run in a single headless browser (the handoff's screenshot browser, kept open while shots keep coming, closed
+ * after `idleMs`), at most `concurrency` pages at a time, so 20 zoomed-out screens never mean 20 browsers. Identical
+ * requests in flight share one shot; results are kept in a small LRU cache too. Plain GET: the guard's Host check
+ * applies; the only thing written is the shot cache under `.inspa/`.
+ */
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
+import { ScreenshotsUnavailableError, sharedScreenshotBrowser } from "@inspa/core";
+import { shotUrl } from "./edit-api.js";
+
+/** The protocol version the overlay expects on `inspa:*` messages. */
+const PROTOCOL_VERSION = 1;
+
+export interface CanvasShotRequest {
+  url: string;
+  width: number;
+  height: number;
+  theme: string | null;
+  /** The viewer's colour scheme, so a screen on the System theme looks in its shot as it does live. */
+  scheme?: "light" | "dark" | null;
+}
+
+/** Takes one viewport-sized PNG of `url`. */
+export type CanvasShooter = (req: CanvasShotRequest) => Promise<Buffer>;
+
+export interface CanvasShotApiOptions {
+  appUrl: string;
+  /** The base branch's app URL when Compare with main is running, else undefined. */
+  mainUrl?: () => string | undefined;
+  /** Injected in tests; default {@link playwrightCanvasShooter}. */
+  shoot?: CanvasShooter;
+  /** How many shots to keep in memory (default 64). */
+  cacheSize?: number;
+  /** The project's folder: shots are kept on disk under its `.inspa/cache/shots/`, keyed by its source. Omitted = memory only. */
+  root?: string;
+  /** The project's source fingerprint (tests); default {@link sourceFingerprint} of `root`, re-read at most every second. */
+  fingerprint?: () => Promise<string>;
+  /** How many shots run at once (default 2). */
+  concurrency?: number;
+  /** `cache=only` misses are shot once no shot was asked for this long, in ms (default 3000). */
+  backgroundIdleMs?: number;
+}
+
+export interface CanvasShotApi {
+  handle(req: IncomingMessage, res: ServerResponse, path: string): boolean;
+  close(): Promise<void>;
+}
+
+export const MIN_SHOT_SIDE = 100;
+export const MAX_SHOT_SIDE = 4000;
+const THEME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** Shots kept on disk; the oldest go past this. */
+export const MAX_DISK_SHOTS = 300;
+/** The disk cache's folder under the project. */
+export const SHOT_CACHE_DIR = path.join(".inspa", "cache", "shots");
+
+export interface ParsedShot {
+  route: string;
+  width: number;
+  height: number;
+  theme: string | null;
+  scheme: "light" | "dark" | null;
+  branch: "main" | null;
+  v: string;
+  /** `cache=only`: from the cache or 404 (the shot is taken in the background). */
+  cachedOnly?: true;
+}
+
+/** Validate the query string. Returns an error message for a bad request. */
+export function parseShotQuery(params: URLSearchParams): ParsedShot | { error: string } {
+  const route = params.get("route") ?? "/";
+  if (!route.startsWith("/") || route.startsWith("//")) return { error: `"route" must be a path like /invoices` };
+  const width = Number(params.get("w"));
+  const height = Number(params.get("h"));
+  const ok = (n: number) => Number.isInteger(n) && n >= MIN_SHOT_SIDE && n <= MAX_SHOT_SIDE;
+  if (!ok(width) || !ok(height)) return { error: `"w" and "h" must be whole numbers from ${MIN_SHOT_SIDE} to ${MAX_SHOT_SIDE}` };
+  const theme = params.get("theme") || null;
+  if (theme !== null && !THEME_RE.test(theme)) return { error: `"theme" is not a theme name` };
+  const b = params.get("branch") || null;
+  if (b !== null && b !== "main") return { error: `"branch" must be "main" or omitted` };
+  const scheme = params.get("scheme") || null;
+  if (scheme !== null && scheme !== "light" && scheme !== "dark") return { error: `"scheme" must be "light" or "dark"` };
+  const cache = params.get("cache") || null;
+  if (cache !== null && cache !== "only") return { error: `"cache" must be "only" or omitted` };
+  return { route, width, height, theme, scheme, branch: b, v: (params.get("v") ?? "").slice(0, 64), ...(cache === "only" ? { cachedOnly: true as const } : {}) };
+}
+
+/** A tiny LRU (Map keeps insertion order). */
+class Lru<V> {
+  private readonly map = new Map<string, V>();
+  constructor(private readonly max: number) {}
+  get(k: string): V | undefined {
+    const v = this.map.get(k);
+    if (v !== undefined) {
+      this.map.delete(k);
+      this.map.set(k, v);
+    }
+    return v;
+  }
+  set(k: string, v: V): void {
+    this.map.delete(k);
+    this.map.set(k, v);
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value as string);
+  }
+}
+
+/** Folders that are never the app's source (dependencies, builds, caches, Inspa's own scratch folder). */
+const NOT_SOURCE = new Set(["node_modules", "dist", "build", "out", "coverage", "target", "vendor"]);
+/** Most files the fingerprint looks at: past this, the rest of a huge tree is not walked. */
+const MAX_FINGERPRINT_FILES = 20_000;
+
+/**
+ * The project's source fingerprint: a hash of every source file's path, size and modification time (no file is read).
+ * Hidden folders and files (`.git`, `.inspa`, `.next`, ...) and NOT_SOURCE folders are skipped. Any change to the app's
+ * files (an edit, a pull, a branch switch) changes it.
+ */
+export async function sourceFingerprint(root: string, max = MAX_FINGERPRINT_FILES): Promise<string> {
+  const entries: string[] = [];
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    if (entries.length >= max) return;
+    let list;
+    try {
+      list = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const files = list.filter((e) => e.isFile() && !e.name.startsWith("."));
+    const stats = await Promise.all(files.map((f) => stat(path.join(dir, f.name)).catch(() => null)));
+    files.forEach((f, i) => {
+      const s = stats[i];
+      if (s && entries.length < max) entries.push(`${rel}${f.name}\0${s.size}\0${Math.round(s.mtimeMs)}`);
+    });
+    for (const e of list) {
+      if (!e.isDirectory() || e.name.startsWith(".") || NOT_SOURCE.has(e.name)) continue;
+      await walk(path.join(dir, e.name), `${rel}${e.name}/`);
+    }
+  };
+  await walk(root, "");
+  return createHash("sha1").update(entries.join("\n")).digest("hex").slice(0, 16);
+}
+
+/** Runs at most `n` at a time, in the order asked. */
+function limiter(n: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (running >= n) await new Promise<void>((r) => waiting.push(r));
+    running++;
+    try {
+      return await fn();
+    } finally {
+      running--;
+      waiting.shift()?.();
+    }
+  };
+}
+
+export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
+  const concurrency = Math.max(1, opts.concurrency ?? 2);
+  const owned = opts.shoot ? undefined : createPlaywrightCanvasShooter(60_000, concurrency);
+  const shoot = opts.shoot ?? owned!.shoot;
+  const cache = new Lru<Buffer>(opts.cacheSize ?? 64);
+  const inflight = new Map<string, Promise<Buffer>>();
+  const limit = limiter(concurrency);
+  const diskDir = opts.root ? path.join(opts.root, SHOT_CACHE_DIR) : null;
+  const idleMs = opts.backgroundIdleMs ?? 3000;
+  let closed = false;
+
+  // The fingerprint, re-read at most once a second (a canvas asks for all its shots at once).
+  let fp: { at: number; value: Promise<string> } | null = null;
+  const fingerprint = (): Promise<string> => {
+    if (opts.fingerprint) return opts.fingerprint();
+    if (!opts.root) return Promise.resolve("");
+    const now = Date.now();
+    if (!fp || now - fp.at > 1000) fp = { at: now, value: sourceFingerprint(opts.root).catch(() => String(now)) };
+    return fp.value;
+  };
+
+  /** Where a shot is kept on disk; null for one that is not kept (no root, or the main app's). */
+  const diskFile = (etag: string | null) => (diskDir && etag ? path.join(diskDir, `${etag}.png`) : null);
+  let writes = 0;
+  const toDisk = async (etag: string | null, png: Buffer) => {
+    const file = diskFile(etag);
+    if (!file || !diskDir) return;
+    try {
+      await mkdir(diskDir, { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, png);
+      await rename(tmp, file);
+      if (++writes % 20 === 0) await prune(diskDir);
+    } catch {
+      /* a cache: a shot not kept is taken again next time */
+    }
+  };
+
+  const get = (key: string, etag: string | null, req: CanvasShotRequest): Promise<Buffer> => {
+    const hit = cache.get(key);
+    if (hit) return Promise.resolve(hit);
+    const pending = inflight.get(key);
+    if (pending) return pending;
+    const p = (async () => {
+      const file = diskFile(etag);
+      const kept = file ? await readFile(file).catch(() => null) : null;
+      if (kept) return kept;
+      const png = await limit(() => shoot(req));
+      void toDisk(etag, png);
+      return png;
+    })().then(
+      (png) => {
+        cache.set(key, png);
+        inflight.delete(key);
+        return png;
+      },
+      (e: unknown) => {
+        inflight.delete(key);
+        throw e;
+      },
+    );
+    inflight.set(key, p);
+    return p;
+  };
+
+  /** From memory or disk only; null when the shot has not been taken. */
+  const cached = async (key: string, etag: string | null): Promise<Buffer | null> => {
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const pending = inflight.get(key);
+    if (pending) return pending.catch(() => null);
+    const file = diskFile(etag);
+    const kept = file ? await readFile(file).catch(() => null) : null;
+    if (kept) cache.set(key, kept);
+    return kept;
+  };
+
+  // `cache=only` misses: shot in the background once the canvas has stopped asking for a while.
+  const later = new Map<string, { etag: string | null; req: CanvasShotRequest }>();
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const touch = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = undefined;
+    if (!later.size || closed) return;
+    idleTimer = setTimeout(() => void drain(), idleMs);
+    idleTimer.unref?.();
+  };
+  const drain = async () => {
+    for (const [key, { etag, req }] of later) {
+      if (closed) return;
+      later.delete(key);
+      await get(key, etag, req).catch(() => undefined);
+    }
+  };
+
+  const send = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+  };
+
+  return {
+    handle(req, res, urlPath) {
+      if (urlPath !== "/api/canvas/shot") return false;
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        send(res, 405, { error: "method not allowed" });
+        return true;
+      }
+      const q = parseShotQuery(new URL(req.url ?? "/", "http://x").searchParams);
+      if ("error" in q) {
+        send(res, 400, q);
+        return true;
+      }
+      const base = q.branch === "main" ? opts.mainUrl?.() : opts.appUrl;
+      if (!base) {
+        send(res, 409, { error: "the main app isn't running (start Compare with main)" });
+        return true;
+      }
+      const url = shotUrl(base, q.route);
+      const shot: CanvasShotRequest = { url, width: q.width, height: q.height, theme: q.theme, scheme: q.scheme };
+      touch();
+      void (async () => {
+        // The main app is another checkout: its source is not this project's, so its shots are not kept on disk.
+        const source = q.branch === "main" ? `main:${base}` : await fingerprint();
+        const key = JSON.stringify([url, q.width, q.height, q.theme, q.scheme, q.v, source]);
+        const etag = createHash("sha1").update(key).digest("hex").slice(0, 24);
+        const quoted = `"${etag}"`;
+        if (req.headers["if-none-match"] === quoted) {
+          res.writeHead(304, { etag: quoted, "cache-control": "private, no-cache" });
+          return res.end();
+        }
+        const kept = q.branch === "main" ? null : etag;
+        let png: Buffer | null;
+        if (q.cachedOnly) {
+          png = await cached(key, kept);
+          if (!png) {
+            if (!cache.get(key)) later.set(key, { etag: kept, req: shot });
+            touch();
+            return send(res, 404, { error: "not shot yet" });
+          }
+        } else png = await get(key, kept, shot);
+        // The same key means the same app source: the browser keeps it and asks again (a 304 when nothing changed).
+        res.writeHead(200, { "content-type": "image/png", "content-length": png.length, "cache-control": "private, no-cache", etag: quoted });
+        res.end(req.method === "HEAD" ? undefined : png);
+      })().catch((e: unknown) => {
+        if (res.headersSent) return res.end();
+        const unavailable = e instanceof ScreenshotsUnavailableError;
+        send(res, unavailable ? 503 : 502, { error: e instanceof Error ? e.message : String(e) });
+      });
+      return true;
+    },
+    async close() {
+      closed = true;
+      if (idleTimer) clearTimeout(idleTimer);
+      later.clear();
+      await owned?.close();
+    },
+  };
+}
+
+/** Keeps the newest MAX_DISK_SHOTS shots in `dir`. */
+export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith(".png"));
+  if (names.length <= max) return;
+  const withTime = await Promise.all(names.map(async (n) => ({ n, t: (await stat(path.join(dir, n)).catch(() => null))?.mtimeMs ?? 0 })));
+  withTime.sort((a, b) => b.t - a.t);
+  await Promise.all(withTime.slice(max).map((x) => unlink(path.join(dir, x.n)).catch(() => undefined)));
+}
+
+/**
+ * The default shooter: the handoff's screenshot browser (Edge → Chrome → Playwright's Chromium,
+ * #184), up to `pages` pages reused for every shot, closed after `idleMs` without a request.
+ */
+export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { shoot: CanvasShooter; close(): Promise<void> } {
+  type Browser = Awaited<ReturnType<ReturnType<typeof sharedScreenshotBrowser>["launch"]>>;
+  type Page = Awaited<ReturnType<Browser["newPage"]>>;
+  let browser: Promise<Browser> | undefined;
+  /** Open pages not in use (at most `pages` are kept). */
+  const free: Page[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let busy = 0;
+
+  const close = async () => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    const b = browser;
+    browser = undefined;
+    free.length = 0;
+    if (b) await (await b.catch(() => undefined))?.close().catch(() => undefined);
+  };
+
+  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme }) => {
+    if (timer) clearTimeout(timer);
+    busy++;
+    let page: Page | undefined;
+    try {
+      browser ??= sharedScreenshotBrowser().launch();
+      const b = await browser.catch((e: unknown) => {
+        browser = undefined;
+        throw e;
+      });
+      page = free.pop() ?? (await b.newPage());
+      await page.setViewportSize({ width, height });
+      // The page is reused: set the colour scheme every time (light unless the viewer's is dark).
+      await page.emulateMedia({ colorScheme: scheme ?? "light" });
+      await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+      await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
+      if (theme) {
+        // A string script: this package has no DOM types. The overlay answers its own window when not framed.
+        const msg = JSON.stringify({ type: "inspa:force-theme", version: PROTOCOL_VERSION, theme });
+        await page.evaluate(`window.postMessage(${msg}, "*")`);
+        // Let the overlay apply it and the page restyle.
+        await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+      }
+      const png = await page.screenshot({ type: "png" });
+      if (free.length < pages) free.push(page);
+      else await page.close().catch(() => undefined);
+      return png;
+    } catch (e) {
+      // A crashed page or browser: start over on the next shot.
+      await close();
+      throw e;
+    } finally {
+      busy--;
+      if (!busy) {
+        timer = setTimeout(() => void close(), idleMs);
+        timer.unref?.();
+      }
+    }
+  };
+  return { shoot, close };
+}

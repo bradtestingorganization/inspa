@@ -1,0 +1,11 @@
+{
+ "toolchain": "React 19.3.1 development builds (react/cjs/*.development.js), each called once from a function App in a strict script",
+ "engine": "JavaScriptCore: libjavascriptcoregtk-6.0 of Playwright 1.63 WebKit build 2359 (WebKitGTK), driven through the JSC C API. Not a browser page: see README.md for exactly what ran.",
+ "stacks": {
+  "jsx": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-runtime.js:333:34\nApp@http://127.0.0.1:5173/src/App.tsx:5:18\n@http://127.0.0.1:5173/src/App.tsx:13:28\nglobal code@http://127.0.0.1:5173/src/App.tsx:14:3",
+  "jsxs": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-runtime.js:351:34\nApp@http://127.0.0.1:5173/src/App.tsx:6:19\n@http://127.0.0.1:5173/src/App.tsx:13:28\nglobal code@http://127.0.0.1:5173/src/App.tsx:14:3",
+  "createElement": "@http://127.0.0.1:5173/node_modules/.vite/deps/react.js:1128:34\nApp@http://127.0.0.1:5173/src/App.tsx:7:28\n@http://127.0.0.1:5173/src/App.tsx:13:28\nglobal code@http://127.0.0.1:5173/src/App.tsx:14:3",
+  "jsxDEV": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:333:34\nApp@http://127.0.0.1:5173/src/App.tsx:8:21\n@http://127.0.0.1:5173/src/App.tsx:13:28\nglobal code@http://127.0.0.1:5173/src/App.tsx:14:3",
+  "cloneElement": "@http://127.0.0.1:5173/node_modules/.vite/deps/react.js:1128:34\nApp@http://127.0.0.1:5173/src/App.tsx:7:28\n@http://127.0.0.1:5173/src/App.tsx:13:28\nglobal code@http://127.0.0.1:5173/src/App.tsx:14:3"
+ }
+}

@@ -1,0 +1,13 @@
+/* Start from zero (Ink v8): the home's last section, a raised card with a composer. Tokens only. */
+.ipl-section[data-screen="new-project"] { background: var(--ip-bg-raised); border: 0; box-shadow: none; }
+.ipl-new { display: flex; flex-direction: column; gap: var(--ip-space-12); }
+.ipl-new-head { display: flex; flex-direction: column; gap: var(--ip-space-4); }
+.ipl-new-head .ipl-section-title { font-size: var(--ip-fs-md); color: var(--ip-text); }
+.ipl-new-line { margin: 0; color: var(--ip-text-2); }
+.ipl-new-composer { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-8); background: var(--ip-bg); border-radius: var(--ip-radius-lg); border: 1px solid var(--ip-border); }
+.ipl-new-text { width: 100%; min-height: 0; padding: var(--ip-space-4); font: inherit; font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); color: var(--ip-text); background: none; border: 0; resize: none; }
+.ipl-new-text:focus-visible { box-shadow: var(--ip-focus-ring); }
+.ipl-new-bar { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ipl-new-hint { margin-left: auto; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ipl-new-kits .ip-toggle { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); }
+.ipl-new-kits .ip-toggle[aria-checked="true"] { color: var(--ip-text); background: var(--ip-raise); }

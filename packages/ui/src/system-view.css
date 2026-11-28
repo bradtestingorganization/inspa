@@ -1,0 +1,105 @@
+/* The System view (SystemView.tsx): the design system in the canvas home's left bar and the editor's System tab. */
+.ip-sys { display: flex; flex-direction: column; min-width: 0; }
+.ip-sys-body { display: flex; flex-direction: column; gap: var(--ip-space-4); min-width: 0; padding: var(--ip-panel-pad-y) var(--ip-panel-pad-x); }
+/* The segmented control fits its panel: the two segments share the width and never clip. */
+.ip-sys .ip-system-views .ip-seg { min-width: 0; }
+.ip-sys .ip-system-views .ip-toggle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Overview: counts, then the design-system health. */
+.ip-sys-overview { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4) var(--ip-space-8); min-height: var(--ip-row); }
+.ip-sys-counts { flex: 1 1 auto; min-width: 0; white-space: nowrap; font-size: var(--ip-fs-sm); color: var(--ip-text-2); }
+.ip-sys-health {
+  display: inline-flex; align-items: center; gap: var(--ip-space-4); flex: none; height: var(--ip-control-sm); padding: 0 var(--ip-space-8);
+  font: inherit; font-size: var(--ip-fs-xs); font-weight: 500; white-space: nowrap; background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-md);
+}
+button.ip-sys-health { cursor: pointer; }
+button.ip-sys-health:hover { background: var(--ip-fill-hover); }
+.ip-sys-health[data-state="warn"] { color: var(--ip-warn); }
+.ip-sys-health[data-state="ok"] { color: var(--ip-ok); }
+.ip-sys-health > svg { width: var(--ip-space-12); height: var(--ip-space-12); }
+.ip-sys-search { margin-bottom: var(--ip-space-4); }
+.ip-sys-search > svg { flex: none; width: var(--ip-space-12); height: var(--ip-space-12); color: var(--ip-muted); }
+.ip-sys-search > input::-webkit-search-cancel-button { display: none; }
+
+/* Titles and sections: a caret, the name, the count on the right. */
+.ip-sys-title { margin: var(--ip-space-8) 0 0; font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-text); }
+.ip-sys-section { min-width: 0; }
+.ip-sys-head { position: relative; display: flex; align-items: center; margin: 0; font: inherit; }
+/* + New token sits over the count's end on hover, so it never moves the count (#879). */
+.ip-sys-head > .ip-sys-add { position: absolute; top: 2px; right: 0; background: var(--ip-bg); }
+.ip-sys-toggle, .ip-sys-row, .ip-sys-row-main {
+  display: flex; align-items: center; gap: var(--ip-space-8); flex: 1 1 auto; min-width: 0; height: var(--ip-row); padding: 0 var(--ip-space-8);
+  font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text); text-align: left; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-sys-toggle { font-weight: 500; padding-left: var(--ip-space-4); }
+.ip-sys-toggle > svg { flex: none; width: var(--ip-space-12); height: var(--ip-space-12); color: var(--ip-muted); }
+.ip-sys-toggle:hover, .ip-sys-row--token:hover, .ip-sys-row--component:hover, .ip-sys-add:hover, .ip-sys-more:hover { background: var(--ip-hover); }
+.ip-sys-toggle:focus-visible, .ip-sys-row:focus-visible, .ip-sys-row-main:focus-visible, .ip-sys-add:focus-visible, .ip-sys-more:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-sys-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+code.ip-sys-name { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); /* allow-mono: token -- token names and component folders are code */ }
+.ip-sys-meta { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-sys-meta code { font-family: var(--ip-mono); /* allow-mono: value -- a token's raw value */ }
+.ip-sys-add, .ip-sys-more {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0;
+  color: var(--ip-muted); background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-sys-add:hover, .ip-sys-more:hover, .ip-sys-more[aria-expanded="true"] { color: var(--ip-text); }
+.ip-sys-add:not([aria-expanded="true"]) { visibility: hidden; }
+.ip-sys-head:is(:hover, :focus-within) .ip-sys-add { visibility: visible; }
+
+/* Rows: 28 tall; a token row leads with its sample, a component row with the caret slot and the component icon. */
+.ip-sys-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ip-sys-rows > li { display: flex; min-width: 0; }
+.ip-sys-row:is([aria-expanded="true"], [data-focused]) { background: var(--ip-selected); }
+.ip-sys-sample { display: inline-flex; align-items: center; justify-content: flex-start; flex: none; width: calc(var(--ip-space-24) * 2); overflow: hidden; }
+.ip-sys-row--component { gap: 0; padding: 0; cursor: default; }
+.ip-sys-row-main { padding: 0 var(--ip-space-4); background: none; }
+.ip-sys-caret { flex: none; width: var(--ip-space-12); }
+.ip-sys-row-main > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-component); }
+.ip-sys-row-main > .ip-sys-name { color: var(--ip-component); }
+.ip-sys-row--component .ip-sys-more { visibility: hidden; }
+.ip-sys-row--component:hover .ip-sys-more, .ip-sys-row--component:focus-within .ip-sys-more, .ip-sys-more[aria-expanded="true"] { visibility: visible; }
+
+/* Colours: a chip (its column only as wide as the chip), split light and dark on the diagonal when the token has a dark value. */
+.ip-sys-sample:has(> .ip-sys-chip) { width: var(--ip-space-16); }
+.ip-sys-chip { display: block; width: var(--ip-space-16); height: var(--ip-space-16); border-radius: var(--ip-radius-sm); box-shadow: inset 0 0 0 1px var(--ip-border); }
+/* A token nothing uses: quieter, and behind "N unused" until asked for. */
+.ip-sys-row[data-unused] { color: var(--ip-text-2); }
+.ip-sys-unused {
+  align-self: flex-start; height: var(--ip-control-sm); margin: 0 0 var(--ip-space-4) var(--ip-space-8); padding: 0 var(--ip-space-8);
+  font: inherit; font-size: var(--ip-fs-xs); color: var(--ip-text-2); background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-sys-unused:hover { background: var(--ip-hover); color: var(--ip-text); }
+.ip-sys-unused:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+/* On this screen | All: what the view leads with. */
+.ip-sys-scope { align-self: flex-start; min-width: 0; }
+.ip-sys-scope code { font-family: var(--ip-mono); /* allow-mono: path -- the screen's route */ }
+
+/* A token, opened. */
+.ip-sys-detail { display: flex; flex-direction: column; gap: var(--ip-space-8); margin: var(--ip-space-4) 0 var(--ip-space-8); padding: var(--ip-space-8); background: var(--ip-bg-raised); border-radius: var(--ip-radius-md); }
+.ip-sys-detail-name { display: flex; align-items: center; gap: var(--ip-space-8); min-width: 0; margin: 0; font-size: var(--ip-fs-sm); font-weight: 500; }
+.ip-sys-detail-name > code { min-width: 0; overflow-wrap: anywhere; font-family: var(--ip-mono); /* allow-mono: token -- the token's name */ }
+.ip-sys-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--ip-space-4) var(--ip-space-8); margin: 0; font-size: var(--ip-fs-xs); }
+.ip-sys-facts dt { color: var(--ip-muted); }
+.ip-sys-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--ip-text); }
+.ip-sys-facts code { font-family: var(--ip-mono); /* allow-mono: value -- the token's value and its file */ }
+.ip-sys-actions { display: flex; flex-wrap: wrap; gap: var(--ip-space-4); }
+
+/* The ⋯ menu and the hover thumbnail float over everything, beside the row. */
+.ip-sys-menu {
+  position: fixed; z-index: var(--ip-z-popover); display: flex; flex-direction: column; gap: var(--ip-space-2); min-width: 160px; padding: var(--ip-space-4);
+  color: var(--ip-text); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); transform: translateX(-100%);
+}
+.ip-sys-menu-item {
+  display: flex; align-items: center; justify-content: flex-start; height: var(--ip-row); padding: 0 var(--ip-space-8);
+  font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text); text-align: left; white-space: nowrap; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+.ip-sys-menu-item:hover { background: var(--ip-hover); }
+.ip-sys-menu-item:focus-visible { outline: none; background: var(--ip-hover); box-shadow: var(--ip-focus-ring-inset); }
+.ip-sys-thumb {
+  position: fixed; z-index: var(--ip-z-popover); display: flex; flex-direction: column; gap: var(--ip-space-4); width: 240px; padding: var(--ip-space-4);
+  background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); pointer-events: none;
+}
+.ip-sys-thumb > img { display: block; width: 100%; height: 160px; object-fit: cover; border-radius: var(--ip-radius-md); }
+.ip-sys-thumb > iframe { width: 100%; height: 160px; background: #ffffff; border: 0; border-radius: var(--ip-radius-md); /* allow-literal: #ffffff -- the thumbnail frame stands in for the user's app */ }
+.ip-sys-thumb-name { padding: 0 var(--ip-space-4); font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-text-2); /* allow-mono: code -- the component's name */ }

@@ -1,0 +1,17 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 619-631",
+ "rules": [
+  [".ip-props, .ip-usages",["padding: 10px 12px","border-bottom: 1px solid var(--ip-border)"]],
+  [".ip-props-title",["margin: 0 0 6px","font-size: var(--ip-fs-sm)","font-weight: 600"]],
+  [".ip-props-title .ip-muted",["font-weight: 400"]],
+  [".ip-props-row-set .ip-insp-label, .ip-insp-row[data-set] .ip-insp-label",["color: var(--ip-text)"]],
+  [".ip-props-code",["font-family: var(--ip-mono)","font-size: var(--ip-fs-xs)","overflow: hidden","text-overflow: ellipsis","white-space: nowrap"]],
+  [".ip-props-note",["font-size: var(--ip-fs-xs)","margin: 6px 0 0"]],
+  [".ip-props-detach",["margin: 8px 0 0"]],
+  [".ip-props-error",["color: var(--ip-warn)","font-size: var(--ip-fs-sm)"]],
+  [".ip-usages-strip",["list-style: none","margin: 6px 0","padding: 0","display: flex","flex-direction: column","gap: 4px","max-height: 180px","overflow: auto"]],
+  [".ip-usage",["display: flex","flex-direction: column","align-items: flex-start","gap: 2px","width: 100%","text-align: left","padding: 4px 6px","border: 1px solid var(--ip-border)","border-radius: var(--ip-radius-sm)","background: none","cursor: pointer","font-size: var(--ip-fs-xs)"]],
+  [".ip-usage code",["font-family: var(--ip-mono)","white-space: nowrap","overflow: hidden","text-overflow: ellipsis","max-width: 100%"]],
+  [".ip-usage[aria-current=\"true\"]",["border-color: var(--ip-accent)"]]
+ ]
+}

@@ -1,0 +1,361 @@
+{
+ "toolchain": "Vite 8.3.8 + @vitejs/plugin-react 6.3.0 (oxc compiles the JSX), React 19.3.1, react-router 8.5.1: the fixture scripts/compat/test/fixtures/vite-react19-data-router, zero-config (through the Inspa proxy)",
+ "engine": "JavaScriptCore: libjavascriptcoregtk-6.0 of Playwright 1.63 WebKit build 2359 (WebKitGTK), driven through the JSC C API. Not a browser page: see README.md for exactly what ran.",
+ "expected": {
+  "e01": {
+   "kind": "host",
+   "element": "div",
+   "where": "src/layouts/AppShell.tsx:6:5",
+   "from": "AppShell()"
+  },
+  "e02": {
+   "kind": "host",
+   "element": "aside",
+   "where": "src/layouts/AppShell.tsx:7:7",
+   "from": "AppShell()"
+  },
+  "e03": {
+   "kind": "host",
+   "element": "p",
+   "where": "src/layouts/AppShell.tsx:8:9",
+   "from": "AppShell()"
+  },
+  "e04": {
+   "kind": "host",
+   "element": "nav",
+   "where": "src/layouts/AppShell.tsx:9:9",
+   "from": "AppShell()"
+  },
+  "e05": {
+   "kind": "usage",
+   "element": "<NavLink>",
+   "where": "src/layouts/AppShell.tsx:10:11",
+   "from": "AppShell()"
+  },
+  "e06": {
+   "kind": "usage",
+   "element": "<Icon>",
+   "where": "src/layouts/AppShell.tsx:11:13",
+   "from": "AppShell()"
+  },
+  "e07": {
+   "kind": "host",
+   "element": "svg",
+   "where": "src/ui/Icon.tsx:10:5",
+   "from": "rendered by Icon"
+  },
+  "e08": {
+   "kind": "host",
+   "element": "path",
+   "where": "src/ui/Icon.tsx:11:7",
+   "from": "rendered by Icon"
+  },
+  "e09": {
+   "kind": "host",
+   "element": "span",
+   "where": "src/layouts/AppShell.tsx:12:13",
+   "from": "AppShell()"
+  },
+  "e10": {
+   "kind": "usage",
+   "element": "<NavLink>",
+   "where": "src/layouts/AppShell.tsx:14:11",
+   "from": "AppShell()"
+  },
+  "e11": {
+   "kind": "usage",
+   "element": "<Icon>",
+   "where": "src/layouts/AppShell.tsx:15:13",
+   "from": "AppShell()"
+  },
+  "e12": {
+   "kind": "host",
+   "element": "svg",
+   "where": "src/ui/Icon.tsx:10:5",
+   "from": "rendered by Icon"
+  },
+  "e13": {
+   "kind": "host",
+   "element": "path",
+   "where": "src/ui/Icon.tsx:11:7",
+   "from": "rendered by Icon"
+  },
+  "e14": {
+   "kind": "host",
+   "element": "span",
+   "where": "src/layouts/AppShell.tsx:16:13",
+   "from": "AppShell()"
+  },
+  "e15": {
+   "kind": "host",
+   "element": "main",
+   "where": "src/layouts/AppShell.tsx:20:7",
+   "from": "AppShell()"
+  },
+  "e16": {
+   "kind": "usage",
+   "element": "<Outlet>",
+   "where": "src/layouts/AppShell.tsx:21:9",
+   "from": "AppShell()"
+  },
+  "e17": {
+   "kind": "host",
+   "element": "div",
+   "where": "src/pages/DashboardPage.tsx:8:5",
+   "from": "DashboardPage()"
+  },
+  "e18": {
+   "kind": "host",
+   "element": "header",
+   "where": "src/pages/DashboardPage.tsx:9:7",
+   "from": "DashboardPage()"
+  },
+  "e19": {
+   "kind": "host",
+   "element": "h1",
+   "where": "src/pages/DashboardPage.tsx:10:9",
+   "from": "DashboardPage()"
+  },
+  "e20": {
+   "kind": "host",
+   "element": "p",
+   "where": "src/pages/DashboardPage.tsx:11:9",
+   "from": "DashboardPage()"
+  },
+  "e21": {
+   "kind": "host",
+   "element": "ul",
+   "where": "src/pages/DashboardPage.tsx:13:7",
+   "from": "DashboardPage()"
+  },
+  "e22": {
+   "kind": "host",
+   "element": "li",
+   "where": "src/pages/DashboardPage.tsx:15:11",
+   "from": "DashboardPage()"
+  },
+  "e23": {
+   "kind": "usage",
+   "element": "<Icon>",
+   "where": "src/pages/DashboardPage.tsx:16:13",
+   "from": "DashboardPage()"
+  },
+  "e24": {
+   "kind": "host",
+   "element": "svg",
+   "where": "src/ui/Icon.tsx:10:5",
+   "from": "rendered by Icon"
+  },
+  "e25": {
+   "kind": "host",
+   "element": "path",
+   "where": "src/ui/Icon.tsx:11:7",
+   "from": "rendered by Icon"
+  },
+  "e26": {
+   "kind": "host",
+   "element": "span",
+   "where": "src/pages/DashboardPage.tsx:17:13",
+   "from": "DashboardPage()"
+  },
+  "e27": {
+   "kind": "usage",
+   "element": "<Badge>",
+   "where": "src/pages/DashboardPage.tsx:18:13",
+   "from": "DashboardPage()"
+  },
+  "e28": {
+   "kind": "usage",
+   "element": "<Link>",
+   "where": "src/pages/DashboardPage.tsx:19:13",
+   "from": "DashboardPage()"
+  },
+  "e29": {
+   "kind": "host",
+   "element": "li",
+   "where": "src/pages/DashboardPage.tsx:15:11",
+   "from": "DashboardPage()"
+  },
+  "e30": {
+   "kind": "usage",
+   "element": "<Icon>",
+   "where": "src/pages/DashboardPage.tsx:16:13",
+   "from": "DashboardPage()"
+  },
+  "e31": {
+   "kind": "host",
+   "element": "svg",
+   "where": "src/ui/Icon.tsx:10:5",
+   "from": "rendered by Icon"
+  },
+  "e32": {
+   "kind": "host",
+   "element": "path",
+   "where": "src/ui/Icon.tsx:11:7",
+   "from": "rendered by Icon"
+  },
+  "e33": {
+   "kind": "host",
+   "element": "span",
+   "where": "src/pages/DashboardPage.tsx:17:13",
+   "from": "DashboardPage()"
+  },
+  "e34": {
+   "kind": "usage",
+   "element": "<Badge>",
+   "where": "src/pages/DashboardPage.tsx:18:13",
+   "from": "DashboardPage()"
+  },
+  "e35": {
+   "kind": "usage",
+   "element": "<Link>",
+   "where": "src/pages/DashboardPage.tsx:19:13",
+   "from": "DashboardPage()"
+  },
+  "e36": {
+   "kind": "usage",
+   "element": "<MarketingLayout>",
+   "where": "src/router.tsx:17:14",
+   "from": "module scope, route 0"
+  },
+  "e37": {
+   "kind": "usage",
+   "element": "<ErrorPage>",
+   "where": "src/router.tsx:18:19",
+   "from": "module scope, route 0"
+  },
+  "e38": {
+   "kind": "usage",
+   "element": "<HomePage>",
+   "where": "src/router.tsx:19:40",
+   "from": "module scope, route 0"
+  },
+  "e39": {
+   "kind": "usage",
+   "element": "<AuthLayout>",
+   "where": "src/router.tsx:22:14",
+   "from": "module scope, route 1"
+  },
+  "e40": {
+   "kind": "usage",
+   "element": "<LoginPage>",
+   "where": "src/router.tsx:23:42",
+   "from": "module scope, route 1"
+  },
+  "e41": {
+   "kind": "usage",
+   "element": "<AppShell>",
+   "where": "src/router.tsx:27:14",
+   "from": "module scope, route 2"
+  },
+  "e42": {
+   "kind": "usage",
+   "element": "<DashboardPage>",
+   "where": "src/router.tsx:29:31",
+   "from": "module scope, route 2"
+  },
+  "e43": {
+   "kind": "usage",
+   "element": "<ProjectPage>",
+   "where": "src/router.tsx:33:18",
+   "from": "module scope, route 2"
+  },
+  "e44": {
+   "kind": "host",
+   "element": "section",
+   "where": "src/router.tsx:39:11",
+   "from": "module scope, route 2"
+  },
+  "e45": {
+   "kind": "host",
+   "element": "h1",
+   "where": "src/router.tsx:40:13",
+   "from": "module scope, route 2"
+  },
+  "e46": {
+   "kind": "usage",
+   "element": "<SettingsPage>",
+   "where": "src/router.tsx:41:13",
+   "from": "module scope, route 2"
+  },
+  "e47": {
+   "kind": "host",
+   "element": "p",
+   "where": "src/router.tsx:49:14",
+   "from": "module scope, route 3"
+  }
+ },
+ "stacks": {
+  "e01": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e02": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:8:37\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e03": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:10:38\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e04": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:17:37\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e05": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:20:39\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e06": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:24:40\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e07": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24\n@http://127.0.0.1:5173/walk.js:6:61",
+  "e08": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nIcon@http://127.0.0.1:5173/src/ui/Icon.tsx:18:36\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24",
+  "e09": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:31:39\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e10": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:43:38\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e11": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:46:40\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e12": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24\n@http://127.0.0.1:5173/walk.js:6:61",
+  "e13": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nIcon@http://127.0.0.1:5173/src/ui/Icon.tsx:18:36\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24",
+  "e14": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:53:39\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e15": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:75:36\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e16": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nAppShell@http://127.0.0.1:5173/src/layouts/AppShell.tsx:77:37\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:45\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e17": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e18": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:10:37\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e19": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:12:38\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e20": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:19:37\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e21": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:31:36\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e22": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e23": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:36:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e24": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24\n@http://127.0.0.1:5173/walk.js:6:61",
+  "e25": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nIcon@http://127.0.0.1:5173/src/ui/Icon.tsx:18:36\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24",
+  "e26": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:44:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e27": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:52:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e28": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:57:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e29": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e30": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:36:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e31": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24\n@http://127.0.0.1:5173/walk.js:6:61",
+  "e32": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nIcon@http://127.0.0.1:5173/src/ui/Icon.tsx:18:36\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\nvisit@http://127.0.0.1:5173/walk.js:14:111\n@http://127.0.0.1:5173/walk.js:6:61\nforEach@[native code]\nvisit@http://127.0.0.1:5173/walk.js:6:40\nvisit@http://127.0.0.1:5173/walk.js:13:24",
+  "e33": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:44:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e34": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:52:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e35": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\n@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:57:29\nmap@[native code]\nDashboardPage@http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:26\nreact_stack_bottom_frame@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:7:112\nrenderWithHooks@http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js:9:108\n@http://127.0.0.1:5173/walk.js:16:119\nglobal code@http://127.0.0.1:5173/walk.js:18:3",
+  "e36": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:18:35",
+  "e37": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:23:40",
+  "e38": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:30:36",
+  "e39": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:38:35",
+  "e40": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:45:36",
+  "e41": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:54:35",
+  "e42": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:62:37",
+  "e43": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:71:37",
+  "e44": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:80:37",
+  "e45": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:83:40",
+  "e46": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:90:39",
+  "e47": "@http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js:196:30\n__inspaJsxDEV@http://127.0.0.1:5173/__inspa/early.js:26:43\nglobal code@http://127.0.0.1:5173/src/router.tsx:105:35"
+ },
+ "noCallSiteFrame": [
+  "e01",
+  "e07",
+  "e12",
+  "e17",
+  "e22",
+  "e24",
+  "e29",
+  "e31"
+ ],
+ "scripts": {
+  "http://127.0.0.1:5173/src/layouts/AppShell.tsx": {
+   "text": "import { createHotContext as __vite__createHotContext } from \"/@vite/client\";import.meta.hot = __vite__createHotContext(\"/src/layouts/AppShell.tsx\");const _jsxDEV = __vite__cjsImport2_react_jsxDevRuntime[\"jsxDEV\"];import { NavLink, Outlet } from \"/node_modules/.vite/deps/react-router.js?v=25514654\";\nimport { Icon } from \"/src/ui/Icon.tsx\";\nvar _jsxFileName = \"/project/src/layouts/AppShell.tsx\";\nimport __vite__cjsImport2_react_jsxDevRuntime from \"/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=016e1a80\";\nexport function AppShell() {\n\treturn /* @__PURE__ */ _jsxDEV(\"div\", {\n\t\tclassName: \"shell flex min-h-screen bg-slate-50 text-slate-900\",\n\t\tchildren: [/* @__PURE__ */ _jsxDEV(\"aside\", {\n\t\t\tclassName: \"shell-sidebar w-56 border-r border-slate-200 bg-white p-4\",\n\t\t\tchildren: [/* @__PURE__ */ _jsxDEV(\"p\", {\n\t\t\t\tclassName: \"shell-brand mb-4 font-semibold\",\n\t\t\t\tchildren: \"Studio\"\n\t\t\t}, void 0, false, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 8,\n\t\t\t\tcolumnNumber: 9\n\t\t\t}, this), /* @__PURE__ */ _jsxDEV(\"nav\", {\n\t\t\t\tclassName: \"shell-nav flex flex-col gap-2\",\n\t\t\t\t\"aria-label\": \"App\",\n\t\t\t\tchildren: [/* @__PURE__ */ _jsxDEV(NavLink, {\n\t\t\t\t\tclassName: \"shell-link flex items-center gap-2\",\n\t\t\t\t\tto: \"/app\",\n\t\t\t\t\tend: true,\n\t\t\t\t\tchildren: [/* @__PURE__ */ _jsxDEV(Icon, {\n\t\t\t\t\t\tname: \"folder\",\n\t\t\t\t\t\tlabel: \"Projects\"\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 11,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this), /* @__PURE__ */ _jsxDEV(\"span\", {\n\t\t\t\t\t\tclassName: \"shell-link-text\",\n\t\t\t\t\t\tchildren: \"Projects\"\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 12,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this)]\n\t\t\t\t}, void 0, true, {\n\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\tlineNumber: 10,\n\t\t\t\t\tcolumnNumber: 11\n\t\t\t\t}, this), /* @__PURE__ */ _jsxDEV(NavLink, {\n\t\t\t\t\tclassName: \"shell-link flex items-center gap-2\",\n\t\t\t\t\tto: \"/app/settings\",\n\t\t\t\t\tchildren: [/* @__PURE__ */ _jsxDEV(Icon, {\n\t\t\t\t\t\tname: \"gear\",\n\t\t\t\t\t\tlabel: \"Settings\"\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 15,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this), /* @__PURE__ */ _jsxDEV(\"span\", {\n\t\t\t\t\t\tclassName: \"shell-link-text\",\n\t\t\t\t\t\tchildren: \"Settings\"\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 16,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this)]\n\t\t\t\t}, void 0, true, {\n\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\tlineNumber: 14,\n\t\t\t\t\tcolumnNumber: 11\n\t\t\t\t}, this)]\n\t\t\t}, void 0, true, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 9,\n\t\t\t\tcolumnNumber: 9\n\t\t\t}, this)]\n\t\t}, void 0, true, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 7,\n\t\t\tcolumnNumber: 7\n\t\t}, this), /* @__PURE__ */ _jsxDEV(\"main\", {\n\t\t\tclassName: \"shell-main flex-1 p-8\",\n\t\t\tchildren: /* @__PURE__ */ _jsxDEV(Outlet, {}, void 0, false, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 21,\n\t\t\t\tcolumnNumber: 9\n\t\t\t}, this)\n\t\t}, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 20,\n\t\t\tcolumnNumber: 7\n\t\t}, this)]\n\t}, void 0, true, {\n\t\tfileName: _jsxFileName,\n\t\tlineNumber: 6,\n\t\tcolumnNumber: 5\n\t}, this);\n}\n_c = AppShell;\nvar _c;\n$RefreshReg$(_c, \"AppShell\");\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"/src/layouts/AppShell.tsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"/project/src/layouts/AppShell.tsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"/project/src/layouts/AppShell.tsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"/project/src/layouts/AppShell.tsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n\n//# sourceMappingURL=data:application/json;base64,eyJtYXBwaW5ncyI6IkFBQUEsU0FBUyxTQUFTLGNBQWM7QUFDaEMsU0FBUyxZQUFZOzs7QUFFckIsT0FBTyxTQUFTLFdBQVc7Q0FDekIsT0FDRSx3QkFBQyxPQUFEO0VBQUssV0FBVTtZQUFmLENBQ0Usd0JBQUMsU0FBRDtHQUFPLFdBQVU7YUFBakIsQ0FDRSx3QkFBQyxLQUFEO0lBQUcsV0FBVTtjQUFpQztHQUFTOzs7O2FBQ3ZELHdCQUFDLE9BQUQ7SUFBSyxXQUFVO0lBQWdDLGNBQVc7Y0FBMUQsQ0FDRSx3QkFBQyxTQUFEO0tBQVMsV0FBVTtLQUFxQyxJQUFHO0tBQU87ZUFBbEUsQ0FDRSx3QkFBQyxNQUFEO01BQU0sTUFBSztNQUFTLE9BQU07S0FBWTs7OztlQUN0Qyx3QkFBQyxRQUFEO01BQU0sV0FBVTtnQkFBa0I7S0FBYzs7OzthQUN6Qzs7Ozs7Y0FDVCx3QkFBQyxTQUFEO0tBQVMsV0FBVTtLQUFxQyxJQUFHO2VBQTNELENBQ0Usd0JBQUMsTUFBRDtNQUFNLE1BQUs7TUFBTyxPQUFNO0tBQVk7Ozs7ZUFDcEMsd0JBQUMsUUFBRDtNQUFNLFdBQVU7Z0JBQWtCO0tBQWM7Ozs7YUFDekM7Ozs7O1lBQ047Ozs7O1dBQ0E7Ozs7O1lBQ1Asd0JBQUMsUUFBRDtHQUFNLFdBQVU7YUFDZCx3QkFBQyxRQUFELENBQVM7Ozs7O0VBQ0w7Ozs7VUFDSDs7Ozs7O0FBRVQiLCJuYW1lcyI6W10sInNvdXJjZXMiOlsiQXBwU2hlbGwudHN4Il0sInZlcnNpb24iOjMsInNvdXJjZXNDb250ZW50IjpbImltcG9ydCB7IE5hdkxpbmssIE91dGxldCB9IGZyb20gXCJyZWFjdC1yb3V0ZXJcIjtcbmltcG9ydCB7IEljb24gfSBmcm9tIFwiLi4vdWkvSWNvblwiO1xuXG5leHBvcnQgZnVuY3Rpb24gQXBwU2hlbGwoKSB7XG4gIHJldHVybiAoXG4gICAgPGRpdiBjbGFzc05hbWU9XCJzaGVsbCBmbGV4IG1pbi1oLXNjcmVlbiBiZy1zbGF0ZS01MCB0ZXh0LXNsYXRlLTkwMFwiPlxuICAgICAgPGFzaWRlIGNsYXNzTmFtZT1cInNoZWxsLXNpZGViYXIgdy01NiBib3JkZXItciBib3JkZXItc2xhdGUtMjAwIGJnLXdoaXRlIHAtNFwiPlxuICAgICAgICA8cCBjbGFzc05hbWU9XCJzaGVsbC1icmFuZCBtYi00IGZvbnQtc2VtaWJvbGRcIj5TdHVkaW88L3A+XG4gICAgICAgIDxuYXYgY2xhc3NOYW1lPVwic2hlbGwtbmF2IGZsZXggZmxleC1jb2wgZ2FwLTJcIiBhcmlhLWxhYmVsPVwiQXBwXCI+XG4gICAgICAgICAgPE5hdkxpbmsgY2xhc3NOYW1lPVwic2hlbGwtbGluayBmbGV4IGl0ZW1zLWNlbnRlciBnYXAtMlwiIHRvPVwiL2FwcFwiIGVuZD5cbiAgICAgICAgICAgIDxJY29uIG5hbWU9XCJmb2xkZXJcIiBsYWJlbD1cIlByb2plY3RzXCIgLz5cbiAgICAgICAgICAgIDxzcGFuIGNsYXNzTmFtZT1cInNoZWxsLWxpbmstdGV4dFwiPlByb2plY3RzPC9zcGFuPlxuICAgICAgICAgIDwvTmF2TGluaz5cbiAgICAgICAgICA8TmF2TGluayBjbGFzc05hbWU9XCJzaGVsbC1saW5rIGZsZXggaXRlbXMtY2VudGVyIGdhcC0yXCIgdG89XCIvYXBwL3NldHRpbmdzXCI+XG4gICAgICAgICAgICA8SWNvbiBuYW1lPVwiZ2VhclwiIGxhYmVsPVwiU2V0dGluZ3NcIiAvPlxuICAgICAgICAgICAgPHNwYW4gY2xhc3NOYW1lPVwic2hlbGwtbGluay10ZXh0XCI+U2V0dGluZ3M8L3NwYW4+XG4gICAgICAgICAgPC9OYXZMaW5rPlxuICAgICAgICA8L25hdj5cbiAgICAgIDwvYXNpZGU+XG4gICAgICA8bWFpbiBjbGFzc05hbWU9XCJzaGVsbC1tYWluIGZsZXgtMSBwLThcIj5cbiAgICAgICAgPE91dGxldCAvPlxuICAgICAgPC9tYWluPlxuICAgIDwvZGl2PlxuICApO1xufVxuIl19"
+  },
+  "http://127.0.0.1:5173/src/pages/DashboardPage.tsx": {
+   "text": "import { createHotContext as __vite__createHotContext } from \"/@vite/client\";import.meta.hot = __vite__createHotContext(\"/src/pages/DashboardPage.tsx\");const _jsxDEV = __vite__cjsImport4_react_jsxDevRuntime[\"jsxDEV\"];import { Link } from \"/node_modules/.vite/deps/react-router.js?v=25514654\";\nimport { projects } from \"/src/data/projects.ts\";\nimport { Badge } from \"/src/ui/Badge.tsx\";\nimport { Icon } from \"/src/ui/Icon.tsx\";\nvar _jsxFileName = \"/project/src/pages/DashboardPage.tsx\";\nimport __vite__cjsImport4_react_jsxDevRuntime from \"/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=016e1a80\";\nexport function DashboardPage() {\n\treturn /* @__PURE__ */ _jsxDEV(\"div\", {\n\t\tclassName: \"dashboard flex flex-col gap-4\",\n\t\tchildren: [/* @__PURE__ */ _jsxDEV(\"header\", {\n\t\t\tclassName: \"dashboard-head flex items-baseline justify-between\",\n\t\t\tchildren: [/* @__PURE__ */ _jsxDEV(\"h1\", {\n\t\t\t\tclassName: \"dashboard-title text-2xl font-semibold\",\n\t\t\t\tchildren: \"Projects\"\n\t\t\t}, void 0, false, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 10,\n\t\t\t\tcolumnNumber: 9\n\t\t\t}, this), /* @__PURE__ */ _jsxDEV(\"p\", {\n\t\t\t\tclassName: \"dashboard-lede text-slate-600\",\n\t\t\t\tchildren: [projects.length, \" projects, newest first.\"]\n\t\t\t}, void 0, true, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 11,\n\t\t\t\tcolumnNumber: 9\n\t\t\t}, this)]\n\t\t}, void 0, true, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 9,\n\t\t\tcolumnNumber: 7\n\t\t}, this), /* @__PURE__ */ _jsxDEV(\"ul\", {\n\t\t\tclassName: \"rows flex flex-col gap-2\",\n\t\t\tchildren: projects.map((project) => /* @__PURE__ */ _jsxDEV(\"li\", {\n\t\t\t\tclassName: \"row flex items-center justify-between gap-3 rounded border border-slate-200 bg-white p-3\",\n\t\t\t\tchildren: [\n\t\t\t\t\t/* @__PURE__ */ _jsxDEV(Icon, {\n\t\t\t\t\t\tname: \"folder\",\n\t\t\t\t\t\tlabel: `${project.name} folder`\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 16,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this),\n\t\t\t\t\t/* @__PURE__ */ _jsxDEV(\"span\", {\n\t\t\t\t\t\tclassName: \"row-name\",\n\t\t\t\t\t\tchildren: project.name\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 17,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this),\n\t\t\t\t\t/* @__PURE__ */ _jsxDEV(Badge, { status: project.status }, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 18,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this),\n\t\t\t\t\t/* @__PURE__ */ _jsxDEV(Link, {\n\t\t\t\t\t\tclassName: \"row-open text-sm underline\",\n\t\t\t\t\t\tto: `/app/projects/${project.id}`,\n\t\t\t\t\t\t\"aria-label\": `Open ${project.name}`,\n\t\t\t\t\t\tchildren: \"Open\"\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 19,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this)\n\t\t\t\t]\n\t\t\t}, project.id, true, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 15,\n\t\t\t\tcolumnNumber: 11\n\t\t\t}, this))\n\t\t}, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 13,\n\t\t\tcolumnNumber: 7\n\t\t}, this)]\n\t}, void 0, true, {\n\t\tfileName: _jsxFileName,\n\t\tlineNumber: 8,\n\t\tcolumnNumber: 5\n\t}, this);\n}\n_c = DashboardPage;\nvar _c;\n$RefreshReg$(_c, \"DashboardPage\");\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"/src/pages/DashboardPage.tsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"/project/src/pages/DashboardPage.tsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"/project/src/pages/DashboardPage.tsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"/project/src/pages/DashboardPage.tsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n\n//# sourceMappingURL=data:application/json;base64,eyJtYXBwaW5ncyI6IkFBQUEsU0FBUyxZQUFZO0FBQ3JCLFNBQVMsZ0JBQWdCO0FBQ3pCLFNBQVMsYUFBYTtBQUN0QixTQUFTLFlBQVk7OztBQUVyQixPQUFPLFNBQVMsZ0JBQWdCO0NBQzlCLE9BQ0Usd0JBQUMsT0FBRDtFQUFLLFdBQVU7WUFBZixDQUNFLHdCQUFDLFVBQUQ7R0FBUSxXQUFVO2FBQWxCLENBQ0Usd0JBQUMsTUFBRDtJQUFJLFdBQVU7Y0FBeUM7R0FBWTs7OzthQUNuRSx3QkFBQyxLQUFEO0lBQUcsV0FBVTtjQUFiLENBQThDLFNBQVMsUUFBTywwQkFBMkI7Ozs7O1dBQ25GOzs7OztZQUNSLHdCQUFDLE1BQUQ7R0FBSSxXQUFVO2FBQ1gsU0FBUyxLQUFLLFlBQ2Isd0JBQUMsTUFBRDtJQUFxQixXQUFVO2NBQS9CO0tBQ0Usd0JBQUMsTUFBRDtNQUFNLE1BQUs7TUFBUyxPQUFPLEdBQUcsUUFBUSxLQUFLO0tBQVc7Ozs7O0tBQ3RELHdCQUFDLFFBQUQ7TUFBTSxXQUFVO2dCQUFZLFFBQVE7S0FBVzs7Ozs7S0FDL0Msd0JBQUMsT0FBRCxFQUFPLFFBQVEsUUFBUSxPQUFTOzs7OztLQUNoQyx3QkFBQyxNQUFEO01BQU0sV0FBVTtNQUE2QixJQUFJLGlCQUFpQixRQUFRO01BQU0sY0FBWSxRQUFRLFFBQVE7Z0JBQVE7S0FFOUc7Ozs7O0lBQ0o7TUFQSyxRQUFROzs7O1VBT2IsQ0FDTDtFQUNDOzs7O1VBQ0Q7Ozs7OztBQUVUIiwibmFtZXMiOltdLCJzb3VyY2VzIjpbIkRhc2hib2FyZFBhZ2UudHN4Il0sInZlcnNpb24iOjMsInNvdXJjZXNDb250ZW50IjpbImltcG9ydCB7IExpbmsgfSBmcm9tIFwicmVhY3Qtcm91dGVyXCI7XG5pbXBvcnQgeyBwcm9qZWN0cyB9IGZyb20gXCIuLi9kYXRhL3Byb2plY3RzXCI7XG5pbXBvcnQgeyBCYWRnZSB9IGZyb20gXCIuLi91aS9CYWRnZVwiO1xuaW1wb3J0IHsgSWNvbiB9IGZyb20gXCIuLi91aS9JY29uXCI7XG5cbmV4cG9ydCBmdW5jdGlvbiBEYXNoYm9hcmRQYWdlKCkge1xuICByZXR1cm4gKFxuICAgIDxkaXYgY2xhc3NOYW1lPVwiZGFzaGJvYXJkIGZsZXggZmxleC1jb2wgZ2FwLTRcIj5cbiAgICAgIDxoZWFkZXIgY2xhc3NOYW1lPVwiZGFzaGJvYXJkLWhlYWQgZmxleCBpdGVtcy1iYXNlbGluZSBqdXN0aWZ5LWJldHdlZW5cIj5cbiAgICAgICAgPGgxIGNsYXNzTmFtZT1cImRhc2hib2FyZC10aXRsZSB0ZXh0LTJ4bCBmb250LXNlbWlib2xkXCI+UHJvamVjdHM8L2gxPlxuICAgICAgICA8cCBjbGFzc05hbWU9XCJkYXNoYm9hcmQtbGVkZSB0ZXh0LXNsYXRlLTYwMFwiPntwcm9qZWN0cy5sZW5ndGh9IHByb2plY3RzLCBuZXdlc3QgZmlyc3QuPC9wPlxuICAgICAgPC9oZWFkZXI+XG4gICAgICA8dWwgY2xhc3NOYW1lPVwicm93cyBmbGV4IGZsZXgtY29sIGdhcC0yXCI+XG4gICAgICAgIHtwcm9qZWN0cy5tYXAoKHByb2plY3QpID0+IChcbiAgICAgICAgICA8bGkga2V5PXtwcm9qZWN0LmlkfSBjbGFzc05hbWU9XCJyb3cgZmxleCBpdGVtcy1jZW50ZXIganVzdGlmeS1iZXR3ZWVuIGdhcC0zIHJvdW5kZWQgYm9yZGVyIGJvcmRlci1zbGF0ZS0yMDAgYmctd2hpdGUgcC0zXCI+XG4gICAgICAgICAgICA8SWNvbiBuYW1lPVwiZm9sZGVyXCIgbGFiZWw9e2Ake3Byb2plY3QubmFtZX0gZm9sZGVyYH0gLz5cbiAgICAgICAgICAgIDxzcGFuIGNsYXNzTmFtZT1cInJvdy1uYW1lXCI+e3Byb2plY3QubmFtZX08L3NwYW4+XG4gICAgICAgICAgICA8QmFkZ2Ugc3RhdHVzPXtwcm9qZWN0LnN0YXR1c30gLz5cbiAgICAgICAgICAgIDxMaW5rIGNsYXNzTmFtZT1cInJvdy1vcGVuIHRleHQtc20gdW5kZXJsaW5lXCIgdG89e2AvYXBwL3Byb2plY3RzLyR7cHJvamVjdC5pZH1gfSBhcmlhLWxhYmVsPXtgT3BlbiAke3Byb2plY3QubmFtZX1gfT5cbiAgICAgICAgICAgICAgT3BlblxuICAgICAgICAgICAgPC9MaW5rPlxuICAgICAgICAgIDwvbGk+XG4gICAgICAgICkpfVxuICAgICAgPC91bD5cbiAgICA8L2Rpdj5cbiAgKTtcbn1cbiJdfQ=="
+  },
+  "http://127.0.0.1:5173/src/router.tsx": {
+   "text": "const _jsxDEV = __vite__cjsImport11_react_jsxDevRuntime[\"jsxDEV\"];import { createBrowserRouter } from \"/node_modules/.vite/deps/react-router.js?v=25514654\";\nimport { projects } from \"/src/data/projects.ts\";\nimport { AppShell } from \"/src/layouts/AppShell.tsx\";\nimport { AuthLayout } from \"/src/layouts/AuthLayout.tsx\";\nimport { MarketingLayout } from \"/src/layouts/MarketingLayout.tsx\";\nimport { DashboardPage } from \"/src/pages/DashboardPage.tsx\";\nimport { ErrorPage } from \"/src/pages/ErrorPage.tsx\";\nimport { HomePage } from \"/src/pages/HomePage.tsx\";\nimport { LoginPage } from \"/src/pages/LoginPage.tsx\";\nimport { ProjectPage } from \"/src/pages/ProjectPage.tsx\";\nimport { SettingsPage } from \"/src/pages/SettingsPage.tsx\";\nvar _jsxFileName = \"/project/src/router.tsx\";\nimport __vite__cjsImport11_react_jsxDevRuntime from \"/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=016e1a80\";\n// Every route element below is written here, at module scope: outside any component's render.\n// That is how React Router's own documentation writes a route table, and it is what #1688 is about.\nexport const router = createBrowserRouter([\n\t{\n\t\telement: /* @__PURE__ */ _jsxDEV(MarketingLayout, {}, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 17,\n\t\t\tcolumnNumber: 14\n\t\t}, this),\n\t\terrorElement: /* @__PURE__ */ _jsxDEV(ErrorPage, {}, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 18,\n\t\t\tcolumnNumber: 19\n\t\t}, this),\n\t\tchildren: [{\n\t\t\tindex: true,\n\t\t\telement: /* @__PURE__ */ _jsxDEV(HomePage, {}, void 0, false, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 19,\n\t\t\t\tcolumnNumber: 40\n\t\t\t}, this)\n\t\t}]\n\t},\n\t{\n\t\telement: /* @__PURE__ */ _jsxDEV(AuthLayout, {}, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 22,\n\t\t\tcolumnNumber: 14\n\t\t}, this),\n\t\tchildren: [{\n\t\t\tpath: \"login\",\n\t\t\telement: /* @__PURE__ */ _jsxDEV(LoginPage, {}, void 0, false, {\n\t\t\t\tfileName: _jsxFileName,\n\t\t\t\tlineNumber: 23,\n\t\t\t\tcolumnNumber: 42\n\t\t\t}, this)\n\t\t}]\n\t},\n\t{\n\t\tpath: \"app\",\n\t\telement: /* @__PURE__ */ _jsxDEV(AppShell, {}, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 27,\n\t\t\tcolumnNumber: 14\n\t\t}, this),\n\t\tchildren: [\n\t\t\t{\n\t\t\t\tindex: true,\n\t\t\t\telement: /* @__PURE__ */ _jsxDEV(DashboardPage, {}, void 0, false, {\n\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\tlineNumber: 29,\n\t\t\t\t\tcolumnNumber: 31\n\t\t\t\t}, this)\n\t\t\t},\n\t\t\t{\n\t\t\t\tpath: \"projects/:projectId\",\n\t\t\t\tloader: ({ params }) => projects.find((project) => project.id === params.projectId) ?? null,\n\t\t\t\telement: /* @__PURE__ */ _jsxDEV(ProjectPage, {}, void 0, false, {\n\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\tlineNumber: 33,\n\t\t\t\t\tcolumnNumber: 18\n\t\t\t\t}, this)\n\t\t\t},\n\t\t\t{\n\t\t\t\t// A route element that is plain JSX around a page, not a component of its own.\n\t\t\t\tpath: \"settings\",\n\t\t\t\telement: /* @__PURE__ */ _jsxDEV(\"section\", {\n\t\t\t\t\tclassName: \"settings-frame mx-auto max-w-xl\",\n\t\t\t\t\t\"aria-label\": \"Settings\",\n\t\t\t\t\tchildren: [/* @__PURE__ */ _jsxDEV(\"h1\", {\n\t\t\t\t\t\tclassName: \"settings-title text-2xl font-semibold\",\n\t\t\t\t\t\tchildren: \"Settings\"\n\t\t\t\t\t}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 40,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this), /* @__PURE__ */ _jsxDEV(SettingsPage, {}, void 0, false, {\n\t\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\t\tlineNumber: 41,\n\t\t\t\t\t\tcolumnNumber: 13\n\t\t\t\t\t}, this)]\n\t\t\t\t}, void 0, true, {\n\t\t\t\t\tfileName: _jsxFileName,\n\t\t\t\t\tlineNumber: 39,\n\t\t\t\t\tcolumnNumber: 11\n\t\t\t\t}, this)\n\t\t\t}\n\t\t]\n\t},\n\t{\n\t\tpath: \"*\",\n\t\telement: /* @__PURE__ */ _jsxDEV(\"p\", {\n\t\t\tclassName: \"not-found p-8 text-slate-600\",\n\t\t\tchildren: \"There is no page at this address.\"\n\t\t}, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 49,\n\t\t\tcolumnNumber: 14\n\t\t}, this)\n\t}\n]);\n\n//# sourceMappingURL=data:application/json;base64,eyJtYXBwaW5ncyI6IkFBQUEsU0FBUywyQkFBMkI7QUFDcEMsU0FBUyxnQkFBZ0I7QUFDekIsU0FBUyxnQkFBZ0I7QUFDekIsU0FBUyxrQkFBa0I7QUFDM0IsU0FBUyx1QkFBdUI7QUFDaEMsU0FBUyxxQkFBcUI7QUFDOUIsU0FBUyxpQkFBaUI7QUFDMUIsU0FBUyxnQkFBZ0I7QUFDekIsU0FBUyxpQkFBaUI7QUFDMUIsU0FBUyxtQkFBbUI7QUFDNUIsU0FBUyxvQkFBb0I7Ozs7O0FBSTdCLE9BQU8sTUFBTSxTQUFTLG9CQUFvQjtDQUN4QztFQUNFLFNBQVMsd0JBQUMsaUJBQUQsQ0FBa0I7Ozs7O0VBQzNCLGNBQWMsd0JBQUMsV0FBRCxDQUFZOzs7OztFQUMxQixVQUFVLENBQUM7R0FBRSxPQUFPO0dBQU0sU0FBUyx3QkFBQyxVQUFELENBQVc7Ozs7O0VBQUUsQ0FBQztDQUNuRDtDQUNBO0VBQ0UsU0FBUyx3QkFBQyxZQUFELENBQWE7Ozs7O0VBQ3RCLFVBQVUsQ0FBQztHQUFFLE1BQU07R0FBUyxTQUFTLHdCQUFDLFdBQUQsQ0FBWTs7Ozs7RUFBRSxDQUFDO0NBQ3REO0NBQ0E7RUFDRSxNQUFNO0VBQ04sU0FBUyx3QkFBQyxVQUFELENBQVc7Ozs7O0VBQ3BCLFVBQVU7R0FDUjtJQUFFLE9BQU87SUFBTSxTQUFTLHdCQUFDLGVBQUQsQ0FBZ0I7Ozs7O0dBQUU7R0FDMUM7SUFDRSxNQUFNO0lBQ04sU0FBUyxFQUFFLGFBQWEsU0FBUyxNQUFNLFlBQVksUUFBUSxPQUFPLE9BQU8sU0FBUyxLQUFLO0lBQ3ZGLFNBQVMsd0JBQUMsYUFBRCxDQUFjOzs7OztHQUN6QjtHQUNBOztJQUVFLE1BQU07SUFDTixTQUNFLHdCQUFDLFdBQUQ7S0FBUyxXQUFVO0tBQWtDLGNBQVc7ZUFBaEUsQ0FDRSx3QkFBQyxNQUFEO01BQUksV0FBVTtnQkFBd0M7S0FBWTs7OztlQUNsRSx3QkFBQyxjQUFELENBQWU7Ozs7YUFDUjs7Ozs7O0dBRWI7RUFDRjtDQUNGO0NBQ0E7RUFDRSxNQUFNO0VBQ04sU0FBUyx3QkFBQyxLQUFEO0dBQUcsV0FBVTthQUErQjtFQUFvQzs7Ozs7Q0FDM0Y7QUFDRixDQUFDIiwibmFtZXMiOltdLCJzb3VyY2VzIjpbInJvdXRlci50c3giXSwidmVyc2lvbiI6Mywic291cmNlc0NvbnRlbnQiOlsiaW1wb3J0IHsgY3JlYXRlQnJvd3NlclJvdXRlciB9IGZyb20gXCJyZWFjdC1yb3V0ZXJcIjtcbmltcG9ydCB7IHByb2plY3RzIH0gZnJvbSBcIi4vZGF0YS9wcm9qZWN0c1wiO1xuaW1wb3J0IHsgQXBwU2hlbGwgfSBmcm9tIFwiLi9sYXlvdXRzL0FwcFNoZWxsXCI7XG5pbXBvcnQgeyBBdXRoTGF5b3V0IH0gZnJvbSBcIi4vbGF5b3V0cy9BdXRoTGF5b3V0XCI7XG5pbXBvcnQgeyBNYXJrZXRpbmdMYXlvdXQgfSBmcm9tIFwiLi9sYXlvdXRzL01hcmtldGluZ0xheW91dFwiO1xuaW1wb3J0IHsgRGFzaGJvYXJkUGFnZSB9IGZyb20gXCIuL3BhZ2VzL0Rhc2hib2FyZFBhZ2VcIjtcbmltcG9ydCB7IEVycm9yUGFnZSB9IGZyb20gXCIuL3BhZ2VzL0Vycm9yUGFnZVwiO1xuaW1wb3J0IHsgSG9tZVBhZ2UgfSBmcm9tIFwiLi9wYWdlcy9Ib21lUGFnZVwiO1xuaW1wb3J0IHsgTG9naW5QYWdlIH0gZnJvbSBcIi4vcGFnZXMvTG9naW5QYWdlXCI7XG5pbXBvcnQgeyBQcm9qZWN0UGFnZSB9IGZyb20gXCIuL3BhZ2VzL1Byb2plY3RQYWdlXCI7XG5pbXBvcnQgeyBTZXR0aW5nc1BhZ2UgfSBmcm9tIFwiLi9wYWdlcy9TZXR0aW5nc1BhZ2VcIjtcblxuLy8gRXZlcnkgcm91dGUgZWxlbWVudCBiZWxvdyBpcyB3cml0dGVuIGhlcmUsIGF0IG1vZHVsZSBzY29wZTogb3V0c2lkZSBhbnkgY29tcG9uZW50J3MgcmVuZGVyLlxuLy8gVGhhdCBpcyBob3cgUmVhY3QgUm91dGVyJ3Mgb3duIGRvY3VtZW50YXRpb24gd3JpdGVzIGEgcm91dGUgdGFibGUsIGFuZCBpdCBpcyB3aGF0ICMxNjg4IGlzIGFib3V0LlxuZXhwb3J0IGNvbnN0IHJvdXRlciA9IGNyZWF0ZUJyb3dzZXJSb3V0ZXIoW1xuICB7XG4gICAgZWxlbWVudDogPE1hcmtldGluZ0xheW91dCAvPixcbiAgICBlcnJvckVsZW1lbnQ6IDxFcnJvclBhZ2UgLz4sXG4gICAgY2hpbGRyZW46IFt7IGluZGV4OiB0cnVlLCBlbGVtZW50OiA8SG9tZVBhZ2UgLz4gfV0sXG4gIH0sXG4gIHtcbiAgICBlbGVtZW50OiA8QXV0aExheW91dCAvPixcbiAgICBjaGlsZHJlbjogW3sgcGF0aDogXCJsb2dpblwiLCBlbGVtZW50OiA8TG9naW5QYWdlIC8+IH1dLFxuICB9LFxuICB7XG4gICAgcGF0aDogXCJhcHBcIixcbiAgICBlbGVtZW50OiA8QXBwU2hlbGwgLz4sXG4gICAgY2hpbGRyZW46IFtcbiAgICAgIHsgaW5kZXg6IHRydWUsIGVsZW1lbnQ6IDxEYXNoYm9hcmRQYWdlIC8+IH0sXG4gICAgICB7XG4gICAgICAgIHBhdGg6IFwicHJvamVjdHMvOnByb2plY3RJZFwiLFxuICAgICAgICBsb2FkZXI6ICh7IHBhcmFtcyB9KSA9PiBwcm9qZWN0cy5maW5kKChwcm9qZWN0KSA9PiBwcm9qZWN0LmlkID09PSBwYXJhbXMucHJvamVjdElkKSA/PyBudWxsLFxuICAgICAgICBlbGVtZW50OiA8UHJvamVjdFBhZ2UgLz4sXG4gICAgICB9LFxuICAgICAge1xuICAgICAgICAvLyBBIHJvdXRlIGVsZW1lbnQgdGhhdCBpcyBwbGFpbiBKU1ggYXJvdW5kIGEgcGFnZSwgbm90IGEgY29tcG9uZW50IG9mIGl0cyBvd24uXG4gICAgICAgIHBhdGg6IFwic2V0dGluZ3NcIixcbiAgICAgICAgZWxlbWVudDogKFxuICAgICAgICAgIDxzZWN0aW9uIGNsYXNzTmFtZT1cInNldHRpbmdzLWZyYW1lIG14LWF1dG8gbWF4LXcteGxcIiBhcmlhLWxhYmVsPVwiU2V0dGluZ3NcIj5cbiAgICAgICAgICAgIDxoMSBjbGFzc05hbWU9XCJzZXR0aW5ncy10aXRsZSB0ZXh0LTJ4bCBmb250LXNlbWlib2xkXCI+U2V0dGluZ3M8L2gxPlxuICAgICAgICAgICAgPFNldHRpbmdzUGFnZSAvPlxuICAgICAgICAgIDwvc2VjdGlvbj5cbiAgICAgICAgKSxcbiAgICAgIH0sXG4gICAgXSxcbiAgfSxcbiAge1xuICAgIHBhdGg6IFwiKlwiLFxuICAgIGVsZW1lbnQ6IDxwIGNsYXNzTmFtZT1cIm5vdC1mb3VuZCBwLTggdGV4dC1zbGF0ZS02MDBcIj5UaGVyZSBpcyBubyBwYWdlIGF0IHRoaXMgYWRkcmVzcy48L3A+LFxuICB9LFxuXSk7XG4iXX0="
+  },
+  "http://127.0.0.1:5173/src/ui/Icon.tsx": {
+   "text": "import { createHotContext as __vite__createHotContext } from \"/@vite/client\";import.meta.hot = __vite__createHotContext(\"/src/ui/Icon.tsx\");const _jsxDEV = __vite__cjsImport0_react_jsxDevRuntime[\"jsxDEV\"];var _jsxFileName = \"/project/src/ui/Icon.tsx\";\nimport __vite__cjsImport0_react_jsxDevRuntime from \"/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=016e1a80\";\nconst PATHS = {\n\tfolder: \"M3 6h6l2 2h10v10H3z\",\n\tgear: \"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-5v3m0 12v3M3 12h3m12 0h3\",\n\tspark: \"M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z\"\n};\n/** A 16px line icon: the svg and its path are both written here. */\nexport function Icon({ name, label }) {\n\treturn /* @__PURE__ */ _jsxDEV(\"svg\", {\n\t\tclassName: `icon icon-${name} inline-block size-4`,\n\t\tviewBox: \"0 0 24 24\",\n\t\tfill: \"none\",\n\t\tstroke: \"currentColor\",\n\t\tstrokeWidth: \"2\",\n\t\trole: \"img\",\n\t\t\"aria-label\": label ?? name,\n\t\tchildren: /* @__PURE__ */ _jsxDEV(\"path\", { d: PATHS[name] }, void 0, false, {\n\t\t\tfileName: _jsxFileName,\n\t\t\tlineNumber: 11,\n\t\t\tcolumnNumber: 7\n\t\t}, this)\n\t}, void 0, false, {\n\t\tfileName: _jsxFileName,\n\t\tlineNumber: 10,\n\t\tcolumnNumber: 5\n\t}, this);\n}\n_c = Icon;\nvar _c;\n$RefreshReg$(_c, \"Icon\");\nimport * as RefreshRuntime from \"/@react-refresh\";\nconst inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;\nimport * as __vite_react_currentExports from \"/src/ui/Icon.tsx\";\nif (import.meta.hot && !inWebWorker) {\n  if (!window.$RefreshReg$) {\n    throw new Error(\n      \"@vitejs/plugin-react can't detect preamble. Something is wrong.\"\n    );\n  }\n\n  const currentExports = __vite_react_currentExports;\n  queueMicrotask(() => {\n    RefreshRuntime.registerExportsForReactRefresh(\"/project/src/ui/Icon.tsx\", currentExports);\n    import.meta.hot.accept((nextExports) => {\n      if (!nextExports) return;\n      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate(\"/project/src/ui/Icon.tsx\", currentExports, nextExports);\n      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);\n    });\n  });\n}\nfunction $RefreshReg$(type, id) { return RefreshRuntime.register(type, \"/project/src/ui/Icon.tsx\" + ' ' + id); }\nfunction $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }\n\n//# sourceMappingURL=data:application/json;base64,eyJtYXBwaW5ncyI6Ijs7QUFBQSxNQUFNLFFBQVE7Q0FDWixRQUFRO0NBQ1IsTUFBTTtDQUNOLE9BQU87QUFDVDs7QUFHQSxPQUFPLFNBQVMsS0FBSyxFQUFFLE1BQU0sU0FBdUQ7Q0FDbEYsT0FDRSx3QkFBQyxPQUFEO0VBQUssV0FBVyxhQUFhLEtBQUs7RUFBdUIsU0FBUTtFQUFZLE1BQUs7RUFBTyxRQUFPO0VBQWUsYUFBWTtFQUFJLE1BQUs7RUFBTSxjQUFZLFNBQVM7WUFDN0osd0JBQUMsUUFBRCxFQUFNLEdBQUcsTUFBTSxNQUFROzs7OztDQUNwQjs7Ozs7QUFFVCIsIm5hbWVzIjpbXSwic291cmNlcyI6WyJJY29uLnRzeCJdLCJ2ZXJzaW9uIjozLCJzb3VyY2VzQ29udGVudCI6WyJjb25zdCBQQVRIUyA9IHtcbiAgZm9sZGVyOiBcIk0zIDZoNmwyIDJoMTB2MTBIM3pcIixcbiAgZ2VhcjogXCJNMTIgOGE0IDQgMCAxIDAgMCA4IDQgNCAwIDAgMCAwLTh6bTAtNXYzbTAgMTJ2M00zIDEyaDNtMTIgMGgzXCIsXG4gIHNwYXJrOiBcIk0xMiAzbDIuNSA2LjVMMjEgMTJsLTYuNSAyLjVMMTIgMjFsLTIuNS02LjVMMyAxMmw2LjUtMi41elwiLFxufSBhcyBjb25zdDtcblxuLyoqIEEgMTZweCBsaW5lIGljb246IHRoZSBzdmcgYW5kIGl0cyBwYXRoIGFyZSBib3RoIHdyaXR0ZW4gaGVyZS4gKi9cbmV4cG9ydCBmdW5jdGlvbiBJY29uKHsgbmFtZSwgbGFiZWwgfTogeyBuYW1lOiBrZXlvZiB0eXBlb2YgUEFUSFM7IGxhYmVsPzogc3RyaW5nIH0pIHtcbiAgcmV0dXJuIChcbiAgICA8c3ZnIGNsYXNzTmFtZT17YGljb24gaWNvbi0ke25hbWV9IGlubGluZS1ibG9jayBzaXplLTRgfSB2aWV3Qm94PVwiMCAwIDI0IDI0XCIgZmlsbD1cIm5vbmVcIiBzdHJva2U9XCJjdXJyZW50Q29sb3JcIiBzdHJva2VXaWR0aD1cIjJcIiByb2xlPVwiaW1nXCIgYXJpYS1sYWJlbD17bGFiZWwgPz8gbmFtZX0+XG4gICAgICA8cGF0aCBkPXtQQVRIU1tuYW1lXX0gLz5cbiAgICA8L3N2Zz5cbiAgKTtcbn1cbiJdfQ=="
+  }
+ }
+}

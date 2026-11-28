@@ -1,0 +1,259 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  appendDeclaration,
+  declarationsOf,
+  editStyleRule,
+  parseStyleRuleEdit,
+  rendersAs,
+  staticClasses,
+  StyleRuleError,
+  styleRuleEditSummary,
+  topLevelRules,
+} from "../index.js";
+
+const TOKENS = [
+  { name: "--space-2", value: "8px" },
+  { name: "--space-3", value: "12px" },
+  { name: "--space-4", value: "16px" },
+  { name: "--color-ink", value: "#0e0f12" },
+  { name: "--color-danger", value: "#b42318" },
+  { name: "--font-weight-medium", value: "500" },
+  { name: "--font-weight-semibold", value: "600" },
+  { name: "--radius-md", value: "8px" },
+];
+
+const CARD_TSX = `import "./Card.css";
+
+export function Card({ title }: { title: string }) {
+  return (
+    <section className="card">
+      <h2 className="card-title">{title}</h2>
+      <p className={cn("card-body", muted && "is-muted")}>Body</p>
+      <span className={styles.badge}>New</span>
+      <footer style={{ padding: 4 }} className="card-foot">Foot</footer>
+      <em>plain</em>
+    </section>
+  );
+}
+`;
+
+const CARD_CSS = `/* The card. padding: 99px; in a comment is not a declaration */
+.card {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+}
+
+.card-title {
+  padding: var(--space-2);
+  color: var(--color-ink);
+  font-weight: var(--font-weight-medium);
+}
+
+.card-body { margin: 8px; }
+
+.card-foot {
+  padding: var(--space-2);
+}
+
+@media (max-width: 600px) {
+  .card-title { padding: var(--space-4); }
+}
+`;
+
+let dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true })));
+  dirs = [];
+});
+
+async function project(files: Record<string, string> = {}): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "inspa-style-rule-"));
+  dirs.push(root);
+  await mkdir(join(root, "src"), { recursive: true });
+  const all = { "src/Card.tsx": CARD_TSX, "src/Card.css": CARD_CSS, ...files };
+  for (const [name, text] of Object.entries(all)) await writeFile(join(root, name), text);
+  return root;
+}
+
+const TITLE = "src/Card.tsx:6:7";
+const CARD = "src/Card.tsx:5:5";
+const BODY = "src/Card.tsx:7:7";
+
+async function reason(p: Promise<unknown>): Promise<string> {
+  try {
+    await p;
+  } catch (e) {
+    expect(e).toBeInstanceOf(StyleRuleError);
+    return (e as StyleRuleError).reason;
+  }
+  return "written";
+}
+
+describe("style rule helpers (#1373)", () => {
+  it("reads the classes of a static className, and refuses the rest", () => {
+    expect(staticClasses(CARD_TSX, "src/Card.tsx", 6, 7)).toEqual({ tag: "h2", classes: ["card-title"] });
+    expect(staticClasses(CARD_TSX, "src/Card.tsx", 7, 7).classes).toEqual(["card-body"]); // cn(): its plain strings
+    const why = (line: number, col: number) => {
+      try {
+        staticClasses(CARD_TSX, "src/Card.tsx", line, col);
+      } catch (e) {
+        return (e as StyleRuleError).reason;
+      }
+      return "ok";
+    };
+    expect(why(8, 7)).toBe("no-class"); // styles.badge
+    expect(why(9, 7)).toBe("mismatch"); // inline style
+    expect(why(10, 7)).toBe("no-class"); // no className
+    expect(why(40, 1)).toBe("not-found");
+  });
+
+  it("finds top-level rules only, and their declarations", () => {
+    const rules = topLevelRules(CARD_CSS);
+    expect(rules.map((r) => r.selector)).toEqual([".card", ".card-title", ".card-body", ".card-foot"]);
+    const body = CARD_CSS.slice(rules[0]!.bodyStart, rules[0]!.close);
+    expect(declarationsOf(body).map((d) => [d.prop, d.value])).toEqual([
+      ["padding", "var(--space-2) var(--space-4)"],
+      ["border-radius", "var(--radius-md)"],
+      ["background", "#ffffff"],
+    ]);
+    expect(topLevelRules(".a { color: red; &:hover { color: blue; } }")[0]!.nested).toBe(true);
+    expect(declarationsOf('content: "a;b"; /* x: y; */ color: rgb(1, 2, 3)').map((d) => d.prop)).toEqual(["content", "color"]);
+  });
+
+  it("adds a declaration in the body's own style", () => {
+    expect(appendDeclaration("\n  color: red;\n", "font-weight", "600")).toBe("\n  color: red;\n  font-weight: 600;\n");
+    expect(appendDeclaration(" margin: 8px; ", "color", "red")).toBe(" margin: 8px; color: red; ");
+    expect(appendDeclaration("\n\tcolor: red\n", "gap", "4px")).toBe("\n\tcolor: red;\n\tgap: 4px;\n");
+  });
+
+  it("compares a declared value with what the browser computed", () => {
+    expect(rendersAs("padding", "var(--space-2)", "8px", TOKENS)).toBe(true);
+    expect(rendersAs("padding", "var(--space-2) var(--space-4)", "8px 16px", TOKENS)).toBe(true);
+    expect(rendersAs("padding", "8px 16px 8px 16px", "8px 16px", TOKENS)).toBe(true);
+    expect(rendersAs("padding", "0.5rem", "8px", TOKENS)).toBe(true);
+    expect(rendersAs("padding", "var(--space-4)", "8px", TOKENS)).toBe(false);
+    expect(rendersAs("padding", "var(--unknown)", "8px", TOKENS)).toBe(false);
+    expect(rendersAs("padding", "var(--unknown, 8px)", "8px", TOKENS)).toBe(true);
+    expect(rendersAs("padding", "8px !important", "8px", TOKENS)).toBe(false);
+    expect(rendersAs("color", "var(--color-ink)", "rgb(14, 15, 18)", TOKENS)).toBe(true);
+    expect(rendersAs("color", "#0E0F12", "rgb(14, 15, 18)", TOKENS)).toBe(true);
+    expect(rendersAs("color", "var(--color-danger)", "rgb(14, 15, 18)", TOKENS)).toBe(false);
+    expect(rendersAs("font-weight", "bold", "700", TOKENS)).toBe(true);
+    expect(rendersAs("font-weight", "var(--font-weight-medium)", "500", TOKENS)).toBe(true);
+    expect(rendersAs("line-height", "1.5", "21px", TOKENS)).toBe(false); // can't tell without the font size
+    expect(rendersAs("gap", "var(--space-2)", "8px 8px", TOKENS)).toBe(true);
+  });
+
+  it("validates the request body", () => {
+    expect(parseStyleRuleEdit({ src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px", token: "--space-3" }] })).toEqual({
+      src: TITLE,
+      changes: [{ prop: "padding", value: "var(--space-3)", from: "8px", token: "--space-3" }],
+    });
+    expect(() => parseStyleRuleEdit({ src: TITLE, changes: [] })).toThrow(/changes/);
+    expect(() => parseStyleRuleEdit({ src: TITLE, changes: [{ prop: "padding", value: "8px" }] })).toThrow(/from/);
+    expect(() => parseStyleRuleEdit({ src: TITLE, changes: [{ prop: "padding", value: "8px; } body { display: none", from: "8px" }] })).toThrow(/value/);
+    expect(() => parseStyleRuleEdit({ src: TITLE, changes: [{ prop: "Padding{", value: "8px", from: "8px" }] })).toThrow(/property/);
+  });
+});
+
+describe("editStyleRule (#1373)", () => {
+  it("steps a token in the element's own rule; nothing else in the file changes", async () => {
+    const root = await project();
+    const res = await editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", token: "--space-3", from: "8px" }] }, TOKENS);
+    expect(res.files).toEqual(["src/Card.css"]);
+    expect(res.changes).toEqual([{ prop: "padding", file: "src/Card.css", selector: ".card-title", before: "var(--space-2)", after: "var(--space-3)" }]);
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toBe(
+      CARD_CSS.replace(".card-title {\n  padding: var(--space-2);", ".card-title {\n  padding: var(--space-3);"),
+    );
+    expect(res.diffs[0]!.file).toBe("src/Card.css");
+    expect(styleRuleEditSummary(res)).toBe(".card-title padding: var(--space-2) → var(--space-3) (Card.css)");
+  });
+
+  it("sets a named token, comparing colours by value", async () => {
+    const root = await project();
+    const res = await editStyleRule(root, { src: TITLE, changes: [{ prop: "color", value: "var(--color-danger)", from: "rgb(14, 15, 18)" }] }, TOKENS);
+    expect(res.changes[0]).toMatchObject({ before: "var(--color-ink)", after: "var(--color-danger)" });
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  color: var(--color-danger);\n  font-weight: var(--font-weight-medium);");
+  });
+
+  it("steps each side of a shorthand", async () => {
+    const root = await project();
+    await editStyleRule(root, { src: CARD, changes: [{ prop: "padding", value: "var(--space-3) var(--space-4)", from: "8px 16px" }] }, TOKENS);
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain(".card {\n  padding: var(--space-3) var(--space-4);");
+  });
+
+  it("writes a background colour into the background shorthand that sets it", async () => {
+    const root = await project();
+    const res = await editStyleRule(root, { src: CARD, changes: [{ prop: "background-color", value: "var(--color-danger)", from: "rgb(255, 255, 255)" }] }, TOKENS);
+    expect(res.changes[0]).toMatchObject({ prop: "background", before: "#ffffff" });
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  background: var(--color-danger);\n}");
+  });
+
+  it("adds an inherited property the rule doesn't set yet", async () => {
+    const root = await project();
+    const res = await editStyleRule(root, { src: TITLE, changes: [{ prop: "font-size", value: "var(--font-size-lg)", from: "14px" }] }, TOKENS);
+    expect(res.changes[0]).toMatchObject({ selector: ".card-title", before: null });
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  font-weight: var(--font-weight-medium);\n  font-size: var(--font-size-lg);\n}");
+    expect(styleRuleEditSummary(res)).toBe(".card-title font-size: var(--font-size-lg) (Card.css)");
+  });
+
+  it("adds a property still at its initial value, but not one another rule sets", async () => {
+    const root = await project();
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "4px" }] }, TOKENS))).toBe("no-rule");
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "0px" }] }, TOKENS))).toBe("written");
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  border-radius: var(--radius-md);\n}\n\n.card-body");
+  });
+
+  it("refuses when the page doesn't render what the rule sets (something else styles it)", async () => {
+    const root = await project();
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "16px" }] }, TOKENS))).toBe("mismatch");
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toBe(CARD_CSS);
+  });
+
+  it("refuses a class other elements use too", async () => {
+    const root = await project({ "src/Other.tsx": `export const Other = () => <h3 className="card-title big">Other</h3>;\n` });
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }] }, TOKENS))).toBe("shared");
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toBe(CARD_CSS);
+  });
+
+  it("a longer class name, a selector in a test, or a word outside a string is not another use", async () => {
+    const root = await project({
+      "src/Other.tsx": `// card-title is styled in Card.css\nexport const Other = () => <h3 className="card-title-large">Other</h3>;\n`,
+      "src/Card.test.tsx": `expect(document.querySelector("h2.card-title")).toBeTruthy();\n`,
+    });
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }] }, TOKENS))).toBe("written");
+  });
+
+  it("refuses when no rule, several rules, or a nested rule could be the one", async () => {
+    const change = { prop: "padding", value: "var(--space-3)", from: "8px" };
+    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card .card-title { padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("no-rule");
+    expect(await reason(editStyleRule(await project({ "src/Extra.css": ".card-title { padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("ambiguous");
+    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card-title { padding: 8px; &:hover { padding: 12px; } }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("ambiguous");
+    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card-title { padding: 8px; padding-left: 4px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("mismatch");
+    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card-title { padding: 4px; padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("ambiguous");
+    // Nothing sets font-size, and the element's class is also in a selector list: which rule gets it isn't certain.
+    const lists = await project({ "src/Card.css": ".card-title { padding: 8px; }\n.card-title, .card-sub { margin: 0; }\n" });
+    expect(await reason(editStyleRule(lists, { src: TITLE, changes: [{ prop: "font-size", value: "var(--x)", from: "14px" }] }, TOKENS))).toBe("ambiguous");
+  });
+
+  it("refuses a className it can't read, a module stylesheet, and an unchanged value", async () => {
+    const root = await project();
+    const change = { prop: "padding", value: "var(--space-3)", from: "8px" };
+    expect(await reason(editStyleRule(root, { src: "src/Card.tsx:8:7", changes: [change] }, TOKENS))).toBe("no-class");
+    expect(await reason(editStyleRule(root, { src: "src/Card.tsx:9:7", changes: [change] }, TOKENS))).toBe("mismatch");
+    expect(await reason(editStyleRule(root, { src: "src/Missing.tsx:1:1", changes: [change] }, TOKENS))).toBe("not-found");
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-2)", from: "8px" }] }, TOKENS))).toBe("unchanged");
+    const modules = await project({ "src/Card.css": "", "src/Card.module.css": ".card-title { padding: 8px; }\n" });
+    expect(await reason(editStyleRule(modules, { src: TITLE, changes: [change] }, TOKENS))).toBe("no-rule");
+  });
+
+  it("a cn() class with a one-line rule: the value is replaced in place", async () => {
+    const root = await project();
+    await editStyleRule(root, { src: BODY, changes: [{ prop: "margin", value: "var(--space-3)", from: "8px" }] }, TOKENS);
+    expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain(".card-body { margin: var(--space-3); }");
+  });
+});

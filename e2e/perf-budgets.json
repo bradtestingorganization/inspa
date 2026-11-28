@@ -1,0 +1,46 @@
+{
+  "$comment": "Speed budgets (#742), checked by e2e/perf.spec.ts. Milliseconds, p95 (nearest rank, e2e/perf-stats.mjs) over `samples` runs after `warmup` runs: with 40 samples the two slowest are outliers (#794). `slack` is added before comparing: rAF frame intervals at 60 Hz are 16.7 ms, so a 16 ms frame budget gets 1 ms of vsync slack. `enforce: false` reports the metric in the table but doesn't fail the run: for metrics the product is over today, each with a follow-up ticket; flip it to true when that ships. `editOverhead` (#1372) is server-side: what Inspa adds around the agent on an edit, from each fake-agent edit's recorded timing (packages/core/src/edit/timing.ts, `inspaOverheadMs`). `rounds` and `fitness` (#1601): a metric is judged by the median of `rounds` rounds against the budget as written (never scaled), and an over-budget metric counts only when the machine was fit to measure on; see e2e/perf-fitness.ts.",
+  "warmup": 3,
+  "samples": 40,
+  "rounds": 3,
+  "fitness": {
+    "$comment": "Whether the machine is fit to measure on, read outside the product (e2e/perf-fitness.ts). maxLoadPerCore: the 1-minute load average over the number of cores. maxBenchRatio: the fixed CPU benchmark (40 million multiply-adds in a Node worker, median of benchRuns) over reference.benchMs. Past either, an over-budget metric is 'not measured', not a failure; a metric within budget passes either way. reference: recorded on the CI Mac (M1, 8 cores), with the date and the load average per core at the time. Record it again when the runner changes: run a perf spec on a quiet machine and read the benchmark column of its table (the reference here is what 36 readings showed during quiet runs: 37.5 to 38.4).",
+    "maxLoadPerCore": 1.5,
+    "maxBenchRatio": 1.3,
+    "benchRuns": 5,
+    "reference": {
+      "benchMs": 38.2,
+      "recorded": "2026-11-15",
+      "loadPerCore": 0.4,
+      "machine": "CI Mac, Apple M1, 8 cores (4 performance, 4 efficiency)"
+    }
+  },
+  "budgets": {
+    "hover": {
+      "label": "Hover highlight (pointer → outline placed)",
+      "p95": 16,
+      "enforce": false
+    },
+    "select": {
+      "label": "Select → Inspector filled",
+      "p95": 50
+    },
+    "preview": {
+      "label": "Inspector change → preview updated",
+      "p95": 100
+    },
+    "palette": {
+      "label": "⌘K → palette shown",
+      "p95": 50
+    },
+    "frame": {
+      "label": "Canvas pan/zoom frame time",
+      "p95": 16,
+      "slack": 1
+    },
+    "editOverhead": {
+      "label": "Edit overhead around the agent (queued → step recorded, minus the agent's run; fake agent)",
+      "p95": 500
+    }
+  }
+}

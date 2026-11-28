@@ -1,0 +1,8 @@
+{
+  "name": "ui",
+  "projectType": "library",
+  "targets": {
+    "build": { "executor": "@nx/vite:build" },
+    "test": { "executor": "@nx/vite:test" }
+  }
+}

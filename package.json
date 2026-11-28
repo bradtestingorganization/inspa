@@ -1,0 +1,45 @@
+{
+  "name": "inspa-monorepo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @inspa/core -w @inspa/vite-plugin -w @inspa/next -w inspa -w @inspa/ui -w invoices",
+    "postinstall": "node scripts/lockfile-libc.mjs",
+    "typecheck": "npm run build -w @inspa/core -w @inspa/vite-plugin && npm run typecheck:built",
+    "typecheck:built": "npm run typecheck -w inspa -w @inspa/ui -w @inspa/next -w invoices && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content .",
+    "test": "npm run lockfile:libc:check && npm run test:unit && npm run e2e",
+    "test:unit": "vitest run",
+    "test:watch": "vitest",
+    "pree2e": "npm run build -w @inspa/core -w @inspa/vite-plugin -w inspa -w @inspa/ui -w invoices",
+    "e2e": "playwright test",
+    "test:e2e": "npm run e2e",
+    "e2e:record": "npm run pree2e && node e2e/record.mjs",
+    "theme:shots": "node scripts/theme-shots.mjs",
+    "pack:install": "node scripts/compat/from-tarballs.mjs",
+    "lockfile:libc": "node scripts/lockfile-libc.mjs",
+    "lockfile:libc:check": "node scripts/lockfile-libc.mjs --check"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "~1.63.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^4.1.12"
+  }
+}

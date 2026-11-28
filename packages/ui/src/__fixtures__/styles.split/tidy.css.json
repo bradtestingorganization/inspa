@@ -1,0 +1,9 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 780-784",
+ "rules": [
+  [".ip-tidy",["display: flex","flex-direction: column","gap: var(--ip-space-8)"]],
+  [".ip-tidy p",["margin: 0","font-size: var(--ip-fs-xs)"]],
+  [".ip-tidy-token",["display: flex","flex-direction: column","gap: var(--ip-space-4)","font-size: var(--ip-fs-xs)","color: var(--ip-text-2)"]],
+  [".ip-tidy .ip-submit",["align-self: flex-end"]]
+ ]
+}

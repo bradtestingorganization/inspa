@@ -1,0 +1,231 @@
+/**
+ * Event types for an edit job (`runEdit`). This is the one module the CLI's
+ * HTTP/WebSocket API (#9) and the UI (#44) import, so the wire format lives here.
+ * Every event is plain JSON-serialisable data.
+ */
+import type { AgentErrorKind } from "../agent/errors.js";
+import type { AgentEvent, AgentUsage, EditContext } from "../agent/types.js";
+import type { FileDiff } from "./diff.js";
+import type { Finding } from "../guardrails/offSystem.js";
+import type { EditTiming } from "./timing.js";
+
+/**
+ * The selected element, in the overlay's shape. It mirrors the Vite plugin's
+ * `data-inspa-*` attributes: `src` is `data-inspa-src` ("path:line:col",
+ * relative to the project root) and `component` is `data-inspa-component`.
+ */
+export interface Selection {
+  /** `data-inspa-src`, e.g. `src/billing/InvoiceTable.tsx:42:5`. */
+  src: string;
+  /** `data-inspa-component`, e.g. `InvoiceTable`. */
+  component?: string;
+  /** `data-inspa-usage`, where a composite element is used, if stamped. */
+  usage?: string;
+  /** Props shown in the overlay, if any. */
+  props?: Record<string, unknown>;
+  /**
+   * What the designer chose to edit when the element is a shared component (#118):
+   * `instance` — just this use (`src` is then the call site), `component` — the
+   * component definition, which changes every use.
+   */
+  scope?: EditScope;
+  /** With `scope: "instance"`: where the component itself is defined (`file:line:col`). */
+  definition?: string;
+  /**
+   * #1611: the element has no source of its own, and `src` is the USAGE that rendered it: where
+   * `component` is used in the project's own files. The component itself is not in the project
+   * (`outside`: a file outside the project folder, `definedIn`; `package`: an installed package)
+   * or nothing records where the element is written (`unknown`).
+   */
+  usageOf?: UsageOf;
+  /** How many JSX uses of the component the UI counted (`GET /api/usages`). */
+  uses?: number;
+  /** The element's computed styles, as the overlay read them (#188). */
+  styles?: Record<string, string>;
+  /**
+   * Multi-select (#257): the other selected elements. The same request applies
+   * to each of them too, in the same job (one session step). Each one's `src` is
+   * where to edit it (its call site for a shared component's instance).
+   */
+  also?: AlsoSelected[];
+  /** Select matching (#445): how many elements the selection covers (several may share one `src`). */
+  count?: number;
+}
+
+/** What a selection whose `src` is a usage is a usage of (#1611). */
+export interface UsageOf {
+  component: string;
+  from: "outside" | "package" | "unknown";
+  definedIn?: string;
+  package?: string;
+}
+
+/** One more element of a multi-selection (#257). */
+export interface AlsoSelected {
+  src: string;
+  component?: string;
+  usage?: string;
+  props?: Record<string, unknown>;
+  /**
+   * Their components (#1368): like `Selection.scope`, for this element. `component`: `src` is the
+   * shared component's definition, edited once for every use. `instance`: `src` is one call site.
+   */
+  scope?: EditScope;
+  /** With `scope: "instance"`: where the component itself is defined (`file:line:col`). */
+  definition?: string;
+  /** How many JSX uses of the component the UI counted. */
+  uses?: number;
+}
+
+/** At most this many elements in one multi-selection edit (the primary included). */
+export const MAX_SELECTED = 20;
+
+export type EditScope = "instance" | "component";
+
+/** Why an edit job failed. */
+export type EditErrorReason =
+  /** Another edit is already running for this root. */
+  | "busy"
+  /** `timeoutMs` elapsed before the agent finished. */
+  | "timeout"
+  /** The caller's `AbortSignal` fired, or `job.cancel()` was called. */
+  | "cancelled"
+  /** The selection or prompt was invalid (bad `src`, file outside root, empty prompt). */
+  | "invalid-request"
+  /** Building the context failed. */
+  | "context-failed"
+  /** The agent threw. */
+  | "agent-failed"
+  /** `root` is not inside a git work tree, or git failed. */
+  | "git-failed";
+
+export type EditEvent =
+  | {
+      type: "started";
+      jobId: string;
+      root: string;
+      selection: Selection;
+      prompt: string;
+      agent: string;
+      /** ISO timestamp. */
+      at: string;
+    }
+  | {
+      type: "context";
+      jobId: string;
+      /** One-line human summary, e.g. `<InvoiceTable> src/billing/InvoiceTable.tsx:42 · 12 tokens`. */
+      summary: string;
+      context: EditContext;
+    }
+  | {
+      type: "agent-output";
+      jobId: string;
+      /** The agent's progress event, passed through. */
+      event: AgentEvent;
+      /** Parallel multi-select (#1367): which of the concurrent calls said it (see the `group` event). */
+      group?: { index: number; file: string };
+    }
+  | {
+      /**
+       * Parallel multi-select (#1367): the change runs as one agent call per source file, at the
+       * same time. One event per call up front, one when it starts and one when it ends, so the UI shows each file's state.
+       */
+      type: "group";
+      jobId: string;
+      /** 0-based index of the call, and how many calls the change runs as. */
+      index: number;
+      of: number;
+      /** The call's source file (root-relative), and how many of the selected elements are in it. */
+      file: string;
+      elements: number;
+      /** `queued` is sent for every call before the first one starts, so the UI can list them all. */
+      state: "queued" | "running" | "done" | "failed";
+      /** `done`: the call's summary. `failed`: why. */
+      message?: string;
+    }
+  | {
+      type: "files-changed";
+      jobId: string;
+      /** Files whose state changed during the job, relative to `root`, forward slashes, sorted. */
+      files: string[];
+    }
+  | {
+      type: "done";
+      jobId: string;
+      files: string[];
+      /** Unified diff per changed file against its pre-edit state (#127); absent if it couldn't be computed. */
+      diffs?: FileDiff[];
+      /**
+       * Off-system values the edit added (#117): raw colours / px spacing / font sizes / radii instead of
+       * the project's tokens. `[]` means on-system; absent if the check couldn't run.
+       */
+      findings?: Finding[];
+      /** The agent's summary. */
+      summary: string;
+      /**
+       * #1592: files of the edit that an agent which cannot announce its writes also changed outside the
+       * selected element. The summary says so too (`alsoChangedNote`); the step's diff shows what.
+       */
+      alsoChanged?: string[];
+      /** One plain-language line (#334), shown before the summary. */
+      headline?: string;
+      /**
+       * Designer scope (#737): files the agent changed outside `designerScope` in inspa.config.json.
+       * `reverted` were put back (they are not in `files`); `kept` could not be. Absent when there were none.
+       */
+      outOfScope?: { reverted: string[]; kept: string[] };
+      /** What the agent run cost (#995), as the provider reported it; absent when it reported nothing. */
+      usage?: AgentUsage;
+      /**
+       * Where the time went (#1372), from queued to the agent finishing, with the model and mode.
+       * The caller adds when it recorded the step and when the hot reload was seen.
+       */
+      timing?: EditTiming;
+      /** Scoped mode (#1370): the edit needed a wider search (the scoped run was retried as the open task). */
+      widened?: boolean;
+      /**
+       * Parallel multi-select (#1367): the change ran as one agent call per source file; what each
+       * call did. A failed call's files were put back, so `files` holds only what landed.
+       */
+      groups?: EditGroupResult[];
+      /** With `groups`: at least one call failed. The designer keeps what landed, or undoes the step. */
+      partial?: boolean;
+      durationMs: number;
+    }
+  | {
+      type: "error";
+      jobId: string;
+      reason: EditErrorReason;
+      message: string;
+      /** With `reason: "agent-failed"` (#1222): what kind of agent failure, when the adapter classified it. */
+      agentErrorKind?: AgentErrorKind;
+      /** With `agentErrorKind` (#1222): a one-line fix the UI shows, e.g. how to sign in. */
+      hint?: string;
+      /** Files changed before the failure (an agent may have edited some before failing). */
+      files: string[];
+      durationMs: number;
+    };
+
+/** What one call of a parallel multi-select did (#1367). */
+export interface EditGroupResult {
+  /** The call's source file, root-relative. */
+  file: string;
+  /** How many of the selected elements the call covered. */
+  elements: number;
+  ok: boolean;
+  /** Files the call changed that are in the step (empty for a failed call: its changes were put back). */
+  changed: string[];
+  /** The agent's summary of this call. */
+  summary?: string;
+  /** Why the call failed. */
+  error?: string;
+  /** How long the call ran. */
+  durationMs: number;
+}
+
+export type EditEventType = EditEvent["type"];
+
+/** True for the last event of a job (`done` or `error`). */
+export function isTerminalEvent(e: EditEvent): e is Extract<EditEvent, { type: "done" | "error" }> {
+  return e.type === "done" || e.type === "error";
+}

@@ -1,0 +1,10 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 280-286",
+ "rules": [
+  [".ip-setup",["border-bottom: 1px solid var(--ip-border)","background: var(--ip-bg-raised)","padding: 6px 12px"]],
+  [".ip-setup p",["margin: 2px 0"]],
+  [".ip-setup-warn",["color: var(--ip-warn)"]],
+  [".ip-setup-info",["color: var(--ip-muted)"]],
+  [".ip-review",["display: inline-flex","align-items: center","gap: 4px","font-size: var(--ip-fs-sm)","color: var(--ip-muted)","white-space: nowrap"]]
+ ]
+}

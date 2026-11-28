@@ -1,0 +1,187 @@
+/**
+ * Agent settings (#524): which provider and model run the designer's edits, kept per user in
+ * `<project>/.inspa/settings.json` (git-ignored scratch state, like the workspace file).
+ *
+ * `{ schemaVersion: 1, provider?, model?, optionsModel?, planModel? }`:
+ * - `provider`: `claude` (Claude Code, your login), `openai` (OpenAI Codex, #530) or `fake` (tests).
+ * - `model`: the single-edit model; `optionsModel`: every option worktree of "give me N options";
+ *   `planModel`: "Review directions first" (planning). Missing = `default` (the provider's own default;
+ *   for Claude, your Claude Code default). `optionsModel` / `planModel` fall back to `model`.
+ *
+ * The CLI server reads the file on every run, so a change needs no restart. The environment wins
+ * over the file: `INSPA_AGENT` picks the provider, `INSPA_MODEL` the edit model (and the
+ * fallback for the others), `INSPA_OPTIONS_MODEL` the options model, `INSPA_PLAN_MODEL` the
+ * plan model. The fake agent ignores the model (it only records it, for tests).
+ */
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { writeFileAtomic } from "./atomic-write.js";
+import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
+import { OPENAI_MODELS } from "./agent/openai.js";
+
+export const SETTINGS_FILE = "settings.json";
+export const SETTINGS_SCHEMA_VERSION = 1;
+
+export const PROVIDERS = ["claude", "openai", "fake"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+/** The model id meaning "the provider's own default" (nothing is passed to the SDK). */
+export const DEFAULT_MODEL = "default";
+
+export interface ModelChoice {
+  id: string;
+  hint: string;
+}
+
+export interface ProviderInfo {
+  id: Provider;
+  label: string;
+  /** False = shown greyed ("coming soon"); it can't be picked. */
+  available: boolean;
+  note?: string;
+  models: ModelChoice[];
+}
+
+/**
+ * The providers and their model lists. Claude: the aliases the Claude Agent SDK accepts (its types
+ * export no list of pinned ids, so a pinned id goes in the "custom id" field). OpenAI: the static
+ * Codex list from `OPENAI_MODELS` (#530); other ids go in the custom field too.
+ */
+export const PROVIDER_CATALOG: ProviderInfo[] = [
+  {
+    id: "claude",
+    label: "Claude Code (your login)",
+    available: true,
+    models: [
+      { id: DEFAULT_MODEL, hint: "Your Claude Code default model" },
+      { id: "opus", hint: "Most capable, slowest" },
+      { id: "sonnet", hint: "Fast and capable: a good pick for options" },
+      { id: "haiku", hint: "Fastest and cheapest, for small tweaks" },
+    ],
+  },
+  {
+    id: "openai",
+    label: "OpenAI Codex (your login or API key)",
+    available: true,
+    models: OPENAI_MODELS.map(({ id, hint }) => ({ id, hint })),
+  },
+  {
+    id: "fake",
+    label: "Fake agent (tests)",
+    available: true,
+    note: "Deterministic edits for tests and demos; it ignores the model",
+    models: [{ id: DEFAULT_MODEL, hint: "Ignored by the fake agent" }],
+  },
+];
+
+export interface AgentSettings {
+  schemaVersion: number;
+  provider?: Provider;
+  model?: string;
+  optionsModel?: string;
+  planModel?: string;
+}
+
+/** What runs each kind of agent call, after the file, the env and the defaults. */
+export interface ResolvedAgentSettings {
+  provider: Provider;
+  /** Single edits (and every other one-agent run). */
+  edit: string;
+  /** Each option worktree of "give me N options" (and retry / more like this / combine). */
+  options: string;
+  /** "Review directions first" (planning the options). */
+  plan: string;
+  /** Which values the environment set (the UI shows them as locked). */
+  env: { provider?: string; model?: string; optionsModel?: string; planModel?: string };
+}
+
+export type ModelRole = "edit" | "options" | "plan";
+
+export function settingsPath(root: string): string {
+  return path.join(path.resolve(root), SCRATCH_DIR, SETTINGS_FILE);
+}
+
+const MODEL_ID = /^[A-Za-z0-9][\w.:@/-]{0,99}$/;
+
+function cleanModel(v: unknown, field: string): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (typeof v !== "string" || !MODEL_ID.test(v.trim())) {
+    throw new Error(`"${field}" must be a model id like "sonnet" or "claude-sonnet-5" (letters, digits, . _ - : / @)`);
+  }
+  return v.trim();
+}
+
+/** Validate settings from the file or the UI. Throws on a bad value. */
+export function parseSettings(v: unknown): AgentSettings {
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("Settings must be a JSON object");
+  const o = v as Record<string, unknown>;
+  const out: AgentSettings = { schemaVersion: SETTINGS_SCHEMA_VERSION };
+  if (o.provider !== undefined && o.provider !== null && o.provider !== "") {
+    if (!PROVIDERS.includes(o.provider as Provider)) throw new Error(`"provider" must be one of: ${PROVIDERS.join(", ")}`);
+    out.provider = o.provider as Provider;
+  }
+  for (const k of ["model", "optionsModel", "planModel"] as const) {
+    const m = cleanModel(o[k], k);
+    if (m) out[k] = m;
+  }
+  return out;
+}
+
+/** Read `.inspa/settings.json`; `{ schemaVersion }` (all defaults) when missing or unreadable. */
+export function readSettings(root: string): AgentSettings {
+  const file = settingsPath(root);
+  if (!existsSync(file)) return { schemaVersion: SETTINGS_SCHEMA_VERSION };
+  try {
+    return parseSettings(JSON.parse(readFileSync(file, "utf8")));
+  } catch {
+    return { schemaVersion: SETTINGS_SCHEMA_VERSION };
+  }
+}
+
+/**
+ * Merge `patch` into the saved settings and write them atomically. A field set to `""` or `null`
+ * goes back to its default. Picking a provider that isn't available yet throws.
+ */
+export async function writeSettings(root: string, patch: unknown): Promise<AgentSettings> {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("Settings must be a JSON object");
+  const merged: Record<string, unknown> = { ...readSettings(root) };
+  for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
+    if (k === "schemaVersion") continue;
+    if (v === null || v === "") delete merged[k];
+    else merged[k] = v;
+  }
+  const next = parseSettings(merged);
+  if (next.provider && !PROVIDER_CATALOG.find((p) => p.id === next.provider)?.available) {
+    throw new Error(`The ${next.provider} provider isn't available yet`);
+  }
+  await ensureScratchDir(root);
+  await writeFileAtomic(settingsPath(root), JSON.stringify(next, null, 2) + "\n", "utf8");
+  return next;
+}
+
+/** The provider and models each agent call uses: env over the settings file over the defaults. */
+export function resolveAgentSettings(root: string, env: NodeJS.ProcessEnv = process.env): ResolvedAgentSettings {
+  const s = readSettings(root);
+  const e = (k: string) => {
+    const v = env[k]?.trim();
+    return v ? v : undefined;
+  };
+  const envProvider = e("INSPA_AGENT");
+  const envModel = e("INSPA_MODEL");
+  const envOptions = e("INSPA_OPTIONS_MODEL");
+  const envPlan = e("INSPA_PLAN_MODEL");
+  const provider = ((envProvider?.toLowerCase() as Provider | undefined) ?? s.provider ?? "claude") as Provider;
+  const edit = envModel ?? s.model ?? DEFAULT_MODEL;
+  return {
+    provider,
+    edit,
+    options: envOptions ?? (envModel ? envModel : (s.optionsModel ?? s.model ?? DEFAULT_MODEL)),
+    plan: envPlan ?? (envModel ? envModel : (s.planModel ?? s.model ?? DEFAULT_MODEL)),
+    env: {
+      ...(envProvider ? { provider: envProvider } : {}),
+      ...(envModel ? { model: envModel } : {}),
+      ...(envOptions ? { optionsModel: envOptions } : {}),
+      ...(envPlan ? { planModel: envPlan } : {}),
+    },
+  };
+}

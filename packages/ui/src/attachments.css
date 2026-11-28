@@ -1,0 +1,13 @@
+/* Prompt attachments (split from styles.css, #1310): reference images in the composer and the thread (#269) and the Figma chip. Imported by styles.css. */
+/* Reference images in prompts (#269): thumbnails in the composer and the thread. */
+.ip-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; /* allow-off-grid: 1 */ }
+.ip-thumbs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; /* allow-off-grid: 1 */ }
+.ip-thumb { position: relative; width: 48px; height: 48px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--ip-muted); }
+.ip-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ip-thumb-x { position: absolute; top: 0; right: 0; font: inherit; line-height: 1; background: var(--ip-inverse-bg); color: var(--ip-inverse-text); border: 0; border-radius: 0 0 0 var(--ip-radius-sm); cursor: pointer; padding: 1px 4px; }
+
+.ip-figma-chip { font-size: var(--ip-fs-sm); padding: 2px 8px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); color: var(--ip-text); }
+.ip-figma-hint { color: var(--ip-muted); }
+.ip-attach-note { font-size: var(--ip-fs-sm); color: var(--ip-danger); }
+.ip-thread-entry .ip-thumbs { margin: 4px 0; }
+.ip-thread-entry .ip-thumb { width: 36px; height: 36px; }

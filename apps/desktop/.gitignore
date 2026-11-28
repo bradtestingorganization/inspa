@@ -1,0 +1,4 @@
+# Build output and the bundled runtime are generated, never committed (the desktop-shell decision record).
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/

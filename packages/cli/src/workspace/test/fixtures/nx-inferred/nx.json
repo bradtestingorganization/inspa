@@ -1,0 +1,7 @@
+{
+  "plugins": [
+    { "plugin": "@nx/vite/plugin", "options": { "buildTargetName": "build", "serveTargetName": "start-dev" } },
+    "@nx/next/plugin",
+    { "plugin": "@nx/eslint/plugin", "options": { "targetName": "lint" } }
+  ]
+}

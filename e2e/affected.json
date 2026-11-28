@@ -1,0 +1,155 @@
+{
+  "_readme": "Hand-written (#526, #680): `always`, `shared`, `unitAll` and `manual`, plus the PR tier's `smoke` and `trainOnly` (read by the CI runner's PR tier): a PR that changes a `shared` file runs the `smoke` projects instead of every project, and `trainOnly` projects (perf budgets, axe scans) run on the merge train's full suite, not on PRs, unless the PR edits that spec. The project -> globs map is computed by e2e/affected.mjs at selection time from the e2e/*.spec.ts files (e2e/projects.mjs) and the source file names, so a new spec needs no edit here. See the testing docs (Affected-only CI). Inspa Cloud and the website (cloud/) have their own specs and are not selected here.",
+  "always": [
+    "full-loop",
+    "edit-loop"
+  ],
+  "smoke": [
+    "full-loop",
+    "edit-loop",
+    "dev",
+    "prod",
+    "text-edit",
+    "session-handoff"
+  ],
+  "trainOnly": [
+    "perf",
+    "canvas-perf",
+    "startup-perf",
+    "ui-a11y"
+  ],
+  "shared": [
+    "packages/ui/src/App.tsx",
+    "packages/ui/src/app/**",
+    "packages/ui/src/main.tsx",
+    "packages/ui/index.html",
+    "packages/ui/vite.config.*",
+    "packages/ui/package.json",
+    "packages/core/**",
+    "packages/cli/**",
+    "packages/vite-plugin/**",
+    "examples/invoices/**",
+    "e2e/helpers.ts",
+    "e2e/fake-hold.ts",
+    "e2e/tsconfig.json",
+    "e2e/affected.mjs",
+    "e2e/affected.json",
+    "e2e/projects.mjs",
+    "playwright.config.ts",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.base.json"
+  ],
+  "unitAll": [
+    "packages/core/**",
+    "packages/cli/**",
+    "package.json",
+    "package-lock.json",
+    "vitest.config.ts",
+    "**/vitest.config.*",
+    "**/test-setup.*",
+    "tsconfig.base.json"
+  ],
+  "manual": {
+    "box-model": [
+      "packages/ui/src/boxSpacing.ts"
+    ],
+    "a11y": [
+      "packages/ui/src/Accessibility.tsx"
+    ],
+    "add-label": [
+      "packages/ui/src/Accessibility.tsx",
+      "packages/ui/src/AddLabel.tsx",
+      "packages/ui/src/api/labels.ts"
+    ],
+    "canvas": [
+      "packages/ui/src/Workspace.tsx",
+      "packages/ui/src/Home.tsx",
+      "packages/ui/src/*.css"
+    ],
+    "theme": [
+      "packages/ui/src/*.css"
+    ],
+    "canvas-perf": [
+      "packages/ui/src/*.css"
+    ],
+    "design": [
+      "packages/ui/src/*.css"
+    ],
+    "present": [
+      "packages/ui/src/*.css"
+    ],
+    "command-palette": [
+      "packages/ui/src/commands.ts"
+    ],
+    "token-usage": [
+      "packages/ui/src/TokensPanel.tsx"
+    ],
+    "token-rename": [
+      "packages/ui/src/TokensPanel.tsx"
+    ],
+    "make-token": [
+      "packages/ui/src/TokensPanel.tsx"
+    ],
+    "states": [
+      "packages/ui/src/Inspector.tsx"
+    ],
+    "aria-states": [
+      "packages/ui/src/Inspector.tsx"
+    ],
+    "inspector-handoff": [
+      "packages/ui/src/Inspector.tsx",
+      "packages/ui/src/HandoffCheck.tsx"
+    ],
+    "typography": [
+      "packages/ui/src/Inspector.tsx",
+      "packages/ui/src/FontLibrary.tsx"
+    ],
+    "appearance": [
+      "packages/ui/src/Inspector.tsx"
+    ],
+    "grid-controls": [
+      "packages/ui/src/Inspector.tsx"
+    ],
+    "props": [
+      "packages/ui/src/InstanceProps.tsx"
+    ],
+    "thread": [
+      "packages/ui/src/History.tsx"
+    ],
+    "pages": [
+      "packages/ui/src/History.tsx"
+    ],
+    "continue": [
+      "packages/ui/src/Board.tsx",
+      "packages/ui/src/VariantCompare.tsx",
+      "packages/ui/src/VariantFullscreen.tsx"
+    ],
+    "original-tile": [
+      "packages/ui/src/Board.tsx"
+    ],
+    "variant-retry": [
+      "packages/ui/src/Board.tsx"
+    ],
+    "variant-combine": [
+      "packages/ui/src/Board.tsx",
+      "packages/ui/src/CombineSheet.tsx",
+      "packages/ui/src/combine.ts"
+    ],
+    "swap": [
+      "packages/ui/src/components.ts"
+    ],
+    "new-screen": [
+      "packages/ui/src/PrototypeLink.tsx"
+    ],
+    "perf": [
+      "packages/ui/**",
+      "packages/vite-plugin/**",
+      "e2e/perf-budgets.json",
+      "e2e/perf-stats.mjs"
+    ],
+    "edit-queue": [
+      "packages/ui/src/Thread.tsx"
+    ]
+  }
+}

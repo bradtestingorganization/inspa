@@ -1,0 +1,11 @@
+/* Send to engineers (SendToEngineers.tsx): the Share popover's layout, with a notes box. */
+.ip-eng-send { width: 320px; }
+.ip-eng-send .ip-seg { display: flex; flex-direction: row; align-self: stretch; }
+.ip-eng-send .ip-seg .ip-toggle { flex: 1 1 0; justify-content: center; width: auto; }
+.ip-eng-notes {
+  min-height: calc(var(--ip-control-md) * 2); padding: var(--ip-space-6) var(--ip-space-8);
+  font: inherit; color: var(--ip-text); background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md); resize: vertical;
+}
+.ip-eng-notes:hover { border-color: var(--ip-border-strong); }
+.ip-eng-notes:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-eng-notes::placeholder { color: var(--ip-muted); }

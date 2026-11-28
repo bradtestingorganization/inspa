@@ -1,0 +1,201 @@
+/**
+ * Hot-reload connections through the local proxy (#1425). See ./index.ts for the proxy itself.
+ *
+ * Dev servers push updates to the page over a connection on the page's own host: a WebSocket
+ * (Vite's `vite-hmr`, webpack-dev-server, Next's `/_next/webpack-hmr`, Turbopack) or an event
+ * stream (webpack-hot-middleware's `/__webpack_hmr`). Behind the proxy the page's host is the
+ * proxy, so both must pass through it or every edit needs a manual refresh.
+ *
+ * ## WebSocket upgrades: `forwardUpgrades(server, targetUrl)`
+ * - Each `Upgrade` request opens one TCP connection to the dev server. The request line and the
+ *   headers are sent as the browser sent them (same order and casing, `Sec-WebSocket-Key`,
+ *   `Sec-WebSocket-Protocol`, `Sec-WebSocket-Extensions`, cookies, ...), and from then on the two
+ *   sockets are piped both ways byte for byte: the dev server's `101` answer and every frame.
+ *   The proxy never parses, unmasks or re-frames anything, so compression and subprotocols are
+ *   whatever the two ends agree on.
+ * - `Host` and `Origin` are rewritten to the target, so the dev server sees the connection it would
+ *   get without the proxy (Vite's host check, Next's dev-origin check). This is done only for a
+ *   page of the proxy itself: `Host` is a loopback name (`127.0.0.1`, `localhost`, `[::1]`) and
+ *   `Origin`, if sent, is that same host. A WebSocket opened by any other site keeps its real
+ *   `Host` and `Origin`, so the dev server's own cross-site check still sees and refuses it.
+ * - Upgrades under `/__inspa/` are the proxy's own namespace and are refused (`404`).
+ * - An upgrade request the proxy would not forward as a plain request either (no `Host`, two `Host`
+ *   headers, a target that is not a path: ./request-check.ts, #1722) is refused with `400`. An exception
+ *   while handling one upgrade closes that socket (`502` if nothing was sent) and is reported to
+ *   `onError` without the request's contents; it never ends the process.
+ * - The dev server cannot be reached: `502` and the socket is closed, which the app's client
+ *   reads as "server down" and retries. The dev server goes away later: the browser's socket is
+ *   closed too (and the other way round), so the app's own client reconnects through the proxy
+ *   when the server is back.
+ * - `close()` on the returned handle drops every proxied socket: `server.closeAllConnections()`
+ *   no longer knows them once they are upgraded.
+ *
+ * ## Event streams: `isEventStream(contentType)`
+ * A `text/event-stream` response needs no special route: the proxy already relays a body chunk by
+ * chunk and injects only into `text/html`. ./index.ts uses `isEventStream` to send the response
+ * headers at once (an `EventSource` is "open" when the headers arrive, which may be long before
+ * the first event) and to turn off Nagle's algorithm so small events are not held back.
+ */
+import type { IncomingMessage, Server } from "node:http";
+import net, { type Socket } from "node:net";
+import type { Duplex } from "node:stream";
+import { connectionRefused, failureLine, requestProblem } from "./request-check.js";
+
+/** Everything under this path belongs to the proxy (same value as `RESERVED_PREFIX` in ./index.ts). */
+const RESERVED = "/__inspa/";
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+export interface UpgradeHandle {
+  /** Number of proxied connections that are open right now. */
+  readonly open: number;
+  /** Stop forwarding and drop every proxied connection (browser side and dev-server side). */
+  close(): void;
+}
+
+/** Whether a `Content-Type` value is an event stream (Server-Sent Events). */
+export function isEventStream(contentType: string | undefined): boolean {
+  return /^text\/event-stream\s*(;|$)/i.test((contentType ?? "").trim());
+}
+
+/** `host[:port]` → the lowercased host without the port (`[::1]:3000` → `[::1]`). */
+function hostName(host: string): string {
+  return host.trim().toLowerCase().replace(/:\d+$/, "");
+}
+
+/**
+ * The request head to send to the dev server: the browser's own, with `Host` and `Origin` pointed
+ * at `target` when the request comes from a page of the proxy (see the file header).
+ */
+export function upgradeHead(req: Pick<IncomingMessage, "method" | "url" | "rawHeaders" | "headers">, target: URL): string {
+  const host = req.headers.host ?? "";
+  const origin = req.headers.origin;
+  const own = LOOPBACK.has(hostName(host)) && (origin === undefined || origin.toLowerCase() === `http://${host.trim().toLowerCase()}`);
+  const lines = [`${req.method ?? "GET"} ${req.url ?? "/"} HTTP/1.1`];
+  for (let i = 0; i < req.rawHeaders.length; i += 2) {
+    const name = req.rawHeaders[i]!;
+    const lower = name.toLowerCase();
+    let value = req.rawHeaders[i + 1]!;
+    if (own && lower === "host") value = target.host;
+    else if (own && lower === "origin") value = target.origin;
+    lines.push(`${name}: ${value}`);
+  }
+  return `${lines.join("\r\n")}\r\n\r\n`;
+}
+
+function refuse(socket: Duplex, status: number, reason: string, body: string): void {
+  if (socket.writable) {
+    socket.end(
+      `HTTP/1.1 ${status} ${reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+    );
+  }
+  // `end` flushes the answer first; if the browser never reads it, do not keep the socket.
+  setTimeout(() => socket.destroy(), 1000).unref();
+}
+
+/**
+ * Forward every `Upgrade` request `server` gets to the dev server at `target` and pipe the two
+ * sockets together. Call `close()` on the result when the proxy stops.
+ */
+export function forwardUpgrades(server: Server, target: URL, onError: (line: string) => void = (line) => console.error(line)): UpgradeHandle {
+  const sockets = new Set<Duplex>();
+  const track = (socket: Duplex): void => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  };
+
+  /** The last resort for one upgrade: logged without its contents, answered `502` (or just closed once piping). */
+  const failed = (err: unknown, client: Duplex, upstream?: Socket): void => {
+    try {
+      onError(failureLine(err, 502));
+    } catch {
+      // A broken logger must not end the process either.
+    }
+    upstream?.destroy();
+    refuse(client, 502, "Bad Gateway", "Inspa proxy: the request could not be passed to the dev server.\n");
+  };
+
+  const onUpgrade = (req: IncomingMessage, client: Duplex, head: Buffer): void => {
+    try {
+      forward(req, client, head);
+    } catch (err) {
+      failed(err, client);
+    }
+  };
+
+  const forward = (req: IncomingMessage, client: Duplex, head: Buffer): void => {
+    track(client);
+    // A dropped browser tab must not crash the proxy.
+    client.on("error", () => client.destroy());
+
+    // An upgrade pipelined behind a request the proxy refused (#1743): never forwarded. The `400` in
+    // front of it is still queued on this socket and closes it once it is out.
+    if (connectionRefused(client)) return;
+    const problem = requestProblem(req);
+    if (problem !== null) {
+      refuse(client, 400, "Bad Request", `Inspa proxy: bad request (${problem}).\n`);
+      return;
+    }
+    if ((req.url ?? "/").startsWith(RESERVED)) {
+      refuse(client, 404, "Not Found", "Inspa proxy: not found.\n");
+      return;
+    }
+
+    const upstream: Socket = net.connect({ host: target.hostname.replace(/^\[|\]$/g, ""), port: Number(target.port) || 80 });
+    track(upstream);
+    let connected = false;
+
+    upstream.on("error", (err: NodeJS.ErrnoException) => {
+      if (!connected) {
+        refuse(client, 502, "Bad Gateway", `Inspa proxy: could not reach the dev server at ${target.origin} (${err.code ?? err.message}). Is it still running?\n`);
+      } else {
+        client.destroy();
+      }
+      upstream.destroy();
+    });
+    // Either side gone: the other must go too, so the app's client notices and reconnects.
+    upstream.on("close", () => {
+      if (connected) client.destroy();
+    });
+    client.on("close", () => upstream.destroy());
+
+    upstream.on("connect", () => {
+      try {
+        connect();
+      } catch (err) {
+        // Nothing of the dev server's answer has reached the browser yet: the head is written first.
+        failed(err, client, upstream);
+      }
+    });
+    const connect = (): void => {
+      connected = true;
+      // Hot-reload messages are small and time matters: no Nagle delay, and no idle timeout (a
+      // connection with nothing to say for minutes is the normal case).
+      upstream.setNoDelay(true);
+      upstream.setTimeout(0);
+      if (client instanceof net.Socket) {
+        client.setNoDelay(true);
+        client.setTimeout(0);
+      }
+      upstream.write(upgradeHead(req, target));
+      // Bytes the browser sent right behind the request head.
+      if (head.length) upstream.write(head);
+      client.pipe(upstream);
+      upstream.pipe(client);
+    };
+  };
+
+  server.on("upgrade", onUpgrade);
+
+  return {
+    get open() {
+      // Two sockets per proxied connection (browser side, dev-server side).
+      return Math.ceil(sockets.size / 2);
+    },
+    close() {
+      server.off("upgrade", onUpgrade);
+      for (const socket of sockets) socket.destroy();
+      sockets.clear();
+    },
+  };
+}

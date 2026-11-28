@@ -1,0 +1,39 @@
+/* Sections with kinds (Ink v8 B2; CanvasSections.tsx, the Canvas grouping docs page): a route area is a filled box, Scratch
+   and Options are dashed outlines, and every section's name tag shows its name, a kind badge where it matters and what
+   is in it. */
+.ip-canvas-layer .ip-section[data-kind="scratch"]:not([data-selected]),
+.ip-canvas-layer .ip-section[data-kind="options"]:not([data-selected]) { background: none; border: 2px dashed var(--ip-border-strong); }
+.ip-section-label .ip-kind-badge, .ip-sketch-head .ip-kind-badge { flex: none; }
+.ip-kind-badge {
+  display: inline-flex; align-items: center; height: var(--ip-control-sm); padding: 0 var(--ip-space-6);
+  font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-warn); background: var(--ip-warn-soft); border-radius: var(--ip-radius-sm);
+}
+/* The ⋯ on a name tag shows on hover, on a selected section, and when it has the keyboard. */
+.ip-section-label .ip-section-more { flex: none; width: var(--ip-control-sm); height: var(--ip-control-sm); opacity: 0; }
+.ip-section-label:hover .ip-section-more, .ip-section[data-selected] .ip-section-more, .ip-section-more:focus-visible, .ip-section-more[aria-expanded="true"] { opacity: 1; }
+/* Something dragged over a section it would join: the box lights up, so the drop is never a surprise. */
+.ip-canvas-layer .ip-section[data-drop] { border: 2px solid var(--ip-selected); background: color-mix(in srgb, var(--ip-selected) 8%, transparent); }
+/* Resize handles: a constant size on screen (--ip-handle-k undoes the zoom), shown on hover and on a selected section. */
+.ip-section-handle {
+  --ip-handle: calc(12px * var(--ip-handle-k, 1));
+  position: absolute; width: var(--ip-handle); height: var(--ip-handle); box-sizing: border-box;
+  background: var(--ip-bg); border: calc(2px * var(--ip-handle-k, 1)) solid var(--ip-selected); border-radius: calc(var(--ip-radius-sm) * var(--ip-handle-k, 1));
+  opacity: 0; touch-action: none;
+}
+.ip-section:hover > .ip-section-handle, .ip-section[data-selected] > .ip-section-handle { opacity: 1; }
+.ip-section-handle[data-handle="n"], .ip-section-handle[data-handle="s"] { left: calc(50% - var(--ip-handle) / 2); cursor: ns-resize; }
+.ip-section-handle[data-handle="e"], .ip-section-handle[data-handle="w"] { top: calc(50% - var(--ip-handle) / 2); cursor: ew-resize; }
+.ip-section-handle[data-handle*="n"] { top: calc(var(--ip-handle) / -2); }
+.ip-section-handle[data-handle*="s"] { bottom: calc(var(--ip-handle) / -2); }
+.ip-section-handle[data-handle*="w"] { left: calc(var(--ip-handle) / -2); }
+.ip-section-handle[data-handle*="e"] { right: calc(var(--ip-handle) / -2); }
+.ip-section-handle[data-handle="nw"], .ip-section-handle[data-handle="se"] { cursor: nwse-resize; }
+.ip-section-handle[data-handle="ne"], .ip-section-handle[data-handle="sw"] { cursor: nesw-resize; }
+/* The Section tool's box while it is drawn. */
+.ip-section-draft { position: absolute; border: 2px dashed var(--ip-selected); border-radius: calc(var(--ip-radius-xl) * 2); background: color-mix(in srgb, var(--ip-selected) 6%, transparent); pointer-events: none; }
+/* Doubled attribute: it wins over the canvas's own :active cursor while a section is drawn. */
+.ip-canvas-space[data-section-tool][data-section-tool] { cursor: crosshair; }
+/* The Screens sidebar: section rows are drop targets for screen rows. */
+.ip-outline-label--group > span { display: inline-flex; align-items: center; gap: var(--ip-space-6); }
+.ip-outline-row--section .ip-outline-badge { margin-left: 0; }
+.ip-outline-group[data-drop], .ip-outline[data-drop] { outline: 2px solid var(--ip-selected); outline-offset: -2px; border-radius: var(--ip-radius-md); }

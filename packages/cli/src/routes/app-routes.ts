@@ -1,0 +1,34 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { discoverRoutes, type RouteDiscovery } from "@inspa/core";
+import { listPages } from "../static/handoff.js";
+import { isStaticProject } from "../static/project.js";
+import { isRead, reply, replyWith, type RouteFactory } from "./types.js";
+
+/**
+ * The pages of an HTML/CSS project (the HTML/CSS workflow docs page) as routes, one screen each on the canvas:
+ * `index.html` is `/`, every other page is its own file (`/pricing.html`), named by its `<title>`.
+ */
+export function staticPageRoutes(root: string): RouteDiscovery {
+  return {
+    router: "file-routes",
+    routes: listPages(root).map((file) => {
+      let title = "";
+      try {
+        title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(readFileSync(path.join(root, file), "utf8"))?.[1]?.trim() ?? "";
+      } catch {
+        /* listed a moment ago; gone now */
+      }
+      const p = file === "index.html" ? "/" : `/${file}`;
+      return { path: p, label: title || file, dynamic: false, source: "file" as const, file, line: 1 };
+    }),
+  };
+}
+
+/** `GET /api/routes` (Pages tab, #264): the app's routes from its router config, file routes or nav links. */
+export const createAppRoutesRoutes: RouteFactory = (ctx) => (req, res, path) => {
+  if (path !== "/api/routes" || !isRead(req)) return false;
+  const root = ctx.projectRoot;
+  if (!root) return reply(res, { router: "none", routes: [] });
+  return replyWith(res, () => (isStaticProject(root) ? staticPageRoutes(root) : discoverRoutes(root)));
+};

@@ -1,0 +1,936 @@
+{
+ "$comment": "Recorded by packages/next/test/record-rsc-fibers.mjs (#1729): the app-rsc fixture's /classes page, Next dev (webpack), with <Providers>{children}</Providers> in the root layout and the plugin installed. Each fiber: tag (ReactWorkTag), type (tag name or component name), the plugin's props, return (the fiber above), owner (_debugOwner: a fiber id, a Server Component by name, or null).",
+ "next": "15.5.29",
+ "react": "19.3.1",
+ "targets": {
+  "h2.dynamic-tag": 0,
+  "div.member-tag": 82,
+  "p.created": 83,
+  "section:has(> dl.keyed)": 84,
+  "p.forwarded": 86,
+  "img": 87,
+  "a.nav-link": 90,
+  "a.list-as-link": 95,
+  "h1": 101
+ },
+ "fibers": [
+  {
+   "id": 0,
+   "tag": 5,
+   "type": "h2",
+   "props": {
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:20:7",
+    "className": "dynamic-tag"
+   },
+   "return": 1,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  },
+  {
+   "id": 1,
+   "tag": 5,
+   "type": "main",
+   "props": {
+    "data-inspa-src": "app/(desk)/classes/page.tsx:15:5",
+    "data-inspa-component": "ClassesPage",
+    "className": "page"
+   },
+   "return": 2,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  },
+  {
+   "id": 2,
+   "tag": 0,
+   "type": "SegmentViewNode",
+   "props": {},
+   "return": 3,
+   "owner": null
+  },
+  {
+   "id": 3,
+   "tag": 7,
+   "type": null,
+   "props": {},
+   "return": 4,
+   "owner": 4
+  },
+  {
+   "id": 4,
+   "tag": 10,
+   "type": "LayoutRouterContext",
+   "props": {},
+   "return": 5,
+   "owner": 5
+  },
+  {
+   "id": 5,
+   "tag": 0,
+   "type": "InnerLayoutRouter",
+   "props": {},
+   "return": 6,
+   "owner": 17
+  },
+  {
+   "id": 6,
+   "tag": 1,
+   "type": "RedirectErrorBoundary",
+   "props": {},
+   "return": 7,
+   "owner": 7
+  },
+  {
+   "id": 7,
+   "tag": 0,
+   "type": "RedirectBoundary",
+   "props": {},
+   "return": 8,
+   "owner": 17
+  },
+  {
+   "id": 8,
+   "tag": 0,
+   "type": "HTTPAccessFallbackBoundary",
+   "props": {},
+   "return": 9,
+   "owner": 17
+  },
+  {
+   "id": 9,
+   "tag": 0,
+   "type": "LoadingBoundary",
+   "props": {},
+   "return": 10,
+   "owner": 17
+  },
+  {
+   "id": 10,
+   "tag": 0,
+   "type": "ErrorBoundary",
+   "props": {},
+   "return": 11,
+   "owner": 17
+  },
+  {
+   "id": 11,
+   "tag": 1,
+   "type": "InnerScrollAndFocusHandler",
+   "props": {},
+   "return": 12,
+   "owner": 12
+  },
+  {
+   "id": 12,
+   "tag": 0,
+   "type": "ScrollAndFocusHandler",
+   "props": {},
+   "return": 13,
+   "owner": 17
+  },
+  {
+   "id": 13,
+   "tag": 0,
+   "type": "RenderFromTemplateContext",
+   "props": {},
+   "return": 14,
+   "owner": null
+  },
+  {
+   "id": 14,
+   "tag": 10,
+   "type": "TemplateContext",
+   "props": {},
+   "return": 15,
+   "owner": 17
+  },
+  {
+   "id": 15,
+   "tag": 10,
+   "type": "",
+   "props": {},
+   "return": 16,
+   "owner": 16
+  },
+  {
+   "id": 16,
+   "tag": 0,
+   "type": "SegmentStateProvider",
+   "props": {},
+   "return": 17,
+   "owner": 17
+  },
+  {
+   "id": 17,
+   "tag": 0,
+   "type": "OuterLayoutRouter",
+   "props": {},
+   "return": 18,
+   "owner": null
+  },
+  {
+   "id": 18,
+   "tag": 7,
+   "type": null,
+   "props": {},
+   "return": 19,
+   "owner": 19
+  },
+  {
+   "id": 19,
+   "tag": 10,
+   "type": "LayoutRouterContext",
+   "props": {},
+   "return": 20,
+   "owner": 20
+  },
+  {
+   "id": 20,
+   "tag": 0,
+   "type": "InnerLayoutRouter",
+   "props": {},
+   "return": 21,
+   "owner": 33
+  },
+  {
+   "id": 21,
+   "tag": 1,
+   "type": "RedirectErrorBoundary",
+   "props": {},
+   "return": 22,
+   "owner": 22
+  },
+  {
+   "id": 22,
+   "tag": 0,
+   "type": "RedirectBoundary",
+   "props": {},
+   "return": 23,
+   "owner": 33
+  },
+  {
+   "id": 23,
+   "tag": 1,
+   "type": "HTTPAccessFallbackErrorBoundary",
+   "props": {},
+   "return": 24,
+   "owner": 24
+  },
+  {
+   "id": 24,
+   "tag": 0,
+   "type": "HTTPAccessFallbackBoundary",
+   "props": {},
+   "return": 25,
+   "owner": 33
+  },
+  {
+   "id": 25,
+   "tag": 0,
+   "type": "LoadingBoundary",
+   "props": {},
+   "return": 26,
+   "owner": 33
+  },
+  {
+   "id": 26,
+   "tag": 0,
+   "type": "ErrorBoundary",
+   "props": {},
+   "return": 27,
+   "owner": 33
+  },
+  {
+   "id": 27,
+   "tag": 1,
+   "type": "InnerScrollAndFocusHandler",
+   "props": {},
+   "return": 28,
+   "owner": 28
+  },
+  {
+   "id": 28,
+   "tag": 0,
+   "type": "ScrollAndFocusHandler",
+   "props": {},
+   "return": 29,
+   "owner": 33
+  },
+  {
+   "id": 29,
+   "tag": 0,
+   "type": "RenderFromTemplateContext",
+   "props": {},
+   "return": 30,
+   "owner": null
+  },
+  {
+   "id": 30,
+   "tag": 10,
+   "type": "TemplateContext",
+   "props": {},
+   "return": 31,
+   "owner": 33
+  },
+  {
+   "id": 31,
+   "tag": 10,
+   "type": "",
+   "props": {},
+   "return": 32,
+   "owner": 32
+  },
+  {
+   "id": 32,
+   "tag": 0,
+   "type": "SegmentStateProvider",
+   "props": {},
+   "return": 33,
+   "owner": 33
+  },
+  {
+   "id": 33,
+   "tag": 0,
+   "type": "OuterLayoutRouter",
+   "props": {},
+   "return": 34,
+   "owner": null
+  },
+  {
+   "id": 34,
+   "tag": 5,
+   "type": "div",
+   "props": {
+    "data-inspa-src": "app/(desk)/layout.tsx:8:5",
+    "data-inspa-component": "DeskLayout",
+    "className": "desk"
+   },
+   "return": 35,
+   "owner": {
+    "server": "DeskLayout"
+   }
+  },
+  {
+   "id": 35,
+   "tag": 7,
+   "type": null,
+   "props": {},
+   "return": 36,
+   "owner": null
+  },
+  {
+   "id": 36,
+   "tag": 0,
+   "type": "SegmentViewNode",
+   "props": {},
+   "return": 37,
+   "owner": null
+  },
+  {
+   "id": 37,
+   "tag": 10,
+   "type": "LayoutRouterContext",
+   "props": {},
+   "return": 38,
+   "owner": 38
+  },
+  {
+   "id": 38,
+   "tag": 0,
+   "type": "InnerLayoutRouter",
+   "props": {},
+   "return": 39,
+   "owner": 51
+  },
+  {
+   "id": 39,
+   "tag": 1,
+   "type": "RedirectErrorBoundary",
+   "props": {},
+   "return": 40,
+   "owner": 40
+  },
+  {
+   "id": 40,
+   "tag": 0,
+   "type": "RedirectBoundary",
+   "props": {},
+   "return": 41,
+   "owner": 51
+  },
+  {
+   "id": 41,
+   "tag": 1,
+   "type": "HTTPAccessFallbackErrorBoundary",
+   "props": {},
+   "return": 42,
+   "owner": 42
+  },
+  {
+   "id": 42,
+   "tag": 0,
+   "type": "HTTPAccessFallbackBoundary",
+   "props": {},
+   "return": 43,
+   "owner": 51
+  },
+  {
+   "id": 43,
+   "tag": 0,
+   "type": "LoadingBoundary",
+   "props": {},
+   "return": 44,
+   "owner": 51
+  },
+  {
+   "id": 44,
+   "tag": 0,
+   "type": "ErrorBoundary",
+   "props": {},
+   "return": 45,
+   "owner": 51
+  },
+  {
+   "id": 45,
+   "tag": 1,
+   "type": "InnerScrollAndFocusHandler",
+   "props": {},
+   "return": 46,
+   "owner": 46
+  },
+  {
+   "id": 46,
+   "tag": 0,
+   "type": "ScrollAndFocusHandler",
+   "props": {},
+   "return": 47,
+   "owner": 51
+  },
+  {
+   "id": 47,
+   "tag": 0,
+   "type": "RenderFromTemplateContext",
+   "props": {},
+   "return": 48,
+   "owner": null
+  },
+  {
+   "id": 48,
+   "tag": 10,
+   "type": "TemplateContext",
+   "props": {},
+   "return": 49,
+   "owner": 51
+  },
+  {
+   "id": 49,
+   "tag": 10,
+   "type": "",
+   "props": {},
+   "return": 50,
+   "owner": 50
+  },
+  {
+   "id": 50,
+   "tag": 0,
+   "type": "SegmentStateProvider",
+   "props": {},
+   "return": 51,
+   "owner": 51
+  },
+  {
+   "id": 51,
+   "tag": 0,
+   "type": "OuterLayoutRouter",
+   "props": {},
+   "return": 52,
+   "owner": null
+  },
+  {
+   "id": 52,
+   "tag": 0,
+   "type": "Providers",
+   "props": {
+    "data-inspa-usage": "app/layout.tsx:14:9"
+   },
+   "return": 53,
+   "owner": {
+    "server": "RootLayout"
+   }
+  },
+  {
+   "id": 53,
+   "tag": 27,
+   "type": "body",
+   "props": {
+    "data-inspa-src": "app/layout.tsx:13:7",
+    "data-inspa-component": "RootLayout"
+   },
+   "return": 54,
+   "owner": {
+    "server": "RootLayout"
+   }
+  },
+  {
+   "id": 54,
+   "tag": 27,
+   "type": "html",
+   "props": {
+    "data-inspa-src": "app/layout.tsx:12:5",
+    "data-inspa-component": "RootLayout"
+   },
+   "return": 55,
+   "owner": {
+    "server": "RootLayout"
+   }
+  },
+  {
+   "id": 55,
+   "tag": 7,
+   "type": null,
+   "props": {},
+   "return": 56,
+   "owner": null
+  },
+  {
+   "id": 56,
+   "tag": 0,
+   "type": "SegmentViewNode",
+   "props": {},
+   "return": 57,
+   "owner": null
+  },
+  {
+   "id": 57,
+   "tag": 0,
+   "type": "__next_root_layout_boundary__",
+   "props": {},
+   "return": 58,
+   "owner": 71
+  },
+  {
+   "id": 58,
+   "tag": 1,
+   "type": "RedirectErrorBoundary",
+   "props": {},
+   "return": 59,
+   "owner": 59
+  },
+  {
+   "id": 59,
+   "tag": 0,
+   "type": "RedirectBoundary",
+   "props": {},
+   "return": 60,
+   "owner": 71
+  },
+  {
+   "id": 60,
+   "tag": 1,
+   "type": "HTTPAccessFallbackErrorBoundary",
+   "props": {},
+   "return": 61,
+   "owner": 61
+  },
+  {
+   "id": 61,
+   "tag": 0,
+   "type": "HTTPAccessFallbackBoundary",
+   "props": {},
+   "return": 62,
+   "owner": 62
+  },
+  {
+   "id": 62,
+   "tag": 0,
+   "type": "DevRootHTTPAccessFallbackBoundary",
+   "props": {},
+   "return": 63,
+   "owner": 71
+  },
+  {
+   "id": 63,
+   "tag": 1,
+   "type": "AppDevOverlayErrorBoundary",
+   "props": {},
+   "return": 64,
+   "owner": 64
+  },
+  {
+   "id": 64,
+   "tag": 0,
+   "type": "HotReload",
+   "props": {},
+   "return": 65,
+   "owner": 71
+  },
+  {
+   "id": 65,
+   "tag": 10,
+   "type": "LayoutRouterContext",
+   "props": {},
+   "return": 66,
+   "owner": 71
+  },
+  {
+   "id": 66,
+   "tag": 10,
+   "type": "AppRouterContext",
+   "props": {},
+   "return": 67,
+   "owner": 71
+  },
+  {
+   "id": 67,
+   "tag": 10,
+   "type": "GlobalLayoutRouterContext",
+   "props": {},
+   "return": 68,
+   "owner": 71
+  },
+  {
+   "id": 68,
+   "tag": 10,
+   "type": "SearchParamsContext",
+   "props": {},
+   "return": 69,
+   "owner": 71
+  },
+  {
+   "id": 69,
+   "tag": 10,
+   "type": "PathnameContext",
+   "props": {},
+   "return": 70,
+   "owner": 71
+  },
+  {
+   "id": 70,
+   "tag": 10,
+   "type": "PathParamsContext",
+   "props": {},
+   "return": 71,
+   "owner": 71
+  },
+  {
+   "id": 71,
+   "tag": 0,
+   "type": "Router",
+   "props": {},
+   "return": 72,
+   "owner": 75
+  },
+  {
+   "id": 72,
+   "tag": 1,
+   "type": "ErrorBoundaryHandler",
+   "props": {},
+   "return": 73,
+   "owner": 73
+  },
+  {
+   "id": 73,
+   "tag": 0,
+   "type": "ErrorBoundary",
+   "props": {},
+   "return": 74,
+   "owner": 74
+  },
+  {
+   "id": 74,
+   "tag": 0,
+   "type": "RootErrorBoundary",
+   "props": {},
+   "return": 75,
+   "owner": 75
+  },
+  {
+   "id": 75,
+   "tag": 0,
+   "type": "AppRouter",
+   "props": {},
+   "return": 76,
+   "owner": 77
+  },
+  {
+   "id": 76,
+   "tag": 10,
+   "type": "",
+   "props": {},
+   "return": 77,
+   "owner": 77
+  },
+  {
+   "id": 77,
+   "tag": 0,
+   "type": "ServerRoot",
+   "props": {},
+   "return": 78,
+   "owner": null
+  },
+  {
+   "id": 78,
+   "tag": 0,
+   "type": "Root",
+   "props": {},
+   "return": 79,
+   "owner": null
+  },
+  {
+   "id": 79,
+   "tag": 10,
+   "type": "HeadManagerContext",
+   "props": {},
+   "return": 80,
+   "owner": null
+  },
+  {
+   "id": 80,
+   "tag": 8,
+   "type": null,
+   "props": {},
+   "return": 81,
+   "owner": null
+  },
+  {
+   "id": 81,
+   "tag": 3,
+   "type": null,
+   "props": {},
+   "return": null,
+   "owner": null
+  },
+  {
+   "id": 82,
+   "tag": 5,
+   "type": "div",
+   "props": {
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:21:7",
+    "className": "member-tag"
+   },
+   "return": 1,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  },
+  {
+   "id": 83,
+   "tag": 5,
+   "type": "p",
+   "props": {
+    "className": "created"
+   },
+   "return": 1,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  },
+  {
+   "id": 84,
+   "tag": 5,
+   "type": "section",
+   "props": {
+    "data-inspa-usage": "components/KeyedList.tsx:16:5"
+   },
+   "return": 85,
+   "owner": 85
+  },
+  {
+   "id": 85,
+   "tag": 0,
+   "type": "KeyedList",
+   "props": {
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:30:7"
+   },
+   "return": 1,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  },
+  {
+   "id": 86,
+   "tag": 5,
+   "type": "p",
+   "props": {
+    "data-inspa-src": "components/Callout.tsx:6:10",
+    "data-inspa-component": "Callout",
+    "className": "forwarded",
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:22:7"
+   },
+   "return": 1,
+   "owner": {
+    "server": "Callout"
+   }
+  },
+  {
+   "id": 87,
+   "tag": 5,
+   "type": "img",
+   "props": {
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:23:7"
+   },
+   "return": 88,
+   "owner": 88
+  },
+  {
+   "id": 88,
+   "tag": 11,
+   "type": "",
+   "props": {
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:23:7"
+   },
+   "return": 89,
+   "owner": 89
+  },
+  {
+   "id": 89,
+   "tag": 11,
+   "type": "",
+   "props": {
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:23:7"
+   },
+   "return": 1,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  },
+  {
+   "id": 90,
+   "tag": 5,
+   "type": "a",
+   "props": {
+    "data-inspa-usage": "app/(desk)/layout.tsx:12:11",
+    "className": "nav-link"
+   },
+   "return": 91,
+   "owner": 92
+  },
+  {
+   "id": 91,
+   "tag": 10,
+   "type": "",
+   "props": {},
+   "return": 92,
+   "owner": 92
+  },
+  {
+   "id": 92,
+   "tag": 0,
+   "type": "LinkComponent",
+   "props": {
+    "data-inspa-usage": "app/(desk)/layout.tsx:12:11",
+    "className": "nav-link"
+   },
+   "return": 93,
+   "owner": {
+    "server": "DeskLayout"
+   }
+  },
+  {
+   "id": 93,
+   "tag": 5,
+   "type": "nav",
+   "props": {
+    "data-inspa-src": "app/(desk)/layout.tsx:11:9",
+    "data-inspa-component": "DeskLayout"
+   },
+   "return": 94,
+   "owner": {
+    "server": "DeskLayout"
+   }
+  },
+  {
+   "id": 94,
+   "tag": 5,
+   "type": "header",
+   "props": {
+    "data-inspa-src": "app/(desk)/layout.tsx:9:7",
+    "data-inspa-component": "DeskLayout",
+    "className": "topbar"
+   },
+   "return": 34,
+   "owner": {
+    "server": "DeskLayout"
+   }
+  },
+  {
+   "id": 95,
+   "tag": 5,
+   "type": "a",
+   "props": {
+    "data-inspa-usage": "components/Wrappers.tsx:42:7",
+    "className": "list-as-link"
+   },
+   "return": 96,
+   "owner": 97
+  },
+  {
+   "id": 96,
+   "tag": 10,
+   "type": "",
+   "props": {},
+   "return": 97,
+   "owner": 97
+  },
+  {
+   "id": 97,
+   "tag": 0,
+   "type": "LinkComponent",
+   "props": {
+    "data-inspa-usage": "components/Wrappers.tsx:42:7",
+    "className": "list-as-link"
+   },
+   "return": 98,
+   "owner": 98
+  },
+  {
+   "id": 98,
+   "tag": 0,
+   "type": "List",
+   "props": {
+    "data-inspa-usage": "components/Wrappers.tsx:42:7",
+    "className": "list-as-link"
+   },
+   "return": 99,
+   "owner": 100
+  },
+  {
+   "id": 99,
+   "tag": 5,
+   "type": "div",
+   "props": {
+    "data-inspa-src": "components/Wrappers.tsx:36:5",
+    "data-inspa-component": "Wrappers",
+    "className": "wrappers"
+   },
+   "return": 100,
+   "owner": 100
+  },
+  {
+   "id": 100,
+   "tag": 0,
+   "type": "Wrappers",
+   "props": {
+    "data-inspa-usage": "app/(desk)/classes/page.tsx:31:7"
+   },
+   "return": 1,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  },
+  {
+   "id": 101,
+   "tag": 5,
+   "type": "h1",
+   "props": {
+    "data-inspa-src": "app/(desk)/classes/page.tsx:16:7",
+    "data-inspa-component": "ClassesPage"
+   },
+   "return": 1,
+   "owner": {
+    "server": "ClassesPage"
+   }
+  }
+ ]
+}

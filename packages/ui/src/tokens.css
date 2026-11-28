@@ -1,0 +1,359 @@
+/*
+ * Inspa design tokens (#457). The single source for every colour, size, radius and shadow in the UI.
+ * Mirrors the Inspa design system (https://claude.ai/artifact/WUzhsTENi2CiVvwWMywWFZ) and
+ * https://inspa.app/docs/design-system.html. Component CSS uses only these variables; a literal colour
+ * elsewhere is a bug (except #fff behind frames that stand in for the user's app).
+ */
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
+/* Geist Pixel (#743): the pixel cut of the same family, SIL OFL 1.1 (licence ships in node_modules/@fontsource/geist-pixel/LICENSE). */
+@import "@fontsource/geist-pixel/index.css";
+
+:root {
+  /* Scales (#897, Radix Colors method): 12 steps per hue, each step with one job.
+     1–2 grounds (app, raised/subtle) · 3–5 component rest / hover / pressed · 6–8 borders (subtle, element, strong)
+     9–10 solid fills and their hover · 11 low-contrast text · 12 high-contrast text.
+     Alpha steps (-a3, -a4) are the translucent twins of 3 and 4 for overlays that must show what is underneath.
+     Semantic tokens below map onto steps; components use the semantic names. See https://inspa.app/docs/design-system.html. */
+  --ip-gray-1: #ffffff;
+  --ip-gray-2: #f7f7f7;
+  --ip-gray-3: #f1f1f1;
+  --ip-gray-4: #ebebeb;
+  --ip-gray-5: #e4e4e4;
+  --ip-gray-6: #dedede;
+  --ip-gray-7: #c9c9c9;
+  --ip-gray-8: #b3b3b3;
+  --ip-gray-9: #8d8d8d;
+  --ip-gray-10: #7f7f7f;
+  --ip-gray-11: #5c5c5c;
+  --ip-gray-12: #141414;
+  --ip-gray-a3: rgba(0, 0, 0, 0.05);
+  --ip-gray-a4: rgba(0, 0, 0, 0.08);
+  --ip-accent-1: #fbfcff;
+  --ip-accent-2: #f4f6ff;
+  --ip-accent-3: #ebefff;
+  --ip-accent-4: #dfe6ff;
+  --ip-accent-5: #d0dbff;
+  --ip-accent-6: #bccbff;
+  --ip-accent-7: #a2b6ff;
+  --ip-accent-8: #7f97ff;
+  --ip-accent-9: #2b59ff;
+  --ip-accent-10: #1f4ae8;
+  --ip-accent-11: #2148db;
+  --ip-accent-12: #0f1d57;
+  --ip-accent-a3: rgba(43, 89, 255, 0.1);
+  --ip-accent-a4: rgba(43, 89, 255, 0.14);
+
+  /* Grounds */
+  --ip-bg: var(--ip-gray-1);
+  --ip-bg-raised: var(--ip-gray-2);
+  --ip-canvas: var(--ip-gray-4);
+  /* Controls (Ink, #1324): a control is a fill with no outline. Rest, hover, pressed; --ip-raise is the raised chip
+     in a segmented control and the switch thumb. */
+  --ip-fill: var(--ip-gray-3);
+  --ip-fill-hover: var(--ip-gray-4);
+  --ip-fill-pressed: var(--ip-gray-5);
+  --ip-raise: var(--ip-gray-1);
+  /* Lines */
+  --ip-border: var(--ip-gray-6);
+  --ip-border-strong: var(--ip-gray-7);
+  /* Text */
+  --ip-text: var(--ip-gray-12);
+  --ip-text-2: var(--ip-gray-11);
+  --ip-muted: var(--ip-gray-11);
+  /* Interaction. Ink (#1324): the primary action is ink, not the accent. The accent means "selected" and nothing else. */
+  --ip-primary: var(--ip-gray-12);
+  --ip-primary-hover: #333333;
+  --ip-on-primary: var(--ip-gray-1);
+  --ip-hover: var(--ip-gray-a3);
+  --ip-selected: var(--ip-accent-a4);
+  --ip-accent: var(--ip-accent-9);
+  --ip-accent-hover: var(--ip-accent-10);
+  --ip-accent-text: var(--ip-accent-11);
+  --ip-accent-soft: var(--ip-accent-a3);
+  --ip-on-accent: #ffffff;
+  /* The agent (Ink, #1324): --ip-agent is its solid colour (the working dot, an agent badge); the three spark stops
+     are the logo's violet, cyan and pink, used only as a stroke around whatever the agent is making (spark.css)
+     and as the lit handles of the live mark. The foil stops are the Sticker's fill, the same in both themes. */
+  --ip-agent: #be185d;
+  --ip-agent-soft: rgba(219, 39, 119, 0.1);
+  --ip-spark-1: #7c3aed;
+  --ip-spark-2: #0891b2;
+  --ip-spark-3: #db2777;
+  --ip-foil-1: #d8c9ff;
+  --ip-foil-2: #b5eef8;
+  --ip-foil-3: #ffc4e2;
+  --ip-foil-ink: #141414;
+  /* State */
+  --ip-ok: #1e7a4a;
+  --ip-ok-soft: rgba(30, 122, 74, 0.1);
+  --ip-warn: #9a5b00;
+  --ip-warn-soft: rgba(154, 91, 0, 0.1);
+  --ip-danger: #b42318;
+  --ip-danger-soft: rgba(180, 35, 24, 0.1);
+  /* Inverse surfaces and scrims */
+  --ip-inverse-bg: var(--ip-gray-12);
+  --ip-inverse-text: var(--ip-gray-1);
+  --ip-scrim: rgba(0, 0, 0, 0.32);
+  /* Roles with their own hue: designer notes, components in Layers, text-search highlights */
+  --ip-note: #c2410c;
+  --ip-component: #6d28d9;
+  --ip-highlight: rgba(255, 200, 0, 0.35);
+  /* Code syntax (diff viewer, #781): Y2K hues (lime-leaning green, violet, pink, cyan, blue), each at least
+     4.5:1 on --ip-bg, --ip-bg-raised and both diff row tints (tokens.diff.test.ts checks it). */
+  --ip-syntax-string: #3d6b0b;
+  --ip-syntax-keyword: #6d28d9;
+  --ip-syntax-number: #b0144f;
+  --ip-syntax-tag: #0a6475;
+  --ip-syntax-attr: #1d4ed8;
+  /* Diff rows (#781): soft teal for added, soft pink for removed. Teal vs pink stays distinct under
+     red-green colour blindness; the +/- gutter carries the meaning without colour. */
+  --ip-diff-add-bg: rgba(20, 160, 140, 0.12);
+  --ip-diff-del-bg: rgba(236, 72, 153, 0.12);
+
+  /* Type */
+  --ip-font: "Geist Variable", "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ip-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Pixel accents only (#743): empty-state headings, the logo wordmark, badges/counters, keyboard hints.
+     Never body text or inputs; kit.css lists every selector that uses it. Falls back to Geist Mono. */
+  --ip-font-pixel: "Geist Pixel", "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+  --ip-fs-xs: 11px;
+  --ip-fs-sm: 12px;
+  --ip-fs-md: 13px;
+  --ip-fs-lg: 15px;
+  --ip-fs-xl: 18px;
+  --ip-fs-2xl: 24px;
+  --ip-fs-3xl: 32px;
+  /* Pro-tool type scale (#898): 11 labels and captions, 12 base UI text (body), 13 panel titles,
+     15+ only for dialog and empty-state titles. Each step has its line height. */
+  --ip-lh-xs: 14px;
+  --ip-lh-sm: 16px;
+  --ip-lh-md: 18px;
+  --ip-lh-lg: 20px;
+
+  /* Space (4px grid) */
+  --ip-space-2: 2px;
+  --ip-space-4: 4px;
+  --ip-space-6: 6px;
+  --ip-space-8: 8px;
+  --ip-space-12: 12px;
+  --ip-space-16: 16px;
+  --ip-space-24: 24px;
+  --ip-space-32: 32px;
+
+  /* Radius */
+  --ip-radius-sm: 4px;
+  --ip-radius-md: 6px;
+  --ip-radius-lg: 10px;
+  --ip-radius-xl: 14px;
+  --ip-radius-full: 999px;
+
+  /* Controls (#898): 24 inline, 28 default, 32 prominent; kit.css heights use only these. */
+  --ip-control-sm: 24px;
+  --ip-control-md: 28px;
+  --ip-control-lg: 32px;
+  --ip-icon: 16px;
+  --ip-bar: 40px;
+
+  /* Panels (#898): default side-panel widths; Workspace's PANEL_LEFT/PANEL_RIGHT mirror them. */
+  --ip-panel-left: 248px;
+  --ip-panel-right: 304px;
+
+  /* Rows and panel padding (#1151): every left-panel list row (Layers, Pages, Components, Tokens, Library detail,
+     History) is one 28px row, like Figma's layers; panel bodies inset 8px top/bottom and 12px left/right. */
+  --ip-row: 28px;
+  --ip-panel-pad-x: 12px;
+  --ip-panel-pad-y: 8px;
+
+  /* Elevation: only for things that float over the canvas */
+  --ip-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --ip-shadow-md: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 6px 20px rgba(0, 0, 0, 0.1);
+  --ip-shadow-lg: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 24px 64px rgba(0, 0, 0, 0.18);
+  /* Focus (#777): a two-tone ring, an inner band of ground then an outer band of high-contrast accent, so it
+     reads on gradients, glass and selected rows alike. --ip-focus-outer keeps 3:1 against --ip-bg, --ip-bg-raised,
+     --ip-canvas and the inner band in every theme (tokens.accents.test.ts). The inset variant draws inside the
+     box for controls in tight rows (Layers, Tokens) where an outer ring would be clipped or hit the neighbours. */
+  --ip-focus-inner: var(--ip-bg);
+  --ip-focus-outer: var(--ip-accent);
+  --ip-focus-ring: 0 0 0 2px var(--ip-focus-inner), 0 0 0 4px var(--ip-focus-outer);
+  --ip-focus-ring-inset: inset 0 0 0 2px var(--ip-focus-outer), inset 0 0 0 3px var(--ip-focus-inner);
+  /* Motion (#744): durations and easings for every transition and animation (motion.css).
+     Only transform and opacity move; prefers-reduced-motion zeroes the durations below. */
+  --dur-instant: 80ms;
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-orbit: 2400ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.3, 0, 0, 1.15);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* The spark sweep over a successful Hand off, in the three spark stops. */
+  --ip-shimmer: linear-gradient(100deg, transparent 20%, rgba(124, 58, 237, 0.22) 38%, rgba(8, 145, 178, 0.22) 50%, rgba(219, 39, 119, 0.22) 62%, transparent 80%);
+
+  color-scheme: light;
+}
+
+/* Reduced motion (#744): every duration collapses to 0, so nothing glides, eases or shimmers. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 0ms;
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+  }
+}
+
+/* Dark: same roles, tuned values; follows the OS setting. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Scales (#897): same step roles as light, values tuned for a dark ground. Custom properties that
+       alias another resolve where they are declared, so the semantic aliases are re-declared here too. */
+    --ip-gray-1: #1a1a1a;
+    --ip-gray-2: #202020;
+    --ip-gray-3: #272727;
+    --ip-gray-4: #303030;
+    --ip-gray-5: #363636;
+    --ip-gray-6: #3a3a3a;
+    --ip-gray-7: #474747;
+    --ip-gray-8: #5e5e5e;
+    --ip-gray-9: #6e6e6e;
+    --ip-gray-10: #7b7b7b;
+    --ip-gray-11: #b0b0b0;
+    --ip-gray-12: #f0f0f0;
+    --ip-gray-a3: rgba(255, 255, 255, 0.07);
+    --ip-gray-a4: rgba(255, 255, 255, 0.09);
+    --ip-accent-1: #0e1120;
+    --ip-accent-2: #121831;
+    --ip-accent-3: #17234f;
+    --ip-accent-4: #1b2b66;
+    --ip-accent-5: #213478;
+    --ip-accent-6: #2a3f8c;
+    --ip-accent-7: #3550a8;
+    --ip-accent-8: #4363d1;
+    --ip-accent-9: #3d66ff;
+    --ip-accent-10: #2b59ff;
+    --ip-accent-11: #8fa8ff;
+    --ip-accent-12: #d9e2ff;
+    --ip-accent-a3: rgba(91, 127, 255, 0.16);
+    --ip-accent-a4: rgba(91, 127, 255, 0.22);
+    --ip-bg: var(--ip-gray-1);
+    --ip-bg-raised: var(--ip-gray-2);
+    /* In dark the canvas is darker than the panels, so a light app frame is the brightest thing on screen. */
+    --ip-canvas: #0e0e0e;
+    --ip-fill: var(--ip-gray-3);
+    --ip-fill-hover: var(--ip-gray-4);
+    --ip-fill-pressed: var(--ip-gray-5);
+    --ip-raise: var(--ip-gray-6);
+    --ip-primary: var(--ip-gray-12);
+    --ip-primary-hover: #ffffff;
+    --ip-on-primary: var(--ip-gray-1);
+    --ip-agent: #f472b6;
+    --ip-agent-soft: rgba(244, 114, 182, 0.14);
+    --ip-spark-1: #a78bfa;
+    --ip-spark-2: #22d3ee;
+    --ip-spark-3: #f472b6;
+    --ip-border: var(--ip-gray-6);
+    --ip-border-strong: var(--ip-gray-7);
+    --ip-text: var(--ip-gray-12);
+    --ip-text-2: var(--ip-gray-11);
+    --ip-muted: var(--ip-gray-11);
+    --ip-hover: var(--ip-gray-a3);
+    --ip-selected: var(--ip-accent-a4);
+    --ip-accent: var(--ip-accent-9);
+    --ip-accent-hover: var(--ip-accent-10);
+    --ip-accent-text: var(--ip-accent-11);
+    --ip-accent-soft: var(--ip-accent-a3);
+    /* The dark accent is only 3.6:1 on the canvas; the ring takes the lighter accent text hue instead. */
+    --ip-focus-outer: var(--ip-accent-text);
+    --ip-ok: #3ccf91;
+    --ip-ok-soft: rgba(60, 207, 145, 0.14);
+    --ip-warn: #f5b84a;
+    --ip-warn-soft: rgba(245, 184, 74, 0.14);
+    --ip-danger: #ff6b5c;
+    --ip-danger-soft: rgba(255, 107, 92, 0.14);
+    --ip-inverse-bg: var(--ip-gray-12);
+    --ip-inverse-text: var(--ip-gray-1);
+    --ip-scrim: rgba(0, 0, 0, 0.6);
+    --ip-component: #a78bfa;
+    --ip-syntax-string: #a3e635;
+    --ip-syntax-keyword: #c4b5fd;
+    --ip-syntax-number: #f9a8d4;
+    --ip-syntax-tag: #67e8f9;
+    --ip-syntax-attr: #93c5fd;
+    --ip-diff-add-bg: rgba(45, 212, 191, 0.14);
+    --ip-diff-del-bg: rgba(244, 114, 182, 0.14);
+    --ip-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --ip-shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 8px 24px rgba(0, 0, 0, 0.5);
+    --ip-shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 24px 64px rgba(0, 0, 0, 0.6);
+    --ip-shimmer: linear-gradient(100deg, transparent 20%, rgba(167, 139, 250, 0.24) 38%, rgba(34, 211, 238, 0.24) 50%, rgba(244, 114, 182, 0.26) 62%, transparent 80%);
+    color-scheme: dark;
+  }
+}
+
+/* Present mode (#331) is always dark, whatever the OS theme: a black stage that frames the app. */
+.ip-present {
+  --ip-present-stage: #000000;
+  /* The dark gray scale (#897), the same values as the dark theme, and the aliases that read it. */
+  --ip-gray-1: #1a1a1a;
+  --ip-gray-2: #202020;
+  --ip-gray-3: #272727;
+  --ip-gray-4: #303030;
+  --ip-gray-5: #363636;
+  --ip-gray-6: #3a3a3a;
+  --ip-gray-7: #474747;
+  --ip-gray-8: #5e5e5e;
+  --ip-gray-9: #6e6e6e;
+  --ip-gray-10: #7b7b7b;
+  --ip-gray-11: #b0b0b0;
+  --ip-gray-12: #f0f0f0;
+  --ip-gray-a3: rgba(255, 255, 255, 0.07);
+  --ip-gray-a4: rgba(255, 255, 255, 0.09);
+  --ip-bg: var(--ip-gray-1);
+  --ip-bg-raised: var(--ip-gray-2);
+  --ip-canvas: #0e0e0e;
+  --ip-fill: var(--ip-gray-3);
+  --ip-fill-hover: var(--ip-gray-4);
+  --ip-fill-pressed: var(--ip-gray-5);
+  --ip-raise: var(--ip-gray-6);
+  --ip-primary: var(--ip-gray-12);
+  --ip-primary-hover: #ffffff;
+  --ip-on-primary: var(--ip-gray-1);
+  --ip-border: var(--ip-gray-6);
+  --ip-border-strong: var(--ip-gray-7);
+  --ip-text: var(--ip-gray-12);
+  --ip-text-2: var(--ip-gray-11);
+  --ip-muted: var(--ip-gray-11);
+  --ip-hover: var(--ip-gray-a3);
+  /* The ring tokens are computed on :root, so the always-dark stage redeclares them with its own ground. */
+  --ip-focus-inner: var(--ip-bg);
+  --ip-focus-outer: #8fa8ff;
+  --ip-focus-ring: 0 0 0 2px var(--ip-focus-inner), 0 0 0 4px var(--ip-focus-outer);
+  --ip-focus-ring-inset: inset 0 0 0 2px var(--ip-focus-outer), inset 0 0 0 3px var(--ip-focus-inner);
+  color-scheme: dark;
+}
+
+/*
+ * Stacking scale (#1236). Every z-index above 2 in the UI CSS takes one of these; local stacking inside
+ * one component (-1, 0, 1, 2) stays literal. Lowest to highest:
+ *   raised          5           drop zones and other in-canvas layers above the frame
+ *   canvas-overlay  10          canvas toolbars and floating panels (screen settings, flows)
+ *   canvas-panel    20          floating panels that must sit over the canvas overlays (Page audit)
+ *   sheet           50          modal sheets with a scrim (command palette, visual compare)
+ *   fullscreen      1000        full-screen takeovers (full-screen board, diff viewer)
+ *   popover         1100        menus, selects, popovers: Base UI portalled popups (#899) use this
+ *   toast           1200        transient status toasts
+ *   tooltip         1300        tooltips, above any popover they describe
+ *   present         2147483000  Present mode (#331) covers the whole app, chrome included
+ *   max             2147483647  drag ghosts; nothing goes above
+ * Values keep the order the literals had before this scale, so nothing moved.
+ */
+:root {
+  --ip-z-raised: 5;
+  --ip-z-canvas-overlay: 10;
+  --ip-z-canvas-panel: 20;
+  --ip-z-sheet: 50;
+  --ip-z-fullscreen: 1000;
+  --ip-z-popover: 1100;
+  --ip-z-toast: 1200;
+  --ip-z-tooltip: 1300;
+  --ip-z-present: 2147483000;
+  --ip-z-max: 2147483647;
+}

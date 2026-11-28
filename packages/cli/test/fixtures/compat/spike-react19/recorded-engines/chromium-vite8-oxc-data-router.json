@@ -1,0 +1,106 @@
+{
+ "toolchain": "Vite 8.3.8 + @vitejs/plugin-react 6.3.0 (oxc compiles the JSX), React 19.3.1, react-router 8.5.1: the fixture scripts/compat/test/fixtures/vite-react19-data-router, zero-config (through the Inspa proxy)",
+ "engine": "Chromium 153.0.8010.12 (Playwright 1.63), the page in the Inspa editor's app frame",
+ "expected": {
+  "c01": {
+   "kind": "host",
+   "element": "div.marketing",
+   "where": "src/layouts/MarketingLayout.tsx:6:5",
+   "route": "/"
+  },
+  "c02": {
+   "kind": "host",
+   "element": "a",
+   "where": "src/layouts/MarketingLayout.tsx:25:9",
+   "route": "/"
+  },
+  "c03": {
+   "kind": "host",
+   "element": "div.auth",
+   "where": "src/layouts/AuthLayout.tsx:5:5",
+   "route": "/login"
+  },
+  "c04": {
+   "kind": "host",
+   "element": "span.field-label",
+   "where": "src/ui/TextField.tsx:8:7",
+   "route": "/login"
+  },
+  "c05": {
+   "kind": "host",
+   "element": "div.shell",
+   "where": "src/layouts/AppShell.tsx:6:5",
+   "route": "/app"
+  },
+  "c06": {
+   "kind": "host",
+   "element": "li.row",
+   "where": "src/pages/DashboardPage.tsx:15:11",
+   "route": "/app"
+  },
+  "c07": {
+   "kind": "host",
+   "element": "div.shell",
+   "where": "src/layouts/AppShell.tsx:6:5",
+   "route": "/app/projects/harbor"
+  },
+  "c08": {
+   "kind": "host",
+   "element": "main.shell-main",
+   "where": "src/layouts/AppShell.tsx:20:7",
+   "route": "/app/projects/harbor"
+  },
+  "c09": {
+   "kind": "host",
+   "element": "div.shell",
+   "where": "src/layouts/AppShell.tsx:6:5",
+   "route": "/app/settings"
+  },
+  "c10": {
+   "kind": "host",
+   "element": "path",
+   "where": "src/ui/Icon.tsx:11:7",
+   "route": "/app/settings"
+  },
+  "c11": {
+   "kind": "host",
+   "element": "button.button",
+   "where": "src/ui/Button.tsx:8:5",
+   "route": "/app/settings"
+  },
+  "c12": {
+   "kind": "host",
+   "element": "p.not-found",
+   "where": "src/router.tsx:49:14",
+   "route": "/nope"
+  },
+  "c13": {
+   "kind": "host",
+   "element": "p.not-found",
+   "where": "src/router.tsx:49:14",
+   "route": "/nope"
+  },
+  "c14": {
+   "kind": "host",
+   "element": "p.not-found",
+   "where": "src/router.tsx:49:14",
+   "route": "/nope"
+  }
+ },
+ "stacks": {
+  "c01": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at MarketingLayout (http://127.0.0.1:5173/src/layouts/MarketingLayout.tsx:6:25)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c02": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at MarketingLayout (http://127.0.0.1:5173/src/layouts/MarketingLayout.tsx:69:31)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c03": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at AuthLayout (http://127.0.0.1:5173/src/layouts/AuthLayout.tsx:5:25)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c04": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at TextField (http://127.0.0.1:5173/src/ui/TextField.tsx:7:30)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateForwardRef (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5594:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6452:21)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c05": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at AppShell (http://127.0.0.1:5173/src/layouts/AppShell.tsx:6:25)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c06": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:56\n    at Array.map (<anonymous>)\n    at DashboardPage (http://127.0.0.1:5173/src/pages/DashboardPage.tsx:33:23)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)",
+  "c07": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at AppShell (http://127.0.0.1:5173/src/layouts/AppShell.tsx:6:25)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c08": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at AppShell (http://127.0.0.1:5173/src/layouts/AppShell.tsx:75:29)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c09": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at AppShell (http://127.0.0.1:5173/src/layouts/AppShell.tsx:6:25)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c10": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at Icon (http://127.0.0.1:5173/src/ui/Icon.tsx:18:29)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c11": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at Button (http://127.0.0.1:5173/src/ui/Button.tsx:5:25)\n    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:14139:12)\n    at renderWithHooksAgain (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4454:16)\n    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:4403:17)\n    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:5772:16)\n    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:6388:20)\n    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:941:66)\n    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=af0c6b01:9145:92)",
+  "c12": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at http://127.0.0.1:5173/src/router.tsx:105:28",
+  "c13": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at http://127.0.0.1:5173/src/router.tsx:105:28",
+  "c14": "Error: react-stack-top-frame\n    at exports.jsxDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=af0c6b01&inspa-raw:196:25)\n    at __inspaJsxDEV (http://127.0.0.1:5173/__inspa/early.js:26:38)\n    at http://127.0.0.1:5173/src/router.tsx:105:28"
+ }
+}

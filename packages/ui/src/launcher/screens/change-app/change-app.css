@@ -1,0 +1,6 @@
+/* "Change app" (#1608): one small line per monorepo under the recent projects. Tokens only; the control is a kit class. */
+.ipl-section[data-screen="change-app"]:empty { display: none; }
+.ipl-change-app-list { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0 var(--ip-space-8); list-style: none; }
+.ipl-change-app-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4) var(--ip-space-8); min-width: 0; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-md); color: var(--ip-text-2); }
+.ipl-change-app-text { min-width: 0; overflow-wrap: anywhere; }
+.ipl-change-app-name { font-weight: 600; color: var(--ip-text); }

@@ -1,0 +1,11 @@
+{
+  "node": {
+    "version": "24.22.2",
+    "note": "Node 24 is the active LTS (22 goes end-of-life 2027-04-30). Checksums from https://nodejs.org/dist/v24.22.2/SHASUMS256.txt",
+    "sha256": {
+      "aarch64-apple-darwin": "1f5ac075be50bed4780ea3be19a007fda95ea4d527d28d76d0b91de47d915115",
+      "x86_64-apple-darwin": "6965578fd823e72c1b5387f5ab84cb25368f886e02eb8779e6f0fce6b91c27b7",
+      "x86_64-pc-windows-msvc": "ca1bff5d8ead13c9f2ea404a176db46bd430704d5b5113734049fa365e7799e2"
+    }
+  }
+}

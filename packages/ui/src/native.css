@@ -1,0 +1,35 @@
+/*
+ * Native details (#1238): browser defaults that show through a pro tool.
+ * Scrollbars, text selection, caret, autofill and number spinners take our tokens.
+ * Applies to the UI document only; the user's app in the frame/iframe is a separate document.
+ */
+/* allow-accent: 2 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+
+/* Scrollbars: thin and themed. Firefox/Chromium use the standard properties, Safari/WebKit the pseudo-elements. */
+* { scrollbar-width: thin; scrollbar-color: var(--ip-border-strong) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--ip-border-strong); border-radius: var(--ip-radius-full);
+  border: 2px solid transparent; background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: var(--ip-muted); }
+
+/* Text selection: our selected tint with body text, readable in both themes. */
+::selection { background: var(--ip-selected); color: var(--ip-text); }
+
+/* Caret follows the accent. */
+input, textarea, [contenteditable="true"] { caret-color: var(--ip-accent); }
+
+/* Autofill: keep our field background and text colour instead of the browser's yellow. */
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus,
+textarea:-webkit-autofill, select:-webkit-autofill {
+  -webkit-text-fill-color: var(--ip-text);
+  box-shadow: 0 0 0 1000px var(--ip-bg) inset;
+  caret-color: var(--ip-accent);
+}
+
+/* Number fields (Inspector, box model): no spin buttons; arrow keys still step the value. */
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

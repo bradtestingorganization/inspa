@@ -1,0 +1,64 @@
+{
+  "name": "@inspa/core",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Inspa core: agent adapter interface, context builder, variants/worktrees, handoff.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./webpack-runtime": {
+      "types": "./dist/webpack-runtime-ast.d.ts",
+      "import": "./dist/webpack-runtime-ast.js"
+    },
+    "./guardrails": {
+      "types": "./dist/guardrails/offSystem.d.ts",
+      "import": "./dist/guardrails/offSystem.js"
+    },
+    "./contrast": {
+      "types": "./dist/guardrails/contrast.d.ts",
+      "import": "./dist/guardrails/contrast.js"
+    },
+    "./naming": {
+      "types": "./dist/naming.d.ts",
+      "import": "./dist/naming.js"
+    },
+    "./timing": {
+      "types": "./dist/edit/timing.d.ts",
+      "import": "./dist/edit/timing.js"
+    },
+    "./tickets": {
+      "types": "./dist/tickets.d.ts",
+      "import": "./dist/tickets.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json",
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. packages/core",
+    "try-agent": "tsc -p tsconfig.json && node dist/try-agent-cli.js",
+    "fix-barrel": "node scripts/fix-barrel.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.318",
+    "@openai/codex-sdk": "^0.167.0",
+    "playwright": "~1.63.0",
+    "typescript": "~5.9.3"
+  }
+}

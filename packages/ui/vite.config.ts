@@ -1,0 +1,44 @@
+import react from "@vitejs/plugin-react";
+import { build, defineConfig, type Plugin } from "vite";
+import { protocolAlias } from "./protocolAlias.js";
+
+/**
+ * The launcher page (#1465): `launcher.html` is built into the same dist/ right after the editor, as a build
+ * of its own. A second `input` in one build would move React and the kit into a chunk both pages share, and
+ * the editor's bundle (its entry, its size) must not change because the launcher exists.
+ */
+function launcherPage(): Plugin {
+  let root = "";
+  return {
+    name: "inspa-launcher-page",
+    apply: "build",
+    configResolved(config) {
+      root = config.root;
+    },
+    async closeBundle() {
+      await build({
+        root,
+        configFile: false,
+        plugins: [react()],
+        resolve: { alias: protocolAlias },
+        build: {
+          emptyOutDir: false,
+          copyPublicDir: false,
+          rolldownOptions: { input: "launcher.html" },
+          license: { fileName: "THIRD-PARTY-NOTICES.launcher.md" },
+        },
+      });
+    },
+  };
+}
+
+/**
+ * The bundle carries third-party code (React and the rest) whose licences require their notices to travel with it,
+ * and the minifier drops the licence comments: Vite writes them, one entry per bundled package, next to the bundle
+ * (#1671). Inspa itself is under the repository's proprietary LICENSE, shipped beside dist/.
+ */
+export default defineConfig({
+  plugins: [react(), launcherPage()],
+  resolve: { alias: protocolAlias },
+  build: { license: { fileName: "THIRD-PARTY-NOTICES.md" } },
+});

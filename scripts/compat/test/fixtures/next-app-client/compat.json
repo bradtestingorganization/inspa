@@ -1,0 +1,142 @@
+{
+  "$comment": "Next.js 15 App Router (webpack) + React 19 with no Inspa plugin (#1431). title, lede and footer-link are rendered by the Server Component app/page.tsx (`server: true`: without the plugin they must select nothing, #1433); the other 17 by Client Components, and the edit is on a Client Component's text. Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports.",
+  "schemaVersion": 1,
+  "name": "next-app-client",
+  "labels": {
+    "framework": "next",
+    "router": "app",
+    "bundler": "next 15 (webpack)",
+    "react": "19",
+    "compiler": "swc"
+  },
+  "route": "/",
+  "browsers": [
+    "chromium",
+    "firefox",
+    "webkit"
+  ],
+  "modes": {
+    "plugin": {
+      "via": "plugin",
+      "copy": [
+        "@inspa/next"
+      ],
+      "files": {
+        "next.config.mjs": "plugin/next.config.mjs",
+        "app/layout.tsx": "plugin/layout.tsx"
+      }
+    },
+    "zero-config": {
+      "via": "proxy"
+    }
+  },
+  "elements": [
+    {
+      "id": "title",
+      "selector": "h1",
+      "source": "app/page.tsx:10:9",
+      "server": true
+    },
+    {
+      "id": "lede",
+      "selector": "p.lede",
+      "source": "app/page.tsx:11:9",
+      "server": true
+    },
+    {
+      "id": "hint",
+      "selector": "p.hint",
+      "source": "components/ProjectBoard.tsx:19:75"
+    },
+    {
+      "id": "footer-link",
+      "selector": "footer a[href=\"#top\"]",
+      "source": "app/page.tsx:15:9",
+      "server": true
+    },
+    {
+      "id": "filter-label",
+      "selector": "span.field-label",
+      "source": "components/ui/TextField.tsx:10:7"
+    },
+    {
+      "id": "filter-input",
+      "selector": "input.field-input",
+      "source": "components/ui/TextField.tsx:11:7"
+    },
+    {
+      "id": "list-heading",
+      "selector": "section[aria-label=\"Projects\"] h2",
+      "source": "components/ProjectList.tsx:16:7"
+    },
+    {
+      "id": "row-last",
+      "selector": "li.row:has-text(\"Atlas onboarding\")",
+      "source": "components/ProjectList.tsx:19:11"
+    },
+    {
+      "id": "row-name-first",
+      "selector": "span.row-name:text-is(\"Harbor redesign\")",
+      "source": "components/ProjectList.tsx:20:13"
+    },
+    {
+      "id": "row-name-second",
+      "selector": "span.row-name:text-is(\"Ledger export\")",
+      "source": "components/ProjectList.tsx:20:13"
+    },
+    {
+      "id": "badge-active",
+      "selector": "span.badge-active >> nth=0",
+      "source": "components/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "badge-paused",
+      "selector": "span.badge-paused",
+      "source": "components/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "open-button",
+      "selector": "role=button[name=\"Open Ledger export\"]",
+      "source": "components/ui/Button.tsx:10:5"
+    },
+    {
+      "id": "close-button",
+      "selector": "role=button[name=\"Close\"]",
+      "source": "components/ui/Button.tsx:10:5"
+    },
+    {
+      "id": "detail-title",
+      "selector": "h2.detail-title",
+      "source": "components/ProjectDetail.tsx:19:7"
+    },
+    {
+      "id": "owner-term",
+      "selector": "dt:text-is(\"Owner\")",
+      "source": "components/ProjectDetail.tsx:22:11"
+    },
+    {
+      "id": "owner-value",
+      "selector": "dd:text-is(\"Mina Okafor\")",
+      "source": "components/ProjectDetail.tsx:23:11"
+    },
+    {
+      "id": "tasks-term",
+      "selector": "dt:text-is(\"Tasks\")",
+      "source": "components/ProjectDetail.tsx:9:7"
+    },
+    {
+      "id": "task-first",
+      "selector": "ol.tasks li >> nth=0",
+      "source": "components/ProjectDetail.tsx:30:13"
+    },
+    {
+      "id": "task-second",
+      "selector": "ol.tasks li >> nth=1",
+      "source": "components/ProjectDetail.tsx:30:13"
+    }
+  ],
+  "edit": {
+    "element": "list-heading",
+    "text": "Renamed by compat"
+  }
+}

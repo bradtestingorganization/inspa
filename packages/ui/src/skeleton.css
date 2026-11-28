@@ -1,0 +1,47 @@
+/*
+ * Skeleton placeholders (#1152, for #907). Neutral bars from the semantic tokens; a subtle shimmer
+ * built on the motion tokens (#744) that only runs under `prefers-reduced-motion: no-preference`
+ * (and tokens.css zeroes the durations under `reduce` as well). Only transform moves.
+ * No gaps, margins or padding on the container or rows: the container is exactly count × row height
+ * (set inline by <SkeletonRows>), so swapping in real rows of that height causes no layout shift.
+ */
+.ip-skeleton-rows {
+  display: flex; flex-direction: column;
+  margin: 0; padding: 0; gap: 0; overflow: hidden;
+}
+
+.ip-skeleton-row {
+  display: flex; align-items: center; flex: none;
+  block-size: var(--ip-skel-row, var(--ip-control-md));
+  margin: 0; padding: 0 var(--ip-space-8);
+  box-sizing: border-box;
+}
+
+.ip-skeleton {
+  display: block; position: relative; overflow: hidden; flex: none;
+  block-size: 40%; max-inline-size: 100%;
+  border-radius: var(--ip-radius-sm);
+  background: var(--ip-border);
+  isolation: isolate;
+}
+
+.ip-skeleton-row > .ip-skeleton { min-block-size: var(--ip-space-8); }
+
+.ip-skeleton::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--ip-hover), transparent);
+  transform: translateX(-100%);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ip-skeleton::after {
+    opacity: 1;
+    animation: ip-skeleton-shimmer calc(var(--dur-base) * 7) var(--ease-standard) infinite;
+  }
+}
+
+@keyframes ip-skeleton-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}

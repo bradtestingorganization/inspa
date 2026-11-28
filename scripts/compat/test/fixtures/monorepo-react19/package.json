@@ -1,0 +1,10 @@
+{
+  "name": "compat-monorepo-react19",
+  "version": "0.0.0",
+  "description": "Compat fixture: an npm workspace whose app (apps/web) uses a Button from a sibling package (packages/ui).",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

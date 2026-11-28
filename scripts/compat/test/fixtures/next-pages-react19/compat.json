@@ -1,0 +1,134 @@
+{
+  "$comment": "Next.js 15 Pages Router + React 19 with no Inspa plugin (#1430). Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports.",
+  "schemaVersion": 1,
+  "name": "next-pages-react19",
+  "labels": {
+    "framework": "next",
+    "router": "pages",
+    "bundler": "next 15 (webpack)",
+    "react": "19",
+    "compiler": "swc"
+  },
+  "route": "/",
+  "modes": {
+    "plugin": {
+      "via": "plugin",
+      "copy": [
+        "@inspa/next"
+      ],
+      "files": {
+        "next.config.mjs": "plugin/next.config.mjs",
+        "pages/_app.tsx": "plugin/_app.tsx"
+      }
+    },
+    "zero-config": {
+      "via": "proxy"
+    }
+  },
+  "elements": [
+    {
+      "id": "title",
+      "selector": "h1",
+      "source": "pages/index.tsx:21:9"
+    },
+    {
+      "id": "lede",
+      "selector": "p.lede",
+      "source": "pages/index.tsx:22:9"
+    },
+    {
+      "id": "hint",
+      "selector": "p.hint",
+      "source": "pages/index.tsx:25:75"
+    },
+    {
+      "id": "footer-link",
+      "selector": "footer a[href=\"#top\"]",
+      "source": "pages/index.tsx:29:9"
+    },
+    {
+      "id": "filter-label",
+      "selector": "span.field-label",
+      "source": "components/ui/TextField.tsx:8:7"
+    },
+    {
+      "id": "filter-input",
+      "selector": "input.field-input",
+      "source": "components/ui/TextField.tsx:9:7"
+    },
+    {
+      "id": "list-heading",
+      "selector": "section[aria-label=\"Projects\"] h2",
+      "source": "components/ProjectList.tsx:14:7"
+    },
+    {
+      "id": "row-last",
+      "selector": "li.row:has-text(\"Atlas onboarding\")",
+      "source": "components/ProjectList.tsx:17:11"
+    },
+    {
+      "id": "row-name-first",
+      "selector": "span.row-name:text-is(\"Harbor redesign\")",
+      "source": "components/ProjectList.tsx:18:13"
+    },
+    {
+      "id": "row-name-second",
+      "selector": "span.row-name:text-is(\"Ledger export\")",
+      "source": "components/ProjectList.tsx:18:13"
+    },
+    {
+      "id": "badge-active",
+      "selector": "span.badge-active >> nth=0",
+      "source": "components/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "badge-paused",
+      "selector": "span.badge-paused",
+      "source": "components/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "open-button",
+      "selector": "role=button[name=\"Open Ledger export\"]",
+      "source": "components/ui/Button.tsx:8:5"
+    },
+    {
+      "id": "close-button",
+      "selector": "role=button[name=\"Close\"]",
+      "source": "components/ui/Button.tsx:8:5"
+    },
+    {
+      "id": "detail-title",
+      "selector": "h2.detail-title",
+      "source": "components/ProjectDetail.tsx:17:7"
+    },
+    {
+      "id": "owner-term",
+      "selector": "dt:text-is(\"Owner\")",
+      "source": "components/ProjectDetail.tsx:20:11"
+    },
+    {
+      "id": "owner-value",
+      "selector": "dd:text-is(\"Mina Okafor\")",
+      "source": "components/ProjectDetail.tsx:21:11"
+    },
+    {
+      "id": "tasks-term",
+      "selector": "dt:text-is(\"Tasks\")",
+      "source": "components/ProjectDetail.tsx:7:7"
+    },
+    {
+      "id": "task-first",
+      "selector": "ol.tasks li >> nth=0",
+      "source": "components/ProjectDetail.tsx:28:13"
+    },
+    {
+      "id": "task-second",
+      "selector": "ol.tasks li >> nth=1",
+      "source": "components/ProjectDetail.tsx:28:13"
+    }
+  ],
+  "edit": {
+    "element": "title",
+    "text": "Renamed by compat"
+  }
+}

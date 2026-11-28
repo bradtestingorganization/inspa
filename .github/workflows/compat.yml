@@ -1,0 +1,280 @@
+# The compat matrix: every compat fixture (scripts/compat/test/fixtures) in each mode and browser it
+# declares, once a day and on demand, on GitHub's hosted runners (free for public repositories). It is
+# not part of `ci`: a dev server plus a browser per fixture, one after another, takes about an hour.
+#
+# What a run does (scripts/compat/matrix.mjs): finds the fixtures, runs `run.mjs` for every cell, the
+# standalone check for every fixture with a plugin mode and the checks budgets.json lists (a Turbopack
+# run of a Next fixture, ...), one process at a time. Then report.mjs writes one table with what changed
+# since the last full run on main (that run's uploaded `compat-results` artifact) and fails the job when
+# a required cell regressed past scripts/compat/budgets.json.
+#
+# Triggers:
+#   - daily at 05:23 UTC (off the hour, when hosted runners are least busy);
+#   - workflow_dispatch: `ref` = main or a PR number (its head merged with main is tested),
+#     `fixtures` = all, affected (what the PR's changed paths touch: the proxy, the runtime source
+#     lookup, the Next package, the harness) or fixture names separated by commas.
+#     gh workflow run compat.yml -f ref=123 -f fixtures=affected
+#
+# Between runs (a hosted runner starts empty every time):
+#   - the previous results: the newest completed run on main that uploaded `compat-results` (only a
+#     full run of main uploads under that name), fetched with `gh run download`. Artifacts are kept
+#     for 30 days; with none, the table has no "since last run" column to compare with.
+#   - the fixtures' installs (the harness cache folder, INSPA_COMPAT_CACHE): restored with
+#     actions/cache, keyed by the fixtures' lockfiles, and saved only by a full run of main, so a PR's
+#     code never writes what a later run of main reuses.
+#
+# Red on a full run of main, or a scheduled run that was cancelled (its time limit, or a person: GitHub
+# reports both as cancelled): opens an issue "compat matrix failing on main" with the table, or
+# comments on the one still open. Marks that no longer hold (an expected failure that passes, a
+# `required: false` in budgets.json whose cell passes): an issue that says which to take off. A PR run
+# only shows its table in the job summary and uploads its results.
+#
+# One run at a time (the concurrency group); a running one is never cancelled by a newer one. GitHub
+# keeps one run waiting per group: a second on-demand run asked for while one waits replaces it.
+#
+# Stopping: the matrix step `exec`s matrix.mjs, so a cancel or the time limit signals it directly; it
+# stops the running cell's processes, starts nothing more and writes what it has.
+#
+# Permissions: the job that runs code from the checkout (a PR's, on demand) can read the repository,
+# its pull requests and the previous run's results, nothing else, and the token is not left in the
+# checkout. A PR run tests the PR's code but judges it with main's report.mjs and budgets.json, and
+# only PRs whose branch is in this repository (not a fork's) can be run. Only the `notify` job, which
+# runs no code from the repository, may write issues.
+name: compat
+run-name: "${{ github.event_name == 'schedule' && 'compat matrix main' || format('compat {0} ({1})', inputs.ref, inputs.fixtures) }}"
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "main, or a PR number (its head merged with main is tested)"
+        required: true
+        default: "main"
+      fixtures:
+        description: "all, affected (a PR's changed paths decide), or fixture names separated by commas (* matches anything)"
+        required: true
+        default: "all"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat
+  cancel-in-progress: false
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    # The matrix stops starting cells after 140 minutes (--budget-min) so that the report, the upload
+    # and the cache still happen inside this limit.
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+    env:
+      # Inputs reach the shell only through the environment, never pasted into a script.
+      REF: ${{ github.event_name == 'schedule' && 'main' || inputs.ref }}
+      FIXTURES: ${{ github.event_name == 'schedule' && 'all' || inputs.fixtures }}
+    steps:
+      - name: check the inputs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$REF" in
+            main) checkout=main ;;
+            ''|*[!0-9]*) echo "ref must be main or a PR number, got '$REF'" >&2; exit 2 ;;
+            *)
+              # Only an open PR whose branch is in this repository (not a fork's).
+              head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$REF" --jq '.state + " " + .head.repo.full_name') || { echo "no PR #$REF in $GITHUB_REPOSITORY" >&2; exit 2; }
+              [ "$head" = "open $GITHUB_REPOSITORY" ] || { echo "ref must be an open PR whose branch is in $GITHUB_REPOSITORY; #$REF is: $head" >&2; exit 2; }
+              checkout="refs/pull/$REF/merge" ;;
+          esac
+          # The whole value must match (a pattern test, not grep: grep would pass one good line of several).
+          names='^[a-z0-9*-]+(,[a-z0-9*-]+)*$'
+          case "$FIXTURES" in
+            all) ;;
+            affected) [ "$REF" != main ] || { echo "fixtures=affected needs a PR number in ref" >&2; exit 2; } ;;
+            *) [[ "$FIXTURES" =~ $names ]] || { echo "fixtures must be all, affected or names separated by commas, got '$FIXTURES'" >&2; exit 2; } ;;
+          esac
+          # Only a full run of main is "the last run" the next one compares itself with.
+          if [ "$REF" = main ] && [ "$FIXTURES" = all ]; then full=true; artifact=compat-results; else full=false; artifact="compat-results-$REF-$GITHUB_RUN_ID"; fi
+          { echo "checkout=$checkout"; echo "full=$full"; echo "artifact=$artifact"; } >> "$GITHUB_OUTPUT"
+          # Where the later steps read and write (the runner's temp folder is not known before a step runs).
+          { echo "OUT=$RUNNER_TEMP/compat-results"; echo "PREV=$RUNNER_TEMP/compat-prev"; echo "CHANGED=$RUNNER_TEMP/compat-changed.txt"; } >> "$GITHUB_ENV"
+          # The harness cache folder (the fixtures' installs and the run lock), the one actions/cache keeps.
+          echo "INSPA_COMPAT_CACHE=$HOME/.cache/inspa-compat" >> "$GITHUB_ENV"
+      # The code under test: main, or the PR's head merged with main.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.plan.outputs.checkout }}
+          # 2 = the merge commit and main under it: `git diff HEAD^1 HEAD` is what the PR changes.
+          fetch-depth: 2
+          persist-credentials: false
+      # The judge: main's report.mjs and budgets.json, whatever the PR changes in them.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: .compat-judge
+          sparse-checkout: scripts/compat
+          persist-credentials: false
+      - name: the last full run's results (for "since last run")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$PREV" "$OUT" && mkdir -p "$PREV"
+          found=none
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/compat.yml/runs?branch=main&status=completed&per_page=20" --jq '.workflow_runs[].id' 2>/dev/null); do
+            [ "$id" = "$GITHUB_RUN_ID" ] && continue
+            if gh run download "$id" --repo "$GITHUB_REPOSITORY" --name compat-results --dir "$PREV" 2>/dev/null; then found=$id; break; fi
+          done
+          echo "previous full run: $found"
+      # The fixtures' installs from the last full run of main. Restored for every run, saved (below) only
+      # by a full run of main.
+      - name: the fixtures' installs
+        id: installs
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/inspa-compat
+          key: compat-installs-${{ runner.os }}-${{ hashFiles('scripts/compat/test/fixtures/*/package-lock.json') }}
+          restore-keys: |
+            compat-installs-${{ runner.os }}-
+      - name: no lock from another machine
+        run: rm -rf "$INSPA_COMPAT_CACHE/run.lock" "$INSPA_COMPAT_CACHE/run.lock.queue"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The cells make real commits and branches (Inspa's edits) and need a git identity.
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - name: npm ci and build
+        run: |
+          node --version && npm --version
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: the matrix
+        run: |
+          set -- --out "$OUT" --budget-min 140
+          case "$FIXTURES" in
+            all) ;;
+            affected) git diff --name-only HEAD^1 HEAD > "$CHANGED"; set -- "$@" --changed-file "$CHANGED" ;;
+            *) set -- "$@" --fixtures "$FIXTURES" ;;
+          esac
+          node scripts/compat/matrix.mjs "$@" --dry-run
+          # A hosted runner has no browser of Playwright's: Chromium always, and the Firefox or WebKit a
+          # fixture of the plan lists.
+          extra=$(node scripts/compat/matrix.mjs "$@" --list-browsers)
+          words='^[a-z ]*$'
+          [[ "$extra" =~ $words ]] || { echo "unexpected browser list: '$extra'" >&2; exit 2; }
+          # shellcheck disable=SC2086
+          npx playwright install --with-deps chromium $extra
+          # `exec`: the shell steps aside, so the runner's cancel and time limit signal matrix.mjs itself
+          # (no orphan).
+          exec node scripts/compat/matrix.mjs "$@"
+      - name: the table, against the budgets and the last run
+        if: always() && steps.plan.outcome == 'success'
+        run: |
+          mkdir -p "$OUT"
+          JUDGE="$GITHUB_WORKSPACE/.compat-judge/scripts/compat"
+          node "$JUDGE/report.mjs" "$OUT" --trend --budgets "$JUDGE/budgets.json" --previous "$PREV" \
+            --summary "$GITHUB_STEP_SUMMARY" --regressions "$OUT/regressions.md" --flips "$OUT/flips.md"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outcome == 'success'
+        with:
+          name: ${{ steps.plan.outputs.artifact }}
+          path: ${{ runner.temp }}/compat-results
+          if-no-files-found: warn
+          retention-days: 30
+      - name: keep the fixtures' installs
+        if: always() && steps.plan.outputs.full == 'true' && steps.installs.outputs.cache-hit != 'true'
+        run: rm -rf "$INSPA_COMPAT_CACHE/run.lock" "$INSPA_COMPAT_CACHE/run.lock.queue"
+      - uses: actions/cache/save@v4
+        if: always() && steps.plan.outputs.full == 'true' && steps.installs.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/inspa-compat
+          key: ${{ steps.installs.outputs.cache-primary-key }}
+
+  # Issues for a full run of main. No checkout and no code from the repository here: it reads the
+  # two Markdown files the report wrote and posts them. A scheduled run (always a full run of main)
+  # is reported when it ends in any way but success, cancelled included: the job's own time limit
+  # ends as cancelled, and that is the run that hung. An on-demand full run that a person cancelled
+  # is not reported.
+  notify:
+    needs: matrix
+    if: always() && needs.matrix.result != 'skipped' && (github.event_name == 'schedule' || (needs.matrix.outputs.full == 'true' && needs.matrix.result != 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.matrix.result }}
+      BUG_TITLE: "compat matrix failing on main"
+      FLIP_TITLE: "compat matrix: expected failures that now pass"
+    steps:
+      - name: the folder
+        run: echo "FILES=$RUNNER_TEMP/compat-notify" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: compat-results
+          path: ${{ runner.temp }}/compat-notify
+      - name: open or update the bug issue
+        if: needs.matrix.result != 'success'
+        run: |
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          BODY="$RUNNER_TEMP/compat-bug.md"
+          {
+            echo "**The compat matrix is red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
+            echo
+            if [ "$RESULT" = cancelled ]; then
+              echo "The job was **cancelled**: it hit its time limit, or a person cancelled it (GitHub reports both the same way)."
+              echo "Whatever it measured before that is below, if the report could still run."
+              echo
+            fi
+            if [ -s "$FILES/regressions.md" ]; then
+              cat "$FILES/regressions.md"
+            else
+              echo "The job ended ($RESULT) before the report could say which cell: read the run's log."
+            fi
+            echo
+            echo "Reproduce one cell with \`npm run build && node scripts/compat/run.mjs <fixture> --mode <mode>\`."
+            echo "Close this when a full \`compat\` run on main is green: \`gh workflow run compat.yml\`."
+          } > "$BODY"
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.BUG_TITLE)][0].number // empty")
+          if [ -n "$NUM" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$BODY" --jq .html_url
+            echo "compat matrix still red: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+          else
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$BODY" -f "labels[]=bug" --jq .html_url)
+            echo "compat matrix red: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: say which expected failures now pass
+        run: |
+          [ -s "$FILES/flips.md" ] || exit 0
+          # The first line names the cells; the same list is posted once, not every night.
+          MARKER=$(head -n 1 "$FILES/flips.md")
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.FLIP_TITLE)][0].number // empty")
+          if [ -z "$NUM" ]; then
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$FLIP_TITLE" -F "body=@$FILES/flips.md" --jq .html_url)
+            echo "expected failures now pass: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # What the issue already says, read whole before it is searched (no pipe to close early).
+          SEEN=$( { gh api "repos/$GITHUB_REPOSITORY/issues/$NUM" --jq .body; gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments?per_page=100" --jq '.[].body'; } 2>/dev/null || true)
+          case "$SEEN" in
+            *"$MARKER"*) echo "expected failures now pass: already said on #$NUM" >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$FILES/flips.md" --jq .html_url
+              echo "expected failures now pass: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac

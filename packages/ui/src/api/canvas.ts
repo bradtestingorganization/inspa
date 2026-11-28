@@ -1,0 +1,108 @@
+// Canvas home view: workspace layout, screenshots, routes, compare with main.
+import { parseDoc, type WorkspaceDoc } from "../canvasModel.js";
+import { canvasShotPath, type CanvasShotQuery } from "../CanvasShot.js";
+import { ApiError, type Http } from "./http.js";
+
+/** The base app for Compare with main (#303). */
+export interface CompareMainInfo {
+  state: "off" | "starting" | "ready" | "error";
+  url?: string;
+  /** The branch it runs from, e.g. `main`. */
+  ref?: string;
+  commit?: string;
+  error?: string;
+}
+
+export function parseCompareMain(v: unknown): CompareMainInfo {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const state = o.state === "starting" || o.state === "ready" || o.state === "error" ? o.state : "off";
+  return {
+    state,
+    ...(typeof o.url === "string" && o.url ? { url: o.url } : {}),
+    ...(typeof o.ref === "string" && o.ref ? { ref: o.ref } : {}),
+    ...(typeof o.commit === "string" && o.commit ? { commit: o.commit } : {}),
+    ...(typeof o.error === "string" && o.error ? { error: o.error } : {}),
+  };
+}
+
+/** One page of the app (#264). Mirrors core's `AppRoute`. */
+export interface AppRoute {
+  path: string;
+  label: string;
+  /** Has `:param` / `*` segments: it needs a value before it can be opened. */
+  dynamic: boolean;
+  source: "router" | "file" | "link";
+  file: string;
+  line: number;
+}
+
+export interface RouteList {
+  router: "react-router" | "file-routes" | "links" | "none";
+  routes: AppRoute[];
+}
+
+/** Keep only well-formed routes from untrusted JSON. */
+export function parseRoutes(v: unknown): RouteList {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const kinds = ["react-router", "file-routes", "links", "none"] as const;
+  const router = kinds.find((k) => k === o.router) ?? "none";
+  const routes: AppRoute[] = [];
+  for (const raw of Array.isArray(o.routes) ? (o.routes as unknown[]) : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const r = raw as Record<string, unknown>;
+    if (typeof r.path !== "string" || !r.path.startsWith("/")) continue;
+    routes.push({
+      path: r.path,
+      label: typeof r.label === "string" && r.label ? r.label : r.path,
+      dynamic: r.dynamic === true,
+      source: r.source === "router" || r.source === "file" ? r.source : "link",
+      file: typeof r.file === "string" ? r.file : "",
+      line: typeof r.line === "number" ? r.line : 0,
+    });
+  }
+  return { router, routes };
+}
+
+export interface CanvasApi {
+  /**
+   * Compare with main (#303): `POST /api/compare-main { on }`. On: starts the app from the base branch in a
+   * worktree and resolves once it serves; rejects with an ApiError saying why it couldn't. Off: stops it.
+   */
+  compareMain?(on: boolean): Promise<CompareMainInfo>;
+  /** Canvas screenshots (#415): the URL of `GET /api/canvas/shot` for one screen (an <img> src). */
+  canvasShotUrl?(q: CanvasShotQuery): string;
+  /** Canvas home view (#327): the screen layout (`GET /api/workspace`); `warning` when a corrupt file was moved aside. */
+  getWorkspace?(): Promise<{ workspace: WorkspaceDoc; warning?: string; fresh?: true }>;
+  /** Canvas home view (#327): save the layout (`PUT /api/workspace`). */
+  saveWorkspace?(doc: WorkspaceDoc): Promise<WorkspaceDoc>;
+  /** Pages (#264): the app's routes (`GET /api/routes`), from its router config, file routes or nav links. */
+  getRoutes?(): Promise<RouteList>;
+}
+
+export function canvasApi({ base, call }: Http): CanvasApi {
+  return {
+    async compareMain(on) {
+      const info = parseCompareMain(
+        await call<unknown>("/api/compare-main", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }) }),
+      );
+      if (on && (info.state !== "ready" || !info.url)) throw new ApiError(info.error ?? "The main app didn't start", 500);
+      return info;
+    },
+    canvasShotUrl(q) {
+      return canvasShotPath(base, q);
+    },
+    async getWorkspace() {
+      const body = await call<{ warning?: unknown; fresh?: unknown }>("/api/workspace");
+      // `fresh` (#1374): no layout saved yet, so the canvas may lay itself out from the app's routes.
+      return { workspace: parseDoc(body), ...(typeof body.warning === "string" ? { warning: body.warning } : {}), ...(body.fresh === true ? { fresh: true as const } : {}) };
+    },
+    async saveWorkspace(doc) {
+      return parseDoc(
+        await call<unknown>("/api/workspace", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(doc) }),
+      );
+    },
+    async getRoutes() {
+      return parseRoutes(await call<unknown>("/api/routes"));
+    },
+  };
+}

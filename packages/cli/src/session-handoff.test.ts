@@ -1,0 +1,357 @@
+// POST /api/session/handoff (#221): the whole design session → one handoff branch, with
+// real git and the real handoffSession(), a mocked `gh` and mocked screenshots/preview.
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as core from "@inspa/core";
+import type { CommandRunner, SessionHandoffOptions } from "@inspa/core";
+import { createVariantsApi, type BasePreviewFn, type VariantsApi } from "./api.js";
+import { createSessionState, type SessionState } from "./session-state.js";
+
+const FIXTURE = fileURLToPath(new URL("../../core/test/fixtures/basic", import.meta.url));
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+let dir: string;
+let repo: string;
+let server: Server;
+let base: string;
+let api: VariantsApi;
+let state: SessionState;
+let calls: SessionHandoffOptions[];
+let previews: { started: number; stopped: number };
+let gh: "missing" | "ok";
+
+/** Real git; `gh` is missing (→ manual steps) or opens PR #9. */
+const run: CommandRunner = async (cmd, args, o) => {
+  if (cmd === "gh") {
+    if (gh === "missing") return { code: 127, stdout: "", stderr: "spawn gh ENOENT" };
+    if (args[0] === "--version") return { code: 0, stdout: "gh version 2.0.0", stderr: "" };
+    if (args[0] === "auth") return { code: 0, stdout: "", stderr: "Logged in" };
+    if (args[0] === "repo") return { code: 0, stdout: "WRITE\n", stderr: "" };
+    return { code: 0, stdout: "https://github.com/acme/app/pull/9\n", stderr: "" };
+  }
+  return core.defaultRunner(cmd, args, o);
+};
+
+async function start(basePreview?: BasePreviewFn) {
+  state = createSessionState(repo, { resume: false });
+  api = createVariantsApi({
+    root: repo,
+    beforeUrl: "http://localhost:5173/",
+    session: state,
+    basePreview:
+      basePreview ??
+      (async () => {
+        previews.started++;
+        return { url: "http://localhost:6000/", stop: async () => void previews.stopped++ };
+      }),
+    sessionHandoff: (s, o) => {
+      calls.push(o);
+      return core.handoffSession(s, { ...o, run, screenshot: async () => undefined, gh: gh === "ok" });
+    },
+  });
+  server = createServer((req, res) => {
+    void api.handle(req, res).then((handled) => {
+      if (!handled) res.writeHead(404).end();
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const post = (p: string, body: unknown) =>
+  fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/** Make step n: write `file` and checkpoint it as a prompt step. */
+async function step(file: string, text: string, prompt: string) {
+  const s = await state.ensure();
+  await writeFile(path.join(repo, file), text);
+  await core.checkpoint(s, { kind: "prompt", prompt, src: `${file}:1`, component: "App" });
+}
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "inspa-session-handoff-api-"));
+  repo = path.join(dir, "repo");
+  await cp(FIXTURE, repo, { recursive: true });
+  await writeFile(path.join(repo, ".gitignore"), ".inspa/\n");
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@example.com");
+  git(repo, "config", "user.name", "T");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "init");
+  calls = [];
+  previews = { started: 0, stopped: 0 };
+  gh = "missing";
+});
+
+afterEach(async () => {
+  await api?.close();
+  await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("POST /api/session/handoff (#221)", () => {
+  it("hands off both steps on one branch, with manual steps when gh is missing; files untouched", async () => {
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
+    await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "relabel the button");
+    const status = git(repo, "status", "--porcelain");
+    const head = git(repo, "rev-parse", "HEAD");
+
+    const res = await post("/api/session/handoff", { notes: "Both read better" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { kept: string; handoff: Record<string, unknown> };
+    expect(body.kept).toBe("inspa/design-session");
+    expect(body.handoff).toMatchObject({ branch: "inspa/design-session", prUrl: null, excluded: [] });
+    expect(typeof body.handoff["manualSteps"]).toBe("string");
+    expect((body.handoff["steps"] as { n: number }[]).map((st) => st.n)).toEqual([1, 2]);
+
+    expect(git(repo, "show", "inspa/design-session:src/App.tsx")).toContain("One");
+    expect(git(repo, "show", "inspa/design-session:src/Button.tsx")).toContain("Two");
+    expect(git(repo, "status", "--porcelain")).toBe(status);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(head);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      baseRef: "main",
+      notes: "Both read better",
+      exclude: [],
+      beforeUrl: "http://localhost:6000/",
+      afterUrl: "http://localhost:5173/",
+    });
+    expect(previews).toEqual({ started: 1, stopped: 1 });
+  });
+
+  it("passes the canvas's flow reports on for the PR body, and refuses anything that isn't one (#1379)", async () => {
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
+    const report = {
+      name: "Pay an invoice",
+      summary: { steps: 2, branches: 1, deadEnds: 0 },
+      rows: [
+        { step: "/invoices", live: "shown", loading: "missing", empty: "shown", error: "shown", offSystem: 2, changed: "in this session" },
+        { step: "/settings", live: "shown", loading: "not checked", empty: "n/a", error: "missing", offSystem: "lots", changed: 7, deadEnd: true },
+      ],
+    };
+    const res = await post("/api/session/handoff", { flowReports: [report] });
+    expect(res.status).toBe(200);
+    expect(calls[0]!.flowReports).toEqual([
+      {
+        name: "Pay an invoice",
+        summary: { steps: 2, branches: 1, deadEnds: 0 },
+        rows: [
+          { step: "/invoices", live: "shown", loading: "missing", empty: "shown", error: "shown", offSystem: 2, changed: "in this session" },
+          { step: "/settings", live: "shown", loading: "not checked", empty: "n/a", error: "missing", offSystem: null, changed: "—", deadEnd: true },
+        ],
+      },
+    ]);
+    // A state cell must be one of the report's own words: nothing else reaches the PR body.
+    const bad = await post("/api/session/handoff", { flowReports: [{ ...report, rows: [{ ...report.rows[0], live: "<img src=x>" }] }] });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toContain("flowReports");
+    expect((await post("/api/session/handoff", { flowReports: "nope" })).status).toBe(400);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("leaves unticked steps out (exclude) and shows the PR link when gh works", async () => {
+    gh = "ok";
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
+    await step("src/Button.tsx", "export const Button = () => <button>Two</button>;\n", "relabel the button");
+    const res = await post("/api/session/handoff", { exclude: [1], commitPerStep: true });
+    // With gh the branch is pushed first; there's no remote here, so it fails into manual steps…
+    const body = (await res.json()) as { handoff: Record<string, unknown> };
+    expect(res.status).toBe(200);
+    expect(body.handoff["excluded"]).toEqual([1]);
+    expect(calls[0]).toMatchObject({ exclude: [1], commitPerStep: true });
+    expect(git(repo, "show", "inspa/design-session:src/App.tsx")).not.toContain("One");
+    expect(git(repo, "show", "inspa/design-session:src/Button.tsx")).toContain("Two");
+    // …and the live session still has both steps.
+    expect(state.current()!.cur).toBe(2);
+    expect(await readFile(path.join(repo, "src/App.tsx"), "utf8")).toContain("One");
+  });
+
+  it("opens the draft PR when the push and gh work", async () => {
+    gh = "ok";
+    const bare = path.join(dir, "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    git(repo, "remote", "add", "origin", bare);
+    git(repo, "push", "-q", "origin", "main");
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
+    const res = await post("/api/session/handoff", {});
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ handoff: { prUrl: "https://github.com/acme/app/pull/9" } });
+  });
+
+  it("answers 409 conflict with the files when an unticked step is built on by a later one", async () => {
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    await step("src/App.tsx", "export const App = () => <h1>One and two</h1>;\n", "second");
+    const res = await post("/api/session/handoff", { exclude: [1] });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { ok: boolean; reason: string; files: string[]; error: string };
+    expect(body).toMatchObject({ ok: false, reason: "conflict", files: ["src/App.tsx"] });
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+    expect(previews.started).toBe(previews.stopped);
+  });
+
+  it("goes ahead without screenshots when the base preview can't start", async () => {
+    await start(async () => {
+      throw new Error("no dev server");
+    });
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    const res = await post("/api/session/handoff", {});
+    expect(res.status).toBe(200);
+    expect(calls[0]!.beforeUrl).toBeUndefined();
+    expect(((await res.json()) as { handoff: Record<string, unknown> }).handoff["screenshotsSkipped"]).toBeTruthy();
+  });
+
+  it("rejects bad requests and empty sessions", async () => {
+    await start();
+    expect((await post("/api/session/handoff", {})).status).toBe(409); // no steps yet
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "first");
+    expect((await post("/api/session/handoff", { exclude: "1" })).status).toBe(400);
+    expect((await post("/api/session/handoff", { exclude: [3] })).status).toBe(400);
+    const all = await post("/api/session/handoff", { exclude: [1] });
+    expect(all.status).toBe(400);
+    expect(((await all.json()) as { error: string }).error).toMatch(/tick at least one/);
+    expect((await fetch(base + "/api/session/handoff")).status).toBe(405);
+  });
+
+  it("the default base preview makes a detached worktree at the base and removes it on stop", async () => {
+    const seen: string[] = [];
+    const preview = (await import("./api.js")).worktreePreview(async ({ cwd, port }) => {
+      seen.push(cwd);
+      return { url: `http://localhost:${port}/`, stop: async () => undefined };
+    });
+    const commit = git(repo, "rev-parse", "HEAD");
+    const p = (await preview(repo, commit))!;
+    expect(seen).toHaveLength(1);
+    expect(git(seen[0]!, "rev-parse", "HEAD")).toBe(commit);
+    expect(git(repo, "branch", "--list")).toBe("* main");
+    await p.stop();
+    expect(existsSync(seen[0]!)).toBe(false);
+    expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+});
+
+describe("designer notes API → session handoff (#290)", () => {
+  it("adds, edits, syncs and deletes notes; ticked notes go to the handoff, unticked ones don't", async () => {
+    await start();
+    expect(await (await fetch(base + "/api/session/notes")).json()).toEqual({ notes: [] });
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
+
+    const a = (await (await post("/api/session/notes", { src: "src/App.tsx:1:22", component: "App", route: "/", text: "kept it short" })).json()) as { ok: boolean; note: { id: string; n: number } };
+    expect(a).toMatchObject({ ok: true, note: { n: 1 } });
+    const b = (await (await post("/api/session/notes", { src: "src/Button.tsx:1:1", text: "leave out" })).json()) as { note: { id: string } };
+    expect((await post("/api/session/notes", { src: "src/App.tsx:1:1", text: "" })).status).toBe(400);
+
+    const ed = await post("/api/session/notes/update", { id: a.note.id, text: "kept the title short on purpose" });
+    expect(ed.status).toBe(200);
+    expect((await post("/api/session/notes/update", { id: "nope", text: "x" })).status).toBe(404);
+
+    const sync = (await (await post("/api/session/notes/sync", { present: ["src/Button.tsx:1:1"], route: "/" })).json()) as { notes: { detached?: boolean }[] };
+    expect(sync.notes.map((x) => !!x.detached)).toEqual([true, false]);
+    // Kept across a UI reload: GET reads them back from .inspa/.
+    const listed = (await (await fetch(base + "/api/session/notes")).json()) as { notes: { text: string }[] };
+    expect(listed.notes.map((x) => x.text)).toEqual(["kept the title short on purpose", "leave out"]);
+
+    const res = await post("/api/session/handoff", { excludeNotes: [b.note.id] });
+    expect(res.status).toBe(200);
+    expect(calls[0]!.pinnedNotes!.map((x) => x.text)).toEqual(["kept the title short on purpose"]);
+    expect((await post("/api/session/handoff", { excludeNotes: "x" })).status).toBe(400);
+
+    const del = (await (await post("/api/session/notes/delete", { id: b.note.id })).json()) as { notes: unknown[] };
+    expect(del.notes).toHaveLength(1);
+
+    // A new session starts with no notes.
+    await post("/api/session/new", { name: "Next" });
+    expect(await (await fetch(base + "/api/session/notes")).json()).toEqual({ notes: [] });
+  });
+});
+
+describe("GET /api/session/check (#452)", () => {
+  const check = async (q = "") => {
+    const res = await fetch(`${base}/api/session/check${q}`);
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const multiLine = [
+    "export const App = () => (",
+    "  <section",
+    '    className="summary"',
+    '    style={{ color: "#4f46e6" }}',
+    "  >",
+    "    Hi",
+    "  </section>",
+    ");",
+    "",
+  ].join("\n");
+
+  it("returns the PR body's findings for the ticked steps, with the element to select; unticking re-checks", async () => {
+    await start();
+    await step("src/App.tsx", multiLine, "raw hex colour");
+    await step("src/Button.tsx", "export const Button = () => <button>Pay</button>;\n", "relabel");
+    const status = git(repo, "status", "--porcelain");
+    const refs = git(repo, "for-each-ref");
+
+    const all = await check();
+    expect(all.status).toBe(200);
+    expect(all.body).toEqual({
+      check: {
+        findings: [{ file: "src/App.tsx", line: 4, kind: "color", value: "#4f46e6", suggestion: "--color-accent", src: "src/App.tsx:2" }],
+      },
+    });
+    expect((await check("?exclude=1")).body).toEqual({ check: { findings: [] } });
+    // Nothing changed: no branch, no working-tree edit.
+    expect(git(repo, "status", "--porcelain")).toBe(status);
+    expect(git(repo, "for-each-ref")).toBe(refs);
+
+    // The same findings the handoff writes into the PR body.
+    const res = await post("/api/session/handoff", {});
+    const body = (await res.json()) as { handoff: { designCheck: { findings: Array<Record<string, unknown>> } } };
+    expect(body.handoff.designCheck.findings).toEqual([{ file: "src/App.tsx", line: 4, kind: "color", value: "#4f46e6", suggestion: "--color-accent" }]);
+  });
+
+  it("returns contrast failures with the element to select (#466)", async () => {
+    await start();
+    const lowContrast = multiLine.replace('style={{ color: "#4f46e6" }}', 'style={{ color: "#aaaaaa", background: "#ffffff" }}');
+    await step("src/App.tsx", lowContrast, "faint text");
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      check: {
+        contrast: [
+          { file: "src/App.tsx", line: 4, foreground: "#aaaaaa", background: "#ffffff", ratio: 2.32, required: 4.5, src: "src/App.tsx:2" },
+        ],
+      },
+    });
+  });
+
+  it("400 for a bad exclude or every step unticked, 409 with no steps, 405 for POST", async () => {
+    await start();
+    expect((await check()).status).toBe(409);
+    await step("src/App.tsx", multiLine, "raw hex colour");
+    expect((await check("?exclude=2")).status).toBe(400);
+    expect((await check("?exclude=x")).status).toBe(400);
+    const none = await check("?exclude=1");
+    expect(none.status).toBe(400);
+    expect(none.body["error"]).toMatch(/tick at least one/);
+    expect((await post("/api/session/check", {})).status).toBe(405);
+  });
+
+  it("409 conflict when an unticked step is needed by a later one", async () => {
+    await start();
+    await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "one");
+    await step("src/App.tsx", "export const App = () => <h1>One two</h1>;\n", "two");
+    const res = await check("?exclude=1");
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ reason: "conflict", files: ["src/App.tsx"] });
+  });
+});

@@ -1,0 +1,241 @@
+/**
+ * Prototype screens at handoff (#437): links between prototypes, and promotion of a
+ * prototype (`.inspa/prototypes/<slug>.tsx`, git-ignored, served at the hidden dev
+ * route `/__inspa/proto/<slug>`) to a real page file in the handoff branch.
+ *
+ * - {@link promotionTarget} picks where a promoted page goes, from the repo's conventions:
+ *   the folder the app's pages already live in (`src/pages`, `src/routes`, `app/` /
+ *   `src/app` for Next's App Router) and its file naming (PascalCase or kebab-case).
+ *   The handoff sheet shows the choice and the designer can change it.
+ * - {@link promotePrototypeSource} rewrites the module for its new location: relative
+ *   imports are re-pointed so they still reach the same app files, and links to other
+ *   prototype screens (`/__inspa/proto/<other>`) become the other page's real route
+ *   when that one is promoted too.
+ * - {@link promotePrototypesInTree} builds the branch tree: every prototype file is taken
+ *   out (unpromoted prototypes stay local in `.inspa/prototypes`), and each promoted one
+ *   is written at its target. It uses a temporary index only: no checkout, no working-tree writes.
+ */
+import { execFile } from "node:child_process";
+import { readdirSync, statSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { PROPOSALS_DIR, PROTOTYPES_DIR, repoPaths } from "./edit/git.js";
+
+/** The hidden dev route prefix the Vite plugin serves prototypes at. */
+export const PROTO_ROUTE = "/__inspa/proto";
+
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+
+export interface PrototypePromotion {
+  slug: string;
+  /** Root-relative page file the prototype becomes in the branch. */
+  file: string;
+  /** The page's route in the app, e.g. `/billing-overview`. */
+  route: string;
+}
+
+export interface PromotedPrototype extends PrototypePromotion {
+  /** Root-relative prototype file it was made from. */
+  from: string;
+  /** Prototype links (`/__inspa/proto/<slug>`) left as they were because that prototype isn't promoted. */
+  unresolvedLinks: string[];
+}
+
+/** A promotion that can't be done (the session handoff rethrows it as a `HandoffError`). */
+export class PrototypePromotionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PrototypePromotionError";
+  }
+}
+
+/** `billing-overview` → `BillingOverview`. */
+export function pascalCase(slug: string): string {
+  return slug
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w[0]!.toUpperCase() + w.slice(1))
+    .join("");
+}
+
+const isDir = (p: string) => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Where prototype `slug` goes when it's promoted, following the repo's conventions:
+ *
+ * - Next.js App Router (`app/` or `src/app/` with a `page.*`): `<app>/<slug>/page.tsx`.
+ * - A pages folder (`src/pages`, `src/routes`, `pages`): `<dir>/<Name>.tsx`, named like the
+ *   files already there (PascalCase unless they are kebab/lower case).
+ * - Otherwise: `src/pages/<PascalName>.tsx` (or `pages/` when there is no `src/`).
+ *
+ * The route is `/<slug>`.
+ */
+export function promotionTarget(root: string, slug: string): PrototypePromotion {
+  const route = `/${slug}`;
+  for (const app of ["src/app", "app"]) {
+    const abs = path.join(root, app);
+    if (isDir(abs) && readdirSync(abs).some((n) => /^page\.(?:tsx|jsx|ts|js)$/.test(n))) {
+      return { slug, file: `${app}/${slug}/page.tsx`, route };
+    }
+  }
+  for (const dir of ["src/pages", "src/routes", "pages"]) {
+    const abs = path.join(root, dir);
+    if (!isDir(abs)) continue;
+    const files = readdirSync(abs).filter((n) => /\.(?:tsx|jsx)$/.test(n) && !/\.(?:test|spec|stories)\./.test(n));
+    const kebab = files.length > 0 && files.filter((n) => /^[a-z]/.test(n)).length > files.length / 2;
+    return { slug, file: `${dir}/${kebab ? slug : pascalCase(slug)}.tsx`, route };
+  }
+  const base = isDir(path.join(root, "src")) ? "src/pages" : "pages";
+  return { slug, file: `${base}/${pascalCase(slug)}.tsx`, route };
+}
+
+/** A root-relative page path a promotion may use: inside the root, a `.tsx`/`.jsx` file, never in `.inspa/`. */
+export function validPromotionFile(file: string): boolean {
+  if (typeof file !== "string" || !/\.(?:tsx|jsx)$/.test(file)) return false;
+  if (file.startsWith("/") || file.includes("\\") || /^[a-zA-Z]:/.test(file)) return false;
+  const norm = path.posix.normalize(file);
+  if (norm !== file || norm.startsWith("../") || norm === ".." || norm.startsWith(".inspa/") || norm.startsWith(".git/")) return false;
+  return norm.split("/").every((seg) => seg && seg !== "." && seg !== "..");
+}
+
+/** A route a promotion may use: `/` followed by path segments, no query or hash. */
+export function validPromotionRoute(route: string): boolean {
+  return typeof route === "string" && /^\/[A-Za-z0-9\-._~/:]*$/.test(route) && !route.startsWith(PROTO_ROUTE) && !route.includes("//");
+}
+
+function relativeSpecifier(fromDir: string, target: string): string {
+  let rel = path.posix.relative(fromDir, target);
+  if (!rel.startsWith(".")) rel = `./${rel}`;
+  return rel;
+}
+
+/**
+ * The prototype module rewritten for its promoted location: relative imports re-pointed
+ * from `from` to `to` (both root-relative), prototype links replaced by the routes in
+ * `routes` (slug → route). Links to slugs not in `routes` are left and reported.
+ */
+export function promotePrototypeSource(
+  code: string,
+  from: string,
+  to: string,
+  routes: ReadonlyMap<string, string>,
+): { code: string; unresolvedLinks: string[] } {
+  const fromDir = path.posix.dirname(from);
+  const toDir = path.posix.dirname(to);
+  const reImport = (spec: string) =>
+    spec.startsWith("./") || spec.startsWith("../") ? relativeSpecifier(toDir, path.posix.join(fromDir, spec)) : spec;
+  let out = code
+    // import x from "…" / export … from "…" / import "…"
+    .replace(/(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`)
+    // import("…")
+    .replace(/(\bimport\(\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`);
+  // The seed's header comment says it's a dev-only prototype; it isn't any more.
+  out = out.replace(/^\/\/ Prototype screen made with Inspa\.[^\n]*\n(?:\/\/ Build the page from[^\n]*\n)?/, "// Page made with Inspa (promoted from a prototype screen).\n");
+  const unresolved = new Set<string>();
+  const link = new RegExp(`${PROTO_ROUTE.replace(/[/.]/g, "\\$&")}/([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)(?![a-z0-9-])`, "g");
+  out = out.replace(link, (m, slug: string) => {
+    const route = routes.get(slug);
+    if (route) return route;
+    unresolved.add(slug);
+    return m;
+  });
+  return { code: out, unresolvedLinks: [...unresolved].sort() };
+}
+
+function git(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      "git",
+      args,
+      { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env }, windowsHide: true },
+      (error, stdout, stderr) => {
+        if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
+        else resolve(stdout);
+      },
+    );
+    if (input !== undefined) {
+      child.stdin?.end(input);
+    }
+  });
+}
+
+/**
+ * `tree` (a tree of the repo `root` is in) without the prototype files under `root`'s
+ * `.inspa/prototypes/`, plus each `promote`d prototype written at its target with
+ * {@link promotePrototypeSource}. Returns the new tree and what was promoted.
+ * Throws {@link PrototypePromotionError} when a promoted prototype isn't in `tree`
+ * or its target is already a file there.
+ */
+export async function promotePrototypesInTree(
+  root: string,
+  tree: string,
+  promote: readonly PrototypePromotion[],
+  opts: { skipMissing?: boolean } = {},
+): Promise<{ tree: string; promoted: PromotedPrototype[] }> {
+  const { prefix } = await repoPaths(root);
+  const protoDir = `${prefix}${PROTOTYPES_DIR}`;
+  const listed = (await git(root, ["ls-tree", "-r", "-z", "--name-only", tree, "--", protoDir])).split("\0").filter(Boolean);
+  // Component proposals (./proposals.ts) are scratch too: never in a branch (Promote already wrote the promoted ones into the app).
+  const proposalDir = `${prefix}${PROPOSALS_DIR}`;
+  const proposals = (await git(root, ["ls-tree", "-r", "-z", "--name-only", tree, "--", proposalDir])).split("\0").filter(Boolean);
+  if (listed.length === 0 && proposals.length === 0 && promote.length === 0) return { tree, promoted: [] };
+  const routes = new Map(promote.map((p) => [p.slug, p.route]));
+  const dir = await mkdtemp(path.join(tmpdir(), "inspa-promote-"));
+  const env = { GIT_INDEX_FILE: path.join(dir, "index") };
+  try {
+    await git(root, ["read-tree", tree], env);
+    if (listed.length) await git(root, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", protoDir], env);
+    if (proposals.length) await git(root, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", proposalDir], env);
+    const promoted: PromotedPrototype[] = [];
+    for (const p of promote) {
+      if (!SLUG.test(p.slug)) throw new PrototypePromotionError(`"${p.slug}" isn't a prototype name.`);
+      if (!validPromotionFile(p.file)) throw new PrototypePromotionError(`"${p.file}" isn't a page file path in this project.`);
+      if (!validPromotionRoute(p.route)) throw new PrototypePromotionError(`"${p.route}" isn't a route (like /billing).`);
+      const from = `${PROTOTYPES_DIR}/${p.slug}.tsx`;
+      if (!listed.includes(`${prefix}${from}`)) {
+        if (opts.skipMissing) continue; // an earlier step, before the prototype was made
+        throw new PrototypePromotionError(`Prototype "${p.slug}" isn't part of the handed-off steps.`);
+      }
+      const target = `${prefix}${p.file}`;
+      const exists = (await git(root, ["ls-files", "-z", "--", target], env)).split("\0").filter(Boolean);
+      if (exists.length) throw new PrototypePromotionError(`${p.file} already exists; pick another place for "${p.slug}".`);
+      const code = await git(root, ["cat-file", "blob", `${tree}:${prefix}${from}`]);
+      const next = promotePrototypeSource(code, from, p.file, routes);
+      const blob = (await git(root, ["hash-object", "-w", "--stdin"], undefined, next.code)).trim();
+      await git(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`], env);
+      promoted.push({ ...p, from, unresolvedLinks: next.unresolvedLinks });
+    }
+    return { tree: (await git(root, ["write-tree"], env)).trim(), promoted };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** Root-relative prototype files in the working tree (`.inspa/prototypes/*.tsx`), as `{ slug, target }`. */
+export function prototypePromotions(root: string): Array<{ slug: string; file: string; target: PrototypePromotion }> {
+  let names: string[];
+  try {
+    names = readdirSync(path.join(root, PROTOTYPES_DIR));
+  } catch {
+    return [];
+  }
+  return names
+    .filter((n) => n.endsWith(".tsx") && SLUG.test(n.slice(0, -4)))
+    .sort()
+    .map((n) => {
+      const slug = n.slice(0, -4);
+      return { slug, file: `${PROTOTYPES_DIR}/${n}`, target: promotionTarget(root, slug) };
+    });
+}
+
+/** A prototype link's href: `/__inspa/proto/<slug>`. */
+export function prototypeHref(slug: string): string {
+  return `${PROTO_ROUTE}/${slug}`;
+}

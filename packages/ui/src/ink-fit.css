@@ -1,0 +1,41 @@
+/* ---------- Ink audit (the Ink audit docs page): what did not fit ----------
+   Fixes for content that overflowed or was clipped without an ellipsis, found by measuring every element of the
+   editor at 1440x900 and 1280x720, light and dark. Kept in one file, loaded last, so the areas whose rules they
+   correct (the dock, the composer, the omnibar) can keep changing their own sheets. */
+
+/* A placeholder that does not fit ends in an ellipsis instead of being cut mid-word
+   ("Describe a new screen, or a change to every scre"). */
+.ip-omnibar-input, .ip-dock .ip-composer-card .ip-input { text-overflow: ellipsis; }
+
+/* The editor's dock at its resting 720px does not fit one row once the focus chip (.ip-dock-focus) leads it: the
+   composer wrapped its send button and count onto a second line inside the bar, and the selection chip's × was
+   squeezed to 4px. With the chip, undo and redo leave the bar (Ink: they live in shortcuts, the main menu and
+   Changes) and the field may shrink further before anything wraps; the chip's × always keeps its size. */
+@container ip-dockbar (max-width: 760px) {
+  .ip-dock .ip-dockbar:has(> .ip-dock-focus) .ip-undo-redo { display: none; }
+  .ip-dock .ip-dockbar:has(> .ip-dock-focus) .ip-composer-card .ip-input { flex-basis: 48px; min-width: 48px; }
+}
+.ip-dock .ip-promptbar .ip-chip-x { flex: none; }
+
+/* The canvas home's dock and omnibar sat on the window's centre line, so between a 248px outline and a 304px right
+   panel they reached under the right panel (24px at 1280 wide, 54px with the omnibar open). They centre on the
+   canvas column instead, and never grow past it. Canvas.tsx writes the column's left edge and width; without them
+   the old window-centred layout is the fallback. */
+.ip-dock--home {
+  left: calc(var(--ip-home-canvas-left, 0px) + var(--ip-home-canvas-w, 100%) / 2);
+  width: min(720px, calc(var(--ip-home-canvas-w, 100%) - var(--ip-space-32)));
+}
+.ip-home:has(.ip-palette.ip-omni) .ip-dock--home, .ip-dock--home[data-open] { width: min(780px, calc(var(--ip-home-canvas-w, 100%) - var(--ip-space-32))); }
+body:has(.ip-home:not([data-hosted])) .ip-palette.ip-omni {
+  position: relative; left: calc(var(--ip-home-canvas-left, 0px) + var(--ip-home-canvas-w, 100vw) / 2 - 50vw);
+  width: min(780px, calc(var(--ip-home-canvas-w, 100%) - var(--ip-space-32)));
+}
+
+/* The Insert menu's "A screen from a page" row: the dock's 32px tool-button rule reached the menu's + Screen button,
+   so its label spilled over the viewport select, and the row kept the toolbar's 12px left margin. */
+.ip-dock .ip-insert-pop .ip-canvas-add { flex-wrap: nowrap; gap: var(--ip-space-4); margin-left: 0; }
+.ip-dock .ip-insert-pop .ip-canvas-add > .ip-toggle { flex: none; width: auto; min-width: 0; padding: 0 var(--ip-space-12); }
+.ip-dock .ip-insert-pop .ip-canvas-add > .ip-kit-select:first-child { flex: 1 1 auto; min-width: 0; }
+
+/* Ink Menu: a group's title is 11px at 500 in ip-muted, not body text. Only the agent-controls menu had it. */
+.ip-menu-label { margin: 0; padding: var(--ip-space-6) var(--ip-space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-muted); }

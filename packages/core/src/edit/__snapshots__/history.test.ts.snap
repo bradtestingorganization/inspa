@@ -1,0 +1,37 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`history in the agent prompt > the Claude prompt has the 'Earlier in this design session' block 1`] = `
+"You are editing a React app on behalf of a designer using Inspa.
+Make the requested change in the real source code, using the project's existing components and design tokens.
+Do not invent new colours, spacing or font sizes when a token exists. Keep the change small and focused. Do not run commands.
+
+Designer's request: a bit less
+
+Earlier in this design session (newest first). The designer's request may build on these steps,
+e.g. "bigger", "a bit less" or "do the same to the footer": read it in their light. These changes are already in the code.
+1. "bigger" on <Header> src/Header.tsx:3:5
+   Files: src/Header.tsx
+   Result: Raised the title to --font-size-xl.
+   Diff:
+\`\`\`diff
+--- src/Header.tsx
+@@ -3 +3 @@
+-<h1 className="t">
++<h1 className="t" style={{ fontSize: "var(--font-size-xl)" }}>
+\`\`\`
+2. "make the header bolder" on src/Header.tsx:3:5
+   Files: src/Header.tsx
+
+Selected element: <Footer> src/Footer.tsx:4
+The selected element starts on line 4 with: <footer>
+Line numbers are from the moment it was selected. If the file has changed since, find the element by its source, not by its line number; if you cannot tell which element it is, change nothing and say so.
+
+Surrounding source (src/Footer.tsx):
+\`\`\`
+    4  <footer>
+\`\`\`
+
+When done, reply in this shape:
+Headline: <one plain-language line for the designer, at most 90 characters, no file names, code or CSS, e.g. "Larger, bolder header with more spacing">
+<then one or two sentences summarising what you changed, technical details welcome>"
+`;

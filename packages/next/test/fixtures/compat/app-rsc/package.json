@@ -1,0 +1,21 @@
+{
+  "name": "compat-app-rsc",
+  "version": "0.0.0",
+  "description": "Compat fixture: a Next.js 15 App Router app built from Server Components (async components, a server layout, a client island, a server component passed through a client boundary) on React 19.",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build"
+  },
+  "dependencies": {
+    "next": "15.5.29",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/react": "19.0.2",
+    "@types/react-dom": "19.0.2",
+    "typescript": "5.7.2"
+  }
+}

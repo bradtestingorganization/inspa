@@ -1,0 +1,133 @@
+{
+  "$comment": "Remix 2 on Vite, server-rendered with no index.html, React 18, no Inspa plugin (#1436). A layout route renders the masthead and footer, its index route (a loader and a form action) the board; the components are vite-react18's, moved to app/components/. Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports.",
+  "schemaVersion": 1,
+  "name": "remix2",
+  "labels": {
+    "framework": "remix",
+    "router": "remix 2 (vite)",
+    "bundler": "vite 6",
+    "react": "18",
+    "compiler": "esbuild"
+  },
+  "route": "/",
+  "modes": {
+    "plugin": {
+      "via": "plugin",
+      "link": [
+        "@inspa/vite-plugin"
+      ],
+      "files": {
+        "vite.config.ts": "vite.config.plugin.ts"
+      }
+    },
+    "zero-config": {
+      "via": "proxy"
+    }
+  },
+  "elements": [
+    {
+      "id": "title",
+      "selector": "h1",
+      "source": "app/routes/_studio.tsx:7:9"
+    },
+    {
+      "id": "lede",
+      "selector": "p.lede",
+      "source": "app/routes/_studio.tsx:8:9"
+    },
+    {
+      "id": "hint",
+      "selector": "p.hint",
+      "source": "app/routes/_studio._index.tsx:28:75"
+    },
+    {
+      "id": "footer-link",
+      "selector": "footer a",
+      "source": "app/routes/_studio.tsx:12:9"
+    },
+    {
+      "id": "filter-label",
+      "selector": "span.field-label",
+      "source": "app/components/ui/TextField.tsx:8:7"
+    },
+    {
+      "id": "filter-input",
+      "selector": "input.field-input",
+      "source": "app/components/ui/TextField.tsx:9:7"
+    },
+    {
+      "id": "list-heading",
+      "selector": "section[aria-label=\"Projects\"] h2",
+      "source": "app/components/ProjectList.tsx:14:7"
+    },
+    {
+      "id": "row-last",
+      "selector": "li.row:has-text(\"Atlas onboarding\")",
+      "source": "app/components/ProjectList.tsx:17:11"
+    },
+    {
+      "id": "row-name-first",
+      "selector": "span.row-name:text-is(\"Harbor redesign\")",
+      "source": "app/components/ProjectList.tsx:18:13"
+    },
+    {
+      "id": "row-name-second",
+      "selector": "span.row-name:text-is(\"Ledger export\")",
+      "source": "app/components/ProjectList.tsx:18:13"
+    },
+    {
+      "id": "badge-active",
+      "selector": "span.badge-active >> nth=0",
+      "source": "app/components/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "badge-paused",
+      "selector": "span.badge-paused",
+      "source": "app/components/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "open-button",
+      "selector": "role=button[name=\"Open Ledger export\"]",
+      "source": "app/components/ui/Button.tsx:8:5"
+    },
+    {
+      "id": "close-button",
+      "selector": "role=button[name=\"Close\"]",
+      "source": "app/components/ui/Button.tsx:8:5"
+    },
+    {
+      "id": "detail-title",
+      "selector": "h2.detail-title",
+      "source": "app/components/ProjectDetail.tsx:17:7"
+    },
+    {
+      "id": "owner-term",
+      "selector": "dt:text-is(\"Owner\")",
+      "source": "app/components/ProjectDetail.tsx:20:11"
+    },
+    {
+      "id": "owner-value",
+      "selector": "dd:text-is(\"Mina Okafor\")",
+      "source": "app/components/ProjectDetail.tsx:21:11"
+    },
+    {
+      "id": "tasks-term",
+      "selector": "dt:text-is(\"Tasks\")",
+      "source": "app/components/ProjectDetail.tsx:7:7"
+    },
+    {
+      "id": "task-first",
+      "selector": "ol.tasks li >> nth=0",
+      "source": "app/components/ProjectDetail.tsx:28:13"
+    },
+    {
+      "id": "task-second",
+      "selector": "ol.tasks li >> nth=1",
+      "source": "app/components/ProjectDetail.tsx:28:13"
+    }
+  ],
+  "edit": {
+    "element": "title",
+    "text": "Renamed by compat"
+  }
+}

@@ -1,0 +1,60 @@
+/* Ink Field and Menu-select (InkSelect.tsx, ColorPicker.tsx; the Ink design system's Field and Menu pages): a control is
+   an ip-fill box with no outline, labels sit inside it, a select is the same box with a chevron that opens a menu. */
+.ip-field {
+  display: flex; align-items: center; gap: var(--ip-space-6); min-width: 0; height: var(--ip-control-md); padding: 0 var(--ip-space-8);
+  color: var(--ip-text); background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md);
+}
+.ip-field:hover { border-color: var(--ip-border-strong); }
+.ip-field:has(> input:focus-visible) { box-shadow: var(--ip-focus-ring-inset); }
+.ip-field > input { flex: 1 1 0; min-width: 0; height: 100%; padding: 0; font: inherit; color: inherit; background: none; border: 0; outline: none; box-shadow: none; }
+.ip-field > input::placeholder { color: var(--ip-muted); }
+.ip-field-label { flex: none; min-width: var(--ip-space-12); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-muted); user-select: none; }
+.ip-field--sm { height: var(--ip-control-sm); padding: 0 var(--ip-space-6); }
+.ip-field--mono > input { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); /* allow-mono: value -- raw values are code */ }
+.ip-field[aria-invalid="true"] { border-color: var(--ip-danger); }
+.ip-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ip-space-8); }
+.ip-off { flex: none; width: 6px; height: 6px; border-radius: var(--ip-radius-full); background: var(--ip-warn); /* allow-off-grid: 2 -- the warn dot is 6px in Ink */ }
+
+/* The Menu-select: the trigger is the field. */
+.ip-fsel { display: flex; min-width: 0; }
+.ip-fsel > .ip-menu { flex: 1 1 0; min-width: 0; }
+.ip-menu-trigger.ip-fsel-trigger {
+  flex: 1 1 0; justify-content: flex-start; gap: var(--ip-space-6); min-width: 0; width: 100%; height: var(--ip-control-sm); min-height: 0; padding: 0 var(--ip-space-6);
+  font-size: var(--ip-fs-xs); color: var(--ip-text); text-align: left; background: var(--ip-fill); border: 1px solid transparent;
+}
+.ip-menu-trigger.ip-fsel-trigger:not(:disabled):hover, .ip-menu[data-open] > .ip-menu-trigger.ip-fsel-trigger { color: var(--ip-text); background: var(--ip-fill); border-color: var(--ip-border-strong); }
+.ip-menu-trigger.ip-fsel-trigger:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-menu-trigger.ip-fsel-trigger:disabled { opacity: 0.4; cursor: default; }
+.ip-menu-trigger.ip-fsel-trigger > svg:last-child { flex: none; margin-left: auto; }
+.ip-fsel-label { flex: none; font-weight: 500; color: var(--ip-muted); }
+.ip-fsel-swatch { flex: none; width: var(--ip-space-12); height: var(--ip-space-12); border-radius: var(--ip-radius-sm); box-shadow: inset 0 0 0 1px var(--ip-border-strong); }
+.ip-fsel-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ip-mono); /* allow-mono: token -- a token's name or a raw value */ }
+.ip-fsel-value { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-text-2); font-variant-numeric: tabular-nums; }
+.ip-fsel-ghost { flex: none; height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font: inherit; font-size: var(--ip-fs-xs); color: var(--ip-text-2); background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer; }
+.ip-fsel-ghost:not(:disabled):hover { color: var(--ip-text); background: var(--ip-hover); }
+.ip-fsel-ghost:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-fsel-input { flex: 1 1 0; }
+
+/* Its menu. */
+.ip-fsel-list { display: contents; }
+.ip-fsel-select .ip-menu-pop { gap: 0; width: max(100%, 240px); max-height: 320px; overflow: auto; }
+.ip-fsel-search { flex: none; margin-bottom: var(--ip-space-4); }
+.ip-fsel-group { display: flex; flex-direction: column; }
+.ip-fsel-group-label { padding: var(--ip-space-6) var(--ip-space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-muted); }
+.ip-fsel-sep { flex: none; height: 1px; margin: var(--ip-space-4) var(--ip-space-8); background: var(--ip-border); }
+.ip-fsel-item {
+  display: flex; align-items: center; gap: var(--ip-space-8); flex: none; width: 100%; height: var(--ip-row); padding: 0 var(--ip-space-8);
+  font: inherit; font-size: var(--ip-fs-xs); color: var(--ip-text); text-align: left; white-space: nowrap; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: default;
+}
+.ip-fsel-item:hover { background: var(--ip-hover); }
+.ip-fsel-item:focus-visible { outline: none; background: var(--ip-hover); box-shadow: var(--ip-focus-ring-inset); }
+.ip-fsel-item:disabled { color: var(--ip-muted); }
+.ip-fsel-check { display: inline-grid; place-items: center; flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-text-2); }
+.ip-fsel-item > .ip-fsel-value { flex: none; max-width: 45%; margin-left: auto; text-align: right; }
+.ip-fsel-empty { margin: 0; padding: var(--ip-space-6) var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+
+/* In the inspector's rows (Inspector.tsx, BoxModel.tsx, GridControls.tsx). */
+.ip-insp-control > .ip-fsel { flex: 1 1 0; }
+.ip-insp-control > .ip-fsel.ip-insp-tokens { flex: 0 1 96px; }
+/* Selection colours' "Change to" (SelectionColours.tsx): label above the menu-select, as its old <label> was. */
+.ip-colours-to { display: flex; flex-direction: column; gap: var(--ip-space-4); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }

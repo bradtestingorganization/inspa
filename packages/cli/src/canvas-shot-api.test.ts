@@ -1,0 +1,228 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { ScreenshotsUnavailableError } from "@inspa/core";
+import type { CanvasShotRequest } from "./canvas-shot-api.js";
+import { parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
+import { startInspaServer, type InspaServer } from "./server.js";
+
+const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
+let server: InspaServer | undefined;
+const tmps: string[] = [];
+
+afterEach(async () => {
+  await server?.close();
+  server = undefined;
+  for (const d of tmps.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+/** A throwaway project folder with one source file. */
+function project(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "inspa-shots-"));
+  tmps.push(dir);
+  mkdirSync(path.join(dir, "src"));
+  writeFileSync(path.join(dir, "src", "App.tsx"), "export const App = () => null;\n");
+  return dir;
+}
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+
+async function start(shoot: (r: CanvasShotRequest) => Promise<Buffer>, mainUrl?: string) {
+  server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:5173/", port: 0, canvasShooter: shoot, mainUrl: () => mainUrl });
+  return server;
+}
+
+const get = (s: InspaServer, qs: string) => fetch(`${s.url}api/canvas/shot?${qs}`);
+
+describe("parseShotQuery (#415)", () => {
+  it("takes the viewer's colour scheme, light or dark only", () => {
+    expect(parseShotQuery(new URLSearchParams("route=/&w=1280&h=800&scheme=dark&v=1"))).toMatchObject({ scheme: "dark", theme: null });
+    expect(parseShotQuery(new URLSearchParams("route=/&w=1280&h=800&scheme=sepia&v=1"))).toEqual({ error: '"scheme" must be "light" or "dark"' });
+  });
+
+  it("accepts a route, size, theme and branch", () => {
+    expect(parseShotQuery(new URLSearchParams("route=/invoices?x=1&w=1280&h=800&theme=dark&branch=main&v=a-1"))).toEqual({
+      route: "/invoices?x=1",
+      width: 1280,
+      height: 800,
+      theme: "dark",
+      scheme: null,
+      branch: "main",
+      v: "a-1",
+    });
+  });
+  it.each([
+    ["route=//evil.example/&w=100&h=100", "route"],
+    ["route=http://evil.example/&w=100&h=100", "route"],
+    ["route=/&w=10&h=100", "w"],
+    ["route=/&w=100&h=99999", "h"],
+    ["route=/&w=1.5&h=100", "w"],
+    ["route=/&w=100&h=100&theme=<x>", "theme"],
+    ["route=/&w=100&h=100&branch=dev", "branch"],
+  ])("rejects %s", (qs, word) => {
+    const r = parseShotQuery(new URLSearchParams(qs));
+    expect("error" in r && r.error).toContain(word);
+  });
+});
+
+describe("GET /api/canvas/shot (#415)", () => {
+  it("shoots the route at the screen's size and theme, and serves it from the cache after", async () => {
+    const calls: CanvasShotRequest[] = [];
+    const s = await start(async (r) => {
+      calls.push(r);
+      return PNG;
+    });
+    const res = await get(s, "route=/invoices&w=390&h=844&theme=dark&v=1");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
+    expect(calls).toEqual([{ url: "http://127.0.0.1:5173/invoices", width: 390, height: 844, theme: "dark", scheme: null }]);
+    await (await get(s, "route=/invoices&w=390&h=844&theme=dark&v=1")).arrayBuffer();
+    expect(calls).toHaveLength(1);
+    // A new reload key (an edit) shoots again.
+    await (await get(s, "route=/invoices&w=390&h=844&theme=dark&v=2")).arrayBuffer();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("runs at most two shots at a time and shares a shot between identical requests", async () => {
+    let running = 0;
+    let most = 0;
+    let count = 0;
+    const s = await start(async () => {
+      count++;
+      most = Math.max(most, ++running);
+      await new Promise((r) => setTimeout(r, 20));
+      running--;
+      return PNG;
+    });
+    const qs = (i: number) => `route=/p${i % 4}&w=200&h=200&v=1`;
+    const all = await Promise.all(Array.from({ length: 12 }, (_, i) => get(s, qs(i))));
+    expect(all.every((r) => r.status === 200)).toBe(true);
+    expect(most).toBe(2);
+    expect(count).toBe(4);
+  });
+
+  it("shoots the main app for branch=main, and says so (409) while it isn't running", async () => {
+    const calls: string[] = [];
+    let s = await start(async (r) => {
+      calls.push(r.url);
+      return PNG;
+    }, "http://127.0.0.1:6000/");
+    expect((await get(s, "route=/settings&w=200&h=200&branch=main")).status).toBe(200);
+    expect(calls).toEqual(["http://127.0.0.1:6000/settings"]);
+    await s.close();
+    s = await start(async () => PNG);
+    const res = await get(s, "route=/&w=200&h=200&branch=main");
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/main app/);
+  });
+
+  it("answers 503 when no screenshot browser can be had, and 400 for a bad query", async () => {
+    const s = await start(async () => {
+      throw new ScreenshotsUnavailableError("no browser");
+    });
+    const res = await get(s, "route=/&w=200&h=200");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "no browser" });
+    expect((await get(s, "route=/&w=0&h=200")).status).toBe(400);
+  });
+});
+
+describe("the shot cache on disk and in the browser (load perf)", () => {
+  const startIn = async (root: string, shoot: (r: CanvasShotRequest) => Promise<Buffer>) => {
+    server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:5173/", port: 0, canvasShooter: shoot, projectRoot: root });
+    return server;
+  };
+
+  it("keeps shots on disk: a restarted server serves them without shooting, until the source changes", async () => {
+    const root = project();
+    let shots = 0;
+    const shoot = async () => (shots++, PNG);
+    let s = await startIn(root, shoot);
+    expect((await get(s, "route=/a&w=200&h=200&v=0")).status).toBe(200);
+    expect(shots).toBe(1);
+    // Written in the background: wait for it.
+    const dir = path.join(root, SHOT_CACHE_DIR);
+    const kept = () => existsSync(dir) && readdirSync(dir).some((n) => n.endsWith(".png"));
+    for (let i = 0; i < 50 && !kept(); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(kept()).toBe(true);
+    await s.close();
+    s = await startIn(root, shoot);
+    const again = await get(s, "route=/a&w=200&h=200&v=0");
+    expect(again.status).toBe(200);
+    expect(Buffer.from(await again.arrayBuffer())).toEqual(PNG);
+    expect(shots).toBe(1);
+    // An edit to the source: the old shot is not the app any more.
+    await s.close();
+    const file = path.join(root, "src", "App.tsx");
+    writeFileSync(file, "export const App = () => 1;\n");
+    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    s = await startIn(root, shoot);
+    expect((await get(s, "route=/a&w=200&h=200&v=0")).status).toBe(200);
+    expect(shots).toBe(2);
+  });
+
+  it("answers If-None-Match with a 304 when the shot is the same", async () => {
+    const s = await startIn(project(), async () => PNG);
+    const first = await get(s, "route=/a&w=200&h=200&v=0");
+    const etag = first.headers.get("etag");
+    expect(etag).toMatch(/^"[0-9a-f]+"$/);
+    expect(first.headers.get("cache-control")).toContain("no-cache");
+    const again = await fetch(`${s.url}api/canvas/shot?route=/a&w=200&h=200&v=0`, { headers: { "if-none-match": etag! } });
+    expect(again.status).toBe(304);
+    // Another size is another shot.
+    const other = await fetch(`${s.url}api/canvas/shot?route=/a&w=300&h=200&v=0`, { headers: { "if-none-match": etag! } });
+    expect(other.status).toBe(200);
+  });
+
+  it("cache=only answers 404 at once on a miss and takes the shot later, when the canvas has stopped asking", async () => {
+    let shots = 0;
+    const s = await startIn(project(), async () => (shots++, PNG));
+    const miss = await get(s, "route=/b&w=200&h=200&v=0&cache=only");
+    expect(miss.status).toBe(404);
+    expect(miss.headers.get("cache-control")).toBe("no-store");
+    expect(shots).toBe(0);
+    // The default background wait is 3 s.
+    for (let i = 0; i < 100 && shots === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(shots).toBe(1);
+    const hit = await get(s, "route=/b&w=200&h=200&v=0&cache=only");
+    expect(hit.status).toBe(200);
+    expect(shots).toBe(1);
+  }, 10_000);
+
+  it("parses cache=only, and nothing else", () => {
+    expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200&cache=only"))).toMatchObject({ cachedOnly: true });
+    expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200"))).not.toHaveProperty("cachedOnly");
+    expect(parseShotQuery(new URLSearchParams("route=/&w=200&h=200&cache=all"))).toEqual({ error: '"cache" must be "only" or omitted' });
+  });
+});
+
+describe("sourceFingerprint", () => {
+  it("changes when a source file changes, not for dependencies, builds or hidden folders", async () => {
+    const root = project();
+    const a = await sourceFingerprint(root);
+    expect(await sourceFingerprint(root)).toBe(a);
+    for (const d of ["node_modules", "dist", ".inspa", ".git"]) {
+      mkdirSync(path.join(root, d), { recursive: true });
+      writeFileSync(path.join(root, d, "x.js"), "1");
+    }
+    expect(await sourceFingerprint(root)).toBe(a);
+    writeFileSync(path.join(root, "src", "New.tsx"), "x");
+    expect(await sourceFingerprint(root)).not.toBe(a);
+  });
+});
+
+describe("prune", () => {
+  it("keeps the newest shots", async () => {
+    const dir = project();
+    for (let i = 0; i < 5; i++) {
+      const f = path.join(dir, `${i}.png`);
+      writeFileSync(f, "x");
+      utimesSync(f, new Date(), new Date(Date.now() + i * 1000));
+    }
+    await prune(dir, 2);
+    expect(readdirSync(dir).filter((n) => n.endsWith(".png")).sort()).toEqual(["3.png", "4.png"]);
+  });
+});

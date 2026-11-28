@@ -1,0 +1,166 @@
+// The Playwright-free half of the e2e helpers: the demo copy, the `inspa` process and cleanup that works on every
+// OS. helpers.ts re-exports all of it. It imports nothing from @playwright/test, so specs that run under another
+// Playwright install (Inspa Cloud's e2e, which lives outside product/) can import it without loading a second copy.
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const product = fileURLToPath(new URL("..", import.meta.url));
+export const demo = join(product, "examples", "invoices");
+export const cliBin = join(product, "packages", "cli", "bin", "inspa.js");
+export const isWindows = process.platform === "win32";
+const SKIP = new Set(["node_modules", "dist", ".inspa"]);
+
+/** Run git in `cwd` with a fixed identity; throws on failure, returns trimmed stdout. */
+export function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.com", ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+/**
+ * Copy examples/invoices to examples/<prefix><random>/ (gitignored, so node_modules resolution
+ * keeps working) and make it its own git repo on `main` with a baseline commit, so edits and
+ * variants have something to diff and branch from.
+ */
+export function makeDemoCopy(prefix: string): string {
+  const dir = mkdtempSync(join(product, "examples", prefix));
+  cpSync(demo, dir, { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
+  return dir;
+}
+
+/** The canvas every project had before the first run laid it out from routes (#1374): `/` at Desktop. */
+export const ONE_SCREEN_WORKSPACE = { schemaVersion: 1, screens: [{ id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] };
+
+/**
+ * Give a demo copy a saved canvas (`.inspa/workspace.json`) before `inspa` starts. A project
+ * without one is laid out from its routes on the first run (#1374, covered by
+ * canvas-first-run.spec.ts); a spec that is about something else starts from one `/` screen, or
+ * passes the layout it needs. The scratch dir gets the same self-ignoring `.gitignore` `inspa`
+ * writes, so the copy's `git status` stays clean.
+ */
+export function seedWorkspace(dir: string, workspace: object = ONE_SCREEN_WORKSPACE): void {
+  const scratch = join(dir, ".inspa");
+  mkdirSync(scratch, { recursive: true });
+  writeFileSync(join(scratch, ".gitignore"), "# Inspa scratch state (worktrees, locks, screenshots). Never committed.\n*\n");
+  writeFileSync(join(scratch, "workspace.json"), `${JSON.stringify(workspace, null, 2)}\n`);
+}
+
+export interface Inspa {
+  child: ChildProcess;
+  url: string;
+  /** Everything it printed so far. */
+  log: () => string;
+}
+
+export interface StartOptions {
+  /**
+   * Keep `inspa`'s screenshot browser on (#977). By default the e2e `inspa` starts with
+   * INSPA_SKIP_BROWSER_CHECK=1: no headless browser launch at startup, and no before/after
+   * screenshots of every edit step (the shots need the browser to be found first; see
+   * packages/core/src/session/shots.ts). Those shots were about 40% of an Inspector spec's time
+   * on a loaded 2-core runner, and most specs never look at them. Pass `screenshots: true` in a
+   * spec that checks shots, the compare views, option shots or a handoff's screenshots, or
+   * that runs the whole loop (edit-loop, full-loop, session-handoff, ...). Handoffs, canvas
+   * shots and image export still find the browser themselves when they need it.
+   */
+  screenshots?: boolean;
+}
+
+/** Start `inspa --no-open --port 0` in `cwd` and wait for its URL. */
+export function startInspa(cwd: string, env: NodeJS.ProcessEnv = {}, opts: StartOptions = {}): Promise<Inspa> {
+  let log = "";
+  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0"], {
+    cwd,
+    env: {
+      ...process.env,
+      INSPA_AGENT: "fake",
+      NO_COLOR: "1",
+      FORCE_COLOR: "0",
+      INSPA_SKIP_BROWSER_CHECK: opts.screenshots ? "0" : "1",
+      ...env,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    // Own process group on POSIX so the fallback SIGKILL reaches npm and vite too.
+    detached: !isWindows,
+    windowsHide: true,
+  });
+  return new Promise<Inspa>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`inspa did not start in 90s:\n${log}`)), 90_000);
+    const onData = (buf: Buffer) => {
+      log += buf.toString();
+      const m = /Inspa is running at (http:\/\/\S+)/.exec(log);
+      if (m) {
+        clearTimeout(timer);
+        resolve({ child, url: m[1]!, log: () => log });
+      }
+    };
+    child.stdout!.on("data", onData);
+    child.stderr!.on("data", onData);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`inspa exited (code ${code}) before starting:\n${log}`));
+    });
+  });
+}
+
+/** Kill `child` and everything it spawned (npm → vite). */
+export function killTree(child: ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return resolve();
+    const force = setTimeout(() => {
+      if (isWindows) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      else {
+        try {
+          process.kill(-child.pid!, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      }
+    }, 5000);
+    child.once("exit", () => {
+      clearTimeout(force);
+      resolve();
+    });
+    if (isWindows) {
+      // No SIGINT on Windows: kill the whole tree (inspa, npm, vite) at once.
+      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    } else {
+      // SIGTERM lets `inspa` stop its dev servers and worktrees itself (the real Ctrl+C path).
+      child.kill("SIGTERM");
+    }
+  });
+}
+
+/** rm -rf with retries: Windows can keep files locked for a moment after the processes exit. */
+export async function removeDir(dir: string): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      if (!existsSync(dir)) return;
+    } catch {
+      /* retry */
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+/** True when something still answers HTTP at `url`. */
+export async function isUp(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(2000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The app iframe's selector on the Inspa page. */
+export const APP_FRAME = 'iframe[title="Your app"]';

@@ -1,0 +1,28 @@
+/* The dev server card (#1480): status line, Start / Stop / Restart, the log behind Details. Tokens only; the controls are kit classes. */
+.ipl-dev {
+  display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0;
+  padding: var(--ip-space-12); border: 0; border-radius: var(--ip-radius-lg); background: var(--ip-bg-raised);
+}
+/* Crashed: the card turns red and stays still (design-system.md "A failure is --ip-danger and still"). */
+.ipl-dev[data-state="crashed"] { border-color: var(--ip-danger); background: var(--ip-danger-soft); }
+.ipl-dev-title { margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: 600; overflow-wrap: anywhere; }
+.ipl-dev-line { display: flex; align-items: flex-start; gap: var(--ip-space-8); min-width: 0; }
+.ipl-dev-line > .ip-live { margin-top: var(--ip-space-2); }
+.ipl-dev-status { margin: 0; min-width: 0; font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); font-weight: 600; overflow-wrap: anywhere; }
+.ipl-dev-note { margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); color: var(--ip-text-2); overflow-wrap: anywhere; }
+.ipl-dev-error { margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); color: var(--ip-text); overflow-wrap: anywhere; }
+.ipl-dev-url { align-self: flex-start; font-family: var(--ip-mono); font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); color: var(--ip-accent-text); overflow-wrap: anywhere; }
+.ipl-dev-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); }
+.ipl-dev-details { margin-left: auto; }
+.ipl-dev-log { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; }
+.ipl-dev-log-text {
+  margin: 0; max-height: 240px; overflow: auto; padding: var(--ip-space-8);
+  border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); background: var(--ip-bg);
+  font-family: var(--ip-mono); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-text);
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.ipl-dev-log-actions { display: flex; align-items: center; gap: var(--ip-space-8); min-width: 0; }
+.ipl-dev-list { display: flex; flex-direction: column; gap: var(--ip-space-12); min-width: 0; }
+.ipl-dev-open { align-self: flex-start; }
+/* The home section of the running apps takes no room while there are none. */
+.ipl-section[data-screen="devserver"]:empty { display: none; }

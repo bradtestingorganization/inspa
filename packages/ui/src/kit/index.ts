@@ -1,0 +1,12 @@
+/**
+ * The Inspa UI kit (#899): accessible primitives from Base UI (@base-ui/react, MIT), styled in
+ * ../kit.css with tokens only. Prefer these over hand-rolled popovers and native selects.
+ */
+export { Menu, ContextMenu, type MenuEntry, type MenuProps, type ContextMenuProps } from "./Menu.js";
+export { Popover, type PopoverProps } from "./Popover.js";
+export { Tooltip, TooltipProvider, type TooltipProps } from "./Tooltip.js";
+export { Select, type SelectOption, type SelectProps } from "./Select.js";
+export { Dialog, type DialogProps } from "./Dialog.js";
+export { Tabs, type TabItem, type TabsProps } from "./Tabs.js";
+export { ToggleGroup, type ToggleOption, type ToggleGroupProps } from "./ToggleGroup.js";
+export { ScrollArea, type ScrollAreaProps } from "./ScrollArea.js";

@@ -1,0 +1,16 @@
+{
+  "name": "yarn-repo",
+  "private": true,
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "nohoist": [
+      "**/react-native"
+    ]
+  },
+  "scripts": {
+    "dev": "yarn workspace web dev"
+  }
+}

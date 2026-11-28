@@ -1,0 +1,59 @@
+/*
+ * Motion (#744): the editor's micro-interactions, CSS only. Durations and easings come from the
+ * motion tokens in tokens.css (--dur-*, --ease-*). Two rules keep it cheap and safe:
+ *   1. Only transform and opacity animate (no width/height/top/left/margin: nothing re-lays out).
+ *   2. Everything here sits inside `prefers-reduced-motion: no-preference`, and tokens.css zeroes the
+ *      durations under `reduce`, so with reduced motion nothing moves at all.
+ * The canvas selection outline and hover label live in the user's app, drawn by the overlay; their
+ * motion is the overlay's MOTION_CSS (vite-plugin/src/overlay/client.ts), built from the same values.
+ */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Dialogs and sheets (Hand off, Compare, Combine, ⌘K): the scrim fades, the sheet rises and settles. */
+  .ip-compare-backdrop { animation: ip-fade-in var(--dur-fast) var(--ease-standard) both; }
+  .ip-compare, .ip-palette { animation: ip-sheet-in var(--dur-base) var(--ease-emphasized) both; }
+
+  /* Floating panels over the canvas (Audit, Find and replace, Eyedropper, Flows): drop in from their edge. */
+  .ip-audit, .ip-eye, .ip-flows-panel { animation: ip-panel-in var(--dur-base) var(--ease-emphasized) both; }
+
+  /* Popovers (@ mentions): a quick scale-in from the prompt. */
+  .ip-mention { transform-origin: top left; animation: ip-pop-in var(--dur-fast) var(--ease-spring) both; }
+
+  /* Toasts: a status message slides in each time it changes state (done, error) and when it appears. */
+  .ip-status[data-state="done"], .ip-status[data-state="error"] { animation: ip-toast-in var(--dur-base) var(--ease-spring) both; }
+  .ip-board-status:not(:empty) { animation: ip-toast-in var(--dur-base) var(--ease-spring) both; }
+
+  /* Base UI kit (#899): popups, tooltips and dialogs fade and scale in and out. Base UI sets
+     [data-starting-style] on mount and [data-ending-style] before unmount, and waits for the transition. */
+  .ip-kit-popup { transition: opacity var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard); }
+  .ip-kit-popup:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
+  .ip-kit-tooltip { transition: opacity var(--dur-fast) var(--ease-standard); }
+  .ip-kit-tooltip:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+  .ip-kit-backdrop { transition: opacity var(--dur-base) var(--ease-standard); }
+  .ip-kit-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+  .ip-kit-dialog { transition: opacity var(--dur-base) var(--ease-standard), transform var(--dur-base) var(--ease-emphasized); }
+  .ip-kit-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: translateX(-50%) scale(0.97); }
+  .ip-kit-scrollbar { transition: opacity var(--dur-fast) var(--ease-standard); }
+
+  /* Hand off success: a PR link means it worked — one Y2K gradient shimmer sweeps across the result. */
+  .ip-sheet-result:has([data-testid="pr-url"]),
+  .ip-board-status[data-state="done"]:has([data-testid="pr-url"]) { position: relative; overflow: hidden; isolation: isolate; }
+  .ip-sheet-result:has([data-testid="pr-url"])::after,
+  .ip-board-status[data-state="done"]:has([data-testid="pr-url"])::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: var(--ip-shimmer); transform: translateX(-100%); opacity: 0;
+    animation: ip-shimmer calc(var(--dur-base) * 6) var(--ease-standard) var(--dur-fast) 1 both;
+  }
+}
+
+@keyframes ip-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ip-sheet-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes ip-panel-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes ip-pop-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes ip-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ip-shimmer {
+  0% { opacity: 0; transform: translateX(-100%); }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(100%); }
+}

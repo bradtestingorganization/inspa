@@ -1,0 +1,25 @@
+/* ---------- Multi-select (#1367, #1368): one agent call per file, at the same time ----------
+   GroupProgress.tsx: a row per file while the change runs; what was left unchanged when a call failed.
+   ChangeTiming.tsx: the time each file's call took. Ink: tokens only, no accent (blue means selected). */
+.ip-groups { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0; list-style: none; font-size: var(--ip-fs-xs); }
+.ip-group { display: flex; align-items: baseline; gap: var(--ip-space-8); min-width: 0; padding: var(--ip-space-2) var(--ip-space-6); color: var(--ip-text-2); background: var(--ip-fill); border-radius: var(--ip-radius-sm); }
+.ip-group-file { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ip-mono); /* allow-mono: path -- the file a group of changes is in */ font-weight: 500; color: var(--ip-text); }
+.ip-group-step { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-group[data-state="queued"] .ip-group-file, .ip-group[data-state="queued"] .ip-group-step { color: var(--ip-muted); }
+.ip-group[data-state="failed"] .ip-group-step { color: var(--ip-warn); white-space: normal; overflow-wrap: anywhere; }
+
+.ip-partial { display: flex; flex-direction: column; gap: var(--ip-space-4); padding: var(--ip-space-6) var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-text); background: var(--ip-warn-soft); border-radius: var(--ip-radius-md); }
+.ip-partial-note { margin: 0; font-weight: 500; color: var(--ip-warn); }
+.ip-partial-list { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.ip-partial-list li { display: flex; flex-direction: column; gap: var(--ip-space-2); min-width: 0; }
+.ip-partial-list .ip-group-file { max-width: 100%; }
+.ip-partial-actions { display: flex; flex-wrap: wrap; gap: var(--ip-space-4); }
+
+.ip-timing-calls { display: flex; flex-wrap: wrap; gap: var(--ip-space-2) var(--ip-space-12); margin: 0; padding: 0; list-style: none; }
+.ip-timing-calls li { display: inline-flex; align-items: baseline; gap: var(--ip-space-4); white-space: nowrap; }
+.ip-timing-calls li[data-ok="false"] .ip-timing-value { color: var(--ip-warn); }
+
+/* The composer's scope pills for several elements (#1368): the counts stay readable, the row may wrap. */
+.ip-promptbar .ip-scope[data-multi] { flex-wrap: wrap; }
+.ip-promptbar .ip-scope[data-multi] .ip-scope-uses { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-weight: 400; color: var(--ip-muted); }
+.ip-multi-scope-note { margin: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); overflow-wrap: anywhere; }

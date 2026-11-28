@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pricing · __PROJECT_NAME__</title>
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/components.css" />
+    <script type="module" src="scripts/include.js"></script>
+  </head>
+  <body>
+    <html-include src="components/site-header.html" data-brand="__PROJECT_NAME__"></html-include>
+    <main class="container section stack">
+      <h1>Pricing</h1>
+      <p>One plan to start with. Change it, or ask the agent for a three-tier table.</p>
+      <section class="grid">
+        <html-include src="components/feature-card.html" data-title="Free" data-body="For one person trying it out."></html-include>
+        <html-include src="components/feature-card.html" data-title="Team" data-body="For a team that designs and ships together."></html-include>
+      </section>
+    </main>
+    <html-include src="components/site-footer.html" data-note="Made with inspa"></html-include>
+  </body>
+</html>

@@ -1,0 +1,110 @@
+// p95 for the speed budgets (#794), and the rules that keep a busy machine from failing them without loosening them (#1601).
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { finalVerdict, fitness, median, NOT_MEASURED, p95, roundsVerdict } from "./perf-stats.mjs";
+
+const range = (n) => Array.from({ length: n }, (_, i) => i + 1);
+
+describe("e2e/perf-stats.mjs p95", () => {
+  it("is the nearest-rank 95th percentile, not the maximum", () => {
+    expect(p95(range(20))).toBe(19);
+    expect(p95(range(40))).toBe(38);
+    expect(p95(range(100))).toBe(95);
+    // One slow outlier in 20 doesn't decide the result.
+    expect(p95([...Array(19).fill(25), 230])).toBe(25);
+    // Two in 20 do.
+    expect(p95([...Array(18).fill(25), 230, 240])).toBe(230);
+  });
+
+  it("sorts, rounds to 0.1 ms and handles small inputs", () => {
+    expect(p95([3.14159, 1, 2])).toBe(3.1);
+    expect(p95([7])).toBe(7);
+    expect(p95([])).toBe(0);
+  });
+
+  it("perf-budgets.json takes enough samples that p95 allows at least one outlier", () => {
+    const { samples } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(Math.ceil(samples * 0.95)).toBeLessThan(samples);
+  });
+});
+
+describe("e2e/perf-stats.mjs: a metric is the median of its rounds against the budget as written (#1601)", () => {
+  it("is ok or over by the median of 3, and asks for a third round only when two disagree", () => {
+    expect(median([5, 1, 9])).toBe(5);
+    expect(median([])).toBe(0);
+    expect(roundsVerdict([33], 50, 3)).toBe("again");
+    expect(roundsVerdict([33, 34], 50, 3)).toBe("ok"); // the third cannot change the median's side
+    expect(roundsVerdict([51, 52], 50, 3)).toBe("over");
+    expect(roundsVerdict([33, 80], 50, 3)).toBe("again");
+    expect(roundsVerdict([33, 80, 34], 50, 3)).toBe("ok"); // one noisy round does not fail it
+    expect(roundsVerdict([51, 33, 52], 50, 3)).toBe("over"); // one lucky round does not pass it
+    expect(roundsVerdict([50, 50], 50, 3)).toBe("ok"); // at the budget is within it
+    expect(roundsVerdict([50.1, 50.1], 50, 3)).toBe("over");
+  });
+
+  it("gives the same verdict as measuring every round", () => {
+    const sets = [[33, 34, 35], [51, 52, 53], [33, 80, 34], [51, 33, 52], [80, 33, 34], [33, 51, 52], [50, 50.1, 50], [50.1, 50, 50.1]];
+    for (const all of sets) {
+      const taken = [];
+      let v = "again";
+      for (const value of all) {
+        if (v !== "again") break;
+        taken.push(value);
+        v = roundsVerdict(taken, 50, 3);
+      }
+      expect(v, String(all)).toBe(median(all) <= 50 ? "ok" : "over");
+    }
+  });
+
+  it("works for five rounds and for a metric that gets one", () => {
+    expect(roundsVerdict([60, 60, 40, 40], 50, 5)).toBe("again");
+    expect(roundsVerdict([60, 60, 40, 40, 40], 50, 5)).toBe("ok");
+    expect(roundsVerdict([40, 40, 60, 60, 60], 50, 5)).toBe("over");
+    expect(roundsVerdict([60], 50, 1)).toBe("over");
+    expect(roundsVerdict([Infinity, Infinity], 50, 3)).toBe("over"); // rounds with no samples
+  });
+
+  const limits = { maxLoadPerCore: 1.5, maxBenchRatio: 1.3, reference: { benchMs: 40 } };
+
+  it("the machine is fit by load per core and by the CPU benchmark, and says why when it is not", () => {
+    expect(fitness({ loadPerCore: 0.4, benchMs: 41 }, limits)).toEqual({ fit: true, why: [] });
+    expect(fitness({ loadPerCore: 1.5, benchMs: 52 }, limits).fit).toBe(true); // at the limits
+    expect(fitness({ loadPerCore: 1.51, benchMs: 40 }, limits)).toEqual({ fit: false, why: ["load 1.51 per core (limit 1.5)"] });
+    expect(fitness({ loadPerCore: 0.2, benchMs: 60 }, limits)).toEqual({ fit: false, why: ["CPU benchmark ×1.50 of the quiet reference (limit ×1.3)"] });
+    expect(fitness({ loadPerCore: 6, benchMs: 90 }, limits).why).toHaveLength(2);
+    expect(fitness({ loadPerCore: 0.2, benchMs: 20 }, limits).fit).toBe(true); // a faster machine is fit
+  });
+
+  it("over budget counts only on a fit machine; a busy machine never turns over into a pass", () => {
+    const fit = { fit: true, why: [] };
+    const busy = { fit: false, why: ["load 3.00 per core (limit 1.5)"] };
+    expect(finalVerdict("over", [fit, fit, fit])).toBe("over");
+    expect(finalVerdict("over", [fit, busy, fit])).toBe("unmeasured"); // busy at any reading
+    expect(finalVerdict("over", [busy, busy, busy])).toBe("unmeasured");
+    expect(finalVerdict("ok", [fit, fit])).toBe("ok");
+    // Within the budget as written on a busy machine is a pass: load only makes things slower.
+    expect(finalVerdict("ok", [busy, busy])).toBe("ok");
+    for (const readings of [[fit], [busy], [fit, busy]]) expect(finalVerdict("over", readings)).not.toBe("ok");
+  });
+
+  it("perf-budgets.json: an odd number of rounds, a dated quiet reference, and the line the merge train looks for", () => {
+    const config = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect([3, 5]).toContain(config.rounds);
+    expect(config.fitness.reference.benchMs).toBeGreaterThan(0);
+    expect(config.fitness.reference.recorded).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(config.fitness.reference.loadPerCore).toBeGreaterThanOrEqual(0);
+    expect(config.fitness.maxLoadPerCore).toBeGreaterThan(0);
+    expect(config.fitness.maxBenchRatio).toBeGreaterThan(1);
+    // Nothing in the file can scale a budget.
+    expect(JSON.stringify(config)).not.toMatch(/"(scale|factor|maxFactor|calibration)"/);
+    expect(NOT_MEASURED).toBe("perf not measured: machine busy");
+  });
+
+  it("no perf spec retries, and none scales its budget", () => {
+    for (const spec of ["perf", "canvas-perf", "startup-perf"]) {
+      const text = readFileSync(new URL(`./${spec}.spec.ts`, import.meta.url), "utf8");
+      expect(text, spec).toContain("test.describe.configure({ retries: 0 });");
+      expect(text, spec).toContain('from "./perf-fitness"');
+    }
+  });
+});

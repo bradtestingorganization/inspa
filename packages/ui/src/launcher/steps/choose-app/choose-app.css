@@ -1,0 +1,16 @@
+/* The "Choose an app" step (#1608): one row per app of a monorepo. Tokens only; every row is a kit button. */
+.ipl-choose-app { display: flex; flex-direction: column; gap: var(--ip-space-12); min-width: 0; }
+.ipl-choose-app-line { margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); color: var(--ip-text-2); }
+.ipl-choose-app-list { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0; list-style: none; }
+.ipl-choose-app-row {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--ip-space-2);
+  width: 100%; min-width: 0; padding: var(--ip-space-6) var(--ip-space-8); text-align: left; white-space: normal;
+}
+.ipl-choose-app-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); max-width: 100%; }
+.ipl-choose-app-name { font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); font-weight: 500; overflow-wrap: anywhere; }
+.ipl-choose-app-last {
+  padding: 0 var(--ip-space-6); border-radius: var(--ip-radius-full); background: var(--ip-fill);
+  font-size: var(--ip-fs-xs); line-height: var(--ip-lh-md); color: var(--ip-text-2); white-space: nowrap;
+}
+.ipl-choose-app-meta { max-width: 100%; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); overflow-wrap: anywhere; }
+.ipl-choose-app-path { font-family: var(--ip-mono); /* allow-mono: path */ }

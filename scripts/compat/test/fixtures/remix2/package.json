@@ -1,0 +1,25 @@
+{
+  "name": "compat-remix2",
+  "version": "0.0.0",
+  "description": "Compat fixture: the small app in Remix 2 on Vite (server-rendered, no index.html), React 18, with no Inspa plugin.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "remix vite:dev",
+    "build": "remix vite:build",
+    "start": "remix-serve ./build/server/index.js"
+  },
+  "dependencies": {
+    "@remix-run/node": "2.17.5",
+    "@remix-run/react": "2.17.5",
+    "@remix-run/serve": "2.17.5",
+    "isbot": "5.2.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@remix-run/dev": "2.17.5",
+    "typescript": "5.9.3",
+    "vite": "6.4.6"
+  }
+}

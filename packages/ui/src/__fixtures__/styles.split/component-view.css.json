@@ -1,0 +1,7 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 595-597",
+ "rules": [
+  [".ip-compview-bar",["display: flex","align-items: center","justify-content: space-between","gap: 8px","padding: 6px 12px","font-size: var(--ip-fs-sm)","border-bottom: 1px solid var(--ip-border)","background: var(--ip-bg)"]],
+  [".ip-compview-bar code",["font-family: var(--ip-mono)"]]
+ ]
+}

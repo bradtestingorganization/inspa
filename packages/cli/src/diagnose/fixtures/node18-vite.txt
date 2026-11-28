@@ -1,0 +1,13 @@
+[33mYou are using Node.js 18.20.8. Vite requires Node.js version 20.19+ or 22.12+. Please upgrade your Node.js version.[39m
+[31merror when starting dev server:
+TypeError: crypto.hash is not a function
+    at getHash (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:2444:19)
+    at getLockfileHash (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:32635:9)
+    at getDepHash (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:32638:23)
+    at initDepsOptimizerMetadata (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:32097:53)
+    at createDepsOptimizer (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:34283:17)
+    at new DevEnvironment (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:35063:109)
+    at Object.defaultCreateClientDevEnvironment [as createEnvironment] (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:35475:9)
+    at file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:25640:52
+    at Array.map (<anonymous>)
+    at _createServer (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:25639:58)[39m

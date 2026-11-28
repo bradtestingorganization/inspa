@@ -1,0 +1,19 @@
+{
+  "name": "compat-vite-swc-react18",
+  "version": "0.0.0",
+  "description": "Compat fixture: the small Vite app on React 18 with the SWC React plugin and no Inspa plugin.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react-swc": "4.3.3",
+    "vite": "8.3.5"
+  }
+}

@@ -1,0 +1,55 @@
+/* Base styles: element defaults and layout helpers. Values come from tokens.css. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font: var(--text-md) / 1.5 var(--font-sans);
+  color: var(--color-text);
+  background: var(--color-subtle);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: var(--text-2xl);
+}
+
+p {
+  margin: 0;
+  color: var(--color-text-2);
+}
+
+a {
+  color: var(--color-accent);
+}
+
+.container {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 var(--space-5);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-5);
+}
+
+.section {
+  padding: var(--space-8) 0;
+}

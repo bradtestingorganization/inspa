@@ -1,0 +1,72 @@
+// Playwright E2E config (run from product/: `npm run e2e`).
+// Projects are derived from the spec files (#544): one project per `e2e/*.spec.ts`, named after the file, built by
+// e2e/projects.mjs (which also holds the few per-spec overrides: dev/prod base URLs, cloud's name, full-loop video).
+// Adding a spec needs no edit here; each spec's top comment says what it covers.
+// dev and prod each get their own server on a free port (webServer below).
+// `npm run e2e` builds the packages and the demo before Playwright starts the servers.
+import { createServer } from "node:net";
+import { defineConfig, devices } from "@playwright/test";
+import { oneProjectRun, playwrightProjects } from "./e2e/projects.mjs";
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+// The config is re-evaluated in every worker; workers inherit the runner's env,
+// so storing the ports there keeps them identical across processes.
+process.env.INSPA_E2E_DEV_PORT ??= String(await freePort());
+process.env.INSPA_E2E_PROD_PORT ??= String(await freePort());
+const devPort = Number(process.env.INSPA_E2E_DEV_PORT);
+const prodPort = Number(process.env.INSPA_E2E_PROD_PORT);
+
+// Invoke Vite's JS entry with node directly (no npm/npx shell wrapper), so
+// Playwright owns the server process and can kill it cleanly on every OS.
+// Chosen once, in the runner, and pinned in the env: workers re-evaluate this config with a different
+// argv, and their project list must match the runner's (#977).
+process.env.INSPA_E2E_ONE_PROJECT ??= oneProjectRun(process.argv) ? "1" : "0";
+const oneProject = process.env.INSPA_E2E_ONE_PROJECT === "1";
+
+const vite = "node ../../node_modules/vite/bin/vite.js";
+const demo = "./examples/invoices";
+
+export default defineConfig({
+  testDir: "./e2e",
+  testMatch: "**/*.spec.ts",
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // Bare expects get 10s, not 5s: CI runs on a shared machine next to other agents (#298).
+  expect: { timeout: 10_000 },
+  // Reduced motion (#744): the editor's transitions and the overlay's outline glide are off, so specs
+  // that measure an outline's box or a sheet's position never read it mid-animation.
+  use: { ...devices["Desktop Chrome"], trace: "retain-on-failure", contextOptions: { reducedMotion: "reduce" } },
+  // Fewer worker restarts (#977): a run that names no `--project` gets one project for most specs;
+  // see `oneProjectRun` in e2e/projects.mjs.
+  projects: playwrightProjects({ devPort, prodPort, oneProject }),
+  webServer: [
+    {
+      command: `${vite} --host 127.0.0.1 --port ${devPort} --strictPort`,
+      cwd: demo,
+      url: `http://127.0.0.1:${devPort}/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command: `${vite} preview --host 127.0.0.1 --port ${prodPort} --strictPort`,
+      cwd: demo,
+      url: `http://127.0.0.1:${prodPort}/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+  ],
+});

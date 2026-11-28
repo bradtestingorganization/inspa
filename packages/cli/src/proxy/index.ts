@@ -1,0 +1,790 @@
+/**
+ * Local proxy (#1423, zero-config install): a reverse proxy in front of the customer's dev server
+ * that puts the Inspa overlay into every HTML page, with no edit to the customer's repo.
+ *
+ * ## Interface (keep it small: #1424 wires it into the CLI, #1425 and #1448 build on it)
+ *
+ *   const proxy = await startProxy({ target: "http://localhost:5173", root: "/path/to/app" });
+ *   proxy.url      // "http://127.0.0.1:<port>": open this instead of the dev server
+ *   proxy.port     // the port it listens on (`port` option, default: a free one picked by the OS)
+ *   proxy.target   // the normalized target origin, e.g. "http://localhost:5173"
+ *   proxy.server   // the node:http Server (it already has the "upgrade" listener of ./upgrade.ts)
+ *   await proxy.close()   // stops listening and drops every open connection
+ *
+ * Also exported: `CLIENT_PATH`, `OVERLAY_PREFIX`, `SCRIPT_TAG`, `clientSource(root)`,
+ * `defaultOverlayDir()` and, from ./inject.ts, `createHtmlInjector()`.
+ *
+ * ## What it does
+ * - Listens on 127.0.0.1 only, on its own port: a different origin from the Inspa UI, so the
+ *   request guard (../guard.ts) still keeps the app's scripts away from the Inspa API.
+ * - Forwards every request (any method, the path and query as sent, all headers, the body as a
+ *   stream) to `target`, and streams the response back. `Host` is forwarded unchanged, so the
+ *   redirects and absolute URLs the dev server builds from it point back at the proxy.
+ *   Only hop-by-hop headers (`Connection`, `Keep-Alive`, ...) are dropped, as any proxy must.
+ * - `text/html` responses get `SCRIPT_TAG` as the first child of `<head>` (./inject.ts), on the
+ *   first chunk that holds the `<head>` tag, without buffering the page. For these responses a
+ *   gzip / deflate / brotli body is decompressed and sent uncompressed, and `Content-Length` is
+ *   dropped (the response becomes chunked). `Accept-Encoding` is narrowed to those three codings on
+ *   the way up, so the dev server never picks one the proxy cannot read; if it does anyway, the
+ *   page passes through unchanged.
+ * - `POST /__inspa/source-text` is the text a webpack module version was compiled from, read out of
+ *   the map of the script it came in, for a module whose code carries no map (./source-text.ts).
+ * - A webpack 5 development runtime script (`.js`, starts with `// webpackBootstrap`) gets three
+ *   statements that hand `__webpack_require__` to the early script (#1614, ./webpack-runtime.ts);
+ *   such a `.js` response is decoded and sent without `Content-Length`, unchanged when it is not one.
+ * - Every other response is passed through byte for byte, with its headers (`Content-Length`,
+ *   `Content-Encoding`, `ETag`, ...) as the dev server sent them.
+ * - Not injected: responses without a body (HEAD, 204, 304), a page that already loads the Vite
+ *   plugin's `/@inspa/client`, and HTML fetched by a script (`Sec-Fetch-Dest` present and not a
+ *   document or frame), which is a fragment for the app, not a page.
+ * - `GET /__inspa/client.js` is the client module: it sets
+ *   `window.__INSPA__ = { version: 1, root, runtimeSource: true, sourceRev }` and installs the overlay.
+ *   `GET /__inspa/rev?f=<file>` is the identity of a project file's text on disk (`sourceRev` is
+ *   that URL; see `SOURCE_REV_PATH`).
+ *   `GET /__inspa/overlay/*` serves the built overlay modules from `overlayDir` (default: the
+ *   copy `scripts/copy-overlay.mjs` puts in the CLI's `dist/overlay`). Everything under
+ *   `/__inspa/` is answered by the proxy and never reaches the dev server.
+ * - React 19 (#1422, ./react19/): when the overlay build has the capture module, the page also
+ *   gets a classic `<script src="/__inspa/early.js">` in front of the overlay's tag (it must run
+ *   before React), and one module of a Vite dev server is answered by the proxy:
+ *   `.../deps/react_jsx-dev-runtime.js` becomes three lines that import the real module (same URL
+ *   plus a marker the proxy strips before forwarding), hand it to the early script's capture and
+ *   export it again. Nothing else is rewritten.
+ * - Sign-in (#1449, ./session.ts): a `Location` header that names the target's own origin is rewritten
+ *   to the proxy's, at the host the browser used, so a redirect does not take the browser around the
+ *   proxy; a redirect to any other origin (an identity provider) is left alone. `Set-Cookie` passes
+ *   through; only a `Domain` attribute that covers the dev server's hostname but not the one the browser
+ *   used for the proxy is removed (in front of a loopback dev server, and not with `keepHeaders`), so the
+ *   browser keeps the cookie. The proxy answers under every loopback name on its port (`localhost`,
+ *   `127.0.0.1`), and a `Host` header is checked before it is used in a `Location`.
+ * - The dev server cannot be reached, or dies before it answers: `502` with a plain-text message.
+ *   If it dies mid-response, the browser's connection is closed too.
+ * - No request ends the process (#1722, ./request-check.ts): a request with no `Host`, two `Host`
+ *   headers, a `Host` that is not one host name or a target that is not a path gets `400` and is not
+ *   forwarded. An exception while handling one request is caught: that request gets `502` (building or
+ *   relaying the upstream request) or `500` (anything else), or its connection is closed when the
+ *   status line is already out, and `onRequestError` hears one line without the request's contents.
+ *   The `400` closes the connection (#1743): a request pipelined behind it is never forwarded.
+ * - A request must arrive whole within `REQUEST_TIMEOUT_MS` (60 s, #1743), body included: a body sent a
+ *   byte at a time is cut off there (`408` if nothing was answered yet) instead of after Node's 300 s.
+ *
+ * - Hot reload passes through (#1425, ./upgrade.ts): a WebSocket upgrade is piped to the dev server
+ *   both ways, untouched, with `Host` and `Origin` pointed at the target; a `text/event-stream`
+ *   response is relayed event by event (headers sent at once, never injected, never held back).
+ *   When the dev server stops, those connections close, so the app's own client reconnects.
+ *   A client that names the dev server's own port (webpack-dev-server, Create React App) is pointed
+ *   at the proxy by the early script (./socket.ts, #1632).
+ *
+ * - Framing headers (#1448, ./headers.ts): on the HTML documents it injects into, and only in front
+ *   of a dev server on a loopback address, `X-Frame-Options` is removed, CSP `frame-ancestors` is
+ *   limited to the Inspa UI's origin (`uiPort`), and the CSP script directive (header or `<meta>`) of
+ *   each policy allows the injected script alone (a fresh per-response nonce, or the `/__inspa/` URL).
+ *   `keepHeaders` turns this off; `onHeadersAdjusted` hears what was changed, once.
+ *
+ * ## Not here yet
+ * - Only `http:` targets.
+ */
+import { createReadStream, existsSync, statSync } from "node:fs";
+import http, { type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { pipeline, Transform, type Duplex } from "node:stream";
+import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
+import { CLIENT_PATH, createHtmlInjector, SCRIPT_TAG, VITE_CLIENT_URL } from "./inject.js";
+import { EARLY_PATH, EARLY_TAG, loadEarlySource } from "./react19/early.js";
+import { hashSource } from "@inspa/core";
+import { createUsesPool, type UsesPool } from "./react19/runtime-uses-pool.js";
+import { viteRuntimeRequest, wrapperModule } from "./react19/vite-runtime.js";
+import { fileRev } from "../source-rev.js";
+import { socketRewriteSource } from "./socket.js";
+import { forwardUpgrades, isEventStream } from "./upgrade.js";
+import { createIntegrityWatch, createWebpackRuntimeTransform, warmUpRuntimeParser } from "./webpack-runtime.js";
+import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_PATH } from "./source-text.js";
+import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
+import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
+import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
+
+export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
+export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
+
+/** Everything under this path is served by the proxy itself. */
+export const RESERVED_PREFIX = "/__inspa/";
+/**
+ * `GET /__inspa/rev?f=<file>&f=...`: `{ revs: { "<file>": "<hash>" | null } }`, the identity of each
+ * project file's text on disk (../source-rev.ts). The overlay asks after every hot update, so that a
+ * source location it read from the running app is only used while the file still has that text (#1422).
+ */
+export const SOURCE_REV_PATH = "/__inspa/rev";
+/** #1704: where the page's React 19 reader asks which uses of the JSX runtime a module's code makes (`answerRuntimeUses`). */
+export const JSX_USES_PATH = "/__inspa/jsx-uses";
+/** Most files answered in one request. */
+const MAX_REV_FILES = 200;
+/** URL prefix of the built overlay modules. */
+export const OVERLAY_PREFIX = "/__inspa/overlay/";
+/** The overlay bundled into one module, served for `client.js` when the overlay dir has it (vite-plugin OVERLAY_BUNDLE). */
+export const OVERLAY_BUNDLE_FILE = "client.bundle.js";
+
+const HOST = "127.0.0.1";
+
+/**
+ * How long one request may take to arrive, headers and body (#1743); Node's default is 300 s. A dev upload
+ * crosses loopback at hundreds of MB a second (500 MB took about 1 s through the proxy), so 60 s cuts off
+ * only a body that is dripped in on purpose, or one a dev server reads at under ~1 MB/s for a minute
+ * (the proxy passes its back-pressure on). Measured from the request's first byte; Node checks every
+ * `TIMEOUT_CHECK_MS`, so a request is cut off between 60 and 65 s.
+ */
+export const REQUEST_TIMEOUT_MS = 60_000;
+const TIMEOUT_CHECK_MS = 5_000;
+
+export interface ProxyOptions {
+  /** Origin of the dev server, e.g. `http://localhost:5173`. Only `http:`; a path or query is ignored. */
+  target: string;
+  /** Absolute path of the customer's project, published to the overlay as `window.__INSPA__.root`. */
+  root: string;
+  /** Port to listen on (127.0.0.1). Default: a free port picked by the OS. */
+  port?: number;
+  /** Directory of the built overlay modules (holds `client.js`). Default: `defaultOverlayDir()`. */
+  overlayDir?: string;
+  /** Pass `X-Frame-Options` and `Content-Security-Policy` through unchanged (`--keep-headers`, #1448). */
+  keepHeaders?: boolean;
+  /**
+   * The Inspa UI's port, read per response: `frame-ancestors` then names exactly that origin. Undefined
+   * (or returning undefined, e.g. before the UI server is up) falls back to any page on this machine.
+   */
+  uiPort?: () => number | undefined;
+  /** Called once, the first time a page's framing headers are changed, with what was changed (./headers.ts). */
+  onHeadersAdjusted?: (changes: string[]) => void;
+  /**
+   * Called once, when a page the proxy serves loads a script or stylesheet with Subresource Integrity
+   * (`integrity="sha384-…"`): from then on no webpack runtime is edited (./webpack-runtime.ts), since an
+   * edited script would not match its hash. Elements of a webpack app outside Next then get no location.
+   */
+  onRuntimeEditsOff?: (why: string) => void;
+  /**
+   * Hears one line when handling a request threw and the proxy answered it with 500/502 instead (#1722).
+   * The line names the error's code, never the request's URL, headers or body. Default: `console.error`.
+   */
+  onRequestError?: (line: string) => void;
+  /** How long one request may take to arrive, body included (#1743). Default `REQUEST_TIMEOUT_MS`; for tests. */
+  requestTimeoutMs?: number;
+}
+
+export interface ProxyHandle {
+  /** The port the proxy listens on. */
+  port: number;
+  /** `http://127.0.0.1:<port>` */
+  url: string;
+  /** The normalized target origin. */
+  target: string;
+  /** The underlying server (for "upgrade" listeners and tests). */
+  server: Server;
+  /** Whether framing headers are changed on the app's pages (#1448): loopback target and no `keepHeaders`. */
+  adjustsHeaders: boolean;
+  /** Stop listening and drop every open connection (browser side and dev-server side). */
+  close(): Promise<void>;
+}
+
+/**
+ * The overlay modules shipped with the CLI: `dist/overlay` next to the built `dist/proxy`. When
+ * this file runs from source (tests, `tsx`), the same folder is found from `src/proxy`.
+ */
+export function defaultOverlayDir(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const built = path.resolve(here, "..", "overlay");
+  if (existsSync(path.join(built, "client.js"))) return built;
+  return path.resolve(here, "..", "..", "dist", "overlay");
+}
+
+/** The tags the proxy put in the page, as one selector: the client module takes them out again (#1630). */
+export const INJECTED_SELECTOR = `script[src^="${CLIENT_PATH}"], script[src^="${EARLY_PATH}"]`;
+
+/**
+ * Source of the client module served at `CLIENT_PATH`. It does nothing on a page that also loads
+ * the Vite plugin's client (module scripts run after parsing, so the whole document is there to
+ * check), which covers a `<script>` the injector could not see in the first chunk.
+ *
+ * Its first, synchronous step moves the proxy's own `<script>` tags from the start of `<head>` to its
+ * end (#1630): they have run (they do not run again), and React 18 ignores extra nodes at the end.
+ * They are injected first in `<head>` so the early script runs before React, but React 18 hydrating
+ * `document` (Remix 2, React Router 7 on React 18) compares `<head>`'s children in order, finds a
+ * script where the app rendered `<meta charSet>`, and throws the server HTML away. A script that has
+ * started keeps running when its element is removed, and this module runs before the app's own
+ * module scripts (document order), so the head React hydrates is the one the server rendered.
+ */
+export function clientSource(root: string): string {
+  const meta = JSON.stringify({ version: 1, root: root.replace(/\\/g, "/"), runtimeSource: true, sourceRev: SOURCE_REV_PATH });
+  return [
+    `const meta = ${meta};`,
+    `const injected = typeof document !== "undefined" ? [...document.querySelectorAll(${JSON.stringify(INJECTED_SELECTOR)})] : [];`,
+    // Moved to the end of <head>, where React 18 leaves extra nodes alone; a script that has run does
+    // not run again, and the page keeps showing what the proxy added (its nonce included, #1627).
+    `for (const tag of injected) document.head?.appendChild(tag);`,
+    `if (typeof window !== "undefined" && !document.querySelector(${JSON.stringify(`script[src^="${VITE_CLIENT_URL}"]`)})) {`,
+    `  window.__INSPA__ = meta;`,
+    `  const { installOverlay } = await import(${JSON.stringify(`${OVERLAY_PREFIX}client.js`)});`,
+    // Installed at once; only its layer waits for React to hydrate a server-rendered document, where
+    // in <html> it would make React 18 throw the server HTML away (#1630). An older overlay build: no wait.
+    `  const hydration = await import(${JSON.stringify(`${OVERLAY_PREFIX}hydration.js`)}).catch(() => null);`,
+    `  installOverlay();`,
+    `  if (hydration && typeof hydration.keepLayerOutUntilHydrated === "function") hydration.keepLayerOutUntilHydrated(window);`,
+    `}`,
+    `export default meta;`,
+    ``,
+  ].join("\n");
+}
+
+/** Headers that belong to one connection and are never forwarded (RFC 9110 §7.6.1). */
+const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-connection", "proxy-authenticate", "proxy-authorization", "te", "trailer", "upgrade"]);
+
+/** Content codings the proxy can read, and so the only ones it lets the dev server choose from. */
+const DECODERS: Record<string, () => Duplex> = {
+  gzip: () => zlib.createGunzip(),
+  "x-gzip": () => zlib.createGunzip(),
+  deflate: () => zlib.createInflate(),
+  br: () => zlib.createBrotliDecompress(),
+};
+
+const FRAME_DESTS = new Set(["document", "iframe", "frame", "embed", "object"]);
+
+
+/** Raw header pairs as a map that keeps the sender's casing and repeated headers, minus the dropped names. */
+function headerMap(raw: string[], drop: (lower: string) => boolean): HeaderMap {
+  const listed = new Set<string>();
+  for (let i = 0; i < raw.length; i += 2) {
+    if (raw[i]!.toLowerCase() === "connection") for (const name of raw[i + 1]!.split(",")) listed.add(name.trim().toLowerCase());
+  }
+  const out: HeaderMap = {};
+  const names = new Map<string, string>();
+  for (let i = 0; i < raw.length; i += 2) {
+    const lower = raw[i]!.toLowerCase();
+    if (HOP_BY_HOP.has(lower) || listed.has(lower) || drop(lower)) continue;
+    const name = names.get(lower) ?? raw[i]!;
+    names.set(lower, name);
+    const had = out[name];
+    out[name] = had === undefined ? raw[i + 1]! : Array.isArray(had) ? [...had, raw[i + 1]!] : [had, raw[i + 1]!];
+  }
+  return out;
+}
+
+function setHeader(map: HeaderMap, lower: string, value: string | undefined): void {
+  for (const name of Object.keys(map)) if (name.toLowerCase() === lower) delete map[name];
+  if (value !== undefined) map[lower] = value;
+}
+
+/** `Accept-Encoding` with only the codings in `DECODERS` (and `identity`); undefined if none is left. */
+export function narrowAcceptEncoding(value: string): string | undefined {
+  const kept = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => {
+      const coding = part.split(";")[0]!.trim().toLowerCase();
+      return coding === "identity" || coding in DECODERS;
+    });
+  return kept.length ? kept.join(", ") : undefined;
+}
+
+function first(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value) ?? "";
+}
+
+function sendText(res: ServerResponse, status: number, body: string, type = "text/plain; charset=utf-8"): void {
+  const bytes = Buffer.from(body);
+  res.writeHead(status, { "Content-Type": type, "Content-Length": bytes.length, "Cache-Control": "no-store" });
+  res.end(bytes);
+}
+
+/**
+ * The last resort for one request (#1722): handling it threw. Log a line without its contents, answer
+ * `status` when nothing has been sent yet, else drop the connection (the status line is gone). Never throws.
+ */
+function answerFailure(res: ServerResponse, err: unknown, status: number, log: (line: string) => void): void {
+  try {
+    log(failureLine(err, status));
+  } catch {
+    // A broken logger must not take the request, or the process, with it.
+  }
+  try {
+    if (res.headersSent || res.writableEnded || res.destroyed) {
+      res.destroy();
+      return;
+    }
+    for (const name of res.getHeaderNames()) res.removeHeader(name);
+    const text = status === 502 ? "Inspa proxy: the request could not be passed to the dev server.\n" : "Inspa proxy: internal error.\n";
+    sendText(res, status, text);
+  } catch {
+    res.destroy();
+  }
+}
+
+/**
+ * The largest module `GET /__inspa/jsx-uses` reads: larger ones are "unproven". The dev modules recorded
+ * from Vite 6, 7 and 8 are 3.6 to 15 KB as the dev server sends them (code plus the inline map, about 3.5
+ * times the source), and the largest source file of the compat fixtures and the demo app is 4.2 KB:
+ * this leaves room for app files some sixty times larger, and the worker reads 1 MB well within its time limit.
+ */
+export const MAX_JSX_USES_MODULE = 1024 * 1024;
+/** The header the page's reader sends, so that a cross-site request needs a preflight this route never answers. */
+export const JSX_USES_HEADER = "x-inspa-jsx-uses";
+
+/**
+ * `GET /__inspa/jsx-uses?url=<path>` (#1704): the uses of React's JSX runtime that the app module at
+ * `<path>` (a path on the dev server, query included, as the page loaded it) makes, with the content hash
+ * of the text that was read: `{ ok, calls | reason, hash }` (./react19/runtime-uses.ts).
+ * The proxy fetches the module from the dev server itself: the page sends no code, so nothing it sends is parsed.
+ * The page compares the hash with that of the text it has, and uses the answer only when they are equal.
+ * Refused (403) unless the request is the page's own: a `Host` that is the proxy's own loopback name and
+ * port (checked for every `/__inspa/*` URL: a rebound DNS name does not pass), the custom header (a
+ * cross-site request with it needs a preflight, which this route does not answer), an `Origin` that is
+ * that host when there is one, and no `Sec-Fetch-Site: cross-site` / `same-site`.
+ */
+function answerRuntimeUses(req: IncomingMessage, res: ServerResponse, target: string, agent: http.Agent, pool: UsesPool, host: string): void {
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    sendText(res, 405, "Inspa proxy: method not allowed.\n");
+    return;
+  }
+  const origin = req.headers.origin;
+  const site = req.headers["sec-fetch-site"];
+  // `host`: the request's `Host`, checked to be the proxy's own loopback name and port (`checkedHost`).
+  const own = `http://${host}`;
+  if (req.headers[JSX_USES_HEADER] !== "1" || (origin !== undefined && origin !== own) || (site !== undefined && site !== "same-origin" && site !== "none")) {
+    sendText(res, 403, "Inspa proxy: forbidden.\n");
+    return;
+  }
+  const url = new URLSearchParams((req.url ?? "").split("?").slice(1).join("?").split("#")[0] ?? "").get("url");
+  if (!url || url.length > 2048 || !url.startsWith("/") || url.startsWith("//") || /[\s\\]/.test(url) || url.startsWith(RESERVED_PREFIX)) {
+    sendText(res, 400, "Inspa proxy: bad module URL.\n");
+    return;
+  }
+  const answer = (body: Record<string, unknown>) => sendText(res, 200, JSON.stringify(body), "application/json; charset=utf-8");
+  fetchModule(target, url, agent).then(
+    (text) => {
+      if (text === null) return answer({ ok: false, reason: "the module could not be read" });
+      return pool.run(text).then((uses) => answer({ ...uses, hash: hashSource(text) }));
+    },
+    () => answer({ ok: false, reason: "the module could not be read" }),
+  );
+}
+
+/** The text of the dev server's module at `url`, or null when it is not a 200 of at most `MAX_JSX_USES_MODULE` bytes within 5 s. */
+function fetchModule(target: string, url: string, agent: http.Agent): Promise<string | null> {
+  return new Promise((resolve) => {
+    const request = http.get(new URL(url, target), { agent, headers: { accept: "*/*", "accept-encoding": "identity" }, timeout: 5000 }, (response) => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        return resolve(null);
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > MAX_JSX_USES_MODULE) {
+          request.destroy();
+          resolve(null);
+        } else chunks.push(chunk);
+      });
+      response.on("end", () => resolve(size > MAX_JSX_USES_MODULE ? null : Buffer.concat(chunks).toString("utf8")));
+      response.on("error", () => resolve(null));
+    });
+    request.on("timeout", () => request.destroy());
+    request.on("error", () => resolve(null));
+  });
+}
+
+/** Serve the proxy's own URLs (`/__inspa/*`). `early`: the early script's source, or null when there is none. */
+function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, overlayDir: string, early: string | null): void {
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent((req.url ?? "/").split(/[?#]/)[0]!);
+  } catch {
+    sendText(res, 400, "Inspa proxy: bad URL.\n");
+    return;
+  }
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.setHeader("Allow", "GET, HEAD");
+    sendText(res, 405, "Inspa proxy: method not allowed.\n");
+    return;
+  }
+  const js = "text/javascript; charset=utf-8";
+  if (pathname === CLIENT_PATH) {
+    const bytes = Buffer.from(clientSource(root));
+    res.writeHead(200, { "Content-Type": js, "Content-Length": bytes.length, "Cache-Control": "no-store" });
+    res.end(req.method === "HEAD" ? undefined : bytes);
+    return;
+  }
+  if (pathname === SOURCE_REV_PATH) {
+    const revs: Record<string, string | null> = {};
+    const query = new URLSearchParams((req.url ?? "").split("?")[1]?.split("#")[0] ?? "");
+    for (const file of query.getAll("f").slice(0, MAX_REV_FILES)) revs[file] = fileRev(root, file);
+    sendText(res, 200, JSON.stringify({ revs }), "application/json; charset=utf-8");
+    return;
+  }
+  if (pathname === EARLY_PATH && early !== null) {
+    const bytes = Buffer.from(early);
+    res.writeHead(200, { "Content-Type": js, "Content-Length": bytes.length, "Cache-Control": "no-store" });
+    res.end(req.method === "HEAD" ? undefined : bytes);
+    return;
+  }
+  if (pathname.startsWith(OVERLAY_PREFIX) && pathname.endsWith(".js") && !pathname.includes("\0")) {
+    const asked = path.resolve(overlayDir, pathname.slice(OVERLAY_PREFIX.length));
+    // The overlay bundled into one module (vite-plugin scripts/build-dist.mjs) answers for `client.js` when it is
+    // there: one request per page for the overlay instead of one per overlay module.
+    const bundle = pathname === `${OVERLAY_PREFIX}client.js` ? path.join(overlayDir, OVERLAY_BUNDLE_FILE) : null;
+    const file = bundle && statSync(bundle, { throwIfNoEntry: false })?.isFile() ? bundle : asked;
+    const inside = file.startsWith(path.resolve(overlayDir) + path.sep);
+    const stat = inside ? statSync(file, { throwIfNoEntry: false }) : undefined;
+    if (stat?.isFile()) {
+      res.writeHead(200, { "Content-Type": js, "Content-Length": stat.size, "Cache-Control": "no-store" });
+      if (req.method === "HEAD") res.end();
+      else pipeline(createReadStream(file), res, () => {});
+      return;
+    }
+  }
+  sendText(res, 404, "Inspa proxy: not found.\n");
+}
+
+/** Start the proxy. Rejects when `target` is not an `http:` URL or the port cannot be bound. */
+export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
+  let targetUrl: URL;
+  try {
+    targetUrl = new URL(options.target);
+  } catch {
+    return Promise.reject(new Error(`Inspa proxy: "${options.target}" is not a URL.`));
+  }
+  if (targetUrl.protocol !== "http:") {
+    return Promise.reject(new Error(`Inspa proxy: only http: dev servers are supported (got "${options.target}").`));
+  }
+  const target = targetUrl.origin;
+  const overlayDir = options.overlayDir ?? defaultOverlayDir();
+  const agent = new http.Agent({ keepAlive: true });
+  /** #1704: the parses of `GET /__inspa/jsx-uses`, off this event loop. */
+  const uses = createUsesPool();
+  /** The early script (#1422), read once before the proxy listens; null when this overlay build has none. */
+  let early: string | null = null;
+  const adjustsHeaders = !options.keepHeaders && isLoopbackTarget(target);
+  let reported = false;
+  const framing = (proxyHost: string): Framing | null =>
+    adjustsHeaders
+      ? {
+          target,
+          proxyHost,
+          frameAncestors: frameAncestorsFor(options.uiPort?.()),
+          report: (changes) => {
+            if (reported || !changes.length) return;
+            reported = true;
+            options.onHeadersAdjusted?.(changes);
+          },
+        }
+      : null;
+
+  const sourceText = createSourceTextService(options.root, fetchFromTarget(targetUrl));
+  // Webpack runtime edits (#1614), off for the rest of the session once a page uses Subresource Integrity.
+  let integrity = false;
+  const runtimeEditing: RuntimeEditing = {
+    enabled: () => !integrity,
+    watch: () =>
+      createIntegrityWatch(() => {
+        if (integrity) return;
+        integrity = true;
+        options.onRuntimeEditsOff?.("a page loads scripts with Subresource Integrity (integrity=…), and an edited script would not match its hash");
+      }),
+  };
+  setImmediate(warmUpRuntimeParser);
+  const log = options.onRequestError ?? ((line: string) => console.error(line));
+
+  const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+  const server = http.createServer(
+    {
+      requestTimeout,
+      // Node refuses a headers timeout longer than the request timeout; its own default is 60 s.
+      headersTimeout: Math.min(60_000, requestTimeout),
+      connectionsCheckingInterval: Math.min(TIMEOUT_CHECK_MS, requestTimeout),
+      // An HTTP/1.1 request with no `Host` is refused by `requestProblem` (#1743): Node's own refusal of it
+      // leaves the connection open and lets a request pipelined behind it through.
+      requireHostHeader: false,
+    },
+    (req, res) => {
+      // Whatever one request does, it never ends the process (#1722): its own answer is 500 instead.
+      try {
+        handle(req, res);
+      } catch (err) {
+        answerFailure(res, err, 500, log);
+      }
+    },
+  );
+
+  const handle = (req: IncomingMessage, res: ServerResponse): void => {
+    // Pipelined behind a refused request (#1743): not forwarded, not answered. Node closes the
+    // connection once the `400` in front of it is out, and this request goes with it.
+    if (connectionRefused(req.socket)) return;
+    // Refused before anything else, including the proxy's own URLs (./request-check.ts).
+    const problem = requestProblem(req);
+    if (problem !== null) {
+      refuseConnection(req.socket);
+      res.setHeader("Connection", "close");
+      sendText(res, 400, `Inspa proxy: bad request (${problem}).\n`);
+      return;
+    }
+    let url = req.url ?? "/";
+    // The proxy's own URLs answer only a page of the proxy's own loopback name and port (QA on PR #1773):
+    // a rebound DNS name (`Host: evil.example:<port>`) gets none of them. Proxied requests carry their
+    // `Host` to the dev server, which judges it itself.
+    const own = url.startsWith(RESERVED_PREFIX) ? checkedHost(first(req.headers.host), (server.address() as AddressInfo).port) : null;
+    if (url.startsWith(RESERVED_PREFIX) && own === null) {
+      sendText(res, 403, "Inspa proxy: forbidden.\n");
+      return;
+    }
+    if (url.split(/[?#]/)[0] === SOURCE_TEXT_PATH) {
+      // #1614: the text a webpack module version was compiled from, out of its script's map (./source-text.ts).
+      serveSourceText(req, res, sourceText, proxyHost(req, (server.address() as AddressInfo).port));
+      return;
+    }
+    if (url.split("?")[0] === JSX_USES_PATH) {
+      answerRuntimeUses(req, res, target, agent, uses, own!);
+      return;
+    }
+    if (url.startsWith(RESERVED_PREFIX)) {
+      serveReserved(req, res, options.root, overlayDir, early);
+      return;
+    }
+    // Vite's pre-bundled `react/jsx-dev-runtime`: answered with a module that wraps the real one (./react19/vite-runtime.ts).
+    const runtime = early !== null && req.method === "GET" ? viteRuntimeRequest(url) : null;
+    if (runtime?.kind === "wrap") {
+      sendText(res, 200, wrapperModule(runtime.raw), "text/javascript; charset=utf-8");
+      return;
+    }
+    if (runtime?.kind === "raw") url = runtime.forward;
+
+    const headers = headerMap(req.rawHeaders, () => false);
+    const acceptEncoding = req.headers["accept-encoding"];
+    if (acceptEncoding !== undefined) setHeader(headers, "accept-encoding", narrowAcceptEncoding(first(acceptEncoding)));
+    // A script the proxy may edit (a webpack runtime, ./webpack-runtime.ts) is asked for uncompressed: it is
+    // edited as it streams, and a dev server that compresses a bundle of megabytes for a loopback page only
+    // makes the page wait (#1614: about 30 ms a load on webpack-babel-react18). Next's scripts are left alone.
+    if (acceptEncoding !== undefined && early !== null && runtimeEditing.enabled() && mayBeWebpackRuntime(req)) setHeader(headers, "accept-encoding", "identity");
+    // A page is always answered in full (no 304 from a copy the browser kept): the proxy has to see every
+    // page it serves to know whether it loads scripts with Subresource Integrity (./webpack-runtime.ts).
+    if (early !== null && FRAME_DESTS.has(first(req.headers["sec-fetch-dest"]))) {
+      setHeader(headers, "if-none-match", undefined);
+      setHeader(headers, "if-modified-since", undefined);
+    }
+
+    let upstream: http.ClientRequest;
+    try {
+      upstream = http.request({
+        agent,
+        hostname: targetUrl.hostname.replace(/^\[|\]$/g, ""),
+        port: targetUrl.port || 80,
+        method: req.method,
+        path: url,
+        headers: headers as OutgoingHttpHeaders,
+        setHost: false,
+      });
+    } catch (err) {
+      // Node refused to build the request (a header or path it will not send): nothing went up.
+      answerFailure(res, err, 502, log);
+      return;
+    }
+
+    let answered = false;
+    upstream.on("error", (err: NodeJS.ErrnoException) => {
+      if (answered || res.headersSent) {
+        res.destroy();
+        return;
+      }
+      answered = true;
+      const why = err.code ?? err.message;
+      sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
+    });
+    // The browser went away: stop the upstream request too.
+    res.on("close", () => {
+      if (!res.writableEnded) upstream.destroy();
+    });
+
+    upstream.on("response", (up) => {
+      if (answered) {
+        up.destroy();
+        return;
+      }
+      answered = true;
+      try {
+        const port = (server.address() as AddressInfo).port;
+        // One check of `Host` for both sign-in rules (./session.ts): a `Host` that fails it never reaches a
+        // `Location`, and that response's cookies pass through byte for byte.
+        const checked = checkedHost(first(req.headers.host), port);
+        const hop: SessionHop = { browserHost: checked ?? `${HOST}:${port}`, targetHostname: targetUrl.hostname, cookies: adjustsHeaders && checked !== null };
+        respond(req, res, up, target, early === null ? SCRIPT_TAG : EARLY_TAG + SCRIPT_TAG, framing(proxyHost(req, port)), hop, early === null ? null : runtimeEditing);
+      } catch (err) {
+        // Relaying this response threw (e.g. a status line or header Node will not send on): 502 for it alone.
+        up.destroy();
+        answerFailure(res, err, 502, log);
+      }
+    });
+
+    // The browser's upload broke off (or its socket failed): the upstream request goes too.
+    req.on("error", () => upstream.destroy());
+    req.pipe(upstream);
+  };
+
+  // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
+  const upgrades = forwardUpgrades(server, targetUrl, log);
+
+  const close = (): Promise<void> =>
+    new Promise((resolve) => {
+      server.close(() => resolve());
+      upgrades.close();
+      server.closeAllConnections();
+      agent.destroy();
+      void uses.close();
+    });
+
+  return loadEarlySource(overlayDir).then((source) => {
+    // #1632: the same early script points a hot-reload socket that names the dev server's own port at the proxy (./socket.ts).
+    early = source === null ? null : source + socketRewriteSource(targetUrl);
+    return new Promise<ProxyHandle>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(options.port ?? 0, HOST, () => {
+        server.off("error", reject);
+        const port = (server.address() as AddressInfo).port;
+        resolve({ port, url: `http://${HOST}:${port}`, target, server, adjustsHeaders, close });
+      });
+    });
+  });
+}
+
+/** How a page's framing headers are changed (./headers.ts); null when they pass through. */
+interface Framing {
+  target: string;
+  /** `host:port` the browser loads the injected script from. */
+  proxyHost: string;
+  /** `frame-ancestors` sources: the Inspa UI's origin, or the fallback. */
+  frameAncestors: string;
+  report: (changes: string[]) => void;
+}
+
+/**
+ * The proxy's `host:port` for a CSP source: the request's `Host` when it is plainly this proxy on a
+ * loopback name, else `127.0.0.1:<port>`. A `Host` header never reaches a policy unchecked.
+ */
+function proxyHost(req: IncomingMessage, port: number): string {
+  const host = first(req.headers.host).toLowerCase();
+  return host === `localhost:${port}` || host === `${HOST}:${port}` ? host : `${HOST}:${port}`;
+}
+
+/** A request for a script the proxy may edit as a webpack runtime: a `.js` GET, not Next's (`/_next/`). */
+function mayBeWebpackRuntime(req: IncomingMessage): boolean {
+  const scriptPath = (req.url ?? "").split(/[?#]/)[0]!;
+  const dest = first(req.headers["sec-fetch-dest"]);
+  return req.method === "GET" && /\.js$/i.test(scriptPath) && !scriptPath.startsWith("/_next/") && (dest === "" || dest === "script");
+}
+
+/** Whether webpack runtimes may be edited now, and the watch over each HTML page for what turns that off. */
+interface RuntimeEditing {
+  enabled(): boolean;
+  watch(): Duplex;
+}
+
+/** What a sign-in needs to survive the hop (./session.ts). */
+interface SessionHop {
+  /** `host:port` the browser reached the proxy under, checked (`browserHost()`). */
+  browserHost: string;
+  /** The dev server's hostname. */
+  targetHostname: string;
+  /** Whether a `Set-Cookie` `Domain` that no longer matches may be removed: loopback target, no `keepHeaders`, and a `Host` that passed `checkedHost`. */
+  cookies: boolean;
+}
+
+/** Relay one upstream response to the browser, injecting `tag` when it is an HTML page. */
+function respond(req: IncomingMessage, res: ServerResponse, up: IncomingMessage, target: string, tag: string, framing: Framing | null, hop: SessionHop, runtime: RuntimeEditing | null = null): void {
+  const status = up.statusCode ?? 502;
+  // Node has already undone the upstream's chunking and frames the body again for the browser.
+  const headers = headerMap(up.rawHeaders, (lower) => lower === "transfer-encoding");
+
+  // Sign-in (#1449): redirects to the dev server stay in the proxy, and its cookies stay storable.
+  const location = first(up.headers.location);
+  if (location) {
+    const next = rewriteLocation(location, { target, browserHost: hop.browserHost });
+    if (next !== location) setHeader(headers, "location", next);
+  }
+  if (hop.cookies) adjustSetCookieHeaders(headers, { targetHostname: hop.targetHostname, browserHostname: hostnameOf(hop.browserHost) });
+
+  const hasBody = req.method !== "HEAD" && status !== 204 && status !== 304 && status >= 200;
+  const isHtml = /^text\/html\s*(;|$)/i.test(first(up.headers["content-type"]).trim());
+  const dest = first(req.headers["sec-fetch-dest"]);
+  const coding = first(up.headers["content-encoding"]).trim().toLowerCase();
+  const decoder = coding === "" || coding === "identity" ? null : DECODERS[coding];
+  const inject = hasBody && isHtml && (dest === "" || FRAME_DESTS.has(dest)) && decoder !== undefined;
+  // A webpack runtime gets the statements that hand `__webpack_require__` to the early script (#1614,
+  // ./webpack-runtime.ts). Only `.js` scripts with a 200, only when there is an early script to hand it to.
+  const isScript = /^(?:text|application)\/(?:x-)?(?:java|ecma)script\s*(;|$)/i.test(first(up.headers["content-type"]).trim());
+  // Next's runtime is reached through its chunk array instead (`/_next/`).
+  const webpackRuntime = runtime !== null && runtime.enabled() && hasBody && status === 200 && isScript && mayBeWebpackRuntime(req) && decoder !== undefined;
+
+  const fail = (err: Error | null): void => {
+    // The upstream died (or sent a broken body) mid-response: the status line is gone, so drop the connection.
+    if (err) res.destroy();
+  };
+
+  if (webpackRuntime) {
+    // The body may change length, and is sent decoded. The headers go out with the body's first byte: a
+    // runtime the parser has not finished with yet is sent as it came, and must not be kept by the browser.
+    setHeader(headers, "content-length", undefined);
+    setHeader(headers, "content-encoding", undefined);
+    const editor = createWebpackRuntimeTransform({
+      onUnfinished: () => {
+        setHeader(headers, "cache-control", "no-store");
+        setHeader(headers, "etag", undefined);
+        setHeader(headers, "last-modified", undefined);
+      },
+    });
+    let headed = false;
+    const head = (): void => {
+      if (headed) return;
+      headed = true;
+      res.writeHead(status, up.statusMessage, headers);
+    };
+    const withHead = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        head();
+        done(null, chunk);
+      },
+      flush(done) {
+        head();
+        done();
+      },
+    });
+    pipeline([up, ...(decoder ? [decoder()] : []), editor, withHead, res], fail);
+    return;
+  }
+
+  if (!inject) {
+    res.writeHead(status, up.statusMessage, headers);
+    if (hasBody && isEventStream(first(up.headers["content-type"]))) {
+      // Hot reload over an event stream (#1425): the browser's EventSource opens when the headers
+      // arrive, which can be long before the first event, and small events must not wait for more.
+      res.flushHeaders();
+      res.socket?.setNoDelay(true);
+    }
+    pipeline(up, res, fail);
+    return;
+  }
+
+  setHeader(headers, "content-length", undefined);
+  setHeader(headers, "content-encoding", undefined);
+  // Framing headers (#1448): only on the documents injected into, only in front of a loopback dev server.
+  let meta: Duplex | null = null;
+  if (framing) {
+    const adjusted = adjustFramingHeaders(headers, { target: framing.target, proxyHost: framing.proxyHost, frameAncestors: framing.frameAncestors });
+    const allow = { nonce: adjusted.nonce, source: `http://${framing.proxyHost}/__inspa/` };
+    tag = withNonce(tag, adjusted.nonce);
+    framing.report(adjusted.changes);
+    meta = createMetaCspRewriter(allow, () => framing.report(["<meta> Content-Security-Policy script-src allows the Inspa script"]));
+  }
+  res.writeHead(status, up.statusMessage, headers);
+  // Send the headers now: a streamed page may take a while to produce its first byte.
+  res.flushHeaders();
+  const injector = createHtmlInjector(tag);
+  const stages: Duplex[] = [...(decoder ? [decoder()] : []), ...(runtime ? [runtime.watch()] : []), injector, ...(meta ? [meta] : [])];
+  pipeline([up, ...stages, res], fail);
+}

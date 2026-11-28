@@ -1,0 +1,118 @@
+/** Designer controls (Ink v8): scope, locks and ask-first in `.inspa/controls.json`, and the House rules writer. */
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  CONTROLS_FILE,
+  DEFAULT_CONTROLS,
+  describeControls,
+  HOUSE_RULES_FILE,
+  lockedAmong,
+  lockKey,
+  readAgentControls,
+  readHouseRules,
+  runEdit,
+  writeAgentControls,
+  writeHouseRules,
+  type AgentAdapter,
+  type EditTask,
+} from "./index.js";
+
+const FIXTURE = fileURLToPath(new URL("../test/fixtures/basic", import.meta.url));
+let dir = "";
+const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString();
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "inspa-controls-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("lockKey", () => {
+  it("keeps file and line, drops the column, refuses paths outside the project", () => {
+    expect(lockKey("src/App.tsx:7:7")).toBe("src/App.tsx:7");
+    expect(lockKey("src\\App.tsx:12")).toBe("src/App.tsx:12");
+    expect(lockKey("src/App.tsx")).toBeNull();
+    expect(lockKey("/etc/passwd:1")).toBeNull();
+    expect(lockKey("../x.tsx:1")).toBeNull();
+  });
+});
+
+describe("readAgentControls / writeAgentControls", () => {
+  it("reads the defaults when there is no file or it is broken", () => {
+    expect(readAgentControls(dir)).toEqual(DEFAULT_CONTROLS);
+    mkdirSync(path.join(dir, ".inspa"));
+    writeFileSync(path.join(dir, CONTROLS_FILE), "{ not json");
+    expect(readAgentControls(dir)).toEqual(DEFAULT_CONTROLS);
+  });
+
+  it("merges a patch, locks and unlocks one location, and keeps the file", () => {
+    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true });
+    writeAgentControls(dir, { lock: "src/App.tsx:7:7" });
+    writeAgentControls(dir, { lock: "src/App.tsx:7:9" });
+    expect(readAgentControls(dir).locks).toEqual(["src/App.tsx:7"]);
+    expect(writeAgentControls(dir, { unlock: "src/App.tsx:7" }).locks).toEqual([]);
+    expect(JSON.parse(readFileSync(path.join(dir, CONTROLS_FILE), "utf8"))).toMatchObject({ scope: "element", askFirst: true });
+  });
+
+  it("refuses a bad field and changes nothing", () => {
+    expect(() => writeAgentControls(dir, { scope: "everything" })).toThrow(/scope must be one of/);
+    expect(() => writeAgentControls(dir, { askFirst: "yes" })).toThrow(/askFirst/);
+    expect(() => writeAgentControls(dir, { lock: "nowhere" })).toThrow(/source location/);
+    expect(() => writeAgentControls(dir, [])).toThrow(/JSON object/);
+    expect(readAgentControls(dir)).toEqual(DEFAULT_CONTROLS);
+  });
+});
+
+describe("describeControls and lockedAmong", () => {
+  it("says nothing for the defaults; names the scope and every lock otherwise", () => {
+    expect(describeControls(DEFAULT_CONTROLS)).toEqual([]);
+    const text = describeControls({ scope: "element", locks: ["src/A.tsx:3"], askFirst: false }).join("\n");
+    expect(text).toContain("Change only the selected element");
+    expect(text).toContain("src/A.tsx:3");
+    expect(lockedAmong({ locks: ["src/A.tsx:3"] }, ["src/B.tsx:1:1", "src/A.tsx:3:9"])).toBe("src/A.tsx:3");
+    expect(lockedAmong({ locks: [] }, ["src/A.tsx:3:9"])).toBeNull();
+  });
+});
+
+describe("controls in an edit (runEdit)", () => {
+  beforeEach(() => {
+    cpSync(FIXTURE, dir, { recursive: true });
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+  });
+  const selection = { src: "src/App.tsx:7:7", component: "App" };
+  const spy = (seen: EditTask[]): AgentAdapter => ({ name: "spy", run: async (task) => (seen.push(task), { changedFiles: [], summary: "nothing" }) });
+
+  it("refuses an edit on a locked element before the agent starts", async () => {
+    writeAgentControls(dir, { lock: selection.src });
+    const seen: EditTask[] = [];
+    const res = await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen) }).result;
+    expect(res).toMatchObject({ type: "error" });
+    expect(JSON.stringify(res)).toContain("locked from the agent");
+    expect(seen).toHaveLength(0);
+  });
+
+  it("tells the agent the scope and the other locks, with the house rules", async () => {
+    writeHouseRules(dir, "- Cards never get a shadow.");
+    writeAgentControls(dir, { scope: "element", lock: "src/Other.tsx:4" });
+    const seen: EditTask[] = [];
+    await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen) }).result;
+    expect(seen[0]!.rules).toContain("- Cards never get a shadow.");
+    expect(seen[0]!.rules).toContain("Change only the selected element");
+    expect(seen[0]!.rules).toContain("src/Other.tsx:4");
+  });
+});
+
+describe("writeHouseRules", () => {
+  it("writes .inspa/rules.md, reads back, and an empty text means no rules", () => {
+    expect(writeHouseRules(dir, "- Use tokens.\r\n- Allow `2px`\r\n")).toMatchObject({ allow: ["2px"] });
+    expect(readFileSync(path.join(dir, HOUSE_RULES_FILE), "utf8")).toBe("- Use tokens.\n- Allow `2px`\n");
+    expect(writeHouseRules(dir, "  ")).toBeUndefined();
+    expect(readHouseRules(dir)).toBeUndefined();
+    expect(() => writeHouseRules(dir, 3)).toThrow(/text/);
+  });
+});

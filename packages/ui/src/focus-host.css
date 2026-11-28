@@ -1,0 +1,60 @@
+/*
+ * Ink v8 focus on the canvas: a focused screen's editor is laid over the infinite canvas, on that screen's own live
+ * frame (Home.tsx, Canvas.tsx `hosting`). The canvas stays where it is under the editor: its bars give way to the
+ * editor's, and the editor's centre is clear, so the canvas shows through it and still pans and zooms there.
+ */
+.ip-focus-stack { position: relative; height: 100%; }
+.ip-focus-editor { position: absolute; inset: 0; pointer-events: none; }
+
+/* The editor: its bars and panels take the pointer; its centre lets it through to the canvas underneath. */
+.ip-focus-editor .ip-shell { pointer-events: none; }
+.ip-focus-editor .ip-shell > :not(.ip-body),
+.ip-focus-editor .ip-body > :not(.ip-center),
+.ip-focus-editor .ip-center:not([data-hosted]),
+.ip-focus-editor .ip-center[data-hosted] > :not(.ip-canvas),
+.ip-focus-editor .ip-center[data-hosted] .ip-canvas > :not(.ip-canvas-scroll),
+.ip-focus-editor .ip-center[data-hosted] .ip-canvas-scroll > * { pointer-events: auto; }
+.ip-center[data-hosted],
+.ip-center[data-hosted] .ip-canvas,
+.ip-center[data-hosted] .ip-canvas-scroll { background: transparent; }
+.ip-center[data-hosted] .ip-canvas::before { display: none; }
+/* The editor mounts as the camera starts to fly in, a moment before the canvas hands it the frame: until then its
+   empty centre is already see-through (no flash of solid ground over the screen flying in). */
+.ip-focus-editor .ip-center:not([data-hosted]):not(:has(.ip-canvas-scroll > *)) { pointer-events: none; }
+.ip-focus-editor .ip-center:not([data-hosted]):not(:has(.ip-canvas-scroll > *)) :is(.ip-canvas, .ip-canvas-scroll) { background: transparent; }
+.ip-focus-editor .ip-center:not([data-hosted]):not(:has(.ip-canvas-scroll > *)) .ip-canvas::before { display: none; }
+/* The prototype's dock floats over the darkened canvas: in focus its row lets the canvas show through. */
+.ip-center[data-hosted] .ip-dock:not(.ip-dock--home) { background: transparent; }
+
+/* The canvas under it: its own bars, panels and dock are hidden (they keep their place, so nothing moves); the
+   focused screen's title gives way to the editor's frame header. */
+.ip-home[data-hosted] > :not(.ip-home-main),
+.ip-home[data-hosted] .ip-home-main > :not(.ip-canvas-space),
+.ip-home[data-hosted] .ip-canvas-space > :not(.ip-canvas-layer),
+.ip-home[data-hosted] .ip-screen[data-focused] > :not(.ip-screen-body) { visibility: hidden; }
+.ip-home[data-hosted] .ip-screen[data-focused] .ip-screen-frame { pointer-events: auto; }
+.ip-home[data-hosted] .ip-screen[data-focused] { box-shadow: none; }
+.ip-home[data-hosted] .ip-screen[data-focused] .ip-screen-body { box-shadow: var(--ip-shadow-md); }
+
+/* The canvas never scrolls (the camera moves it). `hidden` (canvas-home.css) still lets script scroll it: a focused
+   frame, or an element the app scrolls into view (scrollIntoView runs up through the frame into this page), scrolled
+   every screen up over empty canvas. `clip` is no scroll container at all (Canvas.tsx also puts any scroll back). */
+.ip-home .ip-canvas-space { overflow: clip; }
+
+/* A camera flight (Canvas.tsx `flyTo`) moves the layer without React: the titles, sized for the zoom it started at, are
+   scaled by --ip-tween-k so they keep their size on screen through the move (React sizes them again on landing). */
+.ip-canvas-layer[data-tweening] :is(.ip-screen-title, .ip-section-label, .ip-option-head, .ip-screen-working) { scale: var(--ip-tween-k, 1); }
+.ip-canvas-layer[data-tweening] { will-change: transform; }
+/* A focus flight (into a screen or back out) moves only the layer's transform: nothing in it restyles or repaints per
+   frame. The titles rest for the move (the focused one is under the editor's header, the others are faded back) and
+   fade back in on landing, sized for the new zoom; the focused screen's deep shadow waits for the landing too. */
+.ip-canvas-layer :is(.ip-screen-title, .ip-section-label, .ip-option-head, .ip-screen-working) { transition: opacity var(--dur-fast) var(--ease-standard); }
+.ip-canvas-layer[data-tweening="focus"] :is(.ip-screen-title, .ip-section-label, .ip-option-head, .ip-screen-working) { opacity: 0; transition: none; }
+.ip-home[data-hosted] .ip-canvas-layer[data-tweening="focus"] .ip-screen[data-focused] .ip-screen-body { box-shadow: 0 0 0 1px var(--ip-border); }
+
+/* Full screen (focusFull.ts): the focused screen's frame fills the editor's clear area at 1:1 (Canvas.tsx sizes it and
+   moves the camera; nothing reloads). Nothing of the canvas is around it: the other screens, flows and labels fade out,
+   and the frame loses its rounded corners and shadow. The editor's dock row is solid again, so no canvas shows under it. */
+.ip-home[data-full] .ip-canvas-layer > :not(.ip-screen[data-full]) { opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-standard); }
+.ip-home[data-hosted][data-full] .ip-screen[data-focused][data-full] .ip-screen-body { border-radius: 0; box-shadow: none; }
+.ip-center[data-hosted][data-full] .ip-dock:not(.ip-dock--home) { background: var(--ip-canvas); }

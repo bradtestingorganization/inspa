@@ -1,0 +1,55 @@
+// First-run status and the app URL: `GET /api/setup`, `GET /api/config`.
+import { ApiError, type Http } from "./http.js";
+
+export interface InspaConfig {
+  appUrl: string;
+  /** The project's name, for the breadcrumb (Ink v8). */
+  project?: string;
+}
+
+/** `GET /api/setup` (#184): first-run status, read fresh on every request (#1453). Mirrors the CLI's SetupInfo. */
+export interface SetupInfo {
+  agent: string;
+  signIn: { signedIn: boolean; message: string; fix?: string } | null;
+  browser:
+    | { state: "unknown" | "checking" }
+    | { state: "downloading"; message: string }
+    | { state: "ready"; browser: string }
+    | { state: "unavailable"; reason: string };
+}
+
+/**
+ * Banner lines for a setup status: what the designer must know now. Empty when all is well.
+ * Sign-in is not one of them (#1453): it is asked at the first prompt that needs the agent
+ * (../app/useSignInGate.ts), so opening Inspa signed out shows nothing about it.
+ */
+export function setupNotices(info: SetupInfo): Array<{ kind: "warn" | "info"; text: string; fix?: string }> {
+  const out: Array<{ kind: "warn" | "info"; text: string; fix?: string }> = [];
+  if (info.browser.state === "downloading") out.push({ kind: "info", text: info.browser.message });
+  if (info.browser.state === "unavailable") {
+    out.push({ kind: "info", text: `Handoffs will skip screenshots: ${info.browser.reason}.` });
+  }
+  return out;
+}
+
+export interface SetupApi {
+  /** First-run status: agent sign-in and the screenshot browser (`GET /api/setup`, #184). */
+  getSetup?(): Promise<SetupInfo>;
+  getConfig(): Promise<InspaConfig>;
+}
+
+export function setupApi({ call }: Http): SetupApi {
+  return {
+    async getSetup() {
+      const body = await call<Partial<SetupInfo>>("/api/setup");
+      const signIn = body.signIn && typeof body.signIn === "object" ? body.signIn : null;
+      const browser = body.browser && typeof body.browser === "object" ? body.browser : { state: "unknown" as const };
+      return { agent: typeof body.agent === "string" ? body.agent : "", signIn, browser };
+    },
+    async getConfig() {
+      const cfg = await call<Partial<InspaConfig>>("/api/config");
+      if (typeof cfg.appUrl !== "string" || !cfg.appUrl) throw new ApiError("config has no appUrl", 500);
+      return { appUrl: cfg.appUrl, ...(typeof cfg.project === "string" && cfg.project ? { project: cfg.project } : {}) };
+    },
+  };
+}

@@ -1,0 +1,5 @@
+{
+  "_readme": "Cold-start budgets for e2e/startup-perf.spec.ts (#976), per phase in ms: the median measured when the spec landed (2026-11-10, Linux cloud runner, 3 runs) + 25%, rounded up to the next 100 ms, with a 1000 ms floor so a sub-second phase doesn't flake on scheduler noise. Raise a budget only in a PR that says why the phase got slower.",
+  "measuredMs": { "boot": 1954, "dev": 1632, "listen": 1762, "ui": 276, "overlay": 2342 },
+  "budgetMs": { "boot": 2500, "dev": 2100, "listen": 2300, "ui": 1000, "overlay": 3000 }
+}

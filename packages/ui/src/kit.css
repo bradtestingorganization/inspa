@@ -1,0 +1,340 @@
+/*
+ * Inspa control kit, Ink (#1324): the shared look of every button, input, select and textarea.
+ * Feature CSS keeps only layout (margins, flex, widths); looks come from here.
+ * A control is a fill with no outline. The primary action is ink (--ip-primary), never the accent:
+ * blue means "selected" and nothing else. There are no bevels.
+ */
+/* allow-accent: 2 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+
+/* Text levels (#898): title 12/600, label 11/500, value 12/400. Panel tabs and section labels
+   in styles.css follow the same sizes; new markup uses these classes. */
+.ip-t-title { font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: 600; color: var(--ip-text); }
+.ip-t-label { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); font-weight: 500; color: var(--ip-text-2); }
+.ip-t-value { font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: 400; color: var(--ip-text); }
+
+/* Control heights (#898): 24 inline (--ip-control-sm), 28 default (--ip-control-md), 32 prominent
+   (--ip-control-lg). styles.tokens.test.ts rejects any other height here. */
+
+/* States (#1155): every kit control has rest, hover, pressed (:active / [aria-pressed]), :focus-visible and
+   disabled (:disabled / [aria-disabled="true"]) rules, all from semantic tokens. Hover and pressed change
+   colour instantly (no background or colour transition, so hover answers within one frame); only border and
+   box-shadow ease, with --dur-instant. Hover and pressed rules skip disabled controls, so disabled never reacts.
+   In Ink the three states are three tokens: --ip-fill, --ip-fill-hover, --ip-fill-pressed. */
+
+/* Every button starts as a small Ink fill (#1324): a button with no kit class must not show the browser's
+   own bevel and outline. Zero specificity, so any class rule (a row, a tab, a link button) wins. */
+:where(button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-6);
+  min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8);
+  min-width: 0; max-width: 100%;
+  font: inherit; font-size: var(--ip-fs-xs); font-weight: 500; line-height: 1.2;
+  color: var(--ip-text); background: var(--ip-fill);
+  border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
+}
+:where(button):where(:hover):where(:not(:disabled, [aria-disabled="true"])) { background-color: var(--ip-fill-hover); }
+:where(button):where(:active):where(:not(:disabled, [aria-disabled="true"])) { background-color: var(--ip-fill-pressed); }
+:where(button):where(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
+
+/* Secondary button: the default. A fill, no outline. */
+.ip-toggle, .ip-cancel, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
+  .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
+  .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
+  .ip-show-in-library, .ip-result-view, .ip-state-retry {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-6);
+  min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); white-space: nowrap;
+  font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; line-height: 1.2;
+  color: var(--ip-text); background: var(--ip-fill);
+  border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
+  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+}
+:is(.ip-toggle, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
+  .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
+  .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
+  .ip-show-in-library, .ip-result-view, .ip-state-retry):not(:disabled, [aria-disabled="true"]):hover { background-color: var(--ip-fill-hover); }
+:is(.ip-toggle, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
+  .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
+  .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
+  .ip-show-in-library, .ip-result-view, .ip-state-retry):not(:disabled, [aria-disabled="true"]):active { background-color: var(--ip-fill-pressed); }
+/* Pressed toggles are neutral: the pressed fill and ink text. Never the accent. */
+:is(.ip-toggle, .ip-insp-state, .ip-fs-btn, .ip-present-btn)[aria-pressed="true"] { color: var(--ip-text); background-color: var(--ip-fill-pressed); }
+/* Small: dense rows inside panels. */
+.ip-insp-state, .ip-tile-open, .ip-audit-snap-all, .ip-audit-use, .ip-token-usage-head button, .ip-result-view, .ip-present-btn {
+  min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs);
+}
+
+/* Primary button: the one most important action in a region. Ink. */
+.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-6);
+  min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); white-space: nowrap;
+  font: inherit; font-size: var(--ip-fs-sm); font-weight: 600; line-height: 1.2;
+  color: var(--ip-on-primary); background: var(--ip-primary);
+  border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
+  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+}
+:is(.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply):hover:not(:disabled, [aria-disabled="true"]) { background: var(--ip-primary-hover); }
+:is(.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply):not(:disabled, [aria-disabled="true"]):active { background-color: var(--ip-primary-hover); }
+
+/* Ghost: Cancel and quiet toolbar actions. */
+.ip-cancel { color: var(--ip-text-2); background: transparent; }
+
+/* Icon buttons. */
+.ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0;
+  font: inherit; font-size: var(--ip-fs-md); line-height: 1; color: var(--ip-muted);
+  background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
+  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+}
+/* Ghost and icon buttons have no surface at rest: hover gives them one, pressing deepens it. */
+:is(.ip-cancel, .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: var(--ip-hover); }
+:is(.ip-cancel, .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close):not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background-color: var(--ip-fill-hover); }
+:is(.ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close) svg { width: var(--ip-icon); height: var(--ip-icon); }
+
+/* Ghost text buttons (ui-revamp §2.1, #1235): the old blue text links are quiet ghost buttons.
+   Transparent at rest, --ip-hover on hover; no underline. */
+.ip-link-btn, .ip-insp-suggest {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-4);
+  min-height: var(--ip-control-sm); padding: 0 var(--ip-space-6); white-space: nowrap; vertical-align: middle;
+  font: inherit; font-size: inherit; line-height: 1.2; color: var(--ip-text);
+  background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-sm);
+  cursor: pointer; text-decoration: none;
+  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+}
+.ip-insp-suggest { color: var(--ip-muted); }
+:is(.ip-link-btn, .ip-insp-suggest):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background: var(--ip-hover); text-decoration: none; }
+:is(.ip-link-btn, .ip-insp-suggest):not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background: var(--ip-fill-hover); text-decoration: none; }
+
+/* Disabled, for every kit button: dimmed, no pointer. Hover and pressed rules above skip it. */
+:is(.ip-toggle, .ip-cancel, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
+  .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
+  .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
+  .ip-show-in-library, .ip-result-view, .ip-state-retry,
+  .ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply,
+  .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close,
+  .ip-link-btn, .ip-insp-suggest):is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.45; cursor: default; box-shadow: none;
+}
+
+/* Segmented control: toggles inside one filled track; the pressed one is a raised chip.
+   24px chips + 1px padding + 1px border = a 28px (default) control. */
+.ip-seg { display: inline-flex; gap: var(--ip-space-2); padding: 1px; background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md); }
+.ip-seg .ip-toggle { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); color: var(--ip-text-2); background: transparent; border-color: transparent; border-radius: var(--ip-radius-sm); box-shadow: none; }
+.ip-seg .ip-toggle:not([aria-pressed="true"]):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: transparent; }
+.ip-seg .ip-toggle:not([aria-pressed="true"]):not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background-color: var(--ip-fill-hover); }
+.ip-seg .ip-toggle[aria-pressed="true"],
+.ip-seg .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { color: var(--ip-text); background-color: var(--ip-raise); }
+.ip-seg > .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]) { box-shadow: var(--ip-shadow-sm); }
+.ip-seg .ip-toggle:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; box-shadow: none; }
+
+/* Fields: inputs, selects and textareas share one look: a fill, no outline until hover or focus. */
+.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
+  .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
+  .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
+  .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change {
+  min-width: 0; font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text);
+  background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md);
+  min-height: var(--ip-control-md); line-height: var(--ip-lh-sm);
+  padding: var(--ip-space-4) var(--ip-space-8); outline: none;
+  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+}
+.ip-input { font-size: var(--ip-fs-md); padding: var(--ip-space-4) var(--ip-space-12); }
+/* The one prominent field (the request box): 32px. */
+input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
+/* Inspector fields sit in dense rows: inline, 24px. */
+.ip-insp-input, .ip-insp-control select { min-height: var(--ip-control-sm); padding-block: 0; }
+.ip-insp-input, .ip-insp-control select, .ip-pages-go input, .ip-bp-width input { font-family: var(--ip-mono); }
+/* Field states: hover shows an edge; pressing a select (or clicking into a field) shows the accent edge;
+   disabled fields are dimmed and do not react. */
+:is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
+  .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
+  .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
+  .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):not(:disabled, [aria-disabled="true"], :focus-visible):hover { border-color: var(--ip-border-strong); }
+:is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
+  .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
+  .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
+  .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):not(:disabled, [aria-disabled="true"]):active { border-color: var(--ip-accent); }
+:is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
+  .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
+  .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
+  .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.45; cursor: not-allowed; box-shadow: none;
+}
+:is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
+  .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
+  .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
+  .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):focus-visible {
+  border-color: var(--ip-accent); background-color: var(--ip-bg); box-shadow: var(--ip-focus-ring);
+}
+.ip-input::placeholder, textarea::placeholder, input::placeholder { color: var(--ip-muted); }
+/* More contrast asked for: controls gain an outline. */
+@media (prefers-contrast: more) {
+  :is(.ip-toggle, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
+  .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
+  .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
+  .ip-show-in-library, .ip-result-view, .ip-state-retry,
+    .ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
+  .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
+  .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
+  .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change, .ip-seg) { border-color: var(--ip-border-strong); }
+}
+
+/* Focus (#777): one visible two-tone ring on every interactive element, including custom widgets that take
+   keyboard focus (tabindex, tabs, options, tree items). Rows in tight lists use --ip-focus-ring-inset (styles.css). */
+:where(button, [role="button"], a, summary, select, input[type="checkbox"], input[type="radio"], input[type="range"],
+  [tabindex]:not([tabindex="-1"]), [role="tab"], [role="option"], [role="treeitem"], [role="menuitem"]):focus-visible {
+  outline: none; box-shadow: var(--ip-focus-ring);
+}
+/* Kit buttons show the ring on keyboard focus; the doubled pseudo-class beats every state rule above. */
+:is(.ip-toggle, .ip-cancel, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
+  .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
+  .ip-token-usage-head button, .ip-present-btn, .ip-compare-close, .ip-dnote-save, .ip-preview-btn,
+  .ip-show-in-library, .ip-result-view, .ip-state-retry,
+  .ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply,
+  .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close,
+  .ip-link-btn, .ip-insp-suggest,
+  .ip-seg .ip-toggle):focus-visible:focus-visible { box-shadow: var(--ip-focus-ring); }
+
+/* Checkboxes, radios and ranges are ink when on: blue is not "on", blue is "selected". */
+:where(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--ip-primary); }
+:where(input[type="checkbox"], input[type="radio"], input[type="range"]) { cursor: pointer; }
+/* Checkboxes, radios and switches (role="switch" on a checkbox): hover and pressed nudge the native control,
+   focus uses the ring above, disabled dims it and drops the pointer. */
+:where(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):hover { filter: brightness(0.96); }
+:where(input[type="checkbox"], input[type="radio"]):not(:disabled, [aria-disabled="true"]):active { transform: scale(0.92); }
+:where(input[type="checkbox"], input[type="radio"], input[type="range"]):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; cursor: default; }
+
+/* Pixel accents (#743): the only places --ip-font-pixel is used. Keyboard hints, the logo wordmark,
+   badges/counters and the heading line of an empty state. Never body text or inputs. */
+kbd, .ip-kbd,
+.ip-logo,
+.ip-cm-badge, .ip-tokens-count, .ip-audit-count,
+.ip-empty > p:first-child { font-family: var(--ip-font-pixel); }
+/* 9px matrix-cell badges stay in the UI font: a pixel face is not legible that small. */
+.ip-cm-cell .ip-cm-badge { font-family: var(--ip-font); }
+
+/* ---------------------------------------------------------------------------------------------
+ * Base UI kit (#899): the look of the wrappers in ./kit/ (Menu, ContextMenu, Popover, Tooltip,
+ * Select, Dialog, Tabs, ToggleGroup, ScrollArea). Base UI ships no styles; state comes from its
+ * data attributes ([data-highlighted], [data-popup-open], [data-pressed], [data-active], ...).
+ * Tokens only: colour, size, radius and shadow come from tokens.css. Controls follow #1155 (colour changes
+ * instantly, only border and box-shadow ease); popup enter/exit motion lives in motion.css.
+ * ------------------------------------------------------------------------------------------- */
+
+/* Floating layers (#1236 stacking scale): popups sit above panels, sheets and the full-screen
+ * board/diff viewer; tooltips sit above popups. */
+.ip-kit-positioner { z-index: var(--ip-z-popover); }
+.ip-kit-positioner.ip-kit-tooltip-positioner { z-index: var(--ip-z-tooltip); }
+
+/* Shared floating surface: menus, select lists and popovers. */
+.ip-kit-popup {
+  box-sizing: border-box; color: var(--ip-text); background: var(--ip-bg);
+  border: 1px solid transparent; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+  font-family: var(--ip-font); font-size: var(--ip-fs-sm); outline: none; /* allow-focus: Base UI popup container (#899) focused by script on open (tabIndex -1), not a tab stop; its items carry the ring */
+  transform-origin: var(--transform-origin);
+}
+
+/* Menu and select lists. */
+.ip-kit-menu { min-width: 160px; max-height: var(--available-height); overflow-y: auto; padding: var(--ip-space-4); /* allow-height: max-height: var(--available-height) -- a popup list is bounded by the space Base UI measures, not a control */ }
+.ip-kit-menu-item {
+  display: flex; align-items: center; gap: var(--ip-space-8); min-height: var(--ip-control-md);
+  padding: 0 var(--ip-space-8); border-radius: var(--ip-radius-sm); cursor: default; user-select: none; outline: none;
+  color: var(--ip-text);
+}
+.ip-kit-menu-item[data-highlighted] { background: var(--ip-hover); }
+.ip-kit-menu-item:focus-visible { box-shadow: var(--ip-focus-ring-inset); }
+.ip-kit-menu-item[data-disabled] { color: var(--ip-muted); opacity: 0.6; }
+.ip-kit-menu-item[data-danger] { color: var(--ip-danger); }
+.ip-kit-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-kit-menu-kbd { color: var(--ip-muted); font-size: var(--ip-fs-xs); }
+.ip-kit-menu-sep { height: 0; margin: var(--ip-space-4) calc(-1 * var(--ip-space-4)); border: 0; border-top: 1px solid var(--ip-border); }
+
+/* Select trigger: looks like a field; the list is a menu. */
+.ip-kit-select {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: var(--ip-space-6);
+  min-width: 0; min-height: var(--ip-control-md); padding: 0 var(--ip-space-8); box-sizing: border-box;
+  font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text); text-align: left;
+  background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md);
+  cursor: pointer;
+  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+}
+.ip-kit-select:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { border-color: var(--ip-border-strong); }
+.ip-kit-select[data-popup-open] { border-color: var(--ip-border-strong); background-color: var(--ip-bg); }
+.ip-kit-select[data-disabled] { opacity: 0.45; cursor: default; }
+.ip-kit-select:focus-visible:focus-visible { background-color: var(--ip-bg); box-shadow: var(--ip-focus-ring); }
+.ip-kit-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-kit-select-icon { display: inline-flex; color: var(--ip-muted); flex: none; }
+.ip-kit-select-popup { min-width: var(--anchor-width); }
+.ip-kit-select-check { color: var(--ip-accent-text); font-size: var(--ip-fs-xs); }
+
+/* Popover: a small panel anchored to its trigger. */
+.ip-kit-popover { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-12); max-width: min(360px, calc(100vw - 24px)); }
+.ip-kit-popover-title { margin: 0; font-size: var(--ip-fs-sm); font-weight: 600; }
+
+/* Tooltip: the inverse chip. */
+.ip-kit-tooltip {
+  max-width: 280px; padding: var(--ip-space-4) var(--ip-space-8);
+  font-family: var(--ip-font); font-size: var(--ip-fs-xs); line-height: 1.4;
+  color: var(--ip-inverse-text); background: var(--ip-inverse-bg);
+  border-radius: var(--ip-radius-sm); box-shadow: var(--ip-shadow-sm);
+}
+
+/* Dialog: a centred sheet over the scrim. */
+/* Backdrop and dialog share --ip-z-sheet; the popup follows the backdrop in the portal, so it paints on top. */
+.ip-kit-backdrop {
+  position: fixed; inset: 0; z-index: var(--ip-z-sheet); background: var(--ip-scrim);
+}
+.ip-kit-dialog {
+  /* Same layer as the backdrop; the popup is portalled after it, so it paints on top. */
+  position: fixed; z-index: var(--ip-z-sheet); top: 12vh; left: 50%; transform: translateX(-50%);
+  box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: 76vh; overflow: auto; /* allow-height: max-height: 76vh -- a sheet is bounded by the viewport, not a control */
+  display: flex; flex-direction: column; gap: var(--ip-space-12); padding: var(--ip-space-16);
+  color: var(--ip-text); background: var(--ip-bg); font-family: var(--ip-font); font-size: var(--ip-fs-sm);
+  border: 1px solid transparent; border-radius: var(--ip-radius-xl); box-shadow: var(--ip-shadow-lg); outline: none; /* allow-focus: Base UI dialog container (#899) focused by script when it has no focusable child, not a tab stop */
+}
+.ip-kit-dialog-title { margin: 0; font-size: var(--ip-fs-md); font-weight: 600; }
+.ip-kit-dialog-desc { margin: 0; color: var(--ip-muted); font-size: var(--ip-fs-sm); }
+
+/* Tabs: an underline tab strip (Ink: the underline is ink, not the accent). */
+.ip-kit-tabs { display: flex; flex-direction: column; min-height: 0; }
+.ip-kit-tablist { position: relative; display: flex; gap: var(--ip-space-4); border-bottom: 1px solid var(--ip-border); }
+.ip-kit-tab {
+  min-height: var(--ip-control-md); padding: 0 var(--ip-space-8); margin-bottom: -1px;
+  font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; color: var(--ip-muted);
+  background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
+}
+.ip-kit-tab:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ip-text); }
+.ip-kit-tab[data-active] { color: var(--ip-text); border-bottom-color: var(--ip-text); }
+.ip-kit-tab[data-disabled] { opacity: 0.45; cursor: default; }
+.ip-kit-tabpanel { outline: none; }
+.ip-kit-tabpanel:focus-visible { box-shadow: var(--ip-focus-ring); }
+
+/* ToggleGroup: same track and chip as .ip-seg. */
+.ip-kit-seg { display: inline-flex; gap: var(--ip-space-2); padding: 1px; background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md); }
+.ip-kit-seg-item {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-6);
+  /* a 24px chip in a 1px-padded, 1px-bordered track: 28px overall, like .ip-seg */
+  min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8);
+  font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; color: var(--ip-text-2);
+  background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-sm); cursor: pointer;
+  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+}
+.ip-kit-seg-item:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ip-text); }
+.ip-kit-seg-item[data-pressed] { color: var(--ip-text); background: var(--ip-raise); box-shadow: var(--ip-shadow-sm); }
+.ip-kit-seg-item[data-disabled] { opacity: 0.45; cursor: default; }
+.ip-kit-seg-item:focus-visible:focus-visible { box-shadow: var(--ip-focus-ring); }
+
+/* ScrollArea: native scrolling, thin overlay bar. */
+.ip-kit-scroll { position: relative; min-height: 0; overflow: hidden; }
+.ip-kit-scroll-viewport { height: 100%; overscroll-behavior: contain; outline: none; scrollbar-width: none; }
+.ip-kit-scroll-viewport:focus-visible { box-shadow: var(--ip-focus-ring); }
+.ip-kit-scrollbar { display: flex; padding: var(--ip-space-2); opacity: 0; }
+.ip-kit-scrollbar[data-orientation="vertical"] { width: 8px; }
+.ip-kit-scrollbar[data-orientation="horizontal"] { height: 8px; /* allow-height: height: 8px -- scrollbar track thickness, matches the vertical bar's 8px width */ }
+.ip-kit-scroll:not(:disabled, [aria-disabled="true"]):hover .ip-kit-scrollbar, .ip-kit-scrollbar[data-scrolling] { opacity: 1; }
+.ip-kit-scroll-thumb { flex: 1; background: var(--ip-border-strong); border-radius: var(--ip-radius-full); }

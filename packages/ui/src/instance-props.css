@@ -1,0 +1,15 @@
+/* Instance props (split from styles.css, #1310): instance props and component usages (#212). Imported by styles.css. */
+/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+/* Instance props + component usages (#212) */
+.ip-props, .ip-usages { padding: 10px 12px; border-bottom: 1px solid var(--ip-border); /* allow-off-grid: 1 */ }
+.ip-props-title { margin: 0 0 6px; font-size: var(--ip-fs-sm); font-weight: 600; /* allow-off-grid: 1 */ }
+.ip-props-title .ip-muted { font-weight: 400; }
+.ip-props-row-set .ip-insp-label, .ip-insp-row[data-set] .ip-insp-label { color: var(--ip-text); }
+.ip-props-code { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; /* allow-mono: code -- prop signatures */ }
+.ip-props-note { font-size: var(--ip-fs-xs); margin: 6px 0 0; /* allow-off-grid: 1 */ }
+.ip-props-detach { margin: 8px 0 0; }
+.ip-props-error { color: var(--ip-warn); font-size: var(--ip-fs-sm); }
+.ip-usages-strip { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; /* allow-off-grid: 1 */ }
+.ip-usage { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 4px 6px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); background: none; cursor: pointer; font-size: var(--ip-fs-xs); /* allow-off-grid: 1 */ }
+.ip-usage code { font-family: var(--ip-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; /* allow-mono: code */ }
+.ip-usage[aria-current="true"] { border-color: var(--ip-accent); }

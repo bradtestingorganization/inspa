@@ -1,0 +1,154 @@
+{
+  "$comment": "Vite + React 19 with React Router's createBrowserRouter and no Inspa plugin (#1688): the app the founder first used the product on. Every route element is written at module scope in src/router.tsx, the layouts nest pages through <Outlet />, and the styles are Tailwind 4 utilities. Measured on /app (AppShell > DashboardPage). Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports; a link is rendered by React Router, so its source is where the project writes <Link> or <NavLink>. src/ui/Card.tsx is a UI kit's file: three one-element components that each return a <div> (#1704); in WebKit each is a tail call with no stack frame.",
+  "schemaVersion": 1,
+  "name": "vite-react19-data-router",
+  "labels": {
+    "framework": "vite",
+    "router": "react-router 8, createBrowserRouter",
+    "bundler": "vite 8",
+    "react": "19",
+    "compiler": "oxc"
+  },
+  "route": "/app",
+  "browsers": [
+    "chromium",
+    "firefox",
+    "webkit"
+  ],
+  "modes": {
+    "plugin": {
+      "via": "plugin",
+      "link": [
+        "@inspa/vite-plugin"
+      ],
+      "files": {
+        "vite.config.ts": "vite.config.plugin.ts"
+      }
+    },
+    "zero-config": {
+      "via": "proxy",
+      "expected": "pass"
+    }
+  },
+  "elements": [
+    {
+      "id": "sidebar",
+      "selector": "aside.shell-sidebar",
+      "source": "src/layouts/AppShell.tsx:7:7"
+    },
+    {
+      "id": "brand",
+      "selector": "p.shell-brand",
+      "source": "src/layouts/AppShell.tsx:8:9"
+    },
+    {
+      "id": "nav-text",
+      "selector": "span.shell-link-text:text-is(\"Settings\")",
+      "source": "src/layouts/AppShell.tsx:16:13"
+    },
+    {
+      "id": "nav-icon",
+      "selector": "nav.shell-nav svg.icon-gear",
+      "source": "src/ui/Icon.tsx:10:5"
+    },
+    {
+      "id": "nav-link",
+      "selector": "a.shell-link:has-text(\"Settings\")",
+      "source": "src/layouts/AppShell.tsx:14:11"
+    },
+    {
+      "id": "page-title",
+      "selector": "h1.dashboard-title",
+      "source": "src/pages/DashboardPage.tsx:11:9"
+    },
+    {
+      "id": "page-lede",
+      "selector": "p.dashboard-lede",
+      "source": "src/pages/DashboardPage.tsx:12:9"
+    },
+    {
+      "id": "page-head",
+      "selector": "header.dashboard-head",
+      "source": "src/pages/DashboardPage.tsx:10:7"
+    },
+    {
+      "id": "row-first",
+      "selector": "li.row >> nth=0",
+      "source": "src/pages/DashboardPage.tsx:16:11"
+    },
+    {
+      "id": "row-last",
+      "selector": "li.row:has-text(\"Atlas onboarding\")",
+      "source": "src/pages/DashboardPage.tsx:16:11"
+    },
+    {
+      "id": "row-icon",
+      "selector": "li.row svg.icon-folder >> nth=0",
+      "source": "src/ui/Icon.tsx:10:5"
+    },
+    {
+      "id": "row-icon-last",
+      "selector": "li.row svg.icon-folder >> nth=2",
+      "source": "src/ui/Icon.tsx:10:5"
+    },
+    {
+      "id": "row-name-first",
+      "selector": "span.row-name:text-is(\"Harbor redesign\")",
+      "source": "src/pages/DashboardPage.tsx:18:13"
+    },
+    {
+      "id": "row-name-second",
+      "selector": "span.row-name:text-is(\"Ledger export\")",
+      "source": "src/pages/DashboardPage.tsx:18:13"
+    },
+    {
+      "id": "row-name-third",
+      "selector": "span.row-name:text-is(\"Atlas onboarding\")",
+      "source": "src/pages/DashboardPage.tsx:18:13"
+    },
+    {
+      "id": "badge-active",
+      "selector": "span.badge-active >> nth=0",
+      "source": "src/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "badge-paused",
+      "selector": "span.badge-paused",
+      "source": "src/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "badge-active-last",
+      "selector": "span.badge-active >> nth=1",
+      "source": "src/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "open-link",
+      "selector": "role=link[name=\"Open Ledger export\"]",
+      "source": "src/pages/DashboardPage.tsx:20:13"
+    },
+    {
+      "id": "open-link-last",
+      "selector": "role=link[name=\"Open Atlas onboarding\"]",
+      "source": "src/pages/DashboardPage.tsx:20:13"
+    },
+    {
+      "id": "card",
+      "selector": "div.card",
+      "source": "src/ui/Card.tsx:4:10"
+    },
+    {
+      "id": "card-header",
+      "selector": "div.card-header",
+      "source": "src/ui/Card.tsx:8:10"
+    },
+    {
+      "id": "card-title",
+      "selector": "div.card-title",
+      "source": "src/ui/Card.tsx:12:10"
+    }
+  ],
+  "edit": {
+    "element": "page-title",
+    "text": "Renamed by compat"
+  }
+}

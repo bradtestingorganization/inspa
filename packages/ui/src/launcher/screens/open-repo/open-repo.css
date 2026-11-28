@@ -1,0 +1,40 @@
+/* Open a repo (#1472): sign in to GitHub, the list with its search, and the download line. Tokens only; every control is a kit class. */
+.ipl-section[data-screen="open-repo"]:empty { display: none; }
+.ipl-open-repo, .ipl-open-repo-signin, .ipl-open-repo-clone { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; }
+
+.ipl-open-repo-line { margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); color: var(--ip-text-2); overflow-wrap: anywhere; }
+.ipl-open-repo-note { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); overflow-wrap: anywhere; }
+/* A failure: still, in the danger tint, in words (design-system.md). */
+.ipl-open-repo-failure {
+  margin: 0; padding: var(--ip-space-8) var(--ip-space-12); border-radius: var(--ip-radius-md); background: var(--ip-danger-soft);
+  font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); overflow-wrap: anywhere;
+}
+.ipl-open-repo-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); min-width: 0; }
+.ipl-open-repo-row > .ipl-open-repo-line { flex: 1 1 auto; min-width: 0; }
+.ipl-open-repo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); }
+.ipl-open-repo-actions a { text-decoration: none; }
+.ipl-open-repo-signout { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+
+.ipl-open-repo-step { margin: 0; font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); font-weight: 600; }
+.ipl-open-repo-code {
+  padding: var(--ip-space-8) var(--ip-space-16); border: 1px solid var(--ip-border-strong); border-radius: var(--ip-radius-md); background: var(--ip-bg-raised);
+  font-family: var(--ip-mono); font-size: var(--ip-fs-2xl); line-height: var(--ip-lh-lg); font-weight: 600; letter-spacing: 0.12em; user-select: all;
+}
+.ipl-open-repo-link { margin: 0; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text); overflow-wrap: anywhere; user-select: all; }
+.ipl-open-repo-waiting { display: flex; align-items: center; gap: var(--ip-space-8); margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); }
+
+.ipl-open-repo-list { display: flex; flex-direction: column; gap: var(--ip-space-2); max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ipl-open-repo-list:empty { display: none; }
+.ipl-open-repo-option {
+  display: flex; flex-direction: column; gap: var(--ip-space-2); min-width: 0; padding: var(--ip-space-6) var(--ip-space-8);
+  border-radius: var(--ip-radius-sm); cursor: pointer;
+}
+.ipl-open-repo-option[aria-selected="true"] { background: var(--ip-selected); }
+.ipl-open-repo-name { font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); font-weight: 500; overflow-wrap: anywhere; }
+.ipl-open-repo-meta { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); overflow-wrap: anywhere; }
+
+.ipl-open-repo-bar { height: var(--ip-space-4); overflow: hidden; border-radius: var(--ip-radius-full); background: var(--ip-fill); }
+.ipl-open-repo-bar > span {
+  display: block; height: 100%; background: var(--ip-accent); transform-origin: left center;
+  transition: transform var(--dur-base) var(--ease-standard);
+}

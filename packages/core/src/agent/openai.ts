@@ -1,0 +1,372 @@
+/**
+ * OpenAIAgent (#530): drives OpenAI Codex through the Codex SDK for TypeScript
+ * (`@openai/codex-sdk`, Apache-2.0), which runs the Codex CLI that ships with it on the
+ * user's own ChatGPT login (`npx codex login`) or `OPENAI_API_KEY` / `CODEX_API_KEY`.
+ * No key lives in this repo.
+ *
+ * Same contract as `ClaudeAgent`: the same prompt (`buildClaudePrompt`), the same
+ * `EditResult` (changed files, headline via `splitHeadline`), a `maxTurns` guard and
+ * planning that returns the same JSON directions answer.
+ *
+ * Sandboxing: Codex has no per-tool permission callback like Claude's `canUseTool`, so the
+ * run is confined by Codex's own OS sandbox instead: `workspace-write` with the working
+ * directory set to `cwd` (no network, no web search, `/tmp` and `$TMPDIR` not writable,
+ * never asks for approval), and `read-only` for planning. On top of that every file change
+ * Codex reports is checked against `cwd`, and a change outside it fails the run.
+ *
+ * The SDK is loaded lazily on first use, so tests and the FakeAgent never load it. Tests
+ * inject a `codex` stub instead (see `OpenAIAgentOptions.codex`).
+ */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { formatSourceLabel } from "../source.js";
+import { buildPlanPrompt, type PlanRequest } from "../plan.js";
+import { buildClaudePrompt } from "./claude.js";
+import { withoutFigmaMcp, type EditPromptOptions } from "./prompt.js";
+import { splitHeadline } from "./headline.js";
+import { isInside, resolveInside } from "./paths.js";
+import { withAgentErrors } from "./errors.js";
+import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, type ModeAttempt } from "./mode.js";
+import { throwIfAborted } from "./types.js";
+import { codexUsage } from "./usage.js";
+import type { AgentAdapter, AgentEvent, AgentUsage, EditResult, EditTask, RunOptions } from "./types.js";
+
+export const OPENAI_SDK = "@openai/codex-sdk";
+
+/** One model the Settings sheet (#524) offers for the OpenAI provider. */
+export interface OpenAIModel {
+  /** Model id passed to Codex (`default` = don't pass one; Codex uses the user's configured default). */
+  id: string;
+  /** One-line hint for the picker. */
+  hint: string;
+  /** True for the entry used when nothing is chosen. */
+  default?: boolean;
+}
+
+/** The id meaning "whatever Codex itself defaults to" (the user's `~/.codex/config.toml`, else Codex's own default). */
+export const OPENAI_DEFAULT_MODEL = "default";
+
+/**
+ * Static model list for the Settings sheet (no network call at UI load). Taken from the
+ * model catalog bundled with Codex 0.167.0 (the listed models, in Codex's own priority
+ * order). Any other id can still be typed into the custom field.
+ */
+export const OPENAI_MODELS: readonly OpenAIModel[] = [
+  { id: OPENAI_DEFAULT_MODEL, hint: "Your Codex default (from ~/.codex/config.toml)", default: true },
+  { id: "gpt-6.1-sol", hint: "Latest workhorse model for coding and everyday work" },
+  { id: "gpt-6-astra", hint: "Frontier intelligence for the most demanding work (slowest)" },
+  { id: "gpt-6-sol", hint: "Previous generation workhorse model" },
+  { id: "gpt-6-luna", hint: "Fast and affordable; a good pick for options" },
+  { id: "gpt-6.1-terra", hint: "GPT-6.1 Terra Codex model" },
+];
+
+/** `undefined` for "use Codex's default" (empty, or the `default` alias); otherwise the trimmed id. */
+export function openaiModelId(model: string | undefined): string | undefined {
+  const id = model?.trim();
+  return !id || id.toLowerCase() === OPENAI_DEFAULT_MODEL ? undefined : id;
+}
+
+// ---- The subset of the Codex SDK that OpenAIAgent uses (so tests can stub it). ----
+
+export type CodexInput = string | Array<{ type: "text"; text: string } | { type: "local_image"; path: string }>;
+
+/** The subset of Codex `ThreadItem`s OpenAIAgent reads. */
+export type CodexItem =
+  | { id: string; type: "agent_message"; text: string }
+  | { id: string; type: "reasoning"; text: string }
+  | { id: string; type: "command_execution"; command: string; status: string; exit_code?: number; aggregated_output?: string }
+  | { id: string; type: "file_change"; changes: Array<{ path: string; kind: "add" | "delete" | "update" }>; status: "completed" | "failed" }
+  | { id: string; type: "mcp_tool_call"; server: string; tool: string; status: string }
+  | { id: string; type: "web_search"; query: string }
+  | { id: string; type: "todo_list"; items: Array<{ text: string; completed: boolean }> }
+  | { id: string; type: "error"; message: string };
+
+/** The subset of Codex `ThreadEvent`s OpenAIAgent reads. */
+export type CodexEvent =
+  | { type: "thread.started"; thread_id: string }
+  | { type: "turn.started" }
+  | { type: "turn.completed"; usage?: unknown }
+  | { type: "turn.failed"; error: { message: string } }
+  | { type: "item.started" | "item.updated" | "item.completed"; item: CodexItem }
+  | { type: "error"; message: string };
+
+/** Codex `ThreadOptions` as Inspa sets them. */
+export interface CodexThreadOptions {
+  model?: string;
+  sandboxMode: "read-only" | "workspace-write";
+  workingDirectory: string;
+  skipGitRepoCheck: boolean;
+  approvalPolicy: "never";
+  networkAccessEnabled: boolean;
+  webSearchMode: "disabled";
+}
+
+export interface CodexThreadLike {
+  runStreamed(input: CodexInput, turnOptions?: { signal?: AbortSignal }): Promise<{ events: AsyncIterable<CodexEvent> }>;
+}
+
+/** The subset of the SDK's `Codex` class (an instance) that OpenAIAgent uses. */
+export interface CodexLike {
+  startThread(options: CodexThreadOptions): CodexThreadLike;
+}
+
+/**
+ * Codex CLI config Inspa adds on every run: keep the workspace-write sandbox to `cwd`
+ * only (no `/tmp`, no `$TMPDIR`), with no network.
+ */
+export const CODEX_CONFIG = {
+  sandbox_workspace_write: { exclude_tmpdir_env_var: true, exclude_slash_tmp: true, network_access: false },
+} as const;
+
+export interface OpenAIAgentOptions {
+  /** Model id. `default`/empty = the user's Codex default. */
+  model?: string;
+  /** Maximum agent steps (commands, file changes, tool calls) per run. Default 30. */
+  maxTurns?: number;
+  /** Inject the Codex client (tests use a stub; production loads the SDK lazily). */
+  codex?: CodexLike;
+}
+
+/** Options for the SDK's `new Codex(...)`. */
+export interface CodexClientOptions {
+  config: typeof CODEX_CONFIG;
+  /** API key for `codex exec`; the SDK passes it to the CLI as `CODEX_API_KEY`. */
+  apiKey?: string;
+}
+
+/**
+ * `new Codex(...)` options from the environment. `codex exec` reads only `CODEX_API_KEY`,
+ * never `OPENAI_API_KEY`, so a documented `OPENAI_API_KEY` is passed on as the SDK's
+ * `apiKey` (which the SDK sets as `CODEX_API_KEY` for the CLI). `CODEX_API_KEY` wins
+ * when both are set; with neither, Codex uses its own login (`codex login`).
+ */
+export function codexClientOptions(env: NodeJS.ProcessEnv = process.env): CodexClientOptions {
+  const apiKey = env.CODEX_API_KEY?.trim() || env.OPENAI_API_KEY?.trim();
+  return { config: CODEX_CONFIG, ...(apiKey ? { apiKey } : {}) };
+}
+
+async function loadCodex(): Promise<CodexLike> {
+  try {
+    const mod = (await import(OPENAI_SDK)) as { Codex: new (opts?: CodexClientOptions) => CodexLike };
+    return new mod.Codex(codexClientOptions());
+  } catch (err) {
+    throw new Error(
+      `Inspa could not load ${OPENAI_SDK}, which ships with Inspa; its install looks incomplete. ` +
+        `Reinstall Inspa (\`npm ci\` in the Inspa folder), then try again. (${(err as Error).message})`,
+      { cause: err },
+    );
+  }
+}
+
+/** Thread options for an edit (`workspace-write`) or a plan (`read-only`) in `cwd`. Pure, so it is unit-tested. */
+export function codexThreadOptions(cwd: string, mode: "edit" | "plan", model?: string): CodexThreadOptions {
+  const id = openaiModelId(model);
+  return {
+    ...(id ? { model: id } : {}),
+    sandboxMode: mode === "edit" ? "workspace-write" : "read-only",
+    workingDirectory: cwd,
+    skipGitRepoCheck: true,
+    approvalPolicy: "never",
+    networkAccessEnabled: false,
+    webSearchMode: "disabled",
+  };
+}
+
+/** Items that count as one agent step against `maxTurns`. */
+const STEP_ITEMS = new Set(["command_execution", "file_change", "mcp_tool_call", "web_search"]);
+
+/** The run was stopped at its step limit; `wrote` is what it had changed by then. */
+class StepLimitError extends Error {
+  constructor(
+    message: string,
+    readonly wrote: string[],
+  ) {
+    super(message);
+  }
+}
+
+interface TurnOutcome {
+  /** The last agent message (Codex's final response). */
+  answer: string;
+  /** Files changed inside `cwd`, relative, forward slashes. */
+  changed: Set<string>;
+  /** `turn.completed`'s usage (#995), when Codex reported it. */
+  usage?: unknown;
+}
+
+/**
+ * Run one Codex turn and read its event stream: forward progress, track file changes
+ * (refusing any outside `cwd`), enforce `maxTurns`, and surface failures.
+ */
+async function runTurn(
+  thread: CodexThreadLike,
+  input: CodexInput,
+  opts: RunOptions,
+  maxTurns: number,
+  what: "run" | "planning",
+): Promise<TurnOutcome> {
+  const emit: (e: AgentEvent) => void = opts.onEvent ?? (() => {});
+  const cwd = opts.cwd;
+  const abortController = new AbortController();
+  const onAbort = () => abortController.abort();
+  opts.signal?.addEventListener("abort", onAbort, { once: true });
+  const changed = new Set<string>();
+  const counted = new Set<string>();
+  let answer = "";
+  let completed = false;
+  let usage: unknown;
+  let lastError: string | undefined;
+  try {
+    const { events } = await thread.runStreamed(input, { signal: abortController.signal });
+    for await (const ev of events) {
+      if (ev.type === "turn.failed") throw new Error(`OpenAI Codex ${what} failed: ${ev.error.message}`);
+      if (ev.type === "turn.completed") {
+        completed = true;
+        usage = ev.usage;
+      }
+      // Top-level `error` events are often non-fatal (e.g. "Reconnecting... 2/5" while Codex
+      // retries), so they are shown as status; only `turn.failed`, or a stream that ends
+      // without `turn.completed`, fails the run.
+      if (ev.type === "error") {
+        lastError = ev.message;
+        emit({ type: "status", message: `Codex: ${ev.message}` });
+        continue;
+      }
+      if (ev.type !== "item.started" && ev.type !== "item.completed") continue;
+      const item = ev.item;
+      if (STEP_ITEMS.has(item.type) && !counted.has(item.id)) {
+        counted.add(item.id);
+        if (counted.size > maxTurns) {
+          abortController.abort();
+          throw new StepLimitError(`OpenAI Codex ${what} failed (error_max_turns): stopped after ${maxTurns} steps`, [...changed].sort());
+        }
+      }
+      if (ev.type === "item.started") {
+        if (item.type === "command_execution") emit({ type: "tool", tool: "command", message: `Run ${item.command}` });
+        else if (item.type === "mcp_tool_call") emit({ type: "tool", tool: item.tool, message: `${item.server}: ${item.tool}` });
+        continue;
+      }
+      // item.completed
+      if (item.type === "agent_message" && item.text) {
+        answer = item.text;
+        emit({ type: "text", message: item.text });
+      } else if (item.type === "file_change" && item.status === "completed") {
+        for (const change of item.changes) {
+          const abs = resolve(cwd, change.path);
+          if (!isInside(cwd, abs)) {
+            abortController.abort();
+            throw new Error(`OpenAI Codex changed ${change.path}, which is outside the project (${cwd}); refusing the result.`);
+          }
+          if (what === "planning") {
+            abortController.abort();
+            throw new Error(`OpenAI Codex tried to change ${change.path} while planning; planning is read-only.`);
+          }
+          const { rel } = resolveInside(cwd, abs);
+          changed.add(rel);
+          emit({ type: "file-changed", message: `${change.kind === "add" ? "Creating" : change.kind === "delete" ? "Deleting" : "Editing"} ${rel}`, file: rel });
+        }
+      } else if (item.type === "error") {
+        emit({ type: "status", message: `Codex: ${item.message}` });
+      }
+    }
+  } catch (err) {
+    // An abort from the caller surfaces as an AbortError, like the other adapters.
+    throwIfAborted(opts.signal);
+    throw err;
+  } finally {
+    opts.signal?.removeEventListener("abort", onAbort);
+  }
+  throwIfAborted(opts.signal);
+  if (!completed && lastError) throw new Error(`OpenAI Codex ${what} failed: ${lastError}`);
+  return { answer, changed, ...(usage !== undefined ? { usage } : {}) };
+}
+
+/**
+ * Reference images (#269): Codex takes images as local files, so they are written to a
+ * fresh temp folder outside the project (removed after the run) and passed before the text.
+ */
+async function withCodexInput<T>(task: EditTask, prompt: EditPromptOptions, fn: (input: CodexInput) => Promise<T>): Promise<T> {
+  // #738: Codex does not load the project's Claude Code MCP servers, so it works from the image.
+  const text = buildClaudePrompt(withoutFigmaMcp(task), prompt);
+  if (!task.images?.length) return fn(text);
+  const dir = await mkdtemp(join(tmpdir(), "inspa-codex-img-"));
+  try {
+    const parts: Exclude<CodexInput, string> = [];
+    for (const [i, img] of task.images.entries()) {
+      const ext = img.mediaType === "image/jpeg" ? "jpg" : img.mediaType.slice("image/".length);
+      const path = join(dir, `ref-${i + 1}.${ext}`);
+      await writeFile(path, Buffer.from(img.data, "base64"));
+      parts.push({ type: "local_image", path });
+    }
+    parts.push({ type: "text", text });
+    return await fn(parts);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+export class OpenAIAgent implements AgentAdapter {
+  readonly name = "openai";
+  constructor(private readonly options: OpenAIAgentOptions = {}) {}
+
+  /** The model id this agent passes to Codex, or `undefined` for Codex's default. */
+  get model(): string | undefined {
+    return openaiModelId(this.options.model);
+  }
+
+  /** Failures are classified (#1222): `AgentError` with a kind and a one-line fix. */
+  run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+    return withAgentErrors("openai", () => this.runEdit(task, opts));
+  }
+
+  /**
+   * Scoped mode (#1370): Codex has no per-tool or per-file switch (its sandbox is the whole
+   * `cwd`), so a scoped run is the scoped prompt (the named files, "do not search") and the low
+   * step limit; the tool list and the file list are not enforced. Same retry as the open task.
+   */
+  private async runEdit(task: EditTask, opts: RunOptions): Promise<EditResult> {
+    throwIfAborted(opts.signal);
+    return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
+  }
+
+  private async attempt(task: EditTask, attempt: ModeAttempt, opts: RunOptions): Promise<EditResult> {
+    throwIfAborted(opts.signal);
+    const emit = opts.onEvent ?? (() => {});
+    const scoped = attempt.mode === "scoped" && !!attempt.files;
+    const maxTurns = scoped ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
+    const prompt: EditPromptOptions = { ...(scoped ? { scopedFiles: attempt.files! } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
+    const codex = this.options.codex ?? (await loadCodex());
+    const thread = codex.startThread(codexThreadOptions(opts.cwd, "edit", this.options.model));
+    emit({ type: "status", message: `OpenAI Codex: working on ${formatSourceLabel(task.context.target)}` });
+    const { answer, changed, usage: raw } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run")).catch(
+      (err: unknown) => {
+        if (scoped && err instanceof StepLimitError) throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} steps`, err.wrote);
+        throw err;
+      },
+    );
+    const reply = splitHeadline(answer);
+    const usage: AgentUsage | undefined = codexUsage(raw, this.model);
+    return {
+      changedFiles: [...changed].sort(),
+      summary: reply.summary || "OpenAI Codex finished without a summary.",
+      ...(reply.headline ? { headline: reply.headline } : {}),
+      ...(usage ? { usage } : {}),
+    };
+  }
+
+  /** Plan N directions read-only; returns Codex's final answer for `parsePlan`. */
+  plan(req: PlanRequest, opts: RunOptions): Promise<string> {
+    return withAgentErrors("openai", () => this.runPlan(req, opts));
+  }
+
+  private async runPlan(req: PlanRequest, opts: RunOptions): Promise<string> {
+    throwIfAborted(opts.signal);
+    const emit = opts.onEvent ?? (() => {});
+    const codex = this.options.codex ?? (await loadCodex());
+    const thread = codex.startThread(codexThreadOptions(opts.cwd, "plan", this.options.model));
+    emit({ type: "status", message: `OpenAI Codex: planning ${req.n} directions` });
+    const { answer } = await runTurn(thread, buildPlanPrompt(req), opts, 8, "planning");
+    return answer;
+  }
+}

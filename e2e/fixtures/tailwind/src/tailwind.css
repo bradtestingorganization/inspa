@@ -1,0 +1,5 @@
+/* Tailwind v4 without preflight, so the demo's own styles are untouched (#732 e2e fixture). */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "./TailwindCard.tsx";

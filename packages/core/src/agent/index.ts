@@ -1,0 +1,94 @@
+import { resolve } from "node:path";
+import { ClaudeAgent } from "./claude.js";
+import { CursorAgent } from "./cursor.js";
+import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
+import { OpenAIAgent } from "./openai.js";
+import type { AgentAdapter } from "./types.js";
+import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
+
+export const AGENT_NAMES = ["claude", "fake", "openai", "cursor"] as const;
+export type AgentName = (typeof AGENT_NAMES)[number];
+
+/**
+ * Pick the agent adapter from `INSPA_AGENT` (or an explicit name):
+ * `claude` (default), `openai` (OpenAI Codex, #530), `cursor` (Cursor CLI, #597) or `fake`. Unknown names throw.
+ *
+ * `opts.model` picks the model for providers that take one (#524 threads Settings into it);
+ * for `openai` and `cursor`, `INSPA_MODEL` is the fallback.
+ *
+ * `INSPA_FAKE_DELAY_MS` makes the fake agent wait that long before editing (#256), so
+ * demos can watch progress and press Stop.
+ *
+ * `INSPA_FAKE_HOLD_FILE=<path>` makes the fake agent wait before editing until that file exists,
+ * so a test (not a clock) decides when the edit goes on: assert on the running edit, then create
+ * the file; delete it to hold the next edit again. Stop ends the hold like it ends the delay, and
+ * a hold nobody releases fails the edit after 120 s. The path is made absolute here, against the
+ * directory `inspa` was started in, so it means the same file for an option built in a worktree.
+ *
+ * `INSPA_FAKE_LOCATE=line|child|elsewhere` makes the fake agent get its element wrong (#1592): whatever is at
+ * the line number it was told, the first element inside the selected one, or another part of the file; by
+ * default (`snippet`) it finds the element by the source it was shown, like a real agent. `fake:by-line`,
+ * `fake:child`, `fake:elsewhere`, `fake:stale` and `fake:silent` in a prompt do it for one run (fake.ts).
+ *
+ * `INSPA_FAKE_FAIL_FILE=<path>` makes the fake agent fail while that file exists and names a failure
+ * (`FAKE_FAIL_MODES` in fake.ts: `auth`, `not-installed`, `rate-limited`, `model-unavailable`, `timeout`,
+ * `crash`, `no-change`), so a test can fail an edit, delete the file, and watch the retry succeed (#1509).
+ */
+export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opts: GetAgentOptions = {}): AgentAdapter {
+  const key = (name ?? "").trim().toLowerCase() || "claude";
+  // #524: `default` (or nothing) = the provider's own default, so no model is passed on.
+  const model = opts.model && opts.model !== DEFAULT_MODEL ? opts.model : undefined;
+  switch (key) {
+    case "claude":
+      // #1371: the warm agent is opt-in (`INSPA_WARM_AGENT=1`) until it has been trialled on real edits;
+      // without it every edit runs cold, as before.
+      return new ClaudeAgent({ ...(model ? { model } : {}), ...(opts.warm && process.env.INSPA_WARM_AGENT === "1" ? { warm: true } : {}) });
+    case "openai":
+      // `default` is mapped to Codex's own default by `openaiModelId`; INSPA_MODEL is the fallback (#530).
+      return new OpenAIAgent({ model: opts.model ?? process.env.INSPA_MODEL });
+    case "cursor":
+      // `default` is mapped to Cursor's own default by `cursorModelId` (#597).
+      return new CursorAgent({ model: opts.model ?? process.env.INSPA_MODEL });
+    case "fake":
+      return new FakeAgent({ ...fakeOptions(), ...(model ? { model } : {}) });
+    default:
+      throw new Error(`Unknown INSPA_AGENT ${JSON.stringify(name)}; expected one of: ${AGENT_NAMES.join(", ")}`);
+  }
+}
+
+export interface GetAgentOptions {
+  /** Model id or alias (#524); `default` or omitted = the provider's default. The fake agent only records it. */
+  model?: string;
+  /**
+   * Warm agent (#1371): let the adapter keep its agent alive between single edits in one project
+   * folder (Claude only; the others ignore it). `getAgentFor` sets it for the `edit` role.
+   */
+  warm?: boolean;
+}
+
+/**
+ * The agent for one kind of run (#524), from `.inspa/settings.json` under `root` and the env
+ * (`INSPA_AGENT`, `INSPA_MODEL`, `INSPA_OPTIONS_MODEL`, `INSPA_PLAN_MODEL`). Read on every
+ * call, so a settings change applies to the next run without a restart.
+ */
+export function getAgentFor(root: string, role: ModelRole, env: NodeJS.ProcessEnv = process.env): AgentAdapter {
+  const s = resolveAgentSettings(root, env);
+  // #1371: only single edits use the warm agent; options and plans run cold.
+  return getAgent(s.provider, { model: s[role], ...(role === "edit" ? { warm: true } : {}) });
+}
+
+function fakeOptions(): { delayMs?: number; holdFile?: string; failFile?: string; locate?: FakeLocate } {
+  const ms = Number(process.env.INSPA_FAKE_DELAY_MS);
+  const locate = process.env.INSPA_FAKE_LOCATE?.trim().toLowerCase();
+  if (locate && !(FAKE_LOCATE_MODES as readonly string[]).includes(locate)) {
+    throw new Error(`Unknown INSPA_FAKE_LOCATE ${JSON.stringify(locate)}; expected one of: ${FAKE_LOCATE_MODES.join(", ")}`);
+  }
+  const hold = process.env.INSPA_FAKE_HOLD_FILE?.trim();
+  const fail = process.env.INSPA_FAKE_FAIL_FILE?.trim();
+  return {
+    ...(Number.isFinite(ms) && ms > 0 ? { delayMs: Math.min(ms, 600_000) } : {}),
+    ...(hold ? { holdFile: resolve(hold) } : {}),
+    ...(fail ? { failFile: resolve(fail) } : {}),
+    ...(locate ? { locate: locate as FakeLocate } : {}),
+  };
+}

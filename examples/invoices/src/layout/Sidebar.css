@@ -1,0 +1,87 @@
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-4);
+  background: var(--color-ink);
+  color: var(--color-accent-contrast);
+}
+
+.sidebar__brand {
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.sidebar__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar__link {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-border);
+  text-decoration: none;
+}
+
+.sidebar__link:hover {
+  color: var(--color-accent-contrast);
+}
+
+.sidebar__link--active {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+/* Help disclosure: hover and the open state style the chevron through its button. */
+.sidebar__help {
+  margin-top: auto;
+}
+
+.sidebar__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-border);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sidebar__toggle[aria-expanded="true"] {
+  color: var(--color-accent-contrast);
+}
+
+.sidebar__chevron {
+  display: inline-block;
+}
+
+.sidebar__toggle:hover .sidebar__chevron {
+  color: var(--color-accent-contrast);
+}
+
+.sidebar__toggle[aria-expanded="true"] .sidebar__chevron {
+  rotate: 90deg;
+}
+
+.sidebar__help-text {
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-border);
+}
+
+/* Help icon (ticket 473): a local icon component, so the Icon picker has something real to swap. */
+.sidebar__icon {
+  flex: none;
+}

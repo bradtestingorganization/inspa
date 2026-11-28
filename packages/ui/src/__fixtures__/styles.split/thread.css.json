@@ -1,0 +1,22 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 599-617",
+ "rules": [
+  [".ip-thread",["list-style: none","margin: 0","padding: 8px","display: flex","flex-direction: column","gap: 6px","font-size: var(--ip-fs-sm)"]],
+  [".ip-thread-entry",["border: 1px solid transparent","border-radius: var(--ip-radius-lg)","padding: 8px","display: flex","flex-direction: column","gap: 4px","background: var(--ip-bg-raised)"]],
+  [".ip-thread-entry[data-status=\"running\"]",["border-color: var(--ip-agent)"]],
+  [".ip-thread-entry[data-status=\"error\"]",["border-color: var(--ip-warn)"]],
+  [".ip-thread-entry[data-replaced]",["opacity: 0.6"]],
+  [".ip-thread-prompt",["font-weight: 600","overflow-wrap: anywhere"]],
+  [".ip-thread-where",["color: var(--ip-muted)","font-family: var(--ip-mono)","font-size: var(--ip-fs-xs)"]],
+  [".ip-thread-muted",["color: var(--ip-muted)","font-family: var(--ip-font)","font-size: var(--ip-fs-xs)"]],
+  [".ip-thread-progress",["margin: 0","padding-left: 14px","color: var(--ip-muted)","font-family: var(--ip-font)","font-size: var(--ip-fs-xs)","max-height: 120px","overflow-y: auto"]],
+  [".ip-thread-log summary",["cursor: pointer","color: var(--ip-muted)","font-size: var(--ip-fs-xs)"]],
+  [".ip-thread-status, .ip-thread-result",["overflow-wrap: anywhere"]],
+  [".ip-thread-warn",["color: var(--ip-warn)"]],
+  [".ip-thread-actions",["display: flex","flex-wrap: wrap","gap: 4px"]],
+  [".ip-thread-actions:empty",["display: none"]],
+  [".ip-thread-queue",["padding-top: 0"]],
+  [".ip-thread-entry[data-status=\"queued\"]",["border-style: dashed"]],
+  [".ip-thread-stopask",["display: flex","flex-wrap: wrap","align-items: center","gap: 4px","padding-top: 4px","border-top: 1px solid var(--ip-border)"]]
+ ]
+}

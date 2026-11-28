@@ -1,0 +1,129 @@
+/**
+ * MCP tool `variants` (#593): "give me N options" from inside the agent. Builds the edit
+ * context for a stamped `src` (like `resolve_element`), runs `createVariants` with the
+ * configured agent (`INSPA_AGENT`), and returns each option's branch, changed files and
+ * summary. The worktrees and branches are left in place for the Inspa board; cleanup is
+ * the board's job. No MCP SDK import, so it is unit-testable by calling `tool.run` directly.
+ *
+ * No dev servers are started (an MCP process must not leave servers running): the options
+ * are plain git branches `inspa/<slug>-a|b|…`. No progress notifications: the call returns
+ * when every option is done (one agent run per option, in parallel, so about as long as a
+ * single edit) or after `DEFAULT_EDIT_TIMEOUT_MS` (5 min), whichever comes first.
+ */
+import {
+  buildContext,
+  createVariants,
+  DEFAULT_EDIT_TIMEOUT_MS,
+  getAgent,
+  slugify,
+  toEditContext,
+  type DevServerStarter,
+  type EditContext,
+  type Variant,
+} from "@inspa/core";
+import { clip, quote } from "../quote.js";
+import type { McpTool, McpToolResult } from "../types.js";
+
+export const MIN_COUNT = 1;
+export const MAX_COUNT = 4;
+export const DEFAULT_COUNT = 3;
+
+export const OPEN_HINT = "Open them side by side: run `npx inspa` and press Options.";
+
+/** What the tool returns per option. */
+export interface McpVariant {
+  id: string;
+  branch: string;
+  filesChanged: string[];
+  summary: string;
+}
+
+const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
+
+/** The options are branches, not live previews: never start a dev server from the MCP process. */
+const noDevServer: DevServerStarter = async () => ({ url: "", stop: async () => undefined });
+
+/** One line: the agent's headline, else the first non-empty line of its summary. */
+function oneLine(v: Variant): string {
+  const first = (v.headline ?? v.summary ?? "").split(/\r?\n/).find((l) => l.trim()) ?? "";
+  return first.trim() || "(no summary)";
+}
+
+export const tool: McpTool = {
+  name: "variants",
+  description:
+    "Give me N options: build 1-4 distinct versions of a change to one UI element, each on its own git branch " +
+    "(inspa/<slug>-a, -b, …), so the designer can compare them side by side in the Inspa board. " +
+    "`src` is the element's stamped location `file:line[:col]` (as from resolve_element). Takes about as long as one edit.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      prompt: { type: "string", description: "What to change, e.g. \"make the summary stand out\"." },
+      src: { type: "string", description: "Stamped source location of the element, `file:line[:col]`, relative to the project root." },
+      count: {
+        type: "integer",
+        minimum: MIN_COUNT,
+        maximum: MAX_COUNT,
+        default: DEFAULT_COUNT,
+        description: `Number of options (${MIN_COUNT}-${MAX_COUNT}, default ${DEFAULT_COUNT}).`,
+      },
+    },
+    required: ["prompt", "src"],
+    additionalProperties: false,
+  },
+  async run(args, ctx) {
+    const prompt = args?.prompt;
+    const src = args?.src;
+    const count = args?.count ?? DEFAULT_COUNT;
+    if (typeof prompt !== "string" || !prompt.trim()) return error("`prompt` must be a non-empty string.");
+    if (typeof src !== "string" || !src.trim()) return error("`src` must be a stamped location `file:line[:col]`.");
+    if (typeof count !== "number" || !Number.isInteger(count) || count < MIN_COUNT || count > MAX_COUNT) {
+      return error(`\`count\` must be an integer from ${MIN_COUNT} to ${MAX_COUNT}, got ${quote(count)}.`);
+    }
+
+    let context: EditContext;
+    try {
+      context = toEditContext(buildContext({ root: ctx.root, src: src.trim(), prompt }));
+    } catch (e) {
+      return error(`Couldn't resolve \`src\` ${quote(src)}: ${clip((e as Error).message)}`);
+    }
+
+    let agent;
+    try {
+      agent = getAgent();
+    } catch (e) {
+      return error(clip((e as Error).message));
+    }
+
+    const signal = AbortSignal.timeout(DEFAULT_EDIT_TIMEOUT_MS);
+    let made: Variant[];
+    try {
+      made = await createVariants({
+        root: ctx.root,
+        n: count,
+        slug: slugify(prompt),
+        task: { prompt, context },
+        agent,
+        startDevServer: noDevServer,
+        signal,
+      });
+    } catch (e) {
+      if (signal.aborted) return error(`Variants timed out after ${DEFAULT_EDIT_TIMEOUT_MS / 60_000} min; nothing was kept.`);
+      return error(`Couldn't create variants: ${clip((e as Error).message)}`);
+    }
+
+    const variants: McpVariant[] = made.map((v) => ({ id: v.id, branch: v.branch, filesChanged: v.changedFiles, summary: oneLine(v) }));
+    const lines = [
+      `Created ${variants.length} option${variants.length === 1 ? "" : "s"} for ${quote(prompt)} on ${context.target.file}:${context.target.line}:`,
+      ...variants.map((v) => `- ${v.id} (branch ${v.branch}): ${v.summary} [${v.filesChanged.join(", ") || "no files changed"}]`),
+      ...(variants.length < count ? [`${count - variants.length} option(s) failed and were removed.`] : []),
+      OPEN_HINT,
+    ];
+    return {
+      content: [
+        { type: "text", text: lines.join("\n") },
+        { type: "text", text: JSON.stringify({ variants, hint: OPEN_HINT }, null, 2) },
+      ],
+    };
+  },
+};

@@ -1,0 +1,16 @@
+# Line-list files: one independent line per entry, and nothing else.
+# The union driver keeps both sides' added lines instead of raising a conflict,
+# so parallel branches that each add a line merge cleanly. Only list files that
+# hold such lines and nothing else (union would mangle real code).
+#
+# Barrel files that contain only `export * from "./x.js";` lines, one per line.
+packages/core/src/index.ts merge=union
+# An import block plus an array with one entry per line: parallel PRs each append one of both.
+# (The merge train merges with git, so it honours this; GitHub's own "mergeable" flag does not.)
+packages/cli/src/edit-routes.ts merge=union
+# The UI's stylesheet entry: only comments and `@import "./<area>.css";` lines, one per line
+# (packages/ui/src/styles.split.test.ts fails if it ever holds a rule). A new area adds its
+# line at the end; two branches that each add one both keep theirs.
+packages/ui/src/styles.css merge=union
+# This file itself is a line list: two branches that each add a rule both keep theirs.
+.gitattributes merge=union

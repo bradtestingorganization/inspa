@@ -1,0 +1,316 @@
+/**
+ * ClaudeAgent: drives Claude Code through the Claude Agent SDK for TypeScript
+ * (`@anthropic-ai/claude-agent-sdk`), using the user's existing Claude Code
+ * login. No API key lives in this repo.
+ *
+ * The SDK is a regular dependency of @inspa/core, so it always comes with
+ * Inspa (#184). It is still loaded lazily on first use, so tests and the
+ * FakeAgent never load it. Signing in to Claude Code is the only manual step.
+ *
+ * The agent is restricted to the project `cwd`: only file tools are allowed,
+ * and every path they touch must be inside `cwd` (see `checkToolUse` in claude-tools.ts).
+ *
+ * Two modes (#1370, mode.ts): an edit on one element runs **scoped** (read and edit tools,
+ * the named files, `SCOPED_MAX_TURNS` turns) and is retried once as the **open** task when
+ * it cannot finish there. Everything else runs open, as before.
+ *
+ * Two paths (#1371): **cold**, one `query()` per edit (a new Claude Code process each time),
+ * and **warm**, the next message of a process kept alive for the design session
+ * (claude-warm.ts). The warm path is used for single edits when `warm` is on; when it cannot
+ * serve an edit, the edit runs cold, so the designer never sees a warm-path error.
+ */
+import { formatSourceLabel } from "../source.js";
+import { splitHeadline } from "./headline.js";
+import { buildPlanPrompt, type PlanRequest } from "../plan.js";
+import { buildEditPlanPrompt, type EditPlanRequest } from "../edit-plan.js";
+import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
+import { withAgentErrors } from "./errors.js";
+import { throwIfAborted } from "./types.js";
+import { claudeUsage } from "./usage.js";
+import {
+  DISALLOWED_TOOLS,
+  EditGuard,
+  SCOPED_DISALLOWED_TOOLS,
+  WRITE_TOOLS,
+  checkToolUse,
+  claudeUserMessage,
+  describeTool,
+  preToolUseHooks,
+  type QueryFn,
+  type SdkUserMessage,
+  type ToolDecision,
+} from "./claude-tools.js";
+import { StartMarks } from "./claude-marks.js";
+import { defaultWarmPool, WarmFailure, type StartupFn, type WarmPool } from "./claude-warm.js";
+import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
+import type { AgentAdapter, AgentUsage, EditResult, EditTask, RunOptions, SessionPrimer } from "./types.js";
+
+// The tool allow-list and the path guard live in claude-tools.ts; these names stay importable from here.
+export {
+  ALLOWED_TOOLS,
+  DISALLOWED_TOOLS,
+  SCOPED_DISALLOWED_TOOLS,
+  EditGuard,
+  buildClaudeContent,
+  checkToolUse,
+  preToolUseHooks,
+  type ClaudeContentBlock,
+  type QueryFn,
+  type SdkMessage,
+  type SdkUserMessage,
+  type ToolDecision,
+  type ToolScope,
+} from "./claude-tools.js";
+
+/** The shared edit prompt lives in `prompt.ts` (#1081); this name stays for existing callers. */
+export { buildEditPrompt as buildClaudePrompt } from "./prompt.js";
+
+/** The `prompt` for `query()`: the plain text, or (with images) a one-message stream carrying them. */
+export function claudePromptInput(task: EditTask, prompt: EditPromptOptions = {}): string | AsyncIterable<SdkUserMessage> {
+  if (!task.images?.length) return buildEditPrompt(task, prompt);
+  const msg = claudeUserMessage(task, prompt);
+  return (async function* () {
+    yield msg;
+  })();
+}
+
+export interface ClaudeAgentOptions {
+  /** Model id or alias passed to the SDK. Default: the user's Claude Code default. */
+  model?: string;
+  /** Maximum agent turns of an open run. Default 30. A scoped run (#1370) has `SCOPED_MAX_TURNS`. */
+  maxTurns?: number;
+  /** Inject `query` (tests use a stub; production loads the SDK lazily). */
+  query?: QueryFn;
+  /**
+   * Warm agent (#1371): keep one Claude Code process alive per project folder and run single
+   * edits as its next message. Default off; `getAgentFor(root, "edit")` turns it on.
+   */
+  warm?: boolean;
+  /** Inject the SDK's `startup` (tests use a stub). With `query` injected and this not, the warm path stays off. */
+  startup?: StartupFn;
+  /** The pool that holds the warm sessions. Default: one per process. */
+  pool?: WarmPool;
+  /** Shut the warm agent down after this long idle. Default 5 minutes. */
+  warmIdleMs?: number;
+  /** Give up on a warm agent that sends nothing for this long after a prompt. Default 20 s. */
+  warmFirstMessageMs?: number;
+}
+
+const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
+
+async function loadSdk(): Promise<{ query: QueryFn; startup?: StartupFn }> {
+  try {
+    return (await import(SDK_PACKAGE)) as { query: QueryFn; startup?: StartupFn };
+  } catch (err) {
+    throw new Error(
+      `Inspa could not load ${SDK_PACKAGE}, which ships with Inspa; its install looks incomplete. ` +
+        `Reinstall Inspa (\`npm ci\` in the Inspa folder), then try again. (${(err as Error).message})`,
+      { cause: err },
+    );
+  }
+}
+
+export class ClaudeAgent implements AgentAdapter {
+  readonly name = "claude";
+  constructor(private readonly options: ClaudeAgentOptions = {}) {}
+
+  /** The model passed to the SDK (#524); undefined = the user's Claude Code default. */
+  get model(): string | undefined {
+    return this.options.model;
+  }
+
+  private get pool(): WarmPool {
+    return this.options.pool ?? defaultWarmPool;
+  }
+
+  /** The warm path needs the SDK's `startup`: the real one, or an injected stub next to an injected `query`. */
+  private get warmEnabled(): boolean {
+    return !!this.options.warm && (!!this.options.startup || !this.options.query);
+  }
+
+  private async query(): Promise<QueryFn> {
+    return this.options.query ?? (await loadSdk()).query;
+  }
+
+  /** Failures are classified (#1222): `AgentError` with a kind and a one-line fix. */
+  run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+    return withAgentErrors("claude", async () => {
+      throwIfAborted(opts.signal);
+      // #1370: scoped for a one-element edit, retried once as the open task when it cannot finish.
+      return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
+    });
+  }
+
+  /**
+   * Warm agent (#1371): the designer selected something, so start the Claude Code process now
+   * (no model call) and keep it for the edits that follow. Never throws.
+   */
+  prepare(opts: { cwd: string; primer?: () => SessionPrimer }): void {
+    if (!this.warmEnabled) return;
+    void this.startWarm(opts.cwd, opts.primer).catch(() => undefined);
+  }
+
+  private async startWarm(cwd: string, primer?: () => SessionPrimer): Promise<void> {
+    const startup = this.options.startup ?? (await loadSdk()).startup;
+    if (typeof startup !== "function") return; // an SDK without startup(): every edit runs cold
+    this.pool.prepare({
+      cwd,
+      model: this.options.model,
+      startup,
+      primer,
+      idleMs: this.options.warmIdleMs,
+      firstMessageMs: this.options.warmFirstMessageMs,
+    });
+  }
+
+  /** One run of the agent in the given mode: on the warm session when there is one, else cold. */
+  private async attempt(task: EditTask, attempt: ModeAttempt, opts: RunOptions): Promise<EditResult> {
+    const maxTurns = attempt.mode === "scoped" ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
+    // Options run cold in their own worktrees; a Figma MCP server is loaded per run, which a warm process cannot do.
+    const warmable = this.warmEnabled && task.variant === undefined && !task.figma?.mcp;
+    const session = warmable ? this.pool.take(opts.cwd, this.options.model) : undefined;
+    if (session) {
+      try {
+        return await session.run(task, attempt, opts, { maxTurns });
+      } catch (err) {
+        // Only a warm-path failure that wrote nothing is retried cold; the rest is the edit's own outcome.
+        if (!(err instanceof WarmFailure)) throw err;
+        if (err.wrote) throw err.reason;
+        (opts.onEvent ?? (() => {}))({ type: "status", message: "Claude: starting a fresh agent for this edit" });
+      }
+    } else if (warmable) {
+      // #1701: a warm agent that could not start used to be silent, and the edit just ran cold. Say why, once.
+      const why = this.pool.startFailure(opts.cwd);
+      if (why) (opts.onEvent ?? (() => {}))({ type: "status", message: `Claude: the warm agent could not start (${why}); this edit runs on a fresh agent` });
+    }
+    return this.coldAttempt(task, attempt, opts, maxTurns);
+  }
+
+  /** The cold path: one `query()` (one Claude Code process) for this one run. */
+  private async coldAttempt(task: EditTask, attempt: ModeAttempt, opts: RunOptions, maxTurns: number): Promise<EditResult> {
+    throwIfAborted(opts.signal);
+    const emit = opts.onEvent ?? (() => {});
+    const query = await this.query();
+    const cwd = opts.cwd;
+    const scope = attempt.mode === "scoped" && attempt.files ? { tools: SCOPED_TOOLS, files: attempt.files } : undefined;
+
+    const abortController = new AbortController();
+    const onAbort = () => abortController.abort();
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    const guard = new EditGuard({ cwd, emit, stopped: () => abortController.signal.aborted, figmaServer: task.figma?.mcp?.server, scope, beforeWrite: opts.beforeWrite, afterWrite: opts.afterWrite });
+
+    const options: Record<string, unknown> = {
+      cwd,
+      abortController,
+      maxTurns,
+      permissionMode: "default",
+      disallowedTools: scope ? SCOPED_DISALLOWED_TOOLS : DISALLOWED_TOOLS,
+      settingSources: ["project"],
+      canUseTool: async (toolName: string, input: Record<string, unknown>): Promise<ToolDecision> => guard.permit(toolName, input),
+    };
+    // Scoped (#1370): also check the calls that never ask for permission (a read inside the project).
+    // An open run too (#1592): the hook only says which file a write is about to change, also for a write
+    // the project's own settings allow without asking.
+    options.hooks = preToolUseHooks((toolName, input) => guard.preToolUse(toolName, input));
+    if (this.options.model) options.model = this.options.model;
+    // Build from a Figma frame (#738): load the project's Figma MCP server for this run.
+    if (task.figma?.mcp) options.mcpServers = { [task.figma.mcp.server]: task.figma.mcp.config };
+
+    const prompt: EditPromptOptions = { ...(scope ? { scopedFiles: scope.files } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
+    emit({ type: "status", message: `Claude: working on ${formatSourceLabel(task.context.target)}` });
+    // #1701: where the start of the run goes. A cold run is a new process and a new session: turn 1.
+    const marks = new StartMarks({ onMark: opts.onMark, turn: 1, warm: false });
+    if (opts.onMark) marks.prompt(buildEditPrompt(task, prompt).length, scope?.files.length, task.images?.length);
+    let summary = "";
+    let usage: AgentUsage | undefined;
+    try {
+      for await (const msg of query({ prompt: claudePromptInput(task, prompt), options })) {
+        marks.see(msg);
+        guard.see(msg); // #1780: where each write tool call begins and ends
+        if (msg.type === "assistant") {
+          for (const block of msg.message?.content ?? []) {
+            if (block.type === "text" && block.text) emit({ type: "text", message: block.text });
+            if (block.type === "tool_use" && block.name) {
+              emit({ type: "tool", tool: block.name, message: describeTool(block.name, block.input, cwd) });
+            }
+          }
+        } else if (msg.type === "result") {
+          usage = claudeUsage(msg, this.options.model);
+          if (msg.subtype === "success") summary = msg.result ?? "";
+          else if (scope && msg.subtype === "error_max_turns") {
+            throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} turns`, [...guard.changed].sort(), usage);
+          } else throw new Error(`Claude run failed (${msg.subtype ?? "error"}): ${(msg.errors ?? []).join("; ")}`);
+        }
+      }
+    } finally {
+      opts.signal?.removeEventListener("abort", onAbort);
+    }
+    throwIfAborted(opts.signal);
+    // Refused a file outside its list and changed nothing: it needed more than the scoped files.
+    if (scope && guard.changed.size === 0 && guard.refused.length && !summary.includes(WIDER_MARKER)) {
+      throw new ScopedRunIncomplete(`it was refused ${guard.refused[0]}`, [], usage);
+    }
+    const reply = splitHeadline(summary);
+    return {
+      changedFiles: [...guard.changed].sort(),
+      announced: true, // every write goes through the guard first (#1592)
+      summary: reply.summary || "Claude finished without a summary.",
+      ...(reply.headline ? { headline: reply.headline } : {}),
+      ...(usage ? { usage } : {}),
+    };
+  }
+
+  plan(req: PlanRequest, opts: RunOptions): Promise<string> {
+    return withAgentErrors("claude", async () => {
+      return runPlan(await this.query(), buildPlanPrompt(req), `planning ${req.n} directions`, opts, this.options.model);
+    });
+  }
+
+  /** Plan first (#736): the same read-only planning query, asking for a plan and questions. */
+  planEdit(req: EditPlanRequest, opts: RunOptions): Promise<string> {
+    return withAgentErrors("claude", async () => {
+      return runPlan(await this.query(), buildEditPlanPrompt(req), "planning the change", opts, this.options.model);
+    });
+  }
+}
+
+/** Read-only tools the planner may use to look at the component and its CSS. */
+export const PLAN_TOOLS = ["Read", "Glob", "Grep", "LS"] as const;
+
+/** Run a planning query: read-only tools inside `cwd`, returns the final answer text. */
+async function runPlan(query: QueryFn, prompt: string, what: string, opts: RunOptions, model?: string): Promise<string> {
+  throwIfAborted(opts.signal);
+  const emit = opts.onEvent ?? (() => {});
+  const abortController = new AbortController();
+  const onAbort = () => abortController.abort();
+  opts.signal?.addEventListener("abort", onAbort, { once: true });
+  const options: Record<string, unknown> = {
+    cwd: opts.cwd,
+    abortController,
+    maxTurns: 8,
+    permissionMode: "default",
+    disallowedTools: [...DISALLOWED_TOOLS, ...WRITE_TOOLS],
+    settingSources: ["project"],
+    canUseTool: async (toolName: string, input: Record<string, unknown>) => {
+      if (!(PLAN_TOOLS as readonly string[]).includes(toolName)) {
+        return { behavior: "deny", message: "Planning is read-only: do not edit files." };
+      }
+      return checkToolUse(toolName, input, opts.cwd);
+    },
+  };
+  if (model) options.model = model;
+  emit({ type: "status", message: `Claude: ${what}` });
+  let answer = "";
+  try {
+    for await (const msg of query({ prompt, options })) {
+      if (msg.type === "result") {
+        if (msg.subtype === "success") answer = msg.result ?? "";
+        else throw new Error(`Claude planning failed (${msg.subtype ?? "error"}): ${(msg.errors ?? []).join("; ")}`);
+      }
+    }
+  } finally {
+    opts.signal?.removeEventListener("abort", onAbort);
+  }
+  throwIfAborted(opts.signal);
+  return answer;
+}

@@ -1,0 +1,503 @@
+/**
+ * The React 19 source reader (#1422, decided in the runtime-source-react19 decision record), for Vite.
+ *
+ * A React 19 development build has no `fiber._debugSource`. What this reader uses instead:
+ *   1. the capture (./capture.ts, in the page before React): every `jsxDEV` call's element, kept
+ *      under its `props` object;
+ *   2. the DOM node's `__reactProps$...`: the props of the render React committed last. (The
+ *      fiber on the node, `__reactFiber$...`, can be either of the fiber's two copies, and a fiber
+ *      keeps the stack of the element it was first made from, which is stale after a hot update.)
+ *   3. the captured element's `_debugStack` (React 19.1+): its frame of the JSX call (./stack.ts),
+ *      mapped through the module's source map (./maps.ts, ./sourcemap.ts) to the `<` of the tag,
+ *      which is what the build plugin stamps.
+ *
+ * `component` and `usage` follow the React 18 reader (../react18.ts): the component is the name of
+ * `_debugOwner`, and an element that is a root of its owner's instance gets, as usage, the place
+ * where the owner's own element was written (looked up the same way, from the owner's props).
+ *
+ * A source map is fetched once per module URL. `read` is synchronous: it returns null while the map
+ * is on its way, and the `onUpdate` listeners are called when it is in.
+ *
+ * ## A location is only given while it is true of the file as it is now
+ * A hot update loads a module again under a new URL. An element that was not made again (kept in
+ * state or in a ref, or the `<Card />` of a `memo` component that skipped its render) still has
+ * the stack of the old module, and its numbers are about the old text. The map of each module
+ * version carries that text (`sourcesContent`), so its identity (../hash.ts) is compared with the
+ * file's on disk (../versions.ts): equal, and the location is right whatever was replaced; not
+ * equal, and `read` says `"stale"` for the element itself, or leaves the usage out and sets
+ * `usageStale`. While the file's version is being asked for (after every hot update) there is no
+ * answer at all. Nothing is re-mapped by guesswork: the element gets its location back when it is
+ * made again, which a reload of the page always does.
+ *
+ * Nothing is guessed. No capture, no stack (React 19.0.x), React's placeholder stack, a Server
+ * Component's stack, no source map, an unknown stack shape: no source, and `miss` says which.
+ *
+ * ## JavaScriptCore: Safari, and the desktop app's window (#1688)
+ * Its stacks name no frame for React's `jsxDEV`, and a JSX call in tail position (the root JSX a
+ * component returns, a row of a `.map()`) has no frame at all (./stack.ts). A build that did name
+ * React's frame would still drop those frames, and its stacks would look like Firefox's, so every
+ * stack in the `name@url` notation is treated alike, named or not (#1713; Firefox passes the proof).
+ * On a stack of that notation nothing is taken on trust:
+ * - the frame after the wrapper is used only when it is in the very module version that made the
+ *   call (the wrapper knows it) AND the module's source map says a JSX tag is written where the
+ *   frame maps to, of the element's own name when the tag is an intrinsic one (`<li`, never `<Row`);
+ * - when there is no such frame (a tail call), the `jsxDEV` source argument is used, but only when
+ *   that tag is written at the argument's line and column of the text the map carries, and only
+ *   when the module version's own code vouches for it (./arguments.ts, #1704): parsed by the proxy,
+ *   every use the code makes of the JSX runtime is a call that writes its argument out, and every
+ *   call that writes this argument is mapped to exactly the place it names. That places a file of
+ *   one-element components that repeat a tag, and refuses wherever a toolchain numbers arguments
+ *   wrongly (the ADR: Vite 6 and 7) or the code can hand an element another element's argument
+ *   (QA on PR #1773). Without the proxy's answer nothing is placed by its argument;
+ * - anything else is `unread-stack`: no location, never the line of a neighbour or of a caller.
+ *   Such an element is then placed like any element with no source of its own: by the usage of
+ *   the component instance it belongs to (../usage.ts), or not at all.
+ * Every answer for an element is settled once its map and its module's check are in: a list of
+ * 3,000 refused rows costs one lookup each per stamper pass (#1713).
+ *
+ * Not captured at all: elements made by `createElement`, `cloneElement` or a prebuilt library.
+ *
+ * ## Next: the source argument (#1530)
+ * On webpack and Turbopack the JSX transform's source argument is exact (the ADR's measurements),
+ * so a call the capture got from one of their module versions is located by its argument, with no
+ * stack and no source map for the numbers. The version's own text (../bundled.ts) is what the
+ * location is checked against and what its mark is read from, exactly as a map's text is above.
+ * A call with no argument is `no-argument`; one whose module version's text is not known is
+ * `no-map`. An element a Server Component made was never a call on the client: `server`.
+ */
+import { committedHost, componentName, createPageLookup, domProps, instanceRootOf, isObject, type FiberLike, type ReadHints } from "../fibers.js";
+import type { SourceMark } from "../hash.js";
+import { carriedMap, carriedMapReady, createServedTextLoader, isBundled, needsServedText, versionText, type ServedTextLoader, type VersionText } from "../bundled.js";
+import { fileBaseName, outsideFile, relativeToRoot } from "../paths.js";
+import type { DefinedIn, MissReason, NoUsage, RuntimeSource, SourceLocation, SourceReader, StaleSource, UsageMemo, UsageSource } from "../types.js";
+import { nearestUsage } from "../usage.js";
+import { sourceVersionsOf, type SourceVersions } from "../versions.js";
+import type { CapturedCall, CapturedModule, Capture } from "./capture.js";
+import { checkUses, proxyUses, vouches, type ArgumentCheck, type UsesLoader } from "./arguments.js";
+import { codeOf, createMapLoader, pageLoaded, type MapLoader } from "./maps.js";
+import { originalPosition, type DecodedSourceMap, type OriginalPosition } from "./sourcemap.js";
+import { frameOfStack, type StackFrame } from "./stack.js";
+
+type Outcome = OriginalPosition | MissReason | "pending";
+/** A position in a file of the project, checked against the file's current text. */
+type Checked = (SourceLocation & { mark?: SourceMark }) | "pending" | "stale" | null;
+
+export interface React19ReaderOptions {
+  /** Where source maps come from. Default: the page's `fetch`, one request per module URL. */
+  maps?: MapLoader;
+  /** Where the text of a webpack module version whose code carries no map comes from (#1614). Default: the proxy, after the page's `load`. */
+  served?: ServedTextLoader;
+  /** What a module's code does with the JSX runtime (./arguments.ts). Default: the page's proxy. */
+  uses?: UsesLoader;
+}
+
+export function createReact19Reader(options: React19ReaderOptions = {}): SourceReader {
+  const loader = options.maps ?? createMapLoader();
+  const servedLoader = options.served ?? createServedTextLoader();
+  /** Per module version (its factory) and file: the text the proxy gave, null when none, `"loading"` until then. */
+  const served = new WeakMap<object, Map<string, DecodedSourceMap | null | "loading">>();
+  function servedText(module: CapturedModule, file: string): DecodedSourceMap | null | "loading" {
+    const factory = module.factory as object;
+    let files = served.get(factory);
+    if (!files) served.set(factory, (files = new Map()));
+    const known = files.get(file);
+    if (known !== undefined) return known;
+    files.set(file, "loading");
+    const done = (map: DecodedSourceMap | null) => {
+      files!.set(file, map);
+      for (const listener of [...listeners]) {
+        try {
+          listener();
+        } catch {
+          // one listener's trouble is not the others'
+        }
+      }
+    };
+    servedLoader.load(module, file).then(done, () => done(null));
+    return "loading";
+  }
+  const usesLoader = options.uses ?? proxyUses();
+  /** Per module version's map: the check of its calls, null when it is unproven, "loading" until known. */
+  const checks = new WeakMap<DecodedSourceMap, ArgumentCheck | null | "loading">();
+  function checkOf(map: DecodedSourceMap, url: string): ArgumentCheck | null | "pending" {
+    const known = checks.get(map);
+    if (known === "loading") return "pending";
+    if (known !== undefined) return known;
+    const code = codeOf(map);
+    if (code === undefined) {
+      checks.set(map, null);
+      return null;
+    }
+    checks.set(map, "loading");
+    const done = (check: ArgumentCheck | null) => {
+      checks.set(map, check);
+      notify();
+    };
+    usesLoader(code, url).then(
+      (uses) => done(checkUses(uses, map)),
+      () => done(null),
+    );
+    return "pending";
+  }
+  /** Per module URL: the decoded map, null when it has none, `"loading"` until that is known. */
+  const maps = new Map<string, DecodedSourceMap | null | "loading">();
+  /** What a captured element resolved to, once that can no longer change. */
+  const settled = new WeakMap<object, OriginalPosition | MissReason>();
+  const listeners = new Set<() => void>();
+  let waiting = false;
+  /** Read again once the page has loaded (what waits for it: ../bundled.ts, `carriedMapReady`). */
+  function afterLoad(): void {
+    if (waiting) return;
+    waiting = true;
+    void pageLoaded().then(() => {
+      for (const listener of [...listeners]) {
+        try {
+          listener();
+        } catch {
+          // one listener's trouble is not the others'
+        }
+      }
+    });
+  }
+
+  /** Tell the stamper that elements `read` had no source for may have one now. */
+  function notify(): void {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch {
+        // one listener's trouble is not the others'
+      }
+    }
+  }
+
+  function fetchMap(url: string): void {
+    maps.set(url, "loading");
+    const done = (map: DecodedSourceMap | null) => {
+      maps.set(url, map);
+      notify();
+    };
+    loader.load(url).then(done, () => done(null));
+  }
+
+  /** One answer per call site of a module version: a list of 3,000 rows is one lookup, not 3,000. */
+  const positions = new WeakMap<DecodedSourceMap, Map<number, OriginalPosition | null>>();
+  function positionIn(map: DecodedSourceMap, line: number, column: number): OriginalPosition | null {
+    let known = positions.get(map);
+    if (!known) positions.set(map, (known = new Map()));
+    const key = line * 100_000 + column;
+    let at = known.get(key);
+    if (at === undefined) known.set(key, (at = column < 100_000 ? originalPosition(map, line, column) : null));
+    return at;
+  }
+
+  /** Where the JSX of a captured element is, as the source map of its own module version names it. */
+  function locate(call: CapturedCall, root: string): Outcome {
+    const element = call.element;
+    const known = settled.get(element);
+    if (known) return known;
+    let outcome: Outcome;
+    const holder = (element as { _debugStack?: unknown })._debugStack;
+    // No stack at all is React 19.0.x; a stack that cannot be read is another matter (#1688).
+    const frame = isObject(holder) ? frameOfStack(holder.stack) : null;
+    if (!isObject(holder)) outcome = "no-stack";
+    else if (typeof frame === "string") outcome = frame;
+    else if (frame === null || frame.unproven) return locateUnproven(call, frame, root);
+    else {
+      const map = maps.get(frame.url);
+      if (map === undefined) fetchMap(frame.url);
+      if (map === undefined || map === "loading") return "pending";
+      outcome = (map && positionIn(map, frame.line, frame.column)) || "no-map";
+    }
+    settled.set(element, outcome);
+    return outcome;
+  }
+
+  /**
+   * Per module version, on stacks of JavaScriptCore's shape: at how many call sites the `jsxDEV` source
+   * argument was the place a proven frame mapped to, and at how many it was not.
+   */
+  const argumentProof = new WeakMap<CapturedModule, { agree: Set<string>; disagree: number }>();
+
+  /** One answer per map, file and place: the rows of a list share their call site (#1713). */
+  const texts = new WeakMap<DecodedSourceMap, Map<string, VersionText | null>>();
+  function textAt(map: DecodedSourceMap, file: string, root: string, line: number, column: number): VersionText | null {
+    let known = texts.get(map);
+    if (!known) texts.set(map, (known = new Map()));
+    const key = `${line}:${column}:${file}`;
+    let text = known.get(key);
+    if (text === undefined) known.set(key, (text = versionText(map, file, root, line, column)));
+    return text;
+  }
+
+
+  /** The source argument of a call as a place in a file of the project, or null when it is not one. */
+  function argumentOf(call: CapturedCall, root: string): { fileName: string; file: string; line: number; column: number } | null {
+    const source = call.source as { fileName?: unknown; lineNumber?: unknown; columnNumber?: unknown } | null | undefined;
+    if (!isObject(source) || typeof source.fileName !== "string" || !source.fileName) return null;
+    const line = source.lineNumber;
+    const column = source.columnNumber;
+    if (!Number.isInteger(line) || !Number.isInteger(column) || (line as number) < 1 || (column as number) < 1) return null;
+    const file = relativeToRoot(source.fileName, root);
+    return file ? { fileName: source.fileName, file, line: line as number, column: column as number } : null;
+  }
+
+  /**
+   * True when the JSX tag written at a place can be the one that made an element of `type`. An
+   * intrinsic tag (`<li`, `<svg:rect`) makes an element of exactly that type; any other tag is an
+   * expression (`<Row`, `<motion.div`, `<Tag`), whose value the text does not tell.
+   */
+  function tagFits(tag: string, type: unknown): boolean {
+    return isIntrinsic(tag) ? type === tag : true;
+  }
+  const isIntrinsic = (tag: string): boolean => /^[a-z]/.test(tag) && !tag.includes(".");
+
+  /**
+   * #1688: the place of a call whose stack is not understood (`frame` null) or is in the `name@url`
+   * notation (`frame.unproven`: only "the frame after the wrapper", #1713). See the top of this file: the frame when
+   * it is proven to be the call site, else the source argument when it is proven right in this
+   * module version, else `unread-stack`.
+   */
+  function locateUnproven(call: CapturedCall, frame: StackFrame | null, root: string): Outcome {
+    const element = call.element;
+    const settle = (outcome: OriginalPosition | MissReason): Outcome => {
+      settled.set(element, outcome);
+      return outcome;
+    };
+    const module = call.module as CapturedModule | undefined;
+    const url = module && typeof module.url === "string" ? module.url : null;
+    // The wrapper could not tell which module called it: nothing to prove a frame or an argument against.
+    if (!module || !url) return settle("unread-stack");
+    const map = maps.get(url);
+    if (map === undefined) fetchMap(url);
+    if (map === undefined || map === "loading") return "pending";
+    // Without the module's own map and its text, neither the frame nor the argument can be checked.
+    if (!map) return settle("no-map");
+    const type = (element as { type?: unknown }).type;
+    const argument = argumentOf(call, root);
+    if (frame && frame.url === url) {
+      const at = positionIn(map, frame.line, frame.column);
+      if (at && at.mark && tagFits(at.mark.tag, type)) {
+        if (argument) {
+          let proof = argumentProof.get(module);
+          if (!proof) argumentProof.set(module, (proof = { agree: new Set(), disagree: 0 }));
+          if (relativeToRoot(at.source, root) === argument.file && at.line === argument.line && at.column === argument.column) proof.agree.add(`${at.line}:${at.column}`);
+          else proof.disagree++;
+        }
+        return settle(at);
+      }
+    }
+    // No frame of the call site (a tail call). The argument, when the module version's code vouches for it.
+    const proof = argumentProof.get(module);
+    if (!argument || (proof && proof.disagree > 0)) return settle("unread-stack");
+    // #1704 (QA on PR #1773, #1775): only when every use the module's code makes of the JSX runtime is a
+    // call that writes its argument out, and every call that writes THIS argument is mapped to exactly
+    // the place it names (./arguments.ts). Otherwise an element could carry another element's place.
+    const check = checkOf(map, url);
+    if (check === "pending") return "pending";
+    if (!vouches(check, argument.line, argument.column)) return settle("unread-stack");
+    const text = textAt(map, argument.file, root, argument.line, argument.column);
+    if (!text || !text.mark || !tagFits(text.mark.tag, type)) return settle("unread-stack");
+    return settle({ source: argument.fileName, line: argument.line, column: argument.column, contentHash: text.contentHash, mark: text.mark });
+  }
+
+  /** Where a call from a webpack or Turbopack module version was written: its source argument, checked against the version's text. */
+  function locateByArgument(call: CapturedCall, root: string): Outcome {
+    const element = call.element;
+    const known = settled.get(element);
+    if (known) return known;
+    const outcome = argumentOutcome(call, root);
+    if (outcome !== "pending") settled.set(element, outcome);
+    return outcome;
+  }
+
+  function argumentOutcome(call: CapturedCall, root: string): Outcome {
+    const source = call.source as { fileName?: unknown; lineNumber?: unknown; columnNumber?: unknown } | null | undefined;
+    const line = isObject(source) ? source.lineNumber : undefined;
+    const column = isObject(source) ? source.columnNumber : undefined;
+    if (!isObject(source) || typeof source.fileName !== "string" || !source.fileName || !Number.isInteger(line) || !Number.isInteger(column) || (line as number) < 1 || (column as number) < 1) {
+      return "no-argument";
+    }
+    const position = { source: source.fileName, line: line as number, column: column as number };
+    const module = call.module;
+    // One answer per call site of a module version: a list of 3,000 rows is one lookup, not 3,000.
+    let sites = isBundled(module) ? bySite.get(module) : undefined;
+    if (isBundled(module) && !sites) bySite.set(module, (sites = new Map()));
+    const key = `${source.fileName}:${position.line}:${position.column}`;
+    const known = sites?.get(key);
+    if (known) return known;
+    const file = relativeToRoot(source.fileName, root);
+    // Outside the project or in node_modules: no stamp and no reason (`check` says null).
+    let outcome: Outcome;
+    if (!file) outcome = { ...position, contentHash: null, mark: null };
+    else if (!isBundled(module)) outcome = "no-map";
+    else outcome = siteOutcome(module, file, root, position);
+    if (sites && outcome !== "pending") sites.set(key, outcome);
+    return outcome;
+  }
+
+  const bySite = new WeakMap<CapturedModule, Map<string, OriginalPosition | MissReason>>();
+  function siteOutcome(module: CapturedModule, file: string, root: string, position: { source: string; line: number; column: number }): Outcome {
+    if (!carriedMapReady(module)) {
+      afterLoad();
+      return "pending";
+    }
+    let map = carriedMap(module);
+    if (map === null && needsServedText(module)) {
+      // A devtool without `eval` (CRA): the text comes from the proxy (../bundled.ts).
+      const got = servedText(module, file);
+      if (got === "loading") return "pending";
+      map = got;
+    } else if (map === undefined) {
+      const url = module.chunk!;
+      const loaded = maps.get(url);
+      if (loaded === undefined) fetchMap(url);
+      if (loaded === undefined || loaded === "loading") return "pending";
+      map = loaded;
+    }
+    const text = map ? versionText(map, file, root, position.line, position.column) : null;
+    // No text, or the text has no tag where the numbers point: they cannot be checked, so they are not given.
+    if (!text || !text.mark) return "no-map";
+    return { ...position, contentHash: text.contentHash, mark: text.mark };
+  }
+
+  /** A call's place: by its argument on webpack and Turbopack, by its element's stack elsewhere (Vite). */
+  function locateCall(call: CapturedCall, capture: Capture, root: string): Outcome {
+    if (isBundled(call.module) || capture.via === "webpack" || capture.via === "turbopack") return locateByArgument(call, root);
+    return locate(call, root);
+  }
+
+  /** A host element a Server Component made: its owner is the server's description of a component, not a fiber, or its stack says so. */
+  function isServerElement(fiber: FiberLike): boolean {
+    const owner = fiber._debugOwner;
+    if (isObject(owner) && typeof owner.tag !== "number" && (typeof owner.name === "string" || "env" in owner)) return true;
+    const stack = (fiber as { _debugStack?: unknown })._debugStack;
+    return isObject(stack) && frameOfStack(stack.stack) === "server";
+  }
+
+  const lookupPage = createPageLookup<Capture>((capture) => typeof capture.lookup === "function");
+  function pageOf(node: unknown): { capture: Capture | null; versions: SourceVersions | null } {
+    const { capture, win } = lookupPage(node);
+    return { capture, versions: win ? sourceVersionsOf(win) : null };
+  }
+
+  /** `at` as a place in the project, if the text it was worked out against is the file's text now. */
+  function check(at: OriginalPosition, root: string, versions: SourceVersions | null): Checked {
+    const file = relativeToRoot(at.source, root);
+    if (!file) return null;
+    if (versions?.available) {
+      const now = versions.current(file);
+      if (now === undefined) return "pending";
+      // A file the proxy cannot read, or a map that does not carry its text: it cannot be checked, so it is not given.
+      if (now === null || at.contentHash === null || now !== at.contentHash) return "stale";
+    }
+    return { file, line: at.line, column: at.column, ...(at.mark ? { mark: at.mark } : {}) };
+  }
+
+  /** A host fiber of a React 19 development build: a tag name as type, `_debugOwner` and no `_debugSource`. */
+  function isHost19(fiber: unknown): fiber is FiberLike {
+    return isObject(fiber) && typeof fiber.type === "string" && "_debugOwner" in fiber && !("_debugSource" in fiber);
+  }
+
+  function outcomeOf(fiber: FiberLike, root: string): { outcome: Outcome; capture: Capture | null; versions: SourceVersions | null } {
+    const props = domProps(fiber.stateNode);
+    const { capture, versions } = pageOf(fiber.stateNode);
+    const call = capture && props !== undefined ? capture.lookup(props) : undefined;
+    if (call && isObject(call.element)) return { outcome: locateCall(call, capture!, root), capture, versions };
+    return { outcome: isServerElement(fiber) ? "server" : "no-capture", capture, versions };
+  }
+
+  function read(fiber: unknown, root: string, hints?: ReadHints): RuntimeSource | StaleSource | null {
+    try {
+      if (!isHost19(fiber)) return null;
+      const { outcome, capture, versions } = outcomeOf(fiber, root);
+      if (typeof outcome === "string" || !capture) return null;
+      const where = check(outcome, root, versions);
+      if (where === null || where === "pending") return null;
+      if (where === "stale") return "stale";
+      const { mark, ...at } = where;
+      const host = committedHost(fiber, hints, true);
+      const owner = isObject(host._debugOwner) && typeof (host._debugOwner as FiberLike).tag === "number" ? (host._debugOwner as FiberLike) : null;
+      const component = (owner && componentName(owner.type)) || fileBaseName(where.file);
+      let usage: SourceLocation | null = null;
+      let usageMark: SourceMark | undefined;
+      let usageStale = false;
+      const instance = owner ? instanceRootOf(host, owner, hints) : null;
+      const call = instance ? capture.lookup(instance.memoizedProps) : undefined;
+      if (call && isObject(call.element)) {
+        const at = locateCall(call, capture, root); // "pending": the element is stamped again when the map is in
+        const checked = typeof at === "string" ? null : check(at, root, versions);
+        if (checked === "stale") usageStale = true;
+        else if (checked && checked !== "pending") {
+          const { mark: found, ...usageAt } = checked;
+          usage = usageAt;
+          usageMark = found;
+        }
+      }
+      return { ...at, component, usage, ...(usageStale ? { usageStale } : {}), ...(mark ? { mark } : {}), ...(usageMark ? { usageMark } : {}) };
+    } catch {
+      return null; // internals of a shape this does not know
+    }
+  }
+
+  function miss(fiber: unknown, root: string): MissReason | "pending" | null {
+    try {
+      if (!isHost19(fiber)) return null;
+      const { outcome, versions } = outcomeOf(fiber, root);
+      if (typeof outcome === "string") return outcome;
+      const where = check(outcome, root, versions);
+      // null: a file outside the project (or in node_modules), which gets no stamp on purpose, so no reason.
+      return where === "pending" || where === "stale" ? where : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** #1611: the usage that rendered a host element that has no place of its own in the project. */
+  function usage(fiber: unknown, root: string, hints?: ReadHints, memo?: UsageMemo): UsageSource | NoUsage | "pending" | "stale" | null {
+    try {
+      if (!isHost19(fiber)) return null;
+      const { outcome, capture, versions } = outcomeOf(fiber, root);
+      if (outcome === "pending") return "pending";
+      // #1530: a Server Component wrote it in a server file; a Client Component above it did not use it there.
+      if (outcome === "server") return { defined: { from: "unknown" }, reason: "server" };
+      // An element that has a place of its own in the project, only not right now: it is never given a usage instead.
+      const mine = typeof outcome === "string" ? null : check(outcome, root, versions);
+      if (mine !== null) return mine === "stale" ? "stale" : "pending";
+      const defined: DefinedIn = (typeof outcome !== "string" && outsideFile(outcome.source, root)) || { from: "unknown" };
+      const none: NoUsage = { defined, ...(typeof outcome === "string" ? { reason: outcome } : {}) };
+      if (!capture) return none;
+      const host = committedHost(fiber, hints, true);
+      const found = nearestUsage(
+        host,
+        hints,
+        (instance) => {
+          const call = capture.lookup(instance.memoizedProps);
+          if (!call || !isObject(call.element)) return null;
+          const at = locateCall(call, capture, root); // by its argument on webpack and Turbopack (#1530)
+          if (at === "pending") return "pending";
+          return typeof at === "string" ? null : check(at, root, versions);
+        },
+        memo,
+      );
+      if (found === null) return none;
+      if (typeof found === "string") return found;
+      return { ...found, defined, ...(typeof outcome === "string" ? { ownMiss: outcome } : {}) };
+    } catch {
+      return null;
+    }
+  }
+
+  return {
+    name: "react19",
+    read,
+    miss,
+    usage,
+    onUpdate(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
+export const react19Reader: SourceReader = createReact19Reader();

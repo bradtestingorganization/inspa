@@ -1,0 +1,162 @@
+/**
+ * Agent errors (#1222): the common, fixable ways an agent run fails (CLI not installed, not
+ * signed in, rate or usage limit, unknown model), classified the same way for Claude, Codex
+ * (`openai`) and Cursor, each with a one-line fix the UI shows under the failure.
+ *
+ * The adapters keep their own messages; `toAgentError` only adds a `kind` and a `hint`.
+ * Classification is pure text matching, so it is table-tested without running any agent.
+ */
+
+export type AgentErrorKind = "not-installed" | "auth" | "rate-limited" | "model-unavailable" | "other";
+
+/** The providers with a real adapter (the fake agent never needs a hint). */
+export type AgentProvider = "claude" | "openai" | "cursor";
+
+export const CURSOR_INSTALL_HINT =
+  "Install the Cursor CLI: `curl https://cursor.com/install -fsS | bash` (see https://cursor.com/cli); then `cursor-agent login`.";
+
+const HINTS: Record<AgentProvider, Record<Exclude<AgentErrorKind, "other">, string>> = {
+  claude: {
+    "not-installed": "Reinstall Inspa (`npm ci` in the Inspa folder); the Claude Agent SDK ships with it.",
+    auth: "Sign in to Claude Code: run `claude` and type /login (or set ANTHROPIC_API_KEY), then try again.",
+    "rate-limited": "Claude's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
+    "model-unavailable": "That Claude model isn't available to you; pick another model (or the default) in Settings.",
+  },
+  openai: {
+    "not-installed": "Reinstall Inspa (`npm ci` in the Inspa folder); the Codex CLI ships with it.",
+    auth: "Sign in to Codex: run `npx codex login` (or set OPENAI_API_KEY), then try again.",
+    "rate-limited": "OpenAI's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
+    "model-unavailable": "That OpenAI model isn't available to you; pick another model (or `default`) in Settings.",
+  },
+  cursor: {
+    "not-installed": CURSOR_INSTALL_HINT,
+    auth: "Sign in with `cursor-agent login` (or set CURSOR_API_KEY), then try again.",
+    "rate-limited": "Cursor's rate or usage limit is reached; wait a few minutes (or check your plan), then try again.",
+    "model-unavailable": "That Cursor model isn't available to you; pick another model (or `default`) in Settings.",
+  },
+};
+
+/** Checked in this order; the first match wins. Shared patterns first, then each provider's own. */
+const PATTERNS: Array<{ kind: Exclude<AgentErrorKind, "other">; any: RegExp[]; only?: Partial<Record<AgentProvider, RegExp[]>> }> = [
+  {
+    kind: "not-installed",
+    any: [/\bENOENT\b/, /not installed/i, /not on PATH/i, /command not found/i, /could not load @/i, /install looks incomplete/i],
+    only: {
+      claude: [/Claude Code (executable|native binary) not found/i],
+      openai: [/Unable to locate Codex CLI/i, /codex(-\w+)?: not found/i],
+    },
+  },
+  {
+    kind: "model-unavailable",
+    any: [
+      /\b(unknown|invalid|unsupported) model\b/i,
+      /\bmodel\b[^.\n]{0,80}\b(does not exist|not found|not available|is not supported|isn't supported|unavailable)/i,
+      /\bmodel_not_found\b/i,
+    ],
+    only: {
+      claude: [/issue with the selected model/i],
+      cursor: [/Cannot use this model/i],
+    },
+  },
+  {
+    kind: "auth",
+    any: [
+      /\bnot (logged|signed) in\b/i,
+      /authenticat(ion|e) (required|failed|error)/i,
+      /\bauthentication_error\b/i,
+      /\bunauthori[sz]ed\b/i,
+      /\b401\b/,
+      /invalid (api|x-api)[ -]?key/i,
+      /incorrect api key/i,
+      /\b(run|use) [`'"]?\/?[\w-]*\s?login\b/i,
+      /token (has )?expired/i,
+    ],
+  },
+  {
+    kind: "rate-limited",
+    any: [
+      /rate[ _-]?limit/i,
+      /\b429\b/,
+      /too many requests/i,
+      /\bquota\b/i,
+      /usage limit/i,
+      /credit balance/i,
+      /\boverloaded\b/i,
+    ],
+  },
+];
+
+/** The text to classify: the message plus any `cause` chain and an `ENOENT` code. */
+function textOf(err: unknown): string {
+  const parts: string[] = [];
+  let e: unknown = err;
+  for (let i = 0; i < 4 && e !== undefined && e !== null; i++) {
+    if (typeof e === "string") {
+      parts.push(e);
+      break;
+    }
+    if (e instanceof Error) {
+      parts.push(e.message);
+      const code = (e as NodeJS.ErrnoException).code;
+      if (typeof code === "string") parts.push(code);
+      e = e.cause;
+    } else {
+      parts.push(String(e));
+      break;
+    }
+  }
+  return parts.join("\n");
+}
+
+/** Classify a failure (an error, or raw stderr/message text) from `provider`. Pure. */
+/**
+ * The one wording of "sign in" for a provider (#1633): the hint a run that failed as not signed in gets,
+ * and the fix the UI shows when it asks at the first prompt (cli setup.ts), so the two never differ.
+ */
+export function signInHint(provider: AgentProvider): string {
+  return HINTS[provider].auth;
+}
+
+export function classifyAgentError(provider: AgentProvider, err: unknown): { kind: AgentErrorKind; hint?: string } {
+  const text = textOf(err);
+  for (const p of PATTERNS) {
+    const res = [...p.any, ...(p.only?.[provider] ?? [])];
+    if (res.some((re) => re.test(text))) return { kind: p.kind, hint: HINTS[provider][p.kind] };
+  }
+  return { kind: "other" };
+}
+
+/** A classified agent failure. `message` is the adapter's own message, unchanged. */
+export class AgentError extends Error {
+  override readonly name = "AgentError";
+  constructor(
+    message: string,
+    readonly kind: AgentErrorKind,
+    readonly provider: AgentProvider,
+    readonly hint?: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+  }
+}
+
+/**
+ * Wrap a failure from `provider` as an `AgentError`. An `AbortError` (the designer pressed
+ * Stop) and an error that already is an `AgentError` pass through unchanged.
+ */
+export function toAgentError(provider: AgentProvider, err: unknown): unknown {
+  if (err instanceof AgentError) return err;
+  if (err instanceof Error && err.name === "AbortError") return err;
+  const { kind, hint } = classifyAgentError(provider, err);
+  const message = err instanceof Error ? err.message : String(err);
+  return new AgentError(message, kind, provider, hint, { cause: err });
+}
+
+/** Run `fn`, rethrowing any failure through `toAgentError`. */
+export async function withAgentErrors<T>(provider: AgentProvider, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw toAgentError(provider, err);
+  }
+}

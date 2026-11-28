@@ -1,0 +1,19 @@
+{
+  "name": "shop-repo",
+  "private": true,
+  "scripts": {
+    "start": "nx serve shop"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "nx": "20.2.0",
+    "@nx/vite": "20.2.0",
+    "@nx/next": "20.2.0",
+    "@nx/js": "20.2.0",
+    "vite": "^6.0.0",
+    "next": "^15.1.0"
+  }
+}

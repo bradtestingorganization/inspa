@@ -1,0 +1,10 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 810-815",
+ "rules": [
+  [".ip-token-impact",["display: grid","gap: 2px","min-width: 0"]],
+  [".ip-token-impact-pairs",["margin: 0","padding: 0 0 0 var(--ip-space-8, 8px)","list-style: none","font-size: var(--ip-fs-sm)"]],
+  [".ip-token-impact-pairs li",["overflow-wrap: anywhere"]],
+  [".ip-token-impact-pair",["font-family: var(--ip-mono)"]],
+  [".ip-token-impact-ratio",["color: var(--ip-muted)","font-variant-numeric: tabular-nums"]]
+ ]
+}

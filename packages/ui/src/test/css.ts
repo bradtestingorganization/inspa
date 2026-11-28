@@ -1,0 +1,112 @@
+// One place the CSS guard tests find the stylesheets they check (#1310).
+// The guards used to list file names by hand, so every new stylesheet meant editing each guard's list. Now they ask
+// for every `packages/ui/src/*.css`: a new file is covered the day it is added, and no shared list is edited.
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** packages/ui/src */
+export const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Every stylesheet in packages/ui/src (`src/*.css`), sorted by name. */
+export function cssFiles(): string[] {
+  return readdirSync(SRC)
+    .filter((f) => f.endsWith(".css"))
+    .sort();
+}
+
+/** The text of one stylesheet in packages/ui/src. */
+export function readCss(file: string): string {
+  return readFileSync(join(SRC, file), "utf8");
+}
+
+/**
+ * The stylesheets a guard checks: every `src/*.css` except the ones named in `notGuarded`, each with the reason it
+ * is outside that guard. `notGuarded` only ever shrinks: a new stylesheet is guarded without being listed anywhere.
+ * Throws when a file named there is gone, so the list cannot go stale.
+ */
+export function guardedCss(notGuarded: Record<string, string> = {}): string[] {
+  const all = cssFiles();
+  const gone = Object.keys(notGuarded).filter((f) => !all.includes(f));
+  if (gone.length) throw new Error(`notGuarded names stylesheets that no longer exist: ${gone.join(", ")}`);
+  return all.filter((f) => !(f in notGuarded));
+}
+
+/** The files `styles.css` @imports, in order (the cascade order of the editor's sheet). */
+export function styleImports(): string[] {
+  return [...readCss("styles.css").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/@import\s+"\.\/([^"]+)";/g)].map((m) => m[1]!);
+}
+
+/**
+ * The editor's whole sheet as the browser sees it: every file `styles.css` imports, in import order, then any
+ * rule `styles.css` holds itself. A guard that asks "what does this selector end up with" reads this.
+ */
+export function cascadeCss(): string {
+  const own = readCss("styles.css").replace(/@import[^;]*;/g, "");
+  return [...styleImports().map(readCss), own].join("\n");
+}
+
+/**
+ * An exception to a guard, written next to the rule it excuses instead of in a list in the guard's test:
+ *
+ *   .ip-frame { background: #fff; /* allow-literal: #fff -- the frame stands in for the user's app *\/ }
+ *
+ * The comment sits anywhere inside the rule's braces and applies to that rule only (`selector` is the innermost
+ * block's selector, as the guards' parsers write it). A comment outside every rule applies to the file (`selector` is "").
+ * `text` is everything after `allow-<kind>:`; by convention `<what> -- <reason>`, see `allowParts`.
+ */
+export interface Allow {
+  file: string;
+  line: number;
+  selector: string;
+  kind: string;
+  text: string;
+}
+
+/** Every `allow-<kind>: ...` comment in one stylesheet, with the rule it sits in. */
+export function allows(file: string, css: string): Allow[] {
+  const out: Allow[] = [];
+  const stack: string[] = [];
+  let buf = "";
+  for (let i = 0; i < css.length; i++) {
+    if (css.startsWith("/*", i)) {
+      const end = css.indexOf("*/", i + 2);
+      const body = css.slice(i + 2, end < 0 ? css.length : end);
+      const m = /^\s*allow-([a-z][a-z-]*):\s*([\s\S]*?)\s*$/.exec(body);
+      if (m) out.push({ file, line: css.slice(0, i).split("\n").length, selector: stack[stack.length - 1] ?? "", kind: m[1]!, text: m[2]!.replace(/\s+/g, " ") });
+      buf += " ";
+      i = end < 0 ? css.length : end + 1;
+      continue;
+    }
+    const ch = css[i];
+    if (ch === "{") stack.push(buf.trim().replace(/\s+/g, " "));
+    else if (ch === "}") stack.pop();
+    if (ch === "{" || ch === "}" || ch === ";") buf = "";
+    else buf += ch;
+  }
+  return out;
+}
+
+/** `<what> -- <reason>` split in two; the reason is "" when there is no ` -- `. */
+export function allowParts(text: string): { what: string; reason: string } {
+  const at = text.indexOf(" -- ");
+  return at < 0 ? { what: text.trim(), reason: "" } : { what: text.slice(0, at).trim(), reason: text.slice(at + 4).trim() };
+}
+
+/** The `allow-<kind>` comments of `kind` in the given stylesheets. */
+export function allowsIn(files: string[], kind: string): Allow[] {
+  return files.flatMap((f) => allows(f, readCss(f))).filter((a) => a.kind === kind);
+}
+
+/**
+ * Every kind a guard reads. A comment with another kind is a typo that would excuse nothing, so test/css.test.ts
+ * fails on it. Adding a guard with its own exceptions adds its kind here.
+ */
+export const ALLOW_KINDS: Record<string, string> = {
+  literal: "styles.tokens.test.ts: a colour, font-size, radius or z-index literal. `allow-literal: <literal>[, <literal>] -- <reason>`",
+  focus: "styles.tokens.test.ts: a focus style without a ring token, or an outline removed with no ring. `allow-focus: <reason>`",
+  height: "styles.tokens.test.ts: a kit.css height off the control scale. `allow-height: <prop>: <value> -- <reason>`",
+  mono: "mono.test.ts: a rule that sets the mono face. `allow-mono: code|path|token|value|kbd|diff[ -- <note>]`",
+  "off-grid": "grid4.test.ts: how many off-grid px literals the rule had when the guard landed (#910 works them down). `allow-off-grid: <count>`",
+  accent: "ink.test.ts: how many times the file may use var(--ip-accent); file level, only ever lowered. `allow-accent: <count>[ -- <note>]`",
+};

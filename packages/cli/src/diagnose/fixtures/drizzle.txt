@@ -1,0 +1,46 @@
+
+> dev:drizzle
+> node scripts/drizzle.mjs
+
+file:///Users/dev/team-app/node_modules/drizzle-orm/pg-core/session.js:41
+        throw new DrizzleQueryError(queryString, params, e);
+              ^
+
+DrizzleQueryError: Failed query: select 1
+params: 
+    at NodePgPreparedQuery.queryWithCache (file:///Users/dev/team-app/node_modules/drizzle-orm/pg-core/session.js:41:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///Users/dev/team-app/scripts/drizzle.mjs:5:13 {
+  query: 'select 1',
+  params: [],
+  cause: AggregateError [ECONNREFUSED]: 
+      at /Users/dev/team-app/node_modules/pg-pool/index.js:45:11
+      at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+      at async file:///Users/dev/team-app/node_modules/drizzle-orm/node-postgres/session.js:113:20
+      at async NodePgPreparedQuery.queryWithCache (file:///Users/dev/team-app/node_modules/drizzle-orm/pg-core/session.js:39:16)
+      at async file:///Users/dev/team-app/scripts/drizzle.mjs:5:13 {
+    code: 'ECONNREFUSED',
+    [errors]: [
+      Error: connect ECONNREFUSED ::1:5432
+          at createConnectionError (node:net:1679:14)
+          at afterConnectMultiple (node:net:1709:16) {
+        errno: -61,
+        code: 'ECONNREFUSED',
+        syscall: 'connect',
+        address: '::1',
+        port: 5432
+      },
+      Error: connect ECONNREFUSED 127.0.0.1:5432
+          at createConnectionError (node:net:1679:14)
+          at afterConnectMultiple (node:net:1709:16) {
+        errno: -61,
+        code: 'ECONNREFUSED',
+        syscall: 'connect',
+        address: '127.0.0.1',
+        port: 5432
+      }
+    ]
+  }
+}
+
+Node.js v22.23.4

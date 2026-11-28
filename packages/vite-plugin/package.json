@@ -1,0 +1,64 @@
+{
+  "name": "@inspa/vite-plugin",
+  "version": "0.2.0",
+  "description": "Vite plugin that stamps JSX elements with their source location for Inspa.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./transform": {
+      "types": "./dist/transform.d.ts",
+      "import": "./dist/transform.js"
+    },
+    "./preview-env": {
+      "types": "./dist/preview-env.d.ts",
+      "import": "./dist/preview-env.js"
+    },
+    "./protocol": {
+      "types": "./dist/overlay/protocol.d.ts",
+      "import": "./dist/overlay/protocol.js"
+    },
+    "./overlay": {
+      "types": "./dist/overlay/client.d.ts",
+      "import": "./dist/overlay/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json && node scripts/build-dist.mjs",
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. packages/vite-plugin"
+  },
+  "peerDependencies": {
+    "vite": "^7.0.0 || ^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.0",
+    "magic-string": "^1.4.5"
+  },
+  "devDependencies": {
+    "@jridgewell/trace-mapping": "^0.3.31",
+    "happy-dom": "^21.0.4",
+    "vite": "^8.0.0"
+  }
+}

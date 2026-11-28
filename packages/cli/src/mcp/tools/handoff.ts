@@ -1,0 +1,252 @@
+/**
+ * MCP tool `handoff`: turn the agent's uncommitted changes into a draft PR with before/after
+ * screenshots and the design check, the same handoff the Inspa UI makes (#592).
+ *
+ * Steps: preflight `gh` → new branch `inspa/<slug>` from HEAD → commit every change on it →
+ * screenshots of `routes` on `url` (after = the branch, before = the commit it started from) →
+ * core {@link deliver} (store screenshots, push, `gh pr create --draft`). It never merges and
+ * never pushes the default branch: only the new branch (and its screenshots ref) is pushed.
+ * The working tree is left on the new branch with the changes in it, so the dev server keeps
+ * showing them.
+ *
+ * `git`/`gh` go through an injectable `CommandRunner` and the screenshots through an
+ * injectable `Screenshotter` ({@link createHandoffTool}), as in the core handoff tests.
+ * No MCP SDK import, so it is unit-testable by calling `tool.run()` directly.
+ */
+import path from "node:path";
+import {
+  checkBranch,
+  defaultRunner,
+  deliver,
+  handoffSlug,
+  playwrightScreenshotter,
+  prBody,
+  ScreenshotsUnavailableError,
+  type CommandRunner,
+  type HandoffResult,
+  type PrBodyParts,
+  type Screenshotter,
+  type ScreenshotRequest,
+} from "@inspa/core";
+import { clip } from "../quote.js";
+import { readServerInfo } from "../../selection-api.js";
+import type { McpTool, McpToolResult } from "../types.js";
+import { localUrl } from "./screenshot.js";
+
+export interface HandoffToolDeps {
+  run?: CommandRunner;
+  screenshot?: Screenshotter;
+}
+
+export const NOTHING_TO_HAND_OFF = "Nothing to hand off: the working tree has no changes. Edit the code first, then call handoff.";
+
+const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
+
+const originOf = (u: string): string | undefined => {
+  try {
+    return new URL(u).origin;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Screenshot file stem for route `i` (0-based): `before`/`after` for the first, `before-2`… after. */
+const stem = (side: "before" | "after", i: number) => (i === 0 ? side : `${side}-${i + 1}`);
+
+/** `http://localhost:5173` + `/pricing` → `http://localhost:5173/pricing`. */
+export function routeUrl(base: string, route: string): string {
+  return new URL(route, base).toString();
+}
+
+/**
+ * Before/after rows for every route after the first: the core body's table has one "Page" row.
+ * Labels that row with its route and appends the others.
+ */
+function withRouteRows(body: string, routes: string[], parts: PrBodyParts, branch: string): string {
+  if (routes.length === 0 || parts.screenshotsSkipped !== undefined || parts.screenshotsNotUploaded !== undefined) return body;
+  const byName = new Map(parts.screenshots.map((p) => [path.posix.basename(p, ".png"), p]));
+  const link = (p: string, alt: string) =>
+    parts.repoUrl ? `![${alt}](${parts.repoUrl}/blob/${encodeURI(parts.rev ?? branch)}/${encodeURI(p)}?raw=true)` : `\`${p}\``;
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("| Page |"));
+  if (at < 0) return body;
+  lines[at] = lines[at]!.replace("| Page |", `| Page \`${routes[0]}\` |`);
+  const extra: string[] = [];
+  routes.slice(1).forEach((route, j) => {
+    const i = j + 1;
+    const b = byName.get(stem("before", i));
+    const a = byName.get(stem("after", i));
+    if (!b && !a) return;
+    extra.push(`| Page \`${route}\` | ${b ? link(b, `before ${route}`) : "—"} | ${a ? link(a, `after ${route}`) : "—"} |`);
+  });
+  lines.splice(at + 1, 0, ...extra);
+  return lines.join("\n");
+}
+
+function resultText(res: HandoffResult, branch: string, base: string): string {
+  const lines = [`Draft PR opened: ${res.prUrl}`, `Branch: ${branch} (base ${base}). Inspa never merges; an engineer reviews and merges.`];
+  if (res.screenshotsSkipped) lines.push(`Screenshots skipped: ${res.screenshotsSkipped}.`);
+  else lines.push(`Screenshots: ${res.screenshots.join(", ")}`);
+  const check = res.designCheck;
+  if ("error" in check) lines.push(`Design check could not run: ${check.error}`);
+  else lines.push(`Design check: ${check.findings.length} off-system value${check.findings.length === 1 ? "" : "s"}.`);
+  return lines.join("\n");
+}
+
+export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
+  const run = deps.run ?? defaultRunner;
+  const shoot = deps.screenshot ?? playwrightScreenshotter;
+  return {
+    name: "handoff",
+    description:
+      "Hand off the uncommitted working-tree changes as a draft GitHub PR: commits them on a new branch inspa/<slug>, " +
+      "takes before/after screenshots of `routes` on the dev server `url`, runs the design check, pushes and opens a draft PR " +
+      "with `gh`. Never merges and never pushes the default branch. Returns the PR URL and branch.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "PR title, e.g. \"Make the pricing header blue\"." },
+        notes: { type: "string", description: "Notes for the reviewing engineer (goes in the PR body)." },
+        url: { type: "string", description: "Dev server URL serving this working tree, e.g. http://localhost:5173. Without it, screenshots are skipped." },
+        routes: { type: "array", items: { type: "string" }, description: "Routes to screenshot on `url`. Default [\"/\"]." },
+        draft: { type: "boolean", description: "Open the PR as a draft. Default true; Inspa only opens drafts." },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+    async run(args, ctx) {
+      const a = args ?? {};
+      if (typeof a.title !== "string" || !a.title.trim()) return error("`title` is required: a short PR title, e.g. \"Make the header blue\".");
+      if (a.notes !== undefined && typeof a.notes !== "string") return error("`notes` must be a string.");
+      if (a.url !== undefined) {
+        if (typeof a.url !== "string" || !/^https?:\/\//.test(a.url)) return error("`url` must be an http(s) URL, e.g. http://localhost:5173.");
+        // Only the local dev server (or the URL Inspa itself recorded in .inspa/server.json).
+        const served = readServerInfo(ctx.root)?.url;
+        const sameAsServed = served !== undefined && originOf(a.url) !== undefined && originOf(a.url) === originOf(served);
+        const local = localUrl(a.url);
+        if (!sameAsServed && typeof local === "string") return error(local);
+      }
+      if (a.routes !== undefined && (!Array.isArray(a.routes) || a.routes.some((r) => typeof r !== "string" || !r.trim()))) {
+        return error("`routes` must be an array of paths, e.g. [\"/\", \"/pricing\"].");
+      }
+      if (typeof a.url === "string" && Array.isArray(a.routes)) {
+        const origin = originOf(a.url);
+        const off = (a.routes as string[]).find((r) => {
+          try {
+            return new URL(r.startsWith("/") ? r : `/${r}`, a.url as string).origin !== origin;
+          } catch {
+            return true;
+          }
+        });
+        if (off !== undefined) return error(`Refusing route ${JSON.stringify(off.slice(0, 200))}: routes must be paths on \`url\`, e.g. "/pricing".`);
+      }
+      if (a.draft !== undefined && typeof a.draft !== "boolean") return error("`draft` must be a boolean.");
+      if (a.draft === false) return error("Inspa only opens draft PRs (an engineer reviews and merges); call handoff without `draft: false`.");
+      const title = a.title.trim().replace(/\s+/g, " ");
+      const notes = a.notes as string | undefined;
+      const url = a.url as string | undefined;
+      const routes = url ? ((a.routes as string[] | undefined) ?? ["/"]).map((r) => (r.startsWith("/") ? r : `/${r}`)) : [];
+
+      const root = path.resolve(ctx.root);
+      const git = (...g: string[]) => run("git", g, { cwd: root });
+      const must = async (...g: string[]) => {
+        const r = await git(...g);
+        if (r.code !== 0) throw new Error(`git ${g.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
+        return r.stdout.trim();
+      };
+
+      try {
+        // 1. Preconditions: a git repo with changes, and gh (checked before anything is touched).
+        const top = await git("rev-parse", "--show-toplevel");
+        if (top.code !== 0) return error(`${root} is not inside a git repository, so there is nothing to hand off.`);
+        const repo = top.stdout.trim();
+        const status = await must("status", "--porcelain", "--untracked-files=normal");
+        if (!status) return error(NOTHING_TO_HAND_OFF);
+        const gh = await run("gh", ["--version"], { cwd: repo });
+        if (gh.code !== 0) {
+          return error("The GitHub CLI (gh) isn't installed, so nothing was committed or pushed. Install it and run `gh auth login`, then call handoff again.");
+        }
+        const auth = await run("gh", ["auth", "status"], { cwd: repo });
+        if (auth.code !== 0) return error("gh isn't signed in, so nothing was committed or pushed. Run `gh auth login`, then call handoff again.");
+
+        // 2. Base: the branch we're on (or the commit, when detached). Never committed to.
+        const baseSha = (await git("rev-parse", "--verify", "--quiet", "HEAD")).stdout.trim();
+        if (!baseSha) return error("The repository has no commits yet; commit a first version before handing off.");
+        const current = (await git("symbolic-ref", "--quiet", "--short", "HEAD")).stdout.trim();
+        let base = current;
+        if (!base || base.startsWith("inspa/")) {
+          const remoteHead = (await git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")).stdout.trim();
+          base = remoteHead.replace(/^origin\//, "") || "main";
+        }
+
+        // 3. New branch inspa/<slug> (first free name) with every change committed on it.
+        const slug = handoffSlug(title).slice(0, 50).replace(/-+$/, "") || "handoff";
+        let branch = `inspa/${slug}`;
+        for (let n = 2; (await git("rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)).code === 0; n++) {
+          branch = `inspa/${slug}-${n}`;
+        }
+        await must("switch", "--quiet", "-c", branch);
+        await must("add", "-A");
+        const name = (await git("config", "user.name")).stdout.trim() || "Inspa";
+        const email = (await git("config", "user.email")).stdout.trim() || "inspa@localhost";
+        await must("-c", `user.name=${name}`, "-c", `user.email=${email}`, "commit", "--quiet", "--no-verify", "-m", title, ...(notes?.trim() ? ["-m", notes.trim()] : []));
+
+        // 4. Screenshots: "after" on the branch, "before" with the base commit checked out (the tree
+        //    is clean now, so switching is safe), then back to the branch whatever happens.
+        const screenshot: Screenshotter = async (requests) => {
+          if (!url) throw new ScreenshotsUnavailableError("no dev server `url` was given to the handoff tool");
+          const after = requests.filter((r) => path.basename(r.pageFile).startsWith("after"));
+          const before = requests.filter((r) => path.basename(r.pageFile).startsWith("before"));
+          const written = await shoot(after);
+          await must("switch", "--quiet", "--detach", baseSha);
+          try {
+            written.unshift(...(await shoot(before)));
+          } finally {
+            await must("switch", "--quiet", branch);
+          }
+          return written;
+        };
+
+        const designCheck = await checkBranch({ root: repo, branch, baseRef: baseSha, base, remote: "origin", run });
+        const res = await deliver({
+          root: repo,
+          branch,
+          base,
+          remote: "origin",
+          run,
+          shoot: screenshot,
+          commitMode: false,
+          title,
+          designCheck,
+          requests: (shot) =>
+            routes.flatMap((route, i): ScreenshotRequest[] => [
+              { url: routeUrl(url!, route), pageFile: shot(stem("before", i)) },
+              { url: routeUrl(url!, route), pageFile: shot(stem("after", i)) },
+            ]),
+          body: (parts) => withRouteRows(prBody({ prompt: title, notes, branch, ...parts }), routes, parts, branch),
+        });
+        if (!res.prUrl) {
+          const lines = [
+            `No PR was opened: ${res.manualReason ?? "gh couldn't open it."}`,
+            `Your changes are committed on the local branch ${branch}.`,
+            ...(res.warning ? [res.warning] : []),
+            ...(res.manualDetails ? ["", res.manualDetails] : []),
+            "",
+            res.manualSteps ?? "",
+          ];
+          return error(lines.join("\n").trim());
+        }
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ prUrl: res.prUrl, branch, base }) },
+            { type: "text", text: resultText(res, branch, base) },
+          ],
+        };
+      } catch (e) {
+        return error(`Handoff failed: ${clip((e as Error).message)}`);
+      }
+    },
+  };
+}
+
+export const tool: McpTool = createHandoffTool();

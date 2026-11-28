@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.inspa/
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+.env
+.data/
+# Temp demo copies made by e2e/edit-loop.spec.ts
+examples/.e2e-*/
+.build-lock/

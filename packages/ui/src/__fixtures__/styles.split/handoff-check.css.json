@@ -1,0 +1,13 @@
+{
+ "source": "origin/main 5e454050 product/packages/ui/src/styles.css, lines 726-734",
+ "rules": [
+  [".ip-sheet-check",["font-size: var(--ip-fs-md)","display: flex","flex-direction: column","gap: var(--ip-space-4)"]],
+  [".ip-sheet-check .ip-note",["margin: 0","color: var(--ip-muted)","font-size: var(--ip-fs-sm)"]],
+  [".ip-guard-warn-text",["color: var(--ip-warn)","font-size: var(--ip-fs-sm)"]],
+  [".ip-sheet-check .ip-guard-ok",["font-size: var(--ip-fs-sm)"]],
+  [".ip-sheet-check-list",["margin: 0","padding-left: var(--ip-space-16)","max-height: 160px","overflow-y: auto"]],
+  [".ip-sheet-check-list code",["font-family: var(--ip-mono)","font-size: var(--ip-fs-xs)"]],
+  [".ip-sheet-check-item",["font: inherit","color: inherit","text-align: left","background: none","border: 0","border-radius: var(--ip-radius-sm)","padding: var(--ip-space-2) var(--ip-space-4)","margin: 0 calc(-1 * var(--ip-space-4))","cursor: pointer"]],
+  [".ip-sheet-check-item:hover",["background: var(--ip-hover)"]]
+ ]
+}

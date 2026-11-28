@@ -1,0 +1,149 @@
+{
+  "$comment": "Next.js 15 App Router (webpack) + React 19, built from Server Components (#1432): an async page in a server layout, an async table, a slower async component behind Suspense, a client island (FilterBar), and a Server Component handed to a Client Component as `children` (ShippingNotes in Disclosure). 17 of the 20 elements are rendered by Server Components (`server: true`) and only the build plugin can locate them, so the fixture declares the plugin mode only; the app without a plugin is next-app-client's job. The edit is on a Server Component's text. Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports (packages/next/test/app-rsc-fixture.test.ts checks every one against the file).",
+  "schemaVersion": 1,
+  "name": "app-rsc",
+  "labels": {
+    "framework": "next",
+    "router": "app",
+    "bundler": "next 15 (webpack)",
+    "react": "19",
+    "compiler": "swc"
+  },
+  "route": "/",
+  "modes": {
+    "plugin": {
+      "via": "plugin",
+      "copy": [
+        "@inspa/next"
+      ],
+      "files": {
+        "next.config.mjs": "plugin/next.config.mjs",
+        "app/layout.tsx": "plugin/layout.tsx"
+      }
+    }
+  },
+  "elements": [
+    {
+      "id": "brand",
+      "selector": "span.brand",
+      "source": "app/(desk)/layout.tsx:10:9",
+      "server": true
+    },
+    {
+      "id": "nav-link",
+      "selector": "a.nav-link",
+      "source": "app/(desk)/layout.tsx:12:11",
+      "server": true
+    },
+    {
+      "id": "help-link",
+      "selector": "a.help-link",
+      "source": "app/(desk)/layout.tsx:15:11",
+      "server": true
+    },
+    {
+      "id": "foot-note",
+      "selector": "p.foot-note",
+      "source": "app/(desk)/layout.tsx:22:9",
+      "server": true
+    },
+    {
+      "id": "title",
+      "selector": "main h1",
+      "source": "app/(desk)/page.tsx:20:7",
+      "server": true
+    },
+    {
+      "id": "lede",
+      "selector": "p.lede",
+      "source": "app/(desk)/page.tsx:21:7",
+      "server": true
+    },
+    {
+      "id": "restock-button",
+      "selector": "form.restock button",
+      "source": "app/(desk)/page.tsx:35:9",
+      "server": true
+    },
+    {
+      "id": "table-heading",
+      "selector": "section.orders h2",
+      "source": "components/OrderTable.tsx:11:7",
+      "server": true
+    },
+    {
+      "id": "col-customer",
+      "selector": "th:text-is(\"Customer\")",
+      "source": "components/OrderTable.tsx:16:13",
+      "server": true
+    },
+    {
+      "id": "row-customer-first",
+      "selector": "td.order-customer:text-is(\"Pilot Chandlery\")",
+      "source": "components/OrderTable.tsx:26:15",
+      "server": true
+    },
+    {
+      "id": "row-customer-last",
+      "selector": "td.order-customer:text-is(\"Gull Rock Ferries\")",
+      "source": "components/OrderTable.tsx:26:15",
+      "server": true
+    },
+    {
+      "id": "table-note",
+      "selector": "p.table-note",
+      "source": "components/OrderTable.tsx:34:7",
+      "server": true
+    },
+    {
+      "id": "badge-packed",
+      "selector": "span.badge-packed",
+      "source": "components/StatusBadge.tsx:7:10",
+      "server": true
+    },
+    {
+      "id": "totals-term",
+      "selector": "dl.totals dt:text-is(\"Revenue\")",
+      "source": "components/Totals.tsx:11:7",
+      "server": true
+    },
+    {
+      "id": "totals-revenue",
+      "selector": "dd.totals-revenue",
+      "source": "components/Totals.tsx:12:7",
+      "server": true
+    },
+    {
+      "id": "filters-label",
+      "selector": "span.filters-label",
+      "source": "components/FilterBar.tsx:10:7"
+    },
+    {
+      "id": "filter-open",
+      "selector": "button.filter:text-is(\"open\")",
+      "source": "components/FilterBar.tsx:12:9"
+    },
+    {
+      "id": "disclosure-toggle",
+      "selector": "button.disclosure-toggle",
+      "source": "components/Disclosure.tsx:11:7"
+    },
+    {
+      "id": "notes-strong",
+      "selector": "p.notes-lead strong",
+      "source": "components/ShippingNotes.tsx:10:9",
+      "server": true
+    },
+    {
+      "id": "note-first",
+      "selector": "li.note >> nth=0",
+      "source": "components/ShippingNotes.tsx:14:11",
+      "server": true
+    }
+  ],
+  "edit": {
+    "element": "title",
+    "text": "Renamed by compat",
+    "file": "app/(desk)/page.tsx"
+  }
+}

@@ -1,0 +1,24 @@
+/* Open a pull request (#1668): the confirmation and the download line. Tokens only; every control is a kit class. */
+.ipl-section[data-screen="open-pull"]:empty { display: none; }
+.ipl-open-pull, .ipl-open-pull-confirm { display: flex; flex-direction: column; gap: var(--ip-space-8); min-width: 0; }
+.ipl-open-pull-title { margin: 0; font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); font-weight: 600; }
+.ipl-open-pull-facts {
+  display: grid; grid-template-columns: max-content 1fr; gap: var(--ip-space-4) var(--ip-space-12); margin: 0;
+  font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md);
+}
+.ipl-open-pull-facts dt { color: var(--ip-text-2); }
+.ipl-open-pull-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ipl-open-pull-fork { font-weight: 600; }
+/* Text someone else wrote (the title) and what only the link claims: set apart from the checked facts. */
+.ipl-open-pull-quoted, .ipl-open-pull-claim { font-style: italic; }
+.ipl-open-pull-note { margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); color: var(--ip-text-2); overflow-wrap: anywhere; }
+/* The sentence that matters most: still, in the warning tint, in words (design-system.md). */
+.ipl-open-pull-warning, .ipl-open-pull-failure {
+  margin: 0; padding: var(--ip-space-8) var(--ip-space-12); border-radius: var(--ip-radius-md);
+  font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); overflow-wrap: anywhere;
+}
+.ipl-open-pull-warning { background: var(--ip-warn-soft); }
+.ipl-open-pull-failure { background: var(--ip-danger-soft); }
+.ipl-open-pull-check { display: flex; align-items: flex-start; gap: var(--ip-space-8); font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); overflow-wrap: anywhere; }
+.ipl-open-pull-waiting { display: flex; align-items: center; gap: var(--ip-space-8); margin: 0; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); }
+.ipl-open-pull-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-8); }

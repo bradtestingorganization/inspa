@@ -1,0 +1,187 @@
+/*
+ * Anchored popovers (#1241, ui-revamp §1): Page audit, Stress test, Find and replace, Eyedropper, Swap component,
+ * Replace image / icon, Export as PNG, Contrast matrix and the prompt's @ mentions are one surface, which Base UI
+ * Popover (#899) will host. Moved out of styles.css; imported from it.
+ *
+ * Surface: --ip-bg, not --ip-bg-raised. The fields, chips and selects inside these panels are --ip-bg-raised and
+ * the contrast matrix's sticky header cells paint --ip-bg, so a raised surface would erase the one and show seams
+ * on the other. The shadow alone lifts the panel off the canvas.
+ * Spacing: 8px vertical, 12px horizontal insets; list rows are at least var(--ip-row) (28px) tall.
+ * Each panel keeps its own position and width below the shared rules.
+ */
+/* allow-accent: 2 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+
+/* ---- The shared surface ---- */
+.ip-audit, .ip-eye, .ip-mention {
+  display: flex; flex-direction: column; background: var(--ip-bg); color: var(--ip-text);
+  border: 1px solid transparent; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); font-size: var(--ip-fs-sm);
+}
+/* One header row: title, a muted summary that takes the room, the close icon button on the right. */
+.ip-audit-head, .ip-eye-head {
+  display: flex; align-items: center; gap: var(--ip-space-8); min-height: var(--ip-control-sm); box-sizing: content-box;
+  padding: var(--ip-space-8) var(--ip-space-12); border-bottom: 1px solid var(--ip-border); flex: none;
+}
+.ip-audit-head > strong, .ip-eye-head > strong { font-size: var(--ip-fs-sm); font-weight: 600; white-space: nowrap; }
+.ip-audit-head > .ip-audit-close, .ip-eye-head > .ip-audit-close { margin-left: auto; flex: none; }
+.ip-audit-summary, .ip-eye-hint { flex: 1; min-width: 0; color: var(--ip-muted); }
+/* One-line notes and empty states under the header. */
+.ip-audit-note, .ip-replace-done, .ip-eye-pad, .ip-mention-empty { margin: 0; padding: var(--ip-space-8) var(--ip-space-12); }
+/* One list row: hover tint, the inset focus ring, at least the row token tall. */
+.ip-audit-row, .ip-replace-row, .ip-swap-item, .ip-mention-item {
+  min-height: var(--ip-row); padding: var(--ip-space-4) var(--ip-space-12);
+}
+/* Group titles inside a list. */
+/* Ink: group titles are sentence case at 11px and 600 in the text colour. No uppercase, no tracking. */
+.ip-audit-group-title, .ip-swap-h {
+  margin: var(--ip-space-8) var(--ip-space-12) var(--ip-space-4); font-family: var(--ip-font); font-size: var(--ip-fs-xs); font-weight: 600;
+  color: var(--ip-text);
+}
+.ip-audit-group-title { color: inherit; }
+
+/* ---- Page audit (#351): top-right corner of the canvas ---- */
+.ip-audit-anchor { position: relative; height: 0; z-index: var(--ip-z-canvas-panel); }
+.ip-audit { position: absolute; top: var(--ip-space-8); right: var(--ip-space-12); width: min(440px, calc(100% - 24px)); max-height: 60vh; }
+.ip-audit-note { color: var(--ip-warn); }
+.ip-audit-list { overflow: auto; padding: var(--ip-space-4) 0 var(--ip-space-8); }
+.ip-audit-group ul { list-style: none; margin: 0; padding: 0; }
+.ip-audit-row {
+  display: flex; flex-direction: column; justify-content: center; gap: var(--ip-space-2); width: 100%; text-align: left;
+  background: transparent; color: inherit; border: 0; font: inherit; cursor: pointer;
+}
+.ip-audit-row:hover { background: var(--ip-hover); }
+.ip-audit-row:focus-visible { background: var(--ip-hover); outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-audit-what { display: flex; flex-direction: column; gap: var(--ip-space-2); }
+.ip-audit-value { display: inline-flex; align-items: center; gap: var(--ip-space-4); flex-wrap: wrap; }
+.ip-audit-where { color: var(--ip-muted); font-size: var(--ip-fs-xs); }
+.ip-audit-count { margin-left: var(--ip-space-4); padding: 0 var(--ip-space-4); border-radius: var(--ip-radius-lg); background: var(--ip-bg-raised); color: var(--ip-text); }
+.ip-audit-snap { padding: var(--ip-space-8) var(--ip-space-12); border-bottom: 1px solid var(--ip-border); }
+
+.ip-audit-fixes { display: flex; flex-direction: column; gap: var(--ip-space-2); padding: 0 var(--ip-space-12) var(--ip-space-8) var(--ip-space-16); }
+.ip-audit-fix { display: flex; align-items: center; gap: var(--ip-space-8); font-size: var(--ip-fs-xs); }
+.ip-audit-far { color: var(--ip-warn); }
+.ip-audit-shared { margin: var(--ip-space-2) 0 0; color: var(--ip-muted); font-size: var(--ip-fs-xs); }
+.ip-stress-modes { display: flex; flex-wrap: wrap; gap: var(--ip-space-4) var(--ip-space-12); padding: var(--ip-space-8) var(--ip-space-12); border-bottom: 1px solid var(--ip-border); }
+.ip-stress-mode { display: inline-flex; align-items: center; gap: var(--ip-space-4); cursor: pointer; white-space: nowrap; }
+.ip-stress-list { list-style: none; margin: 0; }
+.ip-stress-reason { display: inline-block; padding: 0 var(--ip-space-4); border-radius: var(--ip-radius-lg); background: var(--ip-bg-raised); color: var(--ip-warn); font-size: var(--ip-fs-xs); font-weight: 600; }
+.ip-audit-swatch { display: inline-block; width: 12px; height: 12px; border-radius: var(--ip-radius-sm); border: 1px solid var(--ip-border); vertical-align: middle; }
+
+/* ---- Create component from selection (#408): a palette dialog, not anchored; layout only ---- */
+.ip-create-component-field { display: flex; flex-direction: column; gap: var(--ip-space-8); font-size: var(--ip-fs-sm); }
+.ip-create-component-field .ip-palette-input { border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); }
+.ip-create-component-straight { display: flex; align-items: center; gap: var(--ip-space-8); font-size: var(--ip-fs-sm); color: var(--ip-text-2, inherit); }
+.ip-create-component-error { margin: 0; color: var(--ip-danger); font-size: var(--ip-fs-sm); }
+.ip-create-component-actions { display: flex; justify-content: flex-end; gap: var(--ip-space-8); }
+
+/* ---- Find and replace text (#402): top-left corner (the audit is top-right) ---- */
+.ip-replace { right: auto; left: var(--ip-space-12); }
+.ip-replace-form { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-8) var(--ip-space-12); border-bottom: 1px solid var(--ip-border); }
+.ip-replace-form > label { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: var(--ip-space-8); }
+.ip-replace-form input[type="text"] { min-width: 0; padding: var(--ip-space-4) var(--ip-space-8); background: var(--ip-bg-raised); color: var(--ip-text); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); font: inherit; }
+.ip-replace-opts { display: flex; align-items: center; gap: var(--ip-space-12); flex-wrap: wrap; }
+.ip-replace-opts label { display: inline-flex; align-items: center; gap: var(--ip-space-4); cursor: pointer; }
+.ip-replace-apply { margin-left: auto; }
+
+.ip-replace-done { color: var(--ip-muted); }
+.ip-replace-list { list-style: none; margin: 0; }
+.ip-replace-row { display: flex; flex-direction: column; justify-content: center; gap: var(--ip-space-2); }
+.ip-replace-row:hover { background: var(--ip-hover); }
+.ip-replace-row label { display: flex; align-items: baseline; gap: var(--ip-space-8); cursor: pointer; }
+.ip-replace-text { overflow-wrap: anywhere; }
+.ip-replace-text mark { background: var(--ip-highlight); color: inherit; border-radius: var(--ip-radius-sm); }
+.ip-replace-row .ip-audit-where { padding-left: var(--ip-space-24); }
+.ip-replace-open { display: block; margin: var(--ip-space-8) var(--ip-space-12) var(--ip-space-4); }
+
+/* ---- Eyedropper (#382): top-left corner ---- */
+.ip-eye { position: absolute; top: var(--ip-space-8); left: var(--ip-space-12); width: min(380px, calc(100% - 24px)); max-height: 60vh; overflow: auto; }
+.ip-eye-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-eye-hover, .ip-eye-pick { padding: var(--ip-space-8) var(--ip-space-12) var(--ip-space-12); }
+.ip-eye-label { font-family: var(--ip-mono); margin-bottom: var(--ip-space-4); /* allow-mono: code -- eyedropper hover: `<Component> file:line` */ }
+.ip-eye-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ip-space-4); }
+.ip-eye-rows li { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ip-eye-role { width: 76px; color: var(--ip-muted); }
+.ip-eye-swatch { display: inline-block; width: 16px; height: 16px; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); vertical-align: -3px; }
+.ip-eye-value { font-size: var(--ip-fs-xs); }
+.ip-eye-token { font-family: var(--ip-mono); /* allow-mono: token */ }
+.ip-eye-off { color: var(--ip-warn); }
+.ip-eye-choice { border: 0; margin: 0 0 var(--ip-space-8); padding: 0; display: grid; gap: var(--ip-space-4); }
+.ip-eye-choice legend { font-weight: 600; margin-bottom: var(--ip-space-2); padding: 0; }
+.ip-eye-choice label { display: flex; align-items: center; gap: var(--ip-space-4); }
+.ip-eye-actions { display: flex; align-items: center; gap: var(--ip-space-12); margin-top: var(--ip-space-8); }
+
+/* ---- Swap component (#405): top-left corner ---- */
+.ip-insp-swap { display: block; margin: var(--ip-space-4) 0 var(--ip-space-8); }
+.ip-swap { right: auto; left: var(--ip-space-12); }
+.ip-swap-groups { list-style: none; margin: 0; padding: 0 0 var(--ip-space-4); overflow: auto; }
+.ip-swap-list { list-style: none; margin: 0; padding: 0; }
+.ip-swap-item { display: flex; align-items: center; gap: var(--ip-space-8); width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ip-swap-item:hover:not(:disabled), .ip-swap-item[aria-pressed="true"] { background: var(--ip-hover); }
+.ip-swap-item:disabled { opacity: 0.5; cursor: default; }
+.ip-swap-file { color: var(--ip-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-swap-result { padding: var(--ip-space-8) var(--ip-space-12); border-top: 1px solid var(--ip-border); }
+.ip-swap-result p { margin: 0 0 var(--ip-space-4); }
+
+/* ---- Replace image (#410): the repo's images as a thumbnail grid, in the swap popover ---- */
+.ip-image-grid { list-style: none; margin: 0; padding: var(--ip-space-8) var(--ip-space-12); display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--ip-space-8); overflow: auto; max-height: 280px; }
+.ip-image-choice { display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-4); width: 100%; padding: var(--ip-space-8) var(--ip-space-4); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); background: none; color: inherit; font: inherit; font-size: var(--ip-fs-xs); cursor: pointer; }
+.ip-image-choice:hover:not(:disabled) { background: var(--ip-hover); }
+.ip-image-choice:disabled { opacity: 0.5; cursor: default; }
+.ip-image-choice img { width: 56px; height: 56px; object-fit: contain; background: repeating-conic-gradient(rgba(127,127,127,0.15) 0 25%, transparent 0 50%) 0 0 / 10px 10px; border-radius: var(--ip-radius-sm); /* allow-literal: rgba(127,127,127,0.15) -- transparency checkerboard behind image thumbnails: a mid grey that reads on both themes, not a UI colour */ }
+.ip-image-choice .ip-swap-file { max-width: 100%; }
+.ip-icon-glyph { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--ip-radius-sm); background: var(--ip-bg-raised); color: var(--ip-muted); font-family: var(--ip-font); font-size: var(--ip-fs-xs); }
+.ip-swap-facts { margin: 0 0 var(--ip-space-8); padding-left: var(--ip-space-16); color: var(--ip-muted); }
+.ip-swap-actions { display: flex; align-items: center; gap: var(--ip-space-8); justify-content: flex-end; }
+
+/* ---- Export as PNG (#471): top-right corner, narrower ---- */
+.ip-export { width: min(340px, calc(100% - 24px)); }
+.ip-export .ip-audit-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); /* allow-mono: path -- export filename */ }
+.ip-export-body { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-8) var(--ip-space-12) var(--ip-space-12); }
+.ip-export-row { display: flex; flex-wrap: wrap; gap: var(--ip-space-8); }
+.ip-export-actions { display: flex; justify-content: flex-end; gap: var(--ip-space-8); }
+.ip-export .ip-replace-done, .ip-export .ip-audit-note { padding: 0; }
+
+/* ---- Colour contrast matrix (#506): wide sheet over the top-left corner; the grid scrolls both ways ---- */
+.ip-cm { right: auto; left: var(--ip-space-12); width: min(760px, calc(100% - 24px)); max-height: 70vh; }
+.ip-cm-opts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ip-space-8) var(--ip-space-12); padding: var(--ip-space-8) var(--ip-space-12); border-bottom: 1px solid var(--ip-border); }
+.ip-cm-opts label { display: inline-flex; align-items: center; gap: var(--ip-space-4); cursor: pointer; }
+.ip-cm-theme { margin-left: auto; }
+.ip-cm-theme select { font: inherit; color: var(--ip-text); background: var(--ip-bg-raised); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); padding: var(--ip-space-2) var(--ip-space-4); }
+.ip-cm-scroll { overflow: auto; min-height: 0; flex: 1; }
+.ip-cm-table { border-collapse: separate; border-spacing: var(--ip-space-2); font-size: var(--ip-fs-xs); }
+.ip-cm-table th { position: sticky; background: var(--ip-bg); font-weight: 500; white-space: nowrap; text-align: left; padding: var(--ip-space-2) var(--ip-space-4); z-index: 1; }
+.ip-cm-table thead th { top: 0; }
+.ip-cm-table tbody th { left: 0; }
+.ip-cm-table thead th.ip-cm-corner { left: 0; z-index: 2; color: var(--ip-muted); font-weight: 400; }
+.ip-cm-table td { padding: 0; }
+.ip-cm-cell {
+  display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-2); width: 64px; padding: var(--ip-space-4) var(--ip-space-2);
+  background: var(--ip-bg); color: var(--ip-text); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); font: inherit; cursor: pointer;
+}
+.ip-cm-cell:hover { border-color: var(--ip-border-strong); }
+.ip-cm-cell.is-fail { border-color: var(--ip-danger); background: var(--ip-danger-soft); }
+.ip-cm-cell[aria-pressed="true"] { outline: 2px solid var(--ip-accent); outline-offset: 1px; }
+.ip-cm-sample { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; padding: var(--ip-space-2) var(--ip-space-4); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); font-size: var(--ip-fs-md); font-weight: 600; }
+.ip-cm-ratio { font-family: var(--ip-font); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ip-cm-badges { display: flex; gap: var(--ip-space-2); }
+.ip-cm-badge { padding: 0 var(--ip-space-2); border-radius: var(--ip-radius-sm); font-size: var(--ip-fs-xs); font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.ip-cm-cell .ip-cm-badge { font-size: 9px; /* allow-literal: 9px -- contrast-matrix pass/fail badge must fit inside a dense grid cell; smaller than the type scale on purpose */ }
+.ip-cm-badge.is-pass { color: var(--ip-ok); background: var(--ip-ok-soft); }
+.ip-cm-badge.is-fail { color: var(--ip-danger); background: var(--ip-danger-soft); text-decoration: line-through; }
+.ip-cm-blank { background: transparent; }
+.ip-cm-detail { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-8) var(--ip-space-12); border-bottom: 1px solid var(--ip-border); }
+.ip-cm-detail-head { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ip-cm-token { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ip-space-8); }
+.ip-cm-token-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ip-cm-unresolved { padding: var(--ip-space-8) var(--ip-space-12); border-top: 1px solid var(--ip-border); }
+.ip-cm-unresolved ul { margin: var(--ip-space-4) 0 0; padding-left: var(--ip-space-16); }
+
+/* ---- Prompt @ mentions (#424): in flow above the composer, so no position of its own ---- */
+.ip-mention { max-height: 240px; overflow-y: auto; }
+.ip-mention-list { list-style: none; margin: 0; padding: var(--ip-space-4) 0; }
+.ip-mention-item { display: flex; align-items: center; gap: var(--ip-space-8); cursor: pointer; min-width: 0; }
+.ip-mention-item--active { background: var(--ip-hover); outline: 1px solid var(--ip-accent); outline-offset: -1px; }
+.ip-mention-swatch { width: 12px; height: 12px; border-radius: var(--ip-radius-sm); border: 1px solid var(--ip-border); flex: none; }
+.ip-mention-icon { width: 12px; text-align: center; color: var(--ip-muted); flex: none; }
+.ip-mention-name { font-family: var(--ip-mono); white-space: nowrap; /* allow-mono: token -- `@token-name` */ }
+.ip-mention-meta { margin-left: auto; color: var(--ip-muted); font-family: var(--ip-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; /* allow-mono: path -- @mention value or file */ }
+.ip-mention-empty { color: var(--ip-muted); }

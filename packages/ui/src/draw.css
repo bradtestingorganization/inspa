@@ -1,0 +1,25 @@
+/* Draw on the page (split from styles.css, #1310): marks, badges and notes drawn over the live screen, and the draw bar (#734). Imported by styles.css. */
+/* Draw on the page (#734): marks over the live screen; the colour is fixed so it reads on any app. */
+.ip-draw-layer { position: absolute; top: 0; left: 0; z-index: 2; overflow: hidden; pointer-events: none; transform-origin: 0 0; touch-action: none; }
+.ip-draw-layer--active { pointer-events: auto; cursor: crosshair; }
+.ip-draw-layer--active[data-tool="note"] { cursor: text; }
+.ip-draw-svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.ip-draw-badge {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px;
+  border-radius: var(--ip-radius-lg); background: #e5484d; color: #fff; font-family: var(--ip-font); font-size: var(--ip-fs-xs); font-weight: 600; line-height: 1; pointer-events: none; /* allow-literal: #e5484d, #fff -- Draw on the page (#734): marks sit on top of the user's app, so their red/yellow/ink stay fixed to read on any app in either theme */
+}
+.ip-draw-badge--mark { position: absolute; transform: translate(-50%, -50%); }
+.ip-draw-note {
+  position: absolute; max-width: 320px; padding: 2px 8px 2px 2px; border: 2px solid #e5484d; border-radius: var(--ip-radius-sm); /* allow-literal: #e5484d, #fff8c5, #1f2328 -- Draw on the page (#734): marks sit on top of the user's app, so their red/yellow/ink stay fixed to read on any app in either theme */
+  background: #fff8c5; color: #1f2328; font-family: var(--ip-font); font-size: var(--ip-fs-sm); line-height: 1.4; pointer-events: none; white-space: pre-wrap;
+}
+.ip-draw-note-input {
+  position: absolute; width: 240px; padding: var(--ip-space-4) var(--ip-space-8); border: 2px solid #e5484d; border-radius: var(--ip-radius-sm); /* allow-literal: #e5484d, #fff8c5, #1f2328 -- Draw on the page (#734): marks sit on top of the user's app, so their red/yellow/ink stay fixed to read on any app in either theme */
+  background: #fff8c5; color: #1f2328; font-family: var(--ip-font); font-size: var(--ip-fs-sm); line-height: 1.4;
+}
+.ip-draw-bar {
+  position: absolute; top: var(--ip-space-8); left: 50%; z-index: var(--ip-z-raised); transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--ip-space-4); padding: var(--ip-space-4);
+  border: 1px solid transparent; border-radius: var(--ip-radius-lg); background: var(--ip-bg); box-shadow: var(--ip-shadow-md);
+}
+.ip-draw-sep { width: 1px; align-self: stretch; background: var(--ip-border); }

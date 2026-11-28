@@ -1,0 +1,306 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { createApi } from "./client.js";
+import { bindBody, bindUrl, noteFrameMessage, noteOwnEdit, noteSelectionUpdate, renewBody, resetSelection, SELECTION_TOKENS_HEADER, SELECTION_UPDATE_HEADER, tokenFor, withSelection } from "./source-rev.js";
+
+const FILE = "src/qa/Twins.tsx";
+const TWO = `${FILE}:5:7`;
+const THREE = `${FILE}:6:7`;
+/** Tokens of two texts of the file: R1 before a line was added, R2 after. */
+const R1 = "1111111111111111";
+const R2 = "2222222222222222";
+const MARK = "aaaaaaaaaaaaaaaa";
+const token = (location: string, rev: string, mark = MARK) => `${location}#${rev}.${mark}`;
+const describeElement = (src: string, rev: string, extra: Record<string, unknown> = {}) => ({ src, tag: "li", tokens: { [src]: token(src, rev) }, ...extra });
+const select = (src: string, rev: string, extra: Record<string, unknown> = {}) => ({ type: "inspa:select", version: 1, ...describeElement(src, rev, extra) });
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+const NO_TOKEN = { ok: false, reason: "stale-source", why: "no-token", error: "…" };
+
+afterEach(() => resetSelection());
+
+describe("a token belongs to the selection it came with", () => {
+  it("is taken with inspa:select, and nothing the frame says later about that location replaces it", () => {
+    noteFrameMessage(select(TWO, R1));
+    expect(tokenFor(TWO)).toBe(token(TWO, R1));
+    // The file gets a new text. The frame now describes whatever is at 5:7 (another element) with the
+    // new text's identity: on a hover, in the layers tree, in any message that is not a selection.
+    noteFrameMessage({ type: "inspa:hover", version: 1, element: describeElement(TWO, R2) });
+    noteFrameMessage({ type: "inspa:tree", version: 1, nodes: [describeElement(TWO, R2), { src: THREE, tokens: { [THREE]: token(THREE, R2) } }] });
+    noteFrameMessage({ type: "inspa:computed-style", version: 1, ...describeElement(TWO, R2) });
+    // A table by location would now hold the newer rev for 5:7. The selection still has its own token,
+    // which the server refuses (the file is R2): the edit cannot land on the element that moved in.
+    expect(tokenFor(TWO)).toBe(token(TWO, R1));
+    expect(tokenFor(THREE)).toBeUndefined();
+    expect(JSON.parse(bindBody(JSON.stringify({ src: TWO, other: THREE })))).toEqual({ src: token(TWO, R1), other: THREE });
+  });
+
+  it("the next selection replaces it whole; a lost selection, a deselect or a page load drops it", () => {
+    const usage = "src/App.tsx:9:5";
+    noteFrameMessage(select(TWO, R1, { usage, tokens: { [TWO]: token(TWO, R1), [usage]: token(usage, R2) }, multi: [describeElement(THREE, R1)] }));
+    expect([tokenFor(TWO), tokenFor(usage), tokenFor(THREE)]).toEqual([token(TWO, R1), token(usage, R2), token(THREE, R1)]);
+    noteFrameMessage(select(THREE, R2));
+    expect([tokenFor(TWO), tokenFor(usage), tokenFor(THREE)]).toEqual([undefined, undefined, token(THREE, R2)]);
+    for (const gone of ["inspa:deselect", "inspa:selection-lost", "inspa:ready"]) {
+      noteFrameMessage(select(TWO, R1));
+      noteFrameMessage({ type: gone, version: 1 });
+      expect([gone, tokenFor(TWO)]).toEqual([gone, undefined]);
+    }
+  });
+
+  it("a selection of the build plugin's page has none; a token that is not for its own location is not taken", () => {
+    noteFrameMessage(select(TWO, R1));
+    noteFrameMessage({ type: "inspa:select", version: 1, src: TWO, tag: "li" });
+    expect(tokenFor(TWO)).toBeUndefined();
+    for (const bad of [null, "x", 3, { type: "other", ...describeElement(TWO, R1) }, { type: "inspa:select", src: TWO, tokens: { [TWO]: token(THREE, R1) } }, { type: "inspa:select", src: TWO, tokens: { [TWO]: "nonsense" } }, { type: "inspa:select", src: "not a location", tokens: {} }]) {
+      noteFrameMessage(bad);
+      expect(tokenFor(TWO)).toBeUndefined();
+    }
+  });
+
+  it("the server's answer after its own edit gives the new token of a location of the selection, and of no other", () => {
+    noteFrameMessage(select(TWO, R1));
+    noteSelectionUpdate(encodeURIComponent(JSON.stringify({ [TWO]: token(TWO, R2, "bbbbbbbbbbbbbbbb"), [THREE]: token(THREE, R2), "x:1:1": "nonsense" })));
+    expect(tokenFor(TWO)).toBe(token(TWO, R2, "bbbbbbbbbbbbbbbb"));
+    expect(tokenFor(THREE)).toBeUndefined();
+    noteSelectionUpdate(encodeURIComponent(JSON.stringify({ [TWO]: token(THREE, R2) }))); // a token for another place
+    noteSelectionUpdate("%E0%A4%A");
+    noteSelectionUpdate(null);
+    expect(tokenFor(TWO)).toBe(token(TWO, R2, "bbbbbbbbbbbbbbbb"));
+  });
+});
+
+describe("binding a request", () => {
+  it("replaces each location it names by its token, anywhere in the body and in the query, and nothing else", () => {
+    noteFrameMessage(select(TWO, R1, { multi: [describeElement(THREE, R1)] }));
+    expect(JSON.parse(bindBody(JSON.stringify({ src: TWO, text: "CHANGED 10:30:00", srcs: [THREE, "src/Other.tsx:1:1"], deep: { any: { name: TWO } } })))).toEqual({
+      src: token(TWO, R1),
+      text: "CHANGED 10:30:00",
+      srcs: [token(THREE, R1), "src/Other.tsx:1:1"],
+      deep: { any: { name: token(TWO, R1) } },
+    });
+    const untouched = JSON.stringify({ src: "src/Other.tsx:1:1", text: "x" });
+    expect(bindBody(untouched)).toBe(untouched);
+    expect(bindBody("not json")).toBe("not json");
+    expect(bindUrl(`/api/text?src=${encodeURIComponent(TWO)}&text=hello`)).toBe(`/api/text?src=${encodeURIComponent(token(TWO, R1))}&text=hello`);
+    expect(bindUrl("/api/text?src=other")).toBe("/api/text?src=other");
+  });
+});
+
+describe("requests", () => {
+  const record = (answers: (bound: boolean) => Response) => {
+    const calls: { url: string; body: unknown }[] = [];
+    const fetchImpl = withSelection(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { src?: string }) : undefined;
+      calls.push({ url: String(input), body });
+      return answers(typeof body?.src === "string" ? body.src.includes("#") : String(input).includes("%23"));
+    });
+    return { calls, fetchImpl };
+  };
+  const init = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("with no tokens (a page of the build plugin) a request is passed on exactly as it was given", async () => {
+    const seen: unknown[] = [];
+    const given = init({ src: TWO });
+    await withSelection(async (input: RequestInfo | URL, i?: RequestInit) => (seen.push([input, i]), json(200, {})))("/api/text-edit", given);
+    expect(seen).toEqual([["/api/text-edit", given]]);
+  });
+
+  it("a route that needs a token says so; the request goes again with it, and that path gets tokens at once from then on", async () => {
+    noteFrameMessage(select(TWO, R1));
+    const { calls, fetchImpl } = record((bound) => (bound ? json(200, { ok: true }) : json(409, NO_TOKEN)));
+    expect((await fetchImpl("/api/text-edit", init({ src: TWO, text: "a" }))).status).toBe(200);
+    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([TWO, token(TWO, R1)]);
+    await fetchImpl("/api/text-edit", init({ src: TWO, text: "b" }));
+    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([TWO, token(TWO, R1), token(TWO, R1)]);
+    // A read by location (the query) works the same way.
+    await fetchImpl(`/api/text?src=${encodeURIComponent(TWO)}`);
+    expect(calls.slice(3).map((c) => c.url)).toEqual([`/api/text?src=${encodeURIComponent(TWO)}`, `/api/text?src=${encodeURIComponent(token(TWO, R1))}`]);
+  });
+
+  it("a route that does not ask for tokens never gets one in place of a location (notes, the selection for MCP)", async () => {
+    noteFrameMessage(select(TWO, R1));
+    const { calls, fetchImpl } = record(() => json(200, { ok: true }));
+    await fetchImpl("/api/notes", init({ src: TWO, text: "a note" }));
+    await fetchImpl("/api/notes", init({ src: TWO, text: "another" }));
+    expect(calls.map((c) => (c.body as { src: string }).src)).toEqual([TWO, TWO]);
+  });
+
+  it("#1754: every request carries the selection's tokens in a header, so a plain location is held to them from the first request on (with the build plugin too)", async () => {
+    noteFrameMessage(select(TWO, R1));
+    const headers: (string | null)[] = [];
+    const fetchImpl = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      headers.push(new Headers(i?.headers).get(SELECTION_TOKENS_HEADER));
+      return json(200, { ok: true }, { [SELECTION_UPDATE_HEADER]: encodeURIComponent(JSON.stringify({ [TWO]: token(TWO, R2) })) });
+    });
+    await fetchImpl("/api/notes", init({ src: TWO, text: "a note" }));
+    expect(headers).toEqual([encodeURIComponent(JSON.stringify({ [TWO]: token(TWO, R1) }))]);
+    // An edit the server held to that token says its new one, on a path that never asked for tokens too.
+    expect(tokenFor(TWO)).toBe(token(TWO, R2));
+    // The content type and the rest of the request are as they were given.
+    expect(new Headers((await (async () => {
+      let seen: RequestInit | undefined;
+      await withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => ((seen = i), json(200, {})))("/api/x", init({ a: 1 }));
+      return seen;
+    })())?.headers).get("content-type")).toBe("application/json");
+  });
+
+  it("#1754: refused because the preview is behind, the request waits for the page to prove the selection again and goes once more; without that the refusal stands", async () => {
+    const BEHIND = { ok: false, reason: "stale-source", why: "rev", at: TWO, error: "…" };
+    noteFrameMessage(select(TWO, R1));
+    const sent: (string | null)[] = [];
+    const fetchImpl = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      const header = new Headers(i?.headers).get(SELECTION_TOKENS_HEADER);
+      sent.push(header);
+      return header?.includes(R2) ? json(200, { ok: true }) : json(409, BEHIND);
+    }, 2000);
+    const pending = fetchImpl("/api/edit", init({ src: TWO, prompt: "x" }));
+    await new Promise((r) => setTimeout(r, 20));
+    // The hot update of the first edit lands: the page proves the same element for the new text.
+    noteFrameMessage({ type: "inspa:selection-proof", version: 1, element: describeElement(TWO, R2), extras: [] });
+    expect((await pending).status).toBe(200);
+    expect(sent).toHaveLength(2);
+    // A page that does not catch up (its hot update failed): the refusal, after the wait, and nothing sent again.
+    const stuck = withSelection(async () => json(409, { ...BEHIND }), 30);
+    sent.length = 0;
+    expect((await stuck("/api/edit", init({ src: TWO }))).status).toBe(409);
+  });
+
+  it("#1754, QA on PR #1781: a write goes again only for the same source at that place; a read for the element as the page proves it now", async () => {
+    const BEHIND = { ok: false, reason: "stale-source", why: "rev", at: TWO, error: "…" };
+    const sent: string[] = [];
+    const server = async (_input: RequestInfo | URL, i?: RequestInit) => {
+      const header = new Headers(i?.headers).get(SELECTION_TOKENS_HEADER) ?? "";
+      sent.push(`${i?.method ?? "GET"} ${header.includes(R2) ? "R2" : "R1"}`);
+      return header.includes(R2) ? json(200, { ok: true }) : json(409, BEHIND);
+    };
+    // The page proves the selected element again with another mark at that place (the element itself changed).
+    const changedThere = () => noteFrameMessage({ type: "inspa:selection-proof", version: 1, element: { src: TWO, tokens: { [TWO]: token(TWO, R2, "bbbbbbbbbbbbbbbb") } }, extras: [] });
+    noteFrameMessage(select(TWO, R1));
+    const write = withSelection(server, 2000)("/api/edit", init({ src: TWO }));
+    await new Promise((r) => setTimeout(r, 20));
+    changedThere();
+    expect((await write).status).toBe(409);
+    expect(sent).toEqual(["POST R1"]);
+    sent.length = 0;
+    noteFrameMessage(select(TWO, R1));
+    const read = withSelection(server, 2000)(`/api/direct-support?src=${encodeURIComponent(TWO)}`);
+    await new Promise((r) => setTimeout(r, 20));
+    changedThere();
+    expect((await read).status).toBe(200);
+    expect(sent).toEqual(["GET R1", "GET R2"]);
+  });
+
+  it("#1754: the next prompt, sent after Inspa's own edit of the element and before its hot update lands, waits for it and goes with the new token", async () => {
+    // e2e/figma-frame.spec.ts on a busy runner: the agent's first prompt changed the selected element itself
+    // (its mark), the designer sends the next one at once, and the page proves the element again seconds later.
+    const BEHIND = { ok: false, reason: "stale-source", why: "rev", at: TWO, error: "…" };
+    const sent: string[] = [];
+    const server = async (_input: RequestInfo | URL, i?: RequestInit) => {
+      const header = new Headers(i?.headers).get(SELECTION_TOKENS_HEADER) ?? "";
+      sent.push(header.includes(R2) ? "R2" : "R1");
+      return header.includes(R2) ? json(200, { ok: true }) : json(409, BEHIND);
+    };
+    const proven = () => noteFrameMessage({ type: "inspa:selection-proof", version: 1, element: { src: TWO, tokens: { [TWO]: token(TWO, R2, "bbbbbbbbbbbbbbbb") } }, extras: [] });
+    noteFrameMessage(select(TWO, R1));
+    noteOwnEdit([FILE, "src/other.css"]);
+    // The wait is the own edit's, not the shorter one for a hot update Inspa knows nothing of.
+    const write = withSelection(server, 10, 2000)("/api/edit", init({ src: TWO, prompt: "now the footer" }));
+    await new Promise((r) => setTimeout(r, 60));
+    proven();
+    expect((await write).status).toBe(200);
+    expect(sent).toEqual(["R1", "R2"]);
+    // A token the page proved after the edit is not the edit's: a change at that place is a refusal again.
+    sent.length = 0;
+    const again = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      sent.push("sent");
+      return new Headers(i?.headers).get(SELECTION_TOKENS_HEADER)?.includes("cccccccccccccccc") ? json(200, { ok: true }) : json(409, { ...BEHIND, why: "mark" });
+    }, 2000)("/api/edit", init({ src: TWO }));
+    await new Promise((r) => setTimeout(r, 20));
+    noteFrameMessage({ type: "inspa:selection-proof", version: 1, element: { src: TWO, tokens: { [TWO]: token(TWO, R2, "cccccccccccccccc") } }, extras: [] });
+    expect((await again).status).toBe(409);
+    expect(sent).toEqual(["sent"]);
+    // An own edit of another file says nothing about this location.
+    resetSelection();
+    noteFrameMessage(select(TWO, R1));
+    noteOwnEdit(["src/other.tsx"]);
+    sent.length = 0;
+    const elsewhere = withSelection(server, 2000)("/api/edit", init({ src: TWO }));
+    await new Promise((r) => setTimeout(r, 20));
+    proven();
+    expect((await elsewhere).status).toBe(409);
+    expect(sent).toEqual(["R1"]);
+  });
+
+  it("#1754: a body that kept a token of the selection (a queued edit) goes with the token the page proved since; other tokens are kept", () => {
+    noteFrameMessage(select(TWO, R1));
+    noteFrameMessage({ type: "inspa:selection-proof", version: 1, element: describeElement(TWO, R2), extras: [] });
+    const other = token(THREE, R1);
+    expect(JSON.parse(renewBody(JSON.stringify({ selection: { src: TWO, tokens: { [TWO]: token(TWO, R1) } }, other })))).toEqual({
+      selection: { src: TWO, tokens: { [TWO]: token(TWO, R2) } },
+      other,
+    });
+  });
+
+  it("#1754: the page's later proof of the same selection (a hot update it applied) replaces its tokens; one for another location is not taken", () => {
+    noteFrameMessage(select(TWO, R1));
+    noteFrameMessage({ type: "inspa:selection-proof", version: 1, element: describeElement(TWO, R2), extras: [describeElement(THREE, R2)] });
+    expect(tokenFor(TWO)).toBe(token(TWO, R2));
+    expect(tokenFor(THREE)).toBeUndefined();
+  });
+
+  it("the request that goes again is the one that was made: bound when it was first sent, not from what the selection is by then", async () => {
+    noteFrameMessage(select(TWO, R1));
+    const sent: string[] = [];
+    const fetchImpl = withSelection(async (_input: RequestInfo | URL, i?: RequestInit) => {
+      const src = (JSON.parse(String(i?.body)) as { src: string }).src;
+      sent.push(src);
+      if (src.includes("#")) return json(200, { ok: true });
+      // While the plain request is being refused, the selection changes: the page now says 5:7 with a newer text.
+      noteFrameMessage(select(TWO, R2));
+      return json(409, NO_TOKEN);
+    });
+    await fetchImpl("/api/text-edit", init({ src: TWO, text: "a" }));
+    expect(sent).toEqual([TWO, token(TWO, R1)]);
+  });
+
+  it("any other refusal is the answer: it is not sent again", async () => {
+    noteFrameMessage(select(TWO, R1));
+    const { calls, fetchImpl } = record(() => json(409, { ok: false, reason: "stale-source", why: "rev", error: "The preview is behind your files" }));
+    const res = await fetchImpl("/api/text-edit", init({ src: TWO, text: "a" }));
+    expect(res.status).toBe(409);
+    expect(calls).toHaveLength(1);
+    const busy = record(() => json(409, { ok: false, reason: "busy" }));
+    await busy.fetchImpl("/api/prop-edit", init({ src: TWO }));
+    expect(busy.calls).toHaveLength(1);
+  });
+
+  it("QA round 3, defect 2 as the UI lives it: after its own edit the held location has the server's new token, or none that passes", async () => {
+    noteFrameMessage(select(TWO, R1));
+    let update: Record<string, string> | null = { [TWO]: token(TWO, R2, "cccccccccccccccc") };
+    const { calls, fetchImpl } = record((bound) => (bound ? json(200, { ok: true }, update ? { [SELECTION_UPDATE_HEADER]: encodeURIComponent(JSON.stringify(update)) } : {}) : json(409, NO_TOKEN)));
+    // A prop edit: the place did not move, the server says its new token, and the next edit sends that one.
+    await fetchImpl("/api/prop-edit", init({ src: TWO, name: "title" }));
+    await fetchImpl("/api/prop-edit", init({ src: TWO, name: "title" }));
+    expect((calls.at(-1)!.body as { src: string }).src).toBe(token(TWO, R2, "cccccccccccccccc"));
+    // A delete: the server gives no token. The location keeps the one it had, which the server now refuses.
+    update = null;
+    await fetchImpl("/api/prop-edit", init({ src: TWO, name: "title" }));
+    expect(tokenFor(TWO)).toBe(token(TWO, R2, "cccccccccccccccc"));
+  });
+
+  it("the API client sends the token with a prop edit, and the server's refusal is the error the designer reads", async () => {
+    noteFrameMessage(select(TWO, R1));
+    const sent: string[] = [];
+    const refusal = "The preview is behind your files: this element's file has changed since the preview drew it. Reload the preview, then select the element again.";
+    const api = createApi("", async (_input, i) => {
+      const src = (JSON.parse(String(i?.body)) as { src: string }).src;
+      sent.push(src);
+      return src.includes("#") ? json(409, { ok: false, reason: "stale-source", why: "rev", error: refusal }) : json(409, NO_TOKEN);
+    });
+    const result = await api.editProp!({ src: TWO, name: "title", value: { kind: "string", value: "RENAMED" } }).then(
+      (value) => ({ value }),
+      (error: Error) => ({ error: error.message }),
+    );
+    expect(sent).toEqual([TWO, token(TWO, R1)]);
+    expect(JSON.stringify(result)).toContain("Reload the preview");
+  });
+});

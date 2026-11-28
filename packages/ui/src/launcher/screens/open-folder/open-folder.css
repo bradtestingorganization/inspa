@@ -1,0 +1,10 @@
+/* The open-folder screen (#1465): the path field and its button under the shared empty state (states.css). Tokens only.
+   Ink v8: on the home it reads as the "Open a folder" row of the design's front door, left-aligned and compact. */
+.ipl-open { height: auto; align-items: flex-start; padding: 0; text-align: left; }
+.ipl-open .ip-state-icon { display: none; }
+.ipl-open .ip-state-title { font-size: var(--ip-fs-md); font-weight: 600; }
+.ipl-open .ip-state-line { max-width: none; }
+.ipl-open .ip-state-action { width: 100%; margin-top: var(--ip-space-8); }
+.ipl-open-form { display: flex; flex-direction: column; gap: var(--ip-space-4); width: 100%; text-align: left; }
+.ipl-open-row { display: flex; gap: var(--ip-space-8); }
+.ipl-open-path { flex: 1 1 auto; font-family: var(--ip-mono); /* allow-mono: path */ }

@@ -1,0 +1,196 @@
+# Inspa desktop shell
+
+A Tauri 2 window around `inspa desktop` (spike #1462, shell #1466), for macOS and Windows.
+Decisions, measurements and the plan for #1466, #1467, #1468 and #1486 are in the desktop-shell decision record.
+
+There is no `package.json` here on purpose: `apps/*` is an npm workspace glob, and a package here would change the root lockfile.
+
+## Tools
+
+- Rust (rustup), `export PATH=/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH` on the founder's Mac.
+- Tauri CLI 2.12.4, from cargo, not npm: `cargo install tauri-cli --version 2.12.4 --locked`.
+
+## Run it from the repo (no bundled runtime)
+
+```sh
+cd product && npm ci && npm run build          # the CLI and UI the shell starts
+cd apps/desktop/src-tauri && cargo run -j 2    # debug build: system `node`, repo CLI
+```
+
+A debug build falls back to `node` on PATH and `packages/cli/bin/inspa.js`; `INSPA_DESKTOP_NODE` and `INSPA_DESKTOP_CLI` override both.
+
+## Build the app with its own Node
+
+```sh
+cd product
+node apps/desktop/scripts/bundle-runtime.mjs   # writes src-tauri/resources/{runtime,app,macho.txt}
+cd apps/desktop/src-tauri
+CARGO_BUILD_JOBS=2 cargo tauri build --bundles app --config tauri.bundle.json
+codesign --force --deep -s - target/release/bundle/macos/Inspa.app   # ad-hoc, runs on this Mac only
+open target/release/bundle/macos/Inspa.app
+```
+
+What `bundle-runtime.mjs` guarantees (#1468; tests: `npx vitest run apps/desktop/test/bundle-runtime.test.ts`):
+
+- **Pinned Node.**
+  The tarball's SHA-256 must equal the one in `runtime.lock.json`; downloads are https (plain http only from loopback, for the tests).
+- **Atomic.**
+  Everything is built in `*.partial` and renamed only after every check passed;
+  a failed download, a wrong checksum, a failed install or a blown budget leaves the previous output as it was.
+  Ctrl-C or SIGTERM removes the partial output and the temporary folder, and the next run removes what a killed run left.
+- **No agent executables.**
+  `--omit=optional` keeps the Claude Code and Codex binaries out, and the script fails if an `@anthropic-ai/claude-agent-sdk-*` or `@openai/codex-*` platform package got in;
+  source maps and `.d.ts` files are removed.
+- **Inventory and budget.**
+  `resources/macho.txt` lists every Mach-O file (what #1486 signs: today only `runtime/bin/node`), and any Mach-O other than `runtime/bin/node` fails the build, whatever package it came in;
+  sizes are printed per folder and the script fails over 280 MiB for `runtime/` and `app/` together.
+- **Checked outside the repo.**
+  The result is copied to a temp folder and `node`, `npm`, `npx`, `corepack` and `inspa --version` run there under `env -i PATH=/usr/bin:/bin` (inside the repo, Node would find a missing package in `product/node_modules`).
+- **Targets.**
+  `--target aarch64-apple-darwin` (the default on Apple silicon) or `x86_64-apple-darwin` (built on any Mac; checked only on an Intel one).
+  `x86_64-pc-windows-msvc` (the default on Windows) is the next section.
+
+## Build the Windows app
+
+One command, on Windows, from `product/`:
+
+```sh
+node apps/desktop/scripts/build-windows.mjs                  # version: the CLI's (packages/cli/package.json)
+node apps/desktop/scripts/build-windows.mjs --version 0.3.0  # or the release's
+```
+
+It runs `bundle-runtime.mjs` for `x86_64-pc-windows-msvc`, then `cargo tauri build --bundles nsis`, and prints the installer's path, size and SHA-256:
+`src-tauri/target/release/bundle/nsis/Inspa_<version>_x64-setup.exe`.
+The installer is for the current user (no administrator prompt) and the app needs no Node on the machine.
+`--no-bundle` reuses `src-tauri/resources/` (after a change to the Rust shell only); `--no-build` reuses the packages' `dist/`.
+
+Once per machine:
+Rust (`winget install Rustlang.Rustup`, the MSVC toolchain), Visual Studio's C++ build tools, and `cargo install tauri-cli --version 2.12.4 --locked`.
+Tauri downloads NSIS itself the first time.
+WebView2 is part of Windows 11; the installer fetches it on a Windows 10 without it.
+
+What differs from macOS:
+
+- **Runtime layout.**
+  Node's Windows .zip has no `bin/`:
+  `resources/runtime/` holds `node.exe`, Node's own `npm.cmd`, `npx.cmd` and `corepack.cmd`, and `node_modules/{npm,corepack}`.
+  The inventory is `resources/pe.txt` (every PE file; only `runtime/node.exe` is allowed), and the check outside the repo runs with only `System32` on PATH.
+- **Who owns which process.**
+  Windows has no process groups or SIGTERM, so the records and the sweep below do nothing there.
+  The shell puts the launcher in a Job Object (`src/winjob.rs`):
+  everything the launcher starts is born in the job, the job is ended when the launcher exits or the quit deadline passes, and the kernel ends it when the shell dies for any reason.
+  Quitting closes the launcher's lifeline rather than signalling it, so sessions and dev servers are ended, not asked to stop.
+- **Not signed.**
+  The installer and `inspa-desktop.exe` are not code-signed: SmartScreen warns on first run.
+- **Run it from the repo** as on macOS (`cargo run` in `src-tauri`, system `node`, repo CLI).
+  `%TEMP%`-style logging: the shell writes its log to stderr, so start it from a terminal with `2> inspa.log` to keep one.
+
+Bump the pinned Node with `node apps/desktop/scripts/update-runtime.mjs` (newest release of the pinned major) or `update-runtime.mjs 24.23.0`:
+it reads `SHASUMS256.txt` from nodejs.org over HTTPS, downloads both macOS tarballs and checks them against it, then rewrites the lock (`--dry-run` writes nothing).
+It accepts only `x.y.z` versions and exact tarball names, and refuses a version lower than the pin unless `--allow-downgrade` is passed.
+The signature file `SHASUMS256.txt.sig` is not checked (ADR, Runtime).
+Then rebuild with `bundle-runtime.mjs`, which checks the result outside the repo.
+
+The official `node` carries the `com.apple.security.get-task-allow` entitlement, which notarization rejects:
+the signed build (#1486) must re-sign every file in `macho.txt` with our identity, the hardened runtime and `src-tauri/entitlements.plist` (ADR, Signed and notarized builds).
+
+`src-tauri/target/` and `src-tauri/resources/` are generated and ignored; delete `target/` when done (several GB).
+
+## Who owns which process
+
+Nothing the app starts may outlive it, whatever dies first (#1466):
+
+- **The shell quits** (Cmd-Q, the last window, an AppleEvent):
+  the exit is held, the window hidden, the launcher gets SIGTERM (its own path that stops every session and dev server), and the shell waits for it on a background thread.
+  At 12 s it SIGKILLs the launcher's group; either way it then sweeps the run's folder (below) and exits.
+  A second Cmd-Q skips to the kill.
+  For a system quit (Cmd-Q, the Dock, an AppleEvent, logout, restart, shutdown) the shell answers `applicationShouldTerminate:` with `NSTerminateLater` and replies YES once it has stopped (`src/quit_hook.rs`),
+  so the quit succeeds and a logout waits for Inspa instead of being cancelled;
+  a 14.5 s backstop replies regardless.
+- **The shell is killed**: the launcher's stdin is a pipe the shell holds;
+  the kernel closes it, and `src/watch-parent.mjs` sends the launcher SIGTERM.
+- **The launcher is killed or crashes**: the shell's watcher notices within 100 ms, sweeps, and shows "Inspa stopped" with Restart and Quit.
+  Each project session also holds a stdin pipe from the launcher (`packages/cli/src/launcher/owned.ts`) and stops itself, with its dev server, when it closes.
+- **Records and the sweep** (`src/procs.rs`):
+  the shell gives the launcher `INSPA_PROC_DIR=<app data>/runs/<run id>/` and `INSPA_RUN_ID=<run id>` (128 random bits), which everything started under the app inherits;
+  every process group it starts (launcher, session, dev server, install, clone) is recorded there with the time window of its spawn.
+  A process is signalled only when it is proven to be the app's:
+  the kernel shows `INSPA_RUN_ID=<this run>` in its environment (`KERN_PROCARGS2`), and a recorded leader also started inside its window.
+  A proven live leader's group is signalled as a group; a group whose leader is gone only member by member, each proven by itself.
+  Never by name, never by age.
+  Apple's own binaries (`/bin/sh`, `/bin/sleep`) show no environment:
+  they are stopped only inside a proven leader's group, and otherwise left running and listed ("These may still be running") rather than guessed at.
+  At the next start the shell sweeps the folders of earlier runs whose shell is gone, from the same boot and under 3 days old;
+  any other folder, or a malformed record, is deleted unread.
+
+## Tests
+
+```sh
+cd product/apps/desktop/src-tauri && cargo test -j 2 --lib   # lifecycle, records and sweep, a fake launcher in every death order (needs node on PATH)
+cd product && npx vitest run packages/cli/src/launcher/owned.test.ts packages/core/src/devserver-record.test.ts
+```
+
+`test/death-orders.sh` runs the built app in every death order and lists processes and ports before and after.
+Build it with the `smoke` feature, copy `Inspa.app` and a Vite project (with its `node_modules`) out of the repo, then:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo tauri build --bundles app --config tauri.bundle.json --features smoke
+cp -R target/release/bundle/macos/Inspa.app /tmp/x/ && product/apps/desktop/test/death-orders.sh /tmp/x/Inspa.app /tmp/x/vite-project
+```
+
+Orders:
+`quit`, `shell-kill9`, `launcher-kill9`, `launcher-crash`, `all-kill9` (the next start cleans up), `second-launch` (single instance).
+
+## The inspa:// link
+
+`inspa://open?v=1&host=github.com&owner=…&repo=…&pr=…&branch=…&sha=…&ws=…` (Open in Inspa, #1669) opens the app on that pull request's confirmation in the launcher;
+the rules are in `src/deep_link.rs` and the ADR (Security posture).
+The scheme is registered by the built app (macOS: when `Inspa.app` is opened or copied to Applications; `lsregister -f Inspa.app` registers a copy by hand).
+
+Smoke build (`--features smoke`):
+a launcher page opened by a link logs `[smoke] pull-confirm: {...}` (what the confirmation says and which button has focus);
+with `INSPA_SMOKE_PULL=open` it then presses Open, and the editor page logs as usual.
+`INSPA_SMOKE_MODE=pull` keeps the plain launcher page idle, so a link can be sent to the running app:
+
+```sh
+open -a /tmp/x/Inspa.app --env INSPA_SMOKE_MODE=pull --env INSPA_SMOKE_CLOSE=stay 'inspa://open?v=1&host=github.com&owner=acme&repo=site&pr=12'   # while closed
+open -a /tmp/x/Inspa.app 'inspa://open?v=1&host=github.com&owner=acme&repo=site&pr=12'                                                              # while open
+```
+
+Name your copy with `open -a`:
+a bare `open inspa://…` goes to whichever `Inspa.app` Launch Services picked, which may be another checkout's.
+
+What Inspa Cloud's "Open in Inspa" makes and what the parser accepts are one list, `src-tauri/tests/open-links.json`:
+`cloud/test/open-in-inspa-contract.test.ts` writes its Cloud links from the real builder (`cloud/src/pages/open-in-inspa.ts`) and fails when the file is out of date (`INSPA_UPDATE_OPEN_LINKS=1 npx vitest run cloud/test/open-in-inspa-contract.test.ts` rewrites it);
+`deep_link.rs` `tests::contract` checks that each is accepted with the same values, and that what Cloud leaves out and every hostile link in the file is refused.
+
+The parser uses only `std`, `url` and (in its tests) `serde_json`, so its tests run where Tauri cannot be built (Linux without GTK/WebKit), in a throwaway crate, from `src-tauri`:
+
+```sh
+d=$(mktemp -d) && mkdir $d/src && printf '[package]\nname = "deep-link-tests"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\nurl = "=2.5.8"\nserde_json = "=1.0.154"\n' > $d/Cargo.toml \
+  && echo "#[path = \"$PWD/src/deep_link.rs\"] pub mod deep_link;" > $d/src/lib.rs && cargo test -j 2 --manifest-path $d/Cargo.toml; rm -rf $d
+```
+
+The two versions are the ones in `Cargo.lock`; on a Mac, `cargo test -j 2 --lib deep_link` runs the same tests in the app's crate.
+
+## Manual smoke
+
+What a script cannot do: WebKit opens a `target="_blank"` link only on a real click, and selecting in the editor needs the overlay's click.
+With `INSPA_AGENT=fake` in the environment of a release build (`INSPA_AGENT=fake open Inspa.app` does not pass it; run `Inspa.app/Contents/MacOS/inspa-desktop` from a terminal):
+
+1. Start the app; the launcher appears in the window.
+2. Open a folder: the native folder dialog opens; pick a Vite project outside the repo (a copy of `product/examples/invoices`).
+3. Go through the set-up steps; the window moves to the editor on another loopback port.
+4. Click each link that leaves the app; each opens in the default browser and the window stays where it was:
+   the "download git" link (set-up step "Git", shown when git is missing: run with `INSPA_GIT=/nonexistent`),
+   the GitHub sign-in page (Open from GitHub, "Sign in with GitHub"), and the dev server's address on the project card.
+5. In the editor, click an element in the app, then type a change in the prompt and send it:
+   the fake agent edits the file and the app shows the change.
+6. Start the app a second time: the first window comes to the front and no second launcher starts.
+7. `kill -9` the launcher (`pgrep -f "desktop --port 0"`): "Inspa stopped" appears with Restart and Quit; Restart brings the launcher back;
+   nothing from before is running.
+8. Quit (Cmd-Q, or close the window): the window disappears at once, and `pgrep -fl inspa` prints nothing within 15 s.
+9. Log out (or restart) with Inspa open and a project running:
+   the logout is not interrupted, and after logging back in nothing from Inspa is running.
+   Not scripted:
+   `test/death-orders.sh` sends the quit event with the logout reason to Inspa alone (`logout-quit`), which is as close as a script gets without logging the user out.

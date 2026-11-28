@@ -1,0 +1,8 @@
+{
+  "name": "api",
+  "projectType": "application",
+  "targets": {
+    "build": { "executor": "@nx/js:tsc" },
+    "serve": { "executor": "@nx/js:node", "options": { "buildTarget": "api:build" } }
+  }
+}

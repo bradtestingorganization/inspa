@@ -1,0 +1,152 @@
+// The one way an e2e spec starts the desktop launcher (`inspa desktop`) (#1557).
+//
+//     const launcher = await startLauncher();          // in beforeAll
+//     await page.goto(launcher.url);
+//     await launcher.close();                           // in afterAll: quits it and removes its folder
+//
+// Every launcher gets a folder of its own (`launcher.home`, removed by `close()`), so a spec's result does not depend
+// on the machine and a spec leaves nothing on it:
+//   - `INSPA_CONFIG_DIR` is `<home>/config`: recent projects, the GitHub sign-in and every other file the launcher
+//     keeps go there, never into the config folder of whoever runs the spec;
+//   - git reads `<home>/gitconfig` as the user's config (`GIT_CONFIG_GLOBAL`) and no system config
+//     (`GIT_CONFIG_NOSYSTEM`): a fixed name and email, whatever the machine has or lacks. The projects the launcher
+//     opens are its children and inherit this. `identity: false` leaves that file out: a machine with no name and email.
+// `launcher.gitEnv` is that git environment, for a spec that runs git itself and must see what the launcher sees.
+// `stop()` then `start()` is quitting the app and opening it again: same folder, so what it stored is still there.
+// `launcher.output()` is everything it has printed, for a spec that checks what reaches the log.
+// `launcher.pid` and `launcher.token` are the running launcher's process id and its `X-Inspa-Token` (for a spec
+// that calls its routes without a page); `launcher.signal("SIGHUP")` sends it a signal and waits for it to exit,
+// for a spec that checks what the launcher leaves behind when it goes (#1570).
+//
+// e2e/launcher-helpers.test.mjs fails when a spec starts `inspa desktop` any other way.
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cliBin, isWindows, killTree, product, removeDir } from "./helpers.js";
+
+export const E2E_GIT_NAME = "Inspa E2E";
+export const E2E_GIT_EMAIL = "e2e@inspa.invalid";
+
+export interface LauncherOptions {
+  /** Extra environment for the launcher (and the projects it opens); `undefined` removes a variable. */
+  env?: Record<string, string | undefined>;
+  /** Give git a name and email (default true). False is a machine that has none. */
+  identity?: boolean;
+}
+
+export interface E2eLauncher {
+  /** The launcher's page, e.g. `http://127.0.0.1:51234/`. Changes when it is started again. */
+  url: string;
+  /** The running launcher's process id. Changes when it is started again. */
+  pid: number;
+  /** Its token, sent as `X-Inspa-Token` by code that is not its page. Changes when it is started again. */
+  token: string;
+  /** This launcher's own folder; `close()` removes it. */
+  home: string;
+  /** Its `INSPA_CONFIG_DIR`. */
+  configDir: string;
+  /** The git environment it runs with (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`). */
+  gitEnv: { GIT_CONFIG_GLOBAL: string; GIT_CONFIG_NOSYSTEM: string };
+  /** Everything the launcher and the projects it started have printed so far (stdout and stderr), over every start. */
+  output(): string;
+  /** Send the launcher a signal (the way a terminal or the desktop app ends it) and resolve once it has exited. */
+  signal(signal: NodeJS.Signals): Promise<void>;
+  /** Quit the launcher and every project it opened. Its folder stays, for `start()`. */
+  stop(): Promise<void>;
+  /** Start it again on the same folder; resolves with the new URL. */
+  start(): Promise<string>;
+  /** Quit it and remove its folder. */
+  close(): Promise<void>;
+}
+
+/** Start `inspa desktop` on a fresh folder of its own and resolve once it prints its URL. */
+export async function startLauncher(opts: LauncherOptions = {}): Promise<E2eLauncher> {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "inspa-launcher-e2e-")));
+  const configDir = join(home, "config");
+  mkdirSync(configDir);
+  const gitEnv = { GIT_CONFIG_GLOBAL: join(home, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
+  if (opts.identity !== false) writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, `[user]\n\tname = ${E2E_GIT_NAME}\n\temail = ${E2E_GIT_EMAIL}\n`);
+  let child: ChildProcess | undefined;
+  let printed = "";
+
+  const launcher: E2eLauncher = {
+    url: "",
+    pid: 0,
+    token: "",
+    home,
+    configDir,
+    gitEnv,
+    output: () => printed,
+    async signal(signal) {
+      const running = child;
+      if (!running || running.pid === undefined || running.exitCode !== null || running.signalCode !== null) return;
+      const exited = new Promise<void>((resolve) => running.once("exit", () => resolve()));
+      process.kill(running.pid, signal);
+      await exited;
+    },
+    async stop() {
+      if (child) await killTree(child);
+      child = undefined;
+    },
+    async start() {
+      await launcher.stop();
+      let log = "";
+      const started = spawn(process.execPath, [cliBin, "desktop", "--port", "0", "--no-open", "--json"], {
+        cwd: product,
+        // The fake agent and no screenshot browser, for the launcher and the projects it opens. A git identity given
+        // through the environment would win over the config file, so none is passed on.
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: undefined,
+          GIT_AUTHOR_EMAIL: undefined,
+          GIT_COMMITTER_NAME: undefined,
+          GIT_COMMITTER_EMAIL: undefined,
+          INSPA_AGENT: "fake",
+          NO_COLOR: "1",
+          FORCE_COLOR: "0",
+          INSPA_SKIP_BROWSER_CHECK: "1",
+          ...opts.env,
+          ...gitEnv,
+          INSPA_CONFIG_DIR: configDir,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: !isWindows,
+        windowsHide: true,
+      });
+      child = started;
+      const told = await new Promise<{ url: string; token?: string; pid?: number }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`inspa desktop did not start in 60s:\n${log}`)), 60_000);
+        const onData = (buf: Buffer) => {
+          log += buf.toString();
+          printed += buf.toString();
+          const line = log.split("\n").find((l) => l.startsWith("{") && l.includes('"url"'));
+          if (!line) return;
+          clearTimeout(timer);
+          resolve(JSON.parse(line) as { url: string; token?: string; pid?: number });
+        };
+        started.stdout!.on("data", onData);
+        started.stderr!.on("data", onData);
+        started.once("exit", (code) => {
+          clearTimeout(timer);
+          reject(new Error(`inspa desktop exited (code ${code}) before starting:\n${log}`));
+        });
+      });
+      launcher.url = told.url;
+      launcher.token = told.token ?? "";
+      launcher.pid = told.pid ?? started.pid ?? 0;
+      return launcher.url;
+    },
+    async close() {
+      await launcher.stop();
+      await removeDir(home);
+    },
+  };
+  try {
+    await launcher.start();
+  } catch (e) {
+    await launcher.close();
+    throw e;
+  }
+  return launcher;
+}

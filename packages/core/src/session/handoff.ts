@@ -1,0 +1,551 @@
+/**
+ * Session handoff (#206): one branch and one draft PR for a whole design session.
+ *
+ *   const res = await handoffSession(session, { baseRef: "main", notes, exclude: [2] });
+ *
+ * The branch `inspa/<session-slug>` gets one commit whose tree is the session's
+ * current checkpoint and whose parent is the session's base commit (or, with
+ * `commitPerStep`, one commit per step). It is built with `git commit-tree` and
+ * `git update-ref` only, so HEAD, the index and the working tree are never touched,
+ * and neither is the session: unticked steps (`exclude`) are left out of a detached
+ * copy ({@link withoutSteps}), never of the live session.
+ *
+ * Screenshots, the design-system check, the all-or-nothing push and the draft PR are
+ * the same as a single-prompt handoff ({@link deliver}). The PR body lists the steps
+ * (prompt, element, files), the designer's notes, before (base) / after (final)
+ * screenshots per page and element touched, and the design check of the whole diff.
+ */
+import path from "node:path";
+import {
+  checkBranch,
+  defaultRunner,
+  deliver,
+  designCheckSection,
+  handoffSlug,
+  HandoffError,
+  notUploadedNote,
+  playwrightScreenshotter,
+  MAX_NOTES_CHARS,
+  PR_FOOTER,
+  prTitle,
+  skippedScreenshotsNote,
+  type CommandRunner,
+  type DesignCheck,
+  type ExistingPr,
+  type HandoffResult,
+  type PrBodyParts,
+  type Screenshotter,
+  type ScreenshotRequest,
+} from "../handoff.js";
+import type { TokenInput } from "../guardrails/offSystem.js";
+import { capPrBody, clipText, safeText, type PrBodyPart } from "../pr-body.js";
+import { ScreenshotsUnavailableError } from "../screenshot-browser.js";
+import { PROPOSALS_DIR, PROTOTYPES_DIR } from "../edit/git.js";
+import { PROTO_ROUTE, promotePrototypesInTree, PrototypePromotionError, type PromotedPrototype, type PrototypePromotion } from "../prototypes.js";
+import { designerNotesSection, type DesignerNote } from "./notes.js";
+import type { DesignerScope } from "../context.js";
+import { designerScope, designerScopeSection } from "../designer-scope.js";
+import { changedFiles, checkpointTree, withoutSteps, type Checkpoint, type CheckpointKind, type Session } from "./session.js";
+
+/** One before/after screenshot pair in the PR. */
+export interface SessionShot {
+  /** Row heading, e.g. `Page` or `InvoiceTable · src/InvoiceTable.tsx:42:5`. */
+  label: string;
+  /**
+   * Preview of the base (before the session). Absent for a prototype screen (#915): it is new
+   * in the session, so the base has nothing to show at its route.
+   */
+  beforeUrl?: string;
+  /** Preview of the session's final state. */
+  afterUrl: string;
+  /** Element to close up on; without it the pair is a whole-page shot. */
+  selector?: string;
+}
+
+export interface SessionHandoffOptions {
+  /** Branch the PR targets, e.g. `main` (an `origin/` prefix is stripped). */
+  baseRef: string;
+  /** Handoff branch. Default `inspa/<session name slug>`. */
+  branch?: string;
+  /** PR title. Default: the session name. */
+  title?: string;
+  /** The designer's notes for the reviewing engineer. */
+  notes?: string;
+  /** Notes pinned to elements (#290), already filtered to the ones the designer ticked. */
+  pinnedNotes?: DesignerNote[];
+  /** Flow reports (#1379) of the flows the session touched, as the canvas read them; added to the PR body. */
+  flowReports?: FlowReportInput[];
+  /** Steps (1..current checkpoint) the designer unticked; they are left out of the branch. */
+  exclude?: number[];
+  /**
+   * Prototype screens (#437) to promote to real pages in the branch. Every prototype file
+   * (`.inspa/prototypes/*`) is left out of the branch; these ones are written at `file`.
+   */
+  prototypes?: PrototypePromotion[];
+  /** Keep one commit per step instead of one squashed commit. Default false. */
+  commitPerStep?: boolean;
+  /** Preview of the base; with `afterUrl`, adds a page pair and an element pair per element the steps touched. */
+  beforeUrl?: string;
+  /** Preview of the session's final state. */
+  afterUrl?: string;
+  /** Explicit screenshot pairs; replaces the ones derived from `beforeUrl` / `afterUrl`. */
+  shots?: SessionShot[];
+  /** `false` never uses `gh`; `true` / undefined uses it when it's on PATH. */
+  gh?: boolean;
+  /** The issue this session was started from (#1359): the PR body says `Closes #n`. */
+  closes?: number;
+  /** Git remote to push to. Default `origin`. */
+  remote?: string;
+  /** Add to this pull request's branch instead of opening a new PR (#1668, a session opened from a PR). */
+  existingPr?: ExistingPr;
+  run?: CommandRunner;
+  screenshot?: Screenshotter;
+  tokens?: TokenInput;
+}
+
+/** A step as listed in the PR body. */
+export interface SessionStep {
+  /** The step's number in the live session (unticked steps leave gaps). */
+  n: number;
+  kind: CheckpointKind;
+  /** Prompt, summary or kind, on one line. */
+  text: string;
+  /** `Component · path:line`, when the step targeted an element. */
+  element?: string;
+  /** Root-relative files the step changed. */
+  files: string[];
+  /** Forced request states (#307): the state the page was forced into when the step was made, e.g. `loading`. */
+  forced?: "loading" | "request error";
+}
+
+export interface SessionHandoffResult extends HandoffResult {
+  /** The steps on the branch, in order. */
+  steps: SessionStep[];
+  /** Step numbers left out (sorted). */
+  excluded: number[];
+  /** Commit(s) the branch was built from, oldest first; the last one is the branch tip. */
+  commits: string[];
+  /** Prototype screens promoted to real pages (#437). */
+  promoted: PromotedPrototype[];
+}
+
+/** `InvoiceTable · src/InvoiceTable.tsx:42` (or just the location / component). */
+export function stepElement(cp: Pick<Checkpoint, "component" | "src">): string | undefined {
+  if (cp.component && cp.src) return `${cp.component} · ${cp.src}`;
+  return cp.src ?? cp.component ?? undefined;
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Forced request states (#307): the overlay keeps `?__inspa_requests=loading|error|network`
+ * on the app's URL while a request state is forced, so a step's route says which one it was.
+ */
+export function forcedRequestState(route: string | undefined): SessionStep["forced"] | undefined {
+  if (!route) return undefined;
+  let v: string | null;
+  try {
+    v = new URL(route, "http://x").searchParams.get("__inspa_requests");
+  } catch {
+    return undefined;
+  }
+  return v === "loading" ? "loading" : v === "error" || v === "network" ? "request error" : undefined;
+}
+
+function stepText(cp: Checkpoint): string {
+  return oneLine(cp.prompt ?? cp.summary ?? "") || `${cp.kind} edit`;
+}
+
+/** CSS selector for elements the Vite plugin stamped with `src` (`file:line` or `file:line:col`). */
+export function srcSelector(src: string): string {
+  const esc = (v: string) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return /:\d+:\d+$/.test(src) ? `[data-inspa-src="${esc(src)}"]` : `[data-inspa-src^="${esc(src)}:"]`;
+}
+
+/** The prototype slug of a `src` in `.inspa/prototypes/<slug>.tsx`, else `undefined`. */
+function prototypeSlug(src: string): string | undefined {
+  const m = new RegExp(`^${PROTOTYPES_DIR.replace(/\./g, "\\.")}/([^/]+)\\.[jt]sx?(?::|$)`).exec(src);
+  return m?.[1];
+}
+
+/**
+ * Page pair plus one element pair per distinct element the steps touched. An element of a
+ * prototype screen (`.inspa/prototypes/<slug>.tsx`, #437) is shot at its prototype route
+ * `/__inspa/proto/<slug>` on the after preview only (#915): it isn't on the app's page at
+ * `afterUrl`, and the base has no such screen. Each touched prototype also gets a page shot.
+ */
+export function sessionShots(steps: Pick<Checkpoint, "component" | "src">[], beforeUrl: string, afterUrl: string): SessionShot[] {
+  const shots: SessionShot[] = [{ label: "Page", beforeUrl, afterUrl }];
+  const seen = new Set<string>();
+  const protos = new Set<string>();
+  for (const s of steps) {
+    if (!s.src || seen.has(s.src)) continue;
+    seen.add(s.src);
+    // A component proposal's element is scratch: not on any page of the branch.
+    if (s.src.startsWith(`${PROPOSALS_DIR}/`)) continue;
+    const slug = prototypeSlug(s.src);
+    if (slug === undefined) {
+      shots.push({ label: stepElement(s)!, beforeUrl, afterUrl, selector: srcSelector(s.src) });
+      continue;
+    }
+    const protoUrl = new URL(`${PROTO_ROUTE}/${encodeURIComponent(slug)}`, afterUrl).href;
+    if (!protos.has(slug)) {
+      protos.add(slug);
+      shots.push({ label: `Prototype screen \`${slug}\``, afterUrl: protoUrl });
+    }
+    shots.push({ label: stepElement(s)!, afterUrl: protoUrl, selector: srcSelector(s.src) });
+  }
+  return shots;
+}
+
+/** One state cell of a flow report, as the canvas words it. */
+export const FLOW_REPORT_CELLS = ["shown", "missing", "n/a", "not checked"] as const;
+export type FlowReportCellText = (typeof FLOW_REPORT_CELLS)[number];
+/** Most flow reports in a PR body, and most steps listed per report. */
+export const MAX_FLOW_REPORTS = 5;
+export const MAX_FLOW_REPORT_ROWS = 30;
+
+/**
+ * A flow's report (#1379) as the canvas home read it from the running app: one row per step
+ * with its states, its off-system count and whether the session changed it. The UI sends the
+ * facts; the PR body's table is written here, so designer text is made safe in one place.
+ */
+export interface FlowReportInput {
+  name: string;
+  summary: { steps: number; branches: number; deadEnds: number };
+  rows: Array<{
+    step: string;
+    live: FlowReportCellText;
+    loading: FlowReportCellText;
+    empty: FlowReportCellText;
+    error: FlowReportCellText;
+    /** Off-system values on the step's screen; null = not checked. */
+    offSystem: number | null;
+    /** "in this session", "since the handoff" or "—". */
+    changed: string;
+    deadEnd?: boolean;
+  }>;
+}
+
+const cellText = (s: string) => safeText(oneLine(s)).replace(/\|/g, "\\|");
+
+/** The "## Flow report" section of a session PR body (#1379); empty without reports. */
+export function flowReportSection(reports: readonly FlowReportInput[] | undefined): string[] {
+  if (!reports?.length) return [];
+  const lines = ["## Flow report", "", "Read from the running app on the canvas. **missing** = the state renders the same as Live, so it has no design of its own.", ""];
+  for (const r of reports.slice(0, MAX_FLOW_REPORTS)) {
+    const s = r.summary;
+    lines.push(`**${cellText(clipText(r.name, 200))}** · ${plural(s.steps, "step")} · ${s.branches} ${s.branches === 1 ? "branch" : "branches"} · ${plural(s.deadEnds, "dead end")}`, "");
+    lines.push("| Step | Live | Loading | Empty | Error | Off-system | Changed |", "| --- | --- | --- | --- | --- | --- | --- |");
+    r.rows.slice(0, MAX_FLOW_REPORT_ROWS).forEach((row, i) => {
+      lines.push(
+        `| ${i + 1}. ${cellText(clipText(row.step, 200))}${row.deadEnd ? " (dead end)" : ""} | ${row.live} | ${row.loading} | ${row.empty} | ${row.error} | ${row.offSystem === null ? "not checked" : row.offSystem} | ${cellText(clipText(row.changed, 40))} |`,
+      );
+    });
+    if (r.rows.length > MAX_FLOW_REPORT_ROWS) lines.push("", `_…and ${plural(r.rows.length - MAX_FLOW_REPORT_ROWS, "more step")}_`);
+    lines.push("");
+  }
+  return lines;
+}
+
+export interface SessionPrBodyInput extends PrBodyParts {
+  name: string;
+  steps: SessionStep[];
+  excluded: number[];
+  notes?: string;
+  /** Flow reports (#1379) of the flows the session touched. */
+  flowReports?: FlowReportInput[];
+  pinnedNotes?: Pick<DesignerNote, "n" | "src" | "component" | "text" | "detached">[];
+  shots: SessionShot[];
+  branch: string;
+  /** Prototype screens promoted to real pages (#437). */
+  promoted?: Pick<PromotedPrototype, "slug" | "from" | "file" | "route" | "unresolvedLinks">[];
+  /** Designer scope (#737) from inspa.config.json: adds a section listing it and checking `steps`' files against it. */
+  designerScope?: DesignerScope;
+  /** The issue the session was started from (#1359, ui-revamp §11.5): adds `Closes #n`, so merging the PR closes it. */
+  closes?: number;
+}
+
+/** File-name stem of screenshot pair `i` (0-based): `shot-1-before`, `shot-1-before-element`, … */
+const shotName = (i: number, side: "before" | "after", element: boolean) =>
+  `shot-${i + 1}-${side}${element ? "-element" : ""}`;
+
+
+
+/** Longest step prompt or pinned note listed in a session PR body (#1294). */
+export const MAX_STEP_TEXT_CHARS = 1_000;
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * Markdown PR body of a session handoff. Capped at {@link MAX_PR_BODY} (#1294): a long
+ * session's step list and pinned notes are cut from the end ("…and N more steps"), the
+ * header, summary, design check and screenshots are always kept. Designer text is
+ * {@link safeText} so it can't break the body's markdown or ping anyone.
+ */
+export function sessionPrBody(input: SessionPrBodyInput): string {
+  const parts: PrBodyPart[] = [];
+  const n = input.steps.length;
+  const left = input.excluded.length;
+  parts.push([
+    "## Design handoff from Inspa",
+    "",
+    `**Session:** ${safeText(clipText(oneLine(input.name), 200))} · ${plural(n, "step")}` +
+      (left ? ` (${plural(left, "step")} left out by the designer)` : ""),
+    "",
+    // Tickets (#1359): a session started from an issue closes it when its PR merges.
+    ...(input.closes !== undefined && Number.isInteger(input.closes) && input.closes > 0 ? [`Closes #${input.closes}`, ""] : []),
+    "## Steps",
+    "",
+  ]);
+  parts.push({
+    items: input.steps.map((s, i) => {
+      const lines = [`${i + 1}. ${safeText(clipText(s.text, MAX_STEP_TEXT_CHARS))}`];
+      if (s.kind === "tokens") lines.push("   - **Design-system change:** edits the shared tokens, so it affects every screen that uses them.");
+      if (s.element) lines.push(`   - Element: \`${s.element}\``);
+      if (s.forced) lines.push(`   - Designed the ${s.forced} state (the page's requests were ${s.forced === "loading" ? "held" : "answered with an error"} by Inspa).`);
+      lines.push(`   - Files: ${s.files.length ? s.files.map((f) => `\`${f}\``).join(", ") : "_none_"}`);
+      return lines;
+    }),
+    more: (k) => ["", `_…and ${plural(k, "more step")} (see History in Inspa)_`],
+  });
+  const lines: string[] = [""];
+  if (input.promoted?.length) {
+    lines.push("## New pages", "");
+    lines.push("Prototype screens made in Inspa, promoted to real page files. Wire each route into the app's router if it isn't picked up automatically.", "");
+    for (const p of input.promoted) {
+      lines.push(`- \`${p.file}\` → route \`${p.route}\` (from prototype \`${p.slug}\`)`);
+      if (p.unresolvedLinks.length)
+        lines.push(`  - Links to prototypes that weren't handed off: ${p.unresolvedLinks.map((x) => `\`/__inspa/proto/${x}\``).join(", ")}`);
+    }
+    lines.push("");
+  }
+  if (input.designerScope) lines.push(...designerScopeSection(input.designerScope, input.steps.flatMap((s) => s.files)), "");
+  const pinned = designerNotesSection(
+    (input.pinnedNotes ?? []).map((note) => ({ ...note, text: safeText(clipText(oneLine(note.text), MAX_STEP_TEXT_CHARS)) })),
+  );
+  if (pinned.length) {
+    // ["## Designer notes", "", header, rule, ...rows, ""]
+    parts.push(lines.concat(pinned.slice(0, 4)));
+    parts.push({ items: pinned.slice(4, -1).map((row) => [row]), more: (k) => [`| | | | _…and ${plural(k, "more note")} (see Notes in Inspa)_ |`] });
+    lines.length = 0;
+    lines.push("");
+  }
+  lines.push("**Designer's notes**", "", input.notes?.trim() ? safeText(clipText(input.notes.trim(), MAX_NOTES_CHARS)) : "_None._", "");
+  lines.push(...designCheckSection(input.designCheck), "");
+  lines.push(...flowReportSection(input.flowReports));
+  lines.push("## Before / after", "");
+  parts.push(lines);
+  if (input.screenshotsSkipped !== undefined) {
+    lines.push(`_${skippedScreenshotsNote(input.screenshotsSkipped)}_`, "", PR_FOOTER);
+    return capPrBody(parts);
+  }
+  if (input.screenshotsNotUploaded !== undefined) {
+    lines.push(`_${notUploadedNote(input.screenshotsNotUploaded)}_`, "", PR_FOOTER);
+    return capPrBody(parts);
+  }
+  const byName = new Map(input.screenshots.map((p) => [path.posix.basename(p, ".png"), p]));
+  const link = (p: string, alt: string) =>
+    input.repoUrl
+      ? `![${alt}](${input.repoUrl}/blob/${encodeURI(input.rev ?? input.branch)}/${encodeURI(p)}?raw=true)`
+      : `\`${p}\``;
+  // The element close-ups first, then the screens (#1369); the file names keep each shot's own number.
+  const ordered = input.shots.map((shot, i) => ({ shot, i })).sort((x, y) => Number(!!y.shot.selector) - Number(!!x.shot.selector));
+  ordered.forEach(({ shot, i }) => {
+    const el = !!shot.selector;
+    const b = byName.get(shotName(i, "before", el));
+    const a = byName.get(shotName(i, "after", el));
+    if (!b && !a) return;
+    lines.push(`### ${oneLine(shot.label)}`, "", "| Before (base) | After |", "| --- | --- |");
+    lines.push(`| ${b ? link(b, `before: ${shot.label}`) : shot.beforeUrl === undefined ? "_new screen_" : "—"} | ${a ? link(a, `after: ${shot.label}`) : "—"} |`, "");
+  });
+  lines.push(input.storage ?? `Screenshots are committed on \`${input.branch}\`:`, "");
+  for (const p of input.screenshots) lines.push(`- \`${p}\``);
+  lines.push("", PR_FOOTER);
+  return capPrBody(parts);
+}
+
+export interface SessionCheckOptions {
+  /** Branch the PR would target, e.g. `main` (an `origin/` prefix is stripped), as for {@link handoffSession}. */
+  baseRef: string;
+  /** Steps the designer unticked; the check covers the remaining ones. */
+  exclude?: number[];
+  /** Git remote. Default `origin`. */
+  remote?: string;
+  run?: CommandRunner;
+  tokens?: TokenInput;
+}
+
+/**
+ * The design-system check a session handoff would write into the PR body (#452), without
+ * handing off: the ticked steps' final tree is committed (dangling: no ref, no checkout,
+ * no index) on the session's base, exactly like the handoff branch, and the same
+ * {@link checkBranch} runs on it. The working tree and the session are never changed.
+ * Throws {@link HandoffError} like {@link handoffSession} when there's nothing to check,
+ * and `SessionConflictError` when an unticked step is needed by a later one.
+ */
+export async function sessionDesignCheck(session: Session, opts: SessionCheckOptions): Promise<DesignCheck> {
+  const run = opts.run ?? defaultRunner;
+  const remote = opts.remote ?? "origin";
+  const root = session.root;
+  const base = opts.baseRef.replace(new RegExp(`^(refs/remotes/)?${remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`), "");
+  if (session.cur < 1) throw new HandoffError("This session has no steps yet; make an edit before handing off.");
+  const excluded = [...new Set(opts.exclude ?? [])];
+  if (Array.from({ length: session.cur }, (_, i) => i + 1).every((n) => excluded.includes(n)))
+    throw new HandoffError("Every step is unticked; tick at least one step to hand off.");
+  const copy = excluded.length ? await withoutSteps(session, excluded) : session;
+  const tree = await checkpointTree(copy, copy.cur);
+  const r = await run(
+    "git",
+    ["-c", "user.name=Inspa", "-c", "user.email=inspa@localhost", "commit-tree", tree, "-p", session.base, "-m", "Inspa design check"],
+    { cwd: root },
+  );
+  if (r.code !== 0) return { error: `git commit-tree failed: ${(r.stderr || r.stdout).trim()}` };
+  return checkBranch({ root, branch: r.stdout.trim(), baseRef: opts.baseRef, base, remote, run, tokens: opts.tokens });
+}
+
+/**
+ * Hand off a whole session: build `inspa/<slug>` from the session's current
+ * checkpoint (minus `exclude`d steps), then screenshots → push → one draft PR.
+ * The working tree and the session are left exactly as they were.
+ */
+export async function handoffSession(session: Session, opts: SessionHandoffOptions): Promise<SessionHandoffResult> {
+  const run = opts.run ?? defaultRunner;
+  const shoot = opts.screenshot ?? playwrightScreenshotter;
+  const remote = opts.remote ?? "origin";
+  const root = session.root;
+  const base = opts.baseRef.replace(new RegExp(`^(refs/remotes/)?${remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`), "");
+  const branch = opts.branch ?? `inspa/${handoffSlug(session.name)}`;
+  const git = async (...args: string[]) => {
+    const r = await run("git", args, { cwd: root });
+    if (r.code !== 0) throw new HandoffError(`git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
+    return r.stdout.trim();
+  };
+
+  if (session.cur < 1) throw new HandoffError("This session has no steps yet; make an edit before handing off.");
+  const excluded = [...new Set(opts.exclude ?? [])].sort((a, b) => a - b);
+  const kept = Array.from({ length: session.cur }, (_, i) => i + 1).filter((n) => !excluded.includes(n));
+  if (kept.length === 0) throw new HandoffError("Every step is unticked; tick at least one step to hand off.");
+
+  // Unticked steps come out of a detached copy; the live session is never changed.
+  const copy = excluded.length ? await withoutSteps(session, excluded) : { ...session, checkpoints: session.checkpoints.slice(0, session.cur + 1) };
+  // A step's prototype files are listed as the page they become, or not at all when they stay local.
+  const promotedFile = new Map((opts.prototypes ?? []).map((p) => [`${PROTOTYPES_DIR}/${p.slug}.tsx`, p.file]));
+  const mapProtoFiles = (files: string[]) =>
+    [...new Set(files.flatMap((f) => (f.startsWith(`${PROPOSALS_DIR}/`) ? [] : f.startsWith(`${PROTOTYPES_DIR}/`) ? (promotedFile.has(f) ? [promotedFile.get(f)!] : []) : [f])))];
+  const steps: SessionStep[] = [];
+  for (let i = 1; i <= copy.cur; i++) {
+    const cp = copy.checkpoints[i]!;
+    const element = stepElement(cp);
+    const forced = forcedRequestState(cp.route);
+    steps.push({
+      n: kept[i - 1]!,
+      kind: cp.kind,
+      text: stepText(cp),
+      ...(element ? { element } : {}),
+      ...(forced ? { forced } : {}),
+      files: mapProtoFiles(await changedFiles(copy, i - 1, i)),
+    });
+  }
+
+  let scope: DesignerScope | undefined;
+  try {
+    scope = designerScope(root);
+  } catch {
+    scope = undefined; // a broken config is reported by every edit; don't block the handoff over it
+  }
+
+  const baseTree = await git("rev-parse", `${session.base}^{tree}`);
+  // Prototype screens (#437): out of every tree, except the promoted ones at their page file.
+  const promoteList = opts.prototypes ?? [];
+  let promoted: PromotedPrototype[] = [];
+  const branchTree = async (n: number) => {
+    const r = await promotePrototypesInTree(root, await checkpointTree(copy, n), promoteList, { skipMissing: n !== copy.cur }).catch((e: unknown) => {
+      throw e instanceof PrototypePromotionError ? new HandoffError(e.message) : e;
+    });
+    if (n === copy.cur) promoted = r.promoted;
+    return r.tree;
+  };
+  const finalTree = await branchTree(copy.cur);
+  if (finalTree === baseTree) throw new HandoffError("The ticked steps change nothing compared with the base; nothing to hand off.");
+
+  // Refuse to move a branch that's checked out anywhere (it would desync that working tree).
+  const worktrees = await git("worktree", "list", "--porcelain");
+  if (worktrees.split("\n").includes(`branch refs/heads/${branch}`)) {
+    throw new HandoffError(`Branch "${branch}" is checked out; switch away from it (or pass another branch name) and retry.`);
+  }
+
+  // Build the branch from trees only: no checkout, no index, no working-tree writes.
+  const cfg = async (key: string, fallback: string) => {
+    const r = await run("git", ["config", key], { cwd: root });
+    return r.code === 0 && r.stdout.trim() ? r.stdout.trim() : fallback;
+  };
+  const who = ["-c", `user.name=${await cfg("user.name", "Inspa")}`, "-c", `user.email=${await cfg("user.email", "inspa@localhost")}`];
+  const title = opts.title?.trim() ? prTitle(opts.title) : prTitle(session.name);
+  const commits: string[] = [];
+  let parent = session.base;
+  const commit = async (tree: string, msg: string) => {
+    parent = await git(...who, "commit-tree", tree, "-p", parent, "-m", msg);
+    commits.push(parent);
+  };
+  if (opts.commitPerStep) {
+    let prevTree = baseTree;
+    const startTree = await branchTree(0);
+    if (startTree !== prevTree) {
+      await commit(startTree, "Session start: changes that were already in the working tree");
+      prevTree = startTree;
+    }
+    for (let i = 1; i <= copy.cur; i++) {
+      const tree = i === copy.cur ? finalTree : await branchTree(i);
+      if (tree === prevTree) continue;
+      await commit(tree, prTitle(steps[i - 1]!.text));
+      prevTree = tree;
+    }
+  } else {
+    const list = steps.map((s, i) => `${i + 1}. ${s.text}${s.element ? ` (${s.element})` : ""}`).join("\n");
+    await commit(finalTree, `${title}\n\nInspa session "${oneLine(session.name)}":\n${list}`);
+  }
+  await git("update-ref", `refs/heads/${branch}`, parent);
+
+  const designCheck = await checkBranch({ root, branch, baseRef: opts.baseRef, base, remote, run, tokens: opts.tokens });
+  const shots =
+    opts.shots ??
+    (opts.beforeUrl && opts.afterUrl ? sessionShots(copy.checkpoints.slice(1), opts.beforeUrl, opts.afterUrl) : []);
+
+  const result = await deliver({
+    root,
+    branch,
+    base,
+    remote,
+    run,
+    shoot: shots.length
+      ? shoot
+      : async () => {
+          throw new ScreenshotsUnavailableError("no preview URLs were given");
+        },
+    gh: opts.gh,
+    ...(opts.existingPr ? { existingPr: opts.existingPr } : {}),
+    commitMode: false,
+    title,
+    designCheck,
+    requests: (shot) => {
+      const reqs: ScreenshotRequest[] = [];
+      shots.forEach((s, i) => {
+        for (const side of ["before", "after"] as const) {
+          if (side === "before" && s.beforeUrl === undefined) continue;
+          const el = !!s.selector;
+          reqs.push({
+            url: side === "before" ? s.beforeUrl! : s.afterUrl,
+            pageFile: shot(shotName(i, side, false)),
+            ...(el ? { selector: s.selector!, elementFile: shot(shotName(i, side, true)), elementOnly: true } : {}),
+          });
+        }
+      });
+      return reqs;
+    },
+    body: (parts) => sessionPrBody({ ...parts, name: session.name, steps, excluded, notes: opts.notes, pinnedNotes: opts.pinnedNotes, shots, branch, promoted, ...(scope ? { designerScope: scope } : {}), ...(opts.flowReports?.length ? { flowReports: opts.flowReports } : {}), ...(opts.closes !== undefined ? { closes: opts.closes } : {}) }),
+  });
+  return { ...result, steps, excluded, commits, promoted };
+}

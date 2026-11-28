@@ -1,0 +1,194 @@
+/**
+ * Component proposals (Ink's Scratch rule; core's proposals.ts): Make component writes a proposal
+ * in `.inspa/proposals/` instead of the repo, and Promote is the one way it becomes code.
+ *
+ *   GET  /api/proposals                              → { proposals: ProposalInfo[] }
+ *   POST /api/proposals { src, name, route? }        → { ok, proposal, files, message, step }
+ *   POST /api/proposals/rename { name, to }          → { ok, proposal, files, message, step }
+ *   POST /api/proposals/discard { name }             → { ok, name, files, message, step }
+ *   GET  /api/proposals/matches?name=X               → { matches: ProposalSpot[] } (other spots with the same markup)
+ *   POST /api/proposals/promote { name, also?, route? }
+ *        → { ok, name, componentFile, file, src, spots, files, diffs, message, step }
+ *
+ * No agent runs here: create is core's deterministic extraction written to the proposal file,
+ * and promote finds the markup again and swaps it. Iterating a proposal (Add variant) is an
+ * ordinary agent edit (`POST /api/edit`) on its file. Each write is one session step (the session
+ * tracks `.inspa/proposals` like prototypes, and the handoff leaves the folder out), so Undo
+ * works; only Promote's step changes the app. Refusals answer 422 `{ ok: false, reason, error }`
+ * (`invalid-name`, `exists`, `not-found`, `moved`, `unsafe`, `invalid`); busy is 409.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  checkpoint,
+  createProposal,
+  discardProposal,
+  handEditedFiles,
+  historyStep,
+  isEditRunning,
+  listProposals,
+  promoteProposal,
+  proposalMatches,
+  ProposalError,
+  recordEdit,
+  renameProposal,
+  snapshot,
+} from "@inspa/core";
+import type { EditApiOptions } from "./edit-api.js";
+import { parseRoute } from "./edit-routes/request.js";
+import { BadRequest, editState, readBody, sendJson } from "./edit-routes/shared.js";
+import { failure } from "./scope-refusal.js";
+
+const MAX_ALSO = 50;
+
+export function createProposalsApi(opts: EditApiOptions) {
+  const st = editState(opts);
+
+  /** Runs `write` as one step: busy check, hand edits first, then a checkpoint (or an undo point without a session). */
+  async function step<T extends { files: string[] }>(
+    res: ServerResponse,
+    meta: { prompt: string; summary: string; src?: string; component?: string; route?: string },
+    write: () => Promise<T>,
+  ): Promise<void> {
+    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
+    }
+    st.busy = true;
+    try {
+      const session = await opts.session?.ensure().catch(() => undefined);
+      if (session) {
+        try {
+          if ((await handEditedFiles(session)).length) await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+        } catch {
+          /* best effort */
+        }
+      }
+      const snap = session ? undefined : await snapshot(opts.root).catch(() => undefined);
+      let result: T;
+      try {
+        result = await write();
+      } catch (e) {
+        if (e instanceof ProposalError) return sendJson(res, 422, { ok: false, error: e.message, reason: e.reason });
+        throw e;
+      }
+      st.history.add(historyStep({ prompt: meta.prompt, ...(meta.src ? { src: meta.src } : {}), ...(meta.component ? { component: meta.component } : {}), files: result.files, diffs: (result as { diffs?: never[] }).diffs ?? [] }));
+      let n: number | undefined;
+      if (session) {
+        try {
+          await checkpoint(session, {
+            kind: "component",
+            prompt: meta.prompt,
+            summary: meta.summary,
+            ...(meta.src ? { src: meta.src } : {}),
+            ...(meta.component ? { component: meta.component } : {}),
+            ...(meta.route ? { route: meta.route } : {}),
+          });
+          n = session.cur;
+        } catch {
+          /* written; just not a step */
+        }
+      } else if (snap) {
+        st.lastEdit = await recordEdit(snap).catch(() => undefined);
+      }
+      return sendJson(res, 200, { ok: true, ...result, message: meta.prompt, ...(n !== undefined ? { step: n } : {}) });
+    } finally {
+      st.busy = false;
+    }
+  }
+
+  async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await readBody(req));
+    } catch {
+      throw new BadRequest("Body must be JSON");
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+    return raw as Record<string, unknown>;
+  }
+  const str = (o: Record<string, unknown>, k: string) => {
+    const v = o[k];
+    if (typeof v !== "string" || !v.trim()) throw new BadRequest(`${k} is required`);
+    return v.trim();
+  };
+
+  async function handle(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<void> {
+    if (path === "/api/proposals" && req.method === "GET") return sendJson(res, 200, { proposals: listProposals(opts.root) });
+    if (path === "/api/proposals/matches" && req.method === "GET") {
+      try {
+        return sendJson(res, 200, { matches: proposalMatches(opts.root, url.searchParams.get("name") ?? "") });
+      } catch (e) {
+        if (e instanceof ProposalError) return sendJson(res, 422, { ok: false, error: e.message, reason: e.reason });
+        throw e;
+      }
+    }
+    if (req.method !== "POST") {
+      res.writeHead(405, { allow: path === "/api/proposals" ? "GET, POST" : "POST", "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Use POST" }));
+      return;
+    }
+    let o: Record<string, unknown>;
+    let route: string | undefined;
+    try {
+      o = await body(req);
+      route = parseRoute(o.route);
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Bad request", reason: "invalid-request" });
+    }
+    try {
+      if (path === "/api/proposals") {
+        const src = str(o, "src");
+        const name = str(o, "name");
+        return step(res, { prompt: `Proposed <${name}> (scratch, not in the repo)`, summary: `Proposal ${name} in .inspa/proposals; the app's source is unchanged`, component: name, ...(route ? { route } : {}) }, async () => {
+          const proposal = await createProposal(opts.root, { src, name });
+          return { proposal, files: [proposal.proposalFile] };
+        });
+      }
+      if (path === "/api/proposals/rename") {
+        const name = str(o, "name");
+        const to = str(o, "to");
+        return step(res, { prompt: `Renamed proposal <${name}> to <${to}>`, summary: "Scratch only", component: to }, async () => {
+          const proposal = await renameProposal(opts.root, name, to);
+          return { proposal, files: [proposal.proposalFile] };
+        });
+      }
+      if (path === "/api/proposals/discard") {
+        const name = str(o, "name");
+        return step(res, { prompt: `Discarded proposal <${name}>`, summary: "Scratch only; the app's source never changed", component: name }, async () => {
+          await discardProposal(opts.root, name);
+          return { name, files: [] as string[] };
+        });
+      }
+      if (path === "/api/proposals/promote") {
+        const name = str(o, "name");
+        const also = o.also === undefined ? [] : o.also;
+        if (!Array.isArray(also) || also.length > MAX_ALSO || also.some((s) => typeof s !== "string" || !s)) throw new BadRequest(`also must be a list of at most ${MAX_ALSO} file:line:col spots`);
+        const meta: { prompt: string; summary: string; src?: string; component: string; route?: string } = {
+          prompt: `Promoted <${name}> to a component`,
+          summary: "Wrote the component and used it in place",
+          component: name,
+          ...(route ? { route } : {}),
+        };
+        return step(res, meta, async () => {
+          const r = await promoteProposal(opts.root, name, { also: also as string[] });
+          // The step points at the new call site and says what was written.
+          meta.src = r.src;
+          meta.summary = `Wrote ${r.componentFile} and used <${name}> in ${r.spots === 1 ? `place of the <${r.tag}> in ${r.file}` : `${r.spots} places`}`;
+          return r;
+        });
+      }
+    } catch (e) {
+      if (e instanceof BadRequest) return sendJson(res, 400, { ok: false, error: e.message, reason: "invalid-request" });
+      throw e;
+    }
+    sendJson(res, 404, { ok: false, error: `No route ${path}` });
+  }
+
+  return function route(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (path !== "/api/proposals" && !path.startsWith("/api/proposals/")) return false;
+    const url = new URL(req.url ?? path, "http://localhost");
+    handle(req, res, path, url).catch((e: unknown) => {
+      if (!res.headersSent) sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "proposal-failed" }));
+    });
+    return true;
+  };
+}

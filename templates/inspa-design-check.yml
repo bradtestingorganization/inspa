@@ -1,0 +1,63 @@
+# Inspa Design Check: one sticky comment on every pull request that flags hard-coded
+# colours and px spacing the PR *adds* instead of using your design tokens.
+#
+# Copy this file to .github/workflows/inspa-design-check.yml in YOUR app's repo.
+# Guide: https://github.com/kaiserarg/inspa#design-check-in-ci
+#
+# Needs `inspa` in your app's devDependencies (so `npx inspa` resolves locally).
+# Edit APP_DIR if your app (the folder with your tokens) isn't the repo root.
+name: Inspa Design Check
+
+on:
+  pull_request:
+    paths:
+      - "**/*.css"
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "**/tokens.json"
+      - "**/inspa.config.json"
+
+# Least privilege: read the code, write the one PR comment. Nothing else.
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: inspa-design-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  APP_DIR: .
+
+jobs:
+  design-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the check diffs against the merge-base with the PR's base branch
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run the Design Check and update the PR comment
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.base_ref }} # passed via env, never interpolated into the script
+        # --comment creates or updates ONE sticky comment (unchanged results aren't re-posted).
+        # Add `--fail-on error` to fail the check on off-palette colours, `--fail-on warn` on any finding.
+        run: npx inspa check --base "origin/$BASE_REF" --format json --comment > "$RUNNER_TEMP/inspa-check.json"
+
+      - name: Keep the JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inspa-design-check
+          path: ${{ runner.temp }}/inspa-check.json
+          if-no-files-found: ignore

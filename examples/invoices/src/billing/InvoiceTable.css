@@ -1,0 +1,39 @@
+.invoice-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-md);
+}
+
+.invoice-table th {
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-surface-muted);
+  color: var(--color-ink-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+}
+
+.invoice-table td {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+.invoice-table__num {
+  font-family: var(--font-mono);
+  text-align: right;
+}
+
+.invoice-table th.invoice-table__num {
+  font-family: var(--font-sans);
+  text-align: right;
+}
+
+.invoice-table__customer {
+  font-weight: var(--font-weight-medium);
+}
+
+.invoice-table__id {
+  color: var(--color-ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}

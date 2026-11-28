@@ -1,0 +1,8 @@
+{
+  "name": "admin",
+  "projectType": "application",
+  "targets": {
+    "build": { "executor": "@nx/next:build" },
+    "dev": { "executor": "nx:run-commands", "options": { "command": "next dev -p 4300", "cwd": "apps/admin" } }
+  }
+}

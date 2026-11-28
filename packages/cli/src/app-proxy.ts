@@ -1,0 +1,200 @@
+/**
+ * How `inspa` opens the customer's app (#1424, zero-config install): directly, as before, or
+ * through the local proxy (./proxy/index.ts) that puts the Inspa overlay into the page.
+ *
+ * ## The rule (`chooseAppProxy`)
+ * 1. `--no-proxy`: direct. `--proxy`: through the proxy. A flag always wins.
+ * 2. No flag, and the project's `vite.config.*` imports `@inspa/vite-plugin` (or its
+ *    `next.config.*` imports `@inspa/next`): direct. The build plugin already puts the overlay
+ *    in the page, so such a project runs exactly as it did before the proxy existed.
+ * 3. No flag and no plugin: through the proxy. This is the "no config edit" default.
+ * 4. No flag, but the proxy cannot serve this app (an `https:` dev server, or a CLI without its
+ *    built overlay modules): direct, with one line saying why. With `--proxy` that is an error.
+ *
+ * The check in 2 reads the config source with comments removed; it does not run it. If it is ever
+ * wrong in the "proxy" direction nothing breaks: the proxy leaves a page that already loads the
+ * plugin's client alone, so there is one overlay, never two.
+ *
+ * ## What is proxied (`openApp`)
+ * The choice is made once per run, for the project folder, and holds for every dev server of that
+ * run: the app itself, and the servers started for options, compare-with-main, base previews and
+ * component previews (`startDevServer`, handed to the variants API). Each gets its own proxy in
+ * front of its own URL, with its own worktree as the overlay's `root`, and callers only ever see
+ * the proxy's URL. Stopping a server closes its proxy; `close()` closes whatever is left.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { DevServerStarter } from "@inspa/core";
+import { findNextConfig, findViteConfig, frameworkDevServer } from "./devserver.js";
+import { defaultOverlayDir, startProxy, type ProxyHandle } from "./proxy/index.js";
+import { noteRuntimeSession } from "@inspa/core";
+import { isStaticProject } from "./static/project.js";
+import { startStaticServer } from "./static/server.js";
+
+/** Options, compare-with-main and base previews of an HTML/CSS project: its own static server per worktree. */
+export const staticDevServer = (): DevServerStarter => async ({ cwd }) => {
+  const served = await startStaticServer({ root: cwd });
+  return { url: served.url, stop: served.close };
+};
+
+/** The packages whose import in the project's config means "the overlay is already in the page". */
+const PLUGIN_PACKAGES = /["'`]@inspa\/(?:vite-plugin|next)["'`]/;
+
+/** `source` without block and line comments (string contents are kept; the `//` of a URL is not a comment). */
+export function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+}
+
+/** Whether the project in `cwd` already has the Inspa build plugin in its Vite or Next config. */
+export function pluginConfigured(cwd: string): boolean {
+  const config = findViteConfig(cwd) ?? findNextConfig(cwd);
+  if (!config) return false;
+  try {
+    return PLUGIN_PACKAGES.test(stripComments(readFileSync(config, "utf8")));
+  } catch {
+    return false;
+  }
+}
+
+export interface AppProxyChoice {
+  proxy: boolean;
+  /** Why: a flag decided, the plugin was found, or the default applied. */
+  because: "flag" | "plugin" | "default";
+}
+
+/** Rules 1 to 3 above. `flag` is `--proxy` (true), `--no-proxy` (false) or undefined. */
+export function chooseAppProxy(cwd: string, flag: boolean | undefined): AppProxyChoice {
+  if (flag !== undefined) return { proxy: flag, because: "flag" };
+  return pluginConfigured(cwd) ? { proxy: false, because: "plugin" } : { proxy: true, because: "default" };
+}
+
+/** Why the proxy cannot be put in front of `devUrl`, or undefined when it can (rule 4). */
+export function proxyObstacle(devUrl: string, overlayDir: string = defaultOverlayDir()): string | undefined {
+  let protocol: string;
+  try {
+    protocol = new URL(devUrl).protocol;
+  } catch {
+    return `"${devUrl}" is not a URL`;
+  }
+  if (protocol !== "http:") return `the proxy only supports http: dev servers (got ${devUrl})`;
+  if (!existsSync(join(overlayDir, "client.js"))) return `the overlay modules are not built (no ${join(overlayDir, "client.js")})`;
+  return undefined;
+}
+
+export interface OpenAppOptions {
+  /** The project folder. */
+  cwd: string;
+  /** URL of the app's dev server (started by Inspa or attached with `--url`). */
+  devUrl: string;
+  /** `--proxy` / `--no-proxy`; undefined picks by the rule above. */
+  proxy?: boolean | undefined;
+  out: (text: string) => void;
+  /** The starter to put proxies in front of (default: `frameworkDevServer()`). Tests inject one. */
+  startDevServer?: DevServerStarter;
+  /** Directory of the built overlay modules (default: the CLI's own). Tests inject one. */
+  overlayDir?: string;
+  /** `--keep-headers` (#1448): the proxy passes the app's X-Frame-Options and CSP through unchanged. */
+  keepHeaders?: boolean | undefined;
+}
+
+export interface OpenedApp {
+  /** The URL to load the app from: the proxy's, or `devUrl` itself when not proxied. */
+  url: string;
+  proxied: boolean;
+  /** Set when proxied: starts a dev server with a proxy in front of it and returns the proxy's URL. */
+  startDevServer?: DevServerStarter;
+  /** Close every proxy still open. Safe to call more than once. */
+  close: () => Promise<void>;
+  /**
+   * Tell the proxies the Inspa UI's port once its server is up (#1448): the app's pages may then be
+   * framed by that exact origin only. Until then they may be framed by any page on this machine.
+   */
+  frameUi: (port: number) => void;
+}
+
+/** Decide how the app is opened and, when it goes through the proxy, start that proxy. */
+export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
+  const { cwd, devUrl, out } = options;
+  const choice = chooseAppProxy(cwd, options.proxy);
+  const direct: OpenedApp = { url: devUrl, proxied: false, close: async () => undefined, frameUi: () => undefined };
+  if (!choice.proxy) return direct;
+
+  const overlayDir = options.overlayDir ?? defaultOverlayDir();
+  const obstacle = proxyObstacle(devUrl, overlayDir);
+  if (obstacle) {
+    if (choice.because === "flag") throw new Error(`--proxy can't be used here: ${obstacle}.`);
+    out(`Opening your app directly, without the Inspa proxy: ${obstacle}.\n`);
+    return direct;
+  }
+
+  // Framing headers (#1448): one line the first time the proxy changes a page's headers, naming what it changed.
+  let told = false;
+  const onHeadersAdjusted = (changes: string[]): void => {
+    if (told) return;
+    told = true;
+    out(`Inspa proxy: so the canvas can show your app, its page headers were adjusted in dev only (${changes.join("; ")}); --keep-headers turns this off\n`);
+  };
+  // Webpack runtime edits (#1614): one line the first time a page's Subresource Integrity turns them off.
+  let toldEdits = false;
+  const onRuntimeEditsOff = (why: string): void => {
+    if (toldEdits) return;
+    toldEdits = true;
+    out(`Inspa proxy: elements of this webpack app can't be selected without the plugin: ${why}. The page itself is served unchanged.\n`);
+  };
+  let uiPort: number | undefined;
+  const open = new Set<ProxyHandle>();
+  /** Per proxy: takes back what `noteRuntimeSession` said about its root. */
+  const sessions = new Map<ProxyHandle, () => void>();
+  const front = async (target: string, root: string): Promise<ProxyHandle> => {
+    const proxy = await startProxy({ target, root, overlayDir, keepHeaders: options.keepHeaders, onHeadersAdjusted, onRuntimeEditsOff, uiPort: () => uiPort });
+    open.add(proxy);
+    // No plugin in this project's config: the page's source locations are read at run time, and the
+    // edit routes then take no location on trust (./source-rev.ts, #1422).
+    // An HTML/CSS project's static server stamps each element from the file as it is on disk, as the plugin does.
+    if (!pluginConfigured(root) && !isStaticProject(root)) sessions.set(proxy, noteRuntimeSession(root));
+    return proxy;
+  };
+  const shut = (proxy: ProxyHandle): Promise<void> => {
+    sessions.get(proxy)?.();
+    sessions.delete(proxy);
+    return open.delete(proxy) ? proxy.close() : Promise.resolve();
+  };
+
+  const main = await front(devUrl, cwd);
+  // The path and query of the dev server's URL (`--url http://localhost:5173/app`) stay as given.
+  const given = new URL(devUrl);
+  const url = `${main.url}${given.pathname}${given.search}`;
+  out(
+    choice.because === "flag"
+      ? `Opening it through the Inspa proxy at ${main.url} (--proxy)\n`
+      : `Opening it through the Inspa proxy at ${main.url} (no Inspa plugin in this project's config; --no-proxy opens it directly)\n`,
+  );
+  if (main.adjustsHeaders) {
+    out(
+      "The proxy lets the canvas frame your app: on its pages it removes X-Frame-Options, limits CSP frame-ancestors to this machine and allows only the Inspa script in script-src (--keep-headers turns this off)\n",
+    );
+  }
+
+  const inner = options.startDevServer ?? (isStaticProject(cwd) ? staticDevServer() : frameworkDevServer());
+  const startDevServer: DevServerStarter = async (opts) => {
+    const server = await inner(opts);
+    let proxy: ProxyHandle;
+    try {
+      proxy = await front(server.url, opts.cwd);
+    } catch (e) {
+      await server.stop();
+      throw e;
+    }
+    return { url: proxy.url, stop: () => Promise.all([shut(proxy), server.stop()]).then(() => undefined) };
+  };
+
+  return {
+    url,
+    proxied: true,
+    startDevServer,
+    close: () => Promise.all([...open].map(shut)).then(() => undefined),
+    frameUi: (port) => {
+      uiPort = port;
+    },
+  };
+}

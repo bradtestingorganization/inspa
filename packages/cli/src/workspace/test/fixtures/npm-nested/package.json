@@ -1,0 +1,9 @@
+{
+  "name": "nested-repo",
+  "private": true,
+  "workspaces": [
+    "apps/*/*",
+    "packages/**",
+    "!packages/legacy/**"
+  ]
+}

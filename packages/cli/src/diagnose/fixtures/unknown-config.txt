@@ -1,0 +1,16 @@
+
+> dev:typo
+> vite --config scripts/typo.mjs
+
+[31mfailed to load config from /Users/dev/team-app/scripts/typo.mjs[39m
+[31merror when starting dev server:
+ReferenceError: react is not defined
+    at file:///Users/dev/team-app/node_modules/.vite-temp/typo.mjs.timestamp-1794687469517-59832d790de81.mjs:3:44
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async loadConfigFromBundledFile (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:36166:12)
+    at async bundleAndLoadConfigFile (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:36054:17)
+    at async loadConfigFromFile (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:36021:42)
+    at async resolveConfig (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:35670:22)
+    at async _createServer (file:///Users/dev/team-app/node_modules/vite/dist/node/chunks/config.js:25612:67)
+    at async CAC.<anonymous> (file:///Users/dev/team-app/node_modules/vite/dist/node/cli.js:572:18)[39m

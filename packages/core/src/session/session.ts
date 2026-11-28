@@ -1,0 +1,1041 @@
+/**
+ * Sessions (#204): a designer's chain of edits as numbered checkpoints, with
+ * undo / redo / goTo, per-step diffs, and "drop a step".
+ *
+ *   const s = await createSession(root, { name: "Invoice polish" }); // checkpoint 0 = start state
+ *   await agent.run(...);  await checkpoint(s, { kind: "prompt", prompt });  // 1
+ *   await agent.run(...);  await checkpoint(s, { kind: "prompt", prompt });  // 2
+ *   await undo(s);          // working tree back to checkpoint 1
+ *   await dropStep(s, 1);   // later checkpoints rebuilt without step 1
+ *
+ * Storage: every checkpoint is a git commit of the whole working tree under `root`
+ * (tracked + untracked, minus ignored files), built with a temporary index
+ * (`GIT_INDEX_FILE`) and `git commit-tree`. Checkpoint 0 is the working tree when the
+ * session started, and its parent is the base commit (HEAD at that moment). The
+ * private ref `refs/inspa/sessions/<id>` points at the newest checkpoint so the
+ * commits survive `git gc`. HEAD, the user's index, branches and stashes are never
+ * touched. Metadata (prompts, kinds, the current position) lives in
+ * `<root>/.inspa/sessions/<id>.json`, which `.inspa/` already ignores.
+ *
+ * Moving between checkpoints rewrites only the files that differ, and refuses
+ * ({@link SessionConflictError}) when any of them was edited by hand since the
+ * current checkpoint, so it never clobbers the designer's own work. All git calls
+ * go through `spawn` with argument arrays (no shell), so paths with spaces are safe.
+ */
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { buildFileDiff, MAX_DIFF_FILE_BYTES, MAX_DIFF_FILES, type FileDiff } from "../edit/diff.js";
+import { writeFileAtomic } from "../atomic-write.js";
+import { ensureScratchDir } from "../scratch.js";
+import { PROPOSALS_DIR, PROTOTYPES_DIR, repoPaths } from "../edit/git.js";
+import { isEditRunning } from "../edit/run.js";
+import type { AgentUsage } from "../agent/types.js";
+import type { EditTiming } from "../edit/timing.js";
+import { LEGACY_STATE } from "../legacy-names.js";
+
+export type CheckpointKind = "prompt" | "inspector" | "variant" | "manual" | "text" | "move" | "tokens" | "insert" | "swap" | "duplicate" | "delete" | "component" | "revert";
+
+export interface CheckpointInput {
+  kind: CheckpointKind;
+  /** The designer's prompt, for `prompt` / `variant` checkpoints (a description of the change for `text`). */
+  prompt?: string;
+  /** Source location the edit targeted, e.g. `src/App.tsx:12`. */
+  src?: string;
+  component?: string;
+  /** Multi-select (#257, #277): the other elements the same edit ran on, besides `src`. */
+  also?: Array<{ src: string; component?: string }>;
+  /** Select matching (#445): how many elements the edit covered, when more than its sources. */
+  count?: number;
+  summary?: string;
+  /** The app route the designer was on when the step was made (#264), e.g. `/invoices?state=empty`. */
+  route?: string;
+  /** #524: the model the agent ran on for this step (`default` = the provider's default). */
+  model?: string;
+  /** #524: how long the agent took for this step, in ms. */
+  elapsedMs?: number;
+  /**
+   * What the agent run(s) behind this step cost (#995): tokens, and dollars where the provider
+   * reports them. Persisted with the step for History to show later. Absent for non-agent steps.
+   */
+  usage?: AgentUsage;
+  /**
+   * Direct write (#1373): the step came from a typed request that Inspa wrote itself, with no
+   * agent. History says "Direct write" where an agent step names its model.
+   */
+  direct?: true;
+  /**
+   * Where the edit's time went (#1372): queued, agent started, first tool call, first write,
+   * agent finished, step recorded, hot reload seen, and the model and mode. See ../edit/timing.ts.
+   */
+  timing?: EditTiming;
+}
+
+export interface Checkpoint extends CheckpointInput {
+  /** Commit id of this checkpoint (a commit on `refs/inspa/sessions/<id>`). */
+  sha: string;
+  /** ISO timestamp. */
+  at: string;
+  /** Starred change (#1378): the designer's one-line reason. Shown on the session's card. */
+  star?: string;
+}
+
+/**
+ * The session's last handoff (#1378), recorded by {@link recordHandoff}. The session's status
+ * (Draft, In review, Approved, Shipped) is read from it and from the PR's state, never typed.
+ */
+export interface SessionHandoffRecord {
+  /** The handoff branch, e.g. `inspa/invoice-polish`. */
+  branch: string;
+  /** The draft PR, when `gh` opened one. */
+  prUrl?: string;
+  /** The PR's number, read from `prUrl`. */
+  prNumber?: number;
+  /** The step the session was at when it was handed off. */
+  step: number;
+  /** That step's checkpoint commit: the session changed since the handoff when it is no longer the current one. */
+  sha: string;
+  /** ISO timestamp. */
+  at: string;
+}
+
+export interface Session {
+  id: string;
+  name: string;
+  /** Absolute project root. */
+  root: string;
+  /** HEAD when the session started; checkpoint 0's parent. */
+  base: string;
+  /** The private ref holding the checkpoints. */
+  ref: string;
+  createdAt: string;
+  /** Index of the checkpoint the working tree is at. */
+  cur: number;
+  /** Checkpoint 0 is the start state; later ones are the designer's steps. */
+  checkpoints: Checkpoint[];
+  /** Fork session (#493): the session and step this one was forked from. */
+  forkedFrom?: { id: string; step: number };
+  /** When the canvas last switched to this session (#493); a restart resumes the most recent one. */
+  activeAt?: string;
+  /** The last handoff of this session (#1378); absent = never handed off (a draft). */
+  handoff?: SessionHandoffRecord;
+  /** Edits whose agent ran and changed no file (#1701), newest last, at most `MAX_UNCHANGED_EDITS`. */
+  unchanged?: UnchangedEdit[];
+}
+
+/**
+ * An edit whose agent ran and changed no file (#1701). It makes no step (there is nothing to undo), so
+ * its timing is kept here: where the time of an edit that came to nothing went is worth knowing too.
+ */
+export interface UnchangedEdit {
+  /** ISO timestamp of when it was noted. */
+  at: string;
+  prompt?: string;
+  summary?: string;
+  timing: EditTiming;
+}
+
+/** How many unchanged edits a session keeps. */
+export const MAX_UNCHANGED_EDITS = 20;
+
+/** Thrown when a session operation would overwrite hand edits, or a drop can't be applied. */
+export class SessionConflictError extends Error {
+  readonly files: string[];
+  constructor(files: string[], message?: string) {
+    super(
+      message ??
+        `${files.join(", ")} changed by hand since the current checkpoint. ` +
+          `Checkpoint or revert them first; nothing was changed.`,
+    );
+    this.name = "SessionConflictError";
+    this.files = files;
+  }
+}
+
+/** Where Inspa keeps its private git refs. */
+export const SESSION_REF_ROOT = "refs/inspa/";
+export const SESSION_REF_PREFIX = "refs/inspa/sessions/";
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "Inspa",
+  GIT_AUTHOR_EMAIL: "inspa@localhost",
+  GIT_COMMITTER_NAME: "Inspa",
+  GIT_COMMITTER_EMAIL: "inspa@localhost",
+};
+
+interface GitOpts {
+  env?: Record<string, string>;
+  input?: string | Buffer;
+  /** Exit codes that count as success (default [0]). */
+  ok?: number[];
+}
+
+function git(cwd: string, args: string[], opts: GitOpts = {}): Promise<{ code: number; out: Buffer; err: string }> {
+  return new Promise((done, fail) => {
+    // core.splitIndex=false: temporary index files must be self-contained so they can be cached (#657);
+    // core.untrackedCache=false: no directory-mtime cache carried along in a reused index copy.
+    const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", ...args], {
+      cwd,
+      env: { ...process.env, ...opts.env },
+      stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout?.on("data", (d: Buffer) => out.push(d));
+    child.stderr?.on("data", (d: Buffer) => err.push(d));
+    child.on("error", (e) => fail(new Error(`Could not run git: ${e.message}`)));
+    child.on("close", (code) => {
+      const res = { code: code ?? -1, out: Buffer.concat(out), err: Buffer.concat(err).toString().trim() };
+      if ((opts.ok ?? [0]).includes(res.code)) done(res);
+      else fail(new Error(`git ${args[0]} failed: ${res.err}`));
+    });
+    if (opts.input !== undefined && child.stdin) {
+      child.stdin.on("error", () => undefined); // surfaced via the exit code instead
+      child.stdin.end(opts.input);
+    }
+  });
+}
+
+async function gitText(cwd: string, args: string[], opts?: GitOpts): Promise<string> {
+  return (await git(cwd, args, opts)).out.toString().trim();
+}
+
+interface Repo {
+  /** Repo top level (cwd for path-based git commands). */
+  top: string;
+  /** `root` relative to `top`, forward slashes, "" or ending in "/". */
+  prefix: string;
+}
+
+/** One cached `rev-parse` per root (#657), instead of two spawns per session operation. */
+async function repoOf(root: string): Promise<Repo> {
+  try {
+    return await repoPaths(root);
+  } catch (e) {
+    throw new Error(`git rev-parse failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+}
+
+/** Run `fn` with a fresh temporary index file; the user's index is never used. */
+async function withTempIndex<T>(fn: (env: Record<string, string>) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "inspa-session-"));
+  try {
+    return await fn({ GIT_INDEX_FILE: join(dir, "index") });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Index files git wrote for trees this process built, and the trees of the checkpoint commits it
+ * made (#657). The next checkpoint (or the hand-edit check before undo/redo) starts from the
+ * current checkpoint's tree: copying its cached index into the temporary index file replaces a
+ * `git read-tree` spawn, and the index's stat data lets `git add` skip re-hashing unchanged files.
+ * Git trusts an entry's stat data only when the file is older than the index file itself ("racy
+ * git"), so the copy gets the original index's mtime back, floored to the second: an entry that was
+ * racy against the original stays racy and is content-checked, which catches a same-size hand edit
+ * made in the same timestamp tick as the checkpoint (coarse mtimes, git built without USE_NSEC).
+ */
+interface CachedIndex {
+  bytes: Buffer;
+  /** Original index file's mtime, whole seconds since the epoch. */
+  mtime: number;
+}
+const indexByTree = new Map<string, CachedIndex>();
+const treeByCommit = new Map<string, string>();
+const INDEX_CACHE_MAX = 16;
+const COMMIT_CACHE_MAX = 1024;
+
+function remember<V>(map: Map<string, V>, key: string, value: V, max: number): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > max) map.delete(map.keys().next().value!);
+}
+
+/** Tree id of the working tree under `root`, on top of `parent`'s tree for everything else. */
+async function worktreeTree(root: string, parent: string): Promise<string> {
+  const { top } = await repoOf(root);
+  return withTempIndex(async (env) => {
+    const parentTree = treeByCommit.get(`${top}\0${parent}`);
+    const cached = parentTree === undefined ? undefined : indexByTree.get(`${top}\0${parentTree}`);
+    if (cached) {
+      await writeFile(env.GIT_INDEX_FILE!, cached.bytes);
+      await utimes(env.GIT_INDEX_FILE!, cached.mtime, cached.mtime);
+    } else await git(root, ["read-tree", parent], { env });
+    await git(root, ["add", "-A", "--", "."], { env });
+    await addPrototypes(root, env);
+    await addProposals(root, env);
+    const after = await readFile(env.GIT_INDEX_FILE!).catch(() => undefined);
+    // `git add` leaves an index it didn't change untouched: the bytes we wrote for `parentTree`
+    // still describe exactly that tree, so no `write-tree` is needed (no hand edits, the common case).
+    if (cached && after?.equals(cached.bytes)) return parentTree!;
+    const tree = await gitText(root, ["write-tree"], { env });
+    const [bytes, info] = await Promise.all([
+      readFile(env.GIT_INDEX_FILE!).catch(() => undefined),
+      stat(env.GIT_INDEX_FILE!).catch(() => undefined),
+    ]);
+    if (bytes && info) remember(indexByTree, `${top}\0${tree}`, { bytes, mtime: Math.floor(info.mtimeMs / 1000) }, INDEX_CACHE_MAX);
+    return tree;
+  });
+}
+
+/**
+ * Prototype screens (#436) live in the git-ignored `.inspa/prototypes/`, so `add -A` skips
+ * them; force-add them (and record deletions) so checkpoints, undo/redo and step diffs cover
+ * them like any other file. Nothing else under `.inspa/` is ever added.
+ */
+async function addPrototypes(root: string, env: Record<string, string>): Promise<void> {
+  const names = await readdir(join(root, PROTOTYPES_DIR)).catch(() => undefined);
+  // No folder: nothing to force-add, and `add -A -- .` already staged the deletion of any
+  // tracked prototype (ignore rules only hide untracked files). Saves two spawns per checkpoint (#657).
+  if (!names) return;
+  const onDisk = names.filter((n) => n.endsWith(".tsx"));
+  if (onDisk.length) {
+    await git(root, ["add", "-A", "-f", "--", PROTOTYPES_DIR], { env });
+    return;
+  }
+  const inIndex = (await git(root, ["ls-files", "-z", "--", PROTOTYPES_DIR], { env })).out.toString().split("\0").filter(Boolean);
+  if (onDisk.length === 0 && inIndex.length === 0) return;
+  await git(root, ["add", "-A", "-f", "--", PROTOTYPES_DIR], { env });
+}
+
+/** Component proposals (../proposals.ts) are scratch in `.inspa/proposals/`, tracked like prototypes (the handoff leaves them out). */
+async function addProposals(root: string, env: Record<string, string>): Promise<void> {
+  const names = await readdir(join(root, PROPOSALS_DIR)).catch(() => undefined);
+  if (!names) return;
+  if (!names.some((n) => /\.(?:tsx|json)$/.test(n))) {
+    const inIndex = (await git(root, ["ls-files", "-z", "--", PROPOSALS_DIR], { env })).out.toString().split("\0").filter(Boolean);
+    if (!inIndex.length) return;
+  }
+  await git(root, ["add", "-A", "-f", "--", PROPOSALS_DIR], { env });
+}
+
+async function commitTree(cwd: string, tree: string, parent: string, message: string): Promise<string> {
+  const sha = await gitText(cwd, ["commit-tree", tree, "-p", parent], { env: IDENTITY, input: message + "\n" });
+  remember(treeByCommit, `${(await repoOf(cwd)).top}\0${sha}`, tree, COMMIT_CACHE_MAX);
+  return sha;
+}
+
+interface Change {
+  /** Top-relative path. */
+  path: string;
+  status: string;
+  /** Mode and blob id on the `b` side (`000000` / all zeros when deleted). */
+  mode: string;
+  sha: string;
+}
+
+/** Files under the repo prefix that differ between two commits/trees. */
+async function changes(repo: Repo, a: string, b: string): Promise<Change[]> {
+  if (a === b) return [];
+  // A checkpoint against the working tree's tree: equal trees (no hand edits) need no diff-tree (#657).
+  const treeOf = (x: string) => treeByCommit.get(`${repo.top}\0${x}`) ?? x;
+  if (treeOf(a) === treeOf(b)) return [];
+  // Raw output (`:<mode a> <mode b> <sha a> <sha b> <status>\0<path>\0`) carries the new side's
+  // mode and blob id, so writeFromCommit needs no `ls-tree` of the whole commit (#657).
+  const raw = (await git(repo.top, ["diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", a, b])).out.toString();
+  const parts = raw.split("\0");
+  const out: Change[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, mode = "", , sha = "", status = ""] = (parts[i] ?? "").split(" ");
+    const path = parts[i + 1];
+    if (status && path && path.startsWith(repo.prefix)) out.push({ status: status.charAt(0), path, mode, sha });
+  }
+  return out;
+}
+
+const rel = (repo: Repo, p: string) => p.slice(repo.prefix.length);
+
+/**
+ * Write `files` (top-relative, from {@link changes} into `to`) as they are in commit `to`, each regular file in one atomic
+ * rename (#298, #280). `git checkout-index -f` unlinks the file, creates it empty and then
+ * writes it: the app's Vite dev server can read it in between (undo → an empty module), and its
+ * watcher may drop the follow-up event, so the app stays blank until the file changes again.
+ * Content goes through the repo's checkout filters (eol, smudge) like checkout-index does.
+ * Symlinks and submodules, which can't be renamed into place this way, still use checkout-index.
+ */
+async function writeFromCommit(repo: Repo, to: string, files: Change[]): Promise<void> {
+  const other: string[] = [];
+  for (const { path, mode, sha } of files) {
+    if ((mode !== "100644" && mode !== "100755") || !/^[0-9a-f]+$/.test(sha) || /^0+$/.test(sha)) {
+      other.push(path);
+      continue;
+    }
+    const content = (await git(repo.top, ["cat-file", "--filters", `--path=${path}`, sha])).out;
+    const abs = join(repo.top, path);
+    await mkdir(dirname(abs), { recursive: true });
+    // Keep the file's own permission bits; only the executable bit follows the tree.
+    const had = await stat(abs).then(
+      (st) => st.mode & 0o7777,
+      () => undefined,
+    );
+    const perm = mode === "100755" ? (had ?? 0o644) | 0o111 : had === undefined ? undefined : had & ~0o111;
+    await writeFileAtomic(abs, content, undefined, perm);
+  }
+  if (other.length) {
+    await withTempIndex(async (env) => {
+      await git(repo.top, ["read-tree", to], { env });
+      await git(repo.top, ["checkout-index", "-f", "-z", "--stdin"], { env, input: other.join("\0") + "\0" });
+    });
+  }
+}
+
+/**
+ * Move the working tree from commit `from` to commit `to`, rewriting only the files
+ * that differ. Refuses (no file written) when one of them differs from `from`.
+ */
+async function moveWorktree(s: Session, repo: Repo, from: string, to: string): Promise<void> {
+  const todo = await changes(repo, from, to);
+  if (todo.length === 0) return;
+  const dirty = new Set((await changes(repo, from, await worktreeTree(s.root, from))).map((c) => c.path));
+  const conflicts = todo.filter((c) => dirty.has(c.path)).map((c) => rel(repo, c.path));
+  if (conflicts.length) throw new SessionConflictError(conflicts.sort());
+
+  const write = todo.filter((c) => c.status !== "D");
+  if (write.length) await writeFromCommit(repo, to, write);
+  const rootAbs = resolve(s.root);
+  for (const c of todo.filter((c) => c.status === "D")) {
+    const abs = join(repo.top, c.path);
+    await rm(abs, { force: true });
+    // Remove directories the deletion left empty, up to (not including) the root.
+    for (let d = dirname(abs); resolve(d).startsWith(rootAbs) && resolve(d) !== rootAbs; d = dirname(d)) {
+      try {
+        await rmdir(d);
+      } catch {
+        break;
+      }
+    }
+  }
+}
+
+function sessionsDir(root: string): string {
+  return join(resolve(root), ".inspa", "sessions");
+}
+
+/** Saves in flight per session file: a save waits for the one before it (they share one temp file). */
+const saving = new Map<string, Promise<void>>();
+
+async function save(s: Session): Promise<void> {
+  await ensureScratchDir(s.root);
+  const dir = sessionsDir(s.root);
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `${s.id}.json`);
+  // A step's timing can be updated (#1372: the hot reload was seen) while another save is writing.
+  const write = async () => {
+    const tmp = `${file}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(s, null, 2) + "\n", "utf8");
+    await rename(tmp, file);
+  };
+  const next = (saving.get(file) ?? Promise.resolve()).catch(() => undefined).then(write);
+  saving.set(file, next);
+  try {
+    await next;
+  } finally {
+    if (saving.get(file) === next) saving.delete(file);
+  }
+}
+
+function message(n: number, c: CheckpointInput): string {
+  const what = c.summary ?? c.prompt ?? "";
+  return `inspa checkpoint ${n}: ${c.kind}${what ? ` - ${what}` : ""}`;
+}
+
+function newId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return `${slug || "session"}-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
+}
+
+/** Start a session in `root`. Checkpoint 0 records the current working tree. */
+export async function createSession(root: string, opts: { name: string }): Promise<Session> {
+  const abs = resolve(root);
+  let base: string;
+  try {
+    base = await gitText(abs, ["rev-parse", "--verify", "HEAD^{commit}"]);
+  } catch {
+    throw new Error(`Can't start a session in ${abs}: it needs a git repo with at least one commit.`);
+  }
+  const id = newId(opts.name);
+  const ref = SESSION_REF_PREFIX + id;
+  const start: CheckpointInput = { kind: "manual", summary: "Session start" };
+  const sha = await commitTree(abs, await worktreeTree(abs, base), base, message(0, start));
+  await git(abs, ["update-ref", ref, sha]);
+  const s: Session = {
+    id,
+    name: opts.name,
+    root: abs,
+    base,
+    ref,
+    createdAt: new Date().toISOString(),
+    cur: 0,
+    checkpoints: [{ ...start, sha, at: new Date().toISOString() }],
+  };
+  await save(s);
+  return s;
+}
+
+/** Load a session saved by {@link createSession}. Throws when it's missing or its ref is gone. */
+export async function loadSession(root: string, id: string): Promise<Session> {
+  if (!ID_RE.test(id)) throw new Error(`Invalid session id: ${id}`);
+  const file = join(sessionsDir(root), `${id}.json`);
+  let s: Session;
+  try {
+    s = JSON.parse(await readFile(file, "utf8")) as Session;
+  } catch {
+    throw new Error(`No session ${id} in ${resolve(root)}`);
+  }
+  s.root = resolve(root);
+  // A session saved under an earlier name (#1641, #1674) names its ref under the old prefix. The migration
+  // moves the refs and rewrites the file; if it was interrupted between the two, either name may be the
+  // one that exists, so try the new name first, then the saved one.
+  const old = LEGACY_STATE.find((g) => s.ref.startsWith(g.refPrefix));
+  const candidates = old ? [SESSION_REF_ROOT + s.ref.slice(old.refPrefix.length), s.ref] : [s.ref];
+  for (const ref of candidates) {
+    try {
+      await git(s.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+      s.ref = ref;
+      return s;
+    } catch {
+      /* try the next name */
+    }
+  }
+  throw new Error(`Session ${id}'s checkpoints (${s.ref}) are missing from the repo.`);
+}
+
+/** Rename a session (metadata only; checkpoints are untouched). */
+export async function renameSession(s: Session, name: string): Promise<void> {
+  const clean = name.trim();
+  if (!clean) throw new Error("A session name can't be empty");
+  s.name = clean.slice(0, 120);
+  await save(s);
+}
+
+/** Longest reason kept on a starred change (#1378). */
+export const MAX_STAR_CHARS = 200;
+
+/**
+ * Star step `n` (1..last) with a one-line reason, or remove its star with `null` (#1378).
+ * Metadata only: checkpoints and files are untouched.
+ */
+export async function starStep(s: Session, n: number, reason: string | null): Promise<void> {
+  checkIndex(s, n, 1);
+  const cp = s.checkpoints[n]!;
+  if (reason === null) delete cp.star;
+  else {
+    const clean = reason.replace(/\s+/g, " ").trim().slice(0, MAX_STAR_CHARS);
+    if (!clean) throw new Error("A star needs a one-line reason");
+    cp.star = clean;
+  }
+  await save(s);
+}
+
+/** The PR number in a pull request URL (`…/pull/12`), if any. */
+export function prNumberOf(url: string): number | undefined {
+  const m = /\/pull\/(\d+)(?:[/?#]|$)/.exec(url);
+  return m ? Number(m[1]) : undefined;
+}
+
+/**
+ * Remember that the session was handed off at its current step (#1378): the branch, and the
+ * draft PR when one was opened. A later handoff replaces the record. Metadata only.
+ */
+export async function recordHandoff(s: Session, input: { branch: string; prUrl?: string | null }): Promise<SessionHandoffRecord> {
+  const n = input.prUrl ? prNumberOf(input.prUrl) : undefined;
+  const record: SessionHandoffRecord = {
+    branch: input.branch,
+    ...(input.prUrl ? { prUrl: input.prUrl } : {}),
+    ...(n !== undefined ? { prNumber: n } : {}),
+    step: s.cur,
+    sha: shaOf(s.checkpoints, s.cur),
+    at: new Date().toISOString(),
+  };
+  s.handoff = record;
+  await save(s);
+  return record;
+}
+
+/** All sessions saved under `root`, oldest first. */
+export async function listSessions(root: string): Promise<Session[]> {
+  let names: string[];
+  try {
+    names = await readdir(sessionsDir(root));
+  } catch {
+    return [];
+  }
+  const out: Session[] = [];
+  for (const n of names) {
+    if (!n.endsWith(".json")) continue;
+    try {
+      out.push(await loadSession(root, n.slice(0, -5)));
+    } catch {
+      // Skip unreadable or orphaned metadata rather than failing the whole list.
+    }
+  }
+  return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * Record the current working tree as a new checkpoint after the current one. After
+ * an undo, this drops the redo tail (like an editor). Returns the new checkpoint.
+ */
+export async function checkpoint(s: Session, input: CheckpointInput): Promise<Checkpoint> {
+  const parent = shaOf(s.checkpoints, s.cur);
+  const n = s.cur + 1;
+  const sha = await commitTree(s.root, await worktreeTree(s.root, parent), parent, message(n, input));
+  await git(s.root, ["update-ref", s.ref, sha]);
+  const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
+  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.cur = n;
+  await save(s);
+  return cp;
+}
+
+/**
+ * Like {@link checkpoint}, but of the working tree with `files` (root-relative) holding the given
+ * text instead of what is on disk (null: the file is not there). Nothing on disk changes. For
+ * recording, after the fact, a state the tree was in (#1595: the files as someone else saved them
+ * before an agent wrote over them). Returns undefined, and records nothing, when that tree is the
+ * current checkpoint's.
+ */
+export async function checkpointAs(s: Session, input: CheckpointInput, files: ReadonlyMap<string, string | null>): Promise<Checkpoint | undefined> {
+  const parent = shaOf(s.checkpoints, s.cur);
+  const repo = await repoOf(s.root);
+  const onDisk = await worktreeTree(s.root, parent);
+  const tree = await withTempIndex(async (env) => {
+    await git(repo.top, ["read-tree", onDisk], { env });
+    for (const [file, text] of files) {
+      const path = repo.prefix + file.replace(/\\/g, "/").replace(/^\.\//, "");
+      if (text === null) {
+        await git(repo.top, ["update-index", "--force-remove", "--", path], { env });
+        continue;
+      }
+      const blob = await gitText(repo.top, ["hash-object", "-w", "--stdin"], { input: text });
+      const mode = /^(\d+) /.exec(await gitText(repo.top, ["ls-files", "-s", "--", path], { env }))?.[1] ?? "100644";
+      await git(repo.top, ["update-index", "--add", "--cacheinfo", `${mode},${blob},${path}`], { env });
+    }
+    return gitText(repo.top, ["write-tree"], { env });
+  });
+  if (tree === (await gitText(s.root, ["rev-parse", `${parent}^{tree}`]))) return undefined;
+  const n = s.cur + 1;
+  const sha = await commitTree(s.root, tree, parent, message(n, input));
+  await git(s.root, ["update-ref", s.ref, sha]);
+  const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
+  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.cur = n;
+  await save(s);
+  return cp;
+}
+
+/**
+ * Add to the timing of the step checkpointed at `at` (#1372): what is only known after the
+ * step exists, i.e. when Inspa finished and when the app's hot reload was seen. The step is
+ * found by its checkpoint time, which survives drops. False when there is no such timed step.
+ */
+export async function updateCheckpointTiming(s: Session, at: string, patch: Partial<Pick<EditTiming, "doneMs" | "reloadMs">>): Promise<boolean> {
+  const cp = s.checkpoints.find((c, i) => i > 0 && c.at === at);
+  if (!cp?.timing) return false;
+  cp.timing = { ...cp.timing, ...patch };
+  await save(s);
+  return true;
+}
+
+/** Note an edit whose agent ran and changed no file (#1701), with where its time went. The session's steps are untouched. */
+export async function recordUnchangedEdit(s: Session, input: Omit<UnchangedEdit, "at">): Promise<void> {
+  const note: UnchangedEdit = {
+    at: new Date().toISOString(),
+    ...(input.prompt ? { prompt: input.prompt.slice(0, 500) } : {}),
+    ...(input.summary ? { summary: input.summary.slice(0, 500) } : {}),
+    timing: input.timing,
+  };
+  s.unchanged = [...(s.unchanged ?? []), note].slice(-MAX_UNCHANGED_EDITS);
+  await save(s);
+}
+
+function checkIndex(s: Session, n: number, min = 0): void {
+  if (!Number.isInteger(n) || n < min || n >= s.checkpoints.length)
+    throw new RangeError(`No checkpoint ${n} (session has 0..${s.checkpoints.length - 1})`);
+}
+
+/** Commit id of checkpoint `n` (callers check the range first). */
+function shaOf(list: Checkpoint[], n: number): string {
+  const c = list[n];
+  if (!c) throw new RangeError(`No checkpoint ${n}`);
+  return c.sha;
+}
+
+/** Bring the working tree to checkpoint `n`. Throws {@link SessionConflictError} on hand edits. */
+export async function goTo(s: Session, n: number): Promise<void> {
+  checkIndex(s, n);
+  if (n === s.cur) return;
+  const repo = await repoOf(s.root);
+  await moveWorktree(s, repo, shaOf(s.checkpoints, s.cur), shaOf(s.checkpoints, n));
+  s.cur = n;
+  await save(s);
+}
+
+/** goTo(cur - 1). Returns false (and does nothing) at checkpoint 0. */
+export async function undo(s: Session): Promise<boolean> {
+  if (s.cur === 0) return false;
+  await goTo(s, s.cur - 1);
+  return true;
+}
+
+/** goTo(cur + 1). Returns false (and does nothing) at the newest checkpoint. */
+export async function redo(s: Session): Promise<boolean> {
+  if (s.cur >= s.checkpoints.length - 1) return false;
+  await goTo(s, s.cur + 1);
+  return true;
+}
+
+async function blobAt(top: string, commit: string, path: string): Promise<Buffer | "too-big"> {
+  const size = Number(await gitText(top, ["cat-file", "-s", `${commit}:${path}`]));
+  if (size > MAX_DIFF_FILE_BYTES) return "too-big";
+  return (await git(top, ["cat-file", "blob", `${commit}:${path}`])).out;
+}
+
+/** Per-file unified diffs from checkpoint `from` to checkpoint `to` (root-relative paths). */
+export async function diff(s: Session, from: number, to: number): Promise<FileDiff[]> {
+  checkIndex(s, from);
+  checkIndex(s, to);
+  const repo = await repoOf(s.root);
+  const a = shaOf(s.checkpoints, from);
+  const b = shaOf(s.checkpoints, to);
+  const todo = await changes(repo, a, b);
+  const dir = await mkdtemp(join(tmpdir(), "inspa-diff-"));
+  try {
+    const out: FileDiff[] = [];
+    for (const c of todo.slice(0, MAX_DIFF_FILES)) {
+      const before = c.status === "A" ? null : await blobAt(repo.top, a, c.path);
+      const after = c.status === "D" ? null : await blobAt(repo.top, b, c.path);
+      out.push(await buildFileDiff(dir, rel(repo, c.path), before, after));
+    }
+    return out;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** What step `n` changed: diff(n - 1, n). */
+export async function stepDiff(s: Session, n: number): Promise<FileDiff[]> {
+  checkIndex(s, n, 1);
+  return diff(s, n - 1, n);
+}
+
+/**
+ * Remove step `n` (1..last): every later checkpoint is rebuilt with step n's change
+ * reverse-applied (`git apply -R --3way` on a temporary index), and the working tree
+ * follows if it was at or after step n. On conflict it throws
+ * {@link SessionConflictError} and leaves the session and the working tree unchanged.
+ */
+export async function dropStep(s: Session, n: number): Promise<void> {
+  checkIndex(s, n, 1);
+  const repo = await repoOf(s.root);
+  const old = s.checkpoints;
+  const rebuilt = await rebuildWithout(repo, old, n);
+  const newCur = s.cur < n ? s.cur : s.cur - 1;
+  // Throws before anything is written if the designer hand-edited affected files.
+  if (s.cur >= n) await moveWorktree(s, repo, shaOf(old, s.cur), shaOf(rebuilt, newCur));
+  await git(repo.top, ["update-ref", s.ref, shaOf(rebuilt, rebuilt.length - 1)]);
+  s.checkpoints = rebuilt;
+  s.cur = newCur;
+  await save(s);
+}
+
+/**
+ * The checkpoint list with step `n` removed: later checkpoints are rebuilt as new
+ * (unreferenced) commits. Pure: no ref, metadata file or working-tree file is touched.
+ * Throws {@link SessionConflictError} when a later step depends on step `n`.
+ */
+async function rebuildWithout(repo: Repo, old: Checkpoint[], n: number): Promise<Checkpoint[]> {
+  const patch = (
+    await git(repo.top, ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", shaOf(old, n - 1), shaOf(old, n)])
+  ).out;
+
+  const rebuilt: Checkpoint[] = old.slice(0, n);
+  let prev = shaOf(old, n - 1);
+  for (let k = n + 1; k < old.length; k++) {
+    const tree = await withTempIndex(async (env) => {
+      await git(repo.top, ["read-tree", shaOf(old, k)], { env });
+      if (patch.length) {
+        const res = await git(repo.top, ["apply", "--cached", "--3way", "-R", "-"], { env, input: patch, ok: [0, 1] });
+        if (res.code !== 0) {
+          const unmerged = (await git(repo.top, ["ls-files", "-u", "-z"], { env })).out
+            .toString()
+            .split("\0")
+            .filter(Boolean)
+            .map((l) => l.slice(l.indexOf("\t") + 1));
+          const files = [...new Set(unmerged.length ? unmerged : (await changes(repo, shaOf(old, n - 1), shaOf(old, n))).map((c) => c.path))]
+            .map((p) => rel(repo, p))
+            .sort();
+          throw new SessionConflictError(
+            files,
+            `Can't drop step ${n}: step ${k} also changed ${files.join(", ")}. Nothing was changed.`,
+          );
+        }
+      }
+      return gitText(repo.top, ["write-tree"], { env });
+    });
+    const orig = old[k]!;
+    prev = await commitTree(repo.top, tree, prev, message(rebuilt.length, orig));
+    rebuilt.push({ ...orig, sha: prev });
+  }
+  return rebuilt;
+}
+
+/**
+ * A detached copy of the session up to its current checkpoint, with `steps` (1..cur)
+ * left out, as {@link dropStep} would leave it. The live session, its ref, its metadata
+ * file and the working tree are untouched; the copy is never saved. Used by the session
+ * handoff (#206) so a designer can untick steps before handing off.
+ */
+export async function withoutSteps(s: Session, steps: number[]): Promise<Session> {
+  const drop = [...new Set(steps)].sort((a, b) => b - a); // highest first keeps indices valid
+  for (const n of drop) {
+    if (!Number.isInteger(n) || n < 1 || n > s.cur)
+      throw new RangeError(`No step ${n} to leave out (session steps are 1..${s.cur})`);
+  }
+  const repo = await repoOf(s.root);
+  let list = s.checkpoints.slice(0, s.cur + 1);
+  for (const n of drop) list = await rebuildWithout(repo, list, n);
+  return { ...s, checkpoints: list, cur: list.length - 1 };
+}
+
+/** Root-relative paths that differ between checkpoints `from` and `to` (no file contents). */
+export async function changedFiles(s: Session, from: number, to: number): Promise<string[]> {
+  checkIndex(s, from);
+  checkIndex(s, to);
+  const repo = await repoOf(s.root);
+  return (await changes(repo, shaOf(s.checkpoints, from), shaOf(s.checkpoints, to))).map((c) => rel(repo, c.path));
+}
+
+/** Tree id of checkpoint `n`. */
+export async function checkpointTree(s: Session, n: number): Promise<string> {
+  checkIndex(s, n);
+  return gitText(s.root, ["rev-parse", `${shaOf(s.checkpoints, n)}^{tree}`]);
+}
+
+/**
+ * The content of `file` (root-relative) as it was at checkpoint `n` (0 = the session start), or
+ * null when the file didn't exist then. Used by "Reset element to session start" (#470).
+ */
+export async function fileAtCheckpoint(s: Session, n: number, file: string): Promise<Buffer | null> {
+  checkIndex(s, n);
+  const repo = await repoOf(s.root);
+  const path = repo.prefix + file.replace(/\\/g, "/").replace(/^\.\//, "");
+  const res = await git(repo.top, ["cat-file", "blob", `${shaOf(s.checkpoints, n)}:${path}`], { ok: [0, 128] });
+  return res.code === 0 ? res.out : null;
+}
+
+/** Files (root-relative) changed by hand since the current checkpoint: the working tree vs. checkpoint `cur`. */
+export async function handEditedFiles(s: Session): Promise<string[]> {
+  const repo = await repoOf(s.root);
+  const cur = shaOf(s.checkpoints, s.cur);
+  return (await changes(repo, cur, await worktreeTree(s.root, cur))).map((c) => rel(repo, c.path)).sort();
+}
+
+/** Top-relative paths with unmerged entries in a temporary index, after a failed `apply --3way`. */
+async function unmergedPaths(top: string, env: Record<string, string>): Promise<string[]> {
+  const raw = (await git(top, ["ls-files", "-u", "-z"], { env })).out.toString();
+  return [...new Set(raw.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1)))];
+}
+
+/** Top-relative paths a `git diff` patch touches (`diff --git a/x b/x` headers). */
+function patchPaths(patch: Buffer): string[] {
+  const out = new Set<string>();
+  for (const m of patch.toString("utf8").matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)) out.add(m[2]!);
+  return [...out];
+}
+
+/**
+ * Apply a patch (a `git diff --binary` between two commits of this repo, top-relative
+ * paths) to the working tree as one new step (#208, "Continue with this option"):
+ *
+ * 1. The patch is applied with `git apply --cached --3way` on a temporary index holding
+ *    the current working tree, so it lands on top of the session's latest state even when
+ *    the patch was made from an older commit. If any hunk conflicts, it throws
+ *    {@link SessionConflictError} naming the files, and nothing (files or session) changes.
+ * 2. Hand edits since the current checkpoint are first recorded as their own `manual`
+ *    step, so the new step holds only the patch's change.
+ * 3. Only the files the patch changed are written. The step is checkpointed with `input`.
+ *
+ * Like {@link checkpoint}, this drops the redo tail after an undo. Returns the new checkpoint.
+ */
+export async function applyStep(s: Session, patch: Buffer, input: CheckpointInput): Promise<Checkpoint> {
+  if (!patch.length) throw new Error("Nothing to apply: that option didn't change any files.");
+  const repo = await repoOf(s.root);
+  const cur = shaOf(s.checkpoints, s.cur);
+  const tree = await worktreeTree(s.root, cur);
+  const next = await withTempIndex(async (env) => {
+    await git(repo.top, ["read-tree", tree], { env });
+    const res = await git(repo.top, ["apply", "--cached", "--3way", "-"], { env, input: patch, ok: [0, 1] });
+    if (res.code !== 0) {
+      const unmerged = await unmergedPaths(repo.top, env);
+      const files = (unmerged.length ? unmerged : patchPaths(patch)).map((p) => rel(repo, p)).sort();
+      throw new SessionConflictError(
+        files,
+        `Can't apply it: ${files.join(", ")} changed since the options were made, in the same places. ` +
+          `Nothing was changed. Undo or revert those edits, or ask for options again.`,
+      );
+    }
+    return gitText(repo.top, ["write-tree"], { env });
+  });
+
+  if ((await changes(repo, cur, tree)).length) {
+    await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+  }
+  const parent = shaOf(s.checkpoints, s.cur);
+  const n = s.cur + 1;
+  const sha = await commitTree(repo.top, next, parent, message(n, input));
+  // The working tree equals `parent` now (it was just checkpointed), so this writes only the patched files.
+  await moveWorktree(s, repo, parent, sha);
+  await git(repo.top, ["update-ref", s.ref, sha]);
+  const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
+  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.cur = n;
+  await save(s);
+  return cp;
+}
+
+/**
+ * Undo earlier steps without losing the ones after them (Changes, "Undo this change"): each of `steps`
+ * (1..cur) has its own change reverse-applied (`git apply -R --3way`, newest first) onto the current
+ * files, and the result is recorded as **one** new step (`input`, usually kind `revert`). History is not
+ * rewritten: the reverted steps stay listed, and linear Undo of the new step brings their change back.
+ *
+ * Hand edits since the current checkpoint are first recorded as their own `manual` step (as
+ * {@link applyStep} does). When a later step or a hand edit changed the same lines, it throws
+ * {@link SessionConflictError} naming the files, and nothing (files or session) changes. When the
+ * changes are already gone from the current files it throws an `Error` and changes nothing.
+ */
+export async function revertSteps(s: Session, steps: number[], input: CheckpointInput): Promise<Checkpoint> {
+  const todo = [...new Set(steps)].sort((a, b) => b - a);
+  if (!todo.length) throw new RangeError("Pick at least one step to undo.");
+  for (const n of todo) {
+    if (!Number.isInteger(n) || n < 1 || n > s.cur) throw new RangeError(`No step ${n} to undo (the files are at steps 1..${s.cur})`);
+  }
+  const repo = await repoOf(s.root);
+  const cur = shaOf(s.checkpoints, s.cur);
+  const tree = await worktreeTree(s.root, cur);
+  const next = await withTempIndex(async (env) => {
+    await git(repo.top, ["read-tree", tree], { env });
+    for (const n of todo) {
+      const patch = (
+        await git(repo.top, ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", shaOf(s.checkpoints, n - 1), shaOf(s.checkpoints, n)])
+      ).out;
+      if (!patch.length) continue;
+      const res = await git(repo.top, ["apply", "--cached", "--3way", "-R", "-"], { env, input: patch, ok: [0, 1] });
+      if (res.code !== 0) {
+        const unmerged = await unmergedPaths(repo.top, env);
+        const files = (unmerged.length ? unmerged : patchPaths(patch)).map((p) => rel(repo, p)).sort();
+        throw new SessionConflictError(
+          files,
+          `Can't undo change ${n}: a later change also edited ${files.join(", ")} in the same place. Nothing was changed. ` +
+            `Undo the later change first, or make the edit again by hand.`,
+        );
+      }
+    }
+    return gitText(repo.top, ["write-tree"], { env });
+  });
+  if (next === tree) throw new Error("Nothing to undo: the current files no longer have those changes.");
+
+  if ((await changes(repo, cur, tree)).length) {
+    await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+  }
+  const parent = shaOf(s.checkpoints, s.cur);
+  const n = s.cur + 1;
+  const sha = await commitTree(repo.top, next, parent, message(n, input));
+  // The working tree equals `parent` now, so this writes only the reverted files.
+  await moveWorktree(s, repo, parent, sha);
+  await git(repo.top, ["update-ref", s.ref, sha]);
+  const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
+  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.cur = n;
+  await save(s);
+  return cp;
+}
+
+/** Thrown when a session switch (or a fork that switches) is asked for while an edit is running (#493). */
+export class SessionBusyError extends Error {
+  constructor(message = "An edit is still running. Wait for it to finish, then try again.") {
+    super(message);
+    this.name = "SessionBusyError";
+  }
+}
+
+/**
+ * Fork session (#493): a new session that shares `sessionId`'s history up to `atStep`
+ * (default: its current step). The fork gets its own id, private ref and metadata file, and
+ * its checkpoints are the very same commits as the source's first `atStep + 1`, so nothing is
+ * copied or rewritten; the source session (its ref, steps, redo tail and metadata) is untouched.
+ * The fork's current step is `atStep`. The working tree is not moved: call
+ * {@link switchSession} to bring the canvas to the fork.
+ */
+export async function forkSession(root: string, sessionId: string, opts: { atStep?: number; name?: string } = {}): Promise<Session> {
+  const src = await loadSession(root, sessionId);
+  const n = opts.atStep ?? src.cur;
+  checkIndex(src, n);
+  let name = opts.name?.trim().slice(0, 120) ?? "";
+  if (!name) {
+    // Default name; numbered when forking twice from the same step so the switcher can tell them apart.
+    const base = `${src.name} (fork from step ${n})`.slice(0, 110);
+    const taken = new Set((await listSessions(root)).map((x) => x.name));
+    name = base;
+    for (let i = 2; taken.has(name); i++) name = `${base} #${i}`;
+  }
+  const id = newId(name);
+  const ref = SESSION_REF_PREFIX + id;
+  const checkpoints = src.checkpoints.slice(0, n + 1).map((c) => ({ ...c, ...(c.also ? { also: c.also.map((a) => ({ ...a })) } : {}) }));
+  await git(src.root, ["update-ref", ref, shaOf(checkpoints, n)]);
+  const now = new Date().toISOString();
+  const s: Session = {
+    id,
+    name,
+    root: src.root,
+    base: src.base,
+    ref,
+    createdAt: now,
+    cur: n,
+    checkpoints,
+    forkedFrom: { id: src.id, step: n },
+  };
+  await save(s);
+  return s;
+}
+
+/**
+ * Bring the working tree from session `from` (at its current step) to session `to` (at its
+ * current step), rewriting only the files that differ, and mark `to` as the active session.
+ * Neither session's steps change. Refuses with {@link SessionBusyError} while an edit is
+ * running and with {@link SessionConflictError} when a file it would rewrite was edited by
+ * hand since `from`'s current step; either way nothing is written.
+ */
+export async function switchSession(from: Session, to: Session): Promise<void> {
+  if (isEditRunning(from.root)) throw new SessionBusyError();
+  if (resolve(from.root) !== resolve(to.root)) throw new Error("Can't switch between sessions of different projects.");
+  const repo = await repoOf(from.root);
+  await moveWorktree(from, repo, shaOf(from.checkpoints, from.cur), shaOf(to.checkpoints, to.cur));
+  to.activeAt = new Date().toISOString();
+  await save(to);
+}
+
+/** What {@link switchSession} from `from` to `to` changes on disk (root-relative): files rewritten, files removed. */
+export async function filesBetween(from: Session, to: Session): Promise<{ restored: string[]; removed: string[] }> {
+  const repo = await repoOf(from.root);
+  const todo = await changes(repo, shaOf(from.checkpoints, from.cur), shaOf(to.checkpoints, to.cur));
+  return {
+    restored: todo.filter((c) => c.status !== "D").map((c) => rel(repo, c.path)).sort(),
+    removed: todo.filter((c) => c.status === "D").map((c) => rel(repo, c.path)).sort(),
+  };
+}
+
+/** Delete a session's metadata and private ref (#493: a fork whose switch was refused). */
+export async function deleteSession(s: Session): Promise<void> {
+  await git(s.root, ["update-ref", "-d", s.ref], { ok: [0, 1] });
+  await rm(join(sessionsDir(s.root), `${s.id}.json`), { force: true });
+}

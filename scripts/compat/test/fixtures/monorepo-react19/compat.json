@@ -1,0 +1,65 @@
+{
+  "$comment": "An npm workspace (#1611): the app in apps/web uses Button from the sibling package packages/ui, which is outside the app's folder. Inspa is started in apps/web (`app`), and every source is relative to it. The shared buttons have no source in the app: their source here is the USAGE, the <Button ...> line in src/App.tsx, never the <section> or <main> around it.",
+  "schemaVersion": 1,
+  "name": "monorepo-react19",
+  "labels": {
+    "framework": "vite",
+    "bundler": "vite 8",
+    "react": "19",
+    "compiler": "oxc",
+    "layout": "npm workspace"
+  },
+  "app": "apps/web",
+  "route": "/",
+  "modes": {
+    "plugin": {
+      "via": "plugin",
+      "link": [
+        "@inspa/vite-plugin"
+      ],
+      "files": {
+        "apps/web/vite.config.ts": "apps/web/vite.config.plugin.ts"
+      }
+    },
+    "zero-config": {
+      "via": "proxy"
+    }
+  },
+  "elements": [
+    {
+      "id": "title",
+      "selector": "h1",
+      "source": "src/App.tsx:6:7"
+    },
+    {
+      "id": "lede",
+      "selector": "p.lede",
+      "source": "src/App.tsx:7:7"
+    },
+    {
+      "id": "help-link",
+      "selector": "footer a",
+      "source": "src/App.tsx:13:9"
+    },
+    {
+      "id": "shared-button",
+      "selector": "role=button[name=\"Save changes\"]",
+      "source": "src/App.tsx:9:9"
+    },
+    {
+      "id": "shared-button-label",
+      "selector": "span.button-label:text-is(\"Save changes\")",
+      "source": "src/App.tsx:9:9"
+    },
+    {
+      "id": "shared-button-second",
+      "selector": "role=button[name=\"Discard\"]",
+      "source": "src/App.tsx:10:9"
+    }
+  ],
+  "edit": {
+    "element": "title",
+    "text": "Renamed by compat",
+    "file": "apps/web/src/App.tsx"
+  }
+}

@@ -1,0 +1,138 @@
+{
+  "$comment": "Vite + React 19 with no Inspa plugin (#1458). Each source is the opening < of the JSX element that renders the clicked DOM node, read from the file, not from what Inspa reports.",
+  "schemaVersion": 1,
+  "name": "vite-react19",
+  "labels": {
+    "framework": "vite",
+    "bundler": "vite 8",
+    "react": "19",
+    "compiler": "oxc"
+  },
+  "route": "/",
+  "browsers": [
+    "chromium",
+    "firefox",
+    "webkit"
+  ],
+  "modes": {
+    "plugin": {
+      "via": "plugin",
+      "link": [
+        "@inspa/vite-plugin"
+      ],
+      "files": {
+        "vite.config.ts": "vite.config.plugin.ts"
+      }
+    },
+    "zero-config": {
+      "via": "proxy",
+      "expected": "pass"
+    }
+  },
+  "elements": [
+    {
+      "id": "title",
+      "selector": "h1",
+      "source": "src/App.tsx:16:9"
+    },
+    {
+      "id": "lede",
+      "selector": "p.lede",
+      "source": "src/App.tsx:17:9"
+    },
+    {
+      "id": "hint",
+      "selector": "p.hint",
+      "source": "src/App.tsx:20:75"
+    },
+    {
+      "id": "footer-link",
+      "selector": "footer a",
+      "source": "src/App.tsx:24:9"
+    },
+    {
+      "id": "filter-label",
+      "selector": "span.field-label",
+      "source": "src/ui/TextField.tsx:8:7"
+    },
+    {
+      "id": "filter-input",
+      "selector": "input.field-input",
+      "source": "src/ui/TextField.tsx:9:7"
+    },
+    {
+      "id": "list-heading",
+      "selector": "section[aria-label=\"Projects\"] h2",
+      "source": "src/ProjectList.tsx:14:7"
+    },
+    {
+      "id": "row-last",
+      "selector": "li.row:has-text(\"Atlas onboarding\")",
+      "source": "src/ProjectList.tsx:17:11"
+    },
+    {
+      "id": "row-name-first",
+      "selector": "span.row-name:text-is(\"Harbor redesign\")",
+      "source": "src/ProjectList.tsx:18:13"
+    },
+    {
+      "id": "row-name-second",
+      "selector": "span.row-name:text-is(\"Ledger export\")",
+      "source": "src/ProjectList.tsx:18:13"
+    },
+    {
+      "id": "badge-active",
+      "selector": "span.badge-active >> nth=0",
+      "source": "src/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "badge-paused",
+      "selector": "span.badge-paused",
+      "source": "src/ui/Badge.tsx:4:10"
+    },
+    {
+      "id": "open-button",
+      "selector": "role=button[name=\"Open Ledger export\"]",
+      "source": "src/ui/Button.tsx:8:5"
+    },
+    {
+      "id": "close-button",
+      "selector": "role=button[name=\"Close\"]",
+      "source": "src/ui/Button.tsx:8:5"
+    },
+    {
+      "id": "detail-title",
+      "selector": "h2.detail-title",
+      "source": "src/ProjectDetail.tsx:17:7"
+    },
+    {
+      "id": "owner-term",
+      "selector": "dt:text-is(\"Owner\")",
+      "source": "src/ProjectDetail.tsx:20:11"
+    },
+    {
+      "id": "owner-value",
+      "selector": "dd:text-is(\"Mina Okafor\")",
+      "source": "src/ProjectDetail.tsx:21:11"
+    },
+    {
+      "id": "tasks-term",
+      "selector": "dt:text-is(\"Tasks\")",
+      "source": "src/ProjectDetail.tsx:7:7"
+    },
+    {
+      "id": "task-first",
+      "selector": "ol.tasks li >> nth=0",
+      "source": "src/ProjectDetail.tsx:28:13"
+    },
+    {
+      "id": "task-second",
+      "selector": "ol.tasks li >> nth=1",
+      "source": "src/ProjectDetail.tsx:28:13"
+    }
+  ],
+  "edit": {
+    "element": "title",
+    "text": "Renamed by compat"
+  }
+}

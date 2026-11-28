@@ -1,0 +1,195 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { diskProject, editJsxText, inspectText, memoryProject, traceElementText, type TextProject } from "../index.js";
+
+/** `file:line:col` of the first `needle` in `files[file]`. */
+function loc(files: Record<string, string>, file: string, needle: string) {
+  const code = files[file]!;
+  const i = code.indexOf(needle);
+  if (i < 0) throw new Error(`no ${needle} in ${file}`);
+  const before = code.slice(0, i).split("\n");
+  return { file, line: before.length, column: before[before.length - 1]!.length + 1 };
+}
+
+function trace(files: Record<string, string>, file: string, needle: string, text: string, project: TextProject = memoryProject(files)) {
+  const t = traceElementText(project, loc(files, file, needle), text);
+  if (!t) throw new Error("no trace");
+  const { hits: _hits, ...rest } = t as typeof t & { hits?: unknown };
+  return rest;
+}
+
+const HEADER = `export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
+  return (
+    <header>
+      <h1 className="t">{title}</h1>
+      {subtitle && <p>{subtitle}</p>}
+    </header>
+  );
+}
+`;
+
+describe("traceElementText (#337)", () => {
+  it("JSX text needs no trace: the static path handles it", () => {
+    const files = { "src/A.tsx": `export const A = () => <h1>Hi</h1>;\n` };
+    expect(traceElementText(memoryProject(files), loc(files, "src/A.tsx", "<h1"), "Hi")).toBeUndefined();
+  });
+
+  it("a prop: follows {title} to the call site's string attribute", () => {
+    const files = {
+      "src/layout/PageHeader.tsx": HEADER,
+      "src/Page.tsx": `import { PageHeader } from "./layout/PageHeader.js";\nexport const Page = () => (\n  <PageHeader\n    title="Invoices"\n    subtitle={sub}\n  />\n);\n`,
+      "src/Other.tsx": `import { PageHeader } from "./layout/PageHeader";\nexport const O = () => <PageHeader title="Customers" />;\n`,
+    };
+    expect(trace(files, "src/layout/PageHeader.tsx", "<h1", "Invoices")).toEqual({
+      found: true,
+      source: { kind: "prop", file: "src/Page.tsx", line: 4, column: 11, at: "src/Page.tsx:4:11", text: "Invoices", via: "<PageHeader title>" },
+    });
+    expect(trace(files, "src/layout/PageHeader.tsx", "<h1", "Customers")).toMatchObject({ found: true, source: { file: "src/Other.tsx", line: 2 } });
+  });
+
+  it("a prop: ignores a same-named component from another module", () => {
+    const files = {
+      "src/layout/PageHeader.tsx": HEADER,
+      "src/Page.tsx": `import { PageHeader } from "./elsewhere";\nexport const Page = () => <PageHeader title="Invoices" />;\n`,
+    };
+    expect(trace(files, "src/layout/PageHeader.tsx", "<h1", "Invoices")).toMatchObject({ found: false, reason: "untraced", expr: "title" });
+  });
+
+  it("a label map: MAP[key] in the same file, and through an import", () => {
+    const pill = `import type { S } from "./data";\nexport const STATUS_LABEL: Record<S, string> = {\n  Paid: "Paid",\n  Overdue: "Overdue",\n} as const;\nexport const Pill = ({ status }: { status: S }) => <span>{STATUS_LABEL[status]}</span>;\n`;
+    const files = { "src/Pill.tsx": pill };
+    expect(trace(files, "src/Pill.tsx", "<span", "Overdue")).toEqual({
+      found: true,
+      source: { kind: "constant", file: "src/Pill.tsx", line: 4, column: 12, at: "src/Pill.tsx:4:12", text: "Overdue", via: "STATUS_LABEL" },
+    });
+    const split = {
+      "src/labels.ts": `export const LABELS = { del: 'Delete', save: 'Save' };\n`,
+      "src/index.ts": `export { LABELS as L } from "./labels";\n`,
+      "src/B.tsx": `import { L } from "./index.js";\nexport const B = () => <button>{L.del}</button>;\n`,
+    };
+    expect(trace(split, "src/B.tsx", "<button", "Delete")).toMatchObject({ found: true, source: { kind: "constant", file: "src/labels.ts", line: 1 } });
+  });
+
+  it("a constant: a const string, through ?? and a conditional", () => {
+    const files = {
+      "src/C.tsx": `const EMPTY = "Nothing here";\nexport const C = ({ n }: { n: number }) => <p>{n ? undefined ?? "Some" : EMPTY}</p>;\n`,
+    };
+    expect(trace(files, "src/C.tsx", "<p", "Nothing here")).toMatchObject({ found: true, source: { kind: "constant", line: 1 } });
+    expect(trace(files, "src/C.tsx", "<p", "Some")).toMatchObject({ found: true, source: { line: 2 } });
+  });
+
+  it("seed data: {inv.customer} → the `customer:` literal with exactly that value", () => {
+    const files = {
+      "src/data/invoices.ts": `export const invoices = [\n  { id: "1", customer: "Globex" },\n  { id: "2", customer: "Initech" },\n];\n`,
+      "src/T.tsx": `import { invoices } from "./data/invoices";\nexport const T = () => <ul>{invoices.map((inv) => (\n  <li key={inv.id}>{inv.customer}</li>\n))}</ul>;\n`,
+    };
+    expect(trace(files, "src/T.tsx", "<li", "Initech")).toEqual({
+      found: true,
+      source: { kind: "data", file: "src/data/invoices.ts", line: 3, column: 24, at: "src/data/invoices.ts:3:24", text: "Initech", via: "customer" },
+    });
+  });
+
+  it("several equally likely literals are ambiguous, not guessed", () => {
+    const files = {
+      "src/data/invoices.ts": `export const invoices = [\n  { status: "Overdue" },\n  { status: "Overdue" },\n];\n`,
+      "src/T.tsx": `export const T = ({ rows }) => rows.map((r) => <i>{r.status}</i>);\n`,
+    };
+    const t = trace(files, "src/T.tsx", "<i>", "Overdue");
+    expect(t).toMatchObject({ found: false, reason: "ambiguous", expr: "r.status" });
+    expect(t.found === false && t.candidates.map((c) => c.line)).toEqual([2, 3]);
+    expect(t.found === false && t.message).toContain("matches 2 places");
+  });
+
+  it("a resolved literal beats a property-name search", () => {
+    const files = {
+      "src/layout/PageHeader.tsx": HEADER,
+      "src/nav.ts": `export const nav = [{ label: "Invoices" }];\n`,
+      "src/App.tsx": `import { PageHeader } from "./layout/PageHeader";\nimport { nav } from "./nav";\nconst label = nav.find(() => true)?.label ?? "";\nexport const A = () => <PageHeader title={label} />;\nexport const B = () => <PageHeader title="Invoices" />;\n`,
+    };
+    expect(trace(files, "src/layout/PageHeader.tsx", "<h1", "Invoices")).toMatchObject({ found: true, source: { file: "src/App.tsx", line: 5 } });
+  });
+
+  it("never matches a literal that isn't the rendered string; computed text is untraced", () => {
+    const files = {
+      "src/data.ts": `export const rows = [{ customer: "Globex Corp" }];\n`,
+      "src/T.tsx": `export const T = ({ r, n }) => <div><b>{r.customer}</b><i>{\`\${n} items\`}</i><u>{t("delete")}</u><s>Invoice {r.id}</s></div>;\n`,
+    };
+    expect(trace(files, "src/T.tsx", "<b>", "Globex")).toMatchObject({ found: false, reason: "untraced", candidates: [] });
+    expect(trace(files, "src/T.tsx", "<b>", "Globex  Corp ")).toMatchObject({ found: true }); // whitespace-normalized
+    expect(trace(files, "src/T.tsx", "<i>", "3 items")).toMatchObject({ found: false, reason: "untraced" });
+    expect(trace(files, "src/T.tsx", "<u>", "Delete")).toMatchObject({ found: false, reason: "untraced", expr: 't("delete")' });
+    expect(trace(files, "src/T.tsx", "<s>", "Invoice 7")).toMatchObject({ found: false, reason: "untraced", expr: "r.id" });
+  });
+
+  it("{children} without a usage stamp: the call site's text", () => {
+    const files = {
+      "src/Pill.tsx": `export function Pill({ children }) {\n  return <span className="p">{children}</span>;\n}\n`,
+      "src/A.tsx": `import { Pill } from "./Pill";\nexport const A = () => <Pill>Delete</Pill>;\n`,
+    };
+    expect(trace(files, "src/Pill.tsx", "<span", "Delete")).toMatchObject({ found: true, source: { kind: "prop", file: "src/A.tsx", line: 2 } });
+  });
+});
+
+describe("inspectText / editJsxText with the tracer (on disk)", () => {
+  let dir: string;
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  async function project(files: Record<string, string>): Promise<string> {
+    dir = await mkdtemp(join(tmpdir(), "inspa-trace-"));
+    for (const [f, body] of Object.entries(files)) {
+      await mkdir(join(dir, f, ".."), { recursive: true });
+      await writeFile(join(dir, f), body);
+    }
+    return dir;
+  }
+
+  const files = {
+    "src/layout/PageHeader.tsx": HEADER,
+    "src/Page.tsx": `import { PageHeader } from "./layout/PageHeader.js";\nexport const Page = () => <PageHeader title="Invoices" />;\n`,
+    "src/Pill.tsx": `const LABEL = { overdue: 'Overdue' };\nexport const Pill = ({ s }) => <span>{LABEL[s]}</span>;\n`,
+    "src/Page.test.tsx": `const x = { title: "Invoices" };\n`,
+  };
+
+  it("inspects a prop with where it lives, and refuses without the rendered text as before", async () => {
+    const root = await project(files);
+    const h1 = "src/layout/PageHeader.tsx:4:7";
+    expect(await inspectText(root, h1, undefined, "Invoices")).toMatchObject({
+      editable: true,
+      text: "Invoices",
+      kind: "prop",
+      at: "src/Page.tsx:2:45",
+      file: "src/Page.tsx",
+      src: h1,
+    });
+    expect(await inspectText(root, h1)).toMatchObject({ editable: false, reason: "expression", expr: "title" });
+    expect(await inspectText(root, h1, undefined, "Billing")).toMatchObject({ editable: false, reason: "untraced", agent: true });
+    expect(diskProject(root).files()).not.toContain("src/Page.test.tsx");
+  });
+
+  it("rewrites a call-site prop and a map entry, keeping quote style", async () => {
+    const root = await project(files);
+    const r = await editJsxText(root, { src: "src/layout/PageHeader.tsx:4:7", text: "Bills", expect: "Invoices", at: "src/Page.tsx:2:45" });
+    expect(r).toMatchObject({ file: "src/Page.tsx", oldText: "Invoices", text: "Bills" });
+    expect(await readFile(join(root, "src/Page.tsx"), "utf8")).toContain(`<PageHeader title="Bills" />`);
+    expect(await readFile(join(root, "src/layout/PageHeader.tsx"), "utf8")).toBe(HEADER);
+
+    await editJsxText(root, { src: "src/Pill.tsx:2:32", text: `Late "now"`, expect: "Overdue" });
+    expect(await readFile(join(root, "src/Pill.tsx"), "utf8")).toContain(`{ overdue: 'Late "now"' }`);
+    await editJsxText(root, { src: "src/layout/PageHeader.tsx:4:7", text: `Say "hi"`, expect: "Bills" });
+    expect(await readFile(join(root, "src/Page.tsx"), "utf8")).toContain(`<PageHeader title={"Say \\"hi\\""} />`);
+  });
+
+  it("refuses a moved literal (stale), no expectation, and untraced text, changing nothing", async () => {
+    const root = await project(files);
+    const h1 = "src/layout/PageHeader.tsx:4:7";
+    await expect(editJsxText(root, { src: h1, text: "x", expect: "Invoices", at: "src/Page.tsx:9:9" })).rejects.toMatchObject({ reason: "stale" });
+    await expect(editJsxText(root, { src: h1, text: "x" })).rejects.toMatchObject({ reason: "expression" });
+    await expect(editJsxText(root, { src: h1, text: "x", expect: "Nope" })).rejects.toMatchObject({ reason: "untraced" });
+    await expect(editJsxText(root, { src: h1, text: "Invoices", expect: "Invoices" })).rejects.toMatchObject({ reason: "unchanged" });
+    expect(await readFile(join(root, "src/Page.tsx"), "utf8")).toBe(files["src/Page.tsx"]);
+  });
+});

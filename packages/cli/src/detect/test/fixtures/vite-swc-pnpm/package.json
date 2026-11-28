@@ -1,0 +1,16 @@
+{
+  "name": "vite-swc-pnpm",
+  "private": true,
+  "scripts": {
+    "dev": "vite --host --port 4000",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "@vitejs/plugin-react-swc": "^3.8.0"
+  }
+}

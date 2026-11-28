@@ -1,0 +1,40 @@
+[package]
+name = "inspa-desktop"
+version = "0.0.0"
+description = "Inspa desktop shell: a window around `inspa desktop`"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+
+[lib]
+name = "inspa_desktop_lib"
+crate-type = ["rlib"]
+
+[features]
+# Spike #1462's end-to-end check, never in a shipped build: drives the window with scripted JavaScript and
+# logs what happens instead of opening the browser (src/smoke.rs). `cargo tauri build --features smoke`.
+smoke = []
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+tauri = { version = "2.12", features = [] }
+tauri-plugin-dialog = "2.8"
+tauri-plugin-opener = "2.7"
+# A second launch focuses the first window instead of starting a second launcher.
+tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
+# The inspa:// link (#1669): src/deep_link.rs checks every link before anything is done with it.
+tauri-plugin-deep-link = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+libc = "0.2"
+
+[profile.release]
+# Small binary; the shell does little work itself.
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

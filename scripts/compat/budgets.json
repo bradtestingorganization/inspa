@@ -1,0 +1,54 @@
+{
+  "$comment": "Budgets of the compat matrix (#1459, https://inspa.app/docs/testing.html, \"The scheduled matrix\"). A cell is fixture/mode or fixture/mode/browser; `defaults` applies to every cell. A cell fails the scheduled run when it is required and not the outcome its compat.json expects, or passes but takes longer than firstSelectableMs to its first selectable element, or scores under `accuracy` (1 = every element exact). `required: false` keeps a cell or a check in the table without failing the run: say why, with the ticket, and take the entry out when the ticket closes. `checks` are other scripts of the harness run next to the cells (a check whose script is not on the checkout is reported as skipped); an entry with only `id` and `required` is about a check the harness adds by itself (`<fixture>/standalone`).",
+  "schemaVersion": 1,
+  "defaults": {
+    "$comment": "Measured on a 4-core Linux container on 2026-11-16: 2 to 9 s per cell on a quiet machine (median 2.9 s), up to 17 s for Next 15 next to other jobs. The budget is that worst time five times over, so that a busy 8 GB Mac runner does not trip it; it catches a cell that has become an order of magnitude slower. Tighten per cell once the scheduled runs have a week of numbers. Next to it, a pass more than maxSlowdown times slower than the last run's pass fails, but only above slowdownFloorMs, so that a busy machine (4 times slower under load, docs/ci.md) does not trip it on a cell that takes 3 s.",
+    "firstSelectableMs": 90000,
+    "maxSlowdown": 5,
+    "slowdownFloorMs": 30000,
+    "accuracy": 1
+  },
+  "cells": {
+    "next-app-client/plugin": {
+      "$comment": "#1699: the harness cannot copy @inspa/next (its `files` has the exclusion `!dist/**/*.map`), so the cell fails before the app starts. Not the product. Take this entry out with #1699.",
+      "required": false
+    },
+    "next-pages-react18/plugin": {
+      "$comment": "#1699, as above.",
+      "required": false
+    },
+    "next-pages-react19/plugin": {
+      "$comment": "#1699, as above.",
+      "required": false
+    }
+  },
+  "checks": [
+    {
+      "$comment": "The same Next 15 fixture on Turbopack, set up only by what `inspa init` prints (#1618): the TSX 500 on Next 15.5 Turbopack was found by hand.",
+      "id": "next-app-client/turbopack",
+      "run": ["scripts/compat/follow-init.mjs", "next-app-client", "--bundler", "turbopack"],
+      "fixtures": ["next-app-client"]
+    },
+    {
+      "$comment": "Real `vite build` / `next build` under each host's preview and production environment (#1666). The script arrives with PR #1672; until it is on main this check is reported as skipped.",
+      "id": "preview-builds",
+      "run": ["scripts/compat/preview-builds.mjs", "vite-react19", "next-app-client"],
+      "fixtures": ["vite-react19", "next-app-client"]
+    },
+    {
+      "$comment": "#1699: standalone.mjs applies the plugin mode with the same copy, so it stops in the same place. Take these three out with #1699.",
+      "id": "next-app-client/standalone",
+      "required": false
+    },
+    {
+      "$comment": "#1699, as above.",
+      "id": "next-pages-react18/standalone",
+      "required": false
+    },
+    {
+      "$comment": "#1699, as above.",
+      "id": "next-pages-react19/standalone",
+      "required": false
+    }
+  ]
+}
