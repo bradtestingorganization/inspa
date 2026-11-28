@@ -122,6 +122,11 @@ button.ip-crumb:hover { color: var(--ip-text); background: var(--ip-hover); }
   .ip-spark::after, .ip-thread-entry[data-status="running"]::after, .ip-tile-preview--pending::after, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview::after, .ip-screen[data-working] > .ip-screen-body::after, .ip-dock .ip-promptbar:has(.ip-composer-card[data-running])::after { animation: ip-comet 1.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
 }
 @keyframes ip-comet { to { --ip-spark-angle: 360deg; } }
+/* Reduced motion (#24, docs/polish.md): the comet stands still, so a frozen head would read as a stray mark. The
+   agent still holds it, so a still ring in the three spark stops instead. */
+@media (prefers-reduced-motion: reduce) {
+  .ip-spark::after, .ip-thread-entry[data-status="running"]::after, .ip-tile-preview--pending::after, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview::after, .ip-screen[data-working] > .ip-screen-body::after, .ip-dock .ip-promptbar:has(.ip-composer-card[data-running])::after { background: linear-gradient(135deg, var(--ip-spark-1), var(--ip-spark-2) 50%, var(--ip-spark-3)); }
+}
 
 /* ---------- The shimmer (Ink v8): the words of what the agent is doing right now, with light passing through them
    (the prototype's .ip-shimmer): the run strip's step, a screen's step on the canvas, a running prompt's last line, a

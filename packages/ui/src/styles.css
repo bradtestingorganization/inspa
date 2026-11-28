@@ -65,3 +65,5 @@
 @import "./ink-fit.css";
 /* The System view: the design system in the canvas home and the editor (SystemView.tsx). */
 @import "./system-view.css";
+/* The canvas kit (#24): selection, chips, the spark comet, cursors and pins, from @inspa/kit. */
+@import "./canvas-kit.css";
