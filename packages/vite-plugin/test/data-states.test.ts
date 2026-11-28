@@ -2,8 +2,8 @@
 // Data states (#291): the plugin option reaches the UI on `inspa:ready`; URL helpers.
 import { afterEach, describe, expect, it } from "vitest";
 import { clientModuleSource } from "../src/index.js";
-import { installOverlay, type OverlayHandle } from "../src/overlay/client.js";
-import { dataStateOf, parseDataStates, withDataState, type OverlayToUiMessage } from "../src/overlay/protocol.js";
+import { installOverlay, type OverlayHandle } from "@inspa/overlay/client";
+import { dataStateOf, parseDataStates, withDataState, type OverlayToUiMessage } from "@inspa/overlay/protocol";
 
 describe("data states (#291)", () => {
   let overlay: OverlayHandle | undefined;

@@ -1,6 +1,6 @@
 /**
  * Load perf: every screen on the Inspa canvas is its own page of the app. The overlay is served as one module per page
- * (the bundle scripts/build-dist.mjs makes) instead of ~90, and the dev server transforms the app and the overlay as it
+ * (the bundle @inspa/overlay's scripts/build-dist.mjs makes) instead of ~90, and the dev server transforms the app and the overlay as it
  * starts (`server.warmup`), so the first screens do not each wait for it.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -38,7 +38,8 @@ describe("overlayModule", () => {
 });
 
 describe("the built bundle", () => {
-  const bundle = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "overlay", OVERLAY_BUNDLE);
+  // Built by @inspa/overlay (#140), next to its client.js.
+  const bundle = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "overlay", "dist", OVERLAY_BUNDLE);
   it.runIf(existsSync(bundle))("is one self-contained module that installs the overlay", () => {
     const code = readFileSync(bundle, "utf8");
     expect(code).not.toMatch(/(^|[;}\s])import\s*[{*\w"']/);

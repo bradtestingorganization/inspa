@@ -2,8 +2,8 @@ import type { Plugin, ResolvedConfig } from "vite";
 import { describe, expect, it } from "vitest";
 import inspa from "../src/index.js";
 import { makeSelectionToken } from "@inspa/core";
-import { hashSource, sourceMark } from "../src/overlay/runtime-source/hash.js";
-import { PLUGIN_MARKS, PLUGIN_REVS, pluginMarkOf, pluginRevOf } from "../src/overlay/runtime-source/plugin-revs.js";
+import { hashSource, sourceMark } from "@inspa/overlay/runtime-source/hash";
+import { PLUGIN_MARKS, PLUGIN_REVS, pluginMarkOf, pluginRevOf } from "@inspa/overlay/runtime-source/plugin-revs";
 
 const root = "/project";
 const CODE = "export const App = () => <h1>one</h1>;\n";
