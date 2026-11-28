@@ -1,0 +1,67 @@
+/* The right panel's Options tab (#148, #215; master doc › Canvas screens › C06 Options, the right pane "Options").
+   OptionsTab.tsx reuses the kit's classes (ip-quick, ip-seg, ip-toggle, ip-quick-field, ip-quick-meta, ip-hbtn, ip-submit)
+   and has no class of its own, so these rules are scoped to the tab by its test id and give the kit pieces C06's layout.
+   Blue is for selection only: the chosen row is marked in ink, and nothing here animates on hover. */
+
+/* View: the segmented control fills the width, its two choices share it evenly (C06's View tabs). */
+.ip-quick[data-testid="options-tab"] .ip-seg { display: flex; }
+.ip-quick[data-testid="options-tab"] .ip-seg > .ip-toggle { flex: 1 1 0; min-width: 0; }
+
+/* Options: one grid down the list (letter and name, state, Pick X), so the columns line up row to row. The list is
+   pulled out by the rows' inset so the letters stay on the section's edge. */
+.ip-quick[data-testid="options-tab"] [role="list"] {
+  display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr) auto; row-gap: var(--ip-space-2);
+  margin: 0 calc(-1 * var(--ip-space-6));
+}
+.ip-quick[data-testid="options-tab"] .ip-quick-field[data-testid="options-tab-row"] {
+  display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: var(--ip-space-8); align-items: center;
+  min-height: var(--ip-row); padding: 0 var(--ip-space-6); border-radius: var(--ip-radius-md);
+}
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"][data-state="ready"]:hover { background: var(--ip-hover); }
+/* The chosen row (aria-pressed on its letter and name): a quiet fill, and its letter in ink. */
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"]:has(> .ip-toggle[aria-pressed="true"]) { background: var(--ip-fill); }
+
+/* Letter and name: a plain label (the row is the surface), the name ellipsised. */
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"] > .ip-toggle {
+  display: block; min-width: 0; height: var(--ip-control-sm); min-height: 0; padding: 0;
+  line-height: var(--ip-control-sm); text-align: left; overflow: hidden; text-overflow: ellipsis;
+  color: var(--ip-text); background: transparent; border: 0;
+}
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"] > .ip-toggle:is(:hover, :active, [aria-pressed="true"]) { background-color: transparent; }
+/* A row still being written, or failed, can't be chosen: its name stays readable, only quieter. */
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"] > .ip-toggle:disabled { opacity: 1; color: var(--ip-text-2); }
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"] > .ip-toggle > b {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: var(--ip-space-2); vertical-align: middle;
+  font-size: var(--ip-fs-xs); font-weight: 600; line-height: 1; color: var(--ip-text); background: var(--ip-fill); border-radius: var(--ip-radius-sm);
+}
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"] > .ip-toggle[aria-pressed="true"] > b { color: var(--ip-on-primary); background: var(--ip-primary); }
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"] > .ip-toggle[aria-pressed="true"] { font-weight: 600; }
+
+/* State: Writing… with the live mark, Ready · +n −n · 1 file in tabular numerals, or Failed: the reason. */
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-state"] {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-state"] > .ip-live { margin-right: var(--ip-space-2); vertical-align: middle; }
+/* No Pick on a row that isn't ready: its state takes the rest of the row. */
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"]:not([data-state="ready"]) > [data-testid="options-tab-state"] { grid-column: 2 / -1; }
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"][data-state="writing"] > [data-testid="options-tab-state"] { color: var(--ip-agent); }
+/* A failure reason is read in full: it wraps instead of being cut. */
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row"][data-state="failed"] > [data-testid="options-tab-state"] {
+  padding: var(--ip-space-4) 0; white-space: normal; overflow-wrap: anywhere; color: var(--ip-danger);
+}
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-row-pick"] { justify-self: end; }
+
+/* Pick: full-width buttons stacked as in C06: the primary Pick X, Ask for n more like X, then the ghost Discard. */
+.ip-quick[data-testid="options-tab"] .ip-quick-more { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.ip-quick[data-testid="options-tab"] .ip-quick-more > button { width: 100%; }
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-discard"] { color: var(--ip-text-2); background: transparent; }
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-discard"]:not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: var(--ip-hover); }
+.ip-quick[data-testid="options-tab"] [data-testid="options-tab-discard"]:not(:disabled, [aria-disabled="true"]):active { color: var(--ip-text); background-color: var(--ip-fill-hover); }
+
+/* Phone view on the canvas (CanvasOptions data-view="phone"): the frames are drawn at the row's scale, so they are narrow.
+   The footer keeps Pick X whole and gives the diff summary what is left, ellipsised; the gaps tighten to fit. */
+.ip-option-frame[data-view="phone"] .ip-option-foot { gap: var(--ip-space-4); padding-right: 0; padding-left: 0; }
+.ip-option-frame[data-view="phone"] .ip-option-sum { flex: 1 1 0; }
+.ip-option-frame[data-view="phone"] .ip-option-pick { flex: none; padding: 0 var(--ip-space-4); }
+.ip-option-frame[data-view="phone"] .ip-option-head { gap: var(--ip-space-4); }
+.ip-option-frame[data-view="phone"] .ip-option-busy { padding: 0 var(--ip-space-4); }

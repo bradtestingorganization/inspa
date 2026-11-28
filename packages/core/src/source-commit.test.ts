@@ -46,7 +46,7 @@ describe("onSourceCommit (#1586)", () => {
     });
     const next = TEXT.replace("one", "two");
     commitSource(resolveSource(root, "A.tsx:4:7"), next, true);
-    expect(seen).toEqual([{ file: "A.tsx", abs: path.join(root, "A.tsx"), before: TEXT, after: next, inPlace: true }]);
+    expect(seen).toEqual([{ file: "A.tsx", abs: path.join(root, "A.tsx"), before: TEXT, after: next, elementsKept: true }]);
     stop();
     commitSource(resolveSource(root, "A.tsx:4:7"), TEXT);
     expect(seen).toHaveLength(1);
