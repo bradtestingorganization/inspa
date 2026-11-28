@@ -3,28 +3,28 @@ import { useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Canvas } from "./Canvas.js";
 import { OUTLINE_PREFS_KEY } from "./CanvasOutline.js";
-import { type Camera, defaultDoc, type WorkspaceDoc } from "./canvasModel.js";
+import { defaultDoc, type WorkspaceDoc } from "./canvasModel.js";
 import { SKETCH_SIZE, SKETCH_START } from "./sketchCanvasModel.js";
 import type { SketchAttachment } from "./sketchImage.js";
+import { ViewScope } from "./stores/viewStore.js";
 
 /** Drawing on the empty canvas (Ink v8, H3): the Pen, sketches in Scratch, ⌘Z, Esc, Draft and Build. */
 function Harness({ onSave, onBuild, initial }: { onSave: (d: WorkspaceDoc) => void; onBuild?: (prompt: string, name?: string, sketch?: SketchAttachment) => void; initial?: WorkspaceDoc }) {
   const [doc, setDoc] = useState(initial ?? defaultDoc());
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
   return (
-    <Canvas
-      appUrl="http://localhost:5173/"
-      doc={doc}
-      onChange={(d) => {
-        setDoc(d);
-        onSave(d);
-      }}
-      camera={cam}
-      onCamera={setCam}
-      routes={[]}
-      onOpen={() => undefined}
-      {...(onBuild ? { onBuild, canNewScreen: true } : {})}
-    />
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas
+        appUrl="http://localhost:5173/"
+        doc={doc}
+        onChange={(d) => {
+          setDoc(d);
+          onSave(d);
+        }}
+        routes={[]}
+        onOpen={() => undefined}
+        {...(onBuild ? { onBuild, canNewScreen: true } : {})}
+      />
+    </ViewScope>
   );
 }
 

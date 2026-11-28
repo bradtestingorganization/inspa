@@ -12,9 +12,10 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Canvas } from "./Canvas.js";
 import type { CanvasLibrary } from "./CanvasComponentNode.js";
-import { type Camera, componentsOf, type Screen, type WorkspaceDoc } from "./canvasModel.js";
+import { componentsOf, type Screen, type WorkspaceDoc } from "./canvasModel.js";
 import type { CatalogComponent, CatalogDetail } from "./components.js";
 import { PROTOCOL_VERSION } from "./protocol.js";
+import { ViewScope } from "./stores/viewStore.js";
 
 const button: CatalogComponent = {
   name: "Button",
@@ -43,22 +44,21 @@ function library(over: Partial<CanvasLibrary> = {}): CanvasLibrary {
 
 function Harness({ initial = DOC, onOpen = () => undefined, onSave = () => undefined, lib }: { initial?: WorkspaceDoc; onOpen?: (s: Screen, at?: { route?: string; select?: string }) => void; onSave?: (d: WorkspaceDoc) => void; lib?: CanvasLibrary }) {
   const [doc, setDoc] = useState(initial);
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
   return (
-    <Canvas
-      appUrl="http://localhost:5173/"
-      doc={doc}
-      onChange={(d) => {
-        setDoc(d);
-        onSave(d);
-      }}
-      camera={cam}
-      onCamera={setCam}
-      routes={[]}
-      onOpen={onOpen}
-      changedRoutes={["/settings"]}
-      {...(lib ? { library: lib } : {})}
-    />
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas
+        appUrl="http://localhost:5173/"
+        doc={doc}
+        onChange={(d) => {
+          setDoc(d);
+          onSave(d);
+        }}
+        routes={[]}
+        onOpen={onOpen}
+        changedRoutes={["/settings"]}
+        {...(lib ? { library: lib } : {})}
+      />
+    </ViewScope>
   );
 }
 

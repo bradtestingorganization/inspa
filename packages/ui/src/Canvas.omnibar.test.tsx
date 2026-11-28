@@ -4,8 +4,9 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Canvas, type CanvasProps } from "./Canvas.js";
-import type { Camera, WorkspaceDoc } from "./canvasModel.js";
+import type { WorkspaceDoc } from "./canvasModel.js";
 import type { Command } from "./commands.js";
+import { ViewScope } from "./stores/viewStore.js";
 import { WHEEL_HOLD_MS } from "./Wheel.js";
 
 afterEach(() => {
@@ -23,8 +24,11 @@ const DOC: WorkspaceDoc = {
 
 function Board(props: Partial<CanvasProps>) {
   const [doc, setDoc] = useState(DOC);
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
-  return <Canvas appUrl="http://localhost:5173/" doc={doc} onChange={setDoc} camera={cam} onCamera={setCam} routes={[]} onOpen={() => undefined} sessionName="Invoice polish" {...props} />;
+  return (
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas appUrl="http://localhost:5173/" doc={doc} onChange={setDoc} routes={[]} onOpen={() => undefined} sessionName="Invoice polish" {...props} />
+    </ViewScope>
+  );
 }
 const screenEl = (route: string) => screen.getAllByTestId("canvas-screen").find((s) => s.dataset.route === route)!;
 /** The omnibar's field (the canvas tools have comboboxes of their own). */
