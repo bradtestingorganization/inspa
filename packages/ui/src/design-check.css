@@ -1,9 +1,4 @@
-/* The design check: the chip in the frame header and its popover. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
-/* ---------- The design check on the screen (§10.5): one chip in the frame header ---------- */
-.ip-check-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 500; white-space: nowrap; border-radius: var(--ip-radius-sm); }
-.ip-check-chip { background: var(--ip-bg); }
-.ip-check-chip[data-state="ok"] { color: var(--ip-ok); }
-.ip-check-chip[data-state="warn"] { color: var(--ip-warn); }
+/* The design check: the chip in the frame header as a menu trigger, and its popover. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
 .ip-menu-trigger.ip-check-chip { gap: var(--ip-space-4); height: var(--ip-control-sm); background: none; }
 .ip-menu-trigger.ip-check-chip > span:not(.ip-sr-only) { display: inline-flex; align-items: center; gap: var(--ip-space-4); }
 .ip-menu-trigger.ip-check-chip[data-state="ok"] { color: var(--ip-ok); }

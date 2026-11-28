@@ -1,10 +1,6 @@
 {
  "source": "origin/main a95f9d72 packages/ui/src/ink.css",
  "rules": [
-  [84,".ip-check-chip",["display: inline-flex","align-items: center","height: 20px","padding: 0 var(--ip-space-6)","font-size: var(--ip-fs-xs)","font-weight: 500","white-space: nowrap","border-radius: var(--ip-radius-sm)"]],
-  [85,".ip-check-chip",["background: var(--ip-bg)"]],
-  [86,".ip-check-chip[data-state=\"ok\"]",["color: var(--ip-ok)"]],
-  [87,".ip-check-chip[data-state=\"warn\"]",["color: var(--ip-warn)"]],
   [120,".ip-menu-trigger.ip-check-chip",["gap: var(--ip-space-4)","height: var(--ip-control-sm)","background: none"]],
   [121,".ip-menu-trigger.ip-check-chip > span:not(.ip-sr-only)",["display: inline-flex","align-items: center","gap: var(--ip-space-4)"]],
   [122,".ip-menu-trigger.ip-check-chip[data-state=\"ok\"]",["color: var(--ip-ok)"]],
