@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCommand } from "./index.js";
+import { AgentNameSchema, AgentProviderSchema, findCommand } from "./index.js";
 
 /** The answers below are shaped as cli `routes/settings.ts`, `controls.ts`, `recipes.ts`, `workspace.ts` and `app-routes.ts` build them. */
 const cmd = (method: "GET" | "POST" | "PUT", path: string) => {
@@ -13,6 +13,8 @@ describe("project commands", () => {
     const names: Array<["GET" | "POST" | "PUT", string, string]> = [
       ["GET", "/api/settings", "project.settings"],
       ["PUT", "/api/settings", "project.saveSettings"],
+      ["GET", "/api/agent-provider", "project.agentProvider"],
+      ["PUT", "/api/agent-provider", "project.saveAgentProvider"],
       ["GET", "/api/rules", "project.rules"],
       ["PUT", "/api/rules", "project.saveRules"],
       ["GET", "/api/controls", "project.controls"],
@@ -69,8 +71,13 @@ describe("project commands", () => {
     expect(controls.request.safeParse({ lock: "/abs/App.tsx:1" }).success).toBe(false);
     expect(controls.request.safeParse({ visualOnly: false }).success).toBe(true);
     expect(controls.request.safeParse({ visualOnly: "no" }).success).toBe(false);
-    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, visualOnly: true }).success).toBe(true);
-    expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false }).success).toBe(false);
+    const approval = { maxFiles: 5, newDependencies: true, lockedElements: true };
+    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, visualOnly: true, approval }).success).toBe(true);
+    expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, approval }).success).toBe(false);
+    expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, visualOnly: true }).success).toBe(false);
+    expect(controls.request.safeParse({ approval: { maxFiles: 2 } }).success).toBe(true);
+    expect(controls.request.safeParse({ approval: { maxFiles: -1 } }).success).toBe(false);
+    expect(controls.request.safeParse({ approval: { lockedElements: "no" } }).success).toBe(false);
   });
 
   it("check a recipe", () => {
@@ -116,5 +123,33 @@ describe("project commands", () => {
     expect(routes.response.safeParse({ router: "react-router", routes: [route] }).success).toBe(true);
     expect(routes.response.safeParse({ router: "none", routes: [] }).success).toBe(true);
     expect(routes.response.safeParse({ router: "next", routes: [] }).success).toBe(false);
+  });
+
+  it("check the agent provider (#241)", () => {
+    const put = cmd("PUT", "/api/agent-provider");
+    for (const ok of [
+      { kind: "anthropic" },
+      { kind: "bedrock", region: "eu-west-1" },
+      { kind: "bedrock", region: "eu-west-1", profile: "design-team" },
+      { kind: "vertex", projectId: "acme-design-42", region: "us-east5" },
+      { kind: "azure-openai", endpoint: "https://acme-ai.openai.azure.com", deployment: "gpt-6-sol-prod", apiVersion: "2025-04-01-preview", apiKeyEnv: "ACME_KEY" },
+    ]) {
+      expect(put.request.safeParse(ok).success, JSON.stringify(ok)).toBe(true);
+      expect(AgentProviderSchema.safeParse(ok).success).toBe(true);
+    }
+    for (const bad of [
+      { kind: "vertex", region: "us-east5" },
+      { kind: "bedrock" },
+      { kind: "azure-openai", endpoint: "http://acme-ai.openai.azure.com", deployment: "d" },
+      { kind: "azure-openai", endpoint: "https://acme-ai.openai.azure.com", deployment: "d", apiKeyEnv: "lower" },
+      { kind: "openai-direct" },
+    ]) {
+      expect(put.request.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    const get = cmd("GET", "/api/agent-provider");
+    const file = "/home/d/.config/inspa/settings.json";
+    expect(get.response.safeParse({ provider: { kind: "bedrock", region: "eu-west-1" }, label: "Amazon Bedrock (eu-west-1)", problem: null, file }).success).toBe(true);
+    expect(get.response.safeParse({ provider: null, label: null, problem: { message: "needs projectId", fix: "Set it" }, file }).success).toBe(true);
+    expect(AgentNameSchema.options).toEqual(["claude", "openai", "fake"]);
   });
 });

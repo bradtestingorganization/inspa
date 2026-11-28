@@ -268,8 +268,8 @@ describe("updaters", () => {
     expect(withStatus(base, "handed-off").status).toBe("handed-off");
     expect(withStatus(base, "picked C").status).toBe("picked C");
     expect(() => withStatus(base, "done" as never)).toThrow(/Not a draft status/);
-    expect(["sketch", "draft", "proposal", "handed-off", "picked A"].every(isIntentStatus)).toBe(true);
-    expect(["picked", "picked a", "Draft", "", 3].some(isIntentStatus)).toBe(false);
+    expect(["sketch", "draft", "proposal", "handed-off", "picked A", "picked mix"].every(isIntentStatus)).toBe(true);
+    expect(["picked", "picked a", "picked Mix", "Draft", "", 3].some(isIntentStatus)).toBe(false);
   });
 });
 

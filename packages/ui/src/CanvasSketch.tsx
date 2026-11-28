@@ -36,8 +36,7 @@ export interface UseCanvasSketchOptions {
   onBuild?: ((prompt: string, name?: string, sketch?: SketchAttachment) => void) | undefined;
   /** Something else has the keyboard (the omnibar, Present): P and 1–4 are left alone. */
   blocked?: boolean;
-  /** The Scratch items as the canvas shows them (a drag applied), and its drag callbacks (CanvasSketches). */
-  shown?: readonly ScratchItem[];
+  /** The canvas's drag callbacks for a sketch (CanvasSketches). */
   onItemDrag?: (id: string, dx: number, dy: number) => void;
   onItemDragEnd?: () => void;
   onItemDrop?: (id: string, dx: number, dy: number) => void;
@@ -51,8 +50,11 @@ export interface CanvasSketchUi {
   setTool: (t: DrawTool | null) => void;
   /** Runs before the canvas's own pointer-down: with the Pen on, a press on empty canvas (or a sketch) draws. */
   onPointerDownCapture: (e: ReactPointerEvent) => void;
-  /** The sketches and the mark being drawn, inside the zoomed layer. */
-  layer: ReactNode;
+  /**
+   * The sketches and the mark being drawn, inside the zoomed layer, with the Scratch items as the canvas shows them (a
+   * drag applied; omitted = as saved). A function, so the canvas draws it mid-drag without rendering itself (#15).
+   */
+  layer: (shown?: readonly ScratchItem[]) => ReactNode;
   /** The tool bar while sketching, over the canvas. */
   bar: ReactNode;
 }
@@ -184,10 +186,10 @@ export function useCanvasSketch(o: UseCanvasSketchOptions): CanvasSketchUi {
   const target = items.find((i) => i.id === last.current && isSketch(i));
   const sum = target ? sketchSummary(target) : null;
   const onBuild = o.onBuild;
-  const layer = (
+  const layer = (shown?: readonly ScratchItem[]) => (
     <>
       <CanvasSketches
-        items={o.shown ?? items}
+        items={shown ?? items}
         zoom={o.zoom}
         active={!!tool}
         onDrag={o.onItemDrag}

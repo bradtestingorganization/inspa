@@ -3,8 +3,8 @@
 // overlay leave (packages/ui/src/perf.ts, overlay/client.ts) and checked against
 // e2e/perf-budgets.json. Next to them (#1372): the overhead Inspa adds around the agent on an
 // edit, from each fake-agent edit's recorded timing. And (#126) the same pan/zoom on a canvas of 40 screens, and the
-// time from starting `inspa` next to a dev server that is already running to the canvas showing the app. And (#125) two
-// budgets reported and not yet enforced: a direct edit written to the file (Apply styles → on disk) and the first sign
+// time from starting `inspa` next to a dev server that is already running to the canvas showing the app. And (#125) a
+// direct edit written to the file (Apply styles → on disk) and the first sign
 // an agent is working (prompt sent → run strip on screen). Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
@@ -327,8 +327,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     await metric("frame", () => panZoomFrames(page));
   });
 
-  // The two new budgets (#125, docs/architecture.md › Budgets), reported but not enforced until a baseline
-  // says what the product does today. Both edit the file, so they come after the read-only metrics.
+  // The two new budgets (#125, docs/architecture.md › Budgets), enforced since main's baseline (#180).
+  // Both edit the file, so they come after the read-only metrics.
   const applyStyles = panel.getByRole("button", { name: "Apply styles" });
   const status = page.locator('.ip-status[role="status"][data-state]');
   /** Back to the editor with New invoice selected and the Design tab open (the canvas step left it). */
@@ -465,7 +465,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
 
   // Pan and zoom with 40 screens at 60 fps (#126, docs/architecture.md › Budgets): its own `inspa` on its own copy of
   // the demo, seeded with 40 screens (e2e/canvas-screens.mjs, the canvas scripts/canvas-zoom-perf.mjs --screens 40
-  // opens), each a live frame once the loading screen has gone; then the same gesture as `frame`. Not enforced yet.
+  // opens), each a live frame once the loading screen has gone; then the same gesture as `frame`. Enforced since #180.
   await test.step("canvas pan/zoom frame time with 40 screens", async () => {
     const dir = makeDemoCopy(".e2e-perf-40-");
     let child: ChildProcess | undefined;
@@ -492,7 +492,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // Running dev server to canvas ≤ 5 s (#126, docs/architecture.md › Budgets): the demo's dev server is already
   // running (the developer's own `npm run dev`); each sample starts `inspa` in that folder with no flags (it attaches,
   // the zero-config path) and opens the canvas in a fresh browser context, from spawning `inspa` until the first
-  // screen's frame has loaded the app with the overlay (`inspa:ready` from that frame). Not enforced yet.
+  // screen's frame has loaded the app with the overlay (`inspa:ready` from that frame). Enforced since #180.
   await test.step("running dev server → canvas", async () => {
     const dir = makeDemoCopy(".e2e-perf-dev-");
     let dev: ChildProcess | undefined;

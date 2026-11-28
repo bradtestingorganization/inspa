@@ -53,6 +53,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearBundlerGlobals();
+  // installCapture puts its own DevTools hook on the window when there is none. Under `isolate: false` the next
+  // jsdom file shares this window, so a hook left here is one that file never installed (#63: PR #191's check
+  // failed on overlay-runtime-source.test.ts 'nothing is installed', and the React 19 overlay test's capture wrapped
+  // this file's stale hook).
+  delete win.__REACT_DEVTOOLS_GLOBAL_HOOK__;
   delete (document as unknown as Win).currentScript;
   for (const name of Object.keys(win)) if (/^webpack(HotUpdate|Chunk)/.test(name)) delete win[name];
   setSourceVersions(window, null);

@@ -2,7 +2,7 @@
 @property --ip-spark-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
 
 /* ---------- The comet (#1331, Ink v8 I3): the agent at work. One bright head runs round the outline of whatever the
-   agent is making, a violet-to-cyan tail over a faint resting ring, a lap every 1.5s (the prototype's .ip-spark). It is
+   agent is making, a violet-to-cyan tail over a faint resting ring, a lap every 1.6 s, linear (POL-Motion › Agent working, #201). It is
    on Inspa's own surfaces only: anything with .ip-spark, the running prompt, a generating option, a screen being edited,
    the dock's composer while an edit runs, an option being remade. Never a fill, never at rest. ---------- */
 :where(.ip-spark) { position: relative; }
@@ -16,7 +16,7 @@
   mask: linear-gradient(var(--ip-text) 0 0) content-box exclude, linear-gradient(var(--ip-text) 0 0);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ip-spark::after, .ip-thread-entry[data-status="running"]::after, .ip-tile-preview--pending::after, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview::after, .ip-screen[data-working] > .ip-screen-body::after, .ip-dock .ip-promptbar:has(.ip-composer-card[data-running])::after { animation: ip-comet 1.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
+  .ip-spark::after, .ip-thread-entry[data-status="running"]::after, .ip-tile-preview--pending::after, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview::after, .ip-screen[data-working] > .ip-screen-body::after, .ip-dock .ip-promptbar:has(.ip-composer-card[data-running])::after { animation: ip-comet 1.6s linear infinite; }
 }
 @keyframes ip-comet { to { --ip-spark-angle: 360deg; } }
 /* Reduced motion (#24, docs/polish.md): the comet stands still, so a frozen head would read as a stray mark. The
