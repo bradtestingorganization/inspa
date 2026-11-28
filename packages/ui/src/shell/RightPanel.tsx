@@ -14,6 +14,7 @@ import type { A11yFacts, AriaState, EditScope, ForcedState, Selection, StateRule
 import { RequestStateRow, type RequestStateRowProps } from "../RequestStates.js";
 import { SelectionColours } from "../SelectionColours.js";
 import { StateScopeRow } from "../StateScopeRow.js";
+import { useView, useViewApi } from "../stores/viewStore.js";
 import type { StateScope } from "../stateScope.js";
 import { TidyUp } from "../TidyUp.js";
 import type { tidyItems, TidyPlan } from "../tidyModel.js";
@@ -38,12 +39,6 @@ type StateRow = ComponentProps<typeof StateScopeRow>;
 
 export interface RightPanelProps {
   api: InspaApi;
-  tab: RightTab;
-  onTab: (t: RightTab) => void;
-  width: number;
-  onWidth: (w: number) => void;
-  collapsed: boolean;
-  onCollapsed: (c: boolean) => void;
 
   /** Footer: the agent's status, whichever tab is open. */
   edit: { kind: "idle" } | { kind: "pending"; progress?: string } | EditOutcome;
@@ -168,12 +163,18 @@ export interface RightPanelProps {
 /**
  * The right side panel (#895): Prompt, Inspector and History, with the agent's status under them.
  * A new Inspector section or History control goes here (or in its own component rendered here).
+ * Its tab, width and collapsed state it reads from the view store (#15), so a tab change or a resize renders the
+ * panel and not App.
  */
 export function RightPanel(p: RightPanelProps) {
   const { api, edit, busy, selection, componentView, appUrl, session, scope } = p;
   const multiOn = p.multi.length > 1;
   const shared = selection?.usage ? selection : null;
-  const tab: RightTab = p.tab === "prompt" ? "history" : p.tab;
+  const storedTab = useView((s) => s.rightTab);
+  const width = useView((s) => s.rightWidth);
+  const collapsed = useView((s) => s.rightCollapsed);
+  const { setRightTab, setRightWidth, setRightCollapsed } = useViewApi().getState();
+  const tab: RightTab = storedTab === "prompt" ? "history" : storedTab;
 
   // The agent's status, whichever right-panel tab is open (e.g. Apply from the Inspector). While an edit runs it is
   // the screen reader's line only: the run strip above the dock shows the step, the time and Cancel (Ink v8).
@@ -198,11 +199,11 @@ export function RightPanel(p: RightPanelProps) {
       label="Panel"
       tabs={RIGHT_TABS}
       active={tab}
-      onTab={p.onTab}
-      width={p.width}
-      onWidth={p.onWidth}
-      collapsed={p.collapsed}
-      onCollapsed={p.onCollapsed}
+      onTab={setRightTab}
+      width={width}
+      onWidth={setRightWidth}
+      collapsed={collapsed}
+      onCollapsed={setRightCollapsed}
       footer={statusFooter}
     >
       {/* Ink v8: what the selection is, and how far an edit on it reaches: the Design tab's head (as in the prototype,
