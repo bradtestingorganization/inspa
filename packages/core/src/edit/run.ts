@@ -7,6 +7,7 @@
  * server can start it and stream it later. Only one job runs per root.
  */
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -28,6 +29,7 @@ import { checkRebuilt, componentsWithSource, sortFindings } from "../guardrails/
 import { applyHouseRules, readHouseRules } from "../rules.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
+import { classifyChanges, type BehaviourChange, type FileChange } from "../guardrails/visual-only.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
 import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit } from "./landing.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
@@ -647,6 +649,7 @@ async function execute(
             prompt: scope ? `${own}\n\n${scopeInstructions(scope)}` : own,
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
+            visualOnly: controls.visualOnly,
             ...(opts.history?.length ? { history: opts.history } : {}),
             part: { index, of: parts.length, otherFiles: otherFiles(part.group) },
           };
@@ -720,6 +723,7 @@ async function execute(
           prompt: agentPrompt,
           context,
           ...(rulesText ? { rules: rulesText } : {}),
+          visualOnly: controls.visualOnly,
           ...(opts.variant === undefined ? {} : { variant: opts.variant }),
           ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
           ...(opts.history?.length ? { history: opts.history } : {}),
@@ -857,6 +861,16 @@ async function execute(
       // Next App Router: a Server Component given a hook/handler/browser global (#1174).
       if (findings) findings.push(...(await checkNextClientBoundary({ root, files }).catch(() => [])));
     }
+    // Visual only (#239): a change to logic is flagged on the step and in the hand-off, whether or not the rule is on.
+    // Advice like the check above: never fails the edit.
+    let behaviourChange: BehaviourChange | undefined;
+    if (baseline && files.length) {
+      try {
+        behaviourChange = await behaviourOf(root, files, baseline);
+      } catch {
+        behaviourChange = undefined;
+      }
+    }
     // #1592: said only of files that are in the edit.
     const also = [...new Set(alsoChanged)].filter((f) => files.includes(f)).sort();
     // What each call landed, once nothing more is put back (the designer scope above included).
@@ -909,6 +923,7 @@ async function execute(
       files,
       ...(diffs ? { diffs } : {}),
       ...(findings ? { findings } : {}),
+      ...(behaviourChange ? { behaviourChange } : {}),
       ...(needsApproval ? { needsApproval } : {}),
       summary: said.join("\n\n"),
       ...(also.length ? { alsoChanged: also } : {}),
@@ -929,6 +944,23 @@ async function execute(
     if (timer) clearTimeout(timer);
     opts.signal?.removeEventListener("abort", onUserAbort);
   }
+}
+
+/**
+ * Visual only (#239): the edit's files as they were before it and are now, classified. Undefined when the change
+ * is visual. A file that is gone was deleted; one that is there but was not read is too large to read.
+ */
+async function behaviourOf(root: string, files: string[], baseline: DiffBaseline): Promise<BehaviourChange | undefined> {
+  const { before, after } = await fileContents(root, files, baseline);
+  const changes: FileChange[] = files.map((file) =>
+    file in after
+      ? { file, before: before[file] ?? null, after: after[file]! }
+      : existsSync(resolve(root, file))
+        ? { file, before: null, after: null, unread: true }
+        : { file, before: "", after: null },
+  );
+  const verdict = classifyChanges(changes);
+  return verdict.kind === "behaviour" ? { reasons: verdict.reasons } : undefined;
 }
 
 /**

@@ -223,6 +223,13 @@ With `fake:wider` anywhere in the prompt (`FAKE_WIDER_HINT`), its scoped run cha
 the result has `mode: "open"`, `widened: true`, a summary ending in "Needed a wider search: …" and the usage of both runs added up;
 the status `Needs a wider search (…); running again on the whole project` is emitted between them.
 
+**A behaviour change (#239).**
+With `fake:sort` in the prompt (`FAKE_SORT_HINT`), the FakeAgent makes its usual edit and also appends `fakeSortLine(file)` to the selected element's file once:
+`const fakeOverdueFirst = (rows: Array<{ overdue?: boolean }>) => [...rows].sort(…);` (untyped in a `.js`/`.jsx` file), never called, so the app still renders.
+Its summary ends ` and sorted overdue rows first in <file>`.
+The Visual only check (`src/guardrails/visual-only.ts`) reads that line as `sorting/logic`, so the step carries `behaviourChange` and the session hand-off PR marks it "**Behaviour change**".
+Its usual edit (`style` plus `data-inspa-edit`) is visual: `data-inspa-*` are Inspa's own markers.
+
 **Several files at once (#1367).**
 `runEdit` splits a multi-selection whose elements are in several files into one `agent.run` per file, at the same time (`src/edit/groups.ts`; each task carries `part: { index, of, otherFiles }`).
 The FakeAgent runs each part like any scoped edit, so with `INSPA_FAKE_DELAY_MS` three files take about one delay, not three.

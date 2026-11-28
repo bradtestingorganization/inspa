@@ -216,6 +216,11 @@ export const AgentControlsSchema = z.object({
   locks: z.array(z.string()).max(200),
   /** The editor holds every landed change for Keep or Discard (an old `controls.json` with only this keeps working). */
   askFirst: z.boolean(),
+  /**
+   * Visual only (#239, master doc › P0-3): every edit prompt carries the rule "classNames, styles, tokens and JSX
+   * structure only", and a step that changes logic is flagged "Behaviour change". Default true; false turns the rule off.
+   */
+  visualOnly: z.boolean(),
   /** Ask first (#142): which runs stop for approval before they land (see `./runs.ts`). */
   approval: AskFirstRulesSchema,
 });
@@ -239,6 +244,7 @@ export const putControlsCommand = defineCommand({
   request: z.object({
     scope: AgentScopeSchema.optional(),
     askFirst: z.boolean().optional(),
+    visualOnly: z.boolean().optional(),
     /** Merged one rule at a time; a rule left out keeps its saved value. */
     approval: AskFirstRulesSchema.partial().optional(),
     /** Replaces every lock. */

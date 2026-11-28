@@ -25,6 +25,7 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
+import { BehaviourChangeSchema } from "../history.js";
 import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema, SourceLocationSchema } from "./shapes.js";
 import { NeedsApprovalSchema } from "./runs.js";
 import { NewTokenSchema } from "./tokens.js";
@@ -168,6 +169,8 @@ const DoneEventShape = {
   diffs: z.array(FileDiffSchema).optional(),
   /** Off-system values the edit added: `[]` is on-system, absent when the check couldn't run. */
   findings: z.array(DesignFindingSchema).optional(),
+  /** Visual only (#239): the change touches logic; absent for a visual one. */
+  behaviourChange: BehaviourChangeSchema.optional(),
   summary: z.string(),
   /** Files an agent that can't announce its writes also changed outside the selected element. */
   alsoChanged: z.array(z.string()).optional(),

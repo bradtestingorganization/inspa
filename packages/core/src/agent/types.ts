@@ -178,6 +178,11 @@ export interface EditTask {
    */
   rules?: string;
   /**
+   * Visual only (#239): false leaves inspa's built-in Visual only rule out of the prompt (the project turned it off
+   * in `.inspa/controls.json`). Omitted or true: every edit prompt carries it (`describeHouseRules`).
+   */
+  visualOnly?: boolean;
+  /**
    * Scoped mode (#1370): `open` forces the open task (the agent may search and write anywhere in
    * the project) for an edit Inspa knows is broad, e.g. a new screen. Omitted: the adapter
    * picks `scoped` when the task targets one element or one file's elements (see `mode.ts`).

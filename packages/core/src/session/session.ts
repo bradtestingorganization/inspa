@@ -32,6 +32,7 @@ import { writeFileAtomic } from "../atomic-write.js";
 import { ensureScratchDir } from "../scratch.js";
 import { repoPaths } from "../edit/git.js";
 import { isEditRunning } from "../edit/run.js";
+import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AgentUsage } from "../agent/types.js";
 import type { EditTiming } from "../edit/timing.js";
 
@@ -96,6 +97,11 @@ export interface CheckpointInput {
    * agent. History says "Direct write" where an agent step names its model.
    */
   direct?: true;
+  /**
+   * Visual only (#239): the step's change touches logic, not only classNames, styles, tokens and JSX structure,
+   * as `guardrails/visual-only.ts` read it when the step was made. The hand-off PR flags it "Behaviour change".
+   */
+  behaviourChange?: BehaviourChange;
   /**
    * Where the edit's time went (#1372): queued, agent started, first tool call, first write,
    * agent finished, step recorded, hot reload seen, and the model and mode. See ../edit/timing.ts.
