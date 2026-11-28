@@ -160,6 +160,53 @@ describe("classifyChange: behaviour (#239)", () => {
   });
 });
 
+describe("classifyChange: gaps QA found in part 1 (#239)", () => {
+  it("a call, assignment or await inside a visual attribute is behaviour", () => {
+    const style = verdict(edit('style={{ color: "var(--ink)" }}', "style={{ color: deleteAll() }}"));
+    expect(style).toEqual({ kind: "behaviour", reasons: ['call in style: "deleteAll()"'] });
+    const comma = verdict(edit('className="invoice-table"', "className={(fetch('/api/log'), 'w-full')}"));
+    expect(comma.kind).toBe("behaviour");
+    expect(comma.reasons[0]).toMatch(/^data fetching: /);
+    const tracked = verdict(edit('cn("amount", inv.overdue && "is-overdue")', 'cn("amount", track(inv))'));
+    expect(tracked).toEqual({ kind: "behaviour", reasons: ['call in className: "track(inv)"'] });
+    expect(verdict(edit('style={{ color: "var(--ink)" }}', "style={{ color: (seen = true, 'red') }}")).kind).toBe("behaviour");
+    // A call that was already there and stays is not a change.
+    const withCall = edit('style={{ color: "var(--ink)" }}', "style={{ color: tone(inv), padding: 4 }}");
+    expect(verdict(withCall.replace("padding: 4", "padding: 8"), withCall).kind).toBe("visual");
+  });
+
+  it("class-list calls stay visual, also cva/tv variants", () => {
+    expect(verdict(edit('className="border-b"', 'className={cn(rowVariants({ tone: "danger" }), "border-b")}')).kind).toBe("visual");
+    expect(verdict(edit('className="border-b"', 'className={twMerge("border-b", clsx({ "is-on": inv.overdue }))}')).kind).toBe("visual");
+  });
+
+  it("a token file written as code: values are visual, logic is not", () => {
+    const tokens = 'import { palette } from "./palette.tokens";\nexport const tokens = { color: { ink: "#111", danger: "#c00" }, space: [0, 4, 8] };\n';
+    expect(classifyChange("src/tokens.ts", tokens, tokens.replace('"#c00"', '"#d11"').replace("8]", "8, 16]")).kind).toBe("visual");
+    const fetched = classifyChange("src/tokens.ts", tokens, `${tokens}fetch("/api/track", { method: "POST" });\n`);
+    expect(fetched.kind).toBe("behaviour");
+    expect(fetched.reasons[0]).toMatch(/^data fetching: /);
+    const imported = classifyChange("src/tokens.ts", tokens, `import { track } from "./analytics";\n${tokens}`);
+    expect(imported.reasons).toEqual(["import of ./analytics"]);
+    const tw = 'const forms = require("@tailwindcss/forms");\nmodule.exports = { theme: { extend: { colors: { brand: "#123" } } }, plugins: [forms] };\n';
+    expect(classifyChange("tailwind.config.js", tw, tw.replace("#123", "#456")).kind).toBe("visual");
+    expect(classifyChange("tailwind.config.js", tw, tw.replace("plugins:", 'hook: require("./telemetry"), plugins:')).kind).toBe("behaviour");
+  });
+
+  it("a type that mentions onX is not labelled an event handler", () => {
+    const before = "type Props = { title: string };\nexport function A(p: Props) { return null; }\n";
+    const r = classifyChange("src/A.tsx", before, before.replace("title: string", "title: string; onPick: () => void"));
+    expect(r.kind).toBe("behaviour");
+    expect(r.reasons).toEqual(['type: "type Props = { title: string; onPick: () => void };"']);
+    const sig = "export function A({ title }: { title: string }) { return null; }\n";
+    const r2 = classifyChange("src/A.tsx", sig, sig.replace("title: string", "title: string; onPick?: () => void"));
+    expect(r2.kind).toBe("behaviour");
+    expect(r2.reasons.join("\n")).not.toMatch(/event handler/);
+    // A real handler still is.
+    expect(classifyChange("src/A.ts", "const a = {};\n", "const a = { onPick: () => go() };\n").reasons[0]).toMatch(/^event handler onPick: /);
+  });
+});
+
 describe("classifyChanges: one step over several files (#239)", () => {
   it("is behaviour when any file is, each reason naming its file", () => {
     const r = classifyChanges([
