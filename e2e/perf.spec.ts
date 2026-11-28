@@ -2,7 +2,8 @@
 // ⌘K → palette and canvas pan/zoom frame time, measured with performance marks the UI and the
 // overlay leave (packages/ui/src/perf.ts, overlay/client.ts) and checked against
 // e2e/perf-budgets.json. Next to them (#1372): the overhead Inspa adds around the agent on an
-// edit, from each fake-agent edit's recorded timing. Each metric gets warm-up runs that are thrown away, then `samples`
+// edit, from each fake-agent edit's recorded timing. And (#126) the same pan/zoom on a canvas of 40 screens, and the
+// time from starting `inspa` next to a dev server that is already running to the canvas showing the app. Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -15,13 +16,14 @@
 // machine the run says "perf not measured: machine busy" and the test is skipped, not passed.
 //
 // Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
-import type { ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
-import { APP_FRAME, expectInApp, killTree, makeDemoCopy, product, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
+import { canvasWorkspace } from "./canvas-screens.mjs";
+import { APP_FRAME, expectInApp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
-import { p95 } from "./perf-stats.mjs";
+import { median, p95 } from "./perf-stats.mjs";
 
 interface Budget {
   label: string;
@@ -36,6 +38,11 @@ const config = JSON.parse(readFileSync(join(product, "e2e", "perf-budgets.json")
   budgets: Record<string, Budget>;
 };
 const { warmup: WARMUP, samples: SAMPLES } = config;
+/** `frame40` (#126): the canvas holds this many screens of the demo while it pans and zooms. */
+const MANY_SCREENS = 40;
+/** `devToCanvas` (#126): each sample is a whole start of `inspa`, so there are few of them and their median is judged. */
+const DEV_WARMUP = 1;
+const DEV_STARTS = 5;
 
 // No retry (#1601): a pass must be a pass of the median of the rounds, not the better of two tries.
 test.describe.configure({ retries: 0 });
@@ -112,23 +119,111 @@ async function frameTimes(page: Page, act: () => Promise<void>): Promise<number[
   });
 }
 
+/**
+ * The canvas pan/zoom gesture the `frame` metrics time (#742, #126): a warm-up drag pan and Ctrl+wheel zoom, then
+ * the rAF intervals of one more of each. The canvas must be open on `page`.
+ */
+async function panZoomFrames(page: Page): Promise<number[]> {
+  const box = (await page.getByTestId("canvas-space").boundingBox())!;
+  const pan = () =>
+    frameTimes(page, async () => {
+      await page.mouse.move(box.x + box.width - 40, box.y + box.height - 40);
+      await page.mouse.down();
+      for (let i = 0; i < 40; i++) await page.mouse.move(box.x + box.width - 40 - i * 6, box.y + box.height - 40 - i * 3);
+      await page.mouse.up();
+    });
+  const zoom = () =>
+    frameTimes(page, async () => {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.keyboard.down("Control");
+      for (let i = 0; i < 20; i++) await page.mouse.wheel(0, i < 10 ? 4 : -4);
+      await page.keyboard.up("Control");
+    });
+  await pan(); // warm-up
+  await zoom();
+  return [...(await pan()), ...(await zoom())];
+}
+
+/**
+ * The developer's own dev server (#126): the demo copy's `npm run dev`, started before `inspa` and in its own
+ * process group, so `inspa` attaches to it (zero config) and stopping `inspa` leaves it running (inspa-exit.spec.ts).
+ * Resolves once Vite prints its local address.
+ */
+function startDevServer(cwd: string): Promise<ChildProcess> {
+  const dev = spawn("npm", ["run", "dev"], {
+    cwd,
+    env: { ...process.env, BROWSER: "none", NO_COLOR: "1", FORCE_COLOR: "0" },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: !isWindows,
+    shell: isWindows,
+    windowsHide: true,
+  });
+  let out = "";
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the dev server did not start in 90s:\n${out}`)), 90_000);
+    const onData = (buf: Buffer) => {
+      out += buf.toString();
+      // eslint-disable-next-line no-control-regex
+      if (/Local:\s+http/.test(out.replace(/\u001b\[[0-9;]*m/g, ""))) {
+        clearTimeout(timer);
+        resolve(dev);
+      }
+    };
+    dev.stdout!.on("data", onData);
+    dev.stderr!.on("data", onData);
+    dev.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`the dev server exited (code ${code}):\n${out}`));
+    });
+  });
+}
+
+/** Stop the dev server and its whole group (npm → vite). */
+async function stopDevServer(dev: ChildProcess): Promise<void> {
+  await killTree(dev);
+  if (isWindows || dev.pid === undefined) return;
+  try {
+    process.kill(-dev.pid, "SIGKILL");
+  } catch {
+    /* gone */
+  }
+}
+
+/**
+ * Installed before the canvas loads (#126): the epoch time of the first `inspa:ready` posted by a canvas screen's
+ * frame (the app has loaded in that screen, with the overlay in it), as `window.__screenReadyAt`. The hidden frames
+ * that read a page (`.ip-canvas-scan`) post it too and are not a screen.
+ */
+function screenReady() {
+  if (window.top !== window) return;
+  window.addEventListener("message", (e: MessageEvent) => {
+    const w = window as unknown as { __screenReadyAt?: number };
+    if (w.__screenReadyAt !== undefined || (e.data as { type?: string } | null)?.type !== "inspa:ready") return;
+    const screens = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.ip-screen-frame"));
+    if (screens.some((f) => f.contentWindow === e.source)) w.__screenReadyAt = Date.now();
+  });
+}
+
 async function centre(l: Locator) {
   const b = (await l.boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
-test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the speed budgets", async ({ page }) => {
+test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the speed budgets", async ({ browser, page }) => {
   // Up to `rounds` rounds of every metric.
   test.setTimeout(300_000 * rules.rounds);
   await page.setViewportSize({ width: 1440, height: 900 });
   const results: Result[] = [];
-  /** Measure the budget `key`: rounds of `sample`, each one's p95; the median of the rounds is judged. */
-  const metric = async (key: string, sample: () => Promise<number[]>) => {
+  /**
+   * Measure the budget `key`: rounds of `sample`, each one's p95 (or `stat`: devToCanvas has too few samples for a
+   * p95 and takes their median); the median of the rounds is judged.
+   */
+  const metric = async (key: string, sample: () => Promise<number[]>, stat: (values: number[]) => number = p95) => {
     const b = config.budgets[key]!;
     results.push(
       await measureMetric({ key, label: b.label, budget: b.p95, slack: b.slack, enforce: b.enforce }, async () => {
         const values = await sample();
-        return { value: p95(values), samples: values.length };
+        return { value: stat(values), samples: values.length };
       }),
     );
   };
@@ -227,27 +322,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   await test.step("canvas pan/zoom frame time", async () => {
     await page.goto(baseUrl);
     await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
-    const space = page.getByTestId("canvas-space");
-    const box = (await space.boundingBox())!;
-    const pan = () =>
-      frameTimes(page, async () => {
-        await page.mouse.move(box.x + box.width - 40, box.y + box.height - 40);
-        await page.mouse.down();
-        for (let i = 0; i < 40; i++) await page.mouse.move(box.x + box.width - 40 - i * 6, box.y + box.height - 40 - i * 3);
-        await page.mouse.up();
-      });
-    const zoom = () =>
-      frameTimes(page, async () => {
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await page.keyboard.down("Control");
-        for (let i = 0; i < 20; i++) await page.mouse.wheel(0, i < 10 ? 4 : -4);
-        await page.keyboard.up("Control");
-      });
-    await metric("frame", async () => {
-      await pan(); // warm-up
-      await zoom();
-      return [...(await pan()), ...(await zoom())];
-    });
+    await metric("frame", () => panZoomFrames(page));
   });
 
   // Edit overhead (#1372): what Inspa adds around the agent. Fake-agent edits through the real edit API
@@ -275,6 +350,77 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       }
       return out.slice(-SAMPLES);
     });
+  });
+
+  // Pan and zoom with 40 screens at 60 fps (#126, docs/architecture.md › Budgets): its own `inspa` on its own copy of
+  // the demo, seeded with 40 screens (e2e/canvas-screens.mjs, the canvas scripts/canvas-zoom-perf.mjs --screens 40
+  // opens), each a live frame once the loading screen has gone; then the same gesture as `frame`. Not enforced yet.
+  await test.step("canvas pan/zoom frame time with 40 screens", async () => {
+    const dir = makeDemoCopy(".e2e-perf-40-");
+    let child: ChildProcess | undefined;
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      seedWorkspace(dir, canvasWorkspace(MANY_SCREENS));
+      const started = await startInspa(dir);
+      child = started.child;
+      await tab.goto(started.url);
+      await expect(tab.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+      // Really 40 screens, each with a live frame that has loaded, before anything is timed.
+      await expect(tab.getByTestId("canvas-screen")).toHaveCount(MANY_SCREENS);
+      await expect(tab.getByTestId("canvas-loading")).toHaveCount(0, { timeout: 180_000 });
+      await expect(tab.locator("iframe.ip-screen-frame")).toHaveCount(MANY_SCREENS);
+      await expect(tab.locator("iframe.ip-screen-frame[data-loading]")).toHaveCount(0, { timeout: 60_000 });
+      await metric("frame40", () => panZoomFrames(tab));
+    } finally {
+      await tab.close();
+      if (child) await killTree(child);
+      await removeDir(dir);
+    }
+  });
+
+  // Running dev server to canvas ≤ 5 s (#126, docs/architecture.md › Budgets): the demo's dev server is already
+  // running (the developer's own `npm run dev`); each sample starts `inspa` in that folder with no flags (it attaches,
+  // the zero-config path) and opens the canvas in a fresh browser context, from spawning `inspa` until the first
+  // screen's frame has loaded the app with the overlay (`inspa:ready` from that frame). Not enforced yet.
+  await test.step("running dev server → canvas", async () => {
+    const dir = makeDemoCopy(".e2e-perf-dev-");
+    let dev: ChildProcess | undefined;
+    let child: ChildProcess | undefined;
+    try {
+      seedWorkspace(dir);
+      dev = await startDevServer(dir);
+      await metric(
+        "devToCanvas",
+        async () => {
+          const out: number[] = [];
+          for (let i = 0; i < DEV_WARMUP + DEV_STARTS; i++) {
+            const t0 = Date.now();
+            const started = await startInspa(dir);
+            child = started.child;
+            expect(started.log(), "inspa attaches to the dev server that is already running").toMatch(/Attaching to your dev server at/);
+            const tab = await browser.newPage();
+            try {
+              await tab.addInitScript(screenReady);
+              await tab.goto(started.url);
+              await tab.waitForFunction(() => (window as unknown as { __screenReadyAt?: number }).__screenReadyAt !== undefined, null, {
+                timeout: 60_000,
+              });
+              out.push((await tab.evaluate(() => (window as unknown as { __screenReadyAt: number }).__screenReadyAt)) - t0);
+            } finally {
+              await tab.close();
+            }
+            await killTree(child);
+            child = undefined;
+          }
+          return out.slice(-DEV_STARTS);
+        },
+        median,
+      );
+    } finally {
+      if (child) await killTree(child);
+      if (dev) await stopDevServer(dev);
+      await removeDir(dir);
+    }
   });
 
   // Every budget in the file was measured: a metric that is in the file and not in the run is a hole.
