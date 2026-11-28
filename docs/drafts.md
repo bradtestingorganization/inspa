@@ -49,7 +49,11 @@ The canvas document (frames, layout, sections, notes, sketch marks, comment anch
 
 A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with no route. Everything inplace kept in `.inspa/prototypes/` and `.inspa/proposals/` moves here (#28).
 
-- A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions.
+- A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions, through one check: `checkDraftImports(root)` (`packages/core/src/draft-imports.ts`, #135), which returns `{ file, line, specifier, rule }` findings and only reads.
+  - `app-imports-draft`: a source file outside `inspa/` whose import (a relative path, or a tsconfig/jsconfig `paths` or `baseUrl` alias) resolves into `inspa/`.
+  - `draft-imports-outside`: a file under `inspa/drafts/` that imports a bare package not in the root `package.json` `dependencies` or `devDependencies`, a path through a `.inspa/` folder, or a path that leaves the project root.
+  - Allowed from a draft: the app's own files (`src/` and anything else in the project outside `.inspa/`), the draft's other files, **other drafts** (a take can reuse a proposal's component before it is promoted), Node built-ins, and the app's declared packages.
+  - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
