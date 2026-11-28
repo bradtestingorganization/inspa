@@ -139,3 +139,18 @@ describe("tool errors", () => {
     await server.close();
   });
 });
+
+describe("the calling client (#141)", () => {
+  it("hands each tool the client's name from initialize", async () => {
+    const who: McpTool = {
+      name: "who",
+      description: "echoes the client",
+      inputSchema: { type: "object" },
+      run: async (_args, ctx) => ({ content: [{ type: "text", text: ctx.client ?? "(none)" }] }),
+    };
+    const { client, server } = await connect([who]);
+    expect(text(await client.callTool({ name: "who", arguments: {} }))).toBe("test");
+    await client.close();
+    await server.close();
+  });
+});

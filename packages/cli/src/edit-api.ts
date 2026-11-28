@@ -511,6 +511,8 @@ export function createEditApi(opts: EditApiOptions) {
           ...(last.summary ? { summary: last.summary } : {}),
           ...(input.route ? { route: input.route } : {}),
           model: agent.model ?? DEFAULT_MODEL,
+          // #141: the adapter that ran; the session adds the person.
+          author: last.author ?? { agent: agent.name },
           elapsedMs: Date.now() - started,
           ...(last.usage ? { usage: last.usage } : {}),
           ...(last.timing ? { timing: last.timing } : {}),
