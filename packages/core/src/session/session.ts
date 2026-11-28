@@ -34,7 +34,6 @@ import { PROPOSALS_DIR, PROTOTYPES_DIR, repoPaths } from "../edit/git.js";
 import { isEditRunning } from "../edit/run.js";
 import type { AgentUsage } from "../agent/types.js";
 import type { EditTiming } from "../edit/timing.js";
-import { LEGACY_STATE } from "../legacy-names.js";
 
 export type CheckpointKind = "prompt" | "inspector" | "variant" | "manual" | "text" | "move" | "tokens" | "insert" | "swap" | "duplicate" | "delete" | "component" | "revert";
 
@@ -551,21 +550,12 @@ export async function loadSession(root: string, id: string): Promise<Session> {
     throw new Error(`No session ${id} in ${resolve(root)}`);
   }
   s.root = resolve(root);
-  // A session saved under an earlier name (#1641, #1674) names its ref under the old prefix. The migration
-  // moves the refs and rewrites the file; if it was interrupted between the two, either name may be the
-  // one that exists, so try the new name first, then the saved one.
-  const old = LEGACY_STATE.find((g) => s.ref.startsWith(g.refPrefix));
-  const candidates = old ? [SESSION_REF_ROOT + s.ref.slice(old.refPrefix.length), s.ref] : [s.ref];
-  for (const ref of candidates) {
-    try {
-      await git(s.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-      s.ref = ref;
-      return s;
-    } catch {
-      /* try the next name */
-    }
+  try {
+    await git(s.root, ["rev-parse", "--verify", "--quiet", `${s.ref}^{commit}`]);
+  } catch {
+    throw new Error(`Session ${id}'s checkpoints (${s.ref}) are missing from the repo.`);
   }
-  throw new Error(`Session ${id}'s checkpoints (${s.ref}) are missing from the repo.`);
+  return s;
 }
 
 /** Rename a session (metadata only; checkpoints are untouched). */

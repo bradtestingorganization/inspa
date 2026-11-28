@@ -5,7 +5,7 @@
 .ip-notes-hint { margin: 0; color: var(--ip-muted); font-size: var(--ip-fs-xs); }
 .ip-dnote { padding: 6px 8px; gap: 8px; /* allow-off-grid: 1 */ }
 .ip-dnote[data-detached] { opacity: 0.75; }
-.ip-dnote-marker { flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px 9px 9px 2px; background: var(--ip-note); color: var(--ip-on-accent); font: 700 var(--ip-fs-xs)/18px var(--ip-font); text-align: center; /* allow-off-grid: 3 */ /* allow-literal: 9px 9px 9px 2px -- designer-note pin shape: a round 18px marker with one sharp corner pointing at the note's spot */ }
+.ip-dnote-marker { flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px 9px 9px 2px; background: var(--ip-note); color: var(--on-note); font: 700 var(--ip-fs-xs)/18px var(--ip-font); text-align: center; /* allow-off-grid: 3 */ /* allow-literal: 9px 9px 9px 2px -- designer-note pin shape: a round 18px marker with one sharp corner pointing at the note's spot */ }
 .ip-dnote[data-detached] .ip-dnote-marker { background: var(--ip-muted); }
 .ip-dnote-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ip-dnote-text { margin: 0; color: var(--ip-text); white-space: pre-wrap; overflow-wrap: anywhere; }
