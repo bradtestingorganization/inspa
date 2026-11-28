@@ -10,6 +10,7 @@
  * One screen check exists at a time (the canvas has one). Null: no app frame is showing.
  */
 import { useSyncExternalStore } from "react";
+import type { CheckFindings } from "./designEmptyModel.js";
 
 export interface LiveCheck {
   /** Outline the screen's off-system values on the page, each with its tag (the check's own preview and fix). */
@@ -40,6 +41,33 @@ export const currentLiveCheck = (): LiveCheck | null => live;
 /** The screen check, when there is one. */
 export function useLiveCheck(): LiveCheck | null {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+let findings: CheckFindings | null = null;
+const findingListeners = new Set<() => void>();
+
+/**
+ * The screen check's open findings, counted (#146: the Design tab's Design check card with nothing selected). Null
+ * until the check has judged the page, when the project has no tokens, and when no app frame is showing. Kept apart
+ * from the LiveCheck itself, so a new count never looks like a new check to those waiting for one (Canvas.tsx).
+ */
+export function publishLiveFindings(next: CheckFindings | null): void {
+  if (next === findings) return;
+  findings = next;
+  for (const l of [...findingListeners]) l();
+}
+
+const subscribeFindings = (l: () => void) => {
+  findingListeners.add(l);
+  return () => {
+    findingListeners.delete(l);
+  };
+};
+const findingsSnapshot = () => findings;
+
+/** The screen check's open findings, when it has some to tell. */
+export function useLiveFindings(): CheckFindings | null {
+  return useSyncExternalStore(subscribeFindings, findingsSnapshot, findingsSnapshot);
 }
 
 /** The frame header's check chip (`Menu` with `testId="check-menu"` in Workspace.tsx). */

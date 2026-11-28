@@ -4,6 +4,7 @@ import type { InspaApi, SessionInfo, SessionSummary } from "../api.js";
 import { BreakpointScopeRow } from "../BreakpointScopeRow.js";
 import type { CatalogDetail, ComponentView } from "../components.js";
 import { groupKey } from "../design.js";
+import { DesignEmptyLive } from "../DesignEmpty.js";
 import { outcomeLine, type EditOutcome } from "../EditResult.js";
 import { HistoryPanel, type HistoryNote, type HistoryPanelProps } from "../History.js";
 import { Inspector, type InspectorProps } from "../Inspector.js";
@@ -310,7 +311,8 @@ export function RightPanel(p: RightPanelProps) {
                   ),
                 }
               : {})}
-            stateRules={selection ? (p.stateRules[groupKey(selection)]?.[p.forcedState ?? "hover"] ?? null) : null}
+            {...(!p.target && !componentView ? { empty: <DesignEmptyLive api={api} /> } : {})}
+            stateRules={selection ?(p.stateRules[groupKey(selection)]?.[p.forcedState ?? "hover"] ?? null) : null}
             ariaStates={selection && !multiOn ? (p.ariaStates[groupKey(selection)] ?? []) : []}
             {...(p.fontApi ? { fonts: p.fontApi, onFontAdded: p.onFontAdded } : {})}
             {...(p.makeToken ? { makeToken: p.makeToken } : {})}
