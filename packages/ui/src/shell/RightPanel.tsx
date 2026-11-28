@@ -176,6 +176,8 @@ export interface RightPanelProps {
   onTidy: () => void;
   /** The last edit's files and diffs (#895: shared with the prompt tab). */
   editResult: ReactNode;
+  /** The Design tab's footer (#149, `<WriteFooter>`): where a direct edit on the selection is written. */
+  writeFooter?: ReactNode;
   /** Before and after (#1369): a change's thumbnails, by step number. */
   changeShots?: (n: number) => ReactNode;
 
@@ -392,6 +394,7 @@ export function RightPanel(p: RightPanelProps) {
               onApplied={(res) => p.onLanded(res)}
             />
           )}
+          {selection && !multiOn && p.writeFooter}
           <div className="ip-insp-result">{p.editResult}</div>
         </>
       ) : tab === "options" ? (
