@@ -73,6 +73,8 @@ export const ON_INSPA_NAMES = [
   "dock.css",
   "canvas-motion.css",
   "dock-open.css",
+  "people.css",
+  "share.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */
