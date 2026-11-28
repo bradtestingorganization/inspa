@@ -196,7 +196,7 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
   // Nothing animates layout. These are the transitions and keyframes that still move a layout property; the list only
   // shrinks (the dock's fold and the agent-landed sweep are their own slices, written down on #25).
   const LAYOUT = /^(width|height|min-width|min-height|max-width|max-height|top|left|right|bottom|inset|margin[\w-]*|padding[\w-]*|flex[\w-]*|gap)$/;
-  const KNOWN = ["ink-v8.css transition max-width", "ink-v8.css transition width", "ink-v8.css transition min-height", "ink.css @keyframes ip-land-sweep left"];
+  const KNOWN = ["ink-v8.css transition max-width", "ink-v8.css transition width", "ink-v8.css transition min-height", "spark.css @keyframes ip-land-sweep left"];
   it("no new transition or keyframes moves a layout property (width, height, top, left, margin, ...)", () => {
     const found = new Set<string>();
     for (const { file, css } of everySheet()) {
