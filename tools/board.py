@@ -44,7 +44,8 @@ LANES = ["platform", "engine", "editor", "kit", "drafts"]
 HOLDS = {"blocked", "needs-human", "parked", "epic"}
 PRIO = {"P1": 1, "P2": 2, "P3": 3}
 WIP_LIMIT = 4  # open PRs per lane before claims stop
-REQUIRED_CHECKS = ["check"]
+# `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded (e2e/perf-budgets.json).
+REQUIRED_CHECKS = ["check", "perf"]
 FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
 LOCK_MINUTES = 75
 
@@ -311,7 +312,9 @@ def cmd_pr_wait(a):
     c = wait_checks(a.number, a.minutes)
     for k, v in sorted(c.items()):
         print(f"{k}: {v}")
-    print("GREEN" if c.get("check") == "success" else ("PENDING" if c.get("check") in (None, "queued", "in_progress") else "RED"))
+    req = [c.get(k) for k in REQUIRED_CHECKS]
+    waiting = (None, "queued", "in_progress", "pending")
+    print("GREEN" if all(v == "success" for v in req) else ("RED" if any(v != "success" and v not in waiting for v in req) else "PENDING"))
 
 
 def cmd_pr_approve(a):
