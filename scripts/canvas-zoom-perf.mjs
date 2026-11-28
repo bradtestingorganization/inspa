@@ -22,6 +22,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { canvasWorkspace } from "../e2e/canvas-screens.mjs";
 
 const product = fileURLToPath(new URL("..", import.meta.url));
 const isWindows = process.platform === "win32";
@@ -42,17 +43,6 @@ if (!existsSync(join(uiDir, "index.html"))) {
   process.exit(1);
 }
 
-const ROUTES = ["/invoices", "/dashboard", "/customers", "/settings"];
-const COLS = 4;
-const SCREENS = Array.from({ length: SCREEN_COUNT }, (_, i) => ({
-  id: `s${i + 1}`,
-  route: ROUTES[i % ROUTES.length],
-  viewport: "desktop",
-  x: (i % COLS) * 1400,
-  y: Math.floor(i / COLS) * 1000,
-  w: 1280,
-  h: 800,
-}));
 
 function git(cwd, ...a) {
   const r = spawnSync("git", ["-c", "user.name=perf", "-c", "user.email=perf@example.com", ...a], { cwd, encoding: "utf8" });
@@ -68,7 +58,7 @@ function makeCopy() {
   git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
   mkdirSync(join(dir, ".inspa"), { recursive: true });
   writeFileSync(join(dir, ".inspa", ".gitignore"), "*\n");
-  writeFileSync(join(dir, ".inspa", "workspace.json"), JSON.stringify({ schemaVersion: 1, screens: SCREENS }, null, 2));
+  writeFileSync(join(dir, ".inspa", "workspace.json"), JSON.stringify(canvasWorkspace(SCREEN_COUNT), null, 2));
   return dir;
 }
 
