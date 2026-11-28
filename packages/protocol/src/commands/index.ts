@@ -5,16 +5,30 @@
  */
 
 import { matchCommandPath, type Command, type HttpMethod } from "./command.js";
+import { canvasCommands } from "./canvas.js";
+import { componentsCommands } from "./components.js";
 import { launcherCommands } from "./launcher.js";
 import { setupCommands } from "./setup.js";
 import { tokensCommands } from "./tokens.js";
+import { variantsCommands } from "./variants.js";
 
 export * from "./command.js";
 export * from "./setup.js";
 export * from "./tokens.js";
 export * from "./launcher.js";
+export * from "./shapes.js";
+export * from "./components.js";
+export * from "./canvas.js";
+export * from "./variants.js";
 
-export const COMMANDS: readonly Command[] = [...setupCommands, ...tokensCommands, ...launcherCommands];
+export const COMMANDS: readonly Command[] = [
+  ...setupCommands,
+  ...tokensCommands,
+  ...launcherCommands,
+  ...componentsCommands,
+  ...canvasCommands,
+  ...variantsCommands,
+];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */
 export function findCommand(method: HttpMethod | "HEAD", path: string): Command | undefined {
