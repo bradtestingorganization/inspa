@@ -134,3 +134,33 @@ describe("/api/settings (#524)", () => {
     }
   });
 });
+
+describe("/api/agent-provider (#241)", () => {
+  it("serves the agent's own login by default, saves a provider in the user's config folder (not the project), and names a missing field", async () => {
+    const { mkdtempSync, readFileSync, rmSync, existsSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const tmp = mkdtempSync(join(tmpdir(), "inspa-provider-api-"));
+    const root = join(tmp, "project");
+    vi.stubEnv("INSPA_CONFIG_DIR", join(tmp, "config"));
+    try {
+      server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://x/", port: 0, projectRoot: root });
+      const url = new URL("/api/agent-provider", server.url);
+      const file = join(tmp, "config", "settings.json");
+      expect(await (await fetch(url)).json()).toEqual({ provider: { kind: "anthropic" }, label: "Anthropic", problem: null, file });
+      const headers = { "content-type": "application/json", origin: new URL(server.url).origin };
+      const put = await fetch(url, { method: "PUT", headers, body: JSON.stringify({ kind: "bedrock", region: "eu-west-1" }) });
+      expect(put.status).toBe(200);
+      expect(await put.json()).toEqual({ provider: { kind: "bedrock", region: "eu-west-1" }, label: "Amazon Bedrock (eu-west-1)", problem: null, file });
+      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ schemaVersion: 1, agentProvider: { kind: "bedrock", region: "eu-west-1" } });
+      expect(existsSync(join(root, ".inspa"))).toBe(false);
+      const bad = await fetch(url, { method: "PUT", headers, body: JSON.stringify({ kind: "vertex", region: "us-east5" }) });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toContain('"projectId"');
+      expect((await fetch(url, { method: "PUT", headers, body: "{ nope" })).status).toBe(400);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

@@ -6,7 +6,7 @@
 // <fixture> is a folder with a package.json: a path (from the cwd or from product/) or the name of a
 // folder under scripts/compat/test/fixtures/. Its `compat.json` says which elements to click and
 // where each one is in the source (https://inspa.app/docs/testing.html, "Compat harness"); an app without one, like
-// examples/invoices, gets a generated one (lib/generate.mjs).
+// examples/ledgerly, gets a generated one (lib/generate.mjs).
 //
 // What a run does:
 //   1. takes the machine-wide lock (one fixture at a time), makes a working copy, and installs it

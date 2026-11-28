@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Whole-app performance harness (founder: "it's super laggy").
 //
-// Starts its own `inspa` on a throwaway copy of examples/invoices with an 8-screen canvas, opens it in headless
+// Starts its own `inspa` on a throwaway copy of examples/ledgerly with an 8-screen canvas, opens it in headless
 // Chromium with the CPU throttled (4x by default, a laptop on battery) and plays the everyday gestures, each in its own
 // measured window:
 //   boot (until the canvas's loading screen has gone), pan/zoom on the canvas, focus a screen (the fly-in), hover across
@@ -67,7 +67,7 @@ function git(cwd, ...a) {
 function makeCopy() {
   const dir = mkdtempSync(join(product, "examples", ".perf-app-"));
   const skip = new Set(["node_modules", "dist", ".inspa"]);
-  cpSync(join(product, "examples", "invoices"), dir, { recursive: true, filter: (src) => !skip.has(basename(src)) });
+  cpSync(join(product, "examples", "ledgerly"), dir, { recursive: true, filter: (src) => !skip.has(basename(src)) });
   git(dir, "init", "-q", "-b", "main");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");

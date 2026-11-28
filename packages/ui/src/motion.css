@@ -58,6 +58,9 @@
     opacity: 1; transform: translateX(-40%) scaleX(0.4);
     animation: ip-kit-progress-sweep calc(var(--dur-4) * 5) var(--ease-in-out) infinite;
   }
+  /* Kit Toast (#221), docs/polish.md "Toasts": rises 12 px and fades in over --dur-3, ease-out, when it mounts.
+     Outside this block (reduced motion) it is simply there. */
+  .ip-kit-toast { animation: ip-toast-in var(--dur-3) var(--ease-out) both; }
 
   /* Hand off success: a PR link means it worked — one Y2K gradient shimmer sweeps across the result. */
   .ip-sheet-result:has([data-testid="pr-url"]),

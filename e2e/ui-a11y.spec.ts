@@ -1,5 +1,5 @@
 // Revamp guard (#952, rule 5 of #894 "axe a11y stays green"): axe-core scans the Inspa workspace UI
-// itself, with the fake agent on a throwaway copy of examples/invoices, in five states: the canvas home
+// itself, with the fake agent on a throwaway copy of examples/ledgerly, in five states: the canvas home
 // view, the edit view with an element selected and the Inspector open, History with one step, the variant
 // board after Create 3, and the command palette open.
 //

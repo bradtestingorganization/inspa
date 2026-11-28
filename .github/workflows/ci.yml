@@ -1,9 +1,9 @@
-# Checks every push and pull request on GitHub's hosted runners (free for public repositories).
+# Checks every pull request and merge-queue entry on GitHub's hosted runners (free for public repositories).
+# Pushes to main run only e2e, in main-e2e.yml: the queue lands the exact commit its merge group tested here, so
+# main's `check` and `perf` verdicts are the merge group's (one run less per merge on a plan with ~20 parallel jobs).
 name: ci
 
 on:
-  push:
-    branches: [main]
   pull_request:
   # GitHub's merge queue (#128): each queue entry's merge group (refs/heads/gh-readonly-queue/main/...) runs the same
   # jobs, so the ruleset can require `check` and `perf` on it. Only this workflow runs on merge groups.
@@ -16,9 +16,9 @@ permissions:
 env:
   TURBO_TELEMETRY_DISABLED: "1"
 
-# A new push to a PR replaces that PR's running check. Pushes to main are never cancelled: every commit on main
-# gets its own verdict (cancelling them left main with nothing but cancelled runs). A merge group keys on its own ref
-# (one per queue entry) and is never cancelled, so queue entries never cancel each other or a PR's run.
+# A new push to a PR replaces that PR's running check. A merge group keys on its own ref (one per queue entry) and is
+# never cancelled, so queue entries never cancel each other or a PR's run. Merge groups run only the required checks,
+# `check` and `perf`: the PR already ran e2e and desktop.
 concurrency:
   group: ci-${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.ref) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -64,6 +64,7 @@ jobs:
   # The Playwright suite in 4 shards: each starts its own dev and production servers on free ports. INSPA_AGENT=fake
   # makes deterministic edits with no AI, so no agent login is needed.
   e2e:
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -142,3 +143,7 @@ jobs:
       - name: cargo check
         working-directory: apps/desktop/src-tauri
         run: cargo check --locked
+      # The shell's unit tests (lifecycle, records and sweep, deep links, Check in Chrome, ...); some start node.
+      - name: cargo test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked

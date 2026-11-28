@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const product = fileURLToPath(new URL("..", import.meta.url));
-export const demo = join(product, "examples", "invoices");
+export const demo = join(product, "examples", "ledgerly");
 export const cliBin = join(product, "packages", "cli", "bin", "inspa.js");
 export const isWindows = process.platform === "win32";
 const SKIP = new Set(["node_modules", "dist", ".inspa"]);
@@ -23,7 +23,7 @@ export function git(cwd: string, ...args: string[]): string {
 }
 
 /**
- * Copy examples/invoices to examples/<prefix><random>/ (gitignored, so node_modules resolution
+ * Copy examples/ledgerly to examples/<prefix><random>/ (gitignored, so node_modules resolution
  * keeps working) and make it its own git repo on `main` with a baseline commit, so edits and
  * variants have something to diff and branch from.
  */

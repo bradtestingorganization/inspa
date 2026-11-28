@@ -4,7 +4,7 @@
 // hover shows the outline + label, click selects, a prompt runs the fake agent, and the
 // iframe hot-reloads with the edit — no full page reload.
 //
-// Runs against a throwaway copy of examples/invoices, never the checked-in demo. The copy
+// Runs against a throwaway copy of examples/ledgerly, never the checked-in demo. The copy
 // lives at examples/.e2e-edit-loop-<random>/ (gitignored) so node_modules resolution keeps
 // working; the demo's predev finds the plugin by walking up to node_modules (#150).
 import { spawnSync, type ChildProcess } from "node:child_process";

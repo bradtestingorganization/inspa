@@ -1,6 +1,6 @@
 /**
  * Integration tests for Create component (#408): `POST /api/create-component` on the real Inspa
- * server with a design session, on a temp git copy of examples/invoices. No agent runs.
+ * server with a design session, on a temp git copy of examples/ledgerly. No agent runs.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentAdapter } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const TABLE = "src/billing/InvoiceTable.tsx";
@@ -35,8 +35,8 @@ function loc(file: string, needle: string): string {
   return `${file}:${i + 1}:${lines[i]!.indexOf(needle) + 1}`;
 }
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-create-component-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-create-component-api-");
 
 beforeEach(async () => {
   dir = invoicesRepo();

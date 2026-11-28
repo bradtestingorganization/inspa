@@ -26,7 +26,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DevServerStarter } from "@inspa/core";
 import { findNextConfig, findViteConfig, frameworkDevServer } from "./devserver.js";
-import { defaultOverlayDir, startProxy, type ProxyHandle } from "./proxy/index.js";
+import { defaultOverlayDir, OVERLAY_BUNDLE_FILE, startProxy, type ProxyHandle } from "./proxy/index.js";
 import { noteRuntimeSession } from "@inspa/core";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
@@ -77,7 +77,9 @@ export function proxyObstacle(devUrl: string, overlayDir: string = defaultOverla
     return `"${devUrl}" is not a URL`;
   }
   if (protocol !== "http:") return `the proxy only supports http: dev servers (got ${devUrl})`;
-  if (!existsSync(join(overlayDir, "client.js"))) return `the overlay modules are not built (no ${join(overlayDir, "client.js")})`;
+  for (const file of ["client.js", OVERLAY_BUNDLE_FILE]) {
+    if (!existsSync(join(overlayDir, file))) return `the overlay modules are not built (no ${join(overlayDir, file)})`;
+  }
   return undefined;
 }
 

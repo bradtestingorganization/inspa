@@ -5,7 +5,7 @@
 // the copy is selected after hot reload → Delete removes the copy → the file is back to its original
 // bytes. Undo then brings the copy back (each action is one step), and Undo again restores the file.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

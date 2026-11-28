@@ -106,7 +106,7 @@ describe("parseThemedCssTokens (#747)", () => {
   });
 
   it("finds the invoices demo's dark theme", () => {
-    const css = readFileSync(path.resolve(import.meta.dirname, "../../../examples/invoices/src/tokens.css"), "utf8");
+    const css = readFileSync(path.resolve(import.meta.dirname, "../../../examples/ledgerly/src/tokens.css"), "utf8");
     const tokens = parseThemedCssTokens(css);
     expect(tokenThemeIds(tokens)).toEqual(["dark"]);
     const surface = tokens.find((t) => t.name === "--color-surface")!;
