@@ -6,7 +6,7 @@
 // is the warn mark and the number; the words are the badge's name). The session and its stored findings are served from a fixture here, so every
 // combination is on screen at once; the styles and the component are the real ones.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";

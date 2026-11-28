@@ -7,7 +7,7 @@
 //   2. upload a small PNG → it lands in src/assets/ and the source uses it → Undo removes both.
 // No agent call either way.
 //
-// The demo has no <img>, so each test's throwaway copy of examples/invoices (see edit-loop.spec.ts
+// The demo has no <img>, so each test's throwaway copy of examples/ledgerly (see edit-loop.spec.ts
 // for why it lives under examples/) gets one first: a logo above the sidebar brand, imported from
 // src/assets/logo.svg, plus a second asset (mark.svg) to pick, committed as the copy's baseline.
 // The shipped demo stays untouched, so no other spec's selectors move.

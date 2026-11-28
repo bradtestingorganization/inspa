@@ -6,7 +6,7 @@ import { countUsages } from "@inspa/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { USAGE_CAP, callSites, closestNames, findUsages, listRoutes, tools } from "./app-map.js";
 
-const INVOICES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../examples/invoices");
+const INVOICES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../examples/ledgerly");
 
 function text(r: { content: Array<{ type: string; text?: string }> }): string {
   return r.content.map((c) => c.text ?? "").join("\n");
@@ -67,7 +67,7 @@ describe("app-map MCP tools", () => {
     });
 
     it("counts multi-line JSX tags (name alone on its line) at the tag's line", async () => {
-      // examples/invoices writes `<StateMessage` with props on the following lines.
+      // examples/ledgerly writes `<StateMessage` with props on the following lines.
       const n = countUsages(INVOICES, "StateMessage");
       expect(n).toBe(2);
       expect(callSites(INVOICES, "StateMessage")).toHaveLength(n);

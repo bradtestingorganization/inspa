@@ -7,7 +7,7 @@
 // the same thing the status bar's "Context: …" line shows) carries both mentions resolved to
 // structured references.
 //
-// Runs against a throwaway copy of examples/invoices (see helpers.ts), never the checked-in demo.
+// Runs against a throwaway copy of examples/ledgerly (see helpers.ts), never the checked-in demo.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

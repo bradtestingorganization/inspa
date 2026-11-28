@@ -1,6 +1,6 @@
 /**
  * #145 (security feedback #144): the local server obeys only the Inspa UI it serves.
- * Real server + FakeAgent on a temp git copy of examples/invoices; raw node:http so
+ * Real server + FakeAgent on a temp git copy of examples/ledgerly; raw node:http so
  * the tests can forge Host/Origin headers like a malicious page or DNS rebinding would.
  */
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, firstJsxLine } from "@inspa/core";
 import { startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -23,8 +23,8 @@ let line: number;
 let original: string;
 const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-security-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-security-");
 
 beforeEach(async () => {
   dir = invoicesRepo();

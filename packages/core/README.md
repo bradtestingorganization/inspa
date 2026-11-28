@@ -86,7 +86,7 @@ update it deliberately with `npx vitest run packages/core -u`.
 
 `checkDiff({ before, after, tokens }) → Finding[]` checks what an agent wrote against the design system.
 Pure function (no fs/git): `before`/`after` map file path → contents (a file missing from `before` is new; missing from `after` is ignored).
-`tokens` is the context builder's `DesignToken[]` or a plain `{ name: value }` map like `examples/invoices/src/tokens.json`.
+`tokens` is the context builder's `DesignToken[]` or a plain `{ name: value }` map like `examples/ledgerly/src/tokens.json`.
 
 - Only **added lines** of `.ts`/`.tsx`/`.css` files are checked (LCS line diff; LF and CRLF both fine).
 - `kind: 'color'`: hex (`#abc`, `#aabbcc`, with alpha), `rgb()/rgba()`, `hsl()/hsla()`.
@@ -301,7 +301,7 @@ Model: `new OpenAIAgent({ model })`, else `INSPA_MODEL` via `getAgent`; `default
 `OPENAI_MODELS` is the static list for the Settings picker (#524), from the catalog bundled with Codex 0.167.0.
 Tests inject a `codex` stub (`new OpenAIAgent({ codex })`) and never call the real API.
 
-By hand (needs your Codex login): `cd examples/invoices && INSPA_AGENT=openai npx inspa`, then prompt an element.
+By hand (needs your Codex login): `cd examples/ledgerly && INSPA_AGENT=openai npx inspa`, then prompt an element.
 
 ## Snapshot + undo (`src/snapshot.ts`)
 
@@ -352,7 +352,7 @@ const again = await loadSession(root, s.id); // or listSessions(root)
 
 ## Try Claude by hand
 
-`try-agent` runs one agent edit on a **throwaway copy** of the demo (`examples/invoices`):
+`try-agent` runs one agent edit on a **throwaway copy** of the demo (`examples/ledgerly`):
 it copies the demo to a temp dir, commits it to a fresh git repo, runs the adapter on one element, prints the streamed events and the resulting `git diff`, and deletes the copy.
 The real demo is never edited.
 From `product/`:
@@ -375,7 +375,7 @@ Offline (no AI), as CI does: `INSPA_AGENT=fake npm run try-agent -w packages/cor
 Expected output (the fake agent's; with Claude the `[text]`/`[tool]` lines and the diff are Claude's own):
 
 ```text
-Copied …/product/examples/invoices → /tmp/inspa-try-BRpi96
+Copied …/product/examples/ledgerly → /tmp/inspa-try-BRpi96
 Agent: fake
 Target: <InvoiceTable> src/billing/InvoiceTable.tsx:11
 Prompt: make it denser
@@ -472,7 +472,7 @@ Try it by hand on the demo (from `product/`, after `npm run build`):
 ```sh
 node -e '
 import("@inspa/core").then(async ({ createVariants, cleanupVariants, FakeAgent }) => {
-  const root = "examples/invoices";
+  const root = "examples/ledgerly";
   const vs = await createVariants({ root, n: 2, slug: "try", agent: new FakeAgent(),
     task: { prompt: "try", context: { target: { file: "src/billing/InvoiceTable.tsx", line: 11 } } } });
   console.log(vs.map((v) => `${v.branch} ${v.url}`));

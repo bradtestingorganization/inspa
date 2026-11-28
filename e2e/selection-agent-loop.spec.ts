@@ -8,7 +8,7 @@
 // the page stays as it was) is never answered as the selection. Once on the demo as it is (build plugin), once
 // on a copy whose vite.config has the plugin taken out (the runtime lookup through the local proxy).
 //
-// Runs against throwaway copies of examples/invoices (examples/.e2e-selection-loop-<random>/, gitignored).
+// Runs against throwaway copies of examples/ledgerly (examples/.e2e-selection-loop-<random>/, gitignored).
 import type { ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

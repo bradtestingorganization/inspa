@@ -7,7 +7,7 @@
 // left out) and a Design check card whose number is the sum of the screens' header badges. Selecting a screen shows
 // its Design; clicking empty canvas brings the empty state back. Review focuses a screen and opens its design check.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

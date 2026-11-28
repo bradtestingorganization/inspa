@@ -1,6 +1,6 @@
 /**
  * Integration tests for POST /api/edit (#9): the real Inspa server, the real
- * runEdit job, the FakeAgent, on a temp git copy of examples/invoices.
+ * runEdit job, the FakeAgent, on a temp git copy of examples/ledgerly.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, firstJsxLine, isEditRunning, type AgentAdapter, type EditEvent, type RunOptions } from "@inspa/core";
 import { NDJSON, parseEditRequest, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -18,8 +18,8 @@ let dir: string;
 let server: InspaServer | undefined;
 let line: number;
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-edit-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-edit-api-");
 
 beforeEach(() => {
   dir = invoicesRepo();

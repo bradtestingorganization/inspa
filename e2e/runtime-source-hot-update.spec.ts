@@ -19,7 +19,7 @@
 //   elements must lose their location (not keep the old one), pointing at one says why, and the button in that
 //   notice reloads the page, after which every location is the new one.
 //
-// Runs against a throwaway copy of examples/invoices (examples/.e2e-runtime-hot-<random>/, gitignored).
+// Runs against a throwaway copy of examples/ledgerly (examples/.e2e-runtime-hot-<random>/, gitignored).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

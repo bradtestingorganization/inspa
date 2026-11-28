@@ -1,12 +1,12 @@
 /**
  * `GET /api/tokens` reports per-theme values (#747): `readTokens` (the handler's
- * body) on examples/invoices returns each color token's dark value under `themes`.
+ * body) on examples/ledgerly returns each color token's dark value under `themes`.
  */
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readTokens } from "../src/server.js";
 
-const invoices = fileURLToPath(new URL("../../../examples/invoices", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
 
 describe("GET /api/tokens themes (#747)", () => {
   it("returns the base value and the dark theme value, and no themes for unthemed tokens", () => {
