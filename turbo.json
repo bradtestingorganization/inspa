@@ -1,0 +1,87 @@
+{
+  // Turborepo runs the workspace's build and typecheck in dependency order, in parallel, and caches each task
+  // (#8, docs/architecture.md "Workspace"). npm workspaces stay the package manager; the root package.json scripts
+  // (`npm run build`, `npm run typecheck:built`, `npm run pree2e`) call `turbo run`.
+  //
+  // A task's cache key is its package's files, the tasks it depends on and the globals below. The overrides further
+  // down add what a package reads without declaring it as a dependency, so a cache hit never serves a stale build.
+  //
+  // turbo needs the package manager named in package.json: `devEngines.packageManager` there says npm, with
+  // `onFail: "ignore"` so npm never refuses to run on a machine with another npm (11 works the same).
+  "$schema": "./node_modules/turbo/schema.json",
+  "ui": "stream",
+  "noUpdateNotifier": true,
+  // Local cache under node_modules/.cache, like tsc's and ESLint's: one per worktree, gone with `rm -rf node_modules`,
+  // and saved between CI runs by the `check` job's cache step. Entries older than a week are evicted.
+  "cacheDir": "node_modules/.cache/turbo",
+  "cacheMaxAge": "7d",
+  // Tasks see the whole environment (INSPA_*, CI, PATH...). No build reads one (no VITE_* or process.env at build
+  // time), so no variable is part of a cache key; a task that starts reading one lists it in its `env`.
+  "envMode": "loose",
+  "globalDependencies": ["tsconfig.base.json", "scripts/tsc-cached.mjs"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    // tsc's incremental build info (scripts/tsc-cached.mjs keeps it in node_modules/.cache/tsc) is cached with the
+    // emitted dist/, so a restored dist/ and the build info always describe the same build: tsc's next incremental
+    // run then re-emits exactly what changed since.
+    "@inspa/core#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-core-tsconfig.build.tsbuildinfo"]
+    },
+    "@inspa/protocol#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-protocol-tsconfig.build.tsbuildinfo"]
+    },
+    "@inspa/vite-plugin#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-vite-plugin-tsconfig.build.tsbuildinfo"]
+    },
+    "@inspa/next#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-next-tsconfig.build.tsbuildinfo"]
+    },
+    // The CLI copies @inspa/vite-plugin's built overlay into its dist/ (packages/cli/scripts/copy-overlay.mjs).
+    "inspa#build": {
+      "dependsOn": ["^build", "@inspa/vite-plugin#build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-cli-tsconfig.build.tsbuildinfo"]
+    },
+    // The UI compiles parts of @inspa/core and @inspa/vite-plugin from their source (tsconfig paths and
+    // protocolAlias.ts) and imports @inspa/kit's CSS, which has no build task to carry its files into the key.
+    "@inspa/ui#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/packages/kit/**"
+      ],
+      "outputs": ["dist/**"]
+    },
+    // Typechecks need their dependencies built (their types come from dist/); after `npm run build` those builds
+    // are cache hits.
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "@inspa/ui#typecheck": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/packages/kit/**"
+      ],
+      "outputs": []
+    },
+    // Each package's own tests (`turbo run test --filter=<package>`). Not cached: tests read fixtures, templates
+    // and the root vitest.config.ts from outside their package, and a stale "pass" is worse than a rerun. The full
+    // suite is still `npx vitest run` at the root (it also has scripts/, e2e/ and apps/ tests no package owns).
+    "test": {
+      "dependsOn": ["^build"],
+      "cache": false
+    }
+  }
+}

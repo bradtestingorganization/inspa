@@ -5,21 +5,28 @@
   "engines": {
     "node": ">=20.19.0"
   },
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": "^10.9.0",
+      "onFail": "ignore"
+    }
+  },
   "workspaces": [
     "packages/*",
     "apps/*",
     "examples/*"
   ],
   "scripts": {
-    "build": "npm run build -w @inspa/core -w @inspa/vite-plugin -w @inspa/next -w inspa -w @inspa/ui -w invoices",
+    "build": "turbo run build --output-logs=new-only",
     "postinstall": "node scripts/lockfile-libc.mjs",
-    "typecheck": "npm run build -w @inspa/core -w @inspa/vite-plugin && npm run typecheck:built",
-    "typecheck:built": "npm run typecheck -w inspa -w @inspa/ui -w @inspa/next -w invoices && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
+    "typecheck": "npm run typecheck:built",
+    "typecheck:built": "turbo run typecheck --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=@inspa/next --filter=invoices && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content .",
     "test": "npm run lockfile:libc:check && npm run test:unit && npm run e2e",
     "test:unit": "vitest run",
     "test:watch": "vitest",
-    "pree2e": "npm run build -w @inspa/core -w @inspa/vite-plugin -w inspa -w @inspa/ui -w invoices",
+    "pree2e": "turbo run build --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=invoices",
     "e2e": "playwright test",
     "test:e2e": "npm run e2e",
     "e2e:record": "npm run pree2e && node e2e/record.mjs",
@@ -38,6 +45,7 @@
     "globals": "^17.14.0",
     "jsdom": "^26.1.0",
     "tailwindcss": "^4.3.5",
+    "turbo": "2.11.11",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.72.1",
     "vitest": "^4.1.12"
