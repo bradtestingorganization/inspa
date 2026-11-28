@@ -1,0 +1,85 @@
+# The inspa/ design workspace
+
+> Format of the committed `inspa/` folder, from the "Simple and Pro" pages of the inspa master doc (mirrored in `docs/architecture.md`, "Simple and Pro, and drafts"). The master doc wins. Owned by the drafts lane (`docs/ownership.md`).
+
+Every project inspa opens has two folders at its root:
+
+| Folder | In git | Holds |
+| --- | --- | --- |
+| `inspa/` | committed | what the team shares: the canvas, house rules, drafts |
+| `.inspa/` | ignored (its own `.gitignore` of `*`) | caches: worktrees, screenshots, parse caches, the lock |
+
+Nothing in `inspa/` is built into the app, and the app never imports from it.
+
+## Layout
+
+```
+inspa/
+  README.md              what this folder is; written once on first use, never overwritten
+  canvas.json            the canvas layout, readable JSON
+  rules.md               house rules, plain Markdown
+  drafts/
+    <name>/              one draft: real code
+      A.tsx  B.tsx ...   the takes; import the app's own tokens and components
+      intent.md          how it came to be (below)
+      shots/             a screenshot per take, for reviewers and agents
+```
+
+Names, in code (`packages/core/src/design-workspace.ts`): `DESIGN_DIR`, `DESIGN_README_FILE`, `DESIGN_CANVAS_FILE`, `DESIGN_RULES_FILE`, `DESIGN_DRAFTS_DIR`, `DRAFT_INTENT_FILE`, `DRAFT_SHOTS_DIR`.
+
+## Finding and creating it
+
+- `findDesignWorkspace(root)`: `<root>/inspa` when it is a folder, else `undefined`. Never writes.
+- `ensureDesignWorkspace(root)`: creates `inspa/` and `inspa/drafts/` when missing and writes `inspa/README.md` when there is none (an existing README is kept as it is). Throws when `inspa` exists and is not a folder. Call it only when inspa is about to write into the workspace, so opening a project never adds a folder to it.
+- `draftDir(root, name)`: `inspa/drafts/<name>`. A draft name is a lower-case slug (`isDraftName`: letters, digits and hyphens, not first or last, at most 64 characters), the same rule as prototype slugs, so a name can never leave the folder.
+
+## `rules.md`
+
+House rules the team writes ("Buttons are always `<Button>`"). Every agent edit reads them, and a list item that starts with "Allow" and names values in backticks (`` - Allow `2px` for optical nudges ``) tells the design check not to flag those values (`packages/core/src/rules.ts`).
+
+- Read from `inspa/rules.md`. When that file does not exist, `.inspa/rules.md` (where projects kept them before the workspace) is read instead.
+- An `inspa/rules.md` that exists but is empty means "no house rules"; the old file is not read.
+- Saving from the House rules dialog writes the file that is read (`houseRulesFile(root)`), so a save is never hidden by the other file. A project with neither file still gets `.inspa/rules.md` for now; switching new saves to `inspa/rules.md` is a follow-up on #27 (it changes the dialog's copy, the CLI's messages and their tests).
+
+## `canvas.json`
+
+The canvas document (frames, layout, sections, notes, sketch marks, comment anchors, the run queue, the drafts index) as readable JSON. Live, it is a Yjs document synced through Cloud (`docs/architecture.md`, "Where state lives"). Today the layout is still kept in git-ignored `.inspa/workspace.json` (`packages/core/src/workspace.ts`); moving it here is not part of #27.
+
+## Drafts
+
+A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with no route. Everything inplace kept in `.inspa/prototypes/` and `.inspa/proposals/` moves here (#28).
+
+- A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions.
+- An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
+- Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
+- Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
+
+### `intent.md`
+
+One per draft (#29): Markdown with a front-matter block, read first by the agent that later builds the real screen and shown on the hand-off.
+
+```
+---
+draft: welcome
+status: picked B          # sketch | draft | proposal | handed-off
+by: Maya, with Claude Code
+references: [onboarding-ref.png, linear.app/welcome]
+---
+## Asked
+"First screen after sign-up. Calm, one action, show the
+ dashboard is already full of their data."
+## Takes
+A  stat-first, two cards      # rejected: "too busy"
+B  big preview, one button    # picked, 3 votes to 1
+C  split layout               # rejected: weak on phone
+## Off-system
+--radius-xl: 20px  proposed token, not in tokens.css
+```
+
+### `shots/`
+
+A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files yet; whoever first writes them (#28, #29) records the naming here.
+
+## The ladder
+
+Sketch (marks and notes in the canvas document) → draft (`inspa/drafts/`) → proposal (promoted into the app on the session branch) → hand-off (a pull request; the intent record goes into its summary).
