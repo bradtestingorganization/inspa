@@ -95,6 +95,35 @@ describe("proposedTokens", () => {
     ]);
   });
 
+  it("keeps the other values on a shadow's line, even ones the shadow also has (QA repro, #193)", () => {
+    write("src/tokens.css", ":root { --space-1: 4px; --color-ink: #111; }\n");
+    write("inspa/drafts/w/A.tsx", 'export const A = () => <div style={{ boxShadow: "0 2px 8px #000", padding: "2px", color: "#000" }} />;\n');
+    expect(proposedTokens(root, "w").map(({ property, value, suggestedName, line }) => ({ property, value, suggestedName, line }))).toEqual([
+      { property: "shadow", value: "0 2px 8px #000", suggestedName: "--shadow-1", line: 1 },
+      { property: "spacing", value: "2px", suggestedName: "--space-2", line: 1 },
+      { property: "color", value: "#000", suggestedName: "--color-1", line: 1 },
+    ]);
+  });
+
+  it("proposes no shadow for an on-system shadow next to an off-system value", () => {
+    write("src/tokens.css", TOKENS);
+    write("inspa/drafts/w/A.tsx", 'export const A = () => <div style={{ boxShadow: "var(--shadow-sm)", padding: "12px" }} />;\n');
+    write("inspa/drafts/w/B.css", ".b { box-shadow: 0 1px 2px var(--color-ink); margin: 3px; }\n");
+    expect(proposedTokens(root, "w").map((p) => [p.property, p.value])).toEqual([
+      ["spacing", "12px"],
+      ["spacing", "3px"],
+    ]);
+  });
+
+  it("proposes a unitless JSX length in px", () => {
+    write("src/tokens.css", TOKENS);
+    write("inspa/drafts/w/A.tsx", "export const A = () => <div style={{ borderRadius: 6, padding: 10 }} />;\n");
+    expect(proposedTokens(root, "w").map((p) => [p.property, p.value])).toEqual([
+      ["radius", "6px"],
+      ["spacing", "10px"],
+    ]);
+  });
+
   it("extends a numbered scale and a scale downwards, and never suggests a taken name", () => {
     write("src/tokens.css", TOKENS);
     write(

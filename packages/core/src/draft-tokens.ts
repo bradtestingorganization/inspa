@@ -39,6 +39,8 @@ type Token = { name: string; value: string };
 /**
  * Probe tokens that make the matcher report every off-scale font size and radius even in a project
  * with no tokens of that scale (it skips a scale the project lacks). Their values are no real length.
+ * They also make the matcher's token list non-empty, so in a project with no tokens a raw fallback
+ * (`var(--brand, #ff0000)`) is checked and proposed, as the matcher does once a project has any token.
  */
 const SCALE_PROBES: readonly Token[] = [
   { name: "--inspa-probe-radius", value: "-1px" },
@@ -113,25 +115,46 @@ function draftFiles(dir: string): string[] {
 
 type Hit = { take: string; file: string; line: number; property: ProposedTokenProperty; value: string };
 
-/** The matcher's findings for one file, with a shadow declaration's values folded into one shadow. */
+const VALUE_KINDS = new Set<Finding["kind"]>(["color", "spacing", "font-size", "radius"]);
+
+/** The same number of spaces: blanking keeps every other value's line and column. */
+const blank = (s: string) => " ".repeat(s.length);
+
+/**
+ * The matcher's findings for one file, with a shadow declaration's values folded into one shadow.
+ * Each shadow declaration's value is blanked before the file is matched, so a value next to it on
+ * the same line (`boxShadow: "0 2px 8px #000", padding: "2px", color: "#000"`) is still its own
+ * proposal; the declaration alone, with the rest of its line blanked, decides whether the shadow is.
+ */
 function fileHits(take: string, file: string, text: string, tokens: readonly Token[]): Hit[] {
-  const findings = checkDiff({ before: {}, after: { [file]: text }, tokens: [...tokens, ...SCALE_PROBES] });
+  const match = (t: string) =>
+    checkDiff({ before: {}, after: { [file]: t }, tokens: [...tokens, ...SCALE_PROBES] }).filter((f) => VALUE_KINDS.has(f.kind));
   const lines = text.split(/\r?\n/);
-  const byLine = new Map<number, Finding[]>();
-  for (const f of findings) {
-    if (f.kind !== "color" && f.kind !== "spacing" && f.kind !== "font-size" && f.kind !== "radius") continue;
-    byLine.set(f.line, [...(byLine.get(f.line) ?? []), f]);
-  }
   const hits: Hit[] = [];
-  for (const [line, list] of byLine) {
-    const shadows = [...(lines[line - 1] ?? "").matchAll(SHADOW_DECL)].map((m) => m[1]!.trim()).filter(Boolean);
-    for (const value of shadows) hits.push({ take, file, line, property: "shadow", value });
-    for (const f of list) {
-      if (shadows.some((s) => s.includes(f.value))) continue; // part of the shadow
-      hits.push({ take, file, line, property: f.kind as ProposedTokenProperty, value: f.value });
+  const blanked = lines.map((lineText, i) => {
+    let out = lineText;
+    for (const m of lineText.matchAll(SHADOW_DECL)) {
+      const value = m[1]!;
+      if (!value.trim()) continue;
+      const end = m.index + m[0].length;
+      const start = end - value.length;
+      // The declaration alone on its line: off-system when the matcher flags anything in it.
+      const alone = blank(lineText.slice(0, m.index)) + lineText.slice(m.index, end) + blank(lineText.slice(end));
+      if (match(alone).length) hits.push({ take, file, line: i + 1, property: "shadow", value: value.trim() });
+      out = out.slice(0, start) + blank(value) + out.slice(end);
     }
+    return out;
+  });
+  for (const f of match(blanked.join("\n"))) {
+    hits.push({ take, file, line: f.line, property: f.kind as ProposedTokenProperty, value: withUnit(f.kind, f.value) });
   }
-  return hits;
+  // Line order, a line's shadows first, as the values are read.
+  return hits.sort((a, b) => a.line - b.line || Number(b.property === "shadow") - Number(a.property === "shadow"));
+}
+
+/** A unitless JSX length (`borderRadius: 6`) is px: proposed as `6px`, a usable token value. */
+function withUnit(kind: Finding["kind"], value: string): string {
+  return kind !== "color" && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim()) ? `${value.trim()}px` : value;
 }
 
 /** A step name split off the end of a token name: `--radius-lg` → [`--radius-`, `lg`]. */
