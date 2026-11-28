@@ -49,7 +49,10 @@ describe("readAgentControls / writeAgentControls", () => {
   });
 
   it("merges a patch, locks and unlocks one location, and keeps the file", () => {
-    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true });
+    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true, visualOnly: true });
+    expect(writeAgentControls(dir, { visualOnly: false }).visualOnly).toBe(false);
+    expect(readAgentControls(dir).visualOnly).toBe(false);
+    expect(writeAgentControls(dir, { visualOnly: true }).visualOnly).toBe(true);
     writeAgentControls(dir, { lock: "src/App.tsx:7:7" });
     writeAgentControls(dir, { lock: "src/App.tsx:7:9" });
     expect(readAgentControls(dir).locks).toEqual(["src/App.tsx:7"]);
@@ -60,6 +63,7 @@ describe("readAgentControls / writeAgentControls", () => {
   it("refuses a bad field and changes nothing", () => {
     expect(() => writeAgentControls(dir, { scope: "everything" })).toThrow(/scope must be one of/);
     expect(() => writeAgentControls(dir, { askFirst: "yes" })).toThrow(/askFirst/);
+    expect(() => writeAgentControls(dir, { visualOnly: 0 })).toThrow(/visualOnly/);
     expect(() => writeAgentControls(dir, { lock: "nowhere" })).toThrow(/source location/);
     expect(() => writeAgentControls(dir, [])).toThrow(/JSON object/);
     expect(readAgentControls(dir)).toEqual(DEFAULT_CONTROLS);
@@ -69,7 +73,7 @@ describe("readAgentControls / writeAgentControls", () => {
 describe("describeControls and lockedAmong", () => {
   it("says nothing for the defaults; names the scope and every lock otherwise", () => {
     expect(describeControls(DEFAULT_CONTROLS)).toEqual([]);
-    const text = describeControls({ scope: "element", locks: ["src/A.tsx:3"], askFirst: false }).join("\n");
+    const text = describeControls({ scope: "element", locks: ["src/A.tsx:3"], askFirst: false, visualOnly: true }).join("\n");
     expect(text).toContain("Change only the selected element");
     expect(text).toContain("src/A.tsx:3");
     expect(lockedAmong({ locks: ["src/A.tsx:3"] }, ["src/B.tsx:1:1", "src/A.tsx:3:9"])).toBe("src/A.tsx:3");
@@ -104,6 +108,15 @@ describe("controls in an edit (runEdit)", () => {
     expect(seen[0]!.rules).toContain("- Cards never get a shadow.");
     expect(seen[0]!.rules).toContain("Change only the selected element");
     expect(seen[0]!.rules).toContain("src/Other.tsx:4");
+    // #239: Visual only is on by default; the prompt carries its rule (see rules.test.ts).
+    expect(seen[0]!.visualOnly).toBe(true);
+  });
+
+  it("passes Visual only off to the agent when the project turned it off (#239)", async () => {
+    writeAgentControls(dir, { visualOnly: false });
+    const seen: EditTask[] = [];
+    await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen) }).result;
+    expect(seen[0]!.visualOnly).toBe(false);
   });
 });
 

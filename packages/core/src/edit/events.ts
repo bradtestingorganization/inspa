@@ -7,6 +7,7 @@ import type { AgentErrorKind } from "../agent/errors.js";
 import type { AgentEvent, AgentUsage, EditContext } from "../agent/types.js";
 import type { FileDiff } from "./diff.js";
 import type { Finding } from "../guardrails/offSystem.js";
+import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { EditTiming } from "./timing.js";
 
 /**
@@ -160,6 +161,11 @@ export type EditEvent =
        * the project's tokens. `[]` means on-system; absent if the check couldn't run.
        */
       findings?: Finding[];
+      /**
+       * Visual only (#239): the change touches logic, not only classNames, styles, tokens and JSX structure
+       * (`guardrails/visual-only.ts`). Each reason names its file. Absent for a visual change, or when it couldn't be read.
+       */
+      behaviourChange?: BehaviourChange;
       /** The agent's summary. */
       summary: string;
       /**

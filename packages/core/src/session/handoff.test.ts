@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunner, HandoffError, type CommandRunner, type ScreenshotRequest, type Screenshotter } from "../handoff.js";
-import { type FlowReportInput, flowReportSection, forcedRequestState, handoffSession, MAX_FLOW_REPORT_ROWS, sessionDesignCheck, sessionPrBody, sessionShots, srcSelector, stepCreditLine, stepElement } from "./handoff.js";
+import { behaviourChangeLine, type FlowReportInput, flowReportSection, forcedRequestState, handoffSession, MAX_FLOW_REPORT_ROWS, sessionDesignCheck, sessionPrBody, sessionShots, srcSelector, stepCreditLine, stepElement } from "./handoff.js";
 import { checkpoint, createSession, loadSession, type Session } from "./session.js";
 
 const PNG = Buffer.from(
@@ -428,6 +428,37 @@ describe("credit on every step in the PR body (#141)", () => {
     // A step saved before #141 that recorded only its model still says it.
     expect(stepCreditLine({ author: { model: "opus" } })).toBe("opus");
     expect(stepCreditLine({ author: { person: "@octocat `x`\nhi" } })).toBe("@‍octocat \\`x\\` hi");
+  });
+});
+
+describe("behaviour change in the PR body (#239)", () => {
+  const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<typeof sessionPrBody>[0];
+  const sort = 'src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"';
+
+  it("marks each flagged step and says so at the top; a visual session says nothing", () => {
+    const body = sessionPrBody({
+      ...base,
+      steps: [
+        { n: 1, kind: "prompt", text: "tint overdue rows", files: ["src/InvoiceTable.tsx"] },
+        { n: 2, kind: "prompt", text: "sort overdue first", files: ["src/InvoiceTable.tsx"], behaviourChange: { reasons: [sort, "src/InvoiceTable.tsx: new event handler onClick"] } },
+      ],
+    });
+    expect(body).toContain("**Behaviour change** in 1 of 2 steps: it changes logic, not only how things look. Each is marked below; review it as code.");
+    expect(body.indexOf("**Behaviour change** in 1 of 2 steps")).toBeLessThan(body.indexOf("## Steps"));
+    expect(body).toContain(
+      `2. sort overdue first\n   - **Behaviour change**: ${sort.replace("<", "&lt;")}; src/InvoiceTable.tsx: new event handler onClick\n   - Files: \`src/InvoiceTable.tsx\``,
+    );
+    expect(body).toContain("1. tint overdue rows\n   - Files: `src/InvoiceTable.tsx`");
+    expect(body.match(/\*\*Behaviour change\*\*/g)).toHaveLength(2);
+
+    const visual = sessionPrBody({ ...base, steps: [{ n: 1, kind: "prompt", text: "tint overdue rows", files: ["src/InvoiceTable.tsx"] }] });
+    expect(visual).not.toContain("Behaviour change");
+  });
+
+  it("keeps agent-written code from breaking the markdown or pinging anyone", () => {
+    expect(behaviourChangeLine({})).toBeUndefined();
+    expect(behaviourChangeLine({ behaviourChange: { reasons: ["a.tsx: logic: \"`@octocat` <b>\""] } })).toBe('**Behaviour change**: a.tsx: logic: "\\`@‍octocat\\` &lt;b>"');
+    expect(behaviourChangeLine({ behaviourChange: { reasons: [] } })).toBe("**Behaviour change**: changes logic, not only how it looks");
   });
 });
 

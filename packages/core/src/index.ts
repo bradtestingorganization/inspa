@@ -77,6 +77,7 @@ export * from "./guardrails/nextClientBoundary.js";
 export * from "./guardrails/offSystem.js";
 export * from "./guardrails/rebuilt.js";
 export * from "./guardrails/rules.js";
+export * from "./guardrails/visual-only.js";
 export * from "./handoff.js";
 export * from "./html-stamp.js";
 export * from "./icons.js";

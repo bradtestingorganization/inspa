@@ -7,6 +7,8 @@
  *  - `locks`: elements the agent must leave exactly as they are, by source location (`file:line`). An edit whose
  *    selection is locked is refused before the agent starts; every other edit is told to leave them alone.
  *  - `askFirst`: the editor holds each landed change for Keep or Discard (the UI's part; stored here so it sticks).
+ *  - `visualOnly` (#239, default true): every edit prompt carries the Visual only rule (`describeHouseRules` in
+ *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`). False turns the rule off.
  *
  * Reading never throws: a missing or broken file means the defaults. Writing validates every field.
  */
@@ -23,9 +25,11 @@ export interface AgentControls {
   /** Locked elements, as `file:line` (root-relative, forward slashes). */
   locks: string[];
   askFirst: boolean;
+  /** Visual only (#239): agent changes are kept to classNames, styles, tokens and JSX structure. Default true. */
+  visualOnly: boolean;
 }
 
-export const DEFAULT_CONTROLS: AgentControls = { scope: "component", locks: [], askFirst: false };
+export const DEFAULT_CONTROLS: AgentControls = { scope: "component", locks: [], askFirst: false, visualOnly: true };
 
 /** At most this many locks are kept: the prompt names each one. */
 export const MAX_LOCKS = 200;
@@ -41,7 +45,7 @@ function clean(raw: unknown): AgentControls {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const scope = AGENT_SCOPES.includes(o.scope as AgentScope) ? (o.scope as AgentScope) : DEFAULT_CONTROLS.scope;
   const locks = Array.isArray(o.locks) ? [...new Set(o.locks.map((l) => (typeof l === "string" ? lockKey(l) : null)).filter((l): l is string => !!l))].slice(0, MAX_LOCKS) : [];
-  return { scope, locks, askFirst: o.askFirst === true };
+  return { scope, locks, askFirst: o.askFirst === true, visualOnly: o.visualOnly !== false };
 }
 
 /** The controls for `root`, or the defaults. */
@@ -69,6 +73,10 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   if ("askFirst" in p) {
     if (typeof p.askFirst !== "boolean") throw new Error("askFirst must be true or false");
     next.askFirst = p.askFirst;
+  }
+  if ("visualOnly" in p) {
+    if (typeof p.visualOnly !== "boolean") throw new Error("visualOnly must be true or false");
+    next.visualOnly = p.visualOnly;
   }
   if ("locks" in p) {
     if (!Array.isArray(p.locks) || p.locks.some((l) => typeof l !== "string")) throw new Error("locks must be a list of source locations");

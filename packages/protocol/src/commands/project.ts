@@ -153,6 +153,11 @@ export const AgentControlsSchema = z.object({
   /** `file:line`, at most 200. */
   locks: z.array(z.string()).max(200),
   askFirst: z.boolean(),
+  /**
+   * Visual only (#239, master doc › P0-3): every edit prompt carries the rule "classNames, styles, tokens and JSX
+   * structure only", and a step that changes logic is flagged "Behaviour change". Default true; false turns the rule off.
+   */
+  visualOnly: z.boolean(),
 });
 
 export const getControlsCommand = defineCommand({
@@ -174,6 +179,7 @@ export const putControlsCommand = defineCommand({
   request: z.object({
     scope: AgentScopeSchema.optional(),
     askFirst: z.boolean().optional(),
+    visualOnly: z.boolean().optional(),
     /** Replaces every lock. */
     locks: z.array(z.string()).optional(),
     lock: LockLocationSchema.optional(),
