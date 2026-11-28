@@ -150,10 +150,12 @@ describe("Simple spells a selection one way (#31, QA on #112)", () => {
     expect(omniChip().textContent).toContain("<InvoiceTable>");
     expect(within(panel).getByTestId("inspector-target").textContent).toBe(`<InvoiceTable> ${FILE}:42`);
     expect(panel.querySelector(".ip-insp-title")!.textContent).toBe("InvoiceTable");
-    const composer = () => screen.getByLabelText("Describe the change").getAttribute("placeholder");
-    expect(composer()).toBe("Change <InvoiceTable>");
+    const placeholder = () => screen.getByLabelText("Describe the change").getAttribute("placeholder");
+    expect(placeholder()).toBe("Change <InvoiceTable>");
 
     act(() => depthStore.set("simple"));
+    // The composer's placeholder uses the chip's spelling too (QA on #154).
+    expect(placeholder()).toBe("Change Invoice table");
     expect(head().textContent).toContain("Invoice table");
     expect(head().textContent).not.toContain("InvoiceTable");
     expect(screen.queryByTestId("design-src")).toBeNull();
@@ -166,12 +168,10 @@ describe("Simple spells a selection one way (#31, QA on #112)", () => {
     expect(target.getAttribute("aria-hidden")).toBeNull();
     expect(panel.querySelector(".ip-insp-head")!.textContent).not.toContain("InvoiceTable");
     expect(panel.querySelector(".ip-insp-head .ip-tokens-sub")).toBeNull();
-    // The composer's placeholder names it the same way as the chip beside it (QA on #154).
-    expect(composer()).toBe("Change Invoice table");
 
     act(() => depthStore.set("pro"));
     expect(head().textContent).toContain("<InvoiceTable>");
+    expect(placeholder()).toBe("Change <InvoiceTable>");
     expect(screen.getByTestId("design-src")).toBeTruthy();
-    expect(composer()).toBe("Change <InvoiceTable>");
   });
 });
