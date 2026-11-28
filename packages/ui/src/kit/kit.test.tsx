@@ -113,6 +113,20 @@ describe("Menu", () => {
       fireEvent.mouseUp(top(), at);
     };
 
+    /**
+     * A press that reaches `target` itself: the trigger sits above the open menu's backdrop (the element bar's
+     * triggers do), so the trigger gets the mousedown and opens its own menu.
+     */
+    const pressOn = (target: Element) => {
+      under = [target];
+      const at = { button: 0, clientX: 5, clientY: 5 };
+      fireEvent.pointerDown(target, { ...at, pointerType: "mouse" });
+      fireEvent.mouseDown(target, at);
+      fireEvent.pointerUp(target, { ...at, pointerType: "mouse" });
+      fireEvent.mouseUp(target, at);
+      fireEvent.click(target, at);
+    };
+
     const two = (disabledB = false) =>
       render(
         <>
@@ -140,6 +154,30 @@ describe("Menu", () => {
       pressOver(weight);
       expect((await screen.findByRole("menu", { name: "Weight" })).hasAttribute("data-kit-instant")).toBe(true);
       expect(fill.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("a press that reaches the other trigger itself opens that Menu once (not open-then-shut), with no transition", async () => {
+      two();
+      const weight = screen.getByRole("button", { name: "Weight" });
+      const fill = screen.getByRole("button", { name: "Fill" });
+      fireEvent.click(weight);
+      await screen.findByRole("menu", { name: "Weight" });
+
+      pressOn(fill);
+      const second = await screen.findByRole("menu", { name: "Fill" });
+      expect(second.hasAttribute("data-kit-instant")).toBe(true);
+      await waitFor(() => expect(screen.queryByRole("menu", { name: "Weight" })).toBeNull());
+      // Still open once the press has ended: the hand-off did not open it for the trigger's own press to toggle shut.
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.getByRole("menu", { name: "Fill" })).toBeTruthy();
+      expect(fill.getAttribute("aria-expanded")).toBe("true");
+      expect(weight.getAttribute("aria-expanded")).toBe("false");
+
+      // And back the same way, still instant.
+      pressOn(weight);
+      expect((await screen.findByRole("menu", { name: "Weight" })).hasAttribute("data-kit-instant")).toBe(true);
+      await waitFor(() => expect(screen.queryByRole("menu", { name: "Fill" })).toBeNull());
+      expect(weight.getAttribute("aria-expanded")).toBe("true");
     });
 
     it("a press anywhere else just closes it, and the next open animates again", async () => {
