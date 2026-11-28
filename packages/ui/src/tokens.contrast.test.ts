@@ -99,7 +99,6 @@ const SEMANTIC: Record<string, string> = {
   "--ip-accent": "--sel",
   "--ip-accent-hover": "--ip-accent-10",
   "--ip-accent-text": "--sel-text",
-  "--ip-accent-soft": "--sel-soft",
   "--ip-inverse-bg": "--ink",
   "--ip-inverse-text": "--on-ink",
 };
@@ -158,6 +157,12 @@ describe("12-step colour scales (#897)", () => {
       expect(light.get(token), `${token} in :root`).toBe(`var(${target})`);
       expect(dark.get(token), `${token} in dark`).toBe(`var(${target})`);
     }
+  });
+
+  it("the accent wash is --sel-soft in light and keeps Ink's lighter dark step (#21; the master doc has no dark theme)", () => {
+    expect(light.get("--ip-accent-soft")).toBe("var(--sel-soft)");
+    expect(dark.get("--ip-accent-soft")).toBe("var(--ip-accent-a3)");
+    expect(dark.get("--ip-accent-a3")).toBe("rgba(91, 127, 255, 0.16)");
   });
 
   it("the canvas is darker than the panels in light and in dark (Ink, #1324; inspa --canvas, #21)", () => {

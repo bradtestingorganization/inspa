@@ -62,6 +62,7 @@
   --ip-raise: var(--ip-gray-6);
   --ip-primary-hover: #ffffff;
   --ip-agent-soft: rgba(244, 114, 182, 0.14);
+  --ip-accent-soft: var(--ip-accent-a3);
   --ip-focus-outer: var(--ip-accent-text);
   --ip-scrim: rgba(0, 0, 0, 0.6);
   --ip-syntax-string: #a3e635;
@@ -136,6 +137,7 @@
     --ip-raise: var(--paper);
     --ip-primary-hover: #333333;
     --ip-agent-soft: rgba(219, 39, 119, 0.1);
+    --ip-accent-soft: var(--sel-soft);
     --ip-focus-outer: var(--ip-accent);
     --ip-scrim: rgba(0, 0, 0, 0.32);
     --ip-syntax-string: #3d6b0b;

@@ -1,8 +1,8 @@
 // Motion tokens and micro-interactions (#744): the tokens exist with their values, reduced motion
 // zeroes them, every animation is wrapped in `prefers-reduced-motion: no-preference`, and only
 // transform and opacity ever animate (nothing that re-lays out).
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { cssFiles } from "./test/css.js";
@@ -52,6 +52,32 @@ describe("motion tokens (#744, docs/polish.md #21)", () => {
   it("collapses every duration to 0 under prefers-reduced-motion", () => {
     const reduce = mediaBlock(tokens, "(prefers-reduced-motion: reduce)");
     for (const d of ["--dur-1", "--dur-2", "--dur-3", "--dur-4", "--dur-settle"]) expect(decl(reduce, d), d).toBe("0ms");
+  });
+
+  // cssFiles() lists only src/*.css; the launcher's stagger sat in src/launcher/ and kept Ink's 80ms --dur-instant
+  // after it became 0ms (#21). These walk every stylesheet under src, nested ones included.
+  const allCss = (dir = here): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (e.name === "node_modules" ? [] : allCss(join(dir, e.name))) : e.name.endsWith(".css") ? [join(dir, e.name)] : [],
+    );
+  const sheets = allCss().map((f) => ({ file: relative(here, f), css: readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "") }));
+
+  it("every motion token a stylesheet reads is defined in tokens.css (none removed or renamed under it)", () => {
+    expect(sheets.some((s) => s.file === join("launcher", "launcher.css"))).toBe(true);
+    for (const { file, css } of sheets) {
+      for (const [, name] of css.matchAll(/var\((--(?:dur|ease)-[\w-]+)/g)) {
+        expect(decl(tokens, name!), `${file}: ${name}`).toBeDefined();
+      }
+    }
+  });
+
+  it("never scales --dur-instant: it is 0ms, so a calc() of it is always 0 (Ink's 80ms is --dur-1)", () => {
+    for (const { file, css } of sheets) {
+      for (const m of css.matchAll(/calc\(([^;{}]*)\)/g)) expect(m[1], `${file}: calc(${m[1]})`).not.toMatch(/--dur-instant/);
+      for (const m of css.matchAll(/(animation|transition)(-delay|-duration)?\s*:\s*([^;]+);/g)) {
+        expect(m[3], `${file}: ${m[0]}`).not.toMatch(/--dur-instant/);
+      }
+    }
   });
 
   it("styles.css loads motion.css", () => {

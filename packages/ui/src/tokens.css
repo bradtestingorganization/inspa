@@ -388,6 +388,9 @@
     --ip-raise: var(--ip-gray-6);
     --ip-primary-hover: #ffffff;
     --ip-agent-soft: rgba(244, 114, 182, 0.14);
+    /* The master doc has one light --sel-soft and no dark theme. In dark, Ink kept the accent wash (0.16) lighter
+       than the selected fill (0.22); --sel-soft takes the selected value, so the wash stays on its own step. */
+    --ip-accent-soft: var(--ip-accent-a3);
     /* The dark accent is only 3.6:1 on the canvas; the ring takes the lighter accent text hue instead. */
     --ip-focus-outer: var(--ip-accent-text);
     --ip-scrim: rgba(0, 0, 0, 0.6);
