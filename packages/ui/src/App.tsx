@@ -165,6 +165,8 @@ import { usePresenceFrames } from "./app/usePresence.js";
 import { LeftPanel } from "./shell/LeftPanel.js";
 import { type CanvasMode, CanvasArea, type LandedEdit } from "./shell/CanvasArea.js";
 import { RightPanel } from "./shell/RightPanel.js";
+import { boardFrames } from "./CanvasOptions.js";
+import { OptionsTab, type OptionsView } from "./OptionsTab.js";
 import { CheatSheet, useShortcuts } from "./CommandPalette.js";
 import { perfMark } from "./perf.js";
 import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
@@ -244,11 +246,20 @@ export type BoardState =
       directions: Direction[];
       note?: string;
     } & Comparison)
-  | { kind: "pending"; branches: string[]; names?: string[] }
+  | {
+      kind: "pending";
+      branches: string[];
+      names?: string[];
+      /** What was asked, and of what (`<InvoiceSummary>`): the Options tab's header while the options are written. */
+      prompt?: string;
+      target?: string;
+    }
   | ({
       kind: "ready";
       variants: VariantInfo[];
       prompt: string;
+      /** What the options change (`<InvoiceSummary>`), for the Options tab's header. */
+      target?: string;
       planNote?: string;
       uncommittedNote?: string;
       highlight: HighlightTarget | null;
@@ -311,6 +322,12 @@ export interface AppProps {
    * the same letter apart. The editor keeps it as the board's Pick does, with no board.
    */
   pickRequest?: { letter: string; n: number };
+  /**
+   * Focused on the canvas: the Options tab's View (#148), Side by side or Phone, kept by the canvas that draws the
+   * option frames, and changing it. Omitted = the tab offers no View.
+   */
+  optionsView?: OptionsView;
+  onOptionsView?: (v: OptionsView) => void;
   /** Focused on the canvas: its camera zoom in percent (the editor's zoom shows and steps it), and setting it. */
   hostZoom?: number;
   onHostZoom?: (pct: number) => void;
@@ -353,7 +370,7 @@ export function App(props: AppProps) {
   );
 }
 
-function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRoute, initialViewport, onCanvas, focused, focusLabel, onCanvasAction, initialSelect, initialComponent, onAddToCanvas, onProposal, board: boardProp, onBoard, host, onHostSrc, onHostViewport, hostZoom, onHostZoom, initialPick, pickRequest, initialAppUrl, full = false, onFull }: AppProps) {
+function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRoute, initialViewport, onCanvas, focused, focusLabel, onCanvasAction, initialSelect, initialComponent, onAddToCanvas, onProposal, board: boardProp, onBoard, host, onHostSrc, onHostViewport, hostZoom, onHostZoom, initialPick, pickRequest, optionsView, onOptionsView, initialAppUrl, full = false, onFull }: AppProps) {
   /** Focused on the canvas (Ink v8): a screen's options are frames above it on the canvas, not a board over the editor. */
   const optionsOnCanvas = !!onHostSrc;
   /** The editor's view store (#15): panels and menus; its setters never change. */
@@ -501,6 +518,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     },
     [controlledBoard],
   );
+  /** The board as it is now, for an answer that arrives after it changed (More like this, #148). */
+  const boardRef = useRef(board);
+  boardRef.current = board;
+  /** Options tab (#148): More like this running (the option it keeps and the ones it replaces), and the last error. */
+  const [moreRun, setMoreRun] = useState<{ base: string; ids: string[] } | null>(null);
+  const [optionsNote, setOptionsNote] = useState<string | null>(null);
   /** "Review directions first" (#188): plan, let the designer edit, then create. Off = one click. */
   const [reviewFirst, setReviewFirst] = useState(false);
   /** Plan first (#736): ask the agent for a plan and questions before it edits anything. */
@@ -1134,13 +1157,19 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     const highlight: HighlightTarget | null = t
       ? { src: t.src, ...(t.usage ? { usage: t.usage } : {}), component: t.component ?? "", tag: t.tag ?? "" }
       : null;
+    const optionsOf = sel.component ? `<${sel.component}>` : sel.tag ? `<${sel.tag}>` : null;
     setBoard({
       kind: "pending",
       branches: variantBranches(slug, n),
       ...(directions ? { names: directions.map((d) => d.name) } : {}),
+      prompt: text,
+      ...(optionsOf ? { target: optionsOf } : {}),
     });
     // Focused on the canvas, the options are frames above the screen (the canvas draws the board's state).
     setView(optionsOnCanvas ? "app" : "board");
+    // The Options tab (#148) opens as the options are asked for (the board over the editor has its own tiles).
+    setOptionsNote(null);
+    if (optionsOnCanvas) showRight("options");
     setEdit({
       kind: "pending",
       progress: directions ? `Creating ${n} options…` : `Planning and creating ${n} options…`,
@@ -1160,6 +1189,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
         kind: "ready",
         variants,
         prompt: text,
+        ...(optionsOf ? { target: optionsOf } : {}),
         highlight,
         ...(planNote ? { planNote } : {}),
         ...(uncommittedNote ? { uncommittedNote } : {}),
@@ -3246,21 +3276,85 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     requestAnimationFrame(() => inputRef.current?.focus());
   };
   // Focused on the canvas: Pick on an option's frame above the screen (or opening the screen from one) keeps that option
-  // the way the board's Pick does: the option's changes land as a step, and the other options go.
+  // the way the board's Pick does: the option's changes land as a step, and the other options go. The Options tab's
+  // Pick (#148) is the same.
+  const [keeping, setKeeping] = useState(false);
+  const keepOption = (letterIn: string): boolean => {
+    const b = boardRef.current;
+    if (b.kind !== "ready" || keeping) return false;
+    const letter = letterIn.toLowerCase();
+    const v = b.variants.find((x, i) => (x.letter ?? "abcdefgh"[i] ?? "").toLowerCase() === letter);
+    if (!v || !boardClient.continueWith) return false;
+    setKeeping(true);
+    setOptionsNote(null);
+    setEdit({ kind: "pending", progress: `Keeping option ${letter.toUpperCase()}…` });
+    boardClient.continueWith(v.id).then(
+      (result) => {
+        setKeeping(false);
+        pickedOption(v, result);
+      },
+      (err) => {
+        setKeeping(false);
+        const message = `Couldn't keep option ${letter.toUpperCase()}: ${err instanceof Error ? err.message : String(err)}`;
+        setOptionsNote(message);
+        setEdit({ kind: "error", message });
+      },
+    );
+    return true;
+  };
   const pickWanted = pickRequest ? `${pickRequest.letter}#${pickRequest.n}` : initialPick && optionsOnCanvas ? `${initialPick}#0` : null;
   const pickedFrom = useRef<string | null>(null);
   useEffect(() => {
     if (!pickWanted || pickedFrom.current === pickWanted || board.kind !== "ready" || boardShown) return;
-    const letter = pickWanted.split("#")[0]!.toLowerCase();
-    const v = board.variants.find((x, i) => (x.letter ?? "abcdefgh"[i] ?? "").toLowerCase() === letter);
-    if (!v || !boardClient.continueWith) return;
-    pickedFrom.current = pickWanted;
-    setEdit({ kind: "pending", progress: `Keeping option ${letter.toUpperCase()}…` });
-    boardClient.continueWith(v.id).then(
-      (result) => pickedOption(v, result),
-      (err) => setEdit({ kind: "error", message: `Couldn't keep option ${letter.toUpperCase()}: ${err instanceof Error ? err.message : String(err)}` }),
-    );
+    if (keepOption(pickWanted.split("#")[0]!)) pickedFrom.current = pickWanted;
   }, [pickWanted, board, boardShown]);
+  /**
+   * The Options tab's **Ask for 3 more like X** (#148): the board's More like this (#444): keep X and replace every
+   * other option with a close variation of it. The rows being replaced show Writing… until the answer comes.
+   */
+  const moreLike = async (letterIn: string) => {
+    const b = boardRef.current;
+    if (b.kind !== "ready" || moreRun || keeping || !boardClient.regenerate) return;
+    const letter = letterIn.toLowerCase();
+    const v = b.variants.find((x, i) => (x.letter ?? "abcdefgh"[i] ?? "").toLowerCase() === letter);
+    if (!v) return;
+    setMoreRun({ base: v.id, ids: b.variants.map((x) => x.id).filter((id) => id !== v.id) });
+    setOptionsNote(null);
+    try {
+      const result = await boardClient.regenerate(v.id, "more");
+      const fresh = new Map(result.variants.map((x) => [x.id, x]));
+      const cur = boardRef.current;
+      // Swap only the options this request replaced, in the board as it is now.
+      if (cur.kind === "ready") setBoard({ ...cur, variants: cur.variants.map((x) => (result.replaced[x.id] ? (fresh.get(result.replaced[x.id]!) ?? x) : x)) });
+      if (result.failures.length) setOptionsNote(`Some options couldn't be replaced and stay as they were: ${result.failures.join("; ")}`);
+    } catch (err) {
+      setOptionsNote(`Couldn't make more like ${letter.toUpperCase()}: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setMoreRun(null);
+    }
+  };
+  /** The Options tab's **Discard all options**: the canvas's Discard; the screen stays as it was. */
+  const discardOptions = () => {
+    closeBoard();
+    setOptionsNote(null);
+    setRightTab("inspector");
+  };
+  // The screen in focus on the canvas: its options are frames above it there (a board over the editor has its tiles).
+  const optionFrames = optionsOnCanvas ? boardFrames(board) : null;
+  const optionsTab = optionFrames ? (
+    <OptionsTab
+      target={board.kind === "pending" || board.kind === "ready" ? (board.target ?? null) : null}
+      prompt={board.kind === "pending" || board.kind === "ready" ? (board.prompt ?? null) : null}
+      // While More like this runs, the options it replaces are being written again.
+      options={moreRun && board.kind === "ready" ? optionFrames.map((o, i) => (moreRun.ids.includes(board.variants[i]!.id) ? { ...o, url: null } : o)) : optionFrames}
+      {...(optionsView && onOptionsView ? { view: optionsView, onView: onOptionsView } : {})}
+      busy={keeping || !!moreRun}
+      note={optionsNote}
+      onPick={(letter) => void keepOption(letter)}
+      {...(boardClient.regenerate ? { onMore: (letter: string) => void moreLike(letter) } : {})}
+      onDiscard={discardOptions}
+    />
+  ) : null;
   const resendMode: FrameReadyHandler = ({ source }) => {
     sendTo(source, modeMessage(modeRef.current));
   };
@@ -3587,6 +3681,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           onMoveSession={(action, n, id) => void moveSession(action, n, id)} sessions={sessions} route={route} onOpenRoute={openRoute}
           onViewDiff={(n) => void viewStepDiff(n)} {...(api.sessionAction ? { onSessionAct: actOnSession } : {})}
           onStarStep={api.sessionAction ? (n, reason) => void starStep(n, reason) : undefined}
+          optionsTab={optionsTab}
         />
       }
     >
