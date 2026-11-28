@@ -68,6 +68,8 @@ export const INSPA_NAME: Readonly<Record<string, string>> = {
 export const ON_INSPA_NAMES = [
   "breadcrumb.css", "design-tab.css", "flow-report.css", "handoff-sheet.css", "layers-find.css", "menus.css",
   "panel-heads.css", "placeholder.css", "plan-list.css", "tickets.css",
+  "canvas-outline.css", "design-check.css", "option-tiles.css", "sessions.css",
+  "sr-only.css", "canvas-chrome.css", "composer.css", "changes.css", "canvas-screens.css", "omnibar.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */
