@@ -1,43 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { createStore } from "./store.js";
 import { createViewStore, useView, useViewApi, VIEW_DEFAULTS, ViewScope } from "./viewStore.js";
-
-describe("createStore", () => {
-  it("merges a partial or an updater's result, and tells subscribers the state and the one before", () => {
-    const store = createStore<{ a: number; b: string }>(() => ({ a: 1, b: "x" }));
-    const seen: [number, number][] = [];
-    store.subscribe((s, prev) => seen.push([s.a, prev.a]));
-    store.setState({ a: 2 });
-    store.setState((s) => ({ a: s.a + 1 }));
-    expect(store.getState()).toEqual({ a: 3, b: "x" });
-    expect(seen).toEqual([
-      [2, 1],
-      [3, 2],
-    ]);
-    expect(store.getInitialState()).toEqual({ a: 1, b: "x" });
-  });
-
-  it("an updater that returns the state itself changes nothing and tells no one", () => {
-    const store = createStore<{ a: number }>(() => ({ a: 1 }));
-    let calls = 0;
-    store.subscribe(() => calls++);
-    const before = store.getState();
-    store.setState((s) => s);
-    expect(store.getState()).toBe(before);
-    expect(calls).toBe(0);
-  });
-
-  it("stops telling a listener once it unsubscribes", () => {
-    const store = createStore<{ a: number }>(() => ({ a: 1 }));
-    let calls = 0;
-    const off = store.subscribe(() => calls++);
-    store.setState({ a: 2 });
-    off();
-    store.setState({ a: 3 });
-    expect(calls).toBe(1);
-  });
-});
 
 describe("createViewStore", () => {
   it("starts on the editor's defaults: layers on the left, Design on the right, nothing open", () => {

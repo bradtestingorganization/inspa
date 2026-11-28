@@ -30,7 +30,8 @@ import { resolveInsideRoot } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
 import { buildFileDiff, type FileDiff } from "./edit/diff.js";
 import { componentNameProblem, componentsFolder, rewriteExtractComponent } from "./edit/extract-component.js";
-import { PROPOSALS_DIR } from "./edit/git.js";
+import { proposalDraftName } from "./design-workspace.js";
+import { PROPOSALS_DIR, PROTOTYPES_DIR } from "./edit/git.js";
 import { findJsxElement } from "./edit/text.js";
 import { commitSource, readResolved, resolveSource } from "./source-resolve.js";
 
@@ -263,11 +264,60 @@ function takenNames(root: string): string[] {
   }
 }
 
-function checkFreeName(root: string, name: string): void {
+/** The names of the proposals in `root` (a `.tsx` or `.json` file), whether or not they still read back. */
+function proposalNames(root: string): string[] {
+  let files: string[];
+  try {
+    files = readdirSync(path.join(root, PROPOSALS_DIR));
+  } catch {
+    return [];
+  }
+  const names = files.flatMap((f) => {
+    const m = /^(.+)\.(?:tsx|json)$/.exec(f);
+    return m && isProposalName(m[1]) ? [m[1]] : [];
+  });
+  return [...new Set(names)].sort();
+}
+
+/**
+ * The draft folder each proposal in `root` gets in `inspa/drafts/` (#28, `proposalDraftName`:
+ * `StatCardDense` → `stat-card-dense`), folder → proposal name. A proposal from before the rule
+ * whose name has no folder (over 64 characters) is left out.
+ */
+export function proposalDraftFolders(root: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const name of proposalNames(root)) {
+    const folder = proposalDraftName(name);
+    if (folder && !out.has(folder)) out.set(folder, name);
+  }
+  return out;
+}
+
+/**
+ * Throws {@link ProposalError} unless `name` is free for a new proposal. `except` is the proposal
+ * being renamed: its own folder doesn't count as taken.
+ *
+ * The draft-folder rules (docs/drafts.md, #28) hold already, before proposals move into
+ * `inspa/drafts/<kebab>/`, so no proposal made now is stuck when they do: the name needs a draft
+ * folder, and that folder is not another proposal's (`HtmlBox` and `HTMLBox`, which also collide on
+ * a case-insensitive disk today) or a screen draft's (+ New screen `status-cell` and `StatusCell`).
+ */
+function checkFreeName(root: string, name: string, except?: string): void {
   const problem = componentNameProblem(name);
   if (problem) throw new ProposalError("invalid-name", problem);
+  const folder = proposalDraftName(name);
+  if (!folder) {
+    throw new ProposalError("invalid-name", `${name} is too long. Pick a shorter name: its draft folder name (like stat-card-dense for StatCardDense) can be at most 64 characters.`);
+  }
   if (existsSync(path.join(root, metaFile(name))) || existsSync(path.join(root, proposalFile(name)))) {
     throw new ProposalError("exists", `There is already a proposal named ${name}. Pick another name.`);
+  }
+  const sharer = proposalDraftFolders(root).get(folder);
+  if (sharer && sharer !== except) {
+    throw new ProposalError("exists", `${name} would share the draft folder ${folder} with the proposal ${sharer}. Pick another name.`);
+  }
+  if (existsSync(path.join(root, PROTOTYPES_DIR, `${folder}.tsx`))) {
+    throw new ProposalError("exists", `The new screen ${folder} already uses the draft folder ${folder}. Pick another name.`);
   }
   if (takenNames(root).includes(name)) throw new ProposalError("exists", `A component named ${name} already exists. Pick another name.`);
 }
@@ -329,7 +379,7 @@ export async function renameProposal(root: string, name: string, to: string): Pr
   if (!meta) throw new ProposalError("not-found", `No proposal named ${name}.`);
   const next = to.trim();
   if (next === name) return info(root, meta)!;
-  checkFreeName(root, next);
+  checkFreeName(root, next, name);
   const target = `${path.posix.dirname(meta.target)}/${next}${path.posix.extname(meta.target) || ".tsx"}`;
   if (existsSync(path.join(root, target))) throw new ProposalError("exists", `${target} already exists. Pick another name.`);
   const code = readFileSync(path.join(root, proposalFile(name)), "utf8");

@@ -3,13 +3,14 @@
  * server with a design session, on a temp git copy of examples/invoices, with the fake agent.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, type AgentAdapter, type EditTask } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
+import { freePrototypeSlug } from "../src/prototypes.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const invoices = fileURLToPath(new URL("../../../examples/invoices/", import.meta.url));
@@ -131,6 +132,16 @@ describe("prototype screens API (#436)", () => {
     expect(((await res.json()) as { prototype: { slug: string } }).prototype.slug).toBe("settings-2");
     expect(existsSync(join(dir, ".inspa/prototypes/settings-2.tsx"))).toBe(true);
     expect((await post("/api/prototypes", { prompt: "  " })).status).toBe(400);
+  });
+
+  it("skips a slug whose draft folder a component proposal has (#28)", async () => {
+    // The proposal `InvoiceList` gets the draft folder `invoice-list`, so the screen takes `invoice-list-2`.
+    mkdirSync(join(dir, ".inspa/proposals"), { recursive: true });
+    writeFileSync(join(dir, ".inspa/proposals/InvoiceList.json"), "{}\n");
+    expect(freePrototypeSlug(dir, "Invoice list")).toBe("invoice-list-2");
+    const res = await post("/api/prototypes", { prompt: "x", name: "Invoice list" });
+    expect(((await res.json()) as { prototype: { slug: string } }).prototype.slug).toBe("invoice-list-2");
+    expect(existsSync(join(dir, ".inspa/prototypes/invoice-list.tsx"))).toBe(false);
   });
 });
 

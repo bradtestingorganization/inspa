@@ -49,6 +49,11 @@ The canvas document (frames, layout, sections, notes, sketch marks, comment anch
 
 A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with no route. Everything inplace kept in `.inspa/prototypes/` and `.inspa/proposals/` moves here (#28).
 
+- A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions.
+- An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
+- Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
+- Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
+
 ### Where prototypes and proposals go (#28)
 
 From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-dense/StatCardDense.tsx`). Names in code: `DRAFTS_PATH`, `DRAFT_FIRST_TAKE`, `screenDraftFile`, `proposalDraftName`, `proposalDraftFiles` (`packages/core/src/design-workspace.ts`). Paths are root-relative with `/`, as git and the dev routes name them.
@@ -60,14 +65,12 @@ From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-den
 | `.inspa/proposals/<Name>.json` (where it came from) | `inspa/drafts/<kebab>/<Name>.json`, beside the component |
 
 - A proposal name whose kebab folder is not a draft name (over 64 characters) has no draft folder and is refused. `HtmlBox` and `HTMLBox` share `html-box`; the sidecar names the component, so the second one is refused while the first exists.
-- A screen draft and a proposal cannot share a folder: whichever comes second is refused.
-- Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`; the hand-off still leaves every unpromoted draft folder out of the branch.
+- A screen draft and a proposal cannot share a folder: a proposal whose folder a screen has is refused, and + New screen skips a slug a proposal's folder has (`invoice-list` → `invoice-list-2`).
+- Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`.
 - Sketches sent with + New screen stay in git-ignored `.inspa/sketches/` for now: they are references, not drafts (`intent.md` `references:` takes them over in #29).
+- The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data; whether its fields move into `intent.md` front matter is decided with `intent.md` in #29.
 
-- A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions.
-- An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
-- Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
-- Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
+Where this stands: the name and folder rules above hold today (`checkFreeName` in `packages/core/src/proposals.ts`, `freePrototypeSlug` in `packages/cli/src/prototypes.ts`), so nothing made now is stuck when the files move. The files themselves are still written to `.inspa/prototypes/` and `.inspa/proposals/`: the move needs the engine half (#45: the dev routes, session tracking and hand-off) in the same landing.
 
 ### `intent.md`
 
