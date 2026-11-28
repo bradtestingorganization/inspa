@@ -445,13 +445,30 @@ test("board view (#10): readable A · branch chips, live tiles, Pick shows the h
   // Running tiles: the chip text is there and readable (QA on #151: it was near-white on white).
   const pendingChip = page.getByTestId("pending-a").locator(".ip-tile-chip");
   await expect(pendingChip).toHaveText("A · inspa/bolder-header-a");
+  // The element chip is ink text on the neutral control fill (Ink #1324, now the inspa tokens of #47): blue is for
+  // selection only. Compare with the tokens resolved in the page, not literals, so a palette change in tokens.css
+  // does not turn this red (#66); a chip that falls back to the prompt bar's near-white `.ip-chip` still fails.
   const colors = (el: Element) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--ink)";
+    probe.style.backgroundColor = "var(--fill)";
+    el.parentElement!.appendChild(probe);
+    const want = getComputedStyle(probe);
     const cs = getComputedStyle(el);
-    return { color: cs.color, background: cs.backgroundColor };
+    const out = {
+      got: { color: cs.color, background: cs.backgroundColor },
+      want: { color: want.color, background: want.backgroundColor },
+    };
+    probe.remove();
+    return out;
+  };
+  type Colors = { color: string; background: string };
+  const expectInkOnFill = ({ got, want }: { got: Colors; want: Colors }) => {
+    expect(want.color).not.toBe(want.background);
+    expect(got).toEqual(want);
   };
   try {
-    // Ink (#1324): the element chip is ink text on the neutral control fill (light theme). Blue is for selection only.
-    expect(await pendingChip.evaluate(colors)).toEqual({ color: "rgb(20, 20, 20)", background: "rgb(241, 241, 241)" });
+    expectInkOnFill(await pendingChip.evaluate(colors));
   } finally {
     releaseVariants();
   }
@@ -465,7 +482,7 @@ test("board view (#10): readable A · branch chips, live tiles, Pick shows the h
   });
   const chip = tileA.locator(".ip-tile-chip");
   await expect(chip).toHaveText("A · inspa/bolder-header-a");
-  expect(await chip.evaluate(colors)).toEqual({ color: "rgb(20, 20, 20)", background: "rgb(241, 241, 241)" });
+  expectInkOnFill(await chip.evaluate(colors));
   await expectInApp(
     page,
     () => expect(page.frameLocator('iframe[title="Variant B preview"]').getByRole("table")).toBeVisible({ timeout: 30_000 }),
