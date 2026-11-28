@@ -11,14 +11,13 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import {
-  AddedStepSchema,
   DesignFindingSchema,
-  DesignSessionStateSchema,
   ElementSelectionSchema,
   FileDiffSchema,
   PageRouteSchema,
   ReadyContextSchema,
 } from "./shapes.js";
+import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
 export const OptionDirectionSchema = z.object({
@@ -174,9 +173,9 @@ export const continueWithOptionCommand = defineCommand({
   response: z.object({
     ok: z.literal(true),
     step: AddedStepSchema,
-    session: DesignSessionStateSchema,
-    /** The session note made from `notes`; its shape is the session area's. */
-    note: z.looseObject({}).optional(),
+    session: SessionSnapshotSchema,
+    /** The session note made from `notes`, pinned to the selected element (else the option's first changed file). */
+    note: SessionNoteSchema.optional(),
   }),
 });
 
