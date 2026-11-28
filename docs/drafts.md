@@ -49,6 +49,21 @@ The canvas document (frames, layout, sections, notes, sketch marks, comment anch
 
 A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with no route. Everything inplace kept in `.inspa/prototypes/` and `.inspa/proposals/` moves here (#28).
 
+### Where prototypes and proposals go (#28)
+
+From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-dense/StatCardDense.tsx`). Names in code: `DRAFTS_PATH`, `DRAFT_FIRST_TAKE`, `screenDraftFile`, `proposalDraftName`, `proposalDraftFiles` (`packages/core/src/design-workspace.ts`). Paths are root-relative with `/`, as git and the dev routes name them.
+
+| inplace | inspa |
+| --- | --- |
+| `.inspa/prototypes/<slug>.tsx` (+ New screen) | `inspa/drafts/<slug>/A.tsx`: a one-take draft; the hidden route stays `/__inspa/proto/<slug>` |
+| `.inspa/proposals/<Name>.tsx` (Make component) | `inspa/drafts/<kebab>/<Name>.tsx`, the folder in kebab case (`StatCardDense` → `stat-card-dense`) |
+| `.inspa/proposals/<Name>.json` (where it came from) | `inspa/drafts/<kebab>/<Name>.json`, beside the component |
+
+- A proposal name whose kebab folder is not a draft name (over 64 characters) has no draft folder and is refused. `HtmlBox` and `HTMLBox` share `html-box`; the sidecar names the component, so the second one is refused while the first exists.
+- A screen draft and a proposal cannot share a folder: whichever comes second is refused.
+- Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`; the hand-off still leaves every unpromoted draft folder out of the branch.
+- Sketches sent with + New screen stay in git-ignored `.inspa/sketches/` for now: they are references, not drafts (`intent.md` `references:` takes them over in #29).
+
 - A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.

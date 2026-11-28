@@ -66,6 +66,47 @@ export function draftDir(root: string, name: string): string {
   return path.join(designWorkspaceDir(root), DESIGN_DRAFTS_DIR, name);
 }
 
+/** `inspa/drafts`, relative to the project root and with `/` separators, as git and the dev routes name it. */
+export const DRAFTS_PATH = `${DESIGN_DIR}/${DESIGN_DRAFTS_DIR}`;
+/** The first take of a draft. A prototype screen (+ New screen) is a one-take draft, so its code is this file. */
+export const DRAFT_FIRST_TAKE = "A.tsx";
+
+/**
+ * A prototype screen's file (#28): `inspa/drafts/<slug>/A.tsx`, root-relative. The slug is the
+ * draft name and the hidden route's last segment (`/__inspa/proto/<slug>`). Throws on a bad slug.
+ */
+export function screenDraftFile(slug: string): string {
+  if (!isDraftName(slug)) throw new Error(`Not a draft name: ${JSON.stringify(slug)} (use lower-case letters, digits and hyphens)`);
+  return `${DRAFTS_PATH}/${slug}/${DRAFT_FIRST_TAKE}`;
+}
+
+/**
+ * The draft folder name of component proposal `name` (PascalCase): kebab case, so `StatCardDense`
+ * is `stat-card-dense` (the master doc's example) and `HTMLBox` is `html-box`. Undefined when
+ * `name` is not a PascalCase identifier or the result is not a draft name (over 64 characters).
+ * Two names can share a folder (`HtmlBox`, `HTMLBox`); the sidecar says whose it is.
+ */
+export function proposalDraftName(name: string): string | undefined {
+  if (typeof name !== "string" || !/^[A-Z][A-Za-z0-9]*$/.test(name)) return undefined;
+  const kebab = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
+    .toLowerCase();
+  return isDraftName(kebab) ? kebab : undefined;
+}
+
+/**
+ * A component proposal's files (#28), root-relative: `inspa/drafts/<kebab>/<Name>.tsx` (the
+ * component) and `<Name>.json` beside it (where it came from). Throws when `name` has no draft
+ * folder ({@link proposalDraftName}).
+ */
+export function proposalDraftFiles(name: string): { dir: string; file: string; meta: string } {
+  const folder = proposalDraftName(name);
+  if (!folder) throw new Error(`Not a proposal name with a draft folder: ${JSON.stringify(name)}`);
+  const dir = `${DRAFTS_PATH}/${folder}`;
+  return { dir, file: `${dir}/${name}.tsx`, meta: `${dir}/${name}.json` };
+}
+
 function isDir(p: string): boolean {
   try {
     return statSync(p).isDirectory();
