@@ -3,7 +3,8 @@ import { useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Canvas } from "./Canvas.js";
 import { OUTLINE_PREFS_KEY } from "./CanvasOutline.js";
-import { type Camera, type Screen, SECTION_PAD, type WorkspaceDoc } from "./canvasModel.js";
+import { type Screen, SECTION_PAD, type WorkspaceDoc } from "./canvasModel.js";
+import { ViewScope } from "./stores/viewStore.js";
 
 /** Sections on the canvas (the Canvas grouping docs page): drop to join, drag out to leave, hug, resize, wrap, the Section tool, the sidebar. */
 const ROUTES = [
@@ -15,20 +16,19 @@ const ROUTES = [
 function Harness({ initial, onSave }: { initial: WorkspaceDoc; onSave: (d: WorkspaceDoc) => void }) {
   const [doc, setDoc] = useState(initial);
   // Zoom 0.5 at the origin: a pointer move of 1px is 2 canvas px.
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
   return (
-    <Canvas
-      appUrl="http://localhost:5173/"
-      doc={doc}
-      onChange={(d) => {
-        setDoc(d);
-        onSave(d);
-      }}
-      camera={cam}
-      onCamera={setCam}
-      routes={ROUTES}
-      onOpen={() => undefined}
-    />
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas
+        appUrl="http://localhost:5173/"
+        doc={doc}
+        onChange={(d) => {
+          setDoc(d);
+          onSave(d);
+        }}
+        routes={ROUTES}
+        onOpen={() => undefined}
+      />
+    </ViewScope>
   );
 }
 

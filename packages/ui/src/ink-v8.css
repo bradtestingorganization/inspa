@@ -316,7 +316,7 @@
 }
 @keyframes ip-tourdemo-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-/* ---------- The splash (Ink v8): the chrome wordmark on a dark ground while the canvas opens (glows in ink.css) ---------- */
+/* ---------- The splash (Ink v8): the chrome wordmark on a dark ground while the canvas opens (glows in spark.css) ---------- */
 .ip-splash { position: fixed; inset: 0; z-index: var(--ip-z-sheet); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ip-space-32); min-height: 100vh; overflow: hidden; color: silver; }
 .ip-splash-in { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-16); }
 .ip-splash-word { width: min(440px, 72vw); height: auto; }
@@ -507,7 +507,11 @@
   .ip-home[data-arrive] .ip-panel--right { animation: ip-slide-right 380ms 120ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
   .ip-home[data-arrive] .ip-dock--home { animation: ip-dock-rise 460ms 220ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
   /* Menus pop in; a new sticky note drops in with a tilt; the terminal slides up; its lines arrive. */
-  .ip-menu[data-open] > .ip-menu-pop { animation: ip-menu-popin 80ms cubic-bezier(0.2, 0, 0, 1) both; }
+  /* Menus (#25, docs/polish.md): scale .97→1 and fade from the trigger's corner in 80 ms, ease-out. */
+  .ip-menu[data-open] > .ip-menu-pop { transform-origin: top left; animation: ip-menu-popin var(--dur-1) var(--ease-out) both; }
+  .ip-menu[data-open] > .ip-menu-pop[data-align="end"] { transform-origin: top right; }
+  .ip-dock .ip-menu[data-open] > .ip-menu-pop { transform-origin: bottom left; }
+  .ip-dock .ip-menu[data-open] > .ip-menu-pop[data-align="end"] { transform-origin: bottom right; }
   .ip-scratch-note { animation: ip-note-in 420ms cubic-bezier(0.34, 1.56, 0.64, 1); }
   .ip-scratch-draft { animation: ip-frame-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1); }
   .ip-activity { animation: ip-term-up 360ms cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -519,7 +523,6 @@
 @keyframes ip-slide-left { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
 @keyframes ip-slide-right { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 @keyframes ip-dock-rise { from { opacity: 0; transform: translate(-50%, 24px); } to { opacity: 1; transform: translate(-50%, 0); } }
-@keyframes ip-menu-popin { from { opacity: 0; transform: scale(0.98); } }
 @keyframes ip-note-in { from { opacity: 0; transform: translateY(-14px) rotate(-3deg) scale(0.9); } to { opacity: 1; transform: none; } }
 @keyframes ip-frame-pop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes ip-term-up { from { transform: translateY(100%); } to { transform: none; } }
@@ -593,8 +596,8 @@
 .ip-home[data-full] .ip-canvas-layer > :is(.ip-option-frame, .ip-options-group, .ip-options-bar) { opacity: 0; pointer-events: none; }
 
 /* ---------- The agent at work (Ink v8, the prototype's #strip, comet and shimmer) ----------
-   A running edit is one strip just above the dock's bar (RunStrip.tsx): the live mark, the step (it shimmers, ink.css),
-   the time, what waits, Cancel. The composer under it carries the comet (ink.css). On the canvas home the strip is the
+   A running edit is one strip just above the dock's bar (RunStrip.tsx): the live mark, the step (it shimmers, spark.css),
+   the time, what waits, Cancel. The composer under it carries the comet (spark.css). On the canvas home the strip is the
    dock's own child, after the bar in the DOM, so it is ordered first. */
 .ip-strip {
   display: inline-flex; align-items: center; gap: var(--ip-space-8); flex: none; box-sizing: border-box; max-width: 100%; height: var(--ip-bar);

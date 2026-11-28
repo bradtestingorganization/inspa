@@ -8,6 +8,14 @@ import { fileURLToPath } from "node:url";
 /** packages/ui/src */
 export const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+/** The stylesheets ink.css was split into by area (#26), rules verbatim; styles.css imports them, in this order, where ink.css was. */
+export const INK_AREAS = [
+  "sr-only.css", "breadcrumb.css", "banner.css", "canvas-chrome.css", "panel-heads.css", "spark.css", "y2k.css", "menus.css",
+  "composer.css", "placeholder.css", "pending.css", "design-check.css", "live-mark.css", "changes.css", "layers-find.css",
+  "canvas-outline.css", "design-tab.css", "handoff-sheet.css", "option-tiles.css", "sessions.css", "canvas-screens.css",
+  "omnibar.css", "flow-report.css", "plan-list.css", "tickets.css",
+] as const;
+
 /** Every stylesheet in packages/ui/src (`src/*.css`), sorted by name. */
 export function cssFiles(): string[] {
   return readdirSync(SRC)

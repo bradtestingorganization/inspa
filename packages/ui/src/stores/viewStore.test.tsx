@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
-import { createViewStore, useView, useViewApi, VIEW_DEFAULTS, ViewScope } from "./viewStore.js";
+import { createViewStore, useView, useViewApi, useViewEffect, VIEW_DEFAULTS, ViewScope, ViewSlice, type ViewStore } from "./viewStore.js";
 
 describe("createViewStore", () => {
   it("starts on the editor's defaults: layers on the left, Design on the right, nothing open", () => {
@@ -11,6 +12,8 @@ describe("createViewStore", () => {
     expect(s.leftCollapsed).toBe(false);
     expect(s.menu).toBeNull();
     expect(s.hover).toBeNull();
+    // The canvas's transient state (#15): no marquee, rename, Link, Present or Report.
+    expect([s.marquee, s.renaming, s.linkFrom, s.presenting, s.reportFor]).toEqual([null, null, null, null, null]);
     expect(s.leftWidth).toBe(VIEW_DEFAULTS.leftWidth);
   });
 
@@ -24,6 +27,15 @@ describe("createViewStore", () => {
     store.getState().setCamera({ x: 1, y: 2, zoom: 0.5 });
     store.getState().setCamera((c) => (c ? { ...c, zoom: 1 } : c));
     expect(store.getState().camera).toEqual({ x: 1, y: 2, zoom: 1 });
+  });
+
+  it("holds the editor's stop question, tour demo and auto-fit zoom (#15): asked no, closed, fitting", () => {
+    const store = createViewStore();
+    expect(store.getState()).toMatchObject({ stopAsk: false, tourDemo: false, zoomAuto: true });
+    store.getState().setStopAsk(true);
+    store.getState().setTourDemo((o) => !o);
+    store.getState().setZoomAuto(false);
+    expect(store.getState()).toMatchObject({ stopAsk: true, tourDemo: true, zoomAuto: false });
   });
 
   it("setting the same value tells no one, as useState bails out", () => {
@@ -105,6 +117,28 @@ describe("ViewScope and useView", () => {
     expect(inner).not.toBe(outer);
   });
 
+  it("a scope's own store starts from `init`, read once", () => {
+    const stores: ViewStore[] = [];
+    function Grab() {
+      stores.push(useViewApi());
+      return null;
+    }
+    const { rerender } = render(
+      <ViewScope init={{ camera: { x: 1, y: 2, zoom: 0.5 }, rightTab: "review" }}>
+        <Grab />
+      </ViewScope>,
+    );
+    expect(stores[0]!.getState().camera).toEqual({ x: 1, y: 2, zoom: 0.5 });
+    expect(stores[0]!.getState().rightTab).toBe("review");
+    rerender(
+      <ViewScope init={{ camera: null }}>
+        <Grab />
+      </ViewScope>,
+    );
+    expect(stores[1]).toBe(stores[0]);
+    expect(stores[1]!.getState().camera).toEqual({ x: 1, y: 2, zoom: 0.5 });
+  });
+
   it("a scope's own store is made once and kept across renders", () => {
     const stores: unknown[] = [];
     function Grab() {
@@ -137,5 +171,90 @@ describe("ViewScope and useView", () => {
     } finally {
       console.error = err;
     }
+  });
+});
+
+describe("ViewSlice", () => {
+  it("renders its children with the slice; only it renders again, not the component that built it", () => {
+    const store = createViewStore();
+    let outer = 0;
+    function Editor() {
+      outer++;
+      return <ViewSlice select={(s) => s.activityOpen}>{(open) => <p data-testid="pane">{open ? "open" : "closed"}</p>}</ViewSlice>;
+    }
+    render(
+      <ViewScope store={store}>
+        <Editor />
+      </ViewScope>,
+    );
+    expect(screen.getByTestId("pane").textContent).toBe("closed");
+    act(() => store.getState().setActivityOpen(true));
+    expect(screen.getByTestId("pane").textContent).toBe("open");
+    act(() => store.getState().setMenu("palette"));
+    expect(outer).toBe(1);
+  });
+});
+
+describe("useViewEffect", () => {
+  it("runs while the condition holds and cleans up when it stops, without rendering the caller", () => {
+    const store = createViewStore();
+    const log: string[] = [];
+    let renders = 0;
+    function Loader() {
+      renders++;
+      useViewEffect(
+        (s) => s.menu === "palette",
+        () => {
+          log.push("run");
+          return () => log.push("cleanup");
+        },
+        [],
+      );
+      return null;
+    }
+    const { unmount } = render(
+      <ViewScope store={store}>
+        <Loader />
+      </ViewScope>,
+    );
+    expect(log).toEqual([]);
+    act(() => store.getState().setMenu("palette"));
+    act(() => store.getState().setHover("n1"));
+    expect(log).toEqual(["run"]);
+    act(() => store.getState().setMenu("cheatsheet"));
+    expect(log).toEqual(["run", "cleanup"]);
+    act(() => store.getState().setMenu("palette"));
+    unmount();
+    expect(log).toEqual(["run", "cleanup", "run", "cleanup"]);
+    expect(renders).toBe(1);
+  });
+
+  it("starts at once when the condition already holds, and again with fresh values when deps change", () => {
+    const store = createViewStore({ menu: "palette" });
+    const log: string[] = [];
+    let bump: () => void = () => {};
+    function Loader() {
+      const [n, setN] = useState(0);
+      bump = () => setN((x) => x + 1);
+      useViewEffect(
+        (s) => s.menu === "palette" && n < 2,
+        () => {
+          log.push(`run ${n}`);
+          return () => log.push(`cleanup ${n}`);
+        },
+        [n],
+      );
+      return null;
+    }
+    render(
+      <ViewScope store={store}>
+        <Loader />
+      </ViewScope>,
+    );
+    expect(log).toEqual(["run 0"]);
+    act(() => bump());
+    expect(log).toEqual(["run 0", "cleanup 0", "run 1"]);
+    act(() => bump());
+    expect(log).toEqual(["run 0", "cleanup 0", "run 1", "cleanup 1"]);
   });
 });

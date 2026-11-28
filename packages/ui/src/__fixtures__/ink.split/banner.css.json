@@ -1,0 +1,15 @@
+{
+ "source": "origin/main a95f9d72 packages/ui/src/ink.css",
+ "rules": [
+  [25,".ip-banner",["display: flex","align-items: center","gap: var(--ip-space-8)","box-sizing: border-box","min-width: 0","min-height: var(--ip-control-lg)","padding: var(--ip-space-2) var(--ip-space-4) var(--ip-space-2) var(--ip-space-12)","font-size: var(--ip-fs-sm)","line-height: var(--ip-lh-sm)","color: var(--ip-text)","background: var(--ip-fill)","border-radius: var(--ip-radius-md)"]],
+  [26,".ip-banner[data-kind=\"error\"]",["background: var(--ip-danger-soft)"]],
+  [27,".ip-banner[data-kind=\"warn\"]",["background: var(--ip-warn-soft)"]],
+  [28,".ip-banner-icon",["flex: none","width: var(--ip-icon)","height: var(--ip-icon)","color: var(--ip-text-2)"]],
+  [29,".ip-banner[data-kind=\"error\"] > .ip-banner-icon",["color: var(--ip-danger)"]],
+  [30,".ip-banner[data-kind=\"warn\"] > .ip-banner-icon",["color: var(--ip-warn)"]],
+  [31,".ip-banner-text",["flex: 1 1 0","min-width: 0","overflow: hidden","text-overflow: ellipsis","white-space: nowrap"]],
+  [32,".ip-banner-action",["display: flex","flex: none","align-items: center","gap: var(--ip-space-4)"]],
+  [33,".ip-banner-action:empty",["display: none"]],
+  [34,".ip-banner-close",["flex: none"]]
+ ]
+}

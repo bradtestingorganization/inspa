@@ -8,6 +8,7 @@ import { Canvas } from "./Canvas.js";
 import { defaultDoc, setScreenSettings, type WorkspaceDoc } from "./canvasModel.js";
 import type { CanvasShotQuery } from "./CanvasShot.js";
 import { PROTOCOL_VERSION } from "./protocol.js";
+import { ViewScope } from "./stores/viewStore.js";
 
 const APP = "http://localhost:5173/";
 
@@ -19,7 +20,11 @@ afterEach(() => {
 
 function renderCanvas(doc: WorkspaceDoc) {
   const shotUrl = vi.fn((q: CanvasShotQuery) => `http://ui/api/canvas/shot?route=${q.route}&theme=${q.theme ?? ""}`);
-  render(<Canvas appUrl={APP} doc={doc} onChange={vi.fn()} camera={{ x: 0, y: 0, zoom: 0.5 }} onCamera={vi.fn()} routes={[]} onOpen={vi.fn()} shotUrl={shotUrl} />);
+  render(
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas appUrl={APP} doc={doc} onChange={vi.fn()} routes={[]} onOpen={vi.fn()} shotUrl={shotUrl} />
+    </ViewScope>,
+  );
   return shotUrl;
 }
 

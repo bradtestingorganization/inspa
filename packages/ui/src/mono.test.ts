@@ -20,7 +20,16 @@ import { allowParts, allows, allowsIn, type Allow, guardedCss, readCss } from ".
 /** Stylesheets this guard has never read, each with why. Only ever shrinks; a new stylesheet is not added here. */
 const NOT_GUARDED: Record<string, string> = {
   "kit.css": "outside this guard since it landed (#1150): one rule sets mono on the value inputs; not yet reviewed against the rule",
-  "ink.css": "outside this guard since it landed (#1150): the Y2K kit sets mono on five rules; not yet reviewed against the rule",
+  "canvas-chrome.css": "moved from ink.css (#26), outside this guard since it landed (#1150): the frame header's screen name; not yet reviewed against the rule",
+  "composer.css": "moved from ink.css (#26), outside this guard since it landed (#1150): the direct-write chip's change; not yet reviewed against the rule",
+  "design-check.css": "moved from ink.css (#26), outside this guard since it landed (#1150): the check rows' code and where; not yet reviewed against the rule",
+  "design-tab.css": "moved from ink.css (#26), outside this guard since it landed (#1150): the Design tab's selection label; not yet reviewed against the rule",
+  "live-mark.css": "moved from ink.css (#26), outside this guard since it landed (#1150): the dev server URL in the status popover; not yet reviewed against the rule",
+  "omnibar.css": "moved from ink.css (#26), outside this guard since it landed (#1150): a chip's detail; not yet reviewed against the rule",
+  "option-tiles.css": "moved from ink.css (#26), outside this guard since it landed (#1150): an option tile's chip; not yet reviewed against the rule",
+  "plan-list.css": "moved from ink.css (#26), outside this guard since it landed (#1150): the plan's file names; not yet reviewed against the rule",
+  "tickets.css": "moved from ink.css (#26), outside this guard since it landed (#1150): a ticket's findings; not yet reviewed against the rule",
+  "y2k.css": "moved from ink.css (#26), outside this guard since it landed (#1150): the sticker; not yet reviewed against the rule",
   "diffviewer.css": "outside this guard since it landed (#1150): the diff viewer is mono by nature (diff lines, totals, file names)",
 };
 const FILES = guardedCss(NOT_GUARDED);

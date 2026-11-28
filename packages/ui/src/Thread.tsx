@@ -10,6 +10,7 @@
 import { useContext } from "react";
 import { MODE_HELP, StepTimingContext, WARM_HELP } from "./ChangeTiming.js";
 import { elementChip } from "./History.js";
+import { useDepthFlags } from "./modes/index.js";
 import type { QueuedEdit } from "./editQueue.js";
 import { pathLabel, type ThreadEntry } from "./threadModel.js";
 import { GroupProgress, PartialResult } from "./GroupProgress.js";
@@ -59,7 +60,9 @@ export interface ThreadEntryItemProps extends Pick<ThreadViewProps, "busy" | "on
 }
 
 /** One prompt: in the thread as a list item, or (`compact`) as the detail of its step in Changes. */
-export function ThreadEntryItem({ e, busy, onStop, onRetry, onEditRerun, onViewDiff, stopAsk, compact = false, onKeepPartial, onDiscardPartial }: ThreadEntryItemProps) {
+export function ThreadEntryItem({ e, busy, onStop, onRetry, onEditRerun, onViewDiff: viewDiff, stopAsk, compact = false, onKeepPartial, onDiscardPartial }: ThreadEntryItemProps) {
+  // Simple hides diffs (#53): no Diff button on a step.
+  const onViewDiff = useDepthFlags().diff ? viewDiff : undefined;
   const Tag = compact ? "div" : "li";
         const chip = elementChip(e.selection);
         // Multi-select (#257): one entry for every element the edit ran on.

@@ -1,12 +1,12 @@
 // Ink guards (#1336): the three rules of the look, held by tests.
 //   - blue means selected: the accent is not a fill outside a short list of selection rules, and its use may only shrink
 //   - no bevels: the bevel and field-shade tokens are gone
-//   - the spark and the other Y2K pieces live in ink.css and take their colours from tokens
+//   - the spark and the other Y2K pieces live in the stylesheets ink.css was split into (#26) and take their colours from tokens
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { allowParts, allowsIn } from "./test/css.js";
+import { allowParts, allowsIn, INK_AREAS } from "./test/css.js";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(SRC, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -42,28 +42,29 @@ describe("Ink (#1324)", () => {
     }
   });
 
-  it("the only accent fill in the kit and ink.css is the active tool, the live mark's orb and the marquee", () => {
-    const fills = [...read("ink.css").matchAll(/([^{}]+)\{[^{}]*background(?:-color)?:\s*var\(--ip-accent\)[^{}]*\}/g)].map((m) => m[1]!.trim().replace(/\s+/g, " "));
+  it("the only accent fill in the kit and ink.css's areas is the active tool, the live mark's orb and the marquee", () => {
+    const fills = [...INK_AREAS.map(read).join("\n").matchAll(/([^{}]+)\{[^{}]*background(?:-color)?:\s*var\(--ip-accent\)[^{}]*\}/g)].map((m) => m[1]!.trim().replace(/\s+/g, " "));
     for (const sel of fills) expect(sel).toMatch(/\.ip-tools|\.ip-live::before/);
     expect(read("kit.css")).not.toMatch(/background(-color)?:\s*var\(--ip-accent(-hover)?\)/);
   });
 
   it("the spark, the live mark and the Y2K kit take every colour from tokens", () => {
-    expect(read("ink.css")).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+    for (const f of INK_AREAS) expect(read(f), f).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
   });
 
   it("the spark and the stepped pieces stand still under reduced motion", () => {
-    const css = read("ink.css");
-    const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g, "");
-    expect(outside).not.toMatch(/animation:/);
+    for (const f of INK_AREAS) {
+      const outside = read(f).replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g, "");
+      expect(outside, f).not.toMatch(/animation:/);
+    }
   });
 
   it("the live mark's comet runs linearly, the spark's comet laps in 1.5s on the prototype's curve (Ink v8)", () => {
-    const css = read("ink.css");
-    expect(css).toMatch(/\.ip-live\[data-state="busy"\]::after \{ animation: ip-chase 1s linear infinite; \}/);
+    expect(read("live-mark.css")).toMatch(/\.ip-live\[data-state="busy"\]::after \{ animation: ip-chase 1s linear infinite; \}/);
+    const css = read("spark.css");
     expect(css).toMatch(/\.ip-spark::after[^{}]*\{ animation: ip-comet 1\.5s cubic-bezier\(0\.45, 0\.05, 0\.55, 0\.95\) infinite; \}/);
     // One comet: no second, older orbit left to fight it.
-    expect(css).not.toMatch(/ip-orbit|--dur-orbit/);
+    for (const f of INK_AREAS) expect(read(f), f).not.toMatch(/ip-orbit|--dur-orbit/);
   });
 
   it("nothing the agent is doing is a progress bar, a dither or a spinner (Ink v8)", () => {
@@ -71,9 +72,9 @@ describe("Ink (#1324)", () => {
   });
 
   it("the failed live mark is --ip-danger, the whole orb, and never moves (#1508)", () => {
-    const css = read("ink.css");
+    const css = read("live-mark.css");
     expect(css).toMatch(/\.ip-live\[data-state="error"\]::before, \.ip-live\[data-state="error"\]::after \{ background: var\(--ip-danger\); \}/);
-    const moving = [...css.matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g)].map((m) => m[1]!);
+    const moving = [...INK_AREAS.map(read).join("\n").matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g)].map((m) => m[1]!);
     expect(moving.length).toBeGreaterThan(0);
     for (const sel of moving) expect(sel).not.toMatch(/data-state="error"/);
   });
@@ -90,7 +91,7 @@ describe("Ink (#1324)", () => {
   });
 
   it("the banner is one pattern: three kinds, four parts, tokens only (#1508)", () => {
-    const rules = [...read("ink.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! })).filter((r) => r.sel.includes(".ip-banner"));
+    const rules = [...read("banner.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! })).filter((r) => r.sel.includes(".ip-banner"));
     const sels = rules.map((r) => r.sel);
     for (const part of [".ip-banner", ".ip-banner-icon", ".ip-banner-text", ".ip-banner-action", ".ip-banner-close"]) expect(sels, part).toContain(part);
     const body = (sel: string) => rules.find((r) => r.sel === sel)?.body ?? "";

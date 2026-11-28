@@ -88,8 +88,8 @@ describe("The element bar (in-place editing)", () => {
     expect(b.querySelector(".ip-ebar-chip")!.textContent).toBe("h2");
     for (const id of ["ebar-select-parent", "ebar-font-size", "ebar-weight", "ebar-color", "ebar-align-left", "ebar-more"]) expect(screen.getByTestId(id), id).toBeTruthy();
     expect(screen.queryByTestId("ebar-ask")).toBeNull();
-    // Above the element and the overlay's label over it: 120 − 20 − 8 − 32.
-    expect(b.style.top).toBe("68px");
+    // Above the element and the overlay's selection chip over it: 120 − 28 − 8 − 32.
+    expect(b.style.top).toBe("52px");
   });
 
   it("a size click is a direct edit at once (Tailwind classes, no agent), like the Design tab's chips", async () => {

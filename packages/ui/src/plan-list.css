@@ -1,0 +1,12 @@
+/* The plan list (sessionPrompt.tsx): the screens a session prompt would change. Moved from ink.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
+/* The plan list (sessionPrompt.tsx): the screens a session prompt would change, a checkbox each, and the file found. */
+.ip-plan { width: min(520px, calc(100vw - var(--space-32))); }
+.ip-plan-list { display: flex; flex-direction: column; gap: var(--ip-space-2); margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; }
+.ip-plan-row { display: flex; flex-direction: column; gap: var(--ip-space-2); padding: var(--ip-space-6) var(--space-8); border-radius: var(--r-2); }
+.ip-plan-row:hover { background: var(--ip-hover); }
+.ip-plan-row label { display: flex; align-items: center; gap: var(--space-8); min-width: 0; font-size: var(--ip-fs-md); }
+.ip-plan-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ip-plan-count { flex: none; font-size: var(--ip-fs-xs); color: var(--ink-2); }
+.ip-plan-file { padding-left: calc(var(--space-16) + var(--space-8)); font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-plan-row:not([data-state="found"]) .ip-plan-file { font-family: inherit; }
+.ip-plan-row[data-state="missing"] .ip-plan-file { color: var(--warn); }

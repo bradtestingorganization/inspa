@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon.js";
+import { DepthGate } from "./modes/index.js";
 import type { ThreadEntry } from "./threadModel.js";
 
 export interface ActivityProps {
@@ -23,7 +24,16 @@ export interface ActivityProps {
 
 const where = (e: ThreadEntry) => `${e.selection.component ? `<${e.selection.component}> ` : ""}${e.selection.src.replace(/:(\d+):\d+$/, ":$1")}`;
 
-export function Activity({ entries, agent, onClose, onSend, blocked }: ActivityProps) {
+/** The pane is Pro only (#53): Simple hides the terminal (`useDepthFlags().terminal`). */
+export function Activity(props: ActivityProps) {
+  return (
+    <DepthGate flag="terminal">
+      <ActivityPane {...props} />
+    </DepthGate>
+  );
+}
+
+function ActivityPane({ entries, agent, onClose, onSend, blocked }: ActivityProps) {
   const [text, setText] = useState("");
   const body = useRef<HTMLDivElement>(null);
   const last = entries.at(-1);

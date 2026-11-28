@@ -5,6 +5,7 @@ import { Canvas } from "./Canvas.js";
 import { defaultDoc, type WorkspaceDoc } from "./canvasModel.js";
 import { PROTOCOL_VERSION } from "./protocol.js";
 import { changedRoutesOf, routePath, screenChanged, urlPath } from "./sessionScreens.js";
+import { ViewScope } from "./stores/viewStore.js";
 
 afterEach(cleanup);
 
@@ -23,17 +24,9 @@ function doc(): WorkspaceDoc {
 
 function canvas(props: { changedRoutes?: string[]; onSessions?: () => void } = {}) {
   render(
-    <Canvas
-      appUrl="http://localhost:5173/"
-      doc={doc()}
-      onChange={vi.fn()}
-      camera={{ x: 0, y: 0, zoom: 0.5 }}
-      onCamera={vi.fn()}
-      routes={[]}
-      onOpen={vi.fn()}
-      sessionName="Billing polish"
-      {...props}
-    />,
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas appUrl="http://localhost:5173/" doc={doc()} onChange={vi.fn()} routes={[]} onOpen={vi.fn()} sessionName="Billing polish" {...props} />
+    </ViewScope>,
   );
 }
 const dimmedScreens = () =>

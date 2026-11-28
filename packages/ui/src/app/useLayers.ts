@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AppCommandContext } from "../palette/index.js";
 import { type LayerNode, PROTOCOL_VERSION, type Selection, type UiToOverlayMessage } from "../protocol.js";
 import type { LeftTab } from "../shell/LeftPanel.js";
@@ -15,15 +15,12 @@ export function useLayers({
   selection,
   multi,
   showLeft,
-  overlayUi,
   setStructureNote,
 }: {
   send: (msg: UiToOverlayMessage) => void;
   selection: Selection | null;
   multi: Selection[];
   showLeft: (t: LeftTab) => void;
-  /** The omnibar is open (`"palette"`): its Find lists the page's layers (#1357). */
-  overlayUi: "palette" | "cheatsheet" | null;
   /** The short note over the canvas: says why a tree move went nowhere. */
   setStructureNote: (note: string | null) => void;
 }) {
@@ -37,14 +34,16 @@ export function useLayers({
       send({ type: "inspa:select-node", version: PROTOCOL_VERSION, id, ...(toggle ? { toggle: true } : {}) }),
     [send],
   );
-  // The hovered row goes in the view store (#15), read by whatever outlines it; nothing here renders again for it.
-  const { setHover } = useViewApi().getState();
-  const hoverNode = useCallback(
-    (id: string | null) => {
-      setHover(id);
-      send({ type: "inspa:hover-node", version: PROTOCOL_VERSION, id });
-    },
-    [send, setHover],
+  // The hovered row lives in the view store (#15), and the frame's outline is driven from it: whenever `hover`
+  // changes (a Layers row, or anything else that sets it), the overlay is told. Nothing here renders again for it.
+  const view = useViewApi();
+  const hoverNode = useCallback((id: string | null) => view.getState().setHover(id), [view]);
+  useEffect(
+    () =>
+      view.subscribe((s, prev) => {
+        if (s.hover !== prev.hover) send({ type: "inspa:hover-node", version: PROTOCOL_VERSION, id: s.hover });
+      }),
+    [view, send],
   );
 
   // Find layer (#350): open the Layers tab and focus its filter.
@@ -87,8 +86,8 @@ export function useLayers({
     findLayer,
     canTreeNav,
     treeNav: (dir) => void treeNav(dir),
-    // Find (#1357): the page's layers, built only while the omnibar is open.
-    findLayers: overlayUi === "palette" ? (layerTree?.nodes ?? null) : null,
+    // Find (#1357): the page's layers; their rows are built only while the omnibar is open (app/PaletteLayer.tsx).
+    findLayers: layerTree?.nodes ?? null,
     selectNode: (id) => selectNode(id),
   } satisfies Partial<AppCommandContext>;
   return { layerTree, selectedNode, setSelectedNode, selectedNodes, setSelectedNodes, selectNode, hoverNode, findRequest, onMessage, shortcuts, commands };

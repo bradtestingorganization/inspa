@@ -163,25 +163,28 @@ import { usePresenceFrames } from "./app/usePresence.js";
 import { LeftPanel } from "./shell/LeftPanel.js";
 import { type CanvasMode, CanvasArea, type LandedEdit } from "./shell/CanvasArea.js";
 import { RightPanel } from "./shell/RightPanel.js";
-import { CheatSheet, CommandPalette, useShortcuts } from "./CommandPalette.js";
+import { CheatSheet, useShortcuts } from "./CommandPalette.js";
 import { perfMark } from "./perf.js";
 import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
 import { appCommands, type AppCommandContext } from "./palette/index.js";
 import { useAssets } from "./app/useAssets.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
+import { useProjectDepth } from "./app/useProjectDepth.js";
+import { useDepthFlags } from "./modes/index.js";
 import { useCompareMain } from "./app/useCompareMain.js";
 import { useEyedropper } from "./app/useEyedropper.js";
 import { useRecipes } from "./app/useRecipes.js";
 import { useRequestStates } from "./app/useRequestStates.js";
 import { useInsert } from "./app/useInsert.js";
 import { useInstanceProps } from "./app/useInstanceProps.js";
+import { PaletteLayer } from "./app/PaletteLayer.js";
 import { useLayers } from "./app/useLayers.js";
 import { useMentions } from "./app/useMentions.js";
 import { useNotes } from "./app/useNotes.js";
 import { useOmnibar } from "./app/useOmnibar.js";
 import { usePages } from "./app/usePages.js";
 import { usePanels } from "./app/usePanels.js";
-import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
+import { useView, useViewApi, useViewEffect, ViewScope, ViewSlice } from "./stores/viewStore.js";
 import { useViewport } from "./app/useViewport.js";
 import { chainOf, useSessionHistory } from "./app/useSessionHistory.js";
 import { useSetup } from "./app/useSetup.js";
@@ -384,6 +387,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** Ask before keeping (Ink v8): each landed change gets its own number, so the Keep / Discard strip is per change. */
   const lastEditRef = useRef<EditState>(edit);
   const tour = useTour();
+  useProjectDepth(api); // Simple or Pro on project open (#53)
   // The project's name, the top bar's first crumb (Ink v8).
   const [projectName, setProjectName] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -395,9 +399,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   }, [api]);
   // The agent controls' scope chip sits in the composer, which is built before the controls hook runs (Ink v8).
   const controlsMenuRef = useRef<ReactNode>(null);
-  const [tourDemo, setTourDemo] = useState(false);
-  /** The agent's activity pane (Ink v8): the session's runs as the agent's terminal shows them. */
-  const activityOpen = useView((s) => s.activityOpen);
+  /** The tour's demo video: only the left panel's footer reads whether it is open (`ViewSlice` below, #15). */
+  const setTourDemo = viewApi.getState().setTourDemo;
+  /**
+   * The agent's activity pane (Ink v8): the session's runs as the agent's terminal shows them. Only the top bar's
+   * button and the pane read whether it is open (`ViewSlice` below), so toggling it doesn't render the editor (#15).
+   */
   const setActivityOpen = viewApi.getState().setActivityOpen;
   const landedSeq = useRef(0);
   // #1509: the last failed edit, shown on the live mark (and as a banner when it blocks every edit).
@@ -413,8 +420,11 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const queuedIds = useRef(0);
   /** The selection of the edit runEdit is running (null otherwise): only those edits take a queue. */
   const [runningSel, setRunningSel] = useState<ThreadSelection | null>(null);
-  /** Stop with a queue (#733): ask whether to keep or drop the queued prompts. */
-  const [stopAsk, setStopAsk] = useState(false);
+  /**
+   * Stop with a queue (#733): ask whether to keep or drop the queued prompts. Only the thread reads it (`ViewSlice`
+   * below) and the queue waits on it (`useViewEffect`), so asking doesn't render the editor (#15).
+   */
+  const setStopAsk = viewApi.getState().setStopAsk;
   /** Reference images (#269) attached in the composer, sent with the next prompt. */
   const [attached, setAttached] = useState<PromptImage[]>([]);
   const [imageNote, setImageNote] = useState<string | null>(null);
@@ -423,10 +433,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const historyAt = useRef<number | null>(null);
   const localIds = useRef(0);
   const panels = usePanels();
-  const {
-    leftTab, setLeftTab, rightTab, setRightTab, leftWidth, setLeftWidth, rightWidth, setRightWidth,
-    leftCollapsed, setLeftCollapsed, rightCollapsed, setRightCollapsed, showLeft, showRight,
-  } = panels;
+  const { setRightTab, setLeftCollapsed, setRightCollapsed, showLeft, showRight } = panels;
   // Breakpoints mode (#263): the app at 2–3 widths; widths are remembered per viewer.
   const [bpOn, setBpOn] = useState(false);
   // Style inspector (#189): computed values from the overlay; its changes live in `pendingDesign`.
@@ -472,8 +479,11 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const [ariaStates, setAriaStates] = useState<Record<string, AriaState[]>>({});
   /** What each element's inspector preview in the overlay currently is (JSON of its changes). */
   const previewSent = useRef(new Map<string, string>());
-  /** Options count from the control; a prompt like "give me 3 options" overrides it. */
-  const [options, setOptions] = useState(1);
+  /** Options count from the control; a prompt like "give me 3 options" overrides it. Until the person sets it, the
+   * depth's default (#53): ×3 in Simple, one edit in Pro. */
+  const depthOptions = useDepthFlags().defaultOptions;
+  const [optionsChoice, setOptions] = useState<number | null>(null);
+  const options = optionsChoice ?? depthOptions;
   const [boardLocal, setBoardLocal] = useState<BoardState>({ kind: "none" });
   /** The board: the caller's per-screen one when given (#521), else this editor's own. */
   const board = boardProp ?? boardLocal;
@@ -570,9 +580,13 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const sessionId = session?.id ?? null;
   /** Drag to reorder (#340): a drop or ⌘/Ctrl+Alt+↑/↓ in the app (see `reorderRef.current` below). */
   const reorderRef = useRef<(msg: ReorderPreviewMessage) => void>(() => {});
-  /** Command palette / cheat sheet (#270): the view store's open menu. */
-  const overlayUi = useView((s) => s.menu);
+  /**
+   * Command palette / cheat sheet (#270): the view store's open menu. The editor doesn't subscribe to it (#15): the
+   * menus render themselves (`PaletteLayer`, `ViewSlice`), and keys and effects read it when they run. A key the
+   * palette handles itself (Enter, Esc) comes from inside its dialog, which the shortcuts and Esc below skip.
+   */
   const setOverlayUi = viewApi.getState().setMenu;
+  const menuOpen = () => viewApi.getState().menu !== null;
   const keyRef = useRef<(e: KeyLike) => boolean>(() => false);
   /** Peek before (#1369): the held state, for the message handler. */
   const peekRef = useRef<{ release: () => void }>({ release: () => {} });
@@ -655,8 +669,13 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** Ink v8: a new step landed in the session (its count went up): the frame gets one foil sweep. */
   const [landKey, setLandKey] = useState(0);
   const lastCur = useRef<number | null>(null);
-  /** Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand. */
-  const [zoomAuto, setZoomAuto] = useState(true);
+  /**
+   * Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand (the view store's `zoomAuto`).
+   * App reads it to hand CanvasArea `autoFit`; it turns off only with a zoom or viewport change, which renders App
+   * anyway, so the subscription costs no render of its own.
+   */
+  const zoomAuto = useView((s) => s.zoomAuto);
+  const setZoomAuto = viewApi.getState().setZoomAuto;
   /** The note over the canvas (a move that needs the agent, a refused edit), with an optional prompt to use instead. */
   const [moveNote, setMoveNote] = useState<{ message: string; prompt?: string } | null>(null);
   const themesUi = useThemes({ sendTo, broadcast });
@@ -865,7 +884,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
 
   /** A short note over the canvas: a structure edit that was refused, a tree move that went nowhere. */
   const [structureNote, setStructureNote] = useState<string | null>(null);
-  const layers = useLayers({ send, selection, multi, showLeft, overlayUi, setStructureNote });
+  const layers = useLayers({ send, selection, multi, showLeft, setStructureNote });
   const { layerTree, selectedNode, setSelectedNode, selectedNodes, setSelectedNodes, selectNode, hoverNode, findRequest } = layers;
   useEffect(() => {
     if (!appOrigin) return;
@@ -962,7 +981,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const leaveFullRef = useRef<(() => void) | null>(null);
   leaveFullRef.current = full && onFull ? () => onFull(false) : null;
   const hasOverlayRef = useRef(false);
-  hasOverlayRef.current = !!overlayUi || !!compare || handoffOpen || sessionsOpen || view !== "app" || !!stepDiff;
+  hasOverlayRef.current = !!compare || handoffOpen || sessionsOpen || view !== "app" || !!stepDiff;
   // Esc on the board (#521) closes the board, back to the live app; never the editor. The board's own
   // dialogs (full screen, compare, combine) take their Esc first.
   const boardEsc = useRef(false);
@@ -980,7 +999,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   useEffect(() => {
     if (!onCanvas || hasSelection) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || hasOverlayRef.current) return;
+      if (e.key !== "Escape" || e.defaultPrevented || hasOverlayRef.current || menuOpen()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (t?.closest?.("[role=dialog]") || document.querySelector("[role=dialog]")) return;
@@ -2318,7 +2337,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const tidyUi = useTidy({ multiOn, multi, inspectorTokens, selectedNodes, layerTree, computed, selectedKeys, pending, stressRef, runEdit, sessionId });
   const { tidyOk, tidyIn, tidyToken, setTidyPick, tidyUp } = tidyUi;
 
-  const mentions = useMentions({ loadTokens, catalog, sessionId, overlayUi, prompt, setPrompt, inputRef, historyAt, caretAfter });
+  const mentions = useMentions({ loadTokens, catalog, sessionId, prompt, setPrompt, inputRef, historyAt, caretAfter });
   const { mention, setMention, mentionActive, setMentionActive, mentionTokens, mentionItems, syncMention, pickMention, mentionKey } = mentions;
 
   // Insert a token reference at the caret (or the end), keeping the caret after it.
@@ -2356,13 +2375,18 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     setUndoNote(null);
     void runEdit(item.selection, item.prompt, undefined, item.images ?? []);
   };
-  useEffect(() => {
-    if (pending || historyBusy || variantsRunning || stopAsk || editingRef.current) return;
-    const t = takeNext(queue);
-    if (!t) return;
-    setQueue(t.rest);
-    runQueued.current(t.next);
-  }, [pending, historyBusy, variantsRunning, stopAsk, queue]);
+  // The stop question holds the queue: this runs again when it is answered, as an effect with `stopAsk` in its deps.
+  useViewEffect(
+    (s) => !s.stopAsk,
+    () => {
+      if (pending || historyBusy || variantsRunning || editingRef.current) return;
+      const t = takeNext(queue);
+      if (!t) return;
+      setQueue(t.rest);
+      runQueued.current(t.next);
+    },
+    [pending, historyBusy, variantsRunning, queue],
+  );
 
 
   const boardShown = view === "board" && board.kind !== "none";
@@ -2499,20 +2523,24 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     }
     return runShortcutHandler(shortcutHandlers, id);
   };
-  keyRef.current = useShortcuts(overlayUi ? (id) => (id === "palette" || id === "cheatsheet" ? runShortcut(id) : false) : runShortcut);
+  // An open menu takes every shortcut but its own toggles.
+  keyRef.current = useShortcuts((id) => (!menuOpen() || id === "palette" || id === "cheatsheet" ? runShortcut(id) : false));
   // The catalog, for "open a component", once the palette first opens.
-  useEffect(() => {
-    // Also once something is selected: "Show in library" needs to know the components (#338).
-    if ((overlayUi !== "palette" && !selection) || catalog || !loadComponents) return;
-    let live = true;
-    loadComponents().then(
-      (list) => live && setCatalog(list),
-      () => live && setCatalog([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [overlayUi, catalog, loadComponents, !!selection]);
+  // Also once something is selected: "Show in library" needs to know the components (#338).
+  useViewEffect(
+    (s) => (s.menu === "palette" || hasSelection) && !catalog && !!loadComponents,
+    () => {
+      let live = true;
+      loadComponents!().then(
+        (list) => live && setCatalog(list),
+        () => live && setCatalog([]),
+      );
+      return () => {
+        live = false;
+      };
+    },
+    [catalog, loadComponents, hasSelection],
+  );
   const notesUi = useNotes({
     api, sessionId, handoffOpen, appUrl, componentView, route, routeField, send, sendTo, broadcast, mode, chooseMode, showRight, selection, multiOn, openRoute, selectSite,
     onTask: (text) => {
@@ -2568,7 +2596,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     if (!blocked) setPrompt("");
   };
   const ticketDraft = useTicketDraft({
-    api, tickets, selection, viewport, iframeRef, route, theme, dataState, session, singleCanvas, routeField, view, overlayUi,
+    api, tickets, selection, viewport, iframeRef, route, theme, dataState, session, singleCanvas, routeField, view,
   });
   const { setCheckItems, openTicket, verbKeysOn } = ticketDraft;
   const verbWheel = useVerbWheel({
@@ -2674,20 +2702,24 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     ) : null;
   };
   const threadView = (
-    <ThreadView
-      entries={thread.entries.filter((e) => !inRow.has(e.id))}
-      busy={pending || historyBusy}
-      {...(api.cancelEdit ? { onStop: requestStop } : {})}
-      onRetry={retry}
-      onEditRerun={editAndRerun}
-      onKeepPartial={keepPartial}
-      onDiscardPartial={discardPartial}
-      queued={queue.map((q) => ({ ...q, wait: waitReason(queue, q.id, runningSel) }))}
-      onRemoveQueued={(id) => setQueue((q) => removeQueued(q, id))}
-      onMoveQueued={(id, dir) => setQueue((q) => moveQueued(q, id, dir))}
-      {...(stopAsk ? { stopAsk: { count: queue.length, onAnswer: answerStop } } : {})}
-      {...(api.sessionDiff ? { onViewDiff: (n: number) => void viewStepDiff(n) } : {})}
-    />
+    <ViewSlice select={(s) => s.stopAsk}>
+      {(stopAsk) => (
+        <ThreadView
+          entries={thread.entries.filter((e) => !inRow.has(e.id))}
+          busy={pending || historyBusy}
+          {...(api.cancelEdit ? { onStop: requestStop } : {})}
+          onRetry={retry}
+          onEditRerun={editAndRerun}
+          onKeepPartial={keepPartial}
+          onDiscardPartial={discardPartial}
+          queued={queue.map((q) => ({ ...q, wait: waitReason(queue, q.id, runningSel) }))}
+          onRemoveQueued={(id) => setQueue((q) => removeQueued(q, id))}
+          onMoveQueued={(id, dir) => setQueue((q) => moveQueued(q, id, dir))}
+          {...(stopAsk ? { stopAsk: { count: queue.length, onAnswer: answerStop } } : {})}
+          {...(api.sessionDiff ? { onViewDiff: (n: number) => void viewStepDiff(n) } : {})}
+        />
+      )}
+    </ViewSlice>
   );
 
 
@@ -3330,8 +3362,9 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const shortcutHandlers: ShortcutHandlers = collectSlices(features, "shortcuts", "shortcut");
   anyFrameHandlers.current = collectSlices(features, "onAnyFrameMessage", "any-frame message");
   messageHandlers.current = collectSlices(features, "onMessage", "message");
-  // Palette commands live in palette/*.commands.ts (#527); the features supply their context.
-  const commands = appCommands(collectSlices(features, "commands", "palette context field"));
+  // Palette commands live in palette/*.commands.ts (#527); the features supply their context, and PaletteLayer builds
+  // the commands from it while the palette is open.
+  const commandContext: AppCommandContext = collectSlices(features, "commands", "palette context field");
 
   const historyCtl = { session: sessionApi, canUndo, canRedo: !!canRedo, undoing, busy: pending || historyBusy, onUndo: undoAny, onRedo: redoAny };
   // The left panel renders only when what it shows changes (shell/LeftPanel.tsx), so its footer is kept between renders.
@@ -3339,10 +3372,10 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     () => (
       <>
         <Tour state={tour.state} setState={tour.setState} onWatch={() => setTourDemo(true)} />
-        {tourDemo && <TourDemo onClose={() => setTourDemo(false)} />}
+        <ViewSlice select={(s) => s.tourDemo}>{(open) => open && <TourDemo onClose={() => setTourDemo(false)} />}</ViewSlice>
       </>
     ),
-    [tour.state, tour.setState, tourDemo],
+    [tour.state, tour.setState, setTourDemo],
   );
   // The frame (#895): each region is its own component in shell/; App wires state into them.
   return (
@@ -3350,7 +3383,9 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       notices={notices}
       topBar={
         <>
+        <ViewSlice select={(s) => s.activityOpen}>{(activityOpen) => (
         <TopBar
+          activityOpen={activityOpen}
           onCanvas={onCanvas} sessionName={session?.name ?? null} appUrl={appUrl} setup={setup}
           onSessions={api.sessionCards && api.sessionAction ? () => setSessionsOpen(true) : undefined}
           componentView={!!componentView}
@@ -3362,7 +3397,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           boardReady={board.kind === "ready"} canHandoffSession={canHandoffSession} onHandOff={handOff}
           settings={settingsUi.gear}
           onPalette={() => setOverlayUi("palette")} onShortcuts={() => setOverlayUi("cheatsheet")}
-          onActivity={() => setActivityOpen((o) => !o)} activityOpen={activityOpen}
+          onActivity={() => setActivityOpen((o) => !o)}
           share={
             <>
               <People people={presenceUi.people} route={componentView ? null : route} onFollow={(r, p) => { openRoute(r); setUndoNote(`On ${p.name}\u2019s screen: ${r}`); }} />
@@ -3372,14 +3407,14 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           }
           failure={failed ? { failure: failed.failure, busy: pending || historyBusy, onRetry: () => retry(failed.retry), onDismiss: agentFailure.clear } : undefined}
         />
+        )}</ViewSlice>
         <AgentFailureBanner shown={failed} busy={pending || historyBusy} onRetry={() => failed && retry(failed.retry)} onClose={agentFailure.closeBanner} after={composerField} />
         </>
       }
       left={
         <LeftPanel
           footer={leftFooter}
-          api={api} tab={leftTab} onTab={setLeftTab} width={leftWidth} onWidth={setLeftWidth} collapsed={leftCollapsed} onCollapsed={setLeftCollapsed}
-          appUrl={appUrl} hasSelection={!!selection} componentView={componentView} onShowComponent={showComponent}
+          api={api}          appUrl={appUrl} hasSelection={!!selection} componentView={componentView} onShowComponent={showComponent}
           loadComponents={loadComponents} loadComponent={loadComponent} onSelectSite={selectSite} missingSite={missingSite}
           loadTokens={loadTokens} onPickToken={pickToken} tokenFocus={tokenFocus} onWhereUsed={whereUsed} tokenUsage={tokenUsage}
           onSelectTokenUses={selectTokenUses} loadTokenRefs={loadTokenRefs} previewToken={previewToken} keepToken={keepToken}
@@ -3399,15 +3434,17 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       center={
         <CanvasArea
           activity={
-            activityOpen ? (
-              <Activity
-                entries={thread.entries}
-                agent={setup?.agent || "agent"}
-                onClose={() => setActivityOpen(false)}
-                onSend={(text) => void submitPrompt({ text, count: 1 })}
-                blocked={target ? null : "Select an element in your app first"}
-              />
-            ) : null
+            <ViewSlice select={(s) => s.activityOpen}>{(open) =>
+              open ? (
+                <Activity
+                  entries={thread.entries}
+                  agent={setup?.agent || "agent"}
+                  onClose={() => setActivityOpen(false)}
+                  onSend={(text) => void submitPrompt({ text, count: 1 })}
+                  blocked={target ? null : "Select an element in your app first"}
+                />
+              ) : null
+            }</ViewSlice>
           }
           composer={composer} undoRedo={<UndoRedo history={historyCtl} />} strips={<>{runStrip}{controlsUi.strip}{dockAsk}</>}
           api={api} variantsClient={boardClient} appUrl={appUrl} appOrigin={appOrigin} route={route} routeField={routeField}
@@ -3450,10 +3487,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           peekLayer={peek.on && "src" in peekTarget && singleCanvas ? <PeekLayer shot={peekTarget} frameStyle={hosted && host ? { width: `${host.w}px`, height: `${host.h}px` } : frameLayout(viewport, zoom).frame} sessionWindow={sessionWindow} sessionOrigin={appOrigin} crop={!!selection} /> : null}
           elementBar={
             // The element bar (in-place editing): the Design tab's options next to the selection, applied at once.
+            // An open menu hides it; only this reads the menu (#15).
             selection && singleCanvas && !componentView ? (
+              <ViewSlice select={(s) => s.menu !== null}>{(menuShown) => (
               <ElementBar
                 selection={selection} computed={inspectedStyle} zoom={hosted ? 100 : zoom} loadTokens={inspectorTokens} busy={pending}
-                hidden={pending || multiOn || mode === "off" || noteTool || draw.on || overlayUi !== null || peek.on || selectionLost || !!inserting || !!textSource}
+                hidden={pending || multiOn || mode === "off" || noteTool || draw.on || menuShown || peek.on || selectionLost || !!inserting || !!textSource}
                 onPick={(c) => {
                   setInspected(c.prop, c);
                   setApplySoon((n) => n + 1);
@@ -3466,6 +3505,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
                 onCommand={(cmd) => void runShortcutHandler(shortcutHandlers, cmd)} locked={controlsUi.selectionLocked}
                 {...(canCreateComponent ? { onMakeComponent: openCreateComponent } : {})}
               />
+              )}</ViewSlice>
             ) : null
           }
           pendingDesign={pendingDesign} onApplyDesign={() => void applyDesign()} onDiscardDesign={discardDesign}
@@ -3475,8 +3515,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       }
       right={
         <RightPanel
-          api={api} tab={rightTab} onTab={setRightTab} width={rightWidth} onWidth={setRightWidth} collapsed={rightCollapsed} onCollapsed={setRightCollapsed}
-          edit={edit} undoNote={undoNote} variantsRunning={variantsRunning} thread={threadView} changeDetail={changeDetail} {...(changeShots ? { changeShots } : {})}
+          api={api}          edit={edit} undoNote={undoNote} variantsRunning={variantsRunning} thread={threadView} changeDetail={changeDetail} {...(changeShots ? { changeShots } : {})}
           appUrl={appUrl} appOrigin={appOrigin} send={send} routeField={routeField} busy={pending} historyBusy={historyBusy}
           session={session} selection={selection} multi={multi} componentView={componentView} scopeChoice={selectionHead} scope={scope} uses={uses}
           protoSlug={protoSlug} loadPrototypes={loadPrototypesForHandoff} onLink={linkTo}
@@ -3549,26 +3588,21 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       {preview && (
         <ComponentPreviewSheet state={preview} appUrl={appUrl} onKeep={() => void keepPreview()} onDiscard={() => void discardPreview()} />
       )}
-      {overlayUi === "palette" && (
-        <CommandPalette
-          commands={commands}
-          mac={mac}
-          onClose={() => {
-            setOverlayUi(null);
-            setOmni(null);
-          }}
-          chips={omniChips}
-          {...(omni ? { intent: omni.intent, level: omni.level } : {})}
-          recent={recentPrompts}
-          onAsk={askFromOmnibar}
-          askBlocked={(level, options) => omniBlocked(level, options)}
-          onCreateTicket={(t) => openTicket(t.text, t.level)}
-          {...(api.openIssues && api.sessionAction ? { issues: { load: () => api.openIssues!(), start: (i: OmnibarIssue) => void startFromIssue(i) } } : {})}
-        />
-      )}
+      <PaletteLayer
+        commands={() => appCommands(commandContext)}
+        mac={mac}
+        onClosed={() => setOmni(null)}
+        chips={omniChips}
+        {...(omni ? { intent: omni.intent, level: omni.level } : {})}
+        recent={recentPrompts}
+        onAsk={askFromOmnibar}
+        askBlocked={(level, options) => omniBlocked(level, options)}
+        onCreateTicket={(t) => openTicket(t.text, t.level)}
+        {...(api.openIssues && api.sessionAction ? { issues: { load: () => api.openIssues!(), start: (i: OmnibarIssue) => void startFromIssue(i) } } : {})}
+      />
       {ticketDraft.sheet}
       {wheel.layer}
-      {overlayUi === "cheatsheet" && <CheatSheet mac={mac} onClose={() => setOverlayUi(null)} />}
+      <ViewSlice select={(s) => s.menu === "cheatsheet"}>{(open) => open && <CheatSheet mac={mac} onClose={() => setOverlayUi(null)} />}</ViewSlice>
       {controlsUi.dialog}
       {structure.createDialog}
       {handoffOpen && session && api.sessionHandoff && (

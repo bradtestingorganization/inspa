@@ -58,7 +58,8 @@ import type { AppRoute } from "./api.js";
 import { addRoutesGrouped, examplesFromLinks, flowsFromLinks, missingPages, type PageLinks, removeSectionAndScreens, routePath, routesNeedingExample, tidyCanvas } from "./canvasAutoLayout.js";
 import { type FirstRunInfo, FirstRunBar, LinkScan } from "./CanvasFirstRun.js";
 import { CanvasOutline } from "./CanvasOutline.js";
-import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
+import { CANVAS_TRANSIENT, useView, useViewApi } from "./stores/viewStore.js";
+import { CanvasMarquee } from "./CanvasMarquee.js";
 import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentDrag, readComponentDrag } from "./CanvasComponentNode.js"; // #1377
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
@@ -84,6 +85,7 @@ import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicke
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
 import { Select } from "./kit/index.js";
 import { InspaHome } from "./shell/InspaHome.js";
+import { DepthSwitch } from "./modes/index.js"; // Simple and Pro (#31): the switch in the canvas bar too
 import { Menu as ShellMenu } from "./shell/Menu.js";
 import { Present } from "./Present.js";
 import { type ComponentAction, SystemView } from "./SystemView.js"; // the System tab
@@ -170,9 +172,6 @@ export interface CanvasProps {
   appUrl: string | null | undefined;
   doc: WorkspaceDoc;
   onChange: (doc: WorkspaceDoc) => void;
-  /** The camera, owned by the caller so it survives a trip to the editor. Null = fit on first size. */
-  camera: Camera | null;
-  onCamera: (c: Camera) => void;
   routes: AppRoute[];
   /** Open the editor on a screen; `at.route` opens it on that route instead (the screen with a state forced, #1375). */
   onOpen: (s: Screen, at?: { route?: string; select?: string; pick?: string }) => void;
@@ -375,18 +374,11 @@ function samePage(a: string, b: string): boolean {
 }
 
 /**
- * The canvas. It opens its own view scope (stores/viewStore.tsx) for its outline tab, palette and screen settings,
- * which live as long as it does; the camera stays its caller's (`camera`, `onCamera`).
+ * The canvas. It reads and writes the nearest view scope (stores/viewStore.tsx), which its caller opens: the camera
+ * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
+ * survives a trip to the editor.
  */
-export function Canvas(props: CanvasProps) {
-  return (
-    <ViewScope>
-      <CanvasView {...props} />
-    </ViewScope>
-  );
-}
-
-function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
+export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -411,8 +403,18 @@ function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: o
       (e: unknown) => setSysRun({ label, state: "failed", message: e instanceof Error ? e.message : String(e) }),
     );
   };
+  // The canvas's view store (#15): the camera, the screen settings popover, the left bar's tab, the ⌘K palette, and the
+  // canvas's transient view state (the marquee, a rename, a Link, Present and a flow's Report).
+  const viewApi = useViewApi();
+  const {
+    setCamera: onCamera, setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette,
+    setMarquee, setRenaming, setLinkFrom, setPresenting, setReportFor,
+  } = viewApi.getState();
+  // That transient state lives only while the canvas does, as its `useState` did: a trip to the full editor or a
+  // component view unmounts the canvas, and it comes back with nothing renaming, linking or presenting.
+  useEffect(() => () => viewApi.setState(CANVAS_TRANSIENT), [viewApi]);
   /** Flow report (#1379): the flow whose Report is open. */
-  const [reportFor, setReportFor] = useState<string | null>(null);
+  const reportFor = useView((s) => s.reportFor);
   /** Components on the canvas (#1377): the node to select (one just added, or picked again). */
   const [nodeFocus, setNodeFocus] = useState<{ id: string } | null>(null);
   // #1378: "Only screens this session changed" is on; the other screens are dimmed (never hidden or moved).
@@ -439,19 +441,19 @@ function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: o
     if (sel.length || selSection) setSelProposal(null);
   }, [sel, selSection]);
   const [renamingSection, setRenamingSection] = useState<string | null>(null);
-  const [marquee, setMarquee] = useState<Bounds | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  // The marquee (#330) is drawn by `CanvasMarquee`, which alone reads it: a Shift+drag never renders the canvas.
+  const renaming = useView((s) => s.renaming);
   const [undo, setUndo] = useState<WorkspaceDoc[]>([]);
   const [addRoute, setAddRoute] = useState("/");
   const [addViewport, setAddViewport] = useState<ScreenSizeId>("desktop");
-  // The canvas's view store (#15): the screen settings popover, the left bar's tab and the ⌘K palette.
-  const { setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette } = useViewApi().getState();
+  /** The camera at rest (React's); null = fit on first size. Moves mid-wheel, mid-drag and mid-flight skip React. */
+  const camera = useView((s) => s.camera);
   const settingsFor = useView((s) => s.screenSettings);
   /** Flows (#331): the left bar's tab (Flows is its own tab), the screen a Link starts from, Present, and the ⌘K palette. */
   const outlineView = useView((s) => s.outlineView);
   const setFlowsOpen = (open: boolean) => setOutlineView((v) => (open ? "flows" : v === "flows" ? "screens" : v));
-  const [linkFrom, setLinkFrom] = useState<string | null>(null);
-  const [presenting, setPresenting] = useState<{ flow: string } | null>(null);
+  const linkFrom = useView((s) => s.linkFrom);
+  const presenting = useView((s) => s.presenting);
   const [presentNotes, setPresentNotes] = useState<DesignerNoteInfo[]>([]);
   const palette = useView((s) => s.menu === "palette");
   /** Themes and data states the app's overlay reported from any screen's frame (#328). */
@@ -1562,6 +1564,7 @@ function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: o
     const g = gesture.current;
     gesture.current = null;
     if (g?.kind === "marquee") {
+      const marquee = viewApi.getState().marquee;
       if (marquee && (Math.abs(marquee.w) > 2 || Math.abs(marquee.h) > 2)) {
         const hit = screensInRect(doc, marquee);
         setSel((cur) => [...cur.filter((x) => !hit.includes(x)), ...hit]);
@@ -2010,6 +2013,7 @@ function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: o
           </button>
         </span>
         <span className="ip-topbar-spacer" />
+        <DepthSwitch />
         {people}
         {/* Ink v8: the zoom is "− 55% ▾ +": a step either way, and the menu (steps, fit, 50 / 100 / 200%, the gestures). */}
         <span className="ip-zoom-control" data-testid="canvas-zoom-control" hidden={page === "system"}>
@@ -2627,13 +2631,7 @@ function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: o
             />
           )}
           {sketch.layer}
-          {marquee && (
-            <div
-              className="ip-canvas-marquee"
-              data-testid="canvas-marquee"
-              style={{ left: Math.min(marquee.x, marquee.x + marquee.w), top: Math.min(marquee.y, marquee.y + marquee.h), width: Math.abs(marquee.w), height: Math.abs(marquee.h), borderWidth: 1 / cam.zoom }}
-            />
-          )}
+          <CanvasMarquee zoom={cam.zoom} />
         </div>
         {sketch.bar}
       </div>

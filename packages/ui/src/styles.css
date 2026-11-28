@@ -13,7 +13,32 @@
 @import "./canvas-home.css";
 @import "./notes.css";
 @import "./tokens-panel.css";
-@import "./ink.css";
+/* ink.css's rules, by area (#26): they keep its place in the cascade, in this order. */
+@import "./sr-only.css";
+@import "./breadcrumb.css";
+@import "./banner.css";
+@import "./canvas-chrome.css";
+@import "./panel-heads.css";
+@import "./spark.css";
+@import "./y2k.css";
+@import "./menus.css";
+@import "./composer.css";
+@import "./placeholder.css";
+@import "./pending.css";
+@import "./design-check.css";
+@import "./live-mark.css";
+@import "./changes.css";
+@import "./layers-find.css";
+@import "./canvas-outline.css";
+@import "./design-tab.css";
+@import "./handoff-sheet.css";
+@import "./option-tiles.css";
+@import "./sessions.css";
+@import "./canvas-screens.css";
+@import "./omnibar.css";
+@import "./flow-report.css";
+@import "./plan-list.css";
+@import "./tickets.css";
 /* Anchored popovers (#1241): audit, find, eyedropper, swap, image, export, contrast, @ mentions. */
 @import "./popovers.css";
 @import "./forced-colors.css";
@@ -67,3 +92,5 @@
 @import "./system-view.css";
 /* The canvas kit (#24): selection, chips, the spark comet, cursors and pins, from @inspa/kit. */
 @import "./canvas-kit.css";
+/* Motion moments the Ink sheets animated their own way (#25): the omnibar's reveal, the agent-landed sweep. */
+@import "./motion-moments.css";

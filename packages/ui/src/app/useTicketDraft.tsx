@@ -3,6 +3,7 @@ import type { InspaApi, SessionInfo } from "../api.js";
 import type { CheckItem } from "../designCheckModel.js";
 import type { OmnibarLevel } from "../palette/omnibar.js";
 import type { Selection } from "../protocol.js";
+import { useViewApi } from "../stores/viewStore.js";
 import { findingsFor, TicketDraftSheet, type Tickets, type TicketSubject } from "../TicketDraft.js";
 import { type ViewportId, viewportPreset } from "../viewport.js";
 import type { ShortcutHandlers } from "./dispatch.js";
@@ -24,7 +25,6 @@ export function useTicketDraft({
   singleCanvas,
   routeField,
   view,
-  overlayUi,
 }: {
   api: InspaApi;
   /** The remembered issues (`useTickets`). */
@@ -42,10 +42,10 @@ export function useTicketDraft({
   routeField: () => { route?: string };
   /** The live app, or the options board over it. */
   view: "app" | "board";
-  /** The omnibar or the cheat sheet is open. */
-  overlayUi: "palette" | "cheatsheet" | null;
 }) {
   const [ticketFor, setTicketFor] = useState<TicketSubject | null>(null);
+  /** The open menu (the omnibar or the cheat sheet) is read when a key arrives, so opening one renders nothing here (#15). */
+  const viewApi = useViewApi();
   const [checkItems, setCheckItems] = useState<CheckItem[] | null>(null);
   // ── Tickets (#1359, ui-revamp §11.5): the omnibar's row 2, `T` and the wheel open one draft. ──
   const openTicket = (text: string, level: OmnibarLevel) => {
@@ -70,7 +70,7 @@ export function useTicketDraft({
     });
   };
   /** T and Q are letters in an open menu or list (typeahead), and do nothing under a sheet or on the options board. */
-  const verbKeysOn = () => view === "app" && !overlayUi && !ticketFor && !document.activeElement?.closest("[role=menu], [role=listbox]");
+  const verbKeysOn = () => view === "app" && !viewApi.getState().menu && !ticketFor && !document.activeElement?.closest("[role=menu], [role=listbox]");
   const sheet = ticketFor && (
     <TicketDraftSheet
       subject={ticketFor}

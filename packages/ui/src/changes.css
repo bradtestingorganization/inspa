@@ -1,0 +1,126 @@
+/* Changes: one row per change, its before and after, its timing, and the burst when one lands. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* Changes (#1345): a prompt drawn inside its step's row. The row has the title, chip and actions. */
+.ip-thread-entry--row { margin: var(--space-1) 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+
+/* ---------- Changes (§10.3): one row per change. The current one is open; older ones are one line. ---------- */
+.ip-history { padding: var(--ip-space-4) var(--ip-space-8); }
+.ip-history-list { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.ip-history-step.ip-history-step { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: var(--ip-space-2) var(--ip-space-4); border: 0; border-radius: var(--ip-radius-md); }
+.ip-history-step:hover { background: var(--ip-hover); }
+.ip-history-step[data-open] { padding-bottom: var(--ip-space-8); background: var(--ip-bg-raised); }
+.ip-history-step[data-current] { border: 0; }
+.ip-history-row { display: flex; align-items: center; gap: var(--ip-space-4); min-width: 0; }
+.ip-history-toggle { display: inline-grid; place-items: center; flex: none; width: var(--ip-control-sm); min-width: 0; height: var(--ip-control-sm); min-height: 0; padding: 0; color: var(--ip-muted); background: none; border: 0; border-radius: var(--ip-radius-md); }
+button.ip-history-toggle:hover { color: var(--ip-text); background: var(--ip-fill-hover); }
+.ip-history-jump.ip-history-jump { flex: 1 1 0; min-width: 0; min-height: var(--ip-control-md); flex-direction: column; align-items: stretch; justify-content: center; gap: 0; padding: 0 var(--ip-space-4); font-size: var(--ip-fs-sm); font-weight: 400; white-space: normal; text-align: left; background: none; border: 0; border-radius: var(--ip-radius-md); opacity: 1; }
+.ip-history-jump:not(:disabled):hover { background: none; }
+.ip-history-head { display: flex; align-items: center; gap: var(--ip-space-6); min-width: 0; }
+.ip-history-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ip-history-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-text); }
+.ip-history-step[data-open] .ip-history-title { font-weight: 600; white-space: normal; }
+.ip-history-current { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ip-history-undone { flex: none; font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-history-step[data-undone] { opacity: 1; }
+.ip-history-step[data-undone] .ip-history-title { color: var(--ip-muted); text-decoration: line-through; }
+.ip-history-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4) var(--ip-space-6); padding: var(--ip-space-2) 0 var(--ip-space-4); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-history-step:not([data-open]) .ip-history-meta, .ip-history-step:not([data-open]) .ip-history-body { display: none; }
+.ip-history-chip { max-width: 100%; padding: 0 var(--ip-space-6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-text-2); background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-sm); }
+.ip-history-more-btn { flex: none; opacity: 0; }
+.ip-history-step:hover .ip-history-more-btn, .ip-history-step[data-open] .ip-history-more-btn, .ip-history-more-btn:focus-visible, .ip-menu[data-open] > .ip-history-more-btn { opacity: 1; }
+.ip-history-body { display: flex; flex-direction: column; gap: var(--ip-space-6); min-width: 0; padding: 0 var(--ip-space-4) 0 calc(var(--ip-control-sm) + var(--ip-space-8)); }
+.ip-history-body:empty { display: none; }
+/* Row actions are menu items. */
+.ip-menu-pop .ip-history-drop { justify-content: flex-start; width: 100%; min-height: var(--ip-row); margin: 0; padding: 0 var(--ip-space-8); font-size: var(--ip-fs-sm); font-weight: 400; background: none; }
+.ip-menu-pop .ip-history-drop:not(:disabled):hover { background: var(--ip-hover); }
+/* The prompt's detail inside its row: plain, no card of its own. */
+.ip-thread-entry--row { gap: var(--ip-space-4); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-thread-entry--row .ip-thread-status strong { font-weight: 500; color: var(--ip-text); }
+.ip-thread-entry--row .ip-thread-actions button { background: var(--ip-bg); }
+/* The last edit's result in the current row: the check first, quiet. */
+.ip-history-body .ip-insp-result { display: flex; flex-direction: column; gap: var(--ip-space-6); font-size: var(--ip-fs-xs); }
+.ip-history-body .ip-insp-result:empty { display: none; }
+.ip-history-body .ip-warning { margin: 0; padding: var(--ip-space-6) var(--ip-space-8); font-size: var(--ip-fs-xs); border: 0; border-radius: var(--ip-radius-md); }
+/* Buttons inside a change sit on paper, so text on them (diff counts) keeps AA contrast. */
+.ip-history-body button { background: var(--ip-bg); }
+.ip-history-body button:not(:disabled):hover { background: var(--ip-fill); }
+.ip-history-row { align-items: flex-start; }
+.ip-history-actions { display: flex; flex-wrap: wrap; gap: var(--ip-space-4); }
+.ip-history-actions .ip-history-undo { background: none; color: var(--ip-text-2); }
+.ip-history-body .ip-edit-files, .ip-history-body ul { min-width: 0; overflow-wrap: anywhere; }
+.ip-history-body li { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A warning inside a change is a line, not a box. */
+.ip-history-body .ip-warning { padding: 0; background: none; }
+.ip-history-body .ip-warning ul { margin: var(--ip-space-2) 0 0; padding-left: var(--ip-space-16); color: var(--ip-text-2); }
+.ip-history-body .ip-thread-log { font-size: var(--ip-fs-xs); }
+/* A warning's heading inside a change reads in ink (the icon keeps the warn colour): AA on the raised row. */
+.ip-history-body .ip-guard-head { color: var(--ip-text); }
+/* A starred change in History: the star beside its title, its one-line reason in the row. */
+.ip-history-star { display: inline-grid; flex: none; place-items: center; width: var(--ip-control-sm); height: var(--ip-control-sm); }
+.ip-history-star-reason { margin: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+/* ---------- Before and after (#1369): thumbnails on a change, the peek over the canvas, the compare's caption ---------- */
+/* On a change's row: the element (or the screen) before and after, small, side by side. */
+.ip-shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ip-space-6); max-width: 264px; }
+.ip-shot { display: flex; flex-direction: column; gap: var(--ip-space-2); min-width: 0; margin: 0; }
+.ip-shot figcaption { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); }
+.ip-history-body .ip-shot-btn, .ip-shot-skeleton, .ip-shot-none {
+  display: grid; place-items: center; width: 100%; height: 64px; padding: 0; overflow: hidden;
+  background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-md); box-shadow: inset 0 0 0 1px var(--ip-border);
+}
+.ip-shot-btn { cursor: zoom-in; }
+.ip-shot-btn img { display: block; max-width: 100%; max-height: 64px; object-fit: contain; }
+.ip-shots[data-of="screen"] .ip-shot-btn img { width: 100%; height: 64px; max-height: none; object-fit: cover; object-position: top left; }
+.ip-history-body .ip-shot-btn:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-shot-none { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-shot-skeleton { animation: ip-shot-wait 1200ms var(--ease-standard) infinite alternate; }
+}
+@keyframes ip-shot-wait { from { opacity: 1; } to { opacity: 0.45; } }
+.ip-shots-why { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-text-2); overflow-wrap: anywhere; }
+
+/* Peek before (hold B): the before shot sits exactly on the app frame. Cropped to the selection, the rest is dimmed. */
+.ip-peek-layer { position: absolute; top: 0; left: 0; z-index: var(--ip-z-raised); overflow: hidden; pointer-events: none; transform-origin: 0 0; }
+.ip-peek-layer[data-cropped] { background: var(--ip-scrim); }
+.ip-peek-clip { position: absolute; inset: 0; overflow: hidden; }
+.ip-peek-img { position: absolute; top: 0; left: 0; display: block; max-width: none; user-select: none; }
+.ip-peek-tag {
+  position: absolute; top: var(--ip-space-8); left: var(--ip-space-8); padding: var(--ip-space-2) var(--ip-space-8);
+  font-size: var(--ip-fs-xs); font-weight: 600; line-height: var(--ip-lh-sm); color: var(--ip-inverse-text);
+  background: var(--ip-inverse-bg); border-radius: var(--ip-radius-sm);
+}
+
+/* Visual compare: what both sides were shot in, under the images. */
+.ip-compare-conditions { margin: 0; font-size: var(--ip-fs-sm); color: var(--ip-text-2); text-align: center; }
+/* ---------- Change timing (#1372, ChangeTiming.tsx): the total on a change's row, the four-part bar in its details, the session's time per mode ---------- */
+.ip-timing-total { flex: none; font-size: var(--ip-fs-xs); font-variant-numeric: tabular-nums; color: var(--ip-text-2); white-space: nowrap; }
+.ip-timing { display: flex; flex-direction: column; gap: var(--ip-space-4); min-width: 0; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-timing-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ip-space-2) var(--ip-space-8); }
+.ip-timing-head strong { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ip-text); }
+.ip-timing-bar { display: flex; gap: 1px; height: var(--ip-space-6); border-radius: var(--ip-radius-full); background: var(--ip-fill); overflow: hidden; }
+.ip-timing-seg { flex: 0 0 0; min-width: 2px; }
+.ip-timing-legend { display: flex; flex-wrap: wrap; gap: var(--ip-space-2) var(--ip-space-12); margin: 0; padding: 0; list-style: none; }
+.ip-timing-legend li { display: inline-flex; align-items: center; gap: var(--ip-space-4); white-space: nowrap; }
+.ip-timing-key { flex: none; width: var(--ip-space-6); height: var(--ip-space-6); border-radius: var(--ip-radius-sm); }
+.ip-timing-value { font-variant-numeric: tabular-nums; color: var(--ip-text); }
+/* The four parts are four steps of ink, darkest where the agent writes: no colour, so blue stays "selected". */
+:is(.ip-timing-seg, .ip-timing-key)[data-part="start"] { background: var(--ip-gray-8); }
+:is(.ip-timing-seg, .ip-timing-key)[data-part="reading"] { background: var(--ip-gray-10); }
+:is(.ip-timing-seg, .ip-timing-key)[data-part="writing"] { background: var(--ip-gray-12); }
+:is(.ip-timing-seg, .ip-timing-key)[data-part="reload"] { background: var(--ip-gray-6); }
+.ip-timing-session { margin: 0 var(--ip-space-4) var(--ip-space-6); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-timing-session summary { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-4); line-height: var(--ip-control-sm); border-radius: var(--ip-radius-sm); cursor: pointer; }
+.ip-timing-session summary:hover { background: var(--ip-fill); }
+.ip-timing-session summary:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-timing-groups { display: flex; flex-direction: column; gap: var(--ip-space-8); margin: var(--ip-space-4) 0 0; padding: 0 var(--ip-space-4); list-style: none; }
+.ip-timing-groups > li { display: flex; flex-direction: column; gap: var(--ip-space-4); min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  /* A small burst on the change that just landed (it becomes the current step). */
+  .ip-history-step[data-current] > .ip-history-row { position: relative; }
+  .ip-history-step[data-current] > .ip-history-row::after {
+    content: ""; position: absolute; left: var(--ip-space-12); top: 50%; width: var(--ip-space-24); height: var(--ip-space-24); margin: calc(var(--ip-space-12) * -1) 0 0 calc(var(--ip-space-12) * -1);
+    border-radius: var(--ip-radius-full); pointer-events: none;
+    background: radial-gradient(circle, transparent 40%, color-mix(in srgb, var(--ip-spark-2) 60%, transparent) 55%, transparent 70%);
+    animation: ip-burst 520ms ease-out both;
+  }
+}
+/* An undone step's ⋯ (Redo and the rest) shows at full strength without hovering: the step is greyed, its actions are not. */
+.ip-history-step[data-undone] .ip-history-more-btn { opacity: 1; color: var(--ip-text); }

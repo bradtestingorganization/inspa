@@ -1,0 +1,6 @@
+/* The left panel's System views and Pages head. Moved from ink.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
+/* ---------- Left panel (§10.6): the System views and the Pages head ---------- */
+.ip-system-views { display: flex; padding: var(--space-4) var(--ip-panel-pad-x) var(--space-8); }
+.ip-system-views .ip-seg { flex: 1 1 0; }
+.ip-system-views .ip-toggle { flex: 1 1 0; }
+.ip-pages-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-4) var(--space-8) 0 var(--ip-panel-pad-x); }
