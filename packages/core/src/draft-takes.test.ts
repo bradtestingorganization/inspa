@@ -1,16 +1,18 @@
-/** A draft's takes (#138): `inspa/drafts/<name>/A.tsx B.tsx C.tsx`, and the pick recorded in intent.md. */
+/** A draft's takes (#138): `inspa/drafts/<name>/A.tsx B.tsx C.tsx` (and flow takes' `D/`), and the pick recorded in intent.md. */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { draftDir, screenDraftFile } from "./design-workspace.js";
 import { readIntent, writeIntent, parseIntent } from "./draft-intent.js";
+import { recordDraftPick, recordDraftTakes } from "./draft-record.js";
 import {
   DraftTakeError,
   MAX_TAKES,
   TAKE_LETTERS,
   draftPick,
   draftTakes,
+  freeTakeLetters,
   isTakeLetter,
   nextTakeLetter,
   nextTakeLetters,
@@ -30,6 +32,10 @@ afterEach(() => {
 function writeTakes(name: string, ...letters: string[]): void {
   mkdirSync(draftDir(root, name), { recursive: true });
   for (const l of letters) writeFileSync(path.join(root, takeFile(name, l)), `export default function Take${l}() { return null; }\n`);
+}
+
+function flowTake(name: string, letter: string): void {
+  mkdirSync(path.join(draftDir(root, name), letter, "src"), { recursive: true });
 }
 
 describe("takeFile", () => {
@@ -68,12 +74,27 @@ describe("draftTakes", () => {
     expect(draftTakes(root, "welcome")).toEqual(["A", "B", "C"]);
   });
 
+  it("counts a flow take's folder (D/, #232) and every letter intent.md lists", () => {
+    writeTakes("welcome", "A", "B", "C");
+    flowTake("welcome", "D");
+    writeIntent(root, "welcome", {
+      ...parseIntent(""),
+      takes: [
+        { letter: "B", summary: "big preview" },
+        { letter: "F", summary: "deleted by hand" },
+      ],
+    });
+    expect(draftTakes(root, "welcome")).toEqual(["A", "B", "C", "D", "F"]);
+  });
+
   it("leaves out everything that is not a take: intent.md, shots/, a proposal's component, other files", () => {
     writeTakes("welcome", "A", "B");
     const dir = draftDir(root, "welcome");
     writeFileSync(path.join(dir, "intent.md"), "---\ndraft: welcome\n---\n");
     mkdirSync(path.join(dir, "shots"));
-    mkdirSync(path.join(dir, "C.tsx")); // a folder named like a take is not one
+    mkdirSync(path.join(dir, "C.tsx")); // a folder named like a take's file is not one
+    mkdirSync(path.join(dir, "ab")); // nor a folder that is not one capital letter
+    writeFileSync(path.join(dir, "G"), ""); // nor a file named like a take's folder
     for (const f of ["StatCardDense.tsx", "StatCardDense.json", "a.tsx", "D.ts", "E.jsx", "AB.tsx", "F.tsx.bak"]) writeFileSync(path.join(dir, f), "");
     expect(draftTakes(root, "welcome")).toEqual(["A", "B"]);
   });
@@ -83,25 +104,46 @@ describe("draftTakes", () => {
   });
 });
 
+describe("freeTakeLetters", () => {
+  it("gives the first letters none of the taken ones is", () => {
+    expect(freeTakeLetters([], 3)).toEqual(["A", "B", "C"]);
+    expect(freeTakeLetters(["A", "C"], 2)).toEqual(["B", "D"]);
+    expect(freeTakeLetters(new Set(["A"]), 0)).toEqual([]);
+  });
+
+  it("refuses when fewer letters are free, or a bad count", () => {
+    expect(() => freeTakeLetters([...TAKE_LETTERS], 1)).toThrow(DraftTakeError);
+    expect(() => freeTakeLetters([...TAKE_LETTERS].slice(0, 24), 3)).toThrow(/No room for 3 more takes: 2 of 26/);
+    for (const bad of [-1, 1.5, Number.NaN]) expect(() => freeTakeLetters([], bad)).toThrow(/Not a take count/);
+  });
+});
+
 describe("nextTakeLetter", () => {
   it("is A for a draft with no takes yet", () => {
     expect(nextTakeLetter(root, "welcome")).toBe("A");
   });
 
-  it("is the letter after the last take", () => {
+  it("is the letter after the takes", () => {
     writeTakes("welcome", "A");
     expect(nextTakeLetter(root, "welcome")).toBe("B");
     writeTakes("welcome", "B");
     expect(nextTakeLetter(root, "welcome")).toBe("C");
   });
 
-  it("never reuses a letter: a take deleted by hand leaves its gap", () => {
+  it("is the first free letter: a letter nothing names any more is reused", () => {
     writeTakes("welcome", "A", "C");
-    expect(nextTakeLetter(root, "welcome")).toBe("D");
+    expect(nextTakeLetter(root, "welcome")).toBe("B");
   });
 
-  it("refuses past Z", () => {
-    writeTakes("welcome", "A", "Y");
+  it("never reuses a letter intent.md still lists, or a flow take's folder", () => {
+    writeTakes("welcome", "A", "C");
+    writeIntent(root, "welcome", { ...parseIntent(""), takes: [{ letter: "B", summary: "deleted by hand, still on record" }] });
+    flowTake("welcome", "D");
+    expect(nextTakeLetter(root, "welcome")).toBe("E");
+  });
+
+  it("refuses when A to Z are all taken", () => {
+    writeTakes("welcome", ...TAKE_LETTERS.slice(0, 25));
     expect(nextTakeLetter(root, "welcome")).toBe("Z");
     writeTakes("welcome", "Z");
     expect(() => nextTakeLetter(root, "welcome")).toThrow(DraftTakeError);
@@ -109,7 +151,7 @@ describe("nextTakeLetter", () => {
       nextTakeLetter(root, "welcome");
     } catch (e) {
       expect((e as DraftTakeError).code).toBe("full");
-      expect((e as Error).message).toMatch(/take Z/);
+      expect((e as Error).message).toMatch(/^Draft welcome: No room for 1 more take: 0 of 26/);
     }
   });
 });
@@ -125,10 +167,16 @@ describe("nextTakeLetters", () => {
     expect(nextTakeLetters(root, "welcome", 3)).toEqual(["A", "B", "C"]);
   });
 
-  it("refuses up front when the takes would go past Z", () => {
-    writeTakes("welcome", "A", "X");
+  it("goes past a flow take's folder: A.tsx plus D/ gives B, C, E", () => {
+    writeTakes("welcome", "A");
+    flowTake("welcome", "D");
+    expect(nextTakeLetters(root, "welcome", 3)).toEqual(["B", "C", "E"]);
+  });
+
+  it("refuses up front when fewer letters are free", () => {
+    writeTakes("welcome", ...TAKE_LETTERS.slice(0, 24));
     expect(nextTakeLetters(root, "welcome", 2)).toEqual(["Y", "Z"]);
-    expect(() => nextTakeLetters(root, "welcome", 3)).toThrow(/room for 2 more/);
+    expect(() => nextTakeLetters(root, "welcome", 3)).toThrow(/No room for 3 more takes/);
     expect(() => nextTakeLetters(root, "welcome", 27)).toThrow(DraftTakeError);
   });
 
@@ -138,7 +186,7 @@ describe("nextTakeLetters", () => {
 });
 
 describe("pickTake and draftPick", () => {
-  it("records the pick in intent.md and keeps every take's file", () => {
+  it("records the pick through recordDraftPick: the others are kept and marked rejected", () => {
     writeTakes("welcome", "A", "B", "C");
     expect(draftPick(root, "welcome")).toBeUndefined();
     const record = pickTake(root, "welcome", "B");
@@ -147,22 +195,42 @@ describe("pickTake and draftPick", () => {
     const text = readFileSync(path.join(draftDir(root, "welcome"), "intent.md"), "utf8");
     expect(text).toMatch(/^status: picked B$/m);
     expect(text).toMatch(/^draft: welcome$/m);
-    expect(text).toMatch(/^## Takes\nB\s+# picked\n/m);
+    // Every take on disk gets a line, as in the master doc's three-line Takes.
+    expect(readIntent(root, "welcome")!.takes.map((t) => [t.letter, t.note])).toEqual([
+      ["A", "rejected"],
+      ["B", "picked"],
+      ["C", "rejected"],
+    ]);
     expect(readdirSync(draftDir(root, "welcome")).sort()).toEqual(["A.tsx", "B.tsx", "C.tsx", "intent.md"]);
+  });
+
+  it("writes the same record recordDraftPick writes, reasons and all", () => {
+    writeTakes("welcome", "A", "B", "C");
+    const twin = mkdtempSync(path.join(tmpdir(), "inspa-takes-twin-"));
+    try {
+      const reasons = { why: "3 votes\n to 1", rejected: { A: "too busy", C: "weak on phone" } };
+      recordDraftTakes(twin, "welcome", ["A", "B", "C"].map((letter) => ({ letter, summary: "" })));
+      const expected = recordDraftPick(twin, "welcome", "B", reasons);
+      const got = pickTake(root, "welcome", "B", reasons);
+      expect(got.source).toBe(expected.source);
+      expect(got.takes.map((t) => t.note)).toEqual(["rejected: too busy", "picked, 3 votes to 1", "rejected: weak on phone"]);
+    } finally {
+      rmSync(twin, { recursive: true, force: true });
+    }
   });
 
   it("moves the pick: the earlier take loses its picked note", () => {
     writeTakes("welcome", "A", "B");
-    pickTake(root, "welcome", "A", "calmer");
+    pickTake(root, "welcome", "A", { why: "calmer" });
     expect(readIntent(root, "welcome")!.takes.find((t) => t.letter === "A")!.note).toBe("picked, calmer");
     pickTake(root, "welcome", "B");
     const record = readIntent(root, "welcome")!;
     expect(record.status).toBe("picked B");
-    expect(record.takes.find((t) => t.letter === "A")!.note).toBeUndefined();
     expect(record.takes.find((t) => t.letter === "B")!.note).toBe("picked");
+    expect(record.takes.find((t) => t.letter === "A")!.note ?? "").not.toMatch(/^picked/);
   });
 
-  it("keeps what a hand-written intent.md already says", () => {
+  it("keeps what a hand-written intent.md already says, and takes rejection reasons", () => {
     writeTakes("welcome", "A", "B", "C");
     writeIntent(root, "welcome", {
       ...parseIntent(""),
@@ -170,32 +238,47 @@ describe("pickTake and draftPick", () => {
       takes: [
         { letter: "A", summary: "stat-first, two cards" },
         { letter: "B", summary: "big preview, one button" },
-        { letter: "C", summary: "split layout" },
+        { letter: "C", summary: "split layout", note: "ours: keep for tablet" },
       ],
     });
-    pickTake(root, "welcome", "B", "3 votes to 1");
+    pickTake(root, "welcome", "B", { why: "3 votes to 1", rejected: { A: "too busy" } });
     const record = readIntent(root, "welcome")!;
     expect(record.asked).toBe("First screen after sign-up.");
     expect(record.takes.map((t) => [t.letter, t.summary, t.note])).toEqual([
-      ["A", "stat-first, two cards", undefined],
+      ["A", "stat-first, two cards", "rejected: too busy"],
       ["B", "big preview, one button", "picked, 3 votes to 1"],
-      ["C", "split layout", undefined],
+      ["C", "split layout", "ours: keep for tablet"],
     ]);
   });
 
-  it("refuses a take the draft does not have, and writes nothing", () => {
+  it("picks a flow take's folder too", () => {
+    writeTakes("welcome", "A");
+    flowTake("welcome", "B");
+    expect(pickTake(root, "welcome", "B").status).toBe("picked B");
+    expect(readIntent(root, "welcome")!.takes.map((t) => [t.letter, t.note])).toEqual([
+      ["A", "rejected"],
+      ["B", "picked"],
+    ]);
+  });
+
+  it("refuses a take the draft does not have on disk, and writes nothing", () => {
     writeTakes("welcome", "A");
     expect(() => pickTake(root, "welcome", "B")).toThrow(DraftTakeError);
     expect(() => pickTake(root, "welcome", "B")).toThrow(/no take B/);
     expect(() => pickTake(root, "welcome", "b")).toThrow(/Not a take letter/);
     expect(() => pickTake(root, "nope", "A")).toThrow(DraftTakeError);
     expect(readIntent(root, "welcome")).toBeUndefined();
+    // A letter intent.md lists but whose files are gone cannot be picked either.
+    writeIntent(root, "welcome", { ...parseIntent(""), takes: [{ letter: "C", summary: "gone" }] });
+    const before = readFileSync(path.join(draftDir(root, "welcome"), "intent.md"), "utf8");
+    expect(() => pickTake(root, "welcome", "C")).toThrow(/no take C/);
+    expect(readFileSync(path.join(draftDir(root, "welcome"), "intent.md"), "utf8")).toBe(before);
   });
 });
 
 describe("public exports", () => {
   it("are on @inspa/core", () => {
-    for (const fn of [takeFile, draftTakes, nextTakeLetter, nextTakeLetters, pickTake, draftPick, isTakeLetter]) {
+    for (const fn of [takeFile, draftTakes, freeTakeLetters, nextTakeLetter, nextTakeLetters, pickTake, draftPick, isTakeLetter]) {
       expect((core as Record<string, unknown>)[fn.name]).toBe(fn);
     }
     expect(core.DraftTakeError).toBe(DraftTakeError);
