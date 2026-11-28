@@ -35,12 +35,13 @@ import { PROPOSALS_DIR, PROTOTYPES_DIR } from "./edit/git.js";
 import { findJsxElement } from "./edit/text.js";
 import { commitSource, readResolved, resolveSource } from "./source-resolve.js";
 
-// A draft's intent record (#29), its recorder and its takes (#138) are public through this drafts
-// module until engine gives `draft-intent.ts`, `draft-record.ts` and `draft-takes.ts` their own
-// lines in index.ts (the barrel is engine's seam).
+// A draft's intent record (#29), its recorder, its takes (#138) and flow-level options' rejected
+// takes (#232) are public through this drafts module until engine gives them their own lines in
+// index.ts (the barrel is engine's seam).
 export * from "./draft-intent.js";
 export * from "./draft-record.js";
 export * from "./draft-takes.js";
+export * from "./draft-options.js";
 
 /** The hidden dev route the Vite plugin renders a proposal's sheet at: `/__inspa/proposal/<Name>`. */
 export const PROPOSAL_ROUTE = "/__inspa/proposal";
@@ -103,12 +104,17 @@ export const isProposalName = (v: unknown): v is string => typeof v === "string"
 const kindOf = (file: string) => (/\.tsx$/i.test(file) ? ts.ScriptKind.TSX : /\.ts$/i.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JSX);
 const parse = (file: string, code: string) => ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, kindOf(file));
 
-/** Re-point the relative imports of a module written for `fromFile` so they resolve from `toFile` (both root-relative). */
-export function repointImports(code: string, fromFile: string, toFile: string): string {
+/**
+ * Re-point the relative imports of a module written for `fromFile` so they resolve from `toFile`
+ * (both root-relative). A relative specifier `keep` returns true for is left as written (a file
+ * that moves together with the one it imports).
+ */
+export function repointImports(code: string, fromFile: string, toFile: string, keep?: (spec: string) => boolean): string {
   const fromDir = path.posix.dirname(fromFile);
   const toDir = path.posix.dirname(toFile);
   const re = (spec: string) => {
     if (!spec.startsWith("./") && !spec.startsWith("../")) return spec;
+    if (keep?.(spec)) return spec;
     let rel = path.posix.relative(toDir, path.posix.join(fromDir, spec));
     if (!rel.startsWith(".")) rel = `./${rel}`;
     return rel;
