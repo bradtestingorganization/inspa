@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Screen } from "./canvasModel.js";
-import { checkInChrome, chromeTarget, chromeTargets, openExternal, THEME_QUERY } from "./checkInChrome.js";
+import { CHROME_FAILED, checkInChrome, chromeTarget, chromeTargets, DEFAULT_FAILED, openExternal, openFailureText, openInDefaultBrowser, THEME_QUERY } from "./checkInChrome.js";
 
 const APP = "http://127.0.0.1:5173/";
 const screen = (id: string, over: Partial<Screen> = {}): Screen => ({ id, route: "/", x: 0, y: 0, w: 1280, h: 800, ...over }) as Screen;
@@ -46,7 +46,7 @@ describe("openExternal (#235)", () => {
     expect(await openExternal("http://x/", {}, win)).toBe("blocked");
   });
 
-  it("in the desktop window asks the shell's opener for Chrome; a failure reads as no Chrome", async () => {
+  it("in the desktop window asks the shell's opener for Chrome; a failure reads as Chrome failing, not missing", async () => {
     const invoke = vi.fn(async () => undefined);
     const win = { __TAURI__: { core: { invoke } } } as unknown as Window;
     expect(await openExternal("http://x/", { browser: "chrome" }, win)).toBe("opened");
@@ -54,7 +54,30 @@ describe("openExternal (#235)", () => {
     await openExternal("http://x/", { browser: "default" }, win);
     expect(invoke).toHaveBeenLastCalledWith("plugin:opener|open_url", { url: "http://x/" });
     const failing = { __TAURI__: { core: { invoke: async () => Promise.reject(new Error("no app")) } } } as unknown as Window;
-    expect(await openExternal("http://x/", { browser: "chrome" }, failing)).toBe("no-chrome");
+    expect(await openExternal("http://x/", { browser: "chrome" }, failing)).toBe("chrome-failed");
+    expect(await openExternal("http://x/", { browser: "default" }, failing)).toBe("default-failed");
+  });
+
+  it("the failure sentences never claim Chrome isn't installed", () => {
+    expect(openFailureText("opened")).toBeNull();
+    expect(openFailureText("chrome-failed")).toBe(CHROME_FAILED);
+    expect(openFailureText("default-failed")).toBe(DEFAULT_FAILED);
+    for (const r of ["chrome-failed", "default-failed", "blocked"] as const) expect(openFailureText(r)).not.toMatch(/install/i);
+  });
+
+  it("openInDefaultBrowser opens every target without Chrome and reports the first failure", async () => {
+    const invoke = vi.fn(async (_cmd: string, args: { url: string }) => {
+      if (args.url.endsWith("/b")) throw new Error("not allowed");
+    });
+    const win = { __TAURI__: { core: { invoke } } } as unknown as Window;
+    const targets = [
+      { screenId: "a", url: "http://x/a", width: 390, height: 844, theme: null },
+      { screenId: "b", url: "http://x/b", width: 1280, height: 800, theme: null },
+    ];
+    expect(await openInDefaultBrowser(targets, win)).toBe("default-failed");
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenCalledWith("plugin:opener|open_url", { url: "http://x/a" });
+    expect(await openInDefaultBrowser(targets.slice(0, 1), win)).toBe("opened");
   });
 
   it("checkInChrome opens one page per target, all in the click's task in a browser tab", async () => {

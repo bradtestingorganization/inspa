@@ -7,8 +7,9 @@
  *   frame loads it), the frame's size (the new window's size) and its forced theme as `?__inspa_theme=<name>`
  *   (`THEME_QUERY`; the overlay forces it in a page that isn't framed). A System frame carries no theme.
  * - `openExternal` is the port: in the desktop window it asks the shell (Tauri's opener plugin, `with: "chrome"`);
- *   in a browser tab it opens a new window at the frame's size. When Chrome can't be opened it says so and the
- *   caller offers the default browser.
+ *   in a browser tab it opens a new window at the frame's size. When the shell can't open Chrome the caller says
+ *   only that (a refusal doesn't mean Chrome is missing: the page's IPC may not be allowed the opener at all) and
+ *   offers the default browser (`openInDefaultBrowser`); when that fails too it says so instead of closing.
  */
 import { type Screen, screenRoute } from "./canvasModel.js";
 import type { DataStates } from "./protocol.js";
@@ -62,7 +63,14 @@ interface TauriOpener {
   core?: { invoke?: (cmd: string, args: object) => Promise<unknown> };
 }
 
-export type OpenResult = "opened" | "no-chrome" | "blocked";
+/**
+ * - `opened`: it opened.
+ * - `chrome-failed`: the desktop shell refused or failed to open Chrome (not installed, or the page not allowed the
+ *   opener: the shell doesn't say which, so neither is claimed).
+ * - `default-failed`: the desktop shell couldn't open the default browser either.
+ * - `blocked`: a browser tab's `window.open` came back null (a pop-up blocker).
+ */
+export type OpenResult = "opened" | "chrome-failed" | "default-failed" | "blocked";
 
 export interface OpenExternalOptions {
   browser?: "chrome" | "default";
@@ -71,12 +79,25 @@ export interface OpenExternalOptions {
 }
 
 /** The one sentence shown when Chrome couldn't be opened (the caller offers the default browser beside it). */
-export const NO_CHROME = "Chrome isn't installed on this computer, so this can open in your default browser instead.";
+export const CHROME_FAILED = "This couldn't open in Chrome. You can open it in your default browser instead.";
+/** The one sentence shown when the default browser couldn't be opened either (no further fallback). */
+export const DEFAULT_FAILED = "This couldn't open in your default browser either.";
+/** The one sentence shown when a browser tab's pop-up blocker stopped the new window. */
+export const POPUP_BLOCKED = "The browser blocked the new window. Allow pop-ups for inspa and try again.";
+
+/** The sentence for a result that didn't open; null for `opened`. */
+export function openFailureText(r: OpenResult): string | null {
+  if (r === "chrome-failed") return CHROME_FAILED;
+  if (r === "default-failed") return DEFAULT_FAILED;
+  if (r === "blocked") return POPUP_BLOCKED;
+  return null;
+}
 
 /**
  * Opens `url` outside the editor. Desktop: the shell's opener (`plugin:opener|open_url`, `with: "chrome"` unless
- * the default browser is asked for); a failure there reads as no Chrome. Browser tab: `window.open` in a new window
- * at the frame's size (a tab when the browser ignores the size); null back from it = a pop-up blocker.
+ * the default browser is asked for); a rejection there reads as that browser failing to open, never as Chrome
+ * missing. Browser tab: `window.open` in a new window at the frame's size (a tab when the browser ignores the
+ * size); null back from it = a pop-up blocker.
  */
 export async function openExternal(url: string, opts: OpenExternalOptions = {}, win: Window = window): Promise<OpenResult> {
   const invoke = (win as { __TAURI__?: TauriOpener }).__TAURI__?.core?.invoke;
@@ -85,7 +106,7 @@ export async function openExternal(url: string, opts: OpenExternalOptions = {}, 
       await invoke("plugin:opener|open_url", opts.browser === "default" ? { url } : { url, with: "chrome" });
       return "opened";
     } catch {
-      return opts.browser === "default" ? "blocked" : "no-chrome";
+      return opts.browser === "default" ? "default-failed" : "chrome-failed";
     }
   }
   return openInTab({ url, width: opts.width ?? 0, height: opts.height ?? 0 }, win);
@@ -118,4 +139,13 @@ export async function checkInChrome(targets: readonly ChromeTarget[], win: Windo
     if (r !== "opened") return r;
   }
   return "opened";
+}
+
+/**
+ * The fallback: opens every target in the default browser and reports the first that didn't open. Every call
+ * starts in the click's task (a browser tab keeps the gesture); the results are awaited after.
+ */
+export async function openInDefaultBrowser(targets: readonly ChromeTarget[], win: Window = window): Promise<OpenResult> {
+  const results = await Promise.all(targets.map((t) => openExternal(t.url, { browser: "default", width: t.width, height: t.height }, win)));
+  return results.find((r) => r !== "opened") ?? "opened";
 }

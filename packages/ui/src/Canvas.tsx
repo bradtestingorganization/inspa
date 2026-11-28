@@ -94,7 +94,7 @@ import { type ComponentAction, SystemView } from "./SystemView.js"; // the Syste
 import { type LiveCheck, showScreenCheck, useLiveCheck } from "./designCheckBus.js";
 import type { TokenRef } from "./tokenUsage.js";
 import { type DataStates, parseDataStates, PROTOCOL_VERSION } from "./protocol.js";
-import { type ChromeTarget, checkInChrome, chromeTargets, NO_CHROME, openExternal } from "./checkInChrome.js"; // #235
+import { type ChromeTarget, checkInChrome, chromeTargets, type OpenResult, openFailureText, openInDefaultBrowser } from "./checkInChrome.js"; // #235
 import { screenChanged, urlPath } from "./sessionScreens.js"; // #1378: "Only screens this session changed"
 import { CanvasProposals, ProposalPanel, type ProposalActions } from "./CanvasProposals.js"; // component proposals in Scratch
 import type { ProposalInfo } from "./api/proposals.js";
@@ -441,8 +441,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const [dataStates, setDataStates] = useState<DataStates | null>(null);
   /** The theme the app shows by itself on a System screen (appTheme.ts): System screens are shot in it. */
   const [appTheme, setAppTheme] = useState<string | null>(() => readAppTheme(appUrl));
-  /** #235: frames Chrome couldn't open, offered in the default browser instead (one sentence, NO_CHROME). */
-  const [noChrome, setNoChrome] = useState<{ targets: ChromeTarget[]; blocked: boolean } | null>(null);
+  /** #235: frames that didn't open outside the editor, and why (one sentence, openFailureText; Chrome failing offers the default browser). */
+  const [noChrome, setNoChrome] = useState<{ targets: ChromeTarget[]; result: Exclude<OpenResult, "opened"> } | null>(null);
   const appUrlRef = useRef(appUrl);
   appUrlRef.current = appUrl;
   const noteAppTheme = (t: string) => {
@@ -2073,15 +2073,17 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       {scanning && <LinkScan appUrl={appUrl} paths={scanPaths} follow={(pages) => examplesFromLinks(docRef.current, routes, pages).map((e) => e.path)} onDone={onScanned} />}
       {noChrome && (
         <div className="ip-canvas-linking" role="status" data-testid="check-in-chrome-note">
-          {noChrome.blocked ? "The browser blocked the new window. Allow pop-ups for inspa and try again." : NO_CHROME}
-          {!noChrome.blocked && (
+          {openFailureText(noChrome.result)}
+          {noChrome.result === "chrome-failed" && (
             <button
               type="button"
               className="ip-link-btn"
               onClick={() => {
                 const targets = noChrome.targets;
                 setNoChrome(null);
-                for (const t of targets) void openExternal(t.url, { browser: "default", width: t.width, height: t.height });
+                void openInDefaultBrowser(targets).then((r) => {
+                  if (r !== "opened") setNoChrome({ targets, result: r });
+                });
               }}
             >
               Open in default browser
@@ -2353,7 +2355,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
               if (targets.length === 0) return;
               setNoChrome(null);
               void checkInChrome(targets).then((r) => {
-                if (r !== "opened") setNoChrome({ targets, blocked: r === "blocked" });
+                if (r !== "opened") setNoChrome({ targets, result: r });
               });
             }}
           />
