@@ -1,0 +1,235 @@
+/**
+ * Proposed tokens (#137), from the master doc's drafts rules: "An off-system value in a draft is a
+ * proposed token, shown in Design check as a proposal, not an error." The intent record lists them
+ * under `## Off-system` (`--radius-xl: 20px  proposed token, not in tokens.css`).
+ *
+ * {@link proposedTokens} finds and names them: every literal colour, length (spacing, font size),
+ * radius or shadow in a draft's takes that matches none of the project's tokens. It reuses the
+ * project's token reader (`discoverTokens`) and the design check's value matcher (`checkDiff`), so
+ * a draft's proposals are exactly the values the design check would flag there. {@link isDraftFile}
+ * tells the design check which findings to show as proposals instead of errors.
+ *
+ * Only reads. The format is in `docs/drafts.md`.
+ */
+import { readdirSync, readFileSync, type Dirent } from "node:fs";
+import path from "node:path";
+import { discoverTokens, loadConfig } from "./context.js";
+import { DRAFT_SHOTS_DIR, DRAFTS_PATH, draftDir, isDraftName } from "./design-workspace.js";
+import { CHECKED_EXTENSIONS, checkDiff, parseColor, type Finding } from "./guardrails/offSystem.js";
+
+/** What a proposed token is for; also the default name prefix (`--radius-<n>`). */
+export type ProposedTokenProperty = "color" | "spacing" | "font-size" | "radius" | "shadow";
+
+export interface ProposedToken {
+  /** The take the value was first seen in: the file's name without its extension (`A`, `StatCardDense`). */
+  take: string;
+  /** That file, relative to the project root, with `/` separators. */
+  file: string;
+  /** 1-based line of the value in that file. */
+  line: number;
+  property: ProposedTokenProperty;
+  /** The value as written (`20px`, `#ff3366`, `0 2px 8px rgba(0, 0, 0, 0.12)`). */
+  value: string;
+  /** A free token name in the project's naming: `--radius-xl` next to `--radius-lg`, else `--<property>-<n>`. */
+  suggestedName: string;
+}
+
+type Token = { name: string; value: string };
+
+/**
+ * Probe tokens that make the matcher report every off-scale font size and radius even in a project
+ * with no tokens of that scale (it skips a scale the project lacks). Their values are no real length.
+ */
+const SCALE_PROBES: readonly Token[] = [
+  { name: "--inspa-probe-radius", value: "-1px" },
+  { name: "--inspa-probe-font-size", value: "-1px" },
+];
+
+/** Token names of each family, as the matcher reads them (`SCALE_TOKEN_NAME`, `SPACING_TOKEN_NAME`). */
+const FAMILY_NAME: Record<Exclude<ProposedTokenProperty, "color">, RegExp> = {
+  spacing: /(^|[^a-z])spac(e|ing)([^a-z]|$)/i,
+  "font-size": /font-?size|(^|[-_.])text-(xs|sm|md|base|lg|xl|\dxl)/i,
+  radius: /radius|rounded|corner/i,
+  shadow: /shadow|elevation/i,
+};
+
+/** A shadow declaration and its value: `box-shadow: …;`, `boxShadow: "…"`, `text-shadow: …`. */
+const SHADOW_DECL = /\b(?:box|text)-?shadow\s*:\s*\{?\s*["'`]?([^;"'`{}]+)/gi;
+
+/** T-shirt steps, smallest first. */
+const SIZES = ["4xs", "3xs", "2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl", "8xl", "9xl"];
+const SIZE_ALIASES: Record<string, string> = { xxs: "2xs", xxxs: "3xs", xxl: "2xl", xxxl: "3xl", base: "md" };
+
+function sizeIndex(step: string): number {
+  const s = step.toLowerCase();
+  return SIZES.indexOf(SIZE_ALIASES[s] ?? s);
+}
+
+/** `13px` → 13, `0.875rem` → 14; NaN for anything else. */
+function px(value: string): number {
+  const m = /^\s*(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem)?\s*$/i.exec(value);
+  if (!m) return NaN;
+  return m[2]?.toLowerCase() === "rem" ? Number(m[1]) * 16 : Number(m[1]);
+}
+
+const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Same value, for this property: colours by RGB, lengths by px, shadows by text. */
+function valueKey(property: ProposedTokenProperty, value: string): string {
+  if (property === "color") return parseColor(value)?.join(",") ?? normalize(value);
+  if (property === "shadow") return normalize(value);
+  const n = px(value);
+  return Number.isFinite(n) ? String(n) : normalize(value);
+}
+
+function family(tokens: readonly Token[], property: ProposedTokenProperty): Token[] {
+  if (property === "color") return tokens.filter((t) => parseColor(t.value) !== undefined);
+  return tokens.filter((t) => FAMILY_NAME[property].test(t.name.replace(/^--/, "")));
+}
+
+/** Files of a draft folder that the matcher reads, skipping `shots/`. Absolute, sorted. */
+function draftFiles(dir: string): string[] {
+  const out: string[] = [];
+  const visit = (d: string) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    // A folder's own files (the takes) come before its subfolders' files.
+    const sorted = entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of sorted) {
+      if (e.isFile() && CHECKED_EXTENSIONS.some((ext) => e.name.endsWith(ext))) out.push(path.join(d, e.name));
+    }
+    for (const e of sorted) {
+      if (!e.isDirectory() || (d === dir && e.name === DRAFT_SHOTS_DIR) || e.name.startsWith(".") || e.name === "node_modules") continue;
+      visit(path.join(d, e.name));
+    }
+  };
+  visit(dir);
+  return out;
+}
+
+type Hit = { take: string; file: string; line: number; property: ProposedTokenProperty; value: string };
+
+/** The matcher's findings for one file, with a shadow declaration's values folded into one shadow. */
+function fileHits(take: string, file: string, text: string, tokens: readonly Token[]): Hit[] {
+  const findings = checkDiff({ before: {}, after: { [file]: text }, tokens: [...tokens, ...SCALE_PROBES] });
+  const lines = text.split(/\r?\n/);
+  const byLine = new Map<number, Finding[]>();
+  for (const f of findings) {
+    if (f.kind !== "color" && f.kind !== "spacing" && f.kind !== "font-size" && f.kind !== "radius") continue;
+    byLine.set(f.line, [...(byLine.get(f.line) ?? []), f]);
+  }
+  const hits: Hit[] = [];
+  for (const [line, list] of byLine) {
+    const shadows = [...(lines[line - 1] ?? "").matchAll(SHADOW_DECL)].map((m) => m[1]!.trim()).filter(Boolean);
+    for (const value of shadows) hits.push({ take, file, line, property: "shadow", value });
+    for (const f of list) {
+      if (shadows.some((s) => s.includes(f.value))) continue; // part of the shadow
+      hits.push({ take, file, line, property: f.kind as ProposedTokenProperty, value: f.value });
+    }
+  }
+  return hits;
+}
+
+/** A step name split off the end of a token name: `--radius-lg` → [`--radius-`, `lg`]. */
+function splitStep(name: string): [string, string] | undefined {
+  const m = /^(--.*-)([a-z0-9]+)$/i.exec(name);
+  return m ? [m[1]!, m[2]!] : undefined;
+}
+
+/** The prefix most of the family's tokens use (`--radius-`), when they share one. */
+function familyPrefix(tokens: readonly Token[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const t of tokens) {
+    const s = splitStep(t.name);
+    if (s) counts.set(s[0], (counts.get(s[0]) ?? 0) + 1);
+  }
+  let best: string | undefined;
+  for (const [p, n] of counts) if (!best || n > counts.get(best)!) best = p;
+  return best;
+}
+
+/**
+ * A free name for `value` in the project's naming. Lengths extend the family's scale: past its
+ * largest t-shirt step the next one up (`--radius-lg: 16px` + `20px` → `--radius-xl`), below its
+ * smallest the next one down, past its largest numbered step the next number (`--space-8` → `--space-9`).
+ * Otherwise the family's prefix (or `--<property>-`) and the first free number.
+ */
+function suggestName(property: ProposedTokenProperty, value: string, fam: readonly Token[], taken: Set<string>): string {
+  const free = (name: string | undefined) => (name && !taken.has(name) ? name : undefined);
+  const n = px(value);
+  if (property !== "color" && property !== "shadow" && Number.isFinite(n)) {
+    const steps = fam
+      .map((t) => ({ split: splitStep(t.name), px: px(t.value) }))
+      .filter((s): s is { split: [string, string]; px: number } => s.split !== undefined && Number.isFinite(s.px));
+    const sized = steps.filter((s) => sizeIndex(s.split[1]) >= 0);
+    const prefix = familyPrefix(sized.map((s) => ({ name: s.split.join(""), value: "" })));
+    const scale = sized.filter((s) => s.split[0] === prefix).sort((a, b) => a.px - b.px);
+    if (prefix && scale.length) {
+      const top = scale[scale.length - 1]!;
+      const bottom = scale[0]!;
+      const up = n > top.px ? SIZES[sizeIndex(top.split[1]) + 1] : undefined;
+      const down = n < bottom.px ? SIZES[sizeIndex(bottom.split[1]) - 1] : undefined;
+      const name = free(up && prefix + up) ?? free(down && prefix + down);
+      if (name) return name;
+    }
+    const numbered = steps.filter((s) => /^\d+$/.test(s.split[1]));
+    const numPrefix = familyPrefix(numbered.map((s) => ({ name: s.split.join(""), value: "" })));
+    const ladder = numbered.filter((s) => s.split[0] === numPrefix).sort((a, b) => a.px - b.px);
+    if (numPrefix && ladder.length && n > ladder[ladder.length - 1]!.px) {
+      const name = free(numPrefix + String(Math.max(...ladder.map((s) => Number(s.split[1]))) + 1));
+      if (name) return name;
+    }
+  }
+  const prefix = familyPrefix(fam.filter((t) => /^--[a-z]+-[a-z0-9]+$/i.test(t.name))) ?? `--${property}-`;
+  for (let i = 1; ; i++) if (!taken.has(prefix + i)) return prefix + i;
+}
+
+/**
+ * The proposed tokens of draft `name`: each literal colour, length, radius or shadow in any of its
+ * takes (`inspa/drafts/<name>/**` `.ts`, `.tsx`, `.css`, not `shots/`) that matches none of the
+ * project's tokens, with a suggested name. One value seen in several takes is one proposal (the
+ * first, by file then line). A draft that does not exist has none. Throws on a name that is not a
+ * draft name.
+ */
+export function proposedTokens(root: string, name: string): ProposedToken[] {
+  if (!isDraftName(name)) throw new Error(`Not a draft name: ${JSON.stringify(name)}`);
+  const files = draftFiles(draftDir(root, name));
+  if (!files.length) return [];
+  const tokens: Token[] = discoverTokens(root, loadConfig(root)).tokens.map((t) => ({ name: t.name, value: t.value }));
+
+  const seen = new Set<string>();
+  const hits: Hit[] = [];
+  for (const abs of files) {
+    const file = path.relative(root, abs).split(path.sep).join("/");
+    const take = path.basename(abs).replace(/\.[^.]+$/, "");
+    for (const hit of fileHits(take, file, readFileSync(abs, "utf8"), tokens)) {
+      const key = `${hit.property}:${valueKey(hit.property, hit.value)}`;
+      if (seen.has(key)) continue;
+      // A value a token of its family already has is on-system: the design check suggests that token.
+      if (family(tokens, hit.property).some((t) => valueKey(hit.property, t.value) === valueKey(hit.property, hit.value))) continue;
+      seen.add(key);
+      hits.push(hit);
+    }
+  }
+
+  const taken = new Set(tokens.map((t) => t.name));
+  return hits.map((hit) => {
+    const suggestedName = suggestName(hit.property, hit.value, family(tokens, hit.property), taken);
+    taken.add(suggestedName);
+    return { ...hit, suggestedName };
+  });
+}
+
+/**
+ * True for a file under `inspa/drafts/` (absolute, or relative to `root`), so the design check can
+ * show its findings as proposed tokens instead of errors. Only compares paths.
+ */
+export function isDraftFile(root: string, file: string): boolean {
+  const abs = path.resolve(root, file);
+  const rel = path.relative(path.resolve(root), abs).split(path.sep).join("/");
+  return rel.startsWith(`${DRAFTS_PATH}/`) && rel.length > DRAFTS_PATH.length + 1;
+}

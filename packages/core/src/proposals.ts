@@ -38,6 +38,8 @@ import { commitSource, readResolved, resolveSource } from "./source-resolve.js";
 // A draft's intent record (#29) is public through this drafts module until engine gives
 // `draft-intent.ts` its own line in index.ts (the barrel is engine's seam).
 export * from "./draft-intent.js";
+// Proposed tokens (#137): the same arrangement, until engine adds `draft-tokens.ts` to index.ts.
+export * from "./draft-tokens.js";
 
 /** The hidden dev route the Vite plugin renders a proposal's sheet at: `/__inspa/proposal/<Name>`. */
 export const PROPOSAL_ROUTE = "/__inspa/proposal";
