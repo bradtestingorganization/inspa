@@ -7,6 +7,7 @@ import { crumbLabels } from "../shell/TopBar.js";
 import { promptHistory, type ThreadSelection } from "../threadModel.js";
 import { optionsFromPrompt } from "../variantsApi.js";
 import { pageContent } from "../sessionPlan.js";
+import { useDepthFlags } from "../modes/index.js";
 
 /**
  * The omnibar (#1357, ui-revamp §11): the palette with the breadcrumb as chips. Asking goes
@@ -53,9 +54,11 @@ export function useOmnibar({
   setPrompt: Dispatch<SetStateAction<string>>;
   thread: Parameters<typeof promptHistory>[0];
 }) {
+  // Simple hides file paths (#31): the element chip has no `Card.tsx:14`.
+  const { filePaths } = useDepthFlags();
   const omniChips = targetChips({
     ...crumbLabels({ sessionName: session?.name ?? null, componentView: !!componentView, route, selectionLabel }),
-    ...(target && !multiOn ? { elementDetail: shortLocation(target.src) } : {}),
+    ...(target && !multiOn && filePaths ? { elementDetail: shortLocation(target.src) } : {}),
   });
   /**
    * A screen-level prompt (the element chip removed, or nothing selected) is an edit on the page

@@ -18,6 +18,7 @@ import {
 } from "./inspectorModel.js";
 import { chipLabel, FORCED_STATES, isAriaState, stateCss, supportsState, type A11yFacts, type AriaState, type DataStates, type EditSelection, type ForcedState, type StateRule, type StyleChange } from "./protocol.js";
 import { Accessibility } from "./Accessibility.js";
+import { useDepthFlags } from "./modes/index.js";
 import { RecentTokens } from "./RecentTokens.js";
 import { ColorField } from "./ColorField.js";
 import { InkSelect, tokenItems } from "./InkSelect.js";
@@ -333,6 +334,8 @@ export function Inspector({
   makeToken,
 }: InspectorProps) {
   const scoped = editState === undefined ? state : editState;
+  // Simple hides file paths (#31): the head names the selection plainly ("Stat card"), with no file and line.
+  const { filePaths } = useDepthFlags();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [tokensRev, setTokensRev] = useState(0);
   // Speed budget (#742): the frame that shows the Inspector filled for a new selection. A layout
@@ -390,8 +393,8 @@ export function Inspector({
           <Icon name={count > 1 ? "box" : target.usageOf || /^[A-Z]/.test(target.component) ? "component" : "box"} />
           <b>{count > 1 ? `${count} elements` : target.usageOf ? target.usageOf.component : target.component}</b>
         </span>
-        <span className="ip-tokens-sub" title={target.label} data-testid="inspector-target">
-          {count > 1 ? `${count} elements` : chipLabel(target)}
+        <span className="ip-tokens-sub" {...(filePaths ? { title: target.label } : {})} data-testid="inspector-target">
+          {count > 1 ? `${count} elements` : chipLabel(target, filePaths)}
         </span>
       </div>
       {onSwap && count <= 1 && (
