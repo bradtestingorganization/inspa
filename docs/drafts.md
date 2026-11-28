@@ -52,6 +52,7 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
 - A draft may import the app's tokens and components and nothing the app couldn't. The app never imports a draft. Lint enforces both directions.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
+  - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
 
 ### Where prototypes and proposals go (#28)

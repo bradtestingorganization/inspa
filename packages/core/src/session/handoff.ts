@@ -463,11 +463,12 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   }
 
   const baseTree = await git("rev-parse", `${session.base}^{tree}`);
-  // Prototype screens (#437): out of every tree, except the promoted ones at their page file.
+  // Drafts (#28): every tree keeps the base's inspa/drafts as it was, so the session's draft changes stay
+  // out and committed drafts are not deleted; promoted prototype screens (#437) are added at their page file.
   const promoteList = opts.prototypes ?? [];
   let promoted: PromotedPrototype[] = [];
   const branchTree = async (n: number) => {
-    const r = await promotePrototypesInTree(root, await checkpointTree(copy, n), promoteList, { skipMissing: n !== copy.cur }).catch((e: unknown) => {
+    const r = await promotePrototypesInTree(root, await checkpointTree(copy, n), session.base, promoteList, { skipMissing: n !== copy.cur }).catch((e: unknown) => {
       throw e instanceof PrototypePromotionError ? new HandoffError(e.message) : e;
     });
     if (n === copy.cur) promoted = r.promoted;

@@ -12,9 +12,11 @@
  *   imports are re-pointed so they still reach the same app files, and links to other
  *   prototype screens (`/__inspa/proto/<other>`) become the other page's real route
  *   when that one is promoted too.
- * - {@link promotePrototypesInTree} builds the branch tree: every draft file (`inspa/drafts/**`,
- *   screens, proposals, intent and shots) is taken out, since hand-offs leave unpromoted drafts
- *   out, and each promoted screen is written at its target. It uses a temporary index only: no checkout, no working-tree writes.
+ * - {@link promotePrototypesInTree} builds the branch tree: the drafts folder (`inspa/drafts/**`,
+ *   screens, proposals, intent and shots) is put back as the base has it, since hand-offs leave the
+ *   session's draft changes out unless promoted, and each promoted screen is written at its target.
+ *   Drafts are committed with the project, so the ones already in the base stay on the branch.
+ *   It uses a temporary index only: no checkout, no working-tree writes.
  */
 import { execFile } from "node:child_process";
 import { readdirSync, statSync, type Dirent } from "node:fs";
@@ -167,30 +169,37 @@ function git(cwd: string, args: string[], env?: Record<string, string>, input?: 
 }
 
 /**
- * `tree` (a tree of the repo `root` is in) without the draft files under `root`'s
- * `inspa/drafts/` (#28), plus each `promote`d prototype written at its target with
- * {@link promotePrototypeSource}. Returns the new tree and what was promoted.
+ * `tree` (a tree of the repo `root` is in) with `root`'s drafts folder `inspa/drafts/` (#28) put
+ * back exactly as it is in `base` (the hand-off's base commit or tree), plus each `promote`d
+ * prototype written at its target with {@link promotePrototypeSource}. Drafts are committed with
+ * the project, so the base's drafts stay on the branch untouched; only the session's own draft
+ * changes (new, edited or deleted drafts) are left out. Returns the new tree and what was promoted.
  * Throws {@link PrototypePromotionError} when a promoted prototype isn't in `tree`
  * or its target is already a file there.
  */
 export async function promotePrototypesInTree(
   root: string,
   tree: string,
+  base: string,
   promote: readonly PrototypePromotion[],
   opts: { skipMissing?: boolean } = {},
 ): Promise<{ tree: string; promoted: PromotedPrototype[] }> {
-  const { prefix } = await repoPaths(root);
-  // Every draft is left out of a branch: screens unless promoted (below), and component proposals
-  // (./proposals.ts) always, since Promote already wrote the promoted ones into the app.
+  // Every git call runs at the top level with full paths, so a project in a subfolder of its repo works too.
+  const { top, prefix } = await repoPaths(root);
+  // The session's draft changes are left out of a branch: screens unless promoted (below), and component
+  // proposals (./proposals.ts) always, since Promote already wrote the promoted ones into the app.
   const draftsDir = `${prefix}${DRAFTS_PATH}`;
-  const listed = (await git(root, ["ls-tree", "-r", "-z", "--name-only", tree, "--", draftsDir])).split("\0").filter(Boolean);
-  if (listed.length === 0 && promote.length === 0) return { tree, promoted: [] };
+  const subtree = async (t: string) => (await git(top, ["ls-tree", "--full-tree", t, "--", draftsDir])).trim();
+  if (promote.length === 0 && (await subtree(tree)) === (await subtree(base))) return { tree, promoted: [] };
+  const listed = (await git(top, ["ls-tree", "-r", "-z", "--full-tree", "--name-only", tree, "--", draftsDir])).split("\0").filter(Boolean);
+  const baseDrafts = await git(top, ["ls-tree", "-r", "-z", "--full-tree", base, "--", draftsDir]);
   const routes = new Map(promote.map((p) => [p.slug, p.route]));
   const dir = await mkdtemp(path.join(tmpdir(), "inspa-promote-"));
   const env = { GIT_INDEX_FILE: path.join(dir, "index") };
   try {
-    await git(root, ["read-tree", tree], env);
-    if (listed.length) await git(root, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", draftsDir], env);
+    await git(top, ["read-tree", tree], env);
+    if (listed.length) await git(top, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", draftsDir], env);
+    if (baseDrafts) await git(top, ["update-index", "-z", "--index-info"], env, baseDrafts);
     const promoted: PromotedPrototype[] = [];
     for (const p of promote) {
       if (!isDraftName(p.slug)) throw new PrototypePromotionError(`"${p.slug}" isn't a prototype name.`);
@@ -202,15 +211,15 @@ export async function promotePrototypesInTree(
         throw new PrototypePromotionError(`Prototype "${p.slug}" isn't part of the handed-off steps.`);
       }
       const target = `${prefix}${p.file}`;
-      const exists = (await git(root, ["ls-files", "-z", "--", target], env)).split("\0").filter(Boolean);
+      const exists = (await git(top, ["ls-files", "-z", "--", target], env)).split("\0").filter(Boolean);
       if (exists.length) throw new PrototypePromotionError(`${p.file} already exists; pick another place for "${p.slug}".`);
-      const code = await git(root, ["cat-file", "blob", `${tree}:${prefix}${from}`]);
+      const code = await git(top, ["cat-file", "blob", `${tree}:${prefix}${from}`]);
       const next = promotePrototypeSource(code, from, p.file, routes);
-      const blob = (await git(root, ["hash-object", "-w", "--stdin"], undefined, next.code)).trim();
-      await git(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`], env);
+      const blob = (await git(top, ["hash-object", "-w", "--stdin"], undefined, next.code)).trim();
+      await git(top, ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`], env);
       promoted.push({ ...p, from, unresolvedLinks: next.unresolvedLinks });
     }
-    return { tree: (await git(root, ["write-tree"], env)).trim(), promoted };
+    return { tree: (await git(top, ["write-tree"], env)).trim(), promoted };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
