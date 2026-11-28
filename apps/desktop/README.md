@@ -108,6 +108,49 @@ ad-hoc without a certificate; with one, every file in `macho.txt` and then the a
 On Windows, a certificate makes the workflow write `src-tauri/tauri.sign.json` (its thumbprint), which `build-windows.mjs --config tauri.sign.json` hands to Tauri to sign the app and the installer.
 Each switches on only when its secrets exist; the list is at the top of `release.yml`. Without them the run warns and still releases unsigned builds.
 
+## Auto-update
+
+A released app checks `https://github.com/bradtestingorganization/inspa/releases/latest/download/latest.json` (`plugins.updater` in `tauri.conf.json`) about 8 s after launch, and again from **Inspa › Check for Updates…** (macOS).
+It never installs silently: it offers the update (Install / Later), downloads it, verifies its signature against the public key built into the app, installs it, and asks before restarting (`src/updater.rs`).
+On Windows the installer must replace the running app, so Install stops what Inspa runs, and the installer opens Inspa again.
+The page gets no updater permission; the shell drives it from Rust.
+`releases/latest` skips drafts, so an update reaches apps only once a maintainer publishes the release.
+
+The updater is **on only when the build carries a public key** and its version is a release (x.y.z, not 0.0.0); otherwise it is off without a word: no check, no dialog, one `[shell] updater off: …` log line (`src/update_config.rs`, `cargo test update_config`).
+The committed config has `"pubkey": ""`, so no key material is in the repo. The key comes from `plugins.updater.pubkey` in a config merged at build time, or else from `INSPA_UPDATER_PUBKEY` in the environment when the shell is compiled.
+
+**The key** (once, by a maintainer; the same human step as the signing certificates):
+
+```sh
+cargo tauri signer generate -w ~/.tauri/inspa-updater.key   # prints the public key; asks for an optional password
+```
+
+Add these to the repository's (or the `release` environment's) Actions secrets:
+
+| Secret | Value |
+| --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | the text of `~/.tauri/inspa-updater.key` |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | its password (leave the secret out if it has none) |
+| `TAURI_UPDATER_PUBKEY` | the text of `~/.tauri/inspa-updater.key.pub` |
+
+With them, `release.yml` writes `src-tauri/tauri.updater.json` (the public key only, git-ignored) and builds with it, archives each signed Mac app as `Inspa-<v>-macos-<arch>.app.tar.gz`, signs it and the Windows installer with `cargo tauri signer sign` (a `.sig` beside each), and the release job writes `latest.json` from them (`scripts/updater-manifest.mjs`, tests: `npx vitest run apps/desktop/test/updater-manifest.test.ts`).
+Without them every build's job summary says auto-update was skipped, and the release has no `latest.json`. Keep the private key: losing it means installed apps can no longer verify an update, and their users must reinstall by hand.
+
+**Test against a local `latest.json`**: build a lower version that trusts your test key and a loopback endpoint, then serve a higher one.
+
+```sh
+cargo tauri signer generate -w /tmp/upd.key --ci -p ''                 # a throwaway key, no password
+cd apps/desktop/src-tauri
+node -e 'const k=require("fs").readFileSync("/tmp/upd.key.pub","utf8").trim(); require("fs").writeFileSync("/tmp/upd.json", JSON.stringify({version:"0.0.1", plugins:{updater:{pubkey:k, endpoints:["http://127.0.0.1:8123/latest.json"], dangerousInsecureTransportProtocol:true}}}))'
+cargo tauri build --bundles app --config tauri.bundle.json --config /tmp/upd.json   # the app to update; install it
+# build 0.0.2 the same way, then: tar -czf Inspa.app.tar.gz -C target/release/bundle/macos Inspa.app
+TAURI_SIGNING_PRIVATE_KEY=/tmp/upd.key cargo tauri signer sign -p '' Inspa.app.tar.gz
+# write latest.json with "version": "0.0.2" and platforms.darwin-aarch64 = { url: "http://127.0.0.1:8123/Inspa.app.tar.gz", signature: <Inspa.app.tar.gz.sig> }
+python3 -m http.server 8123 --bind 127.0.0.1                            # in that folder; open the 0.0.1 app
+```
+
+Plain http is accepted only for loopback and only with `dangerousInsecureTransportProtocol`; a released build's endpoint is https.
+
 ## Who owns which process
 
 Nothing the app starts may outlive it, whatever dies first (#1466):

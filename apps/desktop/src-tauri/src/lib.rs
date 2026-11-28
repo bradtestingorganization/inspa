@@ -13,6 +13,8 @@
 //!
 //! The page gets one native permission, the folder dialog (`dialog:allow-open`), and only on the
 //! launcher's own origin (a capability added at run time with the exact port).
+//!
+//! A release built with an updater key also checks for updates (updater.rs, #129); without one it never does.
 
 pub mod deep_link;
 pub mod launcher;
@@ -22,11 +24,13 @@ pub mod procs;
 mod quit_hook;
 #[cfg(feature = "smoke")]
 mod smoke;
+pub mod update_config;
+mod updater;
 #[cfg(windows)]
 mod winjob;
 
 use lifecycle::{Action, Event, Lifecycle, State};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::CapabilityBuilder;
@@ -47,6 +51,8 @@ struct Shell {
     /// An `inspa://` link that arrived before the window was there (#1669): the window opens on it.
     pending_link: Mutex<Option<deep_link::PullLink>>,
     link_limit: Mutex<deep_link::RateLimit>,
+    /// Set when an installed update asked to restart: the next exit starts the app again instead (#129).
+    relaunch: AtomicBool,
 }
 
 /// An `inspa://` link (#1669), from a launch or while running. It is checked (deep_link.rs) and only then turned into
@@ -211,6 +217,11 @@ fn dispatch(app: &AppHandle, event: Event) -> bool {
                         dir.remove();
                     }
                 }
+                if shell.relaunch.load(Ordering::SeqCst) {
+                    eprintln!("[shell] restarting on the installed update");
+                    tauri_plugin_single_instance::destroy(app);
+                    app.restart();
+                }
                 eprintln!("[shell] exiting {} ms after start", shell.started_at.elapsed().as_millis());
                 // A system quit (Cmd-Q, AppleEvent, logout) is waiting for our answer: let it go ahead, so AppKit
                 // terminates the app and the quit (or the logout) succeeds. Otherwise exit by ourselves.
@@ -361,9 +372,39 @@ fn start_launcher(app: &AppHandle) {
     });
 }
 
+/// Stop what runs in a bounded time, briefly blocking, so nothing outlives the app: for an exit that does not go
+/// through the lifecycle (it cannot be held), and before the Windows update installer replaces the app.
+fn stop_now(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    if let Some(l) = shell.launcher.lock().unwrap().as_ref() {
+        l.stop(Duration::from_secs(2));
+    }
+    if let Some(dir) = &shell.run {
+        dir.sweep(Duration::from_millis(500));
+    }
+}
+
+/// An installed update's Restart: quit through the lifecycle (the launcher stops, the run is swept), then start
+/// again from `Action::Exit`.
+fn restart_for_update(app: &AppHandle) {
+    app.state::<Shell>().relaunch.store(true, Ordering::SeqCst);
+    dispatch(app, Event::QuitRequested);
+}
+
+const UPDATE_HOOKS: updater::Hooks = updater::Hooks { before_install: stop_now, restart: restart_for_update };
+
 pub fn run() {
     let started_at = Instant::now();
-    let app = tauri::Builder::default()
+    let context = tauri::generate_context!();
+    // Auto-update (#129): on only for a release that carries an updater public key; off quietly otherwise.
+    let update = update_config::decide(context.config().version.as_deref(), context.config().plugins.0.get("updater"), option_env!("INSPA_UPDATER_PUBKEY"))
+        .map_err(|off| eprintln!("[shell] updater off: {off}"))
+        .ok()
+        .filter(|_| !cfg!(feature = "smoke"));
+    let mut builder = tauri::Builder::default()
         // First, so a second launch exits before it starts anything; it focuses this window instead.
         // With its deep-link feature, a link that starts a second copy (Windows, Linux) reaches this one's handler.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -376,6 +417,15 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .on_menu_event(|app, event| {
+            if event.id() == updater::MENU_ID {
+                updater::check(app, updater::Asked::ByPerson, Duration::ZERO, UPDATE_HOOKS);
+            }
+        });
+    if let Some(settings) = &update {
+        builder = builder.plugin(updater::plugin(settings));
+    }
+    let app = builder
         .setup(move |app| {
             let base = app.path().app_data_dir().map(|d| d.join("runs"));
             let run = base.as_ref().ok().and_then(|b| procs::RunDir::create(b).map_err(|e| eprintln!("[shell] no run folder: {e}")).ok());
@@ -399,7 +449,17 @@ pub fn run() {
                 started_at,
                 pending_link: Mutex::new(None),
                 link_limit: Mutex::new(deep_link::RateLimit::default()),
+                relaunch: AtomicBool::new(false),
             });
+            if let Some(settings) = update {
+                eprintln!("[shell] updater on: {}", settings.endpoints.iter().map(|u| u.as_str()).collect::<Vec<_>>().join(", "));
+                app.manage(updater::On(settings));
+                #[cfg(target_os = "macos")]
+                if let Err(e) = updater::add_menu_item(app.handle()) {
+                    eprintln!("[shell] no Check for Updates menu item: {e}");
+                }
+                updater::check(app.handle(), updater::Asked::OnLaunch, updater::LAUNCH_DELAY, UPDATE_HOOKS);
+            }
             // inspa:// links (#1669): one that launched the app, and every one that arrives while it runs.
             // The plugin hands over URLs the `url` crate has already parsed; deep_link::parse checks them again.
             let h = app.handle().clone();
@@ -441,7 +501,7 @@ pub fn run() {
             start_launcher(app.handle());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the Inspa shell");
 
     app.run(|app, event| match event {
@@ -453,18 +513,9 @@ pub fn run() {
         RunEvent::Exit => {
             // Last resort, for an exit that did not go through the lifecycle (it cannot be held here): stop what
             // runs in a bounded time, briefly blocking, so nothing outlives the app.
-            let shell = app.state::<Shell>();
-            if shell.life.lock().unwrap().state() != State::Done {
+            if app.state::<Shell>().life.lock().unwrap().state() != State::Done {
                 eprintln!("[shell] exit outside the lifecycle: stopping the launcher now");
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
-                }
-                if let Some(l) = shell.launcher.lock().unwrap().as_ref() {
-                    l.stop(Duration::from_secs(2));
-                }
-                if let Some(dir) = &shell.run {
-                    dir.sweep(Duration::from_millis(500));
-                }
+                stop_now(app);
             }
         }
         _ => {}
