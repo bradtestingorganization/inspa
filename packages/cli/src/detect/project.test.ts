@@ -363,8 +363,8 @@ describe("detectProject never throws", () => {
   it("nodeDetectFs reads this repo: the CLI package itself is not an app", () => {
     const cli = fileURLToPath(new URL("../..", import.meta.url));
     const r = detectProject(cli, nodeDetectFs);
-    // The root package.json pins pnpm in `packageManager` (#8), ahead of its package-lock.json.
-    expect([r.framework, r.packageManager, r.packageManagerSource]).toEqual(["unknown", "pnpm", "packageManager"]);
+    // npm installs this repo, and the root package.json says so in `packageManager` (#8).
+    expect([r.framework, r.packageManager, r.packageManagerSource]).toEqual(["unknown", "npm", "packageManager"]);
     expect(nodeDetectFs.readFile(join(cli, "nope.json"))).toBeNull();
   });
 });

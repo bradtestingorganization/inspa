@@ -343,10 +343,10 @@ describe("neither function throws", () => {
     expect(findWorkspace("/repo", fs).packages.map((p) => p.path)).toEqual(["."]);
   });
 
-  it("nodeWorkspaceFs reads this repo: the CLI package is in a pnpm workspace and is not an app", () => {
+  it("nodeWorkspaceFs reads this repo: the CLI package is in an npm workspace and is not an app", () => {
     const cli = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
     const ws = findWorkspace(join(cli, "src", "workspace"), nodeWorkspaceFs);
-    expect(ws).toMatchObject({ single: false, packageManager: "pnpm" });
+    expect(ws).toMatchObject({ single: false, packageManager: "npm" });
     expect(ws.markers).toContain("workspaces");
     expect(ws.markers).toContain("pnpm-workspace.yaml");
     expect(ws.packages.find((p) => p.dir === cli)?.path).toBe(ws.current);

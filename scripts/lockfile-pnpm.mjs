@@ -4,7 +4,7 @@
 // docs/architecture.md moves the workspace to pnpm. Until the founder switches the commands in CLAUDE.md, npm stays
 // the installer (`npm ci`, `npm install <dep> -w <package>`) and package-lock.json stays the source of truth.
 // pnpm-lock.yaml is derived from it with `pnpm import`, so `pnpm install --frozen-lockfile` installs the same versions
-// npm does, and Turborepo (which reads the lockfile of the `packageManager` in package.json) hashes the right ones.
+// npm does, and the slice that makes pnpm the installer starts from a lockfile CI has already checked.
 //
 //   npm run lockfile:pnpm          regenerate pnpm-lock.yaml from package-lock.json
 //   npm run lockfile:pnpm:check    fail if pnpm-lock.yaml is not what that would write (CI's `check` job runs it)
@@ -15,7 +15,13 @@
 //
 // The import runs in an empty temporary folder that holds only the manifests and package-lock.json: `pnpm import`
 // prefers an existing node_modules over the lockfile, which would make the result depend on the machine. The pnpm
-// version is the one `packageManager` pins, run through `npx`, so every machine writes the same file.
+// version is PNPM_VERSION below, run through `npx`, so every machine writes the same file.
+//
+// package.json's `packageManager` names npm, not pnpm. Turborepo runs every task through the binary that field names,
+// and CI, the release and compat runners and a contributor following the README have npm but no pnpm ("Unable to find
+// package manager binary", PR #122's first CI run). Without the field turbo guesses from the lockfiles and, with
+// pnpm-lock.yaml next to package-lock.json, stops at "Multiple package managers". It becomes `pnpm@<PNPM_VERSION>`,
+// with pnpm installed in the workflows, in the same change that makes pnpm the installer.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,12 +31,8 @@ import { fileURLToPath } from "node:url";
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const PNPM_LOCK = "pnpm-lock.yaml";
 
-/** The exact pnpm version `packageManager` pins (`pnpm@X.Y.Z`); throws on anything else. */
-export function pinnedPnpm(manifest) {
-  const m = /^pnpm@(\d+\.\d+\.\d+)$/.exec(manifest?.packageManager ?? "");
-  if (!m) throw new Error(`package.json: "packageManager" must pin an exact pnpm (pnpm@X.Y.Z), has ${JSON.stringify(manifest?.packageManager)}`);
-  return m[1];
-}
+/** The pnpm that writes pnpm-lock.yaml. An exact version: another pnpm can write a different file. */
+export const PNPM_VERSION = "10.34.9";
 
 /** The `packages:` list of a pnpm-workspace.yaml (block form, one `- "glob"` per line). */
 export function workspacePatterns(yaml) {
@@ -103,9 +105,7 @@ export function pnpmEnv(env) {
 }
 
 /** What pnpm-lock.yaml should hold: `pnpm import` of package-lock.json, run in a clean temporary copy. */
-export function generate(root = ROOT, { run = spawnSync } = {}) {
-  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const version = pinnedPnpm(manifest);
+export function generate(root = ROOT, { run = spawnSync, version = PNPM_VERSION } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), "inspa-pnpm-import-"));
   try {
     for (const file of importInputs(root)) {

@@ -1,7 +1,7 @@
 # pnpm workspace (#8, docs/architecture.md "Workspace"). npm still installs until CLAUDE.md switches the commands:
 # package.json "workspaces" and package-lock.json stay the source of truth, and pnpm-lock.yaml is generated from it
-# (`npm run lockfile:pnpm`, scripts/lockfile-pnpm.mjs). Keep "packages" the same globs as package.json "workspaces"
-# (the lockfile check fails otherwise).
+# (`npm run lockfile:pnpm`, scripts/lockfile-pnpm.mjs), and package.json `packageManager` still names npm.
+# Keep "packages" the same globs as package.json "workspaces" (the lockfile check fails otherwise).
 packages:
   - "packages/*"
   - "apps/*"

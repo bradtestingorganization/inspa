@@ -6,9 +6,9 @@
   // A task's cache key is its package's files, the tasks it depends on and the globals below. The overrides further
   // down add what a package reads without declaring it as a dependency, so a cache hit never serves a stale build.
   //
-  // turbo needs the package manager named in package.json: `packageManager` pins pnpm (pnpm-workspace.yaml), and
-  // turbo hashes each package's external dependencies from pnpm-lock.yaml. npm still installs; pnpm-lock.yaml is
-  // generated from package-lock.json (scripts/lockfile-pnpm.mjs) and CI fails when it falls behind.
+  // turbo needs the package manager named in package.json: `packageManager` there says npm (npm itself ignores the
+  // field, so any npm runs). turbo runs each task through that binary, so it stays npm until pnpm installs: CI has no
+  // pnpm, and without the field turbo sees two lockfiles and refuses (scripts/lockfile-pnpm.mjs).
   "$schema": "./node_modules/turbo/schema.json",
   "ui": "stream",
   "noUpdateNotifier": true,

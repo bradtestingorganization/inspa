@@ -6,7 +6,7 @@ import {
   firstDifference,
   generate,
   importInputs,
-  pinnedPnpm,
+  PNPM_VERSION,
   pnpmEnv,
   ROOT,
   workspaceDirs,
@@ -29,11 +29,8 @@ afterEach(() => {
 });
 
 describe("pnpm-lock.yaml from package-lock.json (#8)", () => {
-  it("needs an exact pnpm in packageManager", () => {
-    expect(pinnedPnpm({ packageManager: "pnpm@10.34.9" })).toBe("10.34.9");
-    for (const packageManager of [undefined, "npm@10.9.0", "pnpm@10", "pnpm@^10.34.9", "pnpm@10.34.9+sha512.abc"]) {
-      expect(() => pinnedPnpm({ packageManager })).toThrow(/exact pnpm/);
-    }
+  it("pins an exact pnpm", () => {
+    expect(PNPM_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it("reads the packages list of pnpm-workspace.yaml", () => {
@@ -66,7 +63,7 @@ describe("pnpm-lock.yaml from package-lock.json (#8)", () => {
 
   it("runs the pinned pnpm's import in a clean copy, without npm's config", () => {
     const dir = tempRepo({
-      "package.json": JSON.stringify({ packageManager: "pnpm@10.34.9", workspaces: ["packages/*"] }),
+      "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
       "pnpm-workspace.yaml": 'packages:\n  - "packages/*"\n',
       "package-lock.json": "{}",
       "packages/a/package.json": "{}",
@@ -80,14 +77,14 @@ describe("pnpm-lock.yaml from package-lock.json (#8)", () => {
       writeFileSync(join(opts.cwd, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
       return { status: 0, stdout: "", stderr: "" };
     };
-    expect(generate(dir, { run })).toBe("lockfileVersion: '9.0'\n");
+    expect(generate(dir, { run, version: "10.34.9" })).toBe("lockfileVersion: '9.0'\n");
     expect(calls).toHaveLength(1);
     expect(calls[0].command).toBe("npx");
     expect(calls[0].args).toEqual(["--yes", "pnpm@10.34.9", "import"]);
     expect(Object.keys(calls[0].opts.env).some((k) => /^npm_/i.test(k))).toBe(false);
 
     const failing = () => ({ status: 1, stdout: "", stderr: "ERR_PNPM_X boom" });
-    expect(() => generate(dir, { run: failing })).toThrow(/pnpm@10.34.9 import failed:\nERR_PNPM_X boom/);
+    expect(() => generate(dir, { run: failing, version: "10.34.9" })).toThrow(/pnpm@10.34.9 import failed:\nERR_PNPM_X boom/);
   });
 
   it("drops npm's config variables from pnpm's environment", () => {
@@ -101,11 +98,12 @@ describe("pnpm-lock.yaml from package-lock.json (#8)", () => {
     expect(firstDifference("a\n", "a\nb\n")).toBe(2);
   });
 
-  it("this repo: both workspace definitions list the same globs, and pnpm is pinned", () => {
+  it("this repo: both workspace definitions list the same globs, and npm stays turbo's package manager", () => {
     const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
     expect(workspaceDrift(manifest, readFileSync(join(ROOT, "pnpm-workspace.yaml"), "utf8"))).toEqual([]);
     expect(workspaceDrift({ workspaces: ["packages/*"] }, 'packages:\n  - "apps/*"\n')).toHaveLength(1);
-    expect(pinnedPnpm(manifest)).toMatch(/^\d+\.\d+\.\d+$/);
+    // Turborepo runs tasks through the package manager package.json names; CI has npm and no pnpm (PR #122).
+    expect(manifest.packageManager).toMatch(/^npm@\d+\.\d+\.\d+$/);
     expect(manifest.scripts.postinstall).toContain("lockfile-pnpm.mjs --postinstall");
   });
 });
