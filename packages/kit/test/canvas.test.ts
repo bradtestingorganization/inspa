@@ -122,6 +122,62 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(pin, "background")).toBe("var(--note)");
   });
 
+  describe("three states, always visible (#271)", () => {
+    const stateRules = [...top].filter(([sel]) => sel.startsWith(".k-state"));
+    const atZoom1 = (v: string) => v.replace(/calc\((\d+(?:\.\d+)?) \* var\(--k-px\)\)/g, "$1px").replace(/var\(--k-px\)/g, "1px");
+
+    it("each variant carries its word, and the in-repo state draws nothing", () => {
+      expect(decl(rule(".k-state--edited::before"), "content")).toBe('"Edited"');
+      expect(decl(rule(".k-state--scratch::before"), "content")).toBe('"Scratch"');
+      // A caller's own text (a translation) replaces the built-in word rather than doubling it.
+      expect(decl(rule(".k-state:not(:empty)::before"), "content")).toBe("none");
+      expect(decl(rule(".k-state:not(.k-state--edited, .k-state--scratch)"), "display")).toBe("none");
+      const base = rule(".k-state");
+      expect(decl(base, "display")).toBe("inline-flex");
+      expect(decl(base, "white-space")).toBe("nowrap");
+    });
+
+    it("is a canvas kit piece: absolute, out of the pointer's way, pinned to the top-right corner", () => {
+      expect(rule(":where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-cursor, .k-pin, .k-state)")).toMatch(
+        /--k-px: calc\(1px \/ var\(--k-zoom, 1\)\);[\s\S]*position: absolute;[\s\S]*pointer-events: none;/,
+      );
+      const base = rule(".k-state");
+      expect(decl(base, "top")).toBe("calc(6 * var(--k-px))");
+      expect(decl(base, "right")).toBe("calc(6 * var(--k-px))");
+    });
+
+    it("draws the master doc's badge (20 px, 7 px sides, 3 px radius, 11/600) at 1/zoom: every length in --k-px", () => {
+      const base = rule(".k-state");
+      expect(decl(base, "height")).toBe("calc(20 * var(--k-px))");
+      expect(decl(base, "padding")).toBe("0 calc(7 * var(--k-px))");
+      expect(decl(base, "border-radius")).toBe("calc(3 * var(--k-px))");
+      expect(decl(base, "font")).toBe("var(--fw-semibold) calc(11 * var(--k-px)) / 1 var(--sans)");
+      for (const [sel, body] of stateRules) {
+        // No bare pixel length: a px only ever appears as N * --k-px, so the chip keeps its size on screen at any zoom.
+        expect(body.replace(/calc\([^;]*?var\(--k-px\)\)|var\(--k-px\)/g, ""), sel).not.toMatch(/\d+(\.\d+)?px/);
+      }
+    });
+
+    it("scratch is the same hatch as the Scratch badge", () => {
+      const ui = readFileSync(join(kit, "..", "ui", "src", "kit.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const badge = rules(ui).get(".ip-kit-badge--scratch");
+      expect(badge, ".ip-kit-badge--scratch in packages/ui/src/kit.css").toBeDefined();
+      const scratch = rule(".k-state--scratch");
+      expect(atZoom1(decl(scratch, "background")!)).toBe(decl(badge!, "background"));
+      expect(atZoom1(decl(scratch, "box-shadow")!)).toBe(decl(badge!, "box-shadow"));
+      expect(decl(badge!, "background")).toBe("repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px)");
+    });
+
+    it("edited is the doc's Edited badge on paper: never the selection stroke, never the spark", () => {
+      const edited = rule(".k-state--edited");
+      expect(decl(edited, "background")).toBe("linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper)");
+      expect(decl(edited, "color")).toBe("var(--sel-text)");
+      for (const [sel, body] of stateRules) {
+        expect(body, sel).not.toMatch(/var\(--sel\)|--spark-|--agent\b|--k-color/);
+      }
+    });
+  });
+
   it("takes every colour from the inspa tokens: no literal colour", () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|(?<![\w-])(white|black)(?![\w-])/);
     for (const [sel, body] of top) {

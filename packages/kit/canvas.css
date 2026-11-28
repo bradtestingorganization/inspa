@@ -10,6 +10,8 @@
  *   .k-agentchip    the agent and the file it is editing
  *   .k-cursor       a teammate's pointer (an svg arrow and a <span> name); placed with transform every frame by script
  *   .k-pin          a comment pin, Note orange, stuck to an element
+ *   .k-state        the state of a frame or element (#271), a word chip in its top-right corner: --edited "Edited"
+ *                   (changed on the session's branch), --scratch "Scratch" (hatched: not in the code). In the repo: no mark
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
@@ -23,7 +25,7 @@
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="2"] { --k-color: var(--person-2); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="3"] { --k-color: var(--person-3); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="4"] { --k-color: var(--person-4); }
-:where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-cursor, .k-pin) {
+:where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-cursor, .k-pin, .k-state) {
   --k-px: calc(1px / var(--k-zoom, 1));
   position: absolute;
   box-sizing: border-box;
@@ -132,6 +134,36 @@
   font-variant-numeric: tabular-nums;
   box-shadow: var(--sh-1);
 }
+
+/* Three states, always visible (#271, master doc › DS-Canvas "Three states"). In the repo is the default and carries no
+   mark: a .k-state without a variant draws nothing. Edited (this session's branch) is the doc's Edited badge, the
+   i-badge--sel pair (--sel-soft under --sel-text) on paper so the user's app never shows through; never the solid
+   --sel stroke, which is the selection, nor the spark, which is an agent working. Scratch is the hatched Scratch badge
+   (DS-Components, kit.css's ip-kit-badge--scratch). A word on each, never a colour alone. Every size is in --k-px, so
+   the chip reads the same at any zoom. */
+.k-state {
+  top: calc(6 * var(--k-px));
+  right: calc(6 * var(--k-px));
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: calc(20 * var(--k-px));
+  padding: 0 calc(7 * var(--k-px));
+  border-radius: calc(3 * var(--k-px));
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-semibold) calc(11 * var(--k-px)) / 1 var(--sans);
+  white-space: nowrap;
+}
+.k-state:not(.k-state--edited, .k-state--scratch) { display: none; }
+.k-state--edited { background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper); color: var(--sel-text); }
+.k-state--scratch {
+  background: repeating-linear-gradient(135deg, var(--fill) 0 calc(4 * var(--k-px)), var(--paper) calc(4 * var(--k-px)) calc(8 * var(--k-px)));
+  box-shadow: inset 0 0 0 var(--k-px) var(--line-strong);
+}
+.k-state--edited::before { content: "Edited"; }
+.k-state--scratch::before { content: "Scratch"; }
+.k-state:not(:empty)::before { content: none; }
 
 /* Motion (docs/polish.md): a selection that follows another travels 140 ms and its handles fade in 80 ms; from nothing
    selected it appears at once (script sets data-glide only when one selection follows another). The chip rides with
