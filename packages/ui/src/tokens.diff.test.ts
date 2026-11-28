@@ -23,7 +23,7 @@ function blockAfter(src: string, from: number): string {
 
 function declarations(body: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of body.matchAll(/(--ip-[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
   return out;
 }
 
@@ -66,8 +66,8 @@ describe("diff viewer colours (#781)", () => {
   for (const [name, vars] of [["light", light], ["dark", dark]] as const) {
     const token = (n: string) => {
       let v = vars.get(n);
-      // Semantic tokens may alias a scale step (#897: --ip-bg: var(--ip-gray-1)); follow the chain.
-      for (let ref; v && (ref = /^var\(\s*(--ip-[\w-]+)\s*\)$/.exec(v)); ) v = vars.get(ref[1]!);
+      // Ink names alias the inspa tokens (#21: --ip-bg: var(--paper)) or a scale step; follow the chain.
+      for (let ref; v && (ref = /^var\(\s*(--[\w-]+)\s*\)$/.exec(v)); ) v = vars.get(ref[1]!);
       if (!v) throw new Error(`${n} is not defined in ${name}`);
       return parse(v);
     };

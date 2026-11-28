@@ -629,22 +629,22 @@
    the resting bar opened is up. The moves are the prototype's (320ms, the field's 300ms spring), on the motion tokens,
    so reduced motion snaps. */
 .ip-dock { interpolate-size: allow-keywords; }
-.ip-dock:not(.ip-dock--home) > .ip-dock-stack { transition: max-width calc(var(--dur-base) + var(--dur-instant) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1); }
-.ip-dock--home { transition: width calc(var(--dur-base) + var(--dur-instant) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ip-dock:not(.ip-dock--home) > .ip-dock-stack { transition: max-width calc(var(--dur-base) + var(--dur-1) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ip-dock--home { transition: width calc(var(--dur-base) + var(--dur-1) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1); }
 /* Leaving the field, the tools come straight back: no wait before they show (they used to fade in after 200ms and
    take 400ms in all, which read as the bar lagging behind). */
 .ip-dock .ip-dockbar > :is(.ip-tools, .ip-undo-redo) {
   width: auto; visibility: visible;
-  transition: width var(--dur-instant) ease-out, opacity var(--dur-instant) ease;
+  transition: width var(--dur-1) ease-out, opacity var(--dur-1) ease;
 }
 .ip-dock .ip-promptbar, .ip-dock .ip-omnibar-rest, .ip-dock .ip-omnibar-open {
-  transition: min-height calc(var(--dur-base) + var(--dur-instant)) cubic-bezier(0.34, 1.4, 0.64, 1);
+  transition: min-height calc(var(--dur-base) + var(--dur-1)) cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 .ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))) > .ip-dock-stack { max-width: 780px; }
 .ip-home:has(.ip-palette.ip-omni) .ip-dock--home { width: min(780px, calc(100% - var(--ip-space-32))); }
 :is(.ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))), .ip-home:has(.ip-palette.ip-omni) .ip-dock--home) .ip-dockbar > :is(.ip-tools, .ip-undo-redo) {
   width: 0; min-width: 0; overflow: hidden; opacity: 0; visibility: hidden; pointer-events: none;
-  transition: width calc(var(--dur-base) + var(--dur-instant) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1), opacity calc(var(--dur-instant) * 2.5) ease, visibility calc(var(--dur-base) + var(--dur-instant) * 1.25);
+  transition: width calc(var(--dur-base) + var(--dur-1) * 1.25) cubic-bezier(0.2, 0.8, 0.2, 1), opacity calc(var(--dur-1) * 2.5) ease, visibility calc(var(--dur-base) + var(--dur-1) * 1.25);
 }
 :is(.ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))), .ip-home:has(.ip-palette.ip-omni) .ip-dock--home) .ip-dockbar > .ip-toolbar-sep { display: none; }
 .ip-dock:not(.ip-dock--home):is([data-open], :has(.ip-composer-card .ip-input:not(:placeholder-shown))) .ip-promptbar { min-height: calc(var(--ip-control-lg) + var(--ip-space-12)); background: var(--ip-bg); }

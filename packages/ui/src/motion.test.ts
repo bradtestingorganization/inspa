@@ -1,8 +1,8 @@
 // Motion tokens and micro-interactions (#744): the tokens exist with their values, reduced motion
 // zeroes them, every animation is wrapped in `prefers-reduced-motion: no-preference`, and only
 // transform and opacity ever animate (nothing that re-lays out).
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { cssFiles } from "./test/css.js";
@@ -28,22 +28,56 @@ function mediaBlock(css: string, query: string): string {
 
 const decl = (css: string, name: string) => css.match(new RegExp(`${name}\\s*:\\s*([^;]+);`))?.[1]?.trim();
 
-describe("motion tokens (#744)", () => {
-  it("defines the durations and easings on :root", () => {
-    expect(decl(tokens, "--dur-instant")).toBe("80ms");
-    expect(decl(tokens, "--dur-fast")).toBe("140ms");
-    expect(decl(tokens, "--dur-base")).toBe("220ms");
-    for (const ease of ["--ease-standard", "--ease-emphasized", "--ease-spring"]) {
-      expect(decl(tokens, ease)).toMatch(/^cubic-bezier\(/);
+describe("motion tokens (#744, docs/polish.md #21)", () => {
+  it("defines the polish durations and easings on :root", () => {
+    expect(decl(tokens, "--dur-instant")).toBe("0ms");
+    expect(decl(tokens, "--dur-1")).toBe("80ms");
+    expect(decl(tokens, "--dur-2")).toBe("140ms");
+    expect(decl(tokens, "--dur-3")).toBe("220ms");
+    expect(decl(tokens, "--dur-4")).toBe("320ms");
+    expect(decl(tokens, "--dur-settle")).toBe("600ms");
+    expect(decl(tokens, "--ease-out")).toBe("cubic-bezier(0.2, 0.8, 0.2, 1)");
+    expect(decl(tokens, "--ease-in-out")).toBe("cubic-bezier(0.65, 0, 0.35, 1)");
+    expect(decl(tokens, "--ease-exit")).toBe("cubic-bezier(0.4, 0, 1, 1)");
+  });
+
+  it("keeps the Ink motion names as aliases in the one easing family (no bounce)", () => {
+    expect(decl(tokens, "--dur-fast")).toBe("var(--dur-2)");
+    expect(decl(tokens, "--dur-base")).toBe("var(--dur-3)");
+    for (const ease of ["--ease", "--ease-standard", "--ease-emphasized", "--ease-spring"]) {
+      expect(decl(tokens, ease), ease).toBe("var(--ease-out)");
     }
-    // The spring overshoots: its first control point's y is above 1.
-    const spring = decl(tokens, "--ease-spring")!.match(/cubic-bezier\(([^)]+)\)/)![1]!.split(",").map(Number);
-    expect(spring[1]).toBeGreaterThan(1);
   });
 
   it("collapses every duration to 0 under prefers-reduced-motion", () => {
     const reduce = mediaBlock(tokens, "(prefers-reduced-motion: reduce)");
-    for (const d of ["--dur-instant", "--dur-fast", "--dur-base"]) expect(decl(reduce, d)).toBe("0ms");
+    for (const d of ["--dur-1", "--dur-2", "--dur-3", "--dur-4", "--dur-settle"]) expect(decl(reduce, d), d).toBe("0ms");
+  });
+
+  // cssFiles() lists only src/*.css; the launcher's stagger sat in src/launcher/ and kept Ink's 80ms --dur-instant
+  // after it became 0ms (#21). These walk every stylesheet under src, nested ones included.
+  const allCss = (dir = here): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (e.name === "node_modules" ? [] : allCss(join(dir, e.name))) : e.name.endsWith(".css") ? [join(dir, e.name)] : [],
+    );
+  const sheets = allCss().map((f) => ({ file: relative(here, f), css: readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "") }));
+
+  it("every motion token a stylesheet reads is defined in tokens.css (none removed or renamed under it)", () => {
+    expect(sheets.some((s) => s.file === join("launcher", "launcher.css"))).toBe(true);
+    for (const { file, css } of sheets) {
+      for (const [, name] of css.matchAll(/var\((--(?:dur|ease)-[\w-]+)/g)) {
+        expect(decl(tokens, name!), `${file}: ${name}`).toBeDefined();
+      }
+    }
+  });
+
+  it("never scales --dur-instant: it is 0ms, so a calc() of it is always 0 (Ink's 80ms is --dur-1)", () => {
+    for (const { file, css } of sheets) {
+      for (const m of css.matchAll(/calc\(([^;{}]*)\)/g)) expect(m[1], `${file}: calc(${m[1]})`).not.toMatch(/--dur-instant/);
+      for (const m of css.matchAll(/(animation|transition)(-delay|-duration)?\s*:\s*([^;]+);/g)) {
+        expect(m[3], `${file}: ${m[0]}`).not.toMatch(/--dur-instant/);
+      }
+    }
   });
 
   it("styles.css loads motion.css", () => {

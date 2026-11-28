@@ -18,7 +18,7 @@
 /* States (#1155): every kit control has rest, hover, pressed (:active / [aria-pressed]), :focus-visible and
    disabled (:disabled / [aria-disabled="true"]) rules, all from semantic tokens. Hover and pressed change
    colour instantly (no background or colour transition, so hover answers within one frame); only border and
-   box-shadow ease, with --dur-instant. Hover and pressed rules skip disabled controls, so disabled never reacts.
+   box-shadow ease, with --dur-1. Hover and pressed rules skip disabled controls, so disabled never reacts.
    In Ink the three states are three tokens: --ip-fill, --ip-fill-hover, --ip-fill-pressed. */
 
 /* Every button starts as a small Ink fill (#1324): a button with no kit class must not show the browser's
@@ -45,7 +45,7 @@
   font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; line-height: 1.2;
   color: var(--ip-text); background: var(--ip-fill);
   border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
-  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
 :is(.ip-toggle, .ip-undo, .ip-options, .ip-insp-state, .ip-attach-btn, .ip-fs-btn, .ip-tile-open,
   .ip-plan-x, .ip-plan-add, .ip-plan-cancel, .ip-continue, .ip-audit-snap-all, .ip-audit-use,
@@ -69,7 +69,7 @@
   font: inherit; font-size: var(--ip-fs-sm); font-weight: 600; line-height: 1.2;
   color: var(--ip-on-primary); background: var(--ip-primary);
   border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
-  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
 :is(.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply):hover:not(:disabled, [aria-disabled="true"]) { background: var(--ip-primary-hover); }
 :is(.ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply):not(:disabled, [aria-disabled="true"]):active { background-color: var(--ip-primary-hover); }
@@ -83,7 +83,7 @@
   width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0;
   font: inherit; font-size: var(--ip-fs-md); line-height: 1; color: var(--ip-muted);
   background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-md); cursor: pointer;
-  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
 /* Ghost and icon buttons have no surface at rest: hover gives them one, pressing deepens it. */
 :is(.ip-cancel, .ip-icon-btn, .ip-insp-step, .ip-insp-revert, .ip-audit-close, .ip-dv-close):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: var(--ip-hover); }
@@ -98,7 +98,7 @@
   font: inherit; font-size: inherit; line-height: 1.2; color: var(--ip-text);
   background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-sm);
   cursor: pointer; text-decoration: none;
-  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
 .ip-insp-suggest { color: var(--ip-muted); }
 :is(.ip-link-btn, .ip-insp-suggest):not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background: var(--ip-hover); text-decoration: none; }
@@ -136,7 +136,7 @@
   background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md);
   min-height: var(--ip-control-md); line-height: var(--ip-lh-sm);
   padding: var(--ip-space-4) var(--ip-space-8); outline: none;
-  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
 .ip-input { font-size: var(--ip-fs-md); padding: var(--ip-space-4) var(--ip-space-12); }
 /* The one prominent field (the request box): 32px. */
@@ -261,7 +261,7 @@ kbd, .ip-kbd,
   font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text); text-align: left;
   background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md);
   cursor: pointer;
-  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
 .ip-kit-select:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { border-color: var(--ip-border-strong); }
 .ip-kit-select[data-popup-open] { border-color: var(--ip-border-strong); background-color: var(--ip-bg); }
@@ -322,7 +322,7 @@ kbd, .ip-kbd,
   min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8);
   font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; color: var(--ip-text-2);
   background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-sm); cursor: pointer;
-  transition: border-color var(--dur-instant) var(--ease-standard), box-shadow var(--dur-instant) var(--ease-standard);
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
 }
 .ip-kit-seg-item:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ip-text); }
 .ip-kit-seg-item[data-pressed] { color: var(--ip-text); background: var(--ip-raise); box-shadow: var(--ip-shadow-sm); }

@@ -94,21 +94,23 @@ function parseColour(lit: string): Rgba | null {
   return null;
 }
 
-/** The light-theme :root tokens from tokens.css, as name -> value. */
+/** The light-theme :root custom properties from tokens.css (the inspa tokens and the Ink names), as name -> value. */
 function rootTokens(): Map<string, string> {
-  const css = readFileSync(join(SRC, "tokens.css"), "utf8");
+  const css = readFileSync(join(SRC, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const root = /:root\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
   const map = new Map<string, string>();
-  for (const m of root.matchAll(/(--ip-[\w-]+)\s*:\s*([^;]+);/g)) map.set(m[1] ?? "", (m[2] ?? "").trim());
+  for (const m of root.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) map.set(m[1] ?? "", (m[2] ?? "").trim());
   return map;
 }
 
-const TOKENS = rootTokens();
+/** Every token, and the Ink names (--ip-*) the guard suggests until components move to the inspa names (#21). */
+const ALL_TOKENS = rootTokens();
+const TOKENS = new Map([...ALL_TOKENS].filter(([name]) => name.startsWith("--ip-")));
 
-/** A token's value with `var(--ip-*)` aliases followed (semantic tokens alias scale steps, #897). */
+/** A token's value with `var(--*)` aliases followed (Ink names alias inspa tokens, #21, or scale steps, #897). */
 function resolved(value: string, depth = 0): string {
-  const m = /^var\((--ip-[\w-]+)\)$/.exec(value);
-  return m && depth < 10 ? resolved(TOKENS.get(m[1] ?? "") ?? value, depth + 1) : value;
+  const m = /^var\((--[\w-]+)\)$/.exec(value);
+  return m && depth < 10 ? resolved(ALL_TOKENS.get(m[1] ?? "") ?? value, depth + 1) : value;
 }
 
 /** The stacking scale (#1236): every --ip-z-* token in tokens.css, as name -> numeric value. */
@@ -154,11 +156,12 @@ function nearestPx(lit: string, prefix: string): string {
   let best = "";
   let dist = Infinity;
   for (const [name, v] of TOKENS) {
-    if (!name.startsWith(prefix) || !/^[\d.]+px$/.test(v)) continue;
-    const d = Math.abs(parseFloat(v) - px);
+    const value = resolved(v);
+    if (!name.startsWith(prefix) || !/^[\d.]+px$/.test(value)) continue;
+    const d = Math.abs(parseFloat(value) - px);
     if (d < dist) [best, dist] = [name, d];
   }
-  return best ? `var(${best}) (${TOKENS.get(best)})` : `a var(${prefix}*) token`;
+  return best ? `var(${best}) (${resolved(TOKENS.get(best) ?? "")})` : `a var(${prefix}*) token`;
 }
 
 const COLOUR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\([^)]*\)/g;
@@ -244,13 +247,13 @@ describe("UI CSS stays on tokens.css (#462)", () => {
   });
 
   it("catches literals and names file, line and the nearest token", () => {
-    const css = ".a {\n  color: #123456;\n  font-size: 11.5px;\n}\n.b { border-radius: 7px; background: rgba(43, 89, 255, 0.1); }\n.c { border-radius: 50%; font-size: var(--ip-fs-sm); font: inherit; }\n";
+    const css = ".a {\n  color: #123456;\n  font-size: 11.5px;\n}\n.b { border-radius: 7px; background: rgba(47, 91, 255, 0.11); }\n.c { border-radius: 50%; font-size: var(--ip-fs-sm); font: inherit; }\n";
     const found = violations(declarations("fake.css", css));
     expect(found).toHaveLength(4);
     expect(found[0]).toMatch(/^fake\.css:2 .*"#123456".*var\(--ip-/);
     expect(found[1]).toMatch(/^fake\.css:3 .*"11\.5px".*var\(--ip-fs-(xs|sm)\)/);
-    expect(found[2]).toMatch(/^fake\.css:5 .*"7px".*var\(--ip-radius-md\)/);
-    expect(found[3]).toMatch(/^fake\.css:5 .*rgba\(43, 89, 255, 0\.1\).*var\(--ip-(selected|accent-soft)\)/);
+    expect(found[2]).toMatch(/^fake\.css:5 .*"7px".*var\(--ip-radius-lg\) \(8px\)/);
+    expect(found[3]).toMatch(/^fake\.css:5 .*rgba\(47, 91, 255, 0\.11\).*var\(--ip-(selected|accent-soft)\)/);
   });
 
   it("catches z-index literals above 2 with the nearest --ip-z-* token, and keeps local stacking literal (#1236)", () => {

@@ -47,8 +47,8 @@
 /* Home arriving (Ink v8, the prototype's goHome): its parts rise in one after another. */
 @media (prefers-reduced-motion: no-preference) {
   .ipl-home > * { animation: ipl-rise var(--dur-base) var(--ease-emphasized) backwards; }
-  .ipl-home > :nth-child(2) { animation-delay: calc(var(--dur-instant) * 0.6); }
-  .ipl-home > :nth-child(3) { animation-delay: calc(var(--dur-instant) * 1.2); }
-  .ipl-home > :nth-child(n + 4) { animation-delay: calc(var(--dur-instant) * 1.8); }
+  .ipl-home > :nth-child(2) { animation-delay: calc(var(--dur-1) * 0.6); }
+  .ipl-home > :nth-child(3) { animation-delay: calc(var(--dur-1) * 1.2); }
+  .ipl-home > :nth-child(n + 4) { animation-delay: calc(var(--dur-1) * 1.8); }
 }
 @keyframes ipl-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }

@@ -26,7 +26,7 @@ function blockAfter(src: string, from: number): string {
 
 function declarations(body: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of body.matchAll(/(--ip-[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
   return out;
 }
 

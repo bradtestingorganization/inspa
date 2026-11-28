@@ -1,0 +1,23 @@
+{
+  "name": "@inspa/kit",
+  "version": "0.2.0",
+  "private": true,
+  "description": "inspa design-system kit: the Studio fonts today; the tokens and Base UI components follow (docs/architecture.md).",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "exports": {
+    "./package.json": "./package.json",
+    "./fonts.css": "./fonts.css"
+  },
+  "files": [
+    "fonts.css"
+  ],
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/instrument-sans": "^5.3.0",
+    "@fontsource/instrument-serif": "^5.3.0"
+  }
+}

@@ -52,5 +52,5 @@
 .ip-ebar-swatch-row > svg { width: var(--ip-space-12); height: var(--ip-space-12); color: var(--ip-accent-text); }
 /* It pops in like a menu. */
 @media (prefers-reduced-motion: no-preference) {
-  .ip-ebar { animation: ip-menu-popin var(--dur-instant) var(--ease-standard) both; }
+  .ip-ebar { animation: ip-menu-popin var(--dur-1) var(--ease-standard) both; }
 }

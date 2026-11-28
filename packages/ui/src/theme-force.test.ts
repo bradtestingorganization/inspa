@@ -13,7 +13,7 @@ describe("theme-force.css (Ink v8)", () => {
 
   it("pins dark and light with the same properties tokens.css switches", () => {
     const css = read("./theme-force.css");
-    expect(css).toMatch(/:root\[data-theme="dark"\] \{[^}]*--ip-bg: var\(--ip-gray-1\);[^}]*color-scheme: dark;/);
-    expect(css).toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root\[data-theme="light"\] \{[^}]*--ip-gray-1: #ffffff;/);
+    expect(css).toMatch(/:root\[data-theme="dark"\] \{[^}]*--paper: #1a1a1a;[^}]*--ip-gray-1: #1a1a1a;[^}]*color-scheme: dark;/);
+    expect(css).toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root\[data-theme="light"\] \{[^}]*--paper: #fbfaf6;[^}]*--ip-gray-1: #ffffff;/);
   });
 });

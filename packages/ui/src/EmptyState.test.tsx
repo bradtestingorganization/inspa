@@ -141,7 +141,7 @@ describe("states.css (#1153)", () => {
     }
     throw new Error("unbalanced braces in tokens.css");
   }
-  const decls = (body: string) => new Map([...body.matchAll(/(--ip-[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
+  const decls = (body: string) => new Map([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
   const light = decls(block(tokens.search(/^:root\s*\{/m)));
   const media = block(tokens.indexOf("@media (prefers-color-scheme: dark)"));
   const dark = new Map([...light, ...decls(media.slice(media.indexOf(":root")))]);
