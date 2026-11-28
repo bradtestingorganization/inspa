@@ -31,6 +31,7 @@ import {
   guestToolScope,
   guestWriteRefusal,
   isSecretPath,
+  isUnplainPath,
   normaliseSegment,
   realTarget,
   type AgentEvent,
@@ -179,6 +180,33 @@ describe("checkToolUse in a guest's run (#240)", () => {
     expect(normaliseSegment(".env::$DATA")).toBeUndefined();
     expect(normaliseSegment("...")).toBeUndefined();
     expect(normaliseSegment("App.tsx")).toBe("app.tsx");
+  });
+
+  it("refuses a path Claude Code would trim first: whitespace at either end, control characters", async () => {
+    await writeFile(join(dir, ".npmrc"), `//registry.example/:_authToken=${secret("npm")}\n`);
+    await writeFile(join(dir, "id_rsa"), `${secret("key")}\n`);
+    await writeFile(join(dir, ".mcp.json"), "{}\n");
+    const nbsp = "\u00a0";
+    const reads = [
+      ".env\n", ".env\t", ".env\r", `.env${nbsp}`, ".env\ufeff", ".env\u2028", ".env\u3000", "\n.env", " .env.local",
+      ".npmrc\n", " .npmrc", "id_rsa\n", " id_rsa", "certs/server.pem\n", ".envrc\n", " .envrc", ".mcp.json\n", " .mcp.json",
+      "src/App.tsx\n", "src/\u0001App.tsx", "src/App\u007f.tsx",
+    ];
+    for (const file of reads) {
+      expect(isSecretPath(file, dir), JSON.stringify(file)).toBe(true);
+      const read = checkToolUse("Read", { file_path: file }, dir, undefined, undefined, "guest");
+      expect(read, JSON.stringify(file)).toEqual({ behavior: "deny", message: expect.stringMatching(/guest's run can't read or change "/) });
+    }
+    for (const file of [".mcp.json\n", " .mcp.json", ".envrc\n", ".env\t", " id_rsa", `.npmrc${nbsp}`]) {
+      expect(deny("Write", { file_path: file, content: "x" }), JSON.stringify(file)).toBe("deny");
+      expect(deny("Edit", { file_path: file, old_string: "a", new_string: "b" }), JSON.stringify(file)).toBe("deny");
+    }
+    // The same files trimmed are refused as themselves; a plain project file is still allowed.
+    for (const file of [".env", ".npmrc", "id_rsa", ".mcp.json"]) expect(deny("Read", { file_path: file }), file).toBe("deny");
+    expect(deny("Read", { file_path: "src/App.tsx" })).toBe("allow");
+    expect(isUnplainPath("src/my file.tsx")).toBe(false);
+    expect(normaliseSegment(`.env${nbsp}\t.`)).toBe(".env");
+    expect(normaliseSegment(".npmrc\u3000")).toBe(".npmrc");
   });
 
   it("leaves the host's own run as it was", () => {

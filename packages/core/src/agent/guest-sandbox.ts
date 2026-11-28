@@ -108,13 +108,29 @@ const SECRET_ROOT_FILES = new Set([".mcp.json"]);
 
 /**
  * One path segment as the file system opens it, lower case: Windows (NTFS) drops trailing dots and spaces, so
- * `.env ` and `.env.` open `.env`. Undefined for a segment that names something other than a plain file or folder:
- * a `:` (an NTFS stream, `.env::$DATA` opens `.env`), or nothing left once the dots and spaces are gone.
+ * `.env ` and `.env.` open `.env`. Trailing whitespace of any kind goes with them (`\s`, the set `trim()` strips),
+ * so no space-like character makes a secret name look like another. Undefined for a segment that names something
+ * other than a plain file or folder: a `:` (an NTFS stream, `.env::$DATA` opens `.env`), or nothing left once the
+ * dots and spaces are gone.
  */
 export function normaliseSegment(segment: string): string | undefined {
   if (segment.includes(":")) return undefined;
-  const name = segment.replace(/[. ]+$/, "").toLowerCase();
+  const name = segment.replace(/[.\s]+$/u, "").toLowerCase();
   return name ? name : undefined;
+}
+
+/**
+ * True when `path` may not open the file it names as given: it has whitespace at either end, which Claude Code
+ * trims before it opens the path (so `.env\n` and ` .npmrc` open `.env` and `.npmrc`), or a control character
+ * (U+0000 to U+001F, U+007F). `isSecretPath` refuses such a path whatever it names.
+ */
+export function isUnplainPath(path: string): boolean {
+  if (path !== path.trim()) return true;
+  for (let i = 0; i < path.length; i++) {
+    const code = path.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
 }
 
 /**
@@ -140,11 +156,12 @@ function segmentsOf(cwd: string, abs: string): string[] | undefined {
  * files (`.npmrc`, `.netrc`, ...); `.git/` and other credential folders (`.ssh`, `.aws`, ...); `~/.ssh`; the
  * agents' own config (`.claude/`, `.cursor/`, `.codex/`, `.mcp.json`), which can carry keys in an `env` block.
  * Names are compared case-insensitively (macOS and Windows file systems are), without the trailing dots and spaces
- * Windows ignores, and a name with a `:` (an NTFS stream) is refused. Pure: symlinks and 8.3 short names are not
- * followed here (`guestToolRefusal` checks the real path too).
+ * Windows ignores, and a name with a `:` (an NTFS stream) is refused, as is a path with whitespace at either end or
+ * a control character in it (`isUnplainPath`: Claude Code trims the path before it opens it). Pure: symlinks and
+ * 8.3 short names are not followed here (`guestToolRefusal` checks the real path too).
  */
 export function isSecretPath(path: string, cwd: string): boolean {
-  if (typeof path !== "string" || !path || path.includes("\0")) return true;
+  if (typeof path !== "string" || !path || isUnplainPath(path)) return true;
   const abs = resolve(cwd, expandHome(path));
   const ssh = resolve(homedir(), ".ssh");
   if (isInside(ssh, abs)) return true;
@@ -244,7 +261,8 @@ const WRITE_TOOLS = new Set(["Edit", "MultiEdit", "Write"]);
 
 /** The plain refusal for a secret path. */
 export function secretPathRefusal(path: string): string {
-  return `A guest's run can't read or change ${path}: env files, keys, git internals and anything outside the project are off limits.`;
+  const shown = isUnplainPath(path) ? JSON.stringify(path) : path;
+  return `A guest's run can't read or change ${shown}: env files, keys, git internals and anything outside the project are off limits.`;
 }
 
 /** True when something (a file, a folder, or a link, even a broken one) is at `path`. */
