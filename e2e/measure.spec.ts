@@ -43,6 +43,14 @@ test("select the page header, Alt-hover the table → redline with a token name;
     await expect(page.getByTestId("selection-chip")).toContainText("<PageHeader>", { timeout: 1000 });
   }).toPass({ timeout: 15_000 });
 
+  // The element bar has no room above the header (it keeps clear of the selection chip, #85), so it sits
+  // below it, over the table's header row, and would take the hover. The bar steps aside while the composer
+  // has focus (ElementBar), and the selection stays (Esc would clear it).
+  await expect(page.getByTestId("element-bar")).toBeVisible();
+  await page.getByLabel("Describe the change").focus();
+  await expect(page.getByTestId("element-bar")).toHaveCount(0);
+  await expect(page.getByTestId("selection-chip")).toContainText("<PageHeader>");
+
   // The first header cell sits in the card under the header: header margin (--space-5) + the card's 1px border.
   const th = app.locator(".invoice-table th").first();
   const { gap } = await header.evaluate((h) => {
