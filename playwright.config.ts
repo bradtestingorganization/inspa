@@ -41,6 +41,9 @@ const demo = "./examples/invoices";
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
+  // The speed budgets get their own CI job (#4, `perf` in .github/workflows/ci.yml), alone on a runner: the e2e
+  // shards set INSPA_E2E_SKIP_PERF so perf.spec.ts never measures next to other specs.
+  testIgnore: process.env.INSPA_E2E_SKIP_PERF ? ["**/perf.spec.ts"] : [],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

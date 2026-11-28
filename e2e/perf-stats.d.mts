@@ -1,6 +1,7 @@
 // Types for e2e/perf-stats.mjs (#794, #1601), so the perf specs type-check.
 export function p95(values: number[]): number;
 export function median(values: number[]): number;
+export function allowedMs(budget: number, slack?: number, tolerance?: number): number;
 export function roundsVerdict(values: number[], limit: number, rounds: number): "ok" | "over" | "again";
 /** A reading of the machine, taken outside the product. */
 export interface Reading {

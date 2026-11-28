@@ -59,6 +59,8 @@ jobs:
         shard: [1, 2, 3, 4]
     env:
       INSPA_AGENT: fake
+      # perf.spec.ts runs in the `perf` job below, alone on its runner.
+      INSPA_E2E_SKIP_PERF: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -75,6 +77,34 @@ jobs:
         if: failure()
         with:
           name: e2e-results-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+
+  # Speed budgets (#4, docs/architecture.md "Budgets"): e2e/perf.spec.ts on the demo with the fake agent, alone on
+  # its runner so no other spec shares the CPU. It measures hover → outline (16 ms) and direct edit → visible
+  # (Inspector change → preview, 100 ms) among the others in e2e/perf-budgets.json, writes the table to the job
+  # summary, and fails when an enforced metric's median p95 is over its budget by more than `tolerance` (20%).
+  # Not a required check (only `check` is), so it reports on every PR without blocking a merge yet.
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      INSPA_AGENT: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project perf --reporter=list
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-results
           path: test-results/
           retention-days: 7
 
