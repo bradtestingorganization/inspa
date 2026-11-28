@@ -394,12 +394,11 @@ kbd, .ip-kbd,
 .ip-kit-switch::before, .ip-kit-check::before { content: ""; position: absolute; inset: -4px; }
 .ip-kit-switch { width: 28px; border-radius: var(--r-pill); }
 .ip-kit-check { width: var(--ip-icon); border-radius: var(--r-1); color: var(--on-ink); }
-.ip-kit-switch:not([data-disabled]):hover, .ip-kit-toggle-row:hover > .ip-kit-switch:not([data-disabled]),
-.ip-kit-check:not([data-disabled]):hover, .ip-kit-toggle-row:hover > .ip-kit-check:not([data-disabled]) { background-color: var(--line-strong); }
+:is(.ip-kit-switch, .ip-kit-check):not(:disabled, [aria-disabled="true"], [data-disabled]):hover,
+.ip-kit-toggle-row:hover > :is(.ip-kit-switch, .ip-kit-check):not(:disabled, [aria-disabled="true"], [data-disabled]) { background-color: var(--line-strong); }
 .ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate]) { background-color: var(--ink); }
-.ip-kit-switch[data-checked]:not([data-disabled]):hover, .ip-kit-toggle-row:hover > .ip-kit-switch[data-checked]:not([data-disabled]),
-.ip-kit-check:is([data-checked], [data-indeterminate]):not([data-disabled]):hover,
-.ip-kit-toggle-row:hover > .ip-kit-check:is([data-checked], [data-indeterminate]):not([data-disabled]) { background-color: var(--ink-2); }
+:is(.ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate])):not(:disabled, [aria-disabled="true"], [data-disabled]):hover,
+.ip-kit-toggle-row:hover > :is(.ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate])):not(:disabled, [aria-disabled="true"], [data-disabled]) { background-color: var(--ink-2); }
 .ip-kit-switch-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: 12px; border-radius: 50%; background: var(--paper); box-shadow: var(--sh-1); }
 .ip-kit-switch-thumb[data-checked] { left: auto; right: 2px; }
 .ip-kit-check-mark { display: flex; width: 100%; height: 100%; }
