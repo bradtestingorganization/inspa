@@ -214,6 +214,55 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
   });
 });
 
+// The omnibar's reveal and the agent-landed sweep (#25): motion-moments.css loads after the Ink sheets and replaces
+// their clip-path reveal (380 ms, literal curve) and their `left` sweep (900 ms) with transform and opacity on tokens.
+describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
+  const moments = read("motion-moments.css");
+  const animated = mediaBlock(moments, "(prefers-reduced-motion: no-preference)");
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rule = (css: string, sel: string) => css.match(new RegExp(`(?:^|[}\\s;])${esc(sel)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+  const imports = [...styles.matchAll(/@import\s+"\.\/([\w-]+\.css)";/g)].map((m) => m[1]!);
+
+  it("loads after ink.css and ink-v8.css, so it wins where its selectors tie with theirs", () => {
+    const at = imports.indexOf("motion-moments.css");
+    expect(at).toBeGreaterThan(imports.indexOf("ink.css"));
+    expect(at).toBeGreaterThan(imports.indexOf("ink-v8.css"));
+    // The rules it overrides have exactly these selectors, so specificity ties and the import order decides.
+    const inkV8 = read("ink-v8.css");
+    expect(inkV8).toMatch(/\.ip-palette\.ip-omni\s*\{\s*animation:/);
+    expect(inkV8).toMatch(/\.ip-dock-ask:not\(\[hidden\]\)\s*\{\s*animation:/);
+    expect(read("ink.css")).toMatch(/\.ip-land-sweep::after\s*\{\s*animation:/);
+  });
+
+  it("only animates inside prefers-reduced-motion: no-preference, on the motion tokens", () => {
+    expect(animated).not.toBe("");
+    expect(moments.replace(animated, "")).not.toMatch(/(^|[;{\s])(animation|transition)\s*:/);
+    for (const m of animated.matchAll(/animation\s*:\s*([^;]+);/g)) {
+      expect(m[1]).toMatch(/var\(--dur-/);
+      expect(m[1]).toMatch(/var\(--ease-/);
+      expect(m[1]).not.toMatch(/\d(ms|s)\b/);
+    }
+  });
+
+  it("the omnibar and the Ask tray rise 8 px and fade in 220 ms, ease-out, like every dialog", () => {
+    expect(decl(rule(animated, ".ip-palette.ip-omni, .ip-dock-ask:not([hidden])"), "animation")).toBe("ip-dialog-in var(--dur-3) var(--ease-out) both");
+  });
+
+  it("the agent-landed sweep crosses the frame in 600 ms, ease-out, on transform", () => {
+    expect(decl(rule(animated, ".ip-land-sweep::after"), "animation")).toBe("ip-land-pass var(--dur-settle) var(--ease-out) forwards");
+    const frames = [...moments.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?\})\s*\}/g)];
+    expect(frames.map((m) => m[1])).toEqual(["ip-land-pass"]);
+    for (const [, , body] of frames) {
+      for (const [, prop] of body!.matchAll(/([a-z-]+)\s*:/g)) expect(["transform", "opacity"]).toContain(prop);
+    }
+    // The band is 40% of the frame wide and starts at left -40%: 375% of its own width lands it at left 110%.
+    expect(moments).toMatch(/to\s*\{\s*transform:\s*translateX\(375%\);\s*\}/);
+    const band = rule(read("ink.css"), ".ip-land-sweep::after");
+    expect(decl(band, "left")).toBe("-40%");
+    expect(decl(band, "width")).toBe("40%");
+  });
+});
+
 describe("motion.ts one-offs (#25)", () => {
   it("DUR and EASE are the motion tokens of tokens.css", async () => {
     const { DUR, EASE } = await import("./motion.js");
