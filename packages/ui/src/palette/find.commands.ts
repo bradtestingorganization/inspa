@@ -1,7 +1,7 @@
 /**
  * Find rows of the omnibar (#1357, ui-revamp §11.2): the page's layers and the design tokens.
  * Screens and components are Find rows too; they come from `navigation.commands.ts`.
- * Both lists are null while the omnibar is closed, so nothing is built until it opens.
+ * The commands are built only while the omnibar is open (app/PaletteLayer.tsx), so no row is made until it opens.
  */
 import type { Command } from "../commands.js";
 import type { LayerNode } from "../protocol.js";
@@ -14,7 +14,7 @@ function where(src: string): string {
 }
 
 export interface LayerCommandsCtx {
-  /** The layers of the page on the canvas; null while the omnibar is closed or the tree hasn't arrived. */
+  /** The layers of the page on the canvas; null until the tree arrives. */
   findLayers: readonly LayerNode[] | null;
   selectNode: (id: string) => void;
 }
@@ -52,7 +52,7 @@ export function layerCommands(ctx: LayerCommandsCtx): Command[] {
 }
 
 export interface TokenCommandsCtx {
-  /** The design tokens; null while the omnibar is closed or they haven't loaded. */
+  /** The design tokens; null until they load. */
   findTokens: readonly Token[] | null;
   /** Show the token in the Tokens list. */
   showToken: (name: string) => void;

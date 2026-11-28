@@ -163,7 +163,7 @@ import { usePresenceFrames } from "./app/usePresence.js";
 import { LeftPanel } from "./shell/LeftPanel.js";
 import { type CanvasMode, CanvasArea, type LandedEdit } from "./shell/CanvasArea.js";
 import { RightPanel } from "./shell/RightPanel.js";
-import { CheatSheet, CommandPalette, useShortcuts } from "./CommandPalette.js";
+import { CheatSheet, useShortcuts } from "./CommandPalette.js";
 import { perfMark } from "./perf.js";
 import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
 import { appCommands, type AppCommandContext } from "./palette/index.js";
@@ -175,13 +175,14 @@ import { useRecipes } from "./app/useRecipes.js";
 import { useRequestStates } from "./app/useRequestStates.js";
 import { useInsert } from "./app/useInsert.js";
 import { useInstanceProps } from "./app/useInstanceProps.js";
+import { PaletteLayer } from "./app/PaletteLayer.js";
 import { useLayers } from "./app/useLayers.js";
 import { useMentions } from "./app/useMentions.js";
 import { useNotes } from "./app/useNotes.js";
 import { useOmnibar } from "./app/useOmnibar.js";
 import { usePages } from "./app/usePages.js";
 import { usePanels } from "./app/usePanels.js";
-import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
+import { useViewApi, useViewEffect, ViewScope, ViewSlice } from "./stores/viewStore.js";
 import { useViewport } from "./app/useViewport.js";
 import { chainOf, useSessionHistory } from "./app/useSessionHistory.js";
 import { useSetup } from "./app/useSetup.js";
@@ -396,8 +397,10 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   // The agent controls' scope chip sits in the composer, which is built before the controls hook runs (Ink v8).
   const controlsMenuRef = useRef<ReactNode>(null);
   const [tourDemo, setTourDemo] = useState(false);
-  /** The agent's activity pane (Ink v8): the session's runs as the agent's terminal shows them. */
-  const activityOpen = useView((s) => s.activityOpen);
+  /**
+   * The agent's activity pane (Ink v8): the session's runs as the agent's terminal shows them. Only the top bar's
+   * button and the pane read whether it is open (`ViewSlice` below), so toggling it doesn't render the editor (#15).
+   */
   const setActivityOpen = viewApi.getState().setActivityOpen;
   const landedSeq = useRef(0);
   // #1509: the last failed edit, shown on the live mark (and as a banner when it blocks every edit).
@@ -567,9 +570,13 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const sessionId = session?.id ?? null;
   /** Drag to reorder (#340): a drop or ⌘/Ctrl+Alt+↑/↓ in the app (see `reorderRef.current` below). */
   const reorderRef = useRef<(msg: ReorderPreviewMessage) => void>(() => {});
-  /** Command palette / cheat sheet (#270): the view store's open menu. */
-  const overlayUi = useView((s) => s.menu);
+  /**
+   * Command palette / cheat sheet (#270): the view store's open menu. The editor doesn't subscribe to it (#15): the
+   * menus render themselves (`PaletteLayer`, `ViewSlice`), and keys and effects read it when they run. A key the
+   * palette handles itself (Enter, Esc) comes from inside its dialog, which the shortcuts and Esc below skip.
+   */
   const setOverlayUi = viewApi.getState().setMenu;
+  const menuOpen = () => viewApi.getState().menu !== null;
   const keyRef = useRef<(e: KeyLike) => boolean>(() => false);
   /** Peek before (#1369): the held state, for the message handler. */
   const peekRef = useRef<{ release: () => void }>({ release: () => {} });
@@ -862,7 +869,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
 
   /** A short note over the canvas: a structure edit that was refused, a tree move that went nowhere. */
   const [structureNote, setStructureNote] = useState<string | null>(null);
-  const layers = useLayers({ send, selection, multi, showLeft, overlayUi, setStructureNote });
+  const layers = useLayers({ send, selection, multi, showLeft, setStructureNote });
   const { layerTree, selectedNode, setSelectedNode, selectedNodes, setSelectedNodes, selectNode, hoverNode, findRequest } = layers;
   useEffect(() => {
     if (!appOrigin) return;
@@ -959,7 +966,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const leaveFullRef = useRef<(() => void) | null>(null);
   leaveFullRef.current = full && onFull ? () => onFull(false) : null;
   const hasOverlayRef = useRef(false);
-  hasOverlayRef.current = !!overlayUi || !!compare || handoffOpen || sessionsOpen || view !== "app" || !!stepDiff;
+  hasOverlayRef.current = !!compare || handoffOpen || sessionsOpen || view !== "app" || !!stepDiff;
   // Esc on the board (#521) closes the board, back to the live app; never the editor. The board's own
   // dialogs (full screen, compare, combine) take their Esc first.
   const boardEsc = useRef(false);
@@ -977,7 +984,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   useEffect(() => {
     if (!onCanvas || hasSelection) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || hasOverlayRef.current) return;
+      if (e.key !== "Escape" || e.defaultPrevented || hasOverlayRef.current || menuOpen()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (t?.closest?.("[role=dialog]") || document.querySelector("[role=dialog]")) return;
@@ -2315,7 +2322,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const tidyUi = useTidy({ multiOn, multi, inspectorTokens, selectedNodes, layerTree, computed, selectedKeys, pending, stressRef, runEdit, sessionId });
   const { tidyOk, tidyIn, tidyToken, setTidyPick, tidyUp } = tidyUi;
 
-  const mentions = useMentions({ loadTokens, catalog, sessionId, overlayUi, prompt, setPrompt, inputRef, historyAt, caretAfter });
+  const mentions = useMentions({ loadTokens, catalog, sessionId, prompt, setPrompt, inputRef, historyAt, caretAfter });
   const { mention, setMention, mentionActive, setMentionActive, mentionTokens, mentionItems, syncMention, pickMention, mentionKey } = mentions;
 
   // Insert a token reference at the caret (or the end), keeping the caret after it.
@@ -2496,20 +2503,24 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     }
     return runShortcutHandler(shortcutHandlers, id);
   };
-  keyRef.current = useShortcuts(overlayUi ? (id) => (id === "palette" || id === "cheatsheet" ? runShortcut(id) : false) : runShortcut);
+  // An open menu takes every shortcut but its own toggles.
+  keyRef.current = useShortcuts((id) => (!menuOpen() || id === "palette" || id === "cheatsheet" ? runShortcut(id) : false));
   // The catalog, for "open a component", once the palette first opens.
-  useEffect(() => {
-    // Also once something is selected: "Show in library" needs to know the components (#338).
-    if ((overlayUi !== "palette" && !selection) || catalog || !loadComponents) return;
-    let live = true;
-    loadComponents().then(
-      (list) => live && setCatalog(list),
-      () => live && setCatalog([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [overlayUi, catalog, loadComponents, !!selection]);
+  // Also once something is selected: "Show in library" needs to know the components (#338).
+  useViewEffect(
+    (s) => (s.menu === "palette" || hasSelection) && !catalog && !!loadComponents,
+    () => {
+      let live = true;
+      loadComponents!().then(
+        (list) => live && setCatalog(list),
+        () => live && setCatalog([]),
+      );
+      return () => {
+        live = false;
+      };
+    },
+    [catalog, loadComponents, hasSelection],
+  );
   const notesUi = useNotes({
     api, sessionId, handoffOpen, appUrl, componentView, route, routeField, send, sendTo, broadcast, mode, chooseMode, showRight, selection, multiOn, openRoute, selectSite,
     onTask: (text) => {
@@ -2565,7 +2576,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     if (!blocked) setPrompt("");
   };
   const ticketDraft = useTicketDraft({
-    api, tickets, selection, viewport, iframeRef, route, theme, dataState, session, singleCanvas, routeField, view, overlayUi,
+    api, tickets, selection, viewport, iframeRef, route, theme, dataState, session, singleCanvas, routeField, view,
   });
   const { setCheckItems, openTicket, verbKeysOn } = ticketDraft;
   const verbWheel = useVerbWheel({
@@ -3327,8 +3338,9 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const shortcutHandlers: ShortcutHandlers = collectSlices(features, "shortcuts", "shortcut");
   anyFrameHandlers.current = collectSlices(features, "onAnyFrameMessage", "any-frame message");
   messageHandlers.current = collectSlices(features, "onMessage", "message");
-  // Palette commands live in palette/*.commands.ts (#527); the features supply their context.
-  const commands = appCommands(collectSlices(features, "commands", "palette context field"));
+  // Palette commands live in palette/*.commands.ts (#527); the features supply their context, and PaletteLayer builds
+  // the commands from it while the palette is open.
+  const commandContext: AppCommandContext = collectSlices(features, "commands", "palette context field");
 
   const historyCtl = { session: sessionApi, canUndo, canRedo: !!canRedo, undoing, busy: pending || historyBusy, onUndo: undoAny, onRedo: redoAny };
   // The left panel renders only when what it shows changes (shell/LeftPanel.tsx), so its footer is kept between renders.
@@ -3347,7 +3359,9 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       notices={notices}
       topBar={
         <>
+        <ViewSlice select={(s) => s.activityOpen}>{(activityOpen) => (
         <TopBar
+          activityOpen={activityOpen}
           onCanvas={onCanvas} sessionName={session?.name ?? null} appUrl={appUrl} setup={setup}
           onSessions={api.sessionCards && api.sessionAction ? () => setSessionsOpen(true) : undefined}
           componentView={!!componentView}
@@ -3359,7 +3373,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           boardReady={board.kind === "ready"} canHandoffSession={canHandoffSession} onHandOff={handOff}
           settings={settingsUi.gear}
           onPalette={() => setOverlayUi("palette")} onShortcuts={() => setOverlayUi("cheatsheet")}
-          onActivity={() => setActivityOpen((o) => !o)} activityOpen={activityOpen}
+          onActivity={() => setActivityOpen((o) => !o)}
           share={
             <>
               <People people={presenceUi.people} route={componentView ? null : route} onFollow={(r, p) => { openRoute(r); setUndoNote(`On ${p.name}\u2019s screen: ${r}`); }} />
@@ -3369,6 +3383,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           }
           failure={failed ? { failure: failed.failure, busy: pending || historyBusy, onRetry: () => retry(failed.retry), onDismiss: agentFailure.clear } : undefined}
         />
+        )}</ViewSlice>
         <AgentFailureBanner shown={failed} busy={pending || historyBusy} onRetry={() => failed && retry(failed.retry)} onClose={agentFailure.closeBanner} after={composerField} />
         </>
       }
@@ -3395,15 +3410,17 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       center={
         <CanvasArea
           activity={
-            activityOpen ? (
-              <Activity
-                entries={thread.entries}
-                agent={setup?.agent || "agent"}
-                onClose={() => setActivityOpen(false)}
-                onSend={(text) => void submitPrompt({ text, count: 1 })}
-                blocked={target ? null : "Select an element in your app first"}
-              />
-            ) : null
+            <ViewSlice select={(s) => s.activityOpen}>{(open) =>
+              open ? (
+                <Activity
+                  entries={thread.entries}
+                  agent={setup?.agent || "agent"}
+                  onClose={() => setActivityOpen(false)}
+                  onSend={(text) => void submitPrompt({ text, count: 1 })}
+                  blocked={target ? null : "Select an element in your app first"}
+                />
+              ) : null
+            }</ViewSlice>
           }
           composer={composer} undoRedo={<UndoRedo history={historyCtl} />} strips={<>{runStrip}{controlsUi.strip}{dockAsk}</>}
           api={api} variantsClient={boardClient} appUrl={appUrl} appOrigin={appOrigin} route={route} routeField={routeField}
@@ -3446,10 +3463,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           peekLayer={peek.on && "src" in peekTarget && singleCanvas ? <PeekLayer shot={peekTarget} frameStyle={hosted && host ? { width: `${host.w}px`, height: `${host.h}px` } : frameLayout(viewport, zoom).frame} sessionWindow={sessionWindow} sessionOrigin={appOrigin} crop={!!selection} /> : null}
           elementBar={
             // The element bar (in-place editing): the Design tab's options next to the selection, applied at once.
+            // An open menu hides it; only this reads the menu (#15).
             selection && singleCanvas && !componentView ? (
+              <ViewSlice select={(s) => s.menu !== null}>{(menuShown) => (
               <ElementBar
                 selection={selection} computed={inspectedStyle} zoom={hosted ? 100 : zoom} loadTokens={inspectorTokens} busy={pending}
-                hidden={pending || multiOn || mode === "off" || noteTool || draw.on || overlayUi !== null || peek.on || selectionLost || !!inserting || !!textSource}
+                hidden={pending || multiOn || mode === "off" || noteTool || draw.on || menuShown || peek.on || selectionLost || !!inserting || !!textSource}
                 onPick={(c) => {
                   setInspected(c.prop, c);
                   setApplySoon((n) => n + 1);
@@ -3462,6 +3481,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
                 onCommand={(cmd) => void runShortcutHandler(shortcutHandlers, cmd)} locked={controlsUi.selectionLocked}
                 {...(canCreateComponent ? { onMakeComponent: openCreateComponent } : {})}
               />
+              )}</ViewSlice>
             ) : null
           }
           pendingDesign={pendingDesign} onApplyDesign={() => void applyDesign()} onDiscardDesign={discardDesign}
@@ -3544,26 +3564,21 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       {preview && (
         <ComponentPreviewSheet state={preview} appUrl={appUrl} onKeep={() => void keepPreview()} onDiscard={() => void discardPreview()} />
       )}
-      {overlayUi === "palette" && (
-        <CommandPalette
-          commands={commands}
-          mac={mac}
-          onClose={() => {
-            setOverlayUi(null);
-            setOmni(null);
-          }}
-          chips={omniChips}
-          {...(omni ? { intent: omni.intent, level: omni.level } : {})}
-          recent={recentPrompts}
-          onAsk={askFromOmnibar}
-          askBlocked={(level, options) => omniBlocked(level, options)}
-          onCreateTicket={(t) => openTicket(t.text, t.level)}
-          {...(api.openIssues && api.sessionAction ? { issues: { load: () => api.openIssues!(), start: (i: OmnibarIssue) => void startFromIssue(i) } } : {})}
-        />
-      )}
+      <PaletteLayer
+        commands={() => appCommands(commandContext)}
+        mac={mac}
+        onClosed={() => setOmni(null)}
+        chips={omniChips}
+        {...(omni ? { intent: omni.intent, level: omni.level } : {})}
+        recent={recentPrompts}
+        onAsk={askFromOmnibar}
+        askBlocked={(level, options) => omniBlocked(level, options)}
+        onCreateTicket={(t) => openTicket(t.text, t.level)}
+        {...(api.openIssues && api.sessionAction ? { issues: { load: () => api.openIssues!(), start: (i: OmnibarIssue) => void startFromIssue(i) } } : {})}
+      />
       {ticketDraft.sheet}
       {wheel.layer}
-      {overlayUi === "cheatsheet" && <CheatSheet mac={mac} onClose={() => setOverlayUi(null)} />}
+      <ViewSlice select={(s) => s.menu === "cheatsheet"}>{(open) => open && <CheatSheet mac={mac} onClose={() => setOverlayUi(null)} />}</ViewSlice>
       {controlsUi.dialog}
       {structure.createDialog}
       {handoffOpen && session && api.sessionHandoff && (
