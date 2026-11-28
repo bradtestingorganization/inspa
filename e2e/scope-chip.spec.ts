@@ -4,7 +4,7 @@
 // this size and below, padding → Apply styles → PageHeader.css gets the rule inside the `@media (max-width: 480px)`
 // the chip named. Clicking the chip goes to the Apply at row.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

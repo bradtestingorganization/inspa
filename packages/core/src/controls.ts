@@ -8,6 +8,8 @@
  *    selection is locked is refused before the agent starts; every other edit is told to leave them alone.
  *  - `askFirst`: the editor holds each landed change for Keep or Discard (the UI's part; stored here so it sticks).
  *    `true` holds everything, as before; old files with only this boolean keep working.
+ *  - `visualOnly` (#239, default true): every edit prompt carries the Visual only rule (`describeHouseRules` in
+ *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`). False turns the rule off.
  *  - `approval` (#142, master doc › Ask first): which agent runs stop for approval before they land: more than
  *    `maxFiles` files changed, a new dependency in `package.json`, or a change to a locked element. Such a run is
  *    kept on its own ref until it is approved or rejected (`guardrails/ask-first.ts`, `session/held-runs.ts`).
@@ -28,6 +30,8 @@ export interface AgentControls {
   /** Locked elements, as `file:line` (root-relative, forward slashes). */
   locks: string[];
   askFirst: boolean;
+  /** Visual only (#239): agent changes are kept to classNames, styles, tokens and JSX structure. Default true. */
+  visualOnly: boolean;
   /** Ask first (#142): when a run stops for approval instead of landing. */
   approval: AskFirstRules;
 }
@@ -47,7 +51,7 @@ export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 5, newDependencies: 
 /** The highest `maxFiles` a write takes. */
 export const MAX_ASK_FIRST_FILES = 1000;
 
-export const DEFAULT_CONTROLS: AgentControls = { scope: "component", locks: [], askFirst: false, approval: { ...DEFAULT_ASK_FIRST } };
+export const DEFAULT_CONTROLS: AgentControls = { scope: "component", locks: [], askFirst: false, visualOnly: true, approval: { ...DEFAULT_ASK_FIRST } };
 
 /** At most this many locks are kept: the prompt names each one. */
 export const MAX_LOCKS = 200;
@@ -63,7 +67,7 @@ function clean(raw: unknown): AgentControls {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const scope = AGENT_SCOPES.includes(o.scope as AgentScope) ? (o.scope as AgentScope) : DEFAULT_CONTROLS.scope;
   const locks = Array.isArray(o.locks) ? [...new Set(o.locks.map((l) => (typeof l === "string" ? lockKey(l) : null)).filter((l): l is string => !!l))].slice(0, MAX_LOCKS) : [];
-  return { scope, locks, askFirst: o.askFirst === true, approval: cleanApproval(o.approval) };
+  return { scope, locks, askFirst: o.askFirst === true, visualOnly: o.visualOnly !== false, approval: cleanApproval(o.approval) };
 }
 
 const isMaxFiles = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_ASK_FIRST_FILES;
@@ -103,6 +107,10 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   if ("askFirst" in p) {
     if (typeof p.askFirst !== "boolean") throw new Error("askFirst must be true or false");
     next.askFirst = p.askFirst;
+  }
+  if ("visualOnly" in p) {
+    if (typeof p.visualOnly !== "boolean") throw new Error("visualOnly must be true or false");
+    next.visualOnly = p.visualOnly;
   }
   if ("approval" in p) {
     const a = p.approval;

@@ -1,6 +1,6 @@
-// A committed git copy of examples/invoices, built once per test file and copied per test (#432).
+// A committed git copy of examples/ledgerly, built once per test file and copied per test (#432).
 //
-// Most CLI integration tests start from "examples/invoices in a fresh git repo". Copying the demo and running
+// Most CLI integration tests start from "examples/ledgerly in a fresh git repo". Copying the demo and running
 // `git init` + `git add` + `git commit` for every test was a large share of their time; copying an already
 // committed template (a plain file copy, .git included) gives each test the same private repo for less.
 //
@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll } from "vitest";
 
-const invoices = fileURLToPath(new URL("../../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../../examples/ledgerly/", import.meta.url));
 
 /** git config for the template: nothing runs in the background to change `.git` while tests copy it. */
 const QUIET_GIT = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", "user.name=t", "-c", "user.email=t@example.com"];
@@ -48,7 +48,7 @@ export function copyTreeWithRetry(
  * Register beforeAll/afterAll hooks in the current scope and return `fresh()`, which makes a new temp directory
  * (named `<prefix>…`) holding its own committed copy of the demo, and returns its path. The caller removes it.
  */
-export function useInvoicesRepo(prefix: string): () => string {
+export function useLedgerlyRepo(prefix: string): () => string {
   let templateDir: string | undefined;
   beforeAll(() => {
     templateDir = mkdtempSync(join(tmpdir(), `${prefix}tpl-`));
@@ -69,7 +69,7 @@ export function useInvoicesRepo(prefix: string): () => string {
     if (templateDir) rmSync(templateDir, { recursive: true, force: true });
   });
   return () => {
-    if (!templateDir) throw new Error("useInvoicesRepo(): call fresh() inside a test or hook");
+    if (!templateDir) throw new Error("useLedgerlyRepo(): call fresh() inside a test or hook");
     const dir = mkdtempSync(join(tmpdir(), prefix));
     copyTreeWithRetry(templateDir, dir);
     return dir;

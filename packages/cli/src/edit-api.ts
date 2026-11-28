@@ -548,6 +548,8 @@ export function createEditApi(opts: EditApiOptions) {
           elapsedMs: Date.now() - started,
           ...(last.usage ? { usage: last.usage } : {}),
           ...(last.timing ? { timing: last.timing } : {}),
+          // #239: the change touches logic; the hand-off flags the step "Behaviour change".
+          ...(last.behaviourChange ? { behaviourChange: last.behaviourChange } : {}),
         }).then(
           async (cp) => {
             thread.setStep(threadId, cp.at);

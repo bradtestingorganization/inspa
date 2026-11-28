@@ -4,7 +4,7 @@
 // edit context (the /api/edit NDJSON "context" event) lists the mark with that file and line; the
 // marks clear after send and the thread entry keeps the annotated screenshot.
 //
-// Runs against a throwaway copy of examples/invoices (see helpers.ts), never the checked-in demo.
+// Runs against a throwaway copy of examples/ledgerly (see helpers.ts), never the checked-in demo.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";

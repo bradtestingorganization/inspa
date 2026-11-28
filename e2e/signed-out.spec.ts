@@ -1,6 +1,6 @@
 // Playwright project `signed-out` (derived from this file, see e2e/projects.mjs): agent sign-in is asked at the first prompt, not at startup (#1453); starts `inspa` itself, twice
 //
-// E2E for #1453, on throwaway copies of examples/invoices:
+// E2E for #1453, on throwaway copies of examples/ledgerly:
 // (#1633: keyboard-only steps, one fix wording, Check again acts on the status it reads.)
 // 1. The Claude agent selected and an empty home folder (so it is not signed in): `inspa` prints nothing
 //    about sign-in and the UI shows nothing about it; selecting an element, the Inspector and one direct

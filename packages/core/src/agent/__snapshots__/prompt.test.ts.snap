@@ -52,6 +52,11 @@ Do not touch other components, pages or shared tokens.
 The designer attached a reference image (above) as visual context for this request,
 e.g. "make this look like this". Match what they show using the project's components and tokens; do not save the images into the project.
 
+Visual only (inspa's built-in house rule for this project): change how things look, not how they work.
+- You may change classNames and the class strings in cn() / clsx(), inline styles, CSS and CSS Module files, design tokens, text, and the JSX structure (add, remove, wrap or reorder elements).
+- Do not change behaviour: no new or changed hooks, state, event handlers, conditions, data fetching, sorting or filtering, props other than className and style, imports of anything but stylesheets and images, or dependencies in package.json.
+- If the request needs a behaviour change, make the visual part only and say in your summary what logic it would also need. Inspa flags any logic change as a "Behaviour change" for the reviewing engineer.
+
 The designer dropped in a new asset and Inspa has already added it to the project at src/assets/logo.svg.
 Use that file on the selected element as the request says (e.g. as its icon or image). Do not move, rename, copy or recreate it.
 Import it: import logo from "./assets/logo.svg";

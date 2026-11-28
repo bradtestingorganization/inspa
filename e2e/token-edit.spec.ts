@@ -5,7 +5,7 @@
 // changes live before anything is written → Cancel puts it back → Edit again → Keep writes the tokens file
 // as one History step and the button keeps the new colour after hot reload → Undo restores the old value.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

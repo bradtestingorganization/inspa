@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Canvas startup / screen-loading harness (founder: "increase performance on loading screens").
 //
-// Starts its own `inspa` on a throwaway copy of examples/invoices with a 16-screen canvas, twice on the same copy:
+// Starts its own `inspa` on a throwaway copy of examples/ledgerly with a 16-screen canvas, twice on the same copy:
 //   cold: a fresh project (no screenshots on disk), then
 //   warm: inspa restarted on the same project (what a second `inspa` start finds on disk), each in a fresh browser.
 // Per run it records, from the moment the CLI is spawned (`cli`) and from the page's navigation (the rest):
@@ -69,7 +69,7 @@ function git(cwd, ...a) {
 function makeCopy() {
   const dir = mkdtempSync(join(product, "examples", ".perf-load-"));
   const skip = new Set(["node_modules", "dist", ".inspa"]);
-  cpSync(join(product, "examples", "invoices"), dir, { recursive: true, filter: (src) => !skip.has(basename(src)) });
+  cpSync(join(product, "examples", "ledgerly"), dir, { recursive: true, filter: (src) => !skip.has(basename(src)) });
   // Its own dev server on a spare port: on 5173 the CLI would attach to whatever dev server is already there.
   const cfg = join(dir, "vite.config.ts");
   writeFileSync(cfg, readFileSync(cfg, "utf8").replace("defineConfig({", `defineConfig({ server: { port: ${DEV_PORT}, strictPort: true },`));

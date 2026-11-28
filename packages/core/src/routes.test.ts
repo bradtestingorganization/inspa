@@ -15,7 +15,7 @@ import {
   nextPagesRoutePath,
 } from "./routes.js";
 
-const EXAMPLE = fileURLToPath(new URL("../../../examples/invoices", import.meta.url));
+const EXAMPLE = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
 
 const dirs: string[] = [];
 function project(files: Record<string, string>): string {

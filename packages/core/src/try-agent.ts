@@ -1,6 +1,6 @@
 /**
  * try-agent: a one-command manual trial of an agent adapter on a throwaway
- * copy of the demo app (`examples/invoices`). Used to check the real Claude
+ * copy of the demo app (`examples/ledgerly`). Used to check the real Claude
  * adapter by hand; CI runs it with the FakeAgent. It never edits the real demo.
  *
  * Steps: copy the demo to a temp dir → `git init` + commit → run the adapter on
@@ -17,8 +17,8 @@ import type { AgentAdapter, AgentEvent, EditContext, EditResult } from "./agent/
 import { buildContext, toEditContext } from "./context.js";
 import { resolveInside } from "./agent/paths.js";
 
-/** `product/examples/invoices`, resolved from `packages/core/{src,dist}/`. */
-export const DEFAULT_DEMO_DIR = fileURLToPath(new URL("../../../examples/invoices", import.meta.url));
+/** `product/examples/ledgerly`, resolved from `packages/core/{src,dist}/`. */
+export const DEFAULT_DEMO_DIR = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
 /** The element tried when no `--file` is given. */
 export const DEFAULT_FILE = "src/billing/InvoiceTable.tsx";
 /** Never copied into the temp project. */
