@@ -73,6 +73,7 @@ describe("raw colours outside the token files (#127)", () => {
     expect(first.code).toBe(1);
     expect(first.err).toContain(`packages/ui/src/draw.css: 1 raw colours, ${ALLOW_FILE} still says 3`);
     expect(first.err).toContain("--update");
+    expect(first.err).toContain("any lane may commit this");
     expect(run(root, "--update").code).toBe(0);
     expect(JSON.parse(readFileSync(join(root, ALLOW_FILE), "utf8"))).toEqual({ "packages/ui/src/draw.css": 1 });
     expect(run(root).code).toBe(0);
@@ -131,5 +132,19 @@ describe("raw colours outside the token files (#127)", () => {
       "5:rgb(1",
       "5:#abc",
     ]);
+  });
+
+  it("skips TS lines an allow-raw-hex comment marks as data, but not CSS or a bare marker", () => {
+    const ts = [
+      'const a = { "slate-50": "#f8fafc" }; // allow-raw-hex: Tailwind palette data',
+      "// allow-raw-hex: eyedropper fallback, not a style",
+      'const b = "#0a0";',
+      'const c = "#1a1";',
+      'const d = "#2b2"; // allow-raw-hex:',
+      'const e = "#3c3"; /* allow-raw-hex: guardrail outline data */',
+    ].join("\n");
+    expect(scanText("packages/core/src/tailwind/theme.ts", ts).map((f) => `${f.line}:${f.match}`)).toEqual(["4:#1a1", "5:#2b2"]);
+    const css = ".a { color: #fff; /* allow-raw-hex: no */ }";
+    expect(scanText("packages/ui/src/a.css", css).map((f) => f.match)).toEqual(["#fff"]);
   });
 });

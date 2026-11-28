@@ -6,11 +6,15 @@
 //   - in `*.css` files (comments are skipped: they hold issue numbers such as `(#127)`), and
 //   - in the string and template literals of `*.ts` / `*.tsx` files (where inline styles live). There an all-digit
 //     3 or 4 character match (`"see #184"`) is an issue reference, not a colour, and does not count.
+// Data, not style (a TS/TSX line only): a colour that is data and can never be a token, such as a palette table, says
+// so in its own file with an `allow-raw-hex: <reason>` comment, on the same line or alone on the line above:
+//     "slate-50": "#f8fafc", // allow-raw-hex: Tailwind palette data, not a style
 // Where: `packages/` and `apps/`, except the token files (TOKEN_FILES), tests, fixtures, and built or installed output.
 //
 // The ratchet: `scripts/raw-hex.allow.json` holds today's offenders as `{ "file": count }`. Lint fails when a file
 // has more raw colours than its count, when a file not in the list has any, and when a file has fewer than its
-// count (so the list only ever goes down: run `node scripts/lint-raw-hex.mjs --update` to lower it, and commit it).
+// count (so the list only ever goes down: run `node scripts/lint-raw-hex.mjs --update` to lower it, and commit it; any
+// lane may commit a lowered list, docs/ownership.md).
 // `--update` only lowers counts and drops files; it refuses while a file is over. `--update --force` writes the
 // counts as they are (for the platform lane, e.g. when the token files move; say why on the PR).
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +33,7 @@ export const TOKEN_FILES = ["packages/ui/src/tokens.css", "packages/ui/src/theme
 const KIT_TOKEN_FILE = /^packages\/kit\/(?:.*\/)?tokens[^/]*\.css$/;
 
 export const ALLOW_FILE = "scripts/raw-hex.allow.json";
-const HINT = `use a token (var(--...)) from ${TOKEN_FILES[0]}; raw colours belong only in the token files`;
+const HINT = `use a token (var(--...)) from ${TOKEN_FILES[0]}; raw colours belong only in the token files (a colour in TS that is data, not a style, can carry an \`allow-raw-hex: <reason>\` comment)`;
 
 const SKIP_DIRS = new Set([
   "node_modules", "dist", "build", "coverage", "target", "gen", "test-results", "playwright-report",
@@ -70,6 +74,22 @@ export function scannedFiles(root) {
 // word characters. `url(#id)` is handled by the caller.
 const HEX = /(?<![\w&/-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g;
 const FUNC = /\b(?:rgba?|hsla?)\(\s*[-+.\d]/g;
+
+/** A line comment or block comment that excuses a line's colours as data: `allow-raw-hex: <reason>`. */
+const ESCAPE = /(?:\/\/|\/\*).*\ballow-raw-hex:\s*\S/;
+const ESCAPE_ONLY = /^\s*(?:\/\/|\/\*).*\ballow-raw-hex:\s*\S/;
+
+/** The 1-based line numbers of a TS/TSX text whose colours an `allow-raw-hex:` comment excuses. */
+export function escapedLines(text) {
+  const lines = text.split("\n");
+  const out = new Set();
+  lines.forEach((l, i) => {
+    if (!ESCAPE.test(l)) return;
+    out.add(i + 1);
+    if (ESCAPE_ONLY.test(l)) out.add(i + 2);
+  });
+  return out;
+}
 
 /** The raw colours in one stretch of text, as `{ index, match }` (index into `text`). */
 function colours(text, { issueRefs }) {
@@ -134,7 +154,10 @@ export function scanText(file, text) {
       for (const c of colours(text.slice(start, end), { issueRefs: true })) hits.push({ index: start + c.index, match: c.match });
     }
   }
-  return hits.sort((a, b) => a.index - b.index).map((h) => ({ file, ...at(h.index), match: h.match }));
+  const sorted = hits.sort((a, b) => a.index - b.index).map((h) => ({ file, ...at(h.index), match: h.match }));
+  if (file.endsWith(".css")) return sorted;
+  const escaped = escapedLines(text);
+  return escaped.size ? sorted.filter((h) => !escaped.has(h.line)) : sorted;
 }
 
 /** Scans every file under `root` the check reads. */
@@ -182,7 +205,7 @@ export function report({ over, fresh, under }) {
     for (const f of findings) out.push(`  ${where(f)}`);
   }
   for (const { file, count, allowed } of under) {
-    out.push(`${file}: ${count} raw colours, ${ALLOW_FILE} still says ${allowed}: good, now lower it with \`node scripts/lint-raw-hex.mjs --update\` and commit the file`);
+    out.push(`${file}: ${count} raw colours, ${ALLOW_FILE} still says ${allowed}: good, now lower it with \`node scripts/lint-raw-hex.mjs --update\` and commit the file (any lane may commit this, docs/ownership.md)`);
   }
   return out;
 }
