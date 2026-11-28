@@ -6,11 +6,15 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DESIGN_README,
+  DRAFTS_PATH,
   designWorkspaceDir,
   draftDir,
   ensureDesignWorkspace,
   findDesignWorkspace,
   isDraftName,
+  proposalDraftFiles,
+  proposalDraftName,
+  screenDraftFile,
 } from "./design-workspace.js";
 import { ensureScratchDir } from "./scratch.js";
 
@@ -92,5 +96,45 @@ describe("draft names", () => {
   it("draftDir is inspa/drafts/<name> and throws on a bad name", () => {
     expect(draftDir(dir, "welcome")).toBe(path.join(dir, "inspa", "drafts", "welcome"));
     expect(() => draftDir(dir, "../../etc")).toThrow(/draft name/);
+  });
+});
+
+describe("draft files for prototypes and proposals (#28)", () => {
+  it("puts a prototype screen at inspa/drafts/<slug>/A.tsx", () => {
+    expect(DRAFTS_PATH).toBe("inspa/drafts");
+    expect(screenDraftFile("welcome")).toBe("inspa/drafts/welcome/A.tsx");
+    expect(screenDraftFile("pricing-v2")).toBe("inspa/drafts/pricing-v2/A.tsx");
+  });
+
+  it("refuses a prototype slug that could leave the folder", () => {
+    for (const bad of ["../x", "Welcome", "a/b", "", "-x"]) expect(() => screenDraftFile(bad)).toThrow(/Not a draft name/);
+  });
+
+  it("names a proposal's folder in kebab case, as the master doc does", () => {
+    expect(proposalDraftName("StatCardDense")).toBe("stat-card-dense");
+    expect(proposalDraftName("Card")).toBe("card");
+    expect(proposalDraftName("HTMLBox")).toBe("html-box");
+    expect(proposalDraftName("HtmlBox")).toBe("html-box");
+    expect(proposalDraftName("Card2")).toBe("card2");
+    expect(proposalDraftName("Card2Wide")).toBe("card2-wide");
+  });
+
+  it("has no folder for a non-PascalCase or too-long name", () => {
+    for (const bad of ["card", "stat-card", "../X", "", "A_B"]) expect(proposalDraftName(bad)).toBeUndefined();
+    expect(proposalDraftName("Ab".repeat(33))).toBeUndefined(); // 66 characters, a 98-character folder
+    expect(() => proposalDraftFiles("card")).toThrow(/draft folder/);
+  });
+
+  it("keeps a proposal's component and sidecar together in its draft folder", () => {
+    expect(proposalDraftFiles("StatCardDense")).toEqual({
+      dir: "inspa/drafts/stat-card-dense",
+      file: "inspa/drafts/stat-card-dense/StatCardDense.tsx",
+      meta: "inspa/drafts/stat-card-dense/StatCardDense.json",
+    });
+  });
+
+  it("agrees with draftDir for the same name", () => {
+    expect(path.join(dir, screenDraftFile("welcome"))).toBe(path.join(draftDir(dir, "welcome"), "A.tsx"));
+    expect(path.join(dir, proposalDraftFiles("StatCardDense").dir)).toBe(draftDir(dir, "stat-card-dense"));
   });
 });
