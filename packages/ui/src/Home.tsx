@@ -33,7 +33,7 @@ import { scratchLeftOut } from "./scratchModel.js";
 import { SessionHandoffSheet } from "./SessionHandoff.js";
 import { SessionsSheet } from "./SessionsView.js";
 import { changedRoutesOf } from "./sessionScreens.js";
-import { Canvas, type CanvasProps, type HostedFrame } from "./Canvas.js";
+import { Canvas, type HostedFrame } from "./Canvas.js";
 import { readFullScreen, writeFullScreen } from "./focusFull.js";
 import { layoutFromRoutes } from "./canvasAutoLayout.js";
 import type { FirstRunInfo } from "./CanvasFirstRun.js";
@@ -117,8 +117,8 @@ function zoomHosted(c: Camera, pct: number): Camera {
 
 /**
  * The canvas home view. It opens the view scope (stores/viewStore.tsx) that keeps the canvas camera, so the camera
- * survives a trip to an editor; the canvas and the focused editor read it in slices, and Home itself never renders
- * again for a pan or a zoom.
+ * survives a trip to an editor; the canvas and the focused editor read it in slices (the canvas reads its camera
+ * itself), and Home itself never renders again for a pan or a zoom.
  */
 export function Home(props: HomeProps) {
   return (
@@ -126,13 +126,6 @@ export function Home(props: HomeProps) {
       <HomeView {...props} />
     </ViewScope>
   );
-}
-
-/** The canvas, on the home view's camera: only this renders again when the camera moves. */
-function CameraCanvas(props: Omit<CanvasProps, "camera" | "onCamera">) {
-  const camera = useView((s) => s.camera);
-  const setCamera = useView((s) => s.setCamera);
-  return <Canvas {...props} camera={camera} onCamera={setCamera} />;
 }
 
 /** A screen's editor focused on the canvas, given the camera's zoom in percent: it renders again only when that changes. */
@@ -638,7 +631,7 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
     <ScreenTitlesContext.Provider value={titles}>
     <div className="ip-focus-stack" data-focused={focusScreen ? "" : undefined}>
     {splash !== "off" && <Splash label="Opening the canvas…" leaving={splash === "leaving"} {...(splash === "on" ? { onSkip: () => setSplash("leaving") } : {})} />}
-    <CameraCanvas
+    <Canvas
       arrive={arriving}
       {...(session && api.sessionAction ? { onChangeAct: actOnSession } : {})}
       arriveHeld={splash === "on"}

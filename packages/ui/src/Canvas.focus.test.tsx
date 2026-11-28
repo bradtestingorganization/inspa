@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAMERA_SETTLE_MS, Canvas } from "./Canvas.js";
 import { type Camera, defaultDoc, type WorkspaceDoc } from "./canvasModel.js";
 import { PROTOCOL_VERSION } from "./protocol.js";
+import { createViewStore, ViewScope } from "./stores/viewStore.js";
 
 afterEach(cleanup);
 
@@ -15,29 +16,37 @@ type Hosting = { id: string; src?: string | null; area?: () => DOMRect | null; f
 let setHosting: (h: Hosting) => void = () => undefined;
 let camera: Camera | null = null;
 
+/** The canvas's view store, starting at `start`: `camera` follows the store's camera, `cameraSets` counts its changes. */
+function watchCamera(start: Camera) {
+  const store = createViewStore({ camera: start });
+  camera = start;
+  store.subscribe((s, prev) => {
+    if (s.camera === prev.camera) return;
+    cameraSets++;
+    camera = s.camera;
+  });
+  return store;
+}
+
 function Harness({ initial }: { initial?: WorkspaceDoc }) {
   const [doc, setDoc] = useState(initial ?? defaultDoc());
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
+  const [store] = useState(() => watchCamera({ x: 0, y: 0, zoom: 0.5 }));
   const [hosting, set] = useState<Hosting>(null);
   setHosting = set;
-  camera = cam;
   return (
-    <Canvas
-      appUrl={APP}
-      doc={doc}
-      onChange={setDoc}
-      camera={cam}
-      onCamera={(c) => {
-        cameraSets++;
-        setCam(c);
-      }}
-      routes={[]}
-      onOpen={vi.fn()}
-      hosting={hosting}
-      onHost={(h) => {
-        handedSize = h ? { w: h.w, h: h.h } : null;
-      }}
-    />
+    <ViewScope store={store}>
+      <Canvas
+        appUrl={APP}
+        doc={doc}
+        onChange={setDoc}
+        routes={[]}
+        onOpen={vi.fn()}
+        hosting={hosting}
+        onHost={(h) => {
+          handedSize = h ? { w: h.w, h: h.h } : null;
+        }}
+      />
+    </ViewScope>
   );
 }
 let cameraSets = 0;

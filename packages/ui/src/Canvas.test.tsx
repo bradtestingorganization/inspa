@@ -1,3 +1,4 @@
+import { ViewScope } from "./stores/viewStore.js";
 import { readCss } from "./test/css.js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
@@ -7,28 +8,27 @@ import { Canvas } from "./Canvas.js";
 import { layoutFromRoutes } from "./canvasAutoLayout.js";
 import type { FirstRunInfo } from "./CanvasFirstRun.js";
 import { loadOutlinePrefs, OUTLINE_PREFS_KEY } from "./CanvasOutline.js";
-import { type Camera, defaultDoc, type Screen, type WorkspaceDoc } from "./canvasModel.js";
+import { defaultDoc, type Screen, type WorkspaceDoc } from "./canvasModel.js";
 import type { OmnibarAsk } from "./palette/omnibar.js";
 
 function Harness({ onOpen, onSave, mainUrl, onNeedMain, initial, onAsk }: { onOpen: (s: Screen) => void; onSave: (d: WorkspaceDoc) => void; mainUrl?: string | null; onNeedMain?: () => void; initial?: WorkspaceDoc; onAsk?: (ask: OmnibarAsk, screen: Screen | null) => void }) {
   const [doc, setDoc] = useState(initial ?? defaultDoc());
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
   return (
-    <Canvas
-      appUrl="http://localhost:5173/"
-      doc={doc}
-      onChange={(d) => {
-        setDoc(d);
-        onSave(d);
-      }}
-      camera={cam}
-      onCamera={setCam}
-      routes={[{ path: "/settings", label: "Settings", dynamic: false, source: "router", file: "a.tsx", line: 1 }]}
-      onOpen={onOpen}
-      mainUrl={mainUrl ?? null}
-      {...(onNeedMain ? { onNeedMain } : {})}
-      {...(onAsk ? { onAsk, canNewScreen: true } : {})}
-    />
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas
+        appUrl="http://localhost:5173/"
+        doc={doc}
+        onChange={(d) => {
+          setDoc(d);
+          onSave(d);
+        }}
+        routes={[{ path: "/settings", label: "Settings", dynamic: false, source: "router", file: "a.tsx", line: 1 }]}
+        onOpen={onOpen}
+        mainUrl={mainUrl ?? null}
+        {...(onNeedMain ? { onNeedMain } : {})}
+        {...(onAsk ? { onAsk, canNewScreen: true } : {})}
+      />
+    </ViewScope>
   );
 }
 
@@ -456,8 +456,13 @@ describe("the omnibar on the canvas home (#1357)", () => {
   });
 
   it("Ask says why it can't run until the canvas is given a way to ask, then hands over the prompt and the screen", () => {
-    const base = { appUrl: "http://localhost:5173/", doc: two(), onChange: vi.fn(), camera: { x: 0, y: 0, zoom: 0.5 }, onCamera: vi.fn(), routes: [], onOpen: vi.fn() };
-    const { unmount } = render(<Canvas {...base} sessionName="Billing polish" />);
+    const base = { appUrl: "http://localhost:5173/", doc: two(), onChange: vi.fn(), routes: [], onOpen: vi.fn() };
+    const camera = { x: 0, y: 0, zoom: 0.5 };
+    const { unmount } = render(
+      <ViewScope init={{ camera }}>
+        <Canvas {...base} sessionName="Billing polish" />
+      </ViewScope>,
+    );
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(chips()).toEqual(["Billing polish"]);
     fireEvent.change(field(), { target: { value: "zzqq a pricing page" } });
@@ -471,7 +476,11 @@ describe("the omnibar on the canvas home (#1357)", () => {
 
     const onAsk = vi.fn();
     const onCreateTicket = vi.fn();
-    render(<Canvas {...base} onAsk={onAsk} onCreateTicket={onCreateTicket} />);
+    render(
+      <ViewScope init={{ camera }}>
+        <Canvas {...base} onAsk={onAsk} onCreateTicket={onCreateTicket} />
+      </ViewScope>,
+    );
     fireEvent.pointerDown(screen.getAllByTestId("canvas-screen")[1]!);
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     fireEvent.change(field(), { target: { value: "zzqq tighter rows" } });
@@ -494,27 +503,26 @@ const ROUTES: AppRoute[] = ["/dashboard", "/invoices", "/invoices/:id", "/settin
 /** A canvas with its own state, like Home: the document, the camera and the first run. */
 function Board({ initial, zoom = 0.5, onOpen = () => undefined, onSave = () => undefined, options, changedRoutes, firstRun: firstRun0 = null, newScreen, working }: { initial: WorkspaceDoc; zoom?: number; onOpen?: (s: Screen) => void; onSave?: (d: WorkspaceDoc) => void; options?: Record<string, number>; changedRoutes?: string[]; firstRun?: FirstRunInfo | null; newScreen?: boolean; working?: Record<string, string> }) {
   const [doc, setDoc] = useState(initial);
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom });
   const [firstRun, setFirstRun] = useState<FirstRunInfo | null>(firstRun0);
   return (
-    <Canvas
-      appUrl="http://localhost:5173/"
-      doc={doc}
-      onChange={(d) => {
-        setDoc(d);
-        onSave(d);
-      }}
-      camera={cam}
-      onCamera={setCam}
-      routes={ROUTES}
-      onOpen={onOpen}
-      firstRun={firstRun}
-      onFirstRun={setFirstRun}
-      {...(options ? { options } : {})}
-      {...(changedRoutes ? { changedRoutes } : {})}
-      {...(newScreen ? { canNewScreen: true, onAsk: () => undefined } : {})}
-      {...(working ? { working } : {})}
-    />
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom } }}>
+      <Canvas
+        appUrl="http://localhost:5173/"
+        doc={doc}
+        onChange={(d) => {
+          setDoc(d);
+          onSave(d);
+        }}
+        routes={ROUTES}
+        onOpen={onOpen}
+        firstRun={firstRun}
+        onFirstRun={setFirstRun}
+        {...(options ? { options } : {})}
+        {...(changedRoutes ? { changedRoutes } : {})}
+        {...(newScreen ? { canNewScreen: true, onAsk: () => undefined } : {})}
+        {...(working ? { working } : {})}
+      />
+    </ViewScope>
   );
 }
 

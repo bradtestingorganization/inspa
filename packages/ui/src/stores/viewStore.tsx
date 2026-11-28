@@ -13,9 +13,10 @@ import { createStore, type StoreApi } from "zustand/vanilla";
  * in slices (`useView(s => s.rightTab)`), so a change re-renders only the components that read what changed. A
  * selector must return a value from the state or a primitive, never a new object per call.
  *
- * Each owner opens its own scope (`ViewScope`): the canvas home view (its camera), the canvas (its outline tab,
- * palette and screen settings) and each editor (its panels and menus). A scope lives exactly as long as the
- * component that opens it, as the `useState` it replaces did: a screen's editor opens with its panels as new.
+ * Each owner opens its own scope (`ViewScope`): the canvas home view (the camera, and the canvas's outline tab,
+ * palette and screen settings: the canvas lives as long as the home view does) and each editor (its panels and
+ * menus). A scope lives exactly as long as the component that opens it, as the `useState` it replaces did: a
+ * screen's editor opens with its panels as new.
  */
 export interface ViewState {
   /** The canvas camera, kept by the home view so it survives a trip to the editor. Null = fit on first size. */
@@ -119,9 +120,12 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
 
 const ViewContext = createContext<ViewStore | null>(null);
 
-/** Opens a view scope for `children`: a new store per mount, or `store` when given (tests, a caller that keeps one). */
-export function ViewScope({ store, children }: { store?: ViewStore; children: ReactNode }) {
-  const [own] = useState(() => store ?? createViewStore());
+/**
+ * Opens a view scope for `children`: a new store per mount (starting from `init`, read once), or `store` when given
+ * (tests, a caller that keeps one).
+ */
+export function ViewScope({ store, init, children }: { store?: ViewStore; init?: Partial<ViewData>; children: ReactNode }) {
+  const [own] = useState(() => store ?? createViewStore(init));
   return <ViewContext.Provider value={store ?? own}>{children}</ViewContext.Provider>;
 }
 

@@ -3,9 +3,10 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Canvas } from "./Canvas.js";
 import type { CanvasLibrary } from "./CanvasComponentNode.js";
-import { type Camera, defaultDoc, type WorkspaceDoc } from "./canvasModel.js";
+import { defaultDoc, type WorkspaceDoc } from "./canvasModel.js";
 import type { CatalogComponent } from "./components.js";
 import type { OmnibarChip } from "./palette/omnibar.js";
+import { ViewScope } from "./stores/viewStore.js";
 import type { SystemTokensApi } from "./SystemCanvas.js";
 import type { Token } from "./tokens.js";
 
@@ -27,26 +28,25 @@ const BUTTON: CatalogComponent = {
 
 function Harness({ initial, onSave, system, library, chips }: { initial?: WorkspaceDoc; onSave?: (d: WorkspaceDoc) => void; system?: SystemTokensApi; library?: CanvasLibrary; chips?: (c: readonly OmnibarChip[], ask?: (text: string) => void) => void }) {
   const [doc, setDoc] = useState(initial ?? defaultDoc());
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
   return (
-    <Canvas
-      appUrl="http://localhost:5173/"
-      doc={doc}
-      onChange={(d) => {
-        setDoc(d);
-        onSave?.(d);
-      }}
-      camera={cam}
-      onCamera={setCam}
-      routes={[]}
-      onOpen={vi.fn()}
-      {...(system ? { system } : {})}
-      {...(library ? { library } : {})}
-      restingBar={({ chips: c, ask }) => {
-        chips?.(c, ask ? (text) => ask({ text, level: "element", options: 1 }) : undefined);
-        return null;
-      }}
-    />
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas
+        appUrl="http://localhost:5173/"
+        doc={doc}
+        onChange={(d) => {
+          setDoc(d);
+          onSave?.(d);
+        }}
+        routes={[]}
+        onOpen={vi.fn()}
+        {...(system ? { system } : {})}
+        {...(library ? { library } : {})}
+        restingBar={({ chips: c, ask }) => {
+          chips?.(c, ask ? (text) => ask({ text, level: "element", options: 1 }) : undefined);
+          return null;
+        }}
+      />
+    </ViewScope>
   );
 }
 
