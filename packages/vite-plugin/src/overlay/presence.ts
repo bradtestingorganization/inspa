@@ -11,21 +11,74 @@
  * on its own page and puts the cursor at the same spot in it.
  *
  * `inspa:peer-cursors` lists other people's cursors (name, colour, cursor);
- * the overlay draws each as a pointer arrow with a name label in its fixed,
+ * the overlay draws each as the canvas kit's `.k-cursor` (#63, the master
+ * doc's DS-Canvas "Presence" and C08: an svg arrow and the name on a label, in
+ * the person's colour from the fixed set `--person-1..4`) in its fixed,
  * pointer-events: none layer and keeps them in place through scroll, resize
  * and re-renders. `cursors: []` removes them. Names only ever go into
- * `textContent`.
+ * `textContent`. Blue means selected only, so a peer is never drawn blue: a
+ * colour that is one of the set picks it, any other colour gets a slot from
+ * the peer's id (the same on every viewer's screen).
+ *
+ * Motion (docs/polish.md, Teammate cursors: drawn every frame, eased between
+ * updates, spring, never teleport): an update moves the cursor on a spring
+ * (stiffness 500, damping 40) from where it is drawn. The spring runs on the
+ * cursor's offset from its target, so scrolling and layout changes still move
+ * it with the page at once. A new cursor appears where it is. Under
+ * `prefers-reduced-motion: reduce` (read once) updates jump.
  *
  * Cost: one `getBoundingClientRect` per drawn cursor per frame, and element
  * lookups only when a cursor's anchor changes or its element is re-rendered.
  */
 import type { MessageHandlers } from "./features.js";
 import { pointedNode } from "./pointed.js";
+import { KIT_CSS } from "./kit-css.js";
 import { PROTOCOL_VERSION, type PeerCursor, type PointerCursor, type PointerMessage } from "./protocol.js";
 
 const SRC_ATTRIBUTE = "data-inspa-src";
 /** Most peer cursors drawn at once. */
 export const MAX_PEER_CURSORS = 30;
+
+/** The cursor spring (docs/polish.md's motion tokens: cursor { 500, 40 }), unit mass. */
+export const CURSOR_SPRING = { stiffness: 500, damping: 40 } as const;
+/** The arrow's tip in its 16 px svg (the kit's path `M2 1...`): the node is shifted so the tip is on the point. */
+const TIP = { x: 2, y: 1 };
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ARROW_PATH = "M2 1l11 6-5 1.5L6 14z";
+
+/** The fixed person colours (`--person-1..4`), read from the kit's tokens so they cannot drift. */
+export const PERSON_COLOURS: readonly string[] = Array.from(KIT_CSS.matchAll(/--person-(\d+):\s*(#[0-9a-fA-F]{3,8})/g))
+  .sort((a, b) => Number(a[1]) - Number(b[1]))
+  .map((m) => m[2]!.toLowerCase());
+
+/**
+ * Which of the fixed person colours (1-based, the kit's `data-person`) a peer is drawn in: the one its colour names,
+ * else a slot from its id, so every viewer sees the same person in the same colour.
+ */
+export function personSlot(peer: Pick<PeerCursor, "id" | "color">): number {
+  const i = PERSON_COLOURS.indexOf(peer.color.toLowerCase());
+  if (i >= 0) return i + 1;
+  let h = 0;
+  for (let k = 0; k < peer.id.length; k++) h = (h * 31 + peer.id.charCodeAt(k)) >>> 0;
+  return (h % Math.max(1, PERSON_COLOURS.length)) + 1;
+}
+
+/** Advance one cursor's spring by `dt` seconds (small sub-steps, so a slow frame stays stable); settles to exactly 0. */
+export function stepSpring(s: { off: { x: number; y: number }; vel: { x: number; y: number } }, dt: number): void {
+  const { stiffness: k, damping: c } = CURSOR_SPRING;
+  const n = Math.max(1, Math.ceil(dt * 240));
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    for (const a of ["x", "y"] as const) {
+      s.vel[a] += (-k * s.off[a] - c * s.vel[a]) * h;
+      s.off[a] += s.vel[a] * h;
+    }
+  }
+  if (Math.hypot(s.off.x, s.off.y) < 0.25 && Math.hypot(s.vel.x, s.vel.y) < 5) {
+    s.off = { x: 0, y: 0 };
+    s.vel = { x: 0, y: 0 };
+  }
+}
 
 /** A CSS attribute-selector string literal for `v`. */
 const cssString = (v: string) => `"${v.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\a ")}"`;
@@ -82,7 +135,14 @@ interface Drawn {
   el: Element | null;
   key: string;
   node: HTMLDivElement;
-  label: HTMLDivElement;
+  label: HTMLSpanElement;
+  /** Where the cursor was last drawn (client px), null before its first frame. */
+  at: { x: number; y: number } | null;
+  /** The spring: the drawn position minus the target, and its velocity (px/s). */
+  off: { x: number; y: number };
+  vel: { x: number; y: number };
+  /** The peer's position changed since the last frame: ease from `at` to the new target. */
+  retarget: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -99,7 +159,7 @@ export function parsePeers(raw: unknown): PeerCursor[] {
     const peer: PeerCursor = {
       id: id.slice(0, 64),
       name: typeof name === "string" ? name.slice(0, 80) : "",
-      color: typeof color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : "#2B59FF",
+      color: typeof color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : "",
       x: num(x)!,
       y: num(y)!,
     };
@@ -118,7 +178,8 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
   let frame = 0;
   let drawn: Drawn[] = [];
 
-  const raf = (fn: () => void) => (typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : (fn(), 0));
+  const raf = (fn: (now: number) => void) =>
+    typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : (fn(Date.now()), 0);
 
   function flush() {
     frame = 0;
@@ -146,21 +207,46 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
   win.addEventListener("pointermove", onMove, opts);
   win.addEventListener("mouseout", onOut, opts);
 
-  function makeNode(): { node: HTMLDivElement; label: HTMLDivElement } {
+  // Read once (docs/polish.md). Without requestAnimationFrame there is no frame to ease on: updates jump, as under
+  // reduced motion.
+  const reduceMotion = (() => {
+    try {
+      return !!win.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return false;
+    }
+  })();
+  const springs = typeof win.requestAnimationFrame === "function" && !reduceMotion;
+  let springFrame = 0;
+  let lastTick = 0;
+  let stepping = false;
+
+  function makeNode(): { node: HTMLDivElement; label: HTMLSpanElement } {
     const node = doc.createElement("div");
     node.setAttribute("data-inspa-overlay", "peer-cursor");
-    node.style.cssText = "position:absolute;left:0;top:0;width:12px;height:12px;display:none;pointer-events:none;margin:0;padding:0;will-change:transform;";
-    const arrow = doc.createElement("div");
-    // A pointer arrow: a rotated square with one rounded corner, tip at (0, 0).
-    arrow.style.cssText =
-      "position:absolute;left:0;top:0;width:12px;height:12px;margin:0;padding:0;border-radius:0 50% 50% 50%;border:1.5px solid #fff;box-sizing:border-box;box-shadow:0 1px 2px rgba(0,0,0,.35);";
-    const label = doc.createElement("div");
-    label.style.cssText =
-      "position:absolute;left:12px;top:12px;margin:0;padding:1px 6px;border-radius:4px;color:#fff;white-space:nowrap;font:600 11px/16px ui-sans-serif,system-ui,sans-serif;box-shadow:0 1px 2px rgba(0,0,0,.3);";
-    node.append(arrow, label);
+    node.className = "k-cursor";
+    // The kit lays it out and colours it; these inline ones must hold even without its sheet: never catch the
+    // pointer, and the arrow's tip on the point.
+    node.style.cssText = `position:absolute;left:0;top:0;display:none;pointer-events:none;margin:${-TIP.y}px 0 0 ${-TIP.x}px;padding:0;will-change:transform;`;
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    const path = doc.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", ARROW_PATH);
+    svg.append(path);
+    const label = doc.createElement("span");
+    node.append(svg, label);
     layer.append(node);
     return { node, label };
   }
+
+  const samePlace = (a: PeerCursor, b: PeerCursor) =>
+    a.x === b.x &&
+    a.y === b.y &&
+    a.anchor?.src === b.anchor?.src &&
+    a.anchor?.n === b.anchor?.n &&
+    a.anchor?.fx === b.anchor?.fx &&
+    a.anchor?.fy === b.anchor?.fy;
 
   function setPeers(raw: unknown) {
     const peers = parsePeers(raw);
@@ -170,7 +256,8 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
       const key = peer.anchor ? `${peer.anchor.src}\n${peer.anchor.n}` : "";
       let d = old.get(peer.id);
       old.delete(peer.id);
-      if (!d) d = { peer, el: null, key: "\u0000", ...makeNode() };
+      if (!d) d = { peer, el: null, key: "\u0000", at: null, off: { x: 0, y: 0 }, vel: { x: 0, y: 0 }, retarget: false, ...makeNode() };
+      else if (!samePlace(d.peer, peer)) d.retarget = true;
       if (d.key !== key) {
         d.key = key;
         d.el = peer.anchor ? resolveAnchor(doc, peer.anchor) : null;
@@ -178,8 +265,7 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
       d.peer = peer;
       d.node.setAttribute("data-peer-id", peer.id);
       d.node.setAttribute("data-peer-name", peer.name);
-      (d.node.firstChild as HTMLElement).style.background = peer.color;
-      d.label.style.background = peer.color;
+      d.node.setAttribute("data-person", String(personSlot(peer)));
       if (d.label.textContent !== peer.name) d.label.textContent = peer.name;
       next.push(d);
     }
@@ -188,23 +274,60 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
     render();
   }
 
+  /** Where a peer's cursor belongs now (client px): on its anchor element when this page has it, else page coordinates. */
+  function targetOf(d: Drawn): { x: number; y: number } {
+    const { peer } = d;
+    if (peer.anchor && d.el && !d.el.isConnected) d.el = resolveAnchor(doc, peer.anchor);
+    if (peer.anchor && d.el) {
+      const r = d.el.getBoundingClientRect();
+      return { x: r.left + peer.anchor.fx * r.width, y: r.top + peer.anchor.fy * r.height };
+    }
+    return { x: peer.x - (win.scrollX || 0), y: peer.y - (win.scrollY || 0) };
+  }
+
+  const moving = (d: Drawn) => d.off.x !== 0 || d.off.y !== 0 || d.vel.x !== 0 || d.vel.y !== 0;
+
   function render() {
+    let anyMoving = false;
     for (const d of drawn) {
-      const { peer } = d;
-      if (peer.anchor && d.el && !d.el.isConnected) d.el = resolveAnchor(doc, peer.anchor);
-      let left: number;
-      let top: number;
-      if (peer.anchor && d.el) {
-        const r = d.el.getBoundingClientRect();
-        left = r.left + peer.anchor.fx * r.width;
-        top = r.top + peer.anchor.fy * r.height;
-      } else {
-        left = peer.x - (win.scrollX || 0);
-        top = peer.y - (win.scrollY || 0);
+      const t = targetOf(d);
+      if (d.retarget) {
+        d.retarget = false;
+        // Ease from where it is drawn; an update while it is still travelling keeps its velocity.
+        if (d.at && springs) d.off = { x: d.at.x - t.x, y: d.at.y - t.y };
+        else {
+          d.off = { x: 0, y: 0 };
+          d.vel = { x: 0, y: 0 };
+        }
       }
-      d.node.style.display = "block";
-      d.node.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-      d.node.setAttribute("data-anchored", peer.anchor && d.el ? "true" : "false");
+      const x = t.x + d.off.x;
+      const y = t.y + d.off.y;
+      d.at = { x, y };
+      d.node.style.display = "";
+      d.node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      d.node.setAttribute("data-anchored", d.peer.anchor && d.el ? "true" : "false");
+      if (moving(d)) anyMoving = true;
+    }
+    if (anyMoving && !springFrame) {
+      // A new run of frames (none was queued, not even by the frame drawing now) has no previous frame time.
+      if (!stepping) lastTick = 0;
+      springFrame = raf(step);
+    }
+  }
+
+  /** One frame of the cursor springs: move each offset toward 0, then draw. */
+  function step(now: number) {
+    springFrame = 0;
+    const t = typeof now === "number" && Number.isFinite(now) ? now : Date.now();
+    // The first frame after a start has no previous one: take a 60 Hz frame. A long gap (a hidden tab) is capped.
+    const dt = Math.min(lastTick ? Math.max(0, t - lastTick) / 1000 : 1 / 60, 1 / 20);
+    lastTick = t;
+    for (const d of drawn) if (moving(d)) stepSpring(d, dt);
+    stepping = true;
+    try {
+      render();
+    } finally {
+      stepping = false;
     }
   }
 
@@ -229,7 +352,11 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
     destroy() {
       win.removeEventListener("pointermove", onMove, opts);
       win.removeEventListener("mouseout", onOut, opts);
-      if (frame && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(frame);
+      if (typeof win.cancelAnimationFrame === "function") {
+        if (frame) win.cancelAnimationFrame(frame);
+        if (springFrame) win.cancelAnimationFrame(springFrame);
+      }
+      frame = springFrame = 0;
       for (const d of drawn) d.node.remove();
       drawn = [];
     },
