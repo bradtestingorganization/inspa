@@ -58,7 +58,8 @@ import type { AppRoute } from "./api.js";
 import { addRoutesGrouped, examplesFromLinks, flowsFromLinks, missingPages, type PageLinks, removeSectionAndScreens, routePath, routesNeedingExample, tidyCanvas } from "./canvasAutoLayout.js";
 import { type FirstRunInfo, FirstRunBar, LinkScan } from "./CanvasFirstRun.js";
 import { CanvasOutline } from "./CanvasOutline.js";
-import { useView, useViewApi } from "./stores/viewStore.js";
+import { CANVAS_TRANSIENT, useView, useViewApi } from "./stores/viewStore.js";
+import { CanvasMarquee } from "./CanvasMarquee.js";
 import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentDrag, readComponentDrag } from "./CanvasComponentNode.js"; // #1377
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
@@ -402,8 +403,18 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       (e: unknown) => setSysRun({ label, state: "failed", message: e instanceof Error ? e.message : String(e) }),
     );
   };
+  // The canvas's view store (#15): the camera, the screen settings popover, the left bar's tab, the ⌘K palette, and the
+  // canvas's transient view state (the marquee, a rename, a Link, Present and a flow's Report).
+  const viewApi = useViewApi();
+  const {
+    setCamera: onCamera, setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette,
+    setMarquee, setRenaming, setLinkFrom, setPresenting, setReportFor,
+  } = viewApi.getState();
+  // That transient state lives only while the canvas does, as its `useState` did: a trip to the full editor or a
+  // component view unmounts the canvas, and it comes back with nothing renaming, linking or presenting.
+  useEffect(() => () => viewApi.setState(CANVAS_TRANSIENT), [viewApi]);
   /** Flow report (#1379): the flow whose Report is open. */
-  const [reportFor, setReportFor] = useState<string | null>(null);
+  const reportFor = useView((s) => s.reportFor);
   /** Components on the canvas (#1377): the node to select (one just added, or picked again). */
   const [nodeFocus, setNodeFocus] = useState<{ id: string } | null>(null);
   // #1378: "Only screens this session changed" is on; the other screens are dimmed (never hidden or moved).
@@ -430,21 +441,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (sel.length || selSection) setSelProposal(null);
   }, [sel, selSection]);
   const [renamingSection, setRenamingSection] = useState<string | null>(null);
-  const [marquee, setMarquee] = useState<Bounds | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  // The marquee (#330) is drawn by `CanvasMarquee`, which alone reads it: a Shift+drag never renders the canvas.
+  const renaming = useView((s) => s.renaming);
   const [undo, setUndo] = useState<WorkspaceDoc[]>([]);
   const [addRoute, setAddRoute] = useState("/");
   const [addViewport, setAddViewport] = useState<ScreenSizeId>("desktop");
-  // The canvas's view store (#15): the camera, the screen settings popover, the left bar's tab and the ⌘K palette.
-  const { setCamera: onCamera, setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette } = useViewApi().getState();
   /** The camera at rest (React's); null = fit on first size. Moves mid-wheel, mid-drag and mid-flight skip React. */
   const camera = useView((s) => s.camera);
   const settingsFor = useView((s) => s.screenSettings);
   /** Flows (#331): the left bar's tab (Flows is its own tab), the screen a Link starts from, Present, and the ⌘K palette. */
   const outlineView = useView((s) => s.outlineView);
   const setFlowsOpen = (open: boolean) => setOutlineView((v) => (open ? "flows" : v === "flows" ? "screens" : v));
-  const [linkFrom, setLinkFrom] = useState<string | null>(null);
-  const [presenting, setPresenting] = useState<{ flow: string } | null>(null);
+  const linkFrom = useView((s) => s.linkFrom);
+  const presenting = useView((s) => s.presenting);
   const [presentNotes, setPresentNotes] = useState<DesignerNoteInfo[]>([]);
   const palette = useView((s) => s.menu === "palette");
   /** Themes and data states the app's overlay reported from any screen's frame (#328). */
@@ -1555,6 +1564,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     const g = gesture.current;
     gesture.current = null;
     if (g?.kind === "marquee") {
+      const marquee = viewApi.getState().marquee;
       if (marquee && (Math.abs(marquee.w) > 2 || Math.abs(marquee.h) > 2)) {
         const hit = screensInRect(doc, marquee);
         setSel((cur) => [...cur.filter((x) => !hit.includes(x)), ...hit]);
@@ -2621,13 +2631,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
             />
           )}
           {sketch.layer}
-          {marquee && (
-            <div
-              className="ip-canvas-marquee"
-              data-testid="canvas-marquee"
-              style={{ left: Math.min(marquee.x, marquee.x + marquee.w), top: Math.min(marquee.y, marquee.y + marquee.h), width: Math.abs(marquee.w), height: Math.abs(marquee.h), borderWidth: 1 / cam.zoom }}
-            />
-          )}
+          <CanvasMarquee zoom={cam.zoom} />
         </div>
         {sketch.bar}
       </div>
