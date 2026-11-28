@@ -1,16 +1,46 @@
 /**
- * The overlay ↔ UI postMessage protocol. The single source of truth is
- * `@inspa/vite-plugin/protocol` (packages/vite-plugin/src/overlay/protocol.ts);
- * this module re-exports it and adds the UI's own selection helpers.
+ * The overlay ↔ UI postMessage protocol. The message shapes and their types come from
+ * `@inspa/protocol` (packages/protocol/src/overlay/), the single source of truth (#50): this
+ * module re-exports those types, plus the runtime constants and helpers the UI uses, which the
+ * overlay owns and runs (`@inspa/vite-plugin/protocol`, packages/vite-plugin/src/overlay/protocol/),
+ * and adds the UI's own selection helpers.
  *
- * Tests, typecheck, and `vite dev/build` resolve that import to the plugin's
- * TypeScript source (see vitest.config.ts, vite.config.ts, tsconfig.json), so a
- * clean clone works without building the plugin first.
+ * The types are type-only (`export type *`), so the UI bundle carries no zod. Tests, typecheck,
+ * and `vite dev/build` resolve `@inspa/vite-plugin/protocol` to the plugin's TypeScript source
+ * (see protocolAlias.ts, tsconfig.json), so a clean clone works without building the plugin first.
  */
-import type { InspaElementInfo, SelectMessage } from "@inspa/vite-plugin/protocol";
+import type { InspaElementInfo, SelectMessage } from "@inspa/protocol";
 import { MAX_SELECTION } from "@inspa/vite-plugin/protocol";
 
-export * from "@inspa/vite-plugin/protocol";
+export type * from "@inspa/protocol";
+
+// Runtime values the overlay owns. A name here shadows the same name in `@inspa/protocol` (a few
+// constants live in both, typed against each other), so the UI gets the overlay's value.
+export {
+  dataStateOf,
+  FORCED_STATES,
+  forwardsKey,
+  HOT_UPDATE_MESSAGE,
+  isAriaState,
+  isInspaMessage,
+  isWheelKey,
+  MAX_CHECK_MARKS,
+  parseDataStates,
+  parseKeyPointer,
+  parsePageLinks,
+  parseRequestHold,
+  PRESENT_QUERY,
+  PROTOCOL_VERSION,
+  requestHoldLabel,
+  requestHoldOf,
+  stateCss,
+  STRESS_MODES,
+  STRESS_TEXT_MODES,
+  supportsState,
+  TOKEN_USAGE_PROPERTIES,
+  withDataState,
+  withRequestHold,
+} from "@inspa/vite-plugin/protocol";
 
 /** The selection the UI keeps and sends to `POST /api/edit`. */
 export type Selection = InspaElementInfo;
