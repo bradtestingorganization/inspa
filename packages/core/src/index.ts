@@ -39,6 +39,7 @@ export * from "./devserver.js";
 export * from "./docs-url.js";
 export * from "./doctor/index.js";
 export * from "./doctor/node.js";
+export * from "./draft-shots.js";
 export * from "./edit-plan.js";
 export * from "./edit/detach.js";
 export * from "./edit/diff.js";
