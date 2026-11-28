@@ -1,0 +1,363 @@
+/**
+ * Commands: the project's own settings, the files the editor keeps beside the code (cli `routes/settings.ts`,
+ * `routes/controls.ts`, `routes/recipes.ts`, `routes/workspace.ts`, `routes/app-routes.ts`):
+ *  - agent settings in `.inspa/settings.json` (core `settings.ts`),
+ *  - the House rules in `inspa/rules.md` or `.inspa/rules.md` and the designer controls in `.inspa/controls.json`,
+ *  - the team's prompt recipes in `inspa.config.json`,
+ *  - the canvas layout in `.inspa/workspace.json` (core `workspace.ts`),
+ *  - the app's routes (the Pages tab, core `routes.ts`).
+ *
+ * Every write answers 404 with no project root, 400 on a value core refuses, 413 on a body too large.
+ *
+ * Stricter than the routes on purpose:
+ *  - The settings, rules, controls and workspace writes also take `POST` and treat it as `PUT`; only `PUT` is a
+ *    command here, so a client has one way to write.
+ *  - A model id must already be trimmed (core trims it first).
+ *  - A workspace write is described as a well-formed workspace. Core drops a malformed screen, section, flow,
+ *    component or scratch item rather than refusing the whole layout; a client should not send one.
+ */
+
+import { z } from "zod";
+import { defineCommand, NoRequestSchema } from "./command.js";
+
+// ---------------------------------------------------------------------------------------------------------------
+// Agent settings
+
+/** Core `PROVIDERS`. */
+export const AgentProviderSchema = z.enum(["claude", "openai", "fake"]);
+
+/** Core `MODEL_ID`: `default`, `sonnet`, `claude-sonnet-5`. */
+export const ModelIdSchema = z.string().regex(/^[A-Za-z0-9][\w.:@/-]{0,99}$/);
+
+/** `.inspa/settings.json` (core `AgentSettings`). A field left out is the provider's default. */
+export const AgentSettingsSchema = z.object({
+  schemaVersion: z.literal(1),
+  provider: AgentProviderSchema.optional(),
+  model: ModelIdSchema.optional(),
+  optionsModel: ModelIdSchema.optional(),
+  planModel: ModelIdSchema.optional(),
+});
+
+/** What each agent call runs on after the environment, the file and the defaults (core `ResolvedAgentSettings`). */
+export const ResolvedAgentSettingsSchema = z.object({
+  provider: AgentProviderSchema,
+  edit: z.string(),
+  options: z.string(),
+  plan: z.string(),
+  /** The values the environment set; the UI shows them as locked. */
+  env: z.object({
+    provider: z.string().optional(),
+    model: z.string().optional(),
+    optionsModel: z.string().optional(),
+    planModel: z.string().optional(),
+  }),
+});
+
+/** One provider and its model list (core `ProviderInfo`). */
+export const ProviderInfoSchema = z.object({
+  id: AgentProviderSchema,
+  label: z.string(),
+  /** False: shown greyed, it can't be picked. */
+  available: z.boolean(),
+  note: z.string().optional(),
+  models: z.array(z.object({ id: z.string(), hint: z.string() })),
+});
+
+export const AgentSettingsReplySchema = z.object({
+  settings: AgentSettingsSchema,
+  resolved: ResolvedAgentSettingsSchema,
+  providers: z.array(ProviderInfoSchema),
+});
+
+/** `""` or `null` puts a field back to its default. */
+const reset = z.union([z.literal(""), z.null()]);
+
+export const getSettingsCommand = defineCommand({
+  name: "project.settings",
+  group: "project",
+  method: "GET",
+  path: "/api/settings",
+  summary: "The agent settings: what is saved, what each run actually uses (the environment wins), the providers and their models.",
+  request: NoRequestSchema,
+  response: AgentSettingsReplySchema,
+});
+
+export const putSettingsCommand = defineCommand({
+  name: "project.saveSettings",
+  group: "project",
+  method: "PUT",
+  path: "/api/settings",
+  summary: "Merge fields into the agent settings and save them; `\"\"` or `null` resets one. 400 an unknown provider or a bad model id.",
+  request: z.object({
+    provider: z.union([AgentProviderSchema, reset]).optional(),
+    model: z.union([ModelIdSchema, reset]).optional(),
+    optionsModel: z.union([ModelIdSchema, reset]).optional(),
+    planModel: z.union([ModelIdSchema, reset]).optional(),
+  }),
+  response: AgentSettingsReplySchema,
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// House rules and designer controls
+
+/** Core `MAX_HOUSE_RULES_WRITE`: the longest rules text a write takes. */
+export const MAX_HOUSE_RULES_WRITE = 64_000;
+
+export const HouseRulesReplySchema = z.object({
+  /** The rules file, root-relative (`.inspa/rules.md`). */
+  file: z.string(),
+  /** Trimmed, cut at the prompt cap; `""` when there are none. */
+  text: z.string(),
+  truncated: z.boolean(),
+  /** Values the Design Check must not flag, lower-cased, from "- Allow `value`" items. */
+  allow: z.array(z.string()),
+});
+
+export const getRulesCommand = defineCommand({
+  name: "project.rules",
+  group: "project",
+  method: "GET",
+  path: "/api/rules",
+  summary: "The House rules every edit reads, and the values they allow.",
+  request: NoRequestSchema,
+  response: HouseRulesReplySchema,
+});
+
+export const putRulesCommand = defineCommand({
+  name: "project.saveRules",
+  group: "project",
+  method: "PUT",
+  path: "/api/rules",
+  summary: "Replace the House rules; empty text means no rules. 400 not text or too long.",
+  request: z.object({ text: z.string().max(MAX_HOUSE_RULES_WRITE) }),
+  response: HouseRulesReplySchema,
+});
+
+/** Core `AGENT_SCOPES`: how far an edit may reach. */
+export const AgentScopeSchema = z.enum(["element", "component", "screen"]);
+
+/** A locked element as core `lockKey` reads it: `src/App.tsx:12` (a column is dropped), root-relative. */
+const LockLocationSchema = z.string().refine((s) => {
+  const file = /^(.+?):\d+(?::\d+)?$/.exec(s)?.[1];
+  return !!file && !file.startsWith("/") && !file.split("/").includes("..");
+}, "a source location like src/App.tsx:12");
+
+/** `.inspa/controls.json` (core `AgentControls`). */
+export const AgentControlsSchema = z.object({
+  scope: AgentScopeSchema,
+  /** `file:line`, at most 200. */
+  locks: z.array(z.string()).max(200),
+  askFirst: z.boolean(),
+});
+
+export const getControlsCommand = defineCommand({
+  name: "project.controls",
+  group: "project",
+  method: "GET",
+  path: "/api/controls",
+  summary: "The designer controls: the edit scope, the locked elements, and whether each change waits for Keep or Discard.",
+  request: NoRequestSchema,
+  response: AgentControlsSchema,
+});
+
+export const putControlsCommand = defineCommand({
+  name: "project.saveControls",
+  group: "project",
+  method: "PUT",
+  path: "/api/controls",
+  summary: "Merge fields into the designer controls; `lock` / `unlock` add or remove one location. 400 a bad scope, flag or location.",
+  request: z.object({
+    scope: AgentScopeSchema.optional(),
+    askFirst: z.boolean().optional(),
+    /** Replaces every lock. */
+    locks: z.array(z.string()).optional(),
+    lock: LockLocationSchema.optional(),
+    unlock: LockLocationSchema.optional(),
+  }),
+  response: AgentControlsSchema,
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Recipes
+
+/** Core `RECIPE_SCOPES` and `RECIPE_CHECKS`. */
+export const RecipeScopeSchema = z.enum(["element", "screen", "session"]);
+export const RecipeCheckSchema = z.enum(["design", "accessibility"]);
+
+/** A recipe as the server lists it (core `ListedRecipe`): the team's, then the built-in ones. */
+export const ListedRecipeSchema = z.object({
+  name: z.string(),
+  prompt: z.string(),
+  scope: RecipeScopeSchema.optional(),
+  checks: z.array(RecipeCheckSchema).optional(),
+  builtIn: z.literal(true).optional(),
+  /** The recipe looks and reports without changing files. */
+  readOnly: z.literal(true).optional(),
+  /** What picking it puts in the prompt, when that differs from `prompt`. */
+  text: z.string().optional(),
+});
+
+export const getRecipesCommand = defineCommand({
+  name: "project.recipes",
+  group: "project",
+  method: "GET",
+  path: "/api/recipes",
+  summary: "The prompt recipes: the team's from inspa.config.json, then the ones that ship with Inspa.",
+  request: NoRequestSchema,
+  response: z.object({ recipes: z.array(ListedRecipeSchema) }),
+});
+
+export const saveRecipeCommand = defineCommand({
+  name: "project.saveRecipe",
+  group: "project",
+  method: "POST",
+  path: "/api/recipes",
+  summary: "Save a recipe into inspa.config.json (same name, case-insensitive, replaces it). 400 no name or prompt, a bad scope or check.",
+  request: z.object({
+    name: z.string().trim().min(1),
+    prompt: z.string().trim().min(1),
+    scope: RecipeScopeSchema.optional(),
+    checks: z.array(RecipeCheckSchema).optional(),
+  }),
+  response: z.object({ recipes: z.array(ListedRecipeSchema), file: z.literal("inspa.config.json") }),
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The canvas layout
+
+const box = { x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() };
+const point = z.object({ x: z.number(), y: z.number() });
+/** Core `NAME`: a theme, data state or state name. */
+const StateNameSchema = z.string().regex(/^[\w.-]{1,64}$/);
+
+/** One app screen on the canvas (core `WorkspaceScreen`). */
+export const WorkspaceScreenSchema = z.object({
+  id: z.string().min(1),
+  route: z.string().startsWith("/"),
+  viewport: z.enum(["desktop", "tablet", "phone", "custom"]),
+  ...box,
+  label: z.string().max(200).optional(),
+  theme: StateNameSchema.optional(),
+  dataState: StateNameSchema.optional(),
+  branch: z.literal("main").optional(),
+  states: z.array(StateNameSchema).max(8).optional(),
+});
+
+/** A named area around screens and component nodes (core `WorkspaceSection`). */
+export const WorkspaceSectionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  ...box,
+  screens: z.array(z.string()),
+  components: z.array(z.string()).optional(),
+  kind: z.enum(["pages", "system", "scratch", "options"]).optional(),
+});
+
+/** Screens to present in order (core `WorkspaceFlow`). */
+export const WorkspaceFlowSchema = z.object({ id: z.string().min(1), name: z.string(), screens: z.array(z.string()) });
+
+/** A component drawn as a grid of its variants (core `WorkspaceComponent`). */
+export const WorkspaceComponentSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  file: z.string().min(1),
+  ...box,
+  rows: z.array(z.object({ prop: z.string().min(1), values: z.array(z.string().min(1)) })).optional(),
+});
+
+/** A mark on a sketch (core `WorkspaceMark`). */
+export const WorkspaceMarkSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("pen"), points: z.array(point).min(2) }),
+  z.object({ kind: z.literal("box"), x: z.number(), y: z.number(), w: z.number().nonnegative(), h: z.number().nonnegative() }),
+  z.object({ kind: z.literal("arrow"), from: point, to: point }),
+  z.object({ kind: z.literal("note"), at: point, text: z.string().min(1) }),
+]);
+
+/** Scratch on the canvas, never in the repo (core `WorkspaceScratch`). */
+export const WorkspaceScratchSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(["note", "draft", "image", "sketch", "proposal"]),
+  ...box,
+  image: z.string().optional(),
+  text: z.string().optional(),
+  name: z.string().optional(),
+  blocks: z.array(z.object({ id: z.string(), label: z.string(), ...box })).optional(),
+  marks: z.array(WorkspaceMarkSchema).optional(),
+});
+
+/** `.inspa/workspace.json` as the server saves it (core `Workspace`, version 2). */
+export const WorkspaceSchema = z.object({
+  schemaVersion: z.literal(2),
+  screens: z.array(WorkspaceScreenSchema),
+  page: z.literal("system").optional(),
+  sections: z.array(WorkspaceSectionSchema).optional(),
+  flows: z.array(WorkspaceFlowSchema).optional(),
+  components: z.array(WorkspaceComponentSchema).optional(),
+  scratch: z.array(WorkspaceScratchSchema).optional(),
+});
+
+export const getWorkspaceCommand = defineCommand({
+  name: "project.workspace",
+  group: "project",
+  method: "GET",
+  path: "/api/workspace",
+  summary:
+    "The canvas layout. `fresh` on the first run (no file yet, the default layout); `warning` when an unreadable file was moved aside.",
+  request: NoRequestSchema,
+  response: z.object({ workspace: WorkspaceSchema, warning: z.string().optional(), fresh: z.literal(true).optional() }),
+});
+
+export const putWorkspaceCommand = defineCommand({
+  name: "project.saveWorkspace",
+  group: "project",
+  method: "PUT",
+  path: "/api/workspace",
+  summary: "Save the canvas layout; answers what was saved. A version 1 layout is saved as version 2. 400 not a workspace.",
+  request: WorkspaceSchema.extend({
+    /** Missing is read as 1. */
+    schemaVersion: z.union([z.literal(1), z.literal(2)]).optional(),
+    /** A preset screen may leave out its size: it gets the preset's. */
+    screens: z.array(WorkspaceScreenSchema.extend({ w: box.w.optional(), h: box.h.optional() })),
+  }),
+  response: z.object({ workspace: WorkspaceSchema }),
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The app's routes
+
+/** One route of the app (core `AppRoute`). */
+export const AppRouteSchema = z.object({
+  path: z.string(),
+  label: z.string(),
+  /** Has `:param` or `*` segments, so it needs a value before it opens. */
+  dynamic: z.boolean(),
+  source: z.enum(["router", "file", "link"]),
+  /** Where it is declared, root-relative. */
+  file: z.string(),
+  line: z.number(),
+});
+
+export const appRoutesCommand = defineCommand({
+  name: "project.routes",
+  group: "project",
+  method: "GET",
+  path: "/api/routes",
+  summary:
+    "The app's routes for the Pages tab: from its router config, file routes or nav links, or each page of an HTML/CSS project. `none` with no project root.",
+  request: NoRequestSchema,
+  response: z.object({ router: z.enum(["react-router", "file-routes", "links", "none"]), routes: z.array(AppRouteSchema) }),
+});
+
+export const projectCommands = [
+  getSettingsCommand,
+  putSettingsCommand,
+  getRulesCommand,
+  putRulesCommand,
+  getControlsCommand,
+  putControlsCommand,
+  getRecipesCommand,
+  saveRecipeCommand,
+  getWorkspaceCommand,
+  putWorkspaceCommand,
+  appRoutesCommand,
+] as const;
