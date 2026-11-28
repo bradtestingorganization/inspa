@@ -265,7 +265,7 @@ describe("library single render (#338)", () => {
       expect(code).toContain(`{"variant":"secondary"}`);
       expect(code).toContain(`const KIDS = ["New invoice"];`);
       const states = (await server.pluginContainer.resolveId(STATES_VIRTUAL_ID))!.id;
-      expect(states).toMatch(/overlay[\\/]states\.(ts|js)$/);
+      expect(states).toMatch(/overlay[\\/](dist|src)[\\/]states\.(ts|js)$/); // in @inspa/overlay (#140)
       // The normal harness page still gets the overlay.
       expect(await (await fetch(`${url}${HARNESS_PATH}?name=Button`)).text()).toContain("/@inspa/client");
     } finally {

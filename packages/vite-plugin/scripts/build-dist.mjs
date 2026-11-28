@@ -14,6 +14,7 @@
 // Type declarations stay in dist/ and are published with the package; they import @inspa/protocol's types, which is
 // why it is a dependency (#51).
 // Running it again on a minified dist/ changes nothing (tsc's incremental build only rewrites changed files).
+// The overlay and its one-module bundle are built by @inspa/overlay's own scripts/build-dist.mjs (#140).
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,35 +125,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   }
   console.log(`[build-dist] ${minified} file(s) minified, ${maps} source map(s) removed in ${path.relative(process.cwd(), dist) || "."}`);
-  await bundleOverlay(dist);
 }
 
-/**
- * 4. The overlay as one module (`overlay/client.bundle.js`): the client is ~90 small modules, and every screen on the
- *    canvas is its own page, so each frame asked the dev server for all of them (1,472 requests for 16 screens). The
- *    plugin and the CLI's proxy serve this file in place of `client.js` when it is there (OVERLAY_BUNDLE). It is the
- *    same code, bundled by Vite's own bundler (rolldown) and minified like every other file. If the bundler cannot be
- *    loaded, nothing is written and the modules are served one by one, as before.
- */
-export async function bundleOverlay(dist) {
-  const entry = path.join(dist, "overlay", "client.js");
-  const out = path.join(dist, "overlay", "client.bundle.js");
-  rmSync(out, { force: true });
-  let rolldown;
-  try {
-    ({ rolldown } = await import("rolldown"));
-  } catch {
-    console.warn("[build-dist] rolldown not found: the overlay is served as separate modules");
-    return;
-  }
-  const bundle = await rolldown({ input: entry, platform: "browser", logLevel: "warn" });
-  try {
-    const { output } = await bundle.generate({ format: "esm", codeSplitting: false });
-    const code = output.find((o) => o.type === "chunk" && o.isEntry)?.code;
-    if (!code) throw new Error("rolldown produced no entry chunk for the overlay");
-    writeFileSync(out, minifyFile(code, "overlay/client.bundle.js"));
-  } finally {
-    await bundle.close();
-  }
-  console.log(`[build-dist] overlay bundled into ${path.relative(process.cwd(), out)}`);
-}
