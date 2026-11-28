@@ -62,6 +62,36 @@ test("the bar offers the selection's options next to it, and a size click is a d
     expect(await fontSize()).toBe("24px");
   });
 
+  await test.step("one click from the open Weight menu opens More, with no animation (docs/polish.md 'Menus, popovers')", async () => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.evaluate(() => {
+      const w = window as unknown as { __kitRuns: string[] };
+      w.__kitRuns = [];
+      document.addEventListener("transitionrun", (e) => {
+        if ((e.target as Element).classList?.contains("ip-kit-popup")) w.__kitRuns.push(`${(e.target as Element).getAttribute("aria-label")}:${e.propertyName}`);
+      });
+    });
+    const runs = () => page.evaluate(() => (window as unknown as { __kitRuns: string[] }).__kitRuns);
+    const weight = page.getByTestId("ebar-weight");
+    const more = page.getByTestId("ebar-more");
+    await weight.click();
+    await expect(page.getByRole("menu", { name: "Weight" })).toBeVisible();
+    await expect.poll(runs).not.toEqual([]); // a fresh open animates
+    await page.evaluate(() => ((window as unknown as { __kitRuns: string[] }).__kitRuns = []));
+    const box = await more.boundingBox();
+    if (!box) throw new Error("ebar-more has no box");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); // a real press, wherever it lands
+    await expect(page.getByRole("menu", { name: "More actions" })).toBeVisible();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("menu", { name: "Weight" })).toHaveCount(0);
+    await page.waitForTimeout(300); // longer than any popup transition
+    await expect(page.getByRole("menu", { name: "More actions" })).toBeVisible(); // opened once, not open-then-shut
+    expect(await runs()).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+
   await test.step("Smaller text applies at once, with no Apply: the title hot-reloads one step smaller", async () => {
     await page.getByTestId("ebar-font-size-less").click();
     await expect(status).toHaveAttribute("data-state", "done", { timeout: 60_000 });

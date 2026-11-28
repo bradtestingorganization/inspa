@@ -256,5 +256,7 @@ describe("kit.css follows the design-system components (#22)", () => {
     expect(decl(body("motion.css", ".ip-kit-popup[data-ending-style]"), "transition-duration")).toBe("calc(var(--dur-1) * 0.75)");
     expect(decl(body("kit.css", ".ip-kit-popup"), "transform-origin")).toBe("var(--transform-origin)");
     expect(decl(body("motion.css", ":is(.ip-kit-popup, .ip-kit-tooltip)[data-instant]"), "transition")).toBe("none");
+    // a press from an open kit Menu straight onto another Menu's trigger (kit/Menu.tsx) opens it without animation
+    expect(decl(body("motion.css", ".ip-kit-popup[data-kit-instant]"), "transition")).toBe("none");
   });
 });

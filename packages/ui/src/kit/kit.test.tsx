@@ -82,6 +82,125 @@ describe("Menu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
+
+  // docs/polish.md "Menus, popovers": a second menu opened while one is open does not animate. The open Menu's modal
+  // backdrop takes the press, so the kit hands it to the Menu whose trigger is under it (jsdom has no hit testing:
+  // elementsFromPoint is stubbed to answer with the element at the press).
+  describe("one press from an open Menu to the next", () => {
+    const hadHitTest = "elementsFromPoint" in document;
+    let under: Element[] = [];
+    beforeAll(() => {
+      (document as unknown as { elementsFromPoint: () => Element[] }).elementsFromPoint = () => under;
+    });
+    afterAll(() => {
+      if (!hadHitTest) delete (document as unknown as { elementsFromPoint?: unknown }).elementsFromPoint;
+    });
+    afterEach(() => {
+      under = [];
+    });
+
+    /**
+     * A press on the open menu's backdrop, at a point where `target` sits underneath. Like a browser's hit test, each
+     * event goes to what is there at that moment: the hand-off removes the first backdrop before the pointerup.
+     */
+    const pressOver = (target: Element | null) => {
+      under = target ? [target] : [document.body];
+      const top = () => document.querySelector('[role="presentation"][data-base-ui-inert]') ?? document.body;
+      const at = { button: 0, clientX: 5, clientY: 5 };
+      fireEvent.pointerDown(top(), { ...at, pointerType: "mouse" });
+      fireEvent.mouseDown(top(), at);
+      fireEvent.pointerUp(top(), { ...at, pointerType: "mouse" });
+      fireEvent.mouseUp(top(), at);
+    };
+
+    /**
+     * A press that reaches `target` itself: the trigger sits above the open menu's backdrop (the element bar's
+     * triggers do), so the trigger gets the mousedown and opens its own menu.
+     */
+    const pressOn = (target: Element) => {
+      under = [target];
+      const at = { button: 0, clientX: 5, clientY: 5 };
+      fireEvent.pointerDown(target, { ...at, pointerType: "mouse" });
+      fireEvent.mouseDown(target, at);
+      fireEvent.pointerUp(target, { ...at, pointerType: "mouse" });
+      fireEvent.mouseUp(target, at);
+      fireEvent.click(target, at);
+    };
+
+    const two = (disabledB = false) =>
+      render(
+        <>
+          <Menu trigger={<button type="button">Weight</button>} items={[{ label: "Bold", onSelect: vi.fn() }]} aria-label="Weight" />
+          <Menu trigger={<button type="button" disabled={disabledB}><span>Fill</span></button>} items={[{ label: "Blue", onSelect: vi.fn() }]} aria-label="Fill" />
+        </>,
+      );
+
+    it("opens the Menu under the press at once, with no transition on either popup, and hands back the same way", async () => {
+      two();
+      const weight = screen.getByRole("button", { name: "Weight" });
+      const fill = screen.getByRole("button", { name: "Fill" });
+      fireEvent.click(weight);
+      const first = await screen.findByRole("menu", { name: "Weight" });
+      expect(first.hasAttribute("data-kit-instant")).toBe(false);
+
+      // The press lands on the label inside the trigger, not the button itself.
+      pressOver(fill.firstElementChild);
+      const second = await screen.findByRole("menu", { name: "Fill" });
+      expect(second.hasAttribute("data-kit-instant")).toBe(true);
+      expect(fill.getAttribute("aria-expanded")).toBe("true");
+      expect(weight.getAttribute("aria-expanded")).toBe("false");
+      await waitFor(() => expect(screen.queryByRole("menu", { name: "Weight" })).toBeNull());
+
+      pressOver(weight);
+      expect((await screen.findByRole("menu", { name: "Weight" })).hasAttribute("data-kit-instant")).toBe(true);
+      expect(fill.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("a press that reaches the other trigger itself opens that Menu once (not open-then-shut), with no transition", async () => {
+      two();
+      const weight = screen.getByRole("button", { name: "Weight" });
+      const fill = screen.getByRole("button", { name: "Fill" });
+      fireEvent.click(weight);
+      await screen.findByRole("menu", { name: "Weight" });
+
+      pressOn(fill);
+      const second = await screen.findByRole("menu", { name: "Fill" });
+      expect(second.hasAttribute("data-kit-instant")).toBe(true);
+      await waitFor(() => expect(screen.queryByRole("menu", { name: "Weight" })).toBeNull());
+      // Still open once the press has ended: the hand-off did not open it for the trigger's own press to toggle shut.
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.getByRole("menu", { name: "Fill" })).toBeTruthy();
+      expect(fill.getAttribute("aria-expanded")).toBe("true");
+      expect(weight.getAttribute("aria-expanded")).toBe("false");
+
+      // And back the same way, still instant.
+      pressOn(weight);
+      expect((await screen.findByRole("menu", { name: "Weight" })).hasAttribute("data-kit-instant")).toBe(true);
+      await waitFor(() => expect(screen.queryByRole("menu", { name: "Fill" })).toBeNull());
+      expect(weight.getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("a press anywhere else just closes it, and the next open animates again", async () => {
+      two();
+      const weight = screen.getByRole("button", { name: "Weight" });
+      fireEvent.click(weight);
+      await screen.findByRole("menu", { name: "Weight" });
+      pressOver(null);
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(screen.getByRole("button", { name: "Fill" }).getAttribute("aria-expanded")).toBe("false");
+
+      fireEvent.click(weight);
+      expect((await screen.findByRole("menu", { name: "Weight" })).hasAttribute("data-kit-instant")).toBe(false);
+    });
+
+    it("a disabled trigger under the press is not opened", async () => {
+      two(true);
+      fireEvent.click(screen.getByRole("button", { name: "Weight" }));
+      await screen.findByRole("menu", { name: "Weight" });
+      pressOver(screen.getByRole("button", { name: "Fill" }));
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    });
+  });
 });
 
 describe("ContextMenu", () => {
