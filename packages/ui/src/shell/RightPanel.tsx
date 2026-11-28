@@ -13,6 +13,7 @@ import { PrototypeLink, type PrototypeLinkProps } from "../PrototypeLink.js";
 import type { A11yFacts, AriaState, EditScope, ForcedState, Selection, StateRule } from "../protocol.js";
 import { RequestStateRow, type RequestStateRowProps } from "../RequestStates.js";
 import { SelectionColours } from "../SelectionColours.js";
+import { useSelectionProps } from "../selectionDepth.js";
 import { StateScopeRow } from "../StateScopeRow.js";
 import { useView, useViewApi } from "../stores/viewStore.js";
 import type { StateScope } from "../stateScope.js";
@@ -175,6 +176,9 @@ export function RightPanel(p: RightPanelProps) {
   const collapsed = useView((s) => s.rightCollapsed);
   const { setRightTab, setRightWidth, setRightCollapsed } = useViewApi().getState();
   const tab: RightTab = storedTab === "prompt" ? "history" : storedTab;
+  // Simple's selection is an outline and a plain name: Instance props and Slots are Pro only (master doc, What each
+  // depth shows).
+  const showProps = useSelectionProps();
 
   // The agent's status, whichever right-panel tab is open (e.g. Apply from the Inspector). While an edit runs it is
   // the screen reader's line only: the run strip above the dock shows the step, the time and Cancel (Ink v8).
@@ -218,7 +222,7 @@ export function RightPanel(p: RightPanelProps) {
           {p.protoSlug && selection?.src && !multiOn && api.linkElement && (
             <PrototypeLink current={p.protoSlug} loadPrototypes={p.loadPrototypes} onLink={p.onLink} busy={busy || p.historyBusy} />
           )}
-          {shared?.usage && !multiOn && scope === "instance" && p.readProps && api.editProp && (
+          {showProps && shared?.usage && !multiOn && scope === "instance" && p.readProps && api.editProp && (
             <InstanceProps
               site={shared.usage}
               component={shared.component}
@@ -231,7 +235,7 @@ export function RightPanel(p: RightPanelProps) {
               busy={busy || p.historyBusy}
             />
           )}
-          {shared?.usage && !multiOn && scope === "instance" && !componentView && api.readSlots && api.editSlot && (
+          {showProps && shared?.usage && !multiOn && scope === "instance" && !componentView && api.readSlots && api.editSlot && (
             <InstanceSlotsFor
               api={api}
               send={p.send}
