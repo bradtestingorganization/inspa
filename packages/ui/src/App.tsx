@@ -184,7 +184,7 @@ import { useNotes } from "./app/useNotes.js";
 import { useOmnibar } from "./app/useOmnibar.js";
 import { usePages } from "./app/usePages.js";
 import { usePanels } from "./app/usePanels.js";
-import { useView, useViewApi, useViewEffect, ViewScope, ViewSlice } from "./stores/viewStore.js";
+import { useViewApi, useViewEffect, ViewScope, ViewSlice } from "./stores/viewStore.js";
 import { useViewport } from "./app/useViewport.js";
 import { chainOf, useSessionHistory } from "./app/useSessionHistory.js";
 import { useSetup } from "./app/useSetup.js";
@@ -670,11 +670,9 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const [landKey, setLandKey] = useState(0);
   const lastCur = useRef<number | null>(null);
   /**
-   * Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand (the view store's `zoomAuto`).
-   * App reads it to hand CanvasArea `autoFit`; it turns off only with a zoom or viewport change, which renders App
-   * anyway, so the subscription costs no render of its own.
+   * Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand (the view store's `zoomAuto`,
+   * which CanvasArea reads itself). Picking a zoom or a viewport turns it off.
    */
-  const zoomAuto = useView((s) => s.zoomAuto);
   const setZoomAuto = viewApi.getState().setZoomAuto;
   /** The note over the canvas (a move that needs the agent, a refused edit), with an optional prompt to use instead. */
   const [moveNote, setMoveNote] = useState<{ message: string; prompt?: string } | null>(null);
@@ -3466,7 +3464,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           onInsertTool={() => showLeft("library")}
           eyedropper={eyedropper} onEyedropper={toggleEyedropper} draw={draw} canDraw={canDraw} focusOrder={focusOrder} onFocusOrder={toggleFocusOrder}
           auditOpen={auditOpen} onAudit={setAuditOpen} stressOpen={stressOpen} stressModes={stressModes} onStress={toggleStress} onStressModes={setStress}
-          landKey={landKey} viewport={viewport} onViewport={(v: typeof viewport) => { setZoomAuto(false); setZoom(100); setViewport(v); if (hosted) onHostViewport?.(v); }} zoom={hosted && hostZoom ? hostZoom : zoom} onZoom={(z: number) => { setZoomAuto(false); setZoom(z); if (hosted) onHostZoom?.(z); }} {...(zoomAuto && focused && !hosted ? { autoFit: setZoom } : {})} {...(hosted && host ? { host } : {})} {...(onHostSrc && !host && !bpOn ? { awaitingHost: true } : {})} {...(initialPick ? { pickLetter: initialPick } : {})} {...(focused && onCanvas ? { onExitFocus: onCanvas, focusLabel } : {})} {...(hosted && onFull ? { full, onFull } : {})} bpOn={bpOn} onBpOn={setBpOn} grid={grid} onGrid={chooseGrid}
+          landKey={landKey} viewport={viewport} onViewport={(v: typeof viewport) => { setZoomAuto(false); setZoom(100); setViewport(v); if (hosted) onHostViewport?.(v); }} zoom={hosted && hostZoom ? hostZoom : zoom} onZoom={(z: number) => { setZoomAuto(false); setZoom(z); if (hosted) onHostZoom?.(z); }} {...(focused && !hosted ? { autoFit: setZoom } : {})} {...(hosted && host ? { host } : {})} {...(onHostSrc && !host && !bpOn ? { awaitingHost: true } : {})} {...(initialPick ? { pickLetter: initialPick } : {})} {...(focused && onCanvas ? { onExitFocus: onCanvas, focusLabel } : {})} {...(hosted && onFull ? { full, onFull } : {})} bpOn={bpOn} onBpOn={setBpOn} grid={grid} onGrid={chooseGrid}
           compareOn={compareOn} compareBlocked={compareBlocked} onCompare={toggleCompare} mockOverlay={mockOverlay}
           themes={themeChoices} theme={theme} onTheme={forceTheme} selection={selection}
           eyedropperTarget={selection ? siteLabel(selection) + (multiOn ? ` +${multi.length - 1} more` : "") : null}

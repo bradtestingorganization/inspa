@@ -36,6 +36,7 @@ import { dataStateLabel } from "../Inspector.js";
 import { AppFrame, BreakpointsCanvas, CanvasToolbar } from "../Workspace.js";
 import { DockFocusChip } from "./DockFocusChip.js";
 import { InSlot, Menu } from "./Menu.js";
+import { useView } from "../stores/viewStore.js";
 
 /** Canvas modes: Select (click selects), Design (handles, #190), Interact (the app's own clicks). */
 export type CanvasMode = "edit" | "design" | "off";
@@ -58,7 +59,10 @@ export interface CanvasAreaProps {
   onFull?: (on: boolean) => void;
   /** Ink v8: bumps when a change lands, for the frame's foil sweep. */
   landKey?: number;
-  /** Ink v8 focus: until the zoom is picked by hand, fit a device preset's width to the canvas (at most 100%). */
+  /**
+   * Ink v8 focus: fit a device preset's width to the canvas (at most 100%) while the view store's `zoomAuto` is on,
+   * that is until the zoom is picked by hand. CanvasArea reads `zoomAuto` itself. Omitted = never fit.
+   */
   autoFit?: (zoom: number) => void;
   api: InspaApi;
   /** The dock (Ink v8): the composer, docked beside the tools at the bottom of the canvas, whatever view is showing. */
@@ -314,7 +318,8 @@ export function CanvasArea(p: CanvasAreaProps) {
   // Ink v8: the dock fills when you write in its composer (dockOpen.ts).
   const dockRef = useRef<HTMLDivElement>(null);
   useDockOpen(dockRef);
-  const autoFit = p.autoFit;
+  const zoomAuto = useView((s) => s.zoomAuto);
+  const autoFit = zoomAuto ? p.autoFit : undefined;
   const presetWidth = viewportPreset(viewport)?.width;
   useEffect(() => {
     const el = scrollRef.current;
