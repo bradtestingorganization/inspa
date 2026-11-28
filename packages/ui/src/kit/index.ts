@@ -7,6 +7,7 @@ export { Field, type FieldProps } from "./Field.js";
 export { Menu, ContextMenu, type MenuEntry, type MenuProps, type ContextMenuProps } from "./Menu.js";
 export { Popover, type PopoverProps } from "./Popover.js";
 export { Tooltip, TooltipProvider, type TooltipProps } from "./Tooltip.js";
+export { IconButton, type IconButtonProps } from "./IconButton.js";
 export { Select, type SelectOption, type SelectProps } from "./Select.js";
 export { Dialog, type DialogProps } from "./Dialog.js";
 export { Tabs, type TabItem, type TabsProps } from "./Tabs.js";
