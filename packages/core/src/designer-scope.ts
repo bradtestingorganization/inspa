@@ -6,8 +6,8 @@
  *
  * A path is in scope when it matches an `allow` pattern (or `allow` is empty/absent) and no
  * `deny` pattern. Paths are relative to the project root, with forward slashes. Inspa's own
- * working files under `.inspa/` (prototype screens, sessions) are always in scope: they are
- * not the app's code.
+ * working files under `.inspa/` (sessions, caches) and the drafts in `inspa/drafts/` (prototype
+ * screens and component proposals, #28) are always in scope: they are not the app's code.
  *
  * Patterns are globs: `*` is any run of characters inside one folder, `**` any number of
  * folders (including none), `?` one character, `{a,b}` either alternative. A pattern without
@@ -23,6 +23,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { loadConfig, type DesignerScope } from "./context.js";
+import { DRAFTS_PATH } from "./design-workspace.js";
 import type { DiffBaseline } from "./edit/diff.js";
 import type { TreeSnapshot } from "./edit/git.js";
 
@@ -113,7 +114,7 @@ function normalizeRel(p: string): string {
 export function inDesignerScope(scope: DesignerScope | undefined, file: string): boolean {
   if (!scope) return true;
   const rel = normalizeRel(file);
-  if (rel === ".inspa" || rel.startsWith(".inspa/")) return true;
+  if (rel === ".inspa" || rel.startsWith(".inspa/") || rel.startsWith(`${DRAFTS_PATH}/`)) return true;
   if (scope.deny?.some((p) => matchesGlob(rel, p))) return false;
   if (!scope.allow?.length) return true;
   return scope.allow.some((p) => matchesGlob(rel, p));

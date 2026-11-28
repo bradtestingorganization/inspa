@@ -64,12 +64,12 @@ const post = (path: string, body: unknown = {}) =>
 const get = (path: string) => fetch(new URL(path, server!.url), { headers: headers() });
 
 describe("prototype screens API (#436)", () => {
-  it("creates .inspa/prototypes/<slug>.tsx with the agent, lists it, and reports it as the edit's changed file", async () => {
+  it("creates inspa/drafts/<slug>/A.tsx with the agent, lists it, and reports it as the edit's changed file", async () => {
     expect(await (await get("/api/prototypes")).json()).toEqual({ prototypes: [] });
     const res = await post("/api/prototypes", { prompt: "Empty state for invoices with a call to action" });
     const body = (await res.json()) as Record<string, unknown>;
     expect(res.status, JSON.stringify(body)).toBe(200);
-    const file = ".inspa/prototypes/empty-state-for-invoices-with.tsx";
+    const file = "inspa/drafts/empty-state-for-invoices-with/A.tsx";
     expect(body.prototype).toEqual({ slug: "empty-state-for-invoices-with", file, route: "/__inspa/proto/empty-state-for-invoices-with" });
     expect(body.files).toEqual([file]);
     const src = read(file);
@@ -84,13 +84,13 @@ describe("prototype screens API (#436)", () => {
     expect(await (await get("/api/prototypes")).json()).toEqual({
       prototypes: [{ ...body.prototype, promote: { file: "src/pages/EmptyStateForInvoicesWith.tsx", route: "/empty-state-for-invoices-with" } }],
     });
-    // Nothing in the app's tracked source changed.
-    expect(git("status", "--porcelain")).toBe("");
+    // Nothing in the app's tracked source changed: the only new files are the draft's (#28).
+    expect(git("status", "--porcelain")).toBe("?? inspa/\n");
   });
 
   it("an edit on the prototype afterwards sees the file change (diff + Design Check input)", async () => {
     await post("/api/prototypes", { prompt: "Settings", name: "Settings" });
-    const file = ".inspa/prototypes/settings.tsx";
+    const file = "inspa/drafts/settings/A.tsx";
     const res = await post("/api/edit", { selection: { src: `${file}:7:7` }, prompt: "make the title blue" });
     const body = (await res.json()) as { ok: boolean; files: string[]; findings?: unknown[] };
     expect(body.ok).toBe(true);
@@ -100,7 +100,7 @@ describe("prototype screens API (#436)", () => {
 
   it("undo/redo cover prototype files: undo the edit, undo the create, redo both", async () => {
     await post("/api/prototypes", { prompt: "Settings", name: "Settings" });
-    const file = ".inspa/prototypes/settings.tsx";
+    const file = "inspa/drafts/settings/A.tsx";
     const created = read(file);
     await post("/api/edit", { selection: { src: `${file}:7:7` }, prompt: "make the title blue" });
     const edited = read(file);
@@ -122,26 +122,28 @@ describe("prototype screens API (#436)", () => {
     expect(read(file)).toBe(created);
     expect((await post("/api/session/redo")).status).toBe(200);
     expect(read(file)).toBe(edited);
-    // The app's own git status never shows the (ignored) prototype.
-    expect(git("status", "--porcelain")).toBe("");
+    // The app's own git status shows only the draft (#28), never a change to the app's source.
+    expect(git("status", "--porcelain")).toBe("?? inspa/\n");
   });
 
   it("picks a free slug for a second screen with the same name, and refuses an empty prompt", async () => {
     await post("/api/prototypes", { prompt: "x", name: "Settings" });
     const res = await post("/api/prototypes", { prompt: "y", name: "Settings" });
     expect(((await res.json()) as { prototype: { slug: string } }).prototype.slug).toBe("settings-2");
-    expect(existsSync(join(dir, ".inspa/prototypes/settings-2.tsx"))).toBe(true);
+    expect(existsSync(join(dir, "inspa/drafts/settings-2/A.tsx"))).toBe(true);
     expect((await post("/api/prototypes", { prompt: "  " })).status).toBe(400);
   });
 
   it("skips a slug whose draft folder a component proposal has (#28)", async () => {
     // The proposal `InvoiceList` gets the draft folder `invoice-list`, so the screen takes `invoice-list-2`.
-    mkdirSync(join(dir, ".inspa/proposals"), { recursive: true });
-    writeFileSync(join(dir, ".inspa/proposals/InvoiceList.json"), "{}\n");
+    mkdirSync(join(dir, "inspa/drafts/invoice-list"), { recursive: true });
+    writeFileSync(join(dir, "inspa/drafts/invoice-list/InvoiceList.json"), "{}\n");
     expect(freePrototypeSlug(dir, "Invoice list")).toBe("invoice-list-2");
     const res = await post("/api/prototypes", { prompt: "x", name: "Invoice list" });
     expect(((await res.json()) as { prototype: { slug: string } }).prototype.slug).toBe("invoice-list-2");
-    expect(existsSync(join(dir, ".inspa/prototypes/invoice-list.tsx"))).toBe(false);
+    expect(existsSync(join(dir, "inspa/drafts/invoice-list/A.tsx"))).toBe(false);
+    // Nor is a proposal's folder listed as a screen.
+    expect(((await (await get("/api/prototypes")).json()) as { prototypes: Array<{ slug: string }> }).prototypes.map((p) => p.slug)).toEqual(["invoice-list-2"]);
   });
 });
 
@@ -159,8 +161,8 @@ describe("Build from a sketch (change list H3)", () => {
     expect(res.status, JSON.stringify(body)).toBe(200);
     // Kept, git-ignored, beside the job; not a changed file of the edit.
     expect(readFileSync(join(dir, ".inspa/sketches/invoices.png")).equals(Buffer.from(PNG, "base64"))).toBe(true);
-    expect(body.files).toEqual([".inspa/prototypes/invoices.tsx"]);
-    expect(git("status", "--porcelain")).toBe("");
+    expect(body.files).toEqual(["inspa/drafts/invoices/A.tsx"]);
+    expect(git("status", "--porcelain")).toBe("?? inspa/\n");
     // The agent got the picture as an image input, and was told to follow it.
     expect(tasks).toHaveLength(1);
     expect(tasks[0]!.images).toEqual([{ mediaType: "image/png", data: PNG, name: "invoices.png" }]);
@@ -196,6 +198,6 @@ describe("Build from a sketch (change list H3)", () => {
       expect(body.error).toMatch(/sketch/);
     }
     expect(tasks).toHaveLength(0);
-    expect(existsSync(join(dir, ".inspa/prototypes"))).toBe(false);
+    expect(existsSync(join(dir, "inspa/drafts"))).toBe(false);
   });
 });

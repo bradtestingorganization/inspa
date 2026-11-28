@@ -375,16 +375,24 @@ describe("session handoff helpers", () => {
   });
 
   it("shoots prototype steps at their prototype route, after only (#915)", () => {
-    const src = ".inspa/prototypes/billing-overview.tsx:6:5";
-    const shots = sessionShots([{ src }, { src: ".inspa/prototypes/billing-overview.tsx:9:7" }, { src: "src/A.tsx:1:1" }], "http://base:1/", "http://app:2/");
+    const src = "inspa/drafts/billing-overview/A.tsx:6:5";
+    const steps = [
+      { src },
+      { src: "inspa/drafts/billing-overview/A.tsx:9:7" },
+      // A component proposal's element (#28) is on no page: no shot. Nor is another file of a draft.
+      { src: "inspa/drafts/status-cell/StatusCell.tsx:3:5" },
+      { src: "inspa/drafts/billing-overview/B.tsx:2:1" },
+      { src: "src/A.tsx:1:1" },
+    ];
+    const shots = sessionShots(steps, "http://base:1/", "http://app:2/");
     expect(shots).toEqual([
       { label: "Page", beforeUrl: "http://base:1/", afterUrl: "http://app:2/" },
       { label: "Prototype screen `billing-overview`", afterUrl: "http://app:2/__inspa/proto/billing-overview" },
       { label: src, afterUrl: "http://app:2/__inspa/proto/billing-overview", selector: `[data-inspa-src="${src}"]` },
       {
-        label: ".inspa/prototypes/billing-overview.tsx:9:7",
+        label: "inspa/drafts/billing-overview/A.tsx:9:7",
         afterUrl: "http://app:2/__inspa/proto/billing-overview",
-        selector: '[data-inspa-src=".inspa/prototypes/billing-overview.tsx:9:7"]',
+        selector: '[data-inspa-src="inspa/drafts/billing-overview/A.tsx:9:7"]',
       },
       { label: "src/A.tsx:1:1", beforeUrl: "http://base:1/", afterUrl: "http://app:2/", selector: '[data-inspa-src="src/A.tsx:1:1"]' },
     ]);
@@ -488,21 +496,21 @@ describe("flow reports in the PR body (#1379)", () => {
 describe("prototype screens at handoff (#437)", () => {
   const proto = (slug: string, body: string) =>
     write(
-      `.inspa/prototypes/${slug}.tsx`,
-      `// Prototype screen made with Inspa. It is served at /__inspa/proto/<slug> in dev only.\n// Build the page from the app's own components, layout and design tokens.\nimport { Button } from "../../src/Button.js";\n\nexport default function Prototype() {\n  return <main>${body}<Button /></main>;\n}\n`,
+      `inspa/drafts/${slug}/A.tsx`,
+      `// Prototype screen made with Inspa. It is served at /__inspa/proto/<slug> in dev only.\n// Build the page from the app's own components, layout and design tokens.\nimport { Button } from "../../../src/Button.js";\n\nexport default function Prototype() {\n  return <main>${body}<Button /></main>;\n}\n`,
     );
 
   beforeEach(async () => {
     proto("billing", `<a href="/__inspa/proto/settings">Settings</a>`);
-    await checkpoint(s, { kind: "prompt", prompt: "New screen: billing", src: ".inspa/prototypes/billing.tsx:6:10", component: "Prototype" });
+    await checkpoint(s, { kind: "prompt", prompt: "New screen: billing", src: "inspa/drafts/billing/A.tsx:6:10", component: "Prototype" });
     proto("settings", `<a href="/__inspa/proto/billing">Back</a>`);
     await checkpoint(s, { kind: "prompt", prompt: "New screen: settings" });
   });
 
-  it("unpromoted prototypes stay local: no .inspa/prototypes file on the branch", async () => {
+  it("unpromoted prototypes stay out: no inspa/drafts file on the branch", async () => {
     const { run } = mockRunner("missing");
     const res = await handoffSession(s, { baseRef: "main", run });
-    expect(sh(root, "ls-tree", "-r", "--name-only", res.branch)).not.toContain(".inspa/");
+    expect(sh(root, "ls-tree", "-r", "--name-only", res.branch)).not.toContain("inspa/drafts/");
     expect(res.promoted).toEqual([]);
     expect(res.steps[3]!.files).toEqual([]);
   });
@@ -518,13 +526,13 @@ describe("prototype screens at handoff (#437)", () => {
     });
     const files = sh(root, "ls-tree", "-r", "--name-only", res.branch).split("\n");
     expect(files).toContain("src/pages/Billing.tsx");
-    expect(files.some((f) => f.startsWith(".inspa/"))).toBe(false);
+    expect(files.some((f) => f.startsWith("inspa/drafts/"))).toBe(false);
     const page = onBranch(res.branch, "src/pages/Billing.tsx");
     expect(page).toContain(`import { Button } from "../Button.js";`);
     expect(page).toContain(`href="/__inspa/proto/settings"`); // settings stays local, so its link is reported
     expect(page).not.toContain("served at /__inspa/proto");
     expect(res.promoted).toEqual([
-      { slug: "billing", file: "src/pages/Billing.tsx", route: "/billing", from: ".inspa/prototypes/billing.tsx", unresolvedLinks: ["settings"] },
+      { slug: "billing", file: "src/pages/Billing.tsx", route: "/billing", from: "inspa/drafts/billing/A.tsx", unresolvedLinks: ["settings"] },
     ]);
     expect(res.steps[3]!.files).toEqual(["src/pages/Billing.tsx"]);
     const body = prCreates()[0]!.body!;
@@ -547,7 +555,7 @@ describe("prototype screens at handoff (#437)", () => {
     });
     expect(onBranch(res.branch, "src/pages/Billing.tsx")).toContain(`href="/settings"`);
     expect(onBranch(res.branch, "src/pages/Settings.tsx")).toContain(`href="/billing"`);
-    for (const c of res.commits) expect(sh(root, "ls-tree", "-r", "--name-only", c)).not.toContain(".inspa/");
+    for (const c of res.commits) expect(sh(root, "ls-tree", "-r", "--name-only", c)).not.toContain("inspa/drafts/");
   });
 
   it("refuses a target that already exists or a prototype that isn't in the steps", async () => {

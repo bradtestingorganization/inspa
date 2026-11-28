@@ -24,7 +24,7 @@ import type { Token } from "../tokens.js";
 import { Panel, Placeholder, type TabDef } from "../Workspace.js";
 import type { LandedEdit } from "./CanvasArea.js";
 
-export type RightTab = "prompt" | "inspector" | "history" | "review";
+export type RightTab = "prompt" | "inspector" | "run" | "history" | "review";
 /**
  * Three tabs (ui-revamp §10.3, Ink v8): Design (the selection's properties), Changes (everything this session has done,
  * which is what Hand off sends) and Review (the notes pinned to elements). "prompt" is kept as an id for callers that
@@ -35,6 +35,14 @@ export const RIGHT_TABS: Array<TabDef<RightTab>> = [
   { id: "history", label: "Changes" },
   { id: "review", label: "Review" },
 ];
+
+/** Run (#147): between Design and Changes, only while a run is going or has just finished. */
+export const RUN_TAB: TabDef<RightTab> = { id: "run", label: "Run" };
+
+/** The panel's tabs: Run joins them only while there is a run to show. */
+export function rightTabs(run: boolean): Array<TabDef<RightTab>> {
+  return run ? [RIGHT_TABS[0]!, RUN_TAB, ...RIGHT_TABS.slice(1)] : RIGHT_TABS;
+}
 
 type BpRow = ComponentProps<typeof BreakpointScopeRow>;
 type StateRow = ComponentProps<typeof StateScopeRow>;
@@ -49,6 +57,8 @@ export interface RightPanelProps {
 
   /** The prompt thread, shown at the top of Changes. The composer lives in the canvas dock (Ink v8). */
   thread: ReactNode;
+  /** The Run tab's content (#147, `RunPanel`) while a run is going or has just finished; omitted = no Run tab. */
+  run?: ReactNode;
   /** Changes (#1345): the prompt behind step n, drawn inside that step's row; the thread then leaves it out. */
   changeDetail?: (n: number) => ReactNode;
 
@@ -176,7 +186,9 @@ export function RightPanel(p: RightPanelProps) {
   const width = useView((s) => s.rightWidth);
   const collapsed = useView((s) => s.rightCollapsed);
   const { setRightTab, setRightWidth, setRightCollapsed } = useViewApi().getState();
-  const tab: RightTab = storedTab === "prompt" ? "history" : storedTab;
+  const hasRun = p.run != null && p.run !== false;
+  // "prompt" asks for the thread (Changes); "run" with no run to show falls back to Design.
+  const tab: RightTab = storedTab === "prompt" ? "history" : storedTab === "run" && !hasRun ? "inspector" : storedTab;
   // Simple's selection is an outline and a plain name: Instance props and Slots are Pro only (master doc, What each
   // depth shows).
   const showProps = useSelectionProps();
@@ -202,7 +214,7 @@ export function RightPanel(p: RightPanelProps) {
     <Panel
       side="right"
       label="Panel"
-      tabs={RIGHT_TABS}
+      tabs={rightTabs(hasRun)}
       active={tab}
       onTab={setRightTab}
       width={width}
@@ -355,6 +367,8 @@ export function RightPanel(p: RightPanelProps) {
           )}
           <div className="ip-insp-result">{p.editResult}</div>
         </>
+      ) : tab === "run" ? (
+        p.run
       ) : tab === "review" ? (
         <>
           {/* Review (Ink v8): the notes pinned to elements, for whoever reviews the handoff. */}

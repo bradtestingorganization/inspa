@@ -1,6 +1,7 @@
 /** Overlay protocol: request holds (loading / error / network states). */
 
 import { z } from "zod";
+import { REQUEST_HOLD_MODES } from "./constants.js";
 import { VersionSchema } from "./version.js";
 
 /**
@@ -14,7 +15,6 @@ import { VersionSchema } from "./version.js";
  * so its data is fetched again (switching Loading off just releases the held
  * requests) and reports `inspa:requests` whenever the count changes.
  */
-export const REQUEST_HOLD_MODES = ["loading", "error", "network"] as const;
 export const RequestHoldModeSchema = z.enum(REQUEST_HOLD_MODES);
 export type RequestHoldMode = z.infer<typeof RequestHoldModeSchema>;
 

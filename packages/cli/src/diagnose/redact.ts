@@ -129,7 +129,7 @@ const SECRET_NAME =
  * taken as standard: `INSPA_CLOUD_TOKEN` is masked).
  */
 const STANDARD_ENV =
-  /^(?:HOME|PATH|USER|USERNAME|LOGNAME|SHELL|SHLVL|LANG|LANGUAGE|LC_\w+|TERM|TERM_\w+|COLORTERM|COLUMNS|LINES|TMPDIR|TMP|TEMP|TZ|EDITOR|VISUAL|PAGER|HOSTNAME|HOST|DISPLAY|MANPATH|INFOPATH|NODE|NODE_ENV|NODE_PATH|NO_COLOR|FORCE_COLOR|CI|BROWSER|COMMAND_MODE|LaunchInstanceID|XPC_\w+|__CF\w+|__CFBundleIdentifier|SSH_AUTH_SOCK|HOMEBREW_\w+|NVM_\w+|XDG_\w+|ITERM_\w+|COLORFGBG|LSCOLORS|LS_COLORS|npm_package_\w+|npm_lifecycle_\w+|npm_config_\w+|npm_node_execpath|npm_execpath|npm_command|INSPA_\w+|INPLACE_\w+|_)$/;
+  /^(?:HOME|PATH|USER|USERNAME|LOGNAME|SHELL|SHLVL|LANG|LANGUAGE|LC_\w+|TERM|TERM_\w+|COLORTERM|COLUMNS|LINES|TMPDIR|TMP|TEMP|TZ|EDITOR|VISUAL|PAGER|HOSTNAME|HOST|DISPLAY|MANPATH|INFOPATH|NODE|NODE_ENV|NODE_PATH|NO_COLOR|FORCE_COLOR|CI|BROWSER|COMMAND_MODE|LaunchInstanceID|XPC_\w+|__CF\w+|__CFBundleIdentifier|SSH_AUTH_SOCK|HOMEBREW_\w+|NVM_\w+|XDG_\w+|ITERM_\w+|COLORFGBG|LSCOLORS|LS_COLORS|npm_package_\w+|npm_lifecycle_\w+|npm_config_\w+|npm_node_execpath|npm_execpath|npm_command|INSPA_\w+|_)$/;
 /** Names that match {@link SECRET_NAME} and are not secrets: the shell's current and previous folder. */
 const NOT_SECRET_NAME = /^(?:PWD|OLDPWD|INIT_CWD)$/;
 /** A file path, which is a setting unless a secret-named variable holds it (`KEY_FILE=/keys/<token>`). */
