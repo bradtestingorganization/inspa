@@ -76,4 +76,21 @@ describe("components commands", () => {
     expect(start.request.safeParse({ prompt: "rounder" }).success).toBe(false);
     expect(start.request.safeParse({ prompt: "", selection: { src: "src/a.tsx:1:1" } }).success).toBe(false);
   });
+
+  it("keep a preview: the step it became and the session as the session area describes it", () => {
+    const keep = findCommand("POST", "/api/component-preview/keep")!;
+    const session = {
+      id: "s1",
+      name: "Session",
+      cur: 1,
+      steps: [
+        { n: 0, kind: "manual", summary: "Session start", at: "2026-11-28T10:00:00Z" },
+        { n: 1, kind: "component", prompt: "rounder", component: "Button", at: "2026-11-28T10:02:00Z" },
+      ],
+    };
+    expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "component", prompt: "rounder" }, session }).success).toBe(true);
+    expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "preview" }, session }).success).toBe(false);
+    expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "component" }, session: { ...session, cur: -1 } }).success).toBe(false);
+    expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "component" }, session: { ...session, steps: [{ n: 0, kind: "base", at: "x" }] } }).success).toBe(false);
+  });
 });

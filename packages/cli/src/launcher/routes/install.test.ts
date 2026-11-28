@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startLauncherServer, type LauncherServer } from "../server.js";
-import { checkInstall, dependenciesInPlace, type InstallView } from "./install.js";
+import { checkInstall, dependenciesResolvable, type InstallView } from "./install.js";
 
 const FAKE_PM = `#!${process.execPath}
 const fs = require("node:fs");
@@ -143,10 +143,10 @@ describe.skipIf(process.platform === "win32")("launcher install routes", () => {
     writeFileSync(path.join(repo, "node_modules", "@acme", "ui", "package.json"), "{}");
     mkdirSync(path.join(inner, ".git"), { recursive: true }); // its own repository: the install root is the folder itself
     writeFileSync(path.join(inner, "package.json"), JSON.stringify({ dependencies: { "is-odd": "1" }, devDependencies: { "@acme/ui": "1" } }));
-    expect(dependenciesInPlace(inner)).toBe(true);
+    expect(dependenciesResolvable(inner)).toBe(true);
     expect(checkInstall(inner)).toEqual({ needed: false, reason: "installed-above" });
     writeFileSync(path.join(inner, "package.json"), JSON.stringify({ dependencies: { "is-odd": "1", "not-there": "1" } }));
-    expect(dependenciesInPlace(inner)).toBe(false);
+    expect(dependenciesResolvable(inner)).toBe(false);
     expect(checkInstall(inner)).toEqual({ needed: true, reason: "no-node-modules" });
   });
 

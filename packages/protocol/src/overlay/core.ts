@@ -1,6 +1,7 @@
 /** Overlay protocol: shared building blocks (rects, sources, element info, handshake and mode). */
 
 import { z } from "zod";
+import { HOT_UPDATE_MESSAGE, OVERLAY_MODES } from "./constants.js";
 import { DataStatesSchema } from "./routes.js";
 import { VersionSchema } from "./version.js";
 
@@ -161,15 +162,13 @@ export type SourceMessage = z.infer<typeof SourceMessageSchema>;
  * (not the overlay), so it only exists on a Vite dev server. The UI passes it to the server, which
  * times "hot reload seen" for the edit that caused it. A full reload shows up as a new `inspa:ready`.
  */
-export const HOT_UPDATE_MESSAGE = "inspa:hot-update";
 export const HotUpdateMessageSchema = z.object({
   type: z.literal(HOT_UPDATE_MESSAGE),
   version: VersionSchema,
 });
 export type HotUpdateMessage = z.infer<typeof HotUpdateMessageSchema>;
 
-/** How a click in the app is interpreted. */
-export const OVERLAY_MODES = ["edit", "design", "comment", "off"] as const;
+/** How a click in the app is interpreted (`OVERLAY_MODES`). */
 export const OverlayModeSchema = z.enum(OVERLAY_MODES);
 export type OverlayMode = z.infer<typeof OverlayModeSchema>;
 

@@ -368,6 +368,13 @@ describe("every message", () => {
     expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e", src: "src/A.tsx:1:1", n: 0.5 })).toBe(false);
   });
 
+  it("names the agent on the comet's chip, optionally (#63)", () => {
+    const msg = { type: "inspa:glint", version, src: "src/billing/InvoiceDetail.tsx:12:3", agent: "Claude Code" };
+    expect(UiToOverlayMessageSchema.parse(JSON.parse(JSON.stringify(msg)))).toEqual(msg);
+    expect(UiToOverlayMessageSchema.parse({ type: "inspa:glint", version, src: null })).toEqual({ type: "inspa:glint", version, src: null });
+    expect(UiToOverlayMessageSchema.safeParse({ ...msg, agent: 1 }).success).toBe(false);
+  });
+
   it("checks a dropped File only as a File", () => {
     const file = new File(["x"], "logo.png", { type: "image/png" });
     expect(CanvasToUiMessageSchema.parse({ type: "inspa:file-drop", version, file }).type).toBe("inspa:file-drop");

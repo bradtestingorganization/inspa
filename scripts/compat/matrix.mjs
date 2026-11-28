@@ -37,9 +37,15 @@
 //   --dry-run              print the plan and stop
 //   --list-browsers        print the browsers of the plan other than Chromium, on one line, and stop
 //                          (what `npx playwright install` still has to fetch on a new runner)
+//   --real-world <list>    the real-world apps of real-world.json instead of the fixtures (#229): names
+//                          separated by commas, `*` for anything, `all` for every app. Each app's pinned
+//                          commit is fetched into INSPA_COMPAT_CACHE (never into this repo) and
+//                          <out>/real-world/<app>/checkout.json says how that went. With --dry-run it
+//                          prints the apps, their pins and which framework has no app yet. Opening the
+//                          canvas on them is the next part of #229.
 //
 // Exit code: 0 when the matrix ran to its end, whatever the cells did (report.mjs gives the verdict),
-// 2 for a usage or configuration error, 129 / 130 / 143 when SIGHUP / SIGINT / SIGTERM stopped it.
+// 1 when --real-world could not fetch an app, 2 for a usage or configuration error, 129 / 130 / 143 when SIGHUP / SIGINT / SIGTERM stopped it.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,16 +54,17 @@ import { pathToFileURL } from "node:url";
 import { DEFAULT_VIA } from "./lib/manifest.mjs";
 import { BROWSERS, cellDir, DEFAULT_BROWSER, findFixtures, loadBudgets, planMatrix, PRODUCT, renderPlan } from "./lib/matrix.mjs";
 import { cacheRoot, killRegisteredGroups } from "./lib/prepare.mjs";
+import { checkoutApp, coverage, loadRealWorld, renderRealWorldPlan, selectApps } from "./lib/real-world.mjs";
 import { RESULT_SCHEMA_VERSION } from "./lib/result.mjs";
 
 export class UsageError extends Error {}
 
 export const MATRIX_SCHEMA_VERSION = 1;
 const LIST_RE = /^[a-z0-9*-]+(,[a-z0-9*-]+)*$/;
-const USAGE = "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers]";
+const USAGE = "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers] [--real-world <apps|all>]";
 
 export function parseArgs(argv) {
-  const opts = { out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false };
+  const opts = { out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false, realWorld: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -84,9 +91,56 @@ export function parseArgs(argv) {
     else if (arg === "--no-checks") opts.checks = false;
     else if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--list-browsers") opts.listBrowsers = true;
+    else if (arg === "--real-world") {
+      const list = value();
+      if (!LIST_RE.test(list)) throw new UsageError(`--real-world takes app names separated by commas (lower-case letters, digits, "-", "*" for anything, or all), got "${list}"`);
+      opts.realWorld = list.split(",");
+    }
     else throw new UsageError(arg.startsWith("-") ? `unknown option ${arg}\n${USAGE}` : `unexpected argument "${arg}"\n${USAGE}`);
   }
+  if (opts.realWorld && (opts.fixtures || opts.changedFile || opts.browsers || opts.listBrowsers)) throw new UsageError("--real-world runs the real-world apps, not the fixtures: it does not go with --fixtures, --changed-file, --browsers or --list-browsers");
   return opts;
+}
+
+/**
+ * `--real-world`: fetch each app's pinned commit into the cache and write down how it went. Returns
+ * the exit code: 0 when every app was fetched, 1 when one was not.
+ */
+export function realWorldMain(opts, { log, root = PRODUCT, file = join(root, "scripts", "compat", "real-world.json"), checkout = checkoutApp, env = process.env } = {}) {
+  let cfg;
+  let apps;
+  try {
+    cfg = loadRealWorld(file);
+    apps = selectApps(cfg, opts.realWorld);
+  } catch (err) {
+    throw new UsageError(err.message);
+  }
+  if (opts.dryRun) {
+    process.stdout.write(`${renderRealWorldPlan(apps, cfg)}\n`);
+    return 0;
+  }
+  const outDir = resolve(opts.out ?? join(root, "scripts", "compat", ".results"));
+  const missing = coverage(cfg).missing;
+  if (missing.length) log(`no real-world app yet for: ${missing.join(", ")}`);
+  let failed = 0;
+  for (const app of apps) {
+    const dir = join(outDir, "real-world", app.name);
+    mkdirSync(dir, { recursive: true });
+    const base = { name: app.name, framework: app.framework, repo: app.repo, sha: app.sha, licence: app.licence, startedAt: new Date().toISOString() };
+    let record;
+    try {
+      const r = checkout(app, { root: cacheRoot(env), log });
+      record = { ...base, ok: true, appDir: r.appDir, cached: r.cached, durationMs: r.durationMs, error: null };
+      log(`${app.name}: ${app.sha.slice(0, 12)} ${r.cached ? "already checked out" : `fetched in ${(r.durationMs / 1000).toFixed(0)}s`} at ${r.appDir}`);
+    } catch (err) {
+      failed++;
+      record = { ...base, ok: false, appDir: null, cached: false, durationMs: null, error: String(err.message ?? err) };
+      log(`${app.name}: FAILED: ${record.error}`);
+    }
+    writeFileSync(join(dir, "checkout.json"), `${JSON.stringify(record, null, 2)}\n`);
+  }
+  log(`${apps.length - failed}/${apps.length} app(s) checked out; results in ${join(outDir, "real-world")}`);
+  return failed ? 1 : 0;
 }
 
 /** A result for a cell that left none: the table then has its row, and the report counts it as a failure. */
@@ -247,6 +301,7 @@ const readJson = (file) => {
 
 export async function main(argv, { log = (line) => console.log(`[matrix] ${line}`), run = runProcess, root = PRODUCT, graceMs = 20_000, handleSignals = true } = {}) {
   const opts = parseArgs(argv);
+  if (opts.realWorld) return realWorldMain(opts, { log, root });
   let plan;
   let budgets;
   let fixtures;

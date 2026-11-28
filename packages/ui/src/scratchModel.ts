@@ -14,7 +14,7 @@ export interface ScratchBlock {
   h: number;
 }
 
-/** `proposal`: a component proposal's sheet (.inspa/proposals/<name>.tsx, ./CanvasProposals.tsx). */
+/** `proposal`: a component proposal's sheet (inspa/drafts/<kebab>/<name>.tsx, ./CanvasProposals.tsx). */
 export type ScratchKind = "note" | "draft" | "image" | "sketch" | "proposal";
 
 export interface ScratchItem {
@@ -41,7 +41,7 @@ export const IMAGE_NAME = /^[0-9a-f]{16}\.(png|jpg|webp|gif)$/;
 /** The longest side a reference image takes on the canvas when it is added. */
 export const IMAGE_MAX = 640;
 
-/** A component proposal's name (a PascalCase identifier, its file `.inspa/proposals/<name>.tsx`). */
+/** A component proposal's name (a PascalCase identifier, its file `inspa/drafts/<kebab>/<name>.tsx`). */
 export const PROPOSAL_NAME = /^[A-Z][A-Za-z0-9]{0,79}$/;
 /** A proposal's sheet: small, a strip of its variants. */
 export const PROPOSAL_SIZE = { w: 560, h: 280 };
