@@ -25,6 +25,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { proposalDraftFolders } from "@inspa/core";
 
 export const PROTOTYPES_DIR = ".inspa/prototypes";
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
@@ -85,12 +86,17 @@ export function nameFromPrompt(prompt: string): string {
   return words.slice(0, MAX_PROTOTYPE_NAME) || "New screen";
 }
 
-/** A slug for `name` that no prototype uses yet (`name`, `name-2`, …). */
+/**
+ * A slug for `name` that no prototype uses yet (`name`, `name-2`, …). A slug is also a draft folder
+ * name (#28, `inspa/drafts/<slug>/`), so one a component proposal's folder takes (`status-cell` for
+ * `StatusCell`) is skipped too: a screen draft and a proposal never share a folder.
+ */
 export function freePrototypeSlug(root: string, name: string): string {
   const base = (prototypeSlug(name) || "screen").slice(0, 60).replace(/-+$/g, "") || "screen";
+  const proposals = proposalDraftFolders(root);
   for (let i = 1; ; i++) {
     const slug = i === 1 ? base : `${base}-${i}`;
-    if (!existsSync(path.join(root, prototypeFile(slug)))) return slug;
+    if (!proposals.has(slug) && !existsSync(path.join(root, prototypeFile(slug)))) return slug;
   }
 }
 
