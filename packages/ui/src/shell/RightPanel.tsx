@@ -24,7 +24,7 @@ import type { Token } from "../tokens.js";
 import { Panel, Placeholder, type TabDef } from "../Workspace.js";
 import type { LandedEdit } from "./CanvasArea.js";
 
-export type RightTab = "prompt" | "inspector" | "history" | "review";
+export type RightTab = "prompt" | "inspector" | "options" | "history" | "review";
 /**
  * Three tabs (ui-revamp §10.3, Ink v8): Design (the selection's properties), Changes (everything this session has done,
  * which is what Hand off sends) and Review (the notes pinned to elements). "prompt" is kept as an id for callers that
@@ -35,6 +35,20 @@ export const RIGHT_TABS: Array<TabDef<RightTab>> = [
   { id: "history", label: "Changes" },
   { id: "review", label: "Review" },
 ];
+
+/**
+ * Options (#148, master doc › C06 Options): a fourth tab, Design · Options · Changes, shown only while the screen in
+ * focus has an option set. Not in RIGHT_TABS, so the palette never offers an empty Options tab.
+ */
+export const OPTIONS_TAB: TabDef<RightTab> = { id: "options", label: "Options" };
+const TABS_WITH_OPTIONS: Array<TabDef<RightTab>> = [RIGHT_TABS[0]!, OPTIONS_TAB, ...RIGHT_TABS.slice(1)];
+
+/** The tab the panel shows for the stored one: the thread is Changes, and Options without an option set is Design. */
+export function shownRightTab(stored: RightTab, hasOptions: boolean): RightTab {
+  if (stored === "prompt") return "history";
+  if (stored === "options" && !hasOptions) return "inspector";
+  return stored;
+}
 
 type BpRow = ComponentProps<typeof BreakpointScopeRow>;
 type StateRow = ComponentProps<typeof StateScopeRow>;
@@ -147,6 +161,9 @@ export interface RightPanelProps {
   /** Before and after (#1369): a change's thumbnails, by step number. */
   changeShots?: (n: number) => ReactNode;
 
+  /** Options tab (#148): the focused screen's option set (OptionsTab); null = it has none, and there is no tab. */
+  optionsTab?: ReactNode;
+
   /** History tab. */
   sessionApi: boolean;
   notesSection: ReactNode;
@@ -176,7 +193,8 @@ export function RightPanel(p: RightPanelProps) {
   const width = useView((s) => s.rightWidth);
   const collapsed = useView((s) => s.rightCollapsed);
   const { setRightTab, setRightWidth, setRightCollapsed } = useViewApi().getState();
-  const tab: RightTab = storedTab === "prompt" ? "history" : storedTab;
+  const hasOptions = !!p.optionsTab;
+  const tab = shownRightTab(storedTab, hasOptions);
   // Simple's selection is an outline and a plain name: Instance props and Slots are Pro only (master doc, What each
   // depth shows).
   const showProps = useSelectionProps();
@@ -202,7 +220,7 @@ export function RightPanel(p: RightPanelProps) {
     <Panel
       side="right"
       label="Panel"
-      tabs={RIGHT_TABS}
+      tabs={hasOptions ? TABS_WITH_OPTIONS : RIGHT_TABS}
       active={tab}
       onTab={setRightTab}
       width={width}
@@ -355,6 +373,8 @@ export function RightPanel(p: RightPanelProps) {
           )}
           <div className="ip-insp-result">{p.editResult}</div>
         </>
+      ) : tab === "options" ? (
+        p.optionsTab
       ) : tab === "review" ? (
         <>
           {/* Review (Ink v8): the notes pinned to elements, for whoever reviews the handoff. */}
