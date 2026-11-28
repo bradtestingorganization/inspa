@@ -165,7 +165,7 @@ export interface SourceCommit {
   before: string;
   after: string;
   /** The edit changed elements in place: none was removed, added or moved (see `commitSource`). */
-  inPlace: boolean;
+  elementsKept: boolean;
 }
 
 /** What one edit request brought and did. */
@@ -402,11 +402,11 @@ let counter = 0;
  * `changed`) when the file is no longer the text that was resolved: the comparison and the write
  * are one synchronous step, so of two edits that resolved the same text only one is written.
  *
- * `inPlace`: the helper says its edit changed elements where they are (a prop, a text, a class)
+ * `elementsKept`: the helper says its edit changed elements where they are (a prop, a text, a class)
  * and removed, added or moved none. Only then can the server tell a location's new token (`tokensAfter`):
  * from the two texts alone, a deleted element and its identical next sibling cannot be told apart.
  */
-export function commitSource(at: ResolvedSource, data: string, inPlace = false): void {
+export function commitSource(at: ResolvedSource, data: string, elementsKept = false): void {
   // A request one of whose locations was refused writes nothing, whatever its helper does with the refusal.
   const context = editRequests.getStore();
   const refused = context?.refusal;
@@ -432,7 +432,7 @@ export function commitSource(at: ResolvedSource, data: string, inPlace = false):
     rmSync(tmp, { force: true });
     throw error;
   }
-  const commit: SourceCommit = { file: at.file, abs: at.abs, before, after: data, inPlace };
+  const commit: SourceCommit = { file: at.file, abs: at.abs, before, after: data, elementsKept };
   editRequests.getStore()?.commits.push(commit);
   for (const listener of [...commitListeners]) {
     try {
@@ -457,7 +457,7 @@ export function onSourceCommit(listener: (commit: SourceCommit) => void): () => 
 /**
  * Whether the element at `line`:`column` of `before` is still the element at `line`:`column` of
  * `after`, from the two texts alone: everything before its `<` is unchanged (so it starts where it
- * did) and the same tag is there. Only true of an edit that changed elements in place (`inPlace`):
+ * did) and the same tag is there. Only true of an edit that changed elements in place (`elementsKept`):
  * after one that removed an element, its identical next sibling would pass for it.
  */
 export function sameElementAfter(before: string, after: string, line: number, column: number): boolean {
@@ -481,7 +481,7 @@ export function tokensAfter(context: EditRequestContext): Record<string, string>
   const out: Record<string, string> = {};
   for (const at of context.resolved) {
     const writes = context.commits.filter((commit) => commit.abs === at.abs);
-    if (writes.length !== 1 || !writes[0]!.inPlace || at.column === undefined) continue;
+    if (writes.length !== 1 || !writes[0]!.elementsKept || at.column === undefined) continue;
     const { before, after } = writes[0]!;
     if (!sameElementAfter(before, after, at.line, at.column)) continue;
     out[at.input] = `${at.input}#${hashSource(after)}.${sourceMark(after, at.line, at.column)!.text}`;
