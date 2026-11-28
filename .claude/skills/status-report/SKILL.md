@@ -6,11 +6,11 @@ description: Rewrite one lane's section of the pinned inspa status issue so whoe
 # Status report (one lane)
 
 Gather, for your lane:
-- PRs merged in the last 24 h: `gh pr list --state merged --label lane:<lane> --limit 30 --json number,title,mergedAt`.
+- PRs merged in the last 24 h: `python3 tools/board.py merged --lane <lane>`.
 - Open PRs and their CI: `python3 tools/board.py pr-list --lane <lane>`.
 - Next claimable tickets: `python3 tools/board.py list --lane <lane>` (first 3).
-- Tickets labelled `needs-human` in your lane: `gh issue list --label needs-human --label lane:<lane>`.
-- main's `check` status.
+- Tickets labelled `needs-human` in your lane: `python3 tools/board.py held --lane <lane>`.
+- main's `check` status: `gh api repos/bradtestingorganization/inspa/commits/main/check-runs -q '.check_runs[] | select(.name=="check") | .conclusion'`.
 
 Write it with `python3 tools/board.py status-lane <lane> --text "..."`, at most 12 lines:
 ```

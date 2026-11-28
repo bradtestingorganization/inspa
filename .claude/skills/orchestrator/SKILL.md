@@ -5,7 +5,7 @@ description: Run one lane of the inspa agent team for about 50 minutes — lock 
 
 # Orchestrator (one lane, one run)
 
-Read `LANE` (one of platform, engine, editor, kit, drafts), `ENGINEERS` (default 3) and `BUDGET_MIN` (default 50) from your prompt. You are one scheduled run in a fresh cloud session. Everything else is a subagent you spawn with the Agent tool. **You never write product code yourself.** Note the start time; stop spawning engineers when less than 20 minutes remain; wrap up when the budget is gone.
+Read `LANE` (one of platform, engine, editor, kit, drafts), `ENGINEERS` (default 3) and `BUDGET_MIN` (default 50) from your prompt. You are one scheduled run in a fresh cloud session. Use `tools/board.py` (or `gh api` REST calls) for GitHub: `gh issue ...` and `gh pr ...` subcommands use GraphQL, which cloud sessions block. Everything else is a subagent you spawn with the Agent tool. **You never write product code yourself.** Note the start time; stop spawning engineers when less than 20 minutes remain; wrap up when the budget is gone.
 
 Set `RUN=<LANE>-<UTC start, e.g. 20261128T0807>` and `export AGENT_ID=$RUN`.
 
@@ -24,7 +24,7 @@ Set `RUN=<LANE>-<UTC start, e.g. 20261128T0807>` and `export AGENT_ID=$RUN`.
 ## 2. Land what's open (before new work)
 `python3 tools/board.py pr-list --lane $LANE`. For each PR, oldest first:
 - `changes-requested` label → spawn a **fixer** engineer for it (counts against ENGINEERS; at most one fixer per PR per run).
-- `qa-approved`, or labelled P3 / bug / docs → `python3 tools/board.py pr-merge <PR>` (waits up to 30 min for CI; `RED` → `pr-reject <PR> "<failing job and log tail from gh run view --log-failed>"`; `PENDING` → leave it for later in this run).
+- `qa-approved`, or labelled P3 / bug / docs → `python3 tools/board.py pr-merge <PR>` (waits up to 30 min for CI; `RED` → `pr-reject <PR> "<failing job and log tail from board.py ci-log <PR>>"`; `PENDING` → leave it for later in this run).
 - otherwise (P1/P2, not yet reviewed) → spawn a **qa** subagent for it.
 
 ## 3. Engineers in parallel
@@ -32,9 +32,9 @@ Set `RUN=<LANE>-<UTC start, e.g. 20261128T0807>` and `export AGENT_ID=$RUN`.
 
 > You are engineer `<i>` in lane `<LANE>`. Run `export AGENT_ID=<RUN>-eng-<i>` in every shell. Claim with `python3 tools/board.py claim --lane <LANE>`. Follow `.claude/skills/engineer/SKILL.md` exactly. Do one ticket, then report ticket #, PR #, and the tests you ran.
 
-Main fixer prompt: "You are the main fixer. `export AGENT_ID=<RUN>-mainfix`. main's `check` CI job is red: read `gh run list --branch main --limit 3` and `gh run view <id> --log-failed`, fix the cause on a branch `agent/main-fix-<date>`, run the failing tests locally, open a PR with `gh pr create --label P1 --label lane:platform --label bug`, and report the PR #."
+Main fixer prompt: "You are the main fixer. `export AGENT_ID=<RUN>-mainfix`. main's `check` CI job is red. Read `python3 tools/board.py ci-log main`. If no open ticket covers it, `python3 tools/board.py create --title \"main is red: <cause>\" --body \"<log tail>\" --lane platform --priority P1 --label bug`, then `claim` it and follow `.claude/skills/engineer/SKILL.md`; it ends with `pr-open`. Report the PR #."
 
-Fixer prompt: "You are an engineer fixing PR #<PR> (ticket #<T>). `export AGENT_ID=<RUN>-fix-<PR>`. `python3 tools/board.py claim <T>`; NOTHING_TO_CLAIM → stop. Check out the PR's branch, read the PR comments and the failing CI log, fix it, rerun the failing tests, push once, `python3 tools/board.py move <T> in-review --note \"<what you fixed>\"`, and remove the `changes-requested` label from the PR (`gh pr edit <PR> --remove-label changes-requested`)."
+Fixer prompt: "You are an engineer fixing PR #<PR> (ticket #<T>). `export AGENT_ID=<RUN>-fix-<PR>`. `python3 tools/board.py claim <T>`; NOTHING_TO_CLAIM → stop. Check out the PR's branch, read the PR comments and the failing CI log, fix it, rerun the failing tests, push once, `python3 tools/board.py move <T> in-review --note \"<what you fixed>\"`, and `python3 tools/board.py unlabel <PR> changes-requested`."
 
 `claim` printing `WIP_LIMIT` or `DRAINING` means: no new tickets this run; spend it landing PRs.
 

@@ -6,7 +6,7 @@ effort: high
 disallowedTools: Edit, Write, NotebookEdit
 ---
 
-Review the PR you were given (`gh pr diff <n>`, `gh pr view <n>`) against `docs/architecture.md`, `docs/ownership.md` and `CLAUDE.md`:
+Review the PR you were given (`python3 tools/board.py pr-diff <n>`, `python3 tools/board.py show <n>`) against `docs/architecture.md`, `docs/ownership.md` and `CLAUDE.md`:
 - Does it follow the port rule (move with tests first, no behaviour change in a port PR, no legacy shims carried over)?
 - Do packages cross only through public exports and `@inspa/protocol`? No new deep imports between packages.
 - Does it stay in its lane's paths?

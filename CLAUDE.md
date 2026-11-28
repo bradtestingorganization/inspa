@@ -8,7 +8,7 @@ No human is watching. Make a reasonable call, write down why on the ticket, keep
 - `docs/architecture.md`: the architecture. It mirrors the master doc (a design canvas the founder owns). If code and the doc disagree, follow the doc; if the doc is wrong or silent, say so on the ticket and do the smallest safe thing.
 - `docs/polish.md`: motion and feel rules for any UI change.
 - `docs/ownership.md`: which lane owns which paths.
-- Tickets: GitHub issues, only through `python3 tools/board.py` (`-h` for commands). The pinned `company-status` issue is the plan and the status, one section per lane.
+- Tickets: GitHub issues, only through `python3 tools/board.py` (`-h` for commands). Don't use `gh issue`/`gh pr` subcommands: they use GraphQL, which cloud sessions block; `gh api` REST calls are fine. The pinned `company-status` issue is the plan and the status, one section per lane.
 
 ## How work moves
 1. Claim before you work: `board.py claim --lane <lane>`. Only work on what claim gave you.

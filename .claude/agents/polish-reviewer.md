@@ -6,4 +6,4 @@ isolation: worktree
 disallowedTools: Edit, Write, NotebookEdit
 ---
 
-Read and follow `.claude/skills/polish-pass/SKILL.md` for the PR you were given. Comment your findings on the PR with `gh pr comment`. Report a one-line verdict: `polish OK` or the top three problems.
+Read and follow `.claude/skills/polish-pass/SKILL.md` for the PR you were given. Comment your findings on the PR with `python3 tools/board.py comment <PR> "..."`. Report a one-line verdict: `polish OK` or the top three problems.

@@ -25,6 +25,9 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py status-get
   python3 tools/board.py status-lane engine --text "..."
   python3 tools/board.py create --title "..." --body "..." --lane engine --priority P2
+  python3 tools/board.py show 12 | pr-diff 40 | unlabel 40 changes-requested | merged --lane kit | held | ci-log 40 | ci-log main
+
+Use these instead of `gh issue ...` / `gh pr ...`: those subcommands use GraphQL, which cloud sessions block.
 """
 from __future__ import annotations
 
@@ -425,6 +428,50 @@ def cmd_status_lane(a):
     print("ok")
 
 
+def cmd_show(a):
+    show_ticket(gh("GET", R(f"issues/{a.number}")))
+
+
+def cmd_pr_diff(a):
+    r = subprocess.run(["gh", "api", R(f"pulls/{a.number}"), "-H", "Accept: application/vnd.github.v3.diff"], capture_output=True, text=True)
+    print(r.stdout or r.stderr)
+
+
+def cmd_unlabel(a):
+    gh("DELETE", R(f"issues/{a.number}/labels/{a.label}"), ok404=True)
+    print("ok")
+
+
+def cmd_merged(a):
+    since = now() - dt.timedelta(hours=a.hours)
+    for p in gh("GET", R("pulls?state=closed&per_page=100&sort=updated&direction=desc")):
+        if p.get("merged_at") and parse_time(p["merged_at"]) > since and (not a.lane or lane_of(p) == a.lane):
+            print(f"#{p['number']} {p['merged_at']} {p['title']}")
+
+
+def cmd_held(a):
+    for i in issues(labels="needs-human"):
+        if not a.lane or lane_of(i) == a.lane:
+            print(f"#{i['number']} {i['title']}")
+
+
+def cmd_ci_log(a):
+    """Failed job logs for a PR's head (a number) or for main ("main")."""
+    sha = gh("GET", R("commits/main"))["sha"] if a.target == "main" else gh("GET", R(f"pulls/{a.target}"))["head"]["sha"]
+    runs = gh("GET", R(f"actions/runs?head_sha={sha}&per_page=20")).get("workflow_runs", [])
+    if not runs:
+        print("no runs for", sha)
+        return
+    for run in runs:
+        print(f"run {run['id']} {run['name']}: {run['status']} {run['conclusion']} {run['html_url']}")
+        for j in gh("GET", R(f"actions/runs/{run['id']}/jobs?per_page=50")).get("jobs", []):
+            if j["conclusion"] in ("failure", "timed_out", "cancelled"):
+                print(f"--- job {j['name']}: {j['conclusion']}")
+                r = subprocess.run(["gh", "api", R(f"actions/jobs/{j['id']}/logs")], capture_output=True, text=True)
+                lines = [l for l in r.stdout.splitlines() if l.strip()]
+                print("\n".join(lines[-a.lines:]))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -444,9 +491,18 @@ def main():
     s = sub.add_parser("reap"); s.add_argument("--hours", type=float, default=2); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_reap)
     s = sub.add_parser("status-get"); s.set_defaults(f=cmd_status_get)
     s = sub.add_parser("status-lane"); s.add_argument("lane", choices=LANES); s.add_argument("--text", required=True); s.set_defaults(f=cmd_status_lane)
+    s = sub.add_parser("show"); s.add_argument("number", type=int); s.set_defaults(f=cmd_show)
+    s = sub.add_parser("pr-diff"); s.add_argument("number", type=int); s.set_defaults(f=cmd_pr_diff)
+    s = sub.add_parser("unlabel"); s.add_argument("number", type=int); s.add_argument("label"); s.set_defaults(f=cmd_unlabel)
+    s = sub.add_parser("merged"); s.add_argument("--hours", type=float, default=24); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_merged)
+    s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_held)
+    s = sub.add_parser("ci-log"); s.add_argument("target", help="a PR number, or main"); s.add_argument("--lines", type=int, default=80); s.set_defaults(f=cmd_ci_log)
     a = p.parse_args()
     a.f(a)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:
+        pass

@@ -13,4 +13,4 @@ description: Check a UI change in inspa against docs/polish.md with real screens
    - hover and press change in the same frame; no spinner under 400 ms; no layout shift;
    - focus ring visible on keyboard focus; hit targets ≥ 24 px; icon-only buttons have labels and tooltips;
    - text contrast ≥ 4.5:1; blue only means selected.
-5. Comment on the PR (`gh pr comment`) with findings as a numbered list, each with the screenshot path or the measurement. Stop the server.
+5. Comment on the PR (`python3 tools/board.py comment <PR> "..."`) with findings as a numbered list, each with the screenshot path or the measurement. Stop the server.
