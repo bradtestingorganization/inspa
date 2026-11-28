@@ -1,36 +1,36 @@
-/* The design check: the chip in the frame header as a menu trigger, and its popover. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
-.ip-menu-trigger.ip-check-chip { gap: var(--ip-space-4); height: var(--ip-control-sm); background: none; }
-.ip-menu-trigger.ip-check-chip > span:not(.ip-sr-only) { display: inline-flex; align-items: center; gap: var(--ip-space-4); }
-.ip-menu-trigger.ip-check-chip[data-state="ok"] { color: var(--ip-ok); }
-.ip-menu-trigger.ip-check-chip[data-state="warn"] { color: var(--ip-warn); }
+/* The design check: the chip in the frame header as a menu trigger, and its popover. Moved from ink.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
+.ip-menu-trigger.ip-check-chip { gap: var(--space-4); height: var(--control-sm); background: none; }
+.ip-menu-trigger.ip-check-chip > span:not(.ip-sr-only) { display: inline-flex; align-items: center; gap: var(--space-4); }
+.ip-menu-trigger.ip-check-chip[data-state="ok"] { color: var(--ok); }
+.ip-menu-trigger.ip-check-chip[data-state="warn"] { color: var(--warn); }
 .ip-menu-trigger.ip-check-chip svg { width: 14px; height: 14px; color: inherit; }
 /* ---------- Design check on the live screen (#1376): the chip's popover lists what the page outlines ---------- */
-.ip-check { display: flex; flex-direction: column; gap: var(--ip-space-4); width: 340px; max-width: 80vw; }
+.ip-check { display: flex; flex-direction: column; gap: var(--space-4); width: 340px; max-width: 80vw; }
 .ip-check .ip-menu-note, .ip-check-session { max-width: none; }
-.ip-check-note { margin: 0; padding: var(--ip-space-4) var(--ip-space-8); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-warn); white-space: normal; }
-.ip-check-actions { display: flex; align-items: center; gap: var(--ip-space-8); padding: 0 var(--ip-space-8) var(--ip-space-4); }
+.ip-check-note { margin: 0; padding: var(--space-4) var(--space-8); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--warn); white-space: normal; }
+.ip-check-actions { display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-8) var(--space-4); }
 /* The one primary of the popover: ink, never the accent. */
-.ip-check-fix-all { flex: none; min-height: var(--ip-control-md); padding: 0 var(--ip-space-12); font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-on-primary); background: var(--ip-primary); }
+.ip-check-fix-all { flex: none; min-height: var(--ip-control-md); padding: 0 var(--space-12); font-size: var(--ip-fs-sm); font-weight: 600; color: var(--on-ink); background: var(--ink); }
 .ip-check-fix-all:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { background-color: var(--ip-primary-hover); }
-.ip-check-aside { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ip-text-2); white-space: normal; }
+.ip-check-aside { font-size: var(--ip-fs-xs); line-height: var(--ip-lh-xs); color: var(--ink-2); white-space: normal; }
 .ip-check-list { display: flex; flex-direction: column; gap: var(--ip-space-2); max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.ip-check-row { display: flex; flex-direction: column; gap: var(--ip-space-2); padding: var(--ip-space-6) var(--ip-space-8); border-radius: var(--ip-radius-md); }
+.ip-check-row { display: flex; flex-direction: column; gap: var(--ip-space-2); padding: var(--ip-space-6) var(--space-8); border-radius: var(--r-2); }
 .ip-check-row:hover, .ip-check-row[data-hot] { background: var(--ip-hover); }
 .ip-check-what { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ip-space-6); font-size: var(--ip-fs-sm); }
-.ip-check-what code { font-family: var(--ip-mono); font-weight: 500; color: var(--ip-text); }
-.ip-check-prop, .ip-check-where { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-check-what code { font-family: var(--ip-mono); font-weight: 500; color: var(--ink); }
+.ip-check-prop, .ip-check-where { font-size: var(--ip-fs-xs); color: var(--ink-2); }
 .ip-check-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ip-check-where code { font-family: var(--ip-mono); }
-.ip-check-far { font-size: var(--ip-fs-xs); color: var(--ip-warn); }
-.ip-check-row-actions { display: flex; flex-wrap: wrap; gap: var(--ip-space-4); padding-top: var(--ip-space-2); }
-.ip-check-mark { color: var(--ip-text-2); background: none; }
-.ip-check-mark:not(:disabled, [aria-disabled="true"]):hover { color: var(--ip-text); background-color: var(--ip-fill-hover); }
+.ip-check-far { font-size: var(--ip-fs-xs); color: var(--warn); }
+.ip-check-row-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); padding-top: var(--ip-space-2); }
+.ip-check-mark { color: var(--ink-2); background: none; }
+.ip-check-mark:not(:disabled, [aria-disabled="true"]):hover { color: var(--ink); background-color: var(--fill-hover); }
 /* Intentional values: apart and closed, never counted. */
-.ip-check-intentional { margin-top: var(--ip-space-2); padding-top: var(--ip-space-4); border-top: 1px solid var(--ip-border); }
-.ip-check-intentional > summary { display: flex; align-items: center; gap: var(--ip-space-6); min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); border-radius: var(--ip-radius-md); cursor: pointer; }
-.ip-check-intentional > summary:hover { color: var(--ip-text); background: var(--ip-hover); }
+.ip-check-intentional { margin-top: var(--ip-space-2); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.ip-check-intentional > summary { display: flex; align-items: center; gap: var(--ip-space-6); min-height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ink-2); border-radius: var(--r-2); cursor: pointer; }
+.ip-check-intentional > summary:hover { color: var(--ink); background: var(--ip-hover); }
 .ip-check-intentional > summary:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
 .ip-check-intentional .ip-check-row:hover { background: none; }
-.ip-check-session { margin-top: var(--ip-space-2); padding-top: var(--ip-space-6); border-top: 1px solid var(--ip-border); }
+.ip-check-session { margin-top: var(--ip-space-2); padding-top: var(--ip-space-6); border-top: 1px solid var(--line); }
 /* Page audit and Stress test follow the check as the popover's tools. */
-.ip-menu-pop :is(.ip-check, .ip-check-session) + .ip-seg { margin-top: var(--ip-space-2); padding-top: var(--ip-space-4); border-top: 1px solid var(--ip-border); border-radius: 0; }
+.ip-menu-pop :is(.ip-check, .ip-check-session) + .ip-seg { margin-top: var(--ip-space-2); padding-top: var(--space-4); border-top: 1px solid var(--line); border-radius: 0; }
