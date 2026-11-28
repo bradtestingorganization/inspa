@@ -29,6 +29,7 @@ import {
   INSPECT_WAIT_MS,
   readStyles,
 } from "../src/overlay/client.js";
+import { sheetKind } from "../src/overlay/sheets.js";
 import { PROTOCOL_VERSION, STYLE_PROPERTIES, isInspaMessage, modeOf, type OverlayToUiMessage, type PinMessage } from "../src/overlay/protocol.js";
 
 function fixture() {
@@ -201,16 +202,17 @@ describe("installOverlay", () => {
     expect(messages.map((m) => m.type)).toEqual(["inspa:ready"]);
   });
 
-  it("hover in select mode: a thin solid accent outline and the bar-style tag, the name in purple", async () => {
+  it("hover in select mode: the kit's 1 px dashed outline and the bar-style tag, the name in purple", async () => {
     overlay.setMode(true);
     mouse($("plain"), "mouseover");
     await flush();
     expect(overlay.hovered).toBe($("table"));
     expect(box("hover").style.display).toBe("block");
-    expect(box("hover").style.border).toContain("1px solid");
+    // The canvas kit draws it (#63): `.k-hover`, no inline stroke of its own.
+    expect(box("hover").classList.contains("k-hover")).toBe(true);
+    expect(box("hover").style.border).toBe("");
     expect(box("select").querySelectorAll("[data-inspa-handle]")).toHaveLength(0);
-    expect(box("hover").getAttribute("style")).toMatch(/#2B59FF|rgb\(43, 89, 255\)/i);
-    expect(ACCENT).toBe("#2B59FF");
+    expect(ACCENT).toBe("#2F5BFF");
     const tag = labels().find((l) => l.textContent === "<InvoiceTable> src/billing/InvoiceTable.tsx:42" && l.style.display === "block");
     expect(tag).toBeTruthy();
     expect((tag!.firstElementChild as HTMLElement).textContent).toBe("<InvoiceTable>");
@@ -257,17 +259,15 @@ describe("installOverlay", () => {
     expect(hover.style.left).toBe("0px");
     expect(hover.style.width).toBe("30px");
 
-    const style = document.querySelector(`style[${OVERLAY_ATTRIBUTE}="motion"]`)!;
-    expect(style.textContent).toBe(MOTION_CSS);
+    // The motion sheet is adopted by the document (#63, ./sheets.ts), so a strict CSP style-src cannot drop it.
+    expect(document.adoptedStyleSheets.map(sheetKind)).toContain("motion");
     expect(MOTION_CSS).toMatch(/^@media \(prefers-reduced-motion: no-preference\)/);
-    // Only transform and opacity move, except the brief glide (Ink v8: `[data-glide]`, 220ms after one selection
-    // follows another), which also eases the box's size, as the prototype's selection does.
-    const steady = MOTION_CSS.replace(/^.*\[data-glide\].*$/m, "");
-    const props = [...steady.matchAll(/transition:\s*([^;]+);/g)].flatMap((m) => [...m[1]!.matchAll(/([a-z-]+)\s+\d+ms/g)].map((t) => t[1]));
+    // Only transform and opacity move, never width or height.
+    const props = [...MOTION_CSS.matchAll(/transition:\s*([^;]+);/g)].flatMap((m) => [...m[1]!.matchAll(/([a-z-]+)\s+\d+ms/g)].map((t) => t[1]));
     expect(props.length).toBeGreaterThan(0);
     for (const p of props) expect(["transform", "opacity"]).toContain(p);
-    expect(MOTION_CSS).toMatch(/\[data-glide\] \{ transition: transform 180ms/);
-    expect(MOTION_CSS).toContain("80ms");
+    // The selection's glide is the canvas kit's (140 ms, box and chip together): nothing here may override it.
+    expect(MOTION_CSS).not.toMatch(/"select"|selchip|data-glide/);
   });
 
   it("click selects, blocks the app's handler and posts inspa:select", async () => {
@@ -284,7 +284,7 @@ describe("installOverlay", () => {
     expect(click.defaultPrevented).toBe(true);
     expect(overlay.selected).toBe($("pay"));
     expect(box("select").style.display).toBe("block");
-    expect(box("select").style.border).toContain("solid");
+    expect(box("select").classList.contains("k-sel")).toBe(true);
 
     const sel = messages.find((m) => m.type === "inspa:select")!;
     expect(sel).toMatchObject({
@@ -1184,7 +1184,7 @@ describe("full-screen variant messages (#187)", () => {
     expect(overlay.highlighted).toBe($("pay"));
     expect(overlay.selected).toBeNull();
     expect(hl().style.display).toBe("block");
-    expect(hl().style.border).toContain("solid");
+    expect(hl().classList.contains("k-sel")).toBe(true);
     expect(messages.map((m) => m.msg.type)).toEqual(["inspa:ready"]);
 
     send({ type: "inspa:highlight", src: null });

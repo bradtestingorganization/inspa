@@ -29,7 +29,7 @@ describe("saved thread pins (#941)", () => {
   const send = (data: unknown, origin = ORIGIN) =>
     window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...(data as object) }, source: window.parent, origin }));
   const flush = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-  const pins = () => [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="thread-pin"]`)].filter((b) => (b as HTMLElement).style.display === "block") as HTMLElement[];
+  const pins = () => [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="thread-pin"]`)].filter((b) => (b as HTMLElement).style.display === "flex") as HTMLElement[];
   const results = () => messages.filter((m) => m.msg.type === "inspa:anchors-result") as { msg: AnchorsResultMessage; origin?: string }[];
 
   beforeEach(() => {
