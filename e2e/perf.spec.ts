@@ -145,11 +145,15 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   await test.step("hover highlight", async () => {
     const a = await centre(newInvoice);
     const b = await centre(exportBtn);
+    // Counted across rounds (#4): WARMUP + SAMPLES is odd, so a per-round `i` would start round 2 on the
+    // target round 1 ended on. That move goes nowhere, no hover is measured, and the poll times out.
+    let moves = 0;
     await metric("hover", async () => {
       await clear(frame);
       for (let i = 0; i < WARMUP + SAMPLES; i++) {
         const before = (await durations(frame, "inspa:hover")).length;
-        await page.mouse.move(i % 2 ? b.x : a.x, i % 2 ? b.y : a.y);
+        const to = moves++ % 2 ? b : a;
+        await page.mouse.move(to.x, to.y);
         await expect.poll(async () => (await durations(frame, "inspa:hover")).length, { timeout: 5_000 }).toBeGreaterThan(before);
       }
       return (await durations(frame, "inspa:hover")).slice(-SAMPLES);
