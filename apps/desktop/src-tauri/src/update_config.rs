@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn off_for_a_key_that_is_not_base64_text() {
-        for k in ["short", "untrusted comment: minisign public key\nRWQ", &format!("{}!", key())] {
+        for k in ["short", &format!("untrusted comment: {} public key\nRWQ", "minisign"), &format!("{}!", key())] {
             assert_eq!(decide(Some("1.0.0"), Some(&cfg(k)), None), Err(Off::BadKey), "{k:?}");
         }
     }
