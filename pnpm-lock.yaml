@@ -87,6 +87,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@hono/node-server':
+        specifier: 2.1.6
+        version: 2.1.6(hono@4.13.17)
       '@inspa/core':
         specifier: 0.2.0
         version: link:../core
@@ -96,6 +99,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2
+      hono:
+        specifier: 4.13.17
+        version: 4.13.17
     devDependencies:
       '@inspa/overlay':
         specifier: 0.2.0
