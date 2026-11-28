@@ -31,6 +31,12 @@ export interface ViewState {
   rightCollapsed: boolean;
   /** The editor's Activity panel. */
   activityOpen: boolean;
+  /** The editor: Stop with prompts queued (#733) asks whether they still run afterwards. Only the thread reads it. */
+  stopAsk: boolean;
+  /** The editor: the tour's demo video is open (the left panel's footer). */
+  tourDemo: boolean;
+  /** The editor (Ink v8 focus): the frame is fitted to the canvas until the zoom is picked by hand. */
+  zoomAuto: boolean;
   /** The canvas's left bar: Screens, Flows or System (#331). */
   outlineView: OutlineView;
 
@@ -50,6 +56,9 @@ export interface ViewState {
   setLeftCollapsed: Setter<boolean>;
   setRightCollapsed: Setter<boolean>;
   setActivityOpen: Setter<boolean>;
+  setStopAsk: Setter<boolean>;
+  setTourDemo: Setter<boolean>;
+  setZoomAuto: Setter<boolean>;
   setOutlineView: Setter<OutlineView>;
   setMenu: Setter<ViewMenu | null>;
   /** Opens or closes the palette (the canvas's ⌘K); closing it leaves another open menu alone. */
@@ -76,6 +85,9 @@ export const VIEW_DEFAULTS: ViewData = {
   leftCollapsed: false,
   rightCollapsed: false,
   activityOpen: false,
+  stopAsk: false,
+  tourDemo: false,
+  zoomAuto: true,
   outlineView: "screens",
   menu: null,
   screenSettings: null,
@@ -105,6 +117,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       setLeftCollapsed: setter("leftCollapsed"),
       setRightCollapsed: setter("rightCollapsed"),
       setActivityOpen: setter("activityOpen"),
+      setStopAsk: setter("stopAsk"),
+      setTourDemo: setter("tourDemo"),
+      setZoomAuto: setter("zoomAuto"),
       setOutlineView: setter("outlineView"),
       setMenu,
       setPaletteOpen: (next) =>

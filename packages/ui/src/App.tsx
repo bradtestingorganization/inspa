@@ -184,7 +184,7 @@ import { useNotes } from "./app/useNotes.js";
 import { useOmnibar } from "./app/useOmnibar.js";
 import { usePages } from "./app/usePages.js";
 import { usePanels } from "./app/usePanels.js";
-import { useViewApi, useViewEffect, ViewScope, ViewSlice } from "./stores/viewStore.js";
+import { useView, useViewApi, useViewEffect, ViewScope, ViewSlice } from "./stores/viewStore.js";
 import { useViewport } from "./app/useViewport.js";
 import { chainOf, useSessionHistory } from "./app/useSessionHistory.js";
 import { useSetup } from "./app/useSetup.js";
@@ -399,7 +399,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   }, [api]);
   // The agent controls' scope chip sits in the composer, which is built before the controls hook runs (Ink v8).
   const controlsMenuRef = useRef<ReactNode>(null);
-  const [tourDemo, setTourDemo] = useState(false);
+  /** The tour's demo video: only the left panel's footer reads whether it is open (`ViewSlice` below, #15). */
+  const setTourDemo = viewApi.getState().setTourDemo;
   /**
    * The agent's activity pane (Ink v8): the session's runs as the agent's terminal shows them. Only the top bar's
    * button and the pane read whether it is open (`ViewSlice` below), so toggling it doesn't render the editor (#15).
@@ -419,8 +420,11 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const queuedIds = useRef(0);
   /** The selection of the edit runEdit is running (null otherwise): only those edits take a queue. */
   const [runningSel, setRunningSel] = useState<ThreadSelection | null>(null);
-  /** Stop with a queue (#733): ask whether to keep or drop the queued prompts. */
-  const [stopAsk, setStopAsk] = useState(false);
+  /**
+   * Stop with a queue (#733): ask whether to keep or drop the queued prompts. Only the thread reads it (`ViewSlice`
+   * below) and the queue waits on it (`useViewEffect`), so asking doesn't render the editor (#15).
+   */
+  const setStopAsk = viewApi.getState().setStopAsk;
   /** Reference images (#269) attached in the composer, sent with the next prompt. */
   const [attached, setAttached] = useState<PromptImage[]>([]);
   const [imageNote, setImageNote] = useState<string | null>(null);
@@ -665,8 +669,13 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** Ink v8: a new step landed in the session (its count went up): the frame gets one foil sweep. */
   const [landKey, setLandKey] = useState(0);
   const lastCur = useRef<number | null>(null);
-  /** Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand. */
-  const [zoomAuto, setZoomAuto] = useState(true);
+  /**
+   * Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand (the view store's `zoomAuto`).
+   * App reads it to hand CanvasArea `autoFit`; it turns off only with a zoom or viewport change, which renders App
+   * anyway, so the subscription costs no render of its own.
+   */
+  const zoomAuto = useView((s) => s.zoomAuto);
+  const setZoomAuto = viewApi.getState().setZoomAuto;
   /** The note over the canvas (a move that needs the agent, a refused edit), with an optional prompt to use instead. */
   const [moveNote, setMoveNote] = useState<{ message: string; prompt?: string } | null>(null);
   const themesUi = useThemes({ sendTo, broadcast });
@@ -2366,13 +2375,18 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     setUndoNote(null);
     void runEdit(item.selection, item.prompt, undefined, item.images ?? []);
   };
-  useEffect(() => {
-    if (pending || historyBusy || variantsRunning || stopAsk || editingRef.current) return;
-    const t = takeNext(queue);
-    if (!t) return;
-    setQueue(t.rest);
-    runQueued.current(t.next);
-  }, [pending, historyBusy, variantsRunning, stopAsk, queue]);
+  // The stop question holds the queue: this runs again when it is answered, as an effect with `stopAsk` in its deps.
+  useViewEffect(
+    (s) => !s.stopAsk,
+    () => {
+      if (pending || historyBusy || variantsRunning || editingRef.current) return;
+      const t = takeNext(queue);
+      if (!t) return;
+      setQueue(t.rest);
+      runQueued.current(t.next);
+    },
+    [pending, historyBusy, variantsRunning, queue],
+  );
 
 
   const boardShown = view === "board" && board.kind !== "none";
@@ -2688,20 +2702,24 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     ) : null;
   };
   const threadView = (
-    <ThreadView
-      entries={thread.entries.filter((e) => !inRow.has(e.id))}
-      busy={pending || historyBusy}
-      {...(api.cancelEdit ? { onStop: requestStop } : {})}
-      onRetry={retry}
-      onEditRerun={editAndRerun}
-      onKeepPartial={keepPartial}
-      onDiscardPartial={discardPartial}
-      queued={queue.map((q) => ({ ...q, wait: waitReason(queue, q.id, runningSel) }))}
-      onRemoveQueued={(id) => setQueue((q) => removeQueued(q, id))}
-      onMoveQueued={(id, dir) => setQueue((q) => moveQueued(q, id, dir))}
-      {...(stopAsk ? { stopAsk: { count: queue.length, onAnswer: answerStop } } : {})}
-      {...(api.sessionDiff ? { onViewDiff: (n: number) => void viewStepDiff(n) } : {})}
-    />
+    <ViewSlice select={(s) => s.stopAsk}>
+      {(stopAsk) => (
+        <ThreadView
+          entries={thread.entries.filter((e) => !inRow.has(e.id))}
+          busy={pending || historyBusy}
+          {...(api.cancelEdit ? { onStop: requestStop } : {})}
+          onRetry={retry}
+          onEditRerun={editAndRerun}
+          onKeepPartial={keepPartial}
+          onDiscardPartial={discardPartial}
+          queued={queue.map((q) => ({ ...q, wait: waitReason(queue, q.id, runningSel) }))}
+          onRemoveQueued={(id) => setQueue((q) => removeQueued(q, id))}
+          onMoveQueued={(id, dir) => setQueue((q) => moveQueued(q, id, dir))}
+          {...(stopAsk ? { stopAsk: { count: queue.length, onAnswer: answerStop } } : {})}
+          {...(api.sessionDiff ? { onViewDiff: (n: number) => void viewStepDiff(n) } : {})}
+        />
+      )}
+    </ViewSlice>
   );
 
 
@@ -3354,10 +3372,10 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     () => (
       <>
         <Tour state={tour.state} setState={tour.setState} onWatch={() => setTourDemo(true)} />
-        {tourDemo && <TourDemo onClose={() => setTourDemo(false)} />}
+        <ViewSlice select={(s) => s.tourDemo}>{(open) => open && <TourDemo onClose={() => setTourDemo(false)} />}</ViewSlice>
       </>
     ),
-    [tour.state, tour.setState, tourDemo],
+    [tour.state, tour.setState, setTourDemo],
   );
   // The frame (#895): each region is its own component in shell/; App wires state into them.
   return (
