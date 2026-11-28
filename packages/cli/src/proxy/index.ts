@@ -81,6 +81,10 @@
  *   each policy allows the injected script alone (a fresh per-response nonce, or the `/__inspa/` URL).
  *   `keepHeaders` turns this off; `onHeadersAdjusted` hears what was changed, once.
  *
+ * - Fixtures (#242, ./fixtures.ts): with `fixtures`, API responses can be recorded into `inspa/fixtures/<name>.json`
+ *   (`record`), answered from it without the target (`replay`), or answered from it when the target is down or
+ *   answers 5xx (`fallback`). `handle.fixtures.setMode()` switches between them while the proxy runs.
+ *
  * ## Not here yet
  * - Only `http:` targets.
  */
@@ -104,9 +108,11 @@ import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
+import { createFixtureStore, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
+export { FIXTURE_HEADER, fixturesFilePath, importHarFile, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
 
 /** Everything under this path is served by the proxy itself. */
 export const RESERVED_PREFIX = "/__inspa/";
@@ -168,6 +174,8 @@ export interface ProxyOptions {
   onRequestError?: (line: string) => void;
   /** How long one request may take to arrive, body included (#1743). Default `REQUEST_TIMEOUT_MS`; for tests. */
   requestTimeoutMs?: number;
+  /** Record, replay or fall back to fixtures (#242, ./fixtures.ts). Default: none, the plain proxy. */
+  fixtures?: ProxyFixturesOptions;
 }
 
 export interface ProxyHandle {
@@ -181,6 +189,8 @@ export interface ProxyHandle {
   server: Server;
   /** Whether framing headers are changed on the app's pages (#1448): loopback target and no `keepHeaders`. */
   adjustsHeaders: boolean;
+  /** The fixtures mode and file (#242); null without `fixtures`. */
+  fixtures: FixtureControl | null;
   /** Stop listening and drop every open connection (browser side and dev-server side). */
   close(): Promise<void>;
 }
@@ -492,6 +502,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
   setImmediate(warmUpRuntimeParser);
   const log = options.onRequestError ?? ((line: string) => console.error(line));
+  const fixtures = options.fixtures ? createFixtureStore(options.fixtures, log) : null;
 
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(
@@ -556,6 +567,18 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     }
     if (runtime?.kind === "raw") url = runtime.forward;
 
+    // Fixtures (#242): in replay, a request a fixture matches never reaches the target.
+    const fixtureMode = fixtures?.mode() ?? "off";
+    const fixtureFor = () => fixtures?.match(req.method ?? "GET", url);
+    if (fixtureMode === "replay") {
+      const hit = fixtureFor();
+      if (hit) {
+        req.resume();
+        sendFixture(req, res, hit, fixtures!.file);
+        return;
+      }
+    }
+
     const headers = headerMap(req.rawHeaders, () => false);
     const acceptEncoding = req.headers["accept-encoding"];
     if (acceptEncoding !== undefined) setHeader(headers, "accept-encoding", narrowAcceptEncoding(first(acceptEncoding)));
@@ -595,6 +618,18 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       }
       answered = true;
       const why = err.code ?? err.message;
+      if (fixtureMode === "fallback") {
+        const hit = fixtureFor();
+        if (hit) {
+          sendFixture(req, res, hit, fixtures!.file);
+          return;
+        }
+      }
+      if (fixtureMode === "replay" || fixtureMode === "fallback") {
+        const asked = `${req.method ?? "GET"} ${url.split("#")[0]}`;
+        sendText(res, 502, `Inspa proxy: no fixture matched ${asked}, and the dev server at ${target} could not be reached (${why}).\n`);
+        return;
+      }
       sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
     });
     // The browser went away: stop the upstream request too.
@@ -608,6 +643,16 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         return;
       }
       answered = true;
+      // Fixtures (#242): in fallback, a 5xx from the target is answered from a fixture when one matches.
+      if (fixtureMode === "fallback" && (up.statusCode ?? 0) >= 500) {
+        const hit = fixtureFor();
+        if (hit) {
+          up.resume();
+          sendFixture(req, res, hit, fixtures!.file);
+          return;
+        }
+      }
+      if (fixtureMode === "record") recordResponse(req, url, up, fixtures!, target, log);
       try {
         const port = (server.address() as AddressInfo).port;
         // One check of `Host` for both sign-in rules (./session.ts): a `Host` that fails it never reaches a
@@ -647,7 +692,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       server.listen(options.port ?? 0, HOST, () => {
         server.off("error", reject);
         const port = (server.address() as AddressInfo).port;
-        resolve({ port, url: `http://${HOST}:${port}`, target, server, adjustsHeaders, close });
+        resolve({ port, url: `http://${HOST}:${port}`, target, server, adjustsHeaders, fixtures, close });
       });
     });
   });

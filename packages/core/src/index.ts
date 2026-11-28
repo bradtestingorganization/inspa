@@ -70,6 +70,7 @@ export * from "./edit/token-value.js";
 export * from "./edit/unwrap.js";
 export * from "./edit/wrap.js";
 export * from "./figma.js";
+export * from "./fixtures.js";
 export * from "./fonts.js";
 export * from "./guardrails/contrast.js";
 export * from "./guardrails/contrastDiff.js";

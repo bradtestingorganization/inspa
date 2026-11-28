@@ -8,3 +8,4 @@
 export * from "./overlay/index.js";
 export * from "./commands/index.js";
 export * from "./history.js";
+export * from "./fixtures.js";
