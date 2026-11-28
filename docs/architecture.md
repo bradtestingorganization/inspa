@@ -55,7 +55,7 @@ One engine on the designer's machine; everything else is a view of it. A local d
 | `@inspa/editor` | `packages/ui` | the editor, rebuilt on three stores and the kit |
 | `@inspa/kit` | new | inspa tokens and components on Base UI; also used by Cloud |
 | `apps/desktop` | `apps/desktop` | Tauri shell, signing, auto-update, deep links |
-| `examples/ledgerly` | `examples/ledgerly` | the demo app and e2e target |
+| `examples/ledgerly` | `examples/invoices` | the demo app and e2e target |
 
 Until a package is split out, its code lives where it was imported; the split is a port PR (move + tests green), then a change PR.
 

@@ -10,7 +10,7 @@ description: Verify one inspa PR against its ticket by actually running it, then
 3. Run it, don't just read it:
    - `npm run lint`, `npm run typecheck:built`, `npx vitest related --run $(git diff --name-only origin/main...HEAD | tr '\n' ' ')`.
    - The e2e specs for the feature: `INSPA_AGENT=fake npx playwright test <specs>`.
-   - For anything a person sees, start the demo (`cd examples/ledgerly && INSPA_AGENT=fake node ../../packages/cli/bin/inspa.js --no-open`, or what the PR says) and check the acceptance criteria with a Playwright script; stop the server after.
+   - For anything a person sees, start the demo (`cd examples/invoices && INSPA_AGENT=fake node ../../packages/cli/bin/inspa.js --no-open`, or what the PR says) and check the acceptance criteria with a Playwright script; stop the server after.
 4. Judge:
    - Does it meet every acceptance criterion? Is it tested?
    - Port PRs: no behaviour change, tests moved with the code, no legacy shims.

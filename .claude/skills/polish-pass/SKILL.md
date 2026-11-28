@@ -5,7 +5,7 @@ description: Check a UI change in inspa against docs/polish.md with real screens
 
 # Polish pass
 
-1. Check out the PR head, `npm ci`, `npm run build`, start the demo with the fake agent: `cd examples/ledgerly && INSPA_AGENT=fake node ../../packages/cli/bin/inspa.js --no-open` (read its output for the editor URL).
+1. Check out the PR head, `npm ci`, `npm run build`, start the demo with the fake agent: `cd examples/invoices && INSPA_AGENT=fake node ../../packages/cli/bin/inspa.js --no-open` (read its output for the editor URL).
 2. Write a short Playwright script (Chromium, viewport 1440×900) that performs the interaction the PR changed. Record a video (`recordVideo`, under 20 s) and take screenshots before and after, at deviceScaleFactor 1 and 2, plus one run with `reducedMotion: 'reduce'`.
 3. Measure: add a `PerformanceObserver` for `longtask` during hover, drag and camera moves; any task over 50 ms is a finding.
 4. Check against `docs/polish.md`:
