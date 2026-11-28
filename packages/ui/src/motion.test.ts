@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cssFiles } from "./test/css.js";
+import { cssFiles, INK_AREAS } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(here, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -214,8 +214,8 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
   });
 });
 
-// The omnibar's reveal and the agent-landed sweep (#25): motion-moments.css loads after the Ink sheets and replaces
-// their clip-path reveal (380 ms, literal curve) and their `left` sweep (900 ms) with transform and opacity on tokens.
+// The omnibar's reveal and the agent-landed sweep (#25): motion-moments.css loads after the Ink sheets (the area files
+// ink.css was split into, #26, and ink-v8.css) and replaces their clip-path reveal (380 ms, literal curve) and their `left` sweep (900 ms) with transform and opacity on tokens.
 describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
   const moments = read("motion-moments.css");
   const animated = mediaBlock(moments, "(prefers-reduced-motion: no-preference)");
@@ -223,15 +223,18 @@ describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
   const rule = (css: string, sel: string) => css.match(new RegExp(`(?:^|[}\\s;])${esc(sel)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
   const imports = [...styles.matchAll(/@import\s+"\.\/([\w-]+\.css)";/g)].map((m) => m[1]!);
 
-  it("loads after ink.css and ink-v8.css, so it wins where its selectors tie with theirs", () => {
+  it("loads after the ink.css area files and ink-v8.css, so it wins where its selectors tie with theirs", () => {
     const at = imports.indexOf("motion-moments.css");
-    expect(at).toBeGreaterThan(imports.indexOf("ink.css"));
-    expect(at).toBeGreaterThan(imports.indexOf("ink-v8.css"));
+    for (const area of [...INK_AREAS, "ink-v8.css"]) {
+      expect(imports, area).toContain(area);
+      expect(at, area).toBeGreaterThan(imports.indexOf(area));
+    }
     // The rules it overrides have exactly these selectors, so specificity ties and the import order decides.
     const inkV8 = read("ink-v8.css");
     expect(inkV8).toMatch(/\.ip-palette\.ip-omni\s*\{\s*animation:/);
     expect(inkV8).toMatch(/\.ip-dock-ask:not\(\[hidden\]\)\s*\{\s*animation:/);
-    expect(read("ink.css")).toMatch(/\.ip-land-sweep::after\s*\{\s*animation:/);
+    // The land sweep moved from ink.css to its area file, spark.css (#26).
+    expect(read("spark.css")).toMatch(/\.ip-land-sweep::after\s*\{\s*animation:/);
   });
 
   it("only animates inside prefers-reduced-motion: no-preference, on the motion tokens", () => {
@@ -257,7 +260,7 @@ describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
     }
     // The band is 40% of the frame wide and starts at left -40%: 375% of its own width lands it at left 110%.
     expect(moments).toMatch(/to\s*\{\s*transform:\s*translateX\(375%\);\s*\}/);
-    const band = rule(read("ink.css"), ".ip-land-sweep::after");
+    const band = rule(read("spark.css"), ".ip-land-sweep::after");
     expect(decl(band, "left")).toBe("-40%");
     expect(decl(band, "width")).toBe("40%");
   });
