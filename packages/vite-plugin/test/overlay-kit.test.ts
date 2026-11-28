@@ -105,13 +105,23 @@ describe("the overlay draws the kit (#63)", () => {
     // a transform so it rides with the box.
     expect(SELCHIP_ABOVE).toBe(24);
     expect(chip.style.transform).toBe("translate(40px, 76px)");
+    // From nothing selected the name appears at once: one label, no fade (#76).
+    expect(chip.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="chiplabel"]`)).toHaveLength(1);
+    expect(chip.querySelector("[data-fade], [data-out]")).toBeNull();
     click($("card"));
     await flush();
-    expect(chip.textContent).toBe("InvoiceCard");
     expect(chip.style.transform).toBe("translate(40px, 176px)");
     // One selection followed another: the chip glides with the box.
     expect(chip.hasAttribute("data-glide")).toBe(true);
     expect(one("select").hasAttribute("data-glide")).toBe(true);
+    // …and its label crossfades (#76, docs/polish.md: 80 ms, linear): the new name fades in, the old fades out over it.
+    const fadeIn = chip.querySelector<HTMLElement>("[data-fade]")!;
+    expect(fadeIn.textContent).toBe("InvoiceCard");
+    expect(chip.querySelector("[data-out]")!.textContent).toBe("Button");
+    expect(chip.querySelector("[data-out]")!.getAttribute("aria-hidden")).toBe("true");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(chip.querySelector("[data-out]")).toBeNull();
+    expect(chip.textContent).toBe("InvoiceCard");
     overlay.select(null);
     await flush();
     expect(chip.style.display).toBe("none");
