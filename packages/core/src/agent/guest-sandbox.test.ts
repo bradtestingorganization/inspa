@@ -31,6 +31,8 @@ import {
   guestToolScope,
   guestWriteRefusal,
   isSecretPath,
+  normaliseSegment,
+  realTarget,
   type AgentEvent,
   type CodexEvent,
   type CodexLike,
@@ -130,6 +132,53 @@ describe("checkToolUse in a guest's run (#240)", () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+
+  it("refuses a link inside the project to a secret, as the file it opens", async () => {
+    await mkdir(join(dir, ".git", "hooks"), { recursive: true });
+    await mkdir(join(dir, ".github"), { recursive: true });
+    await symlink(join(dir, ".env"), join(dir, "src", "config.txt"));
+    await symlink(join(dir, ".git", "hooks"), join(dir, "hooks"));
+    await symlink(join(dir, ".github"), join(dir, "ci"));
+    // A read of the link is a read of .env; a write through `hooks/` lands in .git/hooks, a host shell on the next commit.
+    expect(checkToolUse("Read", { file_path: "src/config.txt" }, dir, undefined, undefined, "guest")).toEqual({
+      behavior: "deny",
+      message: expect.stringMatching(/can't read or change src\/config\.txt/),
+    });
+    expect(deny("Edit", { file_path: "src/config.txt", old_string: "a", new_string: "b" })).toBe("deny");
+    expect(deny("Write", { file_path: "hooks/pre-commit", content: "x" })).toBe("deny");
+    expect(deny("Read", { file_path: "hooks/pre-commit.sample" })).toBe("deny");
+    // A link to the host's settings may be read through, never written.
+    expect(deny("Read", { file_path: "ci/workflows/ci.yml" })).toBe("allow");
+    expect(deny("Write", { file_path: "ci/workflows/ci.yml", content: "x" })).toBe("deny");
+    // A plain file in the project is still fine.
+    expect(deny("Read", { file_path: "src/App.tsx" })).toBe("allow");
+  });
+
+  it("refuses a broken link, which a write would follow out of the project", async () => {
+    await symlink(join(tmpdir(), `inspa-guest-gone-${randomUUID()}`, "x.txt"), join(dir, "src", "dangling.txt"));
+    expect(realTarget(join(dir, "src", "dangling.txt"))).toBeUndefined();
+    expect(deny("Write", { file_path: "src/dangling.txt", content: "x" })).toBe("deny");
+  });
+
+  it("follows a new file's nearest folder, and leaves plain paths as they are", async () => {
+    const root = realTarget(dir)!;
+    expect(realTarget(join(dir, "src", "new", "deep", "File.tsx"))).toBe(join(root, "src", "new", "deep", "File.tsx"));
+    await symlink(join(dir, ".git"), join(dir, "g"));
+    expect(deny("Write", { file_path: "g/new/hooks/post-checkout", content: "x" })).toBe("deny");
+  });
+
+  it("refuses names Windows opens as a secret file: trailing dots and spaces, streams", () => {
+    for (const file of [".env ", ".env.", ".env . .", ".env::$DATA", ".env:secret", "src/x.ts:$DATA", ".git./config", ".git /hooks/pre-commit", ".npmrc ", "id_rsa.", ".mcp.json "]) {
+      expect(isSecretPath(file, dir), JSON.stringify(file)).toBe(true);
+      expect(deny("Read", { file_path: file }), JSON.stringify(file)).toBe("deny");
+    }
+    expect(deny("Write", { file_path: ".github /workflows/ci.yml", content: "x" })).toBe("deny");
+    expect(deny("Write", { file_path: ".inspa./rules.md", content: "x" })).toBe("deny");
+    expect(normaliseSegment(".ENV . ")).toBe(".env");
+    expect(normaliseSegment(".env::$DATA")).toBeUndefined();
+    expect(normaliseSegment("...")).toBeUndefined();
+    expect(normaliseSegment("App.tsx")).toBe("app.tsx");
   });
 
   it("leaves the host's own run as it was", () => {
@@ -293,20 +342,24 @@ describe("Codex in a guest's run (#240)", () => {
     expect(codexGuestRefusal({ id: "a", type: "agent_message", text: "hi" }, dir)).toBeUndefined();
   });
 
-  it("fails the run at the first command, and edits otherwise", async () => {
-    const shell = stubCodex([{ type: "item.started", item: { id: "c1", type: "command_execution", command: "cat .env", status: "in_progress" } }]);
-    await expect(new OpenAIAgent({ codex: shell, platform: "linux" }).run(guestTask(), { cwd: dir })).rejects.toThrow(/tried to run `cat \.env`/);
-    const edit = stubCodex([
-      { type: "item.completed", item: { id: "f1", type: "file_change", status: "completed", changes: [{ path: join(dir, "src/App.tsx"), kind: "update" }] } },
-      { type: "item.completed", item: { id: "m1", type: "agent_message", text: "Done." } },
-      { type: "turn.completed" },
-    ]);
-    const result = await new OpenAIAgent({ codex: edit, platform: "linux" }).run(guestTask(), { cwd: dir });
-    expect(result.changedFiles).toEqual(["src/App.tsx"]);
-  });
-
-  it("refuses a guest's run where Codex has no sandbox", async () => {
-    await expect(new OpenAIAgent({ codex: stubCodex([]), platform: "win32" }).run(guestTask(), { cwd: dir })).rejects.toThrow(/not available on Windows.*was not started/);
+  it("refuses a guest's run before a thread starts, on every platform", async () => {
+    let started = 0;
+    const codex: CodexLike = {
+      startThread(...args) {
+        started++;
+        return stubCodex([{ type: "turn.completed" }]).startThread(...args);
+      },
+    };
+    for (const mode of ["open", "scoped", undefined] as const) {
+      await expect(new OpenAIAgent({ codex }).run({ ...guestTask(), ...(mode ? { mode } : {}) }, { cwd: dir })).rejects.toThrow(
+        /can't run this as a guest's run: .*can't be stopped before a shell or file call.*was not started/,
+      );
+    }
+    expect(started).toBe(0);
+    // The host's own run still starts.
+    const { sandbox: _guest, ...host } = guestTask();
+    await new OpenAIAgent({ codex }).run(host, { cwd: dir });
+    expect(started).toBe(1);
   });
 });
 
@@ -369,25 +422,20 @@ describe("Cursor in a guest's run (#240)", () => {
     expect(cursorGuestRefusal({ key: "editToolCall", tool: "edit", path: "src/App.tsx" }, dir)).toBeUndefined();
   });
 
-  it("runs with the reduced env and fails a run that reads .env", async () => {
-    const env = { PATH: "/usr/bin", HOME: "/home/host", GITHUB_TOKEN: secret("github") };
+  it("refuses a guest's run before the CLI is spawned, on every platform", async () => {
+    let spawned = 0;
     const ok = stubSpawn([cursorCall("readToolCall", "src/App.tsx"), cursorResult]);
-    await new CursorAgent({ spawn: ok.spawn, env, platform: "linux" }).run(guestTask(), { cwd: dir });
-    expect(ok.seen.env).toEqual({ PATH: "/usr/bin", HOME: "/home/host" });
-    expect(ok.seen.args?.join(" ")).toContain("--sandbox enabled");
-
-    const bad = stubSpawn([cursorCall("readToolCall", ".env"), cursorResult]);
-    await expect(new CursorAgent({ spawn: bad.spawn, env, platform: "linux" }).run(guestTask(), { cwd: dir })).rejects.toThrow(/can't read or change \.env/);
-    expect(bad.seen.killed).toContain("SIGTERM");
-
-    const shell = stubSpawn([cursorCall("shellToolCall"), cursorResult]);
-    await expect(new CursorAgent({ spawn: shell.spawn, env, platform: "linux" }).run(guestTask(), { cwd: dir })).rejects.toThrow(/Cursor tried shell/);
-  });
-
-  it("refuses a guest's run where Cursor has no sandbox", async () => {
-    const { spawn, seen } = stubSpawn([cursorResult]);
-    await expect(new CursorAgent({ spawn, platform: "win32" }).run(guestTask(), { cwd: dir })).rejects.toThrow(/not available on Windows.*was not started/);
-    expect(seen.args).toBeUndefined();
+    const spawn: CursorSpawner = (...args) => {
+      spawned++;
+      return ok.spawn(...args);
+    };
+    for (const mode of ["open", "scoped", undefined] as const) {
+      await expect(new CursorAgent({ spawn, env: {} }).run({ ...guestTask(), ...(mode ? { mode } : {}) }, { cwd: dir })).rejects.toThrow(
+        /can't run this as a guest's run: .*can't be stopped before a shell or file call.*was not started/,
+      );
+    }
+    expect(spawned).toBe(0);
+    expect(ok.seen.args).toBeUndefined();
   });
 });
 

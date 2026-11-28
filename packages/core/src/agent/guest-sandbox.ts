@@ -12,11 +12,13 @@
  *  - `guestEnv(env, provider)`: the agent process's environment reduced to an allowlist.
  *  - `guestToolRefusal(tool, input, cwd)`: the check `checkToolUse` (Claude) and the fake agent run per tool call.
  *
- * Pure apart from `guestToolRefusal`, which also resolves symlinks so a link inside the project can't point out of it.
+ * Pure apart from `guestToolRefusal`, which also follows symlinks (and, on Windows, 8.3 short names) and checks the
+ * file the path really opens, so neither a link out of the project nor a link inside it to `.env` or `.git/hooks`
+ * gets through.
  */
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isInside } from "./paths.js";
 
 /** The sandboxes a run can ask for. Only guest runs today. */
@@ -104,11 +106,32 @@ const SECRET_DIRS = new Set([".git", ".ssh", ".gnupg", ".aws", ".azure", ".docke
 /** Files (lower case) in the project root that hold MCP servers or agent config, with their own env and keys. */
 const SECRET_ROOT_FILES = new Set([".mcp.json"]);
 
-/** Root-relative path segments of `abs` (lower case), or undefined when it is outside `cwd`. */
+/**
+ * One path segment as the file system opens it, lower case: Windows (NTFS) drops trailing dots and spaces, so
+ * `.env ` and `.env.` open `.env`. Undefined for a segment that names something other than a plain file or folder:
+ * a `:` (an NTFS stream, `.env::$DATA` opens `.env`), or nothing left once the dots and spaces are gone.
+ */
+export function normaliseSegment(segment: string): string | undefined {
+  if (segment.includes(":")) return undefined;
+  const name = segment.replace(/[. ]+$/, "").toLowerCase();
+  return name ? name : undefined;
+}
+
+/**
+ * Root-relative path segments of `abs`, normalised (`normaliseSegment`), or undefined when it is outside `cwd` or
+ * a segment is not a plain name (both refused by `isSecretPath`).
+ */
 function segmentsOf(cwd: string, abs: string): string[] | undefined {
   if (!isInside(cwd, abs)) return undefined;
   const rel = relative(resolve(cwd), abs);
-  return rel ? rel.split(sep).map((s) => s.toLowerCase()) : [];
+  if (!rel) return [];
+  const segs: string[] = [];
+  for (const raw of rel.split(sep)) {
+    const seg = normaliseSegment(raw);
+    if (seg === undefined) return undefined;
+    segs.push(seg);
+  }
+  return segs;
 }
 
 /**
@@ -116,7 +139,9 @@ function segmentsOf(cwd: string, abs: string): string[] | undefined {
  * project; `.env`, `.env.*`, `*.env` and `.envrc`; keys and certificates (`*.pem`, `*.key`, ...); package-manager and other auth
  * files (`.npmrc`, `.netrc`, ...); `.git/` and other credential folders (`.ssh`, `.aws`, ...); `~/.ssh`; the
  * agents' own config (`.claude/`, `.cursor/`, `.codex/`, `.mcp.json`), which can carry keys in an `env` block.
- * Names are compared case-insensitively (macOS and Windows file systems are). Pure: symlinks are not followed.
+ * Names are compared case-insensitively (macOS and Windows file systems are), without the trailing dots and spaces
+ * Windows ignores, and a name with a `:` (an NTFS stream) is refused. Pure: symlinks and 8.3 short names are not
+ * followed here (`guestToolRefusal` checks the real path too).
  */
 export function isSecretPath(path: string, cwd: string): boolean {
   if (typeof path !== "string" || !path || path.includes("\0")) return true;
@@ -222,33 +247,44 @@ export function secretPathRefusal(path: string): string {
   return `A guest's run can't read or change ${path}: env files, keys, git internals and anything outside the project are off limits.`;
 }
 
-/** True when `abs` exists and its real path (symlinks followed) is outside the real `cwd`. */
-function linksOut(cwd: string, abs: string): boolean {
-  let real: string;
+/** True when something (a file, a folder, or a link, even a broken one) is at `path`. */
+function present(path: string): boolean {
   try {
-    real = realpathSync(abs);
+    lstatSync(path);
+    return true;
   } catch {
-    // A new file: its folder decides.
-    try {
-      real = resolve(realpathSync(dirname(abs)), basename(abs));
-    } catch {
-      return false;
-    }
+    return false;
   }
-  let root: string;
+}
+
+/**
+ * The file `abs` (absolute) really opens: symlinks followed and, on Windows, 8.3 short names (`ENV~1`) expanded
+ * (`realpathSync.native`). For a path that doesn't exist yet (a new file), its nearest existing folder decides and
+ * the rest is appended as given. Undefined when that can't be told (a broken link, which a write would follow to
+ * wherever it points), so the caller refuses.
+ */
+export function realTarget(abs: string): string | undefined {
+  let existing = abs;
+  const rest: string[] = [];
+  while (!present(existing)) {
+    const up = dirname(existing);
+    if (up === existing) return abs;
+    rest.unshift(basename(existing));
+    existing = up;
+  }
   try {
-    root = realpathSync(cwd);
+    return join(realpathSync.native(existing), ...rest);
   } catch {
-    root = resolve(cwd);
+    return undefined;
   }
-  return !isInside(root, real);
 }
 
 /**
  * Why a guest run may not call `toolName` with `input` in `cwd`, or undefined when it may. Only the guest tools
- * (and inspa's MCP read tools); every path must name a file that is not secret, not behind a symlink out of the
- * project, and (for a write) not one of the host's settings. The rest of the checks (inside `cwd`, a scoped run's
- * files) stay with the adapter's own guard.
+ * (and inspa's MCP read tools); every path must name a file that is not secret and (for a write) not one of the
+ * host's settings, both as given and as the file it really opens (`realTarget`): a link out of the project, or
+ * inside it to `.env` or into `.git/hooks`, is refused like the file it points at. The rest of the checks (inside
+ * `cwd`, a scoped run's files) stay with the adapter's own guard.
  */
 export function guestToolRefusal(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
   const scope = guestToolScope();
@@ -263,10 +299,11 @@ export function guestToolRefusal(toolName: string, input: Record<string, unknown
     if (typeof value !== "string") return `${key} must be a string`;
     paths++;
     if (isSecretPath(value, cwd)) return secretPathRefusal(value);
-    const abs = resolve(cwd, value);
-    if (linksOut(cwd, abs)) return secretPathRefusal(value);
+    const root = realTarget(resolve(cwd)) ?? resolve(cwd);
+    const real = realTarget(resolve(cwd, expandHome(value)));
+    if (real === undefined || isSecretPath(real, root)) return secretPathRefusal(value);
     if (WRITE_TOOLS.has(toolName)) {
-      const refusal = guestWriteRefusal(value, cwd);
+      const refusal = guestWriteRefusal(value, cwd) ?? guestWriteRefusal(real, root);
       if (refusal) return refusal;
     }
   }

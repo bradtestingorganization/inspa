@@ -235,6 +235,8 @@ A task with `sandbox: "guest"` is a guest's run: edit tools only, no shell, netw
 `fake:try:<Tool>[:<path>]` in the prompt (`FAKE_TRY_HINT`) makes the FakeAgent try that tool call before it edits, decided by the same guard as a Claude run (`checkToolUse` with the task's `sandbox`):
 each try is a `tool` event (`Read .env: refused. A guest's run can't read or change .env: …` when refused), an allowed Read really reads the file,
 and the summary gains ` (tools: refused Read .env, …)`. In a guest's run its own writes pass the same check, so it never writes a secret file.
+Paths are checked as given and as the file they really open (symlinks, Windows short names, trailing dots and spaces, `:` streams).
+Codex and Cursor refuse a guest's run before it starts (`SandboxUnavailable`): they report a shell or file call only once it has run.
 
 **Multi-select (#257).**
 When the context carries `also` (more selected elements),

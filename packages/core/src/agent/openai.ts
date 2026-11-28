@@ -14,12 +14,13 @@
  * never asks for approval), and `read-only` for planning. On top of that every file change
  * Codex reports is checked against `cwd`, and a change outside it fails the run.
  *
- * Guest runs (#240, guest-sandbox.ts): the same sandbox with the network off, the CLI started with `guestEnv`
- * only, and commands given the core env only (`CODEX_GUEST_CONFIG`). Codex can't be told to use no shell, so
- * Inspa stops a guest's run at the first command, MCP call, web search or change to a secret file it reports.
- * Codex reads files through its shell, so a guest's Codex run often stops there; Claude, which refuses a call
- * before it runs, suits guest runs better.
- * On Windows, where Codex has no sandbox, a guest's run is refused before it starts.
+ * Guest runs (#240, guest-sandbox.ts) are refused before they start, on every platform (`SandboxUnavailable`).
+ * Codex can't be told to use no shell, and it reports a command or a file change only once it has started or
+ * applied it, so nothing can stop a guest's `cp .env src/leak.txt` before it runs, and its workspace-write
+ * sandbox reads the whole disk. The pieces for a later guest mode stay, unit-tested: `codexClientOptions(env,
+ * "guest")` (network off, `guestEnv`, commands get the core env only) and `codexGuestRefusal` (what a guest's
+ * run may not do). Turn guest runs on only once there is a gate before each call and a restore of the files
+ * when a guest's run is stopped. Claude, which refuses a call before it runs, is the agent for guest runs.
  *
  * The SDK is loaded lazily on first use, so tests and the FakeAgent never load it. Tests
  * inject a `codex` stub instead (see `OpenAIAgentOptions.codex`).
@@ -143,8 +144,6 @@ export interface OpenAIAgentOptions {
   maxTurns?: number;
   /** Inject the Codex client (tests use a stub; production loads the SDK lazily). */
   codex?: CodexLike;
-  /** The platform, for the guest-run check (#240). Default `process.platform`; tests pass their own. */
-  platform?: NodeJS.Platform;
 }
 
 /** Options for the SDK's `new Codex(...)`. */
@@ -218,6 +217,10 @@ export function codexGuestRefusal(item: CodexItem, cwd: string): string | undefi
   }
   return undefined;
 }
+
+/** Why Codex refuses a guest's run (#240): what is missing before it can take one. */
+export const CODEX_GUEST_UNAVAILABLE =
+  "Codex runs a shell command or changes a file before Inspa hears of it, so a guest's run can't be stopped before a shell or file call; use Claude for guests";
 
 /** Items that count as one agent step against `maxTurns`. */
 const STEP_ITEMS = new Set(["command_execution", "file_change", "mcp_tool_call", "web_search"]);
@@ -381,10 +384,8 @@ export class OpenAIAgent implements AgentAdapter {
   private async runEdit(task: EditTask, opts: RunOptions): Promise<EditResult> {
     throwIfAborted(opts.signal);
     assertKnownSandbox("OpenAI Codex", task.sandbox);
-    // #240: Codex's own sandbox is what keeps a guest's commands off the network and out of the host's files.
-    if (task.sandbox === "guest" && (this.options.platform ?? process.platform) === "win32") {
-      throw new SandboxUnavailable("OpenAI Codex", "guest", "Codex's sandbox is not available on Windows");
-    }
+    // #240: Codex reports a command or a file change only once it has run, so a guest's run can't be held to edit tools.
+    if (task.sandbox === "guest") throw new SandboxUnavailable("OpenAI Codex", "guest", CODEX_GUEST_UNAVAILABLE);
     return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
   }
 

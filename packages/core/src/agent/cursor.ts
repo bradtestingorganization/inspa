@@ -21,10 +21,12 @@
  * changed files are the git snapshot diff `runEdit` uses (`snapshotTree`/`diffSnapshots`)
  * plus the writes the CLI reported, so edits made any other way still show up.
  *
- * Guest runs (#240, guest-sandbox.ts): the same `--sandbox enabled`, the CLI started with `guestEnv` only
- * (`cursorEnv`), and the run stopped at the first tool call a guest may not make (`cursorGuestRefusal`: only
- * reads and edits of files that are not secret). On Windows, where Cursor has no sandbox, a guest's run is
- * refused before it starts.
+ * Guest runs (#240, guest-sandbox.ts) are refused before they start, on every platform (`SandboxUnavailable`):
+ * the CLI reports a tool call as it starts it, so a guest's shell or read of `.env` has already run when Inspa
+ * hears of it. The pieces for a later guest mode stay, unit-tested: `cursorEnv(env, "guest")` (`guestEnv`, with
+ * the usual `--sandbox enabled`) and `cursorGuestRefusal` (what a guest's run may not do). Turn guest runs on only
+ * once there is a gate before each call (for example Cursor's `beforeShellExecution`/`beforeReadFile` hooks) and a
+ * restore of the files when a guest's run is stopped.
  *
  * Reference images (#269, #1080): the CLI takes no image input, so `task.images` are written
  * to a fresh temp folder outside the project (never into `cwd`, removed after the run on
@@ -81,9 +83,11 @@ export interface CursorAgentOptions {
   spawn?: CursorSpawner;
   /** Environment for the CLI. Default `process.env`. */
   env?: NodeJS.ProcessEnv;
-  /** The platform, for the guest-run check (#240). Default `process.platform`; tests pass their own. */
-  platform?: NodeJS.Platform;
 }
+
+/** Why Cursor refuses a guest's run (#240): what is missing before it can take one. */
+export const CURSOR_GUEST_UNAVAILABLE =
+  "Cursor runs a tool call before Inspa hears of it, so a guest's run can't be stopped before a shell or file call; use Claude for guests";
 
 /**
  * The environment the CLI is started with: `env` for the host's own run, `guestEnv(env, "cursor")` for a guest's
@@ -431,10 +435,8 @@ export class CursorAgent implements AgentAdapter {
   private async runEdit(task: EditTask, opts: RunOptions): Promise<EditResult> {
     throwIfAborted(opts.signal);
     assertKnownSandbox("Cursor", task.sandbox);
-    // #240: Cursor's own sandbox (`--sandbox enabled`) is what keeps a guest's run off the network.
-    if (task.sandbox === "guest" && (this.options.platform ?? process.platform) === "win32") {
-      throw new SandboxUnavailable("Cursor", "guest", "Cursor's sandbox is not available on Windows");
-    }
+    // #240: Cursor reports a tool call only as it runs it, so a guest's run can't be held to edit tools.
+    if (task.sandbox === "guest") throw new SandboxUnavailable("Cursor", "guest", CURSOR_GUEST_UNAVAILABLE);
     return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
   }
 
