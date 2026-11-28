@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { matchingCount, matchingText } from "./matchingCount.js";
+import type { LayerNode } from "./protocol.js";
+
+const PILL = "src/components/StatusPill.tsx:7:5";
+const pill = (id: string, usage: string): LayerNode => ({ id, kind: "component", label: "StatusPill", component: "StatusPill", tag: "span", src: PILL, usage, children: [] });
+const row = (id: string, kids: LayerNode[]): LayerNode => ({ id, kind: "element", label: "tr", component: "InvoiceTable", tag: "tr", src: "src/InvoiceTable.tsx:20:9", children: kids });
+const btn = (id: string): LayerNode => ({ id, kind: "element", label: "button", component: "Toolbar", tag: "button", src: "src/Toolbar.tsx:4:3", children: [] });
+
+// Three rows of one `.map` (one call site), and one pill from another call site; two toolbar buttons from one line.
+const TREE: LayerNode[] = [
+  row("r1", [pill("a", "src/InvoiceTable.tsx:22:11")]),
+  row("r2", [pill("b", "src/InvoiceTable.tsx:22:11")]),
+  row("r3", [pill("c", "src/InvoiceTable.tsx:22:11")]),
+  { id: "h", kind: "element", label: "header", component: "Page", tag: "header", src: "src/Page.tsx:3:1", children: [pill("d", "src/Page.tsx:5:7"), btn("x"), btn("y")] },
+];
+
+describe("matchingCount (#279)", () => {
+  it("counts the selection's source line and call site on this screen, and every instance of the component", () => {
+    expect(matchingCount(TREE, "b")).toEqual({ onScreen: 3, component: 4, isComponent: true, name: "StatusPill" });
+    expect(matchingCount(TREE, "d")).toMatchObject({ onScreen: 1, component: 4 });
+  });
+
+  it("takes across-the-app from the component's uses; unknown is left out, never guessed", () => {
+    expect(matchingCount(TREE, "a", { uses: 11 })?.acrossApp).toBe(11);
+    expect(matchingCount(TREE, "a")).not.toHaveProperty("acrossApp");
+    // A plain element has no call site: the uses count says nothing about it.
+    expect(matchingCount(TREE, "x", { uses: 11 })).toEqual({ onScreen: 2, component: 2, isComponent: false, name: "button" });
+  });
+
+  it("is null with nothing selected, a node not in the tree, or a truncated tree", () => {
+    expect(matchingCount(TREE, null)).toBeNull();
+    expect(matchingCount(null, "a")).toBeNull();
+    expect(matchingCount(TREE, "nope")).toBeNull();
+    expect(matchingCount(TREE, "a", { truncated: true })).toBeNull();
+  });
+
+  it("reads as C04: component, plain element, singular, and Simple's plain name", () => {
+    expect(matchingText(matchingCount(TREE, "a", { uses: 11 })!)).toBe("3 StatusPills on this screen, 11 across the app");
+    expect(matchingText(matchingCount(TREE, "a")!)).toBe("3 StatusPills on this screen");
+    expect(matchingText(matchingCount(TREE, "d", { uses: 1 })!)).toBe("1 StatusPill on this screen, 1 across the app");
+    expect(matchingText(matchingCount(TREE, "x")!)).toBe("2 matching <button>s on this screen");
+    expect(matchingText(matchingCount(TREE, "a", { uses: 11 })!, false)).toBe("3 Status pills on this screen, 11 across the app");
+    expect(matchingText(matchingCount(TREE, "x")!, false)).toBe("2 matching buttons on this screen");
+  });
+});

@@ -138,7 +138,7 @@ test("the workspace by keyboard: focus order, palette, nudge and undo", async ({
       ["tab", "Layers"],
       ["button", "Hide sidebar"],
       ["searchbox", "Find layer"],
-      ["button", /^Layer filters/], // Hidden only and Select matching are in this menu
+      ["button", /^Layer filters/], // Hidden only is in this menu (Select matching is the card under the tree, #279)
       ["treeitem", /^App\b/],
       ["button", "Watch the tour"],
       ["button", "Show every step"], // Try the loop, at the foot of the left panel (ui-revamp §12.9)

@@ -71,6 +71,8 @@ export interface LeftPanelProps {
   onMoveLayer: NonNullable<LayersPanelProps["onMove"]>;
   onToggleHidden: NonNullable<LayersPanelProps["onToggleHidden"]>;
   onSelectMatching: () => void;
+  /** #279: the selected component's uses across the app (the scope pills' count), for the Select matching card. */
+  selectionUses?: number | undefined;
   /** Pages tab. */
   routes: PagesPanelProps["routes"];
   visited: string[];
@@ -206,7 +208,7 @@ const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
           hiddenOverride={p.layersHidden}
           onMove={p.onMoveLayer}
           {...(appUrl ? { onToggleHidden: p.onToggleHidden, toggleHiddenKeys: formatKeys(shortcutKeys("toggle-hidden")) } : {})}
-          {...(p.hasSelection && appUrl ? { onSelectMatching: p.onSelectMatching, selectMatchingKeys: formatKeys(shortcutKeys("select-matching")) } : {})}
+          {...(p.hasSelection && appUrl ? { onSelectMatching: p.onSelectMatching, selectMatchingKeys: formatKeys(shortcutKeys("select-matching")), selectionUses: p.selectionUses } : {})}
         />
       ) : (
         <>

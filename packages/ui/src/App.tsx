@@ -3430,7 +3430,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           onInsert={beginInsert} inserting={inserting?.name ?? null} onAddVariant={addVariant} {...(onAddToCanvas ? { onAddToCanvas } : {})}
           layerTree={layerTree} selectedNode={selectedNode} selectedNodes={selectedNodes} onSelectNode={selectNode} onHoverNode={hoverNode}
           findRequest={findRequest} layersHidden={layersHidden} onMoveLayer={(msg) => reorderRef.current(msg)}
-          onToggleHidden={toggleNodeHidden} onSelectMatching={() => void selectMatching()}
+          onToggleHidden={toggleNodeHidden} onSelectMatching={() => void selectMatching()} selectionUses={uses}
           routes={routes} visited={visited} route={route} onOpenRoute={openRoute} onReplaceText={() => setReplaceOpen(true)}
           checkCount={ticketDraft.checkItems?.length ?? null} onOpenCheck={openScreenCheck}
         />

@@ -7,13 +7,16 @@
  * nodes whose name, tag, text or file match, with their ancestors; ↑/↓ step through the matches,
  * Enter selects one, Esc clears the filter. Dragging a row onto a sibling row, or Alt+Shift+↑/↓ on a
  * focused row (#418), moves it among its siblings through the canvas drag's move edit (#340).
- * With a selection, "Select matching" (#445, ⌥⌘A) selects every element like it.
+ * With a selection, the "Select matching" card under the tree (#445, ⌥⌘A; #279) says how far it reaches
+ * ("3 StatusPills on this screen, 11 across the app", ./matchingCount.ts) and selects every element like it.
  * Each row's eye (#496, on hover; always shown on a hidden row) hides or shows it, the Inspector's Hide
  * toggle applied at once, and the "Hidden only" chip lists only hidden elements (with their ancestors).
  */
 import { Icon } from "./Icon.js";
 import type { IconName } from "./icons.js";
 import { Menu } from "./shell/Menu.js";
+import { matchingCount, matchingText } from "./matchingCount.js";
+import { useDepthFlags } from "./modes/DepthSwitch.js";
 import { useEffect, useRef, useState } from "react";
 import { filterRows, type FilteredRow, type LayerRow, layerMove, layerPath, layerSiblings, layerStep, layerTitle, visibleRows } from "./layers.js";
 import type { LayerNode, ReorderPreviewMessage } from "./protocol.js";
@@ -50,10 +53,12 @@ export interface LayersPanelProps {
    * Without it, rows can't be dragged.
    */
   onMove?: (msg: ReorderPreviewMessage) => void;
-  /** Select matching (#445): offered next to the filter while something is selected. */
+  /** Select matching (#445): the card under the tree while something is selected (#279). */
   onSelectMatching?: () => void;
   /** Its shortcut, as shown (e.g. `⌥⌘A`). */
   selectMatchingKeys?: string;
+  /** #279: the selected component's uses across the app (the scope pills' count), when known. */
+  selectionUses?: number | undefined;
   /**
    * Eye toggle (#496): hide (`hide` true) or show this row's element, the Inspector's Hide edit applied
    * as one step. Without it rows have no eye.
@@ -87,7 +92,8 @@ function highlighted(label: string, range: [number, number] | null | undefined) 
   );
 }
 
-export function LayersPanel({ tree, truncated, selectedId, selectedIds, onSelect, onHover, findRequest, hiddenOverride, onMove, onSelectMatching, selectMatchingKeys, onToggleHidden, toggleHiddenKeys }: LayersPanelProps) {
+export function LayersPanel({ tree, truncated, selectedId, selectedIds, onSelect, onHover, findRequest, hiddenOverride, onMove, onSelectMatching, selectMatchingKeys, selectionUses, onToggleHidden, toggleHiddenKeys }: LayersPanelProps) {
+  const { filePaths } = useDepthFlags();
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
@@ -215,17 +221,6 @@ export function LayersPanel({ tree, truncated, selectedId, selectedIds, onSelect
         >
           Hidden only
         </button>
-        {onSelectMatching && !filtering && (
-          <button
-            type="button"
-            className="ip-link-btn ip-layers-select-matching"
-            data-testid="layers-select-matching"
-            title={`Select every element like the selection: same source line, then every instance of the component${selectMatchingKeys ? ` (${selectMatchingKeys})` : ""}`}
-            onClick={onSelectMatching}
-          >
-            Select matching
-          </button>
-        )}
         </Menu>
         {filtering && (
           <span className="ip-layers-find-count" role="status" data-testid="layers-find-count">
@@ -389,7 +384,39 @@ export function LayersPanel({ tree, truncated, selectedId, selectedIds, onSelect
         </div>
       )}
       {truncated && <p className="ip-tokens-note">Large page: only the first part of the tree is shown.</p>}
+      {onSelectMatching && !filtering && selectedId && (
+        <SelectMatchingCard
+          count={matchingCount(tree, selectedId, { uses: selectionUses, truncated })}
+          filePaths={filePaths}
+          keys={selectMatchingKeys}
+          onClick={onSelectMatching}
+        />
+      )}
     </section>
+  );
+}
+
+/**
+ * #279 (C04): "Select matching · 3 StatusPills on this screen, 11 across the app" under the tree. Clicking it
+ * does what ⌥⌘A does: the selection's source line, and pressed again, every instance of the component.
+ */
+function SelectMatchingCard({ count, filePaths, keys, onClick }: { count: ReturnType<typeof matchingCount>; filePaths: boolean; keys: string | undefined; onClick: () => void }) {
+  const reach = count ? matchingText(count, filePaths) : null;
+  return (
+    <button
+      type="button"
+      className="ip-lib-card ip-layers-matching"
+      data-testid="layers-select-matching"
+      title={`Select every element like the selection: same source line, then every instance of the component${keys ? ` (${keys})` : ""}`}
+      onClick={onClick}
+    >
+      <span className="ip-lib-card-name">Select matching</span>
+      {reach && (
+        <span className="ip-lib-card-uses" data-testid="layers-select-matching-reach">
+          {reach}
+        </span>
+      )}
+    </button>
   );
 }
 
