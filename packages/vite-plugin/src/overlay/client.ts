@@ -90,7 +90,17 @@
  */
 import { createCheckOverlay } from "./check.js";
 import type { OverlayContext } from "./context.js";
-import { ACCENT, COMPONENT_ACCENT, COMPONENT_ATTRIBUTE, MOTION_CSS, OVERLAY_ATTRIBUTE, SELECTION_STORAGE_KEY, SRC_ATTRIBUTE, USAGE_ATTRIBUTE } from "./constants.js";
+import {
+  COMPONENT_ACCENT,
+  COMPONENT_ATTRIBUTE,
+  MOTION_CSS,
+  OVERLAY_ATTRIBUTE,
+  SELECTION_STORAGE_KEY,
+  SRC_ATTRIBUTE,
+  USAGE_ATTRIBUTE,
+  USAGE_OF_ATTRIBUTE,
+} from "./constants.js";
+import { KIT_CSS } from "./kit-css.js";
 import { describeElement, findStamped, labelOf, selectMessage, labelPosition, labelText, pinAnchor, stampedAncestor, toRect } from "./element.js";
 import { pointedElement, pointedTarget } from "./pointed.js";
 import { createEyedropper } from "./eyedropper.js";
@@ -325,9 +335,14 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   const routes = installRoutes(ctx);
   const hoverBox = makeBox("dashed");
   const hoverLabel = makeLabel();
+  // The canvas kit (#63, @inspa/kit/canvas.css): the selection is a 1.5 px --sel stroke with four 7 px white handles
+  // (the master doc's "Blue is you"), its component's name on a chip riding with the box; hover is 1 px dashed.
   const selectBox = makeBox("solid");
-  // The selection is a plain solid outline (no corner squares: they read as resize handles, and resizing is design mode's).
   const selectLabel = makeLabel();
+  const selectChip = doc.createElement("div");
+  selectChip.setAttribute(OVERLAY_ATTRIBUTE, "selchip");
+  selectChip.className = "k-selchip";
+  selectChip.style.cssText = "left:0;top:0;display:none;";
   // The designer's selection from the main app, outlined inside a variant (#187): ./features/highlight.ts
   const highlight = installHighlight(ctx);
   // Select by source, instances or matching (#210, #338, #445): ./features/find.ts
@@ -335,10 +350,14 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   // Layers (#235): ./features/layers.ts. Accessibility (#281): ./features/a11y.ts
   const tree = installLayers(ctx);
   const a11y = installA11y(ctx);
+  // The kit's sheet and the tokens it reads, scoped to this layer: the app's origin cannot read the editor's sheets.
+  const kitStyle = doc.createElement("style");
+  kitStyle.setAttribute(OVERLAY_ATTRIBUTE, "kit");
+  kitStyle.textContent = KIT_CSS;
   const motionStyle = doc.createElement("style");
   motionStyle.setAttribute(OVERLAY_ATTRIBUTE, "motion");
   motionStyle.textContent = MOTION_CSS;
-  layer.append(motionStyle, hoverBox, selectBox, highlight.box, hoverLabel, selectLabel, highlight.label);
+  layer.append(kitStyle, motionStyle, hoverBox, selectBox, highlight.box, hoverLabel, selectLabel, selectChip, highlight.label);
   // Tokens (#356 where used, #423 preview): ./features/tokens.ts. Style-inspector previews (#189): ./features/style-preview.ts
   const tokens = installTokens(ctx);
   const stylePreviews = installStylePreview(ctx);
@@ -415,10 +434,10 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   function makeBox(style: "dashed" | "solid"): HTMLDivElement {
     const box = doc.createElement("div");
     box.setAttribute(OVERLAY_ATTRIBUTE, style === "dashed" ? "hover" : "select");
-    // Hover: a thin solid outline; selected: a firmer one. Both crisp, no dashes.
-    box.style.cssText = `position:absolute;left:0;top:0;display:none;box-sizing:border-box;pointer-events:none;border:${
-      style === "dashed" ? "1px solid" : "2px solid"
-    } ${ACCENT};border-radius:2px;`;
+    // The kit draws them (#63): hover `.k-hover`, 1 px dashed; selected `.k-sel`, 1.5 px solid with its four handles.
+    box.className = style === "dashed" ? "k-hover" : "k-sel";
+    if (style === "solid") for (let i = 0; i < 4; i++) box.appendChild(doc.createElement("i"));
+    box.style.cssText = "position:absolute;left:0;top:0;display:none;box-sizing:border-box;pointer-events:none;";
     return box;
   }
 
@@ -431,6 +450,38 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   }
 
   const active = () => modeFromParent() || altHeld;
+
+  /** The selection chip's name (#63): the component's, the used component's, or the tag. */
+  function chipName(el: Element): string {
+    return el.getAttribute(USAGE_OF_ATTRIBUTE) || el.getAttribute(COMPONENT_ATTRIBUTE) || el.tagName.toLowerCase();
+  }
+
+  /**
+   * Put the selection chip just above `rect`'s top-left handle, inside the viewport. Placed with a transform so it
+   * rides with the box when one selection follows another (`data-glide`). Its size is read only when its text changes.
+   */
+  function placeChip(el: Element | null, rect: DOMRect | null) {
+    if (!el || !rect) {
+      selectChip.style.display = "none";
+      return;
+    }
+    const name = chipName(el);
+    selectChip.style.display = "";
+    if (selectChip.dataset.text !== name) {
+      selectChip.dataset.text = name;
+      selectChip.textContent = name;
+      selectChip.dataset.width = String(selectChip.getBoundingClientRect().width || 0);
+    }
+    const pos = labelPosition(
+      { left: rect.left, top: rect.top - 5 },
+      { width: Number(selectChip.dataset.width) || 0, height: 20 },
+      {
+        width: win.innerWidth || doc.documentElement?.clientWidth || Infinity,
+        height: win.innerHeight || doc.documentElement?.clientHeight || Infinity,
+      },
+    );
+    selectChip.style.transform = `translate(${pos.left}px, ${pos.top}px)`;
+  }
 
   /** The tag's text, the same as before (`<Name> file:line`), with the name in purple and the rest muted. */
   function setLabel(label: HTMLDivElement, text: string) {
@@ -500,6 +551,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     const selectRect = rectOf(selected);
     const extraRects = extras.map((x) => rectOf(x.el));
     place(selectBox, selectLabel, selected, selectRect, false);
+    placeChip(selected && selected.isConnected ? selected : null, selectRect);
     extraBoxes.forEach((b, i) => place(b.box, b.label, extras[i]?.el ?? null, extraRects[i], false));
     place(hoverBox, hoverLabel, hoverEl, hoverRect);
     if (hoverSince !== null) {
@@ -511,7 +563,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       }
       hoverSince = null;
     }
-    // The selection carries no label of its own: its name is on the Inspa UI's element bar (the outline stays).
+    // The selection carries no hover tag: its name is on the kit's chip (placeChip) and the Inspa UI's element bar.
     watchSelection();
     // Boxes for extras that had none yet (placed above for the ones that did).
     while (extraBoxes.length < extras.length) {
@@ -686,8 +738,12 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   let glideTimer: ReturnType<typeof setTimeout> | undefined;
   function glide() {
     selectBox.setAttribute("data-glide", "");
+    selectChip.setAttribute("data-glide", "");
     if (glideTimer) clearTimeout(glideTimer);
-    glideTimer = setTimeout(() => selectBox.removeAttribute("data-glide"), 220);
+    glideTimer = setTimeout(() => {
+      selectBox.removeAttribute("data-glide");
+      selectChip.removeAttribute("data-glide");
+    }, 220);
   }
   function choose(el: Element | null) {
     stopRestoring();

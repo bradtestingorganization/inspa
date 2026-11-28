@@ -61,13 +61,25 @@ test("hover, select, prompt → fake agent edits InvoiceTable and the app hot-re
     await expect(hoverLabel).toHaveText(`<InvoiceTable> ${where}`, { timeout: 1000 });
   }).toPass({ timeout: 30_000 });
   await expect(hoverBox).toBeVisible();
-  expect(await hoverBox.evaluate((el) => (el as HTMLElement).style.border)).toContain("solid");
+  // The canvas kit's hover (#63): 1 px dashed in the inspa --sel, from the kit's sheet in the overlay layer.
+  expect(
+    await hoverBox.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { style: cs.borderTopStyle, width: cs.borderTopWidth, color: cs.borderTopColor };
+    }),
+  ).toEqual({ style: "dashed", width: "1px", color: "rgb(47, 91, 255)" });
 
   // Mark the iframe's window: a full reload would wipe it, hot reload keeps it.
   await app.locator("html").evaluate(() => ((window as unknown as { __e2eNoReload: boolean }).__e2eNoReload = true));
 
   // Click selects; the chip shows the same component + location.
   await target.click();
+  // In the app: the kit's selection (#63), four handles and the component's name on a --sel chip.
+  await expect(app.locator('[data-inspa-overlay="select"]').first().locator(":scope > i")).toHaveCount(4);
+  const selChip = app.locator('[data-inspa-overlay="selchip"]');
+  await expect(selChip).toHaveText("InvoiceTable");
+  await expect(selChip).toHaveCSS("background-color", "rgb(47, 91, 255)");
+  await expect(selChip).toHaveCSS("height", "20px");
   const chip = page.getByTestId("selection-chip");
   await expect(chip).toContainText(`<InvoiceTable> ${where}`);
 

@@ -1,12 +1,13 @@
 /** Shared constants of the overlay client (./client.ts). */
 
-export const ACCENT = "#2B59FF";
+/** Selected (#63): the inspa `--sel`. The selection and hover boxes take it from the canvas kit (./kit-css.ts). */
+export const ACCENT = "#2F5BFF";
 /** A component's name on the hover tag (Ink `--ip-component`): purple, as in the Inspa UI's layers and bar. */
 export const COMPONENT_ACCENT = "#6D28D9";
 /** Margin knobs and the reorder drop line use a second colour so they read apart from padding. */
 export const MARGIN_ACCENT = "#E8590C";
-/** Redlines (#280): measured distances and token hover. */
-export const REDLINE = "#E5246B";
+/** Redlines (#280): measured distances and token hover. The inspa `--measure` (#63, the canvas kit). */
+export const REDLINE = "#E2366F";
 /** Layout grid / baseline overlay (#280). */
 export const GRID_COLOR = "rgba(229, 36, 107, 0.08)";
 export const BASELINE_COLOR = "rgba(43, 89, 255, 0.18)";
@@ -70,8 +71,11 @@ export const LOCK_ACCENT = "#9A5B00";
 export const NOTES_SETTLE_MS = 150;
 /** At most this many note markers are drawn. */
 export const MAX_NOTE_MARKERS = 200;
-/** Colour of the saved-thread pins (#941): the Cloud viewer's accent. */
-export const THREAD_ACCENT = "#2B59FF";
+/**
+ * Colour of the saved-thread pins (#941): Note orange, the inspa `--note` (#63). The pins are the kit's `.k-pin`, which
+ * reads the token; blue means selected only.
+ */
+export const THREAD_ACCENT = "#C2410C";
 /** Colour of the Focus order badges (#281). */
 export const FOCUS_ACCENT = "#7A3FF2";
 /** Tokens "Where used" outlines (#356). */
