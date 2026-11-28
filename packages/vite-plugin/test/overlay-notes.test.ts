@@ -23,7 +23,7 @@ describe("designer note markers (#299)", () => {
     window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...(data as object) }, source: window.parent, origin }));
   const flush = () => new Promise((r) => requestAnimationFrame(() => r(null)));
   const markers = () =>
-    [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="note-marker"]`)].filter((b) => (b as HTMLElement).style.display === "block") as HTMLElement[];
+    [...document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="note-marker"]`)].filter((b) => (b as HTMLElement).style.display === "flex") as HTMLElement[];
   const srcsPosts = () => messages.filter((m) => m.msg.type === "inspa:page-srcs");
 
   beforeEach(() => {
@@ -62,6 +62,19 @@ describe("designer note markers (#299)", () => {
     expect(srcsPosts()[0]!.origin).toBe("http://localhost:4400");
     expect((srcsPosts()[0]!.msg as { srcs: string[] }).srcs).toContain("src/billing/InvoiceTable.tsx:42:5");
     expect(overlay.selected).toBeNull();
+  });
+
+  it("draws each marker as the kit's Note-orange pin (#63), its square corner on the element's top-left corner", async () => {
+    $("title").getBoundingClientRect = () =>
+      ({ left: 40, top: 100, width: 200, height: 30, right: 240, bottom: 130, x: 40, y: 100, toJSON() {} }) as DOMRect;
+    send({ type: "inspa:note-markers", notes: [{ id: "a1", n: 1, src: "src/layout/PageHeader.tsx:8:7" }] });
+    await flush();
+    const pin = markers()[0]!;
+    expect(pin.className).toBe("k-pin");
+    expect([pin.style.left, pin.style.top]).toEqual(["40px", "78px"]);
+    // Colour, size and shape come from the kit's sheet (--note), not inline styles of the marker's own.
+    expect(pin.style.background).toBe("");
+    expect(pin.style.borderRadius).toBe("");
   });
 
   it("follows the element through a re-render and re-sends the srcs only when they change", async () => {

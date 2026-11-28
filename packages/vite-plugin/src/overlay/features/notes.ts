@@ -6,7 +6,7 @@
  *
  * client.ts calls `render` on every overlay frame and `schedule` after DOM changes.
  */
-import { LOCK_ACCENT, MAX_NOTE_MARKERS, NOTES_SETTLE_MS, NOTE_ACCENT, OVERLAY_ATTRIBUTE, PIN_TEXT_MAX } from "../constants.js";
+import { LOCK_ACCENT, MAX_NOTE_MARKERS, NOTES_SETTLE_MS, OVERLAY_ATTRIBUTE, PIN_TEXT_MAX } from "../constants.js";
 import type { OverlayContext } from "../context.js";
 import type { MessageHandlers } from "../features.js";
 import { type AnchorsResultMessage, MAX_THREAD_ANCHORS, type NoteMarker, PROTOCOL_VERSION, type ThreadAnchor } from "../protocol.js";
@@ -140,7 +140,7 @@ export function installNotes({ win, doc, layer, post, schedule }: OverlayContext
     });
   }
 
-  /** One numbered marker at the top-left corner of each note's element (#299). */
+  /** One numbered pin at the top-left corner of each note's element (#299). */
   function renderNotes() {
     while (noteBadges.length < noteMarkers.length) {
       const b = doc.createElement("div");
@@ -161,9 +161,12 @@ export function installNotes({ win, doc, layer, post, schedule }: OverlayContext
       badge.setAttribute("data-note-id", m.id);
       badge.setAttribute("data-note-n", String(m.n));
       badge.textContent = String(m.n);
-      const left = Math.max(0, r.left - 9);
-      const top = Math.max(0, r.top - 9);
-      badge.style.cssText = `position:absolute;display:block;pointer-events:none;min-width:18px;height:18px;box-sizing:border-box;padding:0 5px;border-radius:9px 9px 9px 2px;background:${NOTE_ACCENT};color:#fff;font:700 11px/18px ui-sans-serif,system-ui,sans-serif;text-align:center;left:${left}px;top:${top}px;box-shadow:0 0 0 2px #fff,0 1px 3px rgba(0,0,0,.3);`;
+      // The kit's pin (#63, `.k-pin`), like a saved thread's: Note orange, 22 px, its square corner on the element's
+      // top-left corner. Two-digit and longer numbers widen it.
+      const left = Math.max(0, r.left);
+      const top = Math.max(0, r.top - 22);
+      badge.className = "k-pin";
+      badge.style.cssText = `position:absolute;display:flex;pointer-events:none;min-width:22px;width:auto;padding:0 6px;left:${left}px;top:${top}px;`;
     });
   }
 
