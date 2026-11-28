@@ -14,6 +14,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./overlay/constants": {
+      "types": "./dist/overlay/constants.d.ts",
+      "import": "./dist/overlay/constants.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

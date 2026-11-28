@@ -122,7 +122,7 @@ export const JSX_USES_PATH = "/__inspa/jsx-uses";
 const MAX_REV_FILES = 200;
 /** URL prefix of the built overlay modules. */
 export const OVERLAY_PREFIX = "/__inspa/overlay/";
-/** The overlay bundled into one module, served for `client.js` when the overlay dir has it (vite-plugin OVERLAY_BUNDLE). */
+/** The overlay bundled into one module, always served for `client.js` (a 500 when the overlay dir lacks it, #51). */
 export const OVERLAY_BUNDLE_FILE = "client.bundle.js";
 
 const HOST = "127.0.0.1";
@@ -144,7 +144,7 @@ export interface ProxyOptions {
   root: string;
   /** Port to listen on (127.0.0.1). Default: a free port picked by the OS. */
   port?: number;
-  /** Directory of the built overlay modules (holds `client.js`). Default: `defaultOverlayDir()`. */
+  /** Directory of the built overlay modules (holds `client.js` and `client.bundle.js`). Default: `defaultOverlayDir()`. */
   overlayDir?: string;
   /** Pass `X-Frame-Options` and `Content-Security-Policy` through unchanged (`--keep-headers`, #1448). */
   keepHeaders?: boolean;
@@ -427,11 +427,15 @@ function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, 
     return;
   }
   if (pathname.startsWith(OVERLAY_PREFIX) && pathname.endsWith(".js") && !pathname.includes("\0")) {
-    const asked = path.resolve(overlayDir, pathname.slice(OVERLAY_PREFIX.length));
-    // The overlay bundled into one module (vite-plugin scripts/build-dist.mjs) answers for `client.js` when it is
-    // there: one request per page for the overlay instead of one per overlay module.
-    const bundle = pathname === `${OVERLAY_PREFIX}client.js` ? path.join(overlayDir, OVERLAY_BUNDLE_FILE) : null;
-    const file = bundle && statSync(bundle, { throwIfNoEntry: false })?.isFile() ? bundle : asked;
+    // `client.js` is always answered by the overlay bundled into one module (overlay scripts/build-dist.mjs): the
+    // raw modules import `@inspa/protocol/overlay/constants` (#51), which a browser cannot resolve, so serving the
+    // raw `client.js` would fail in the page with no overlay and no word why. A missing bundle is a 500 that says so.
+    const isClient = pathname === `${OVERLAY_PREFIX}client.js`;
+    const file = isClient ? path.join(overlayDir, OVERLAY_BUNDLE_FILE) : path.resolve(overlayDir, pathname.slice(OVERLAY_PREFIX.length));
+    if (isClient && !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      sendText(res, 500, `Inspa proxy: the overlay bundle ${OVERLAY_BUNDLE_FILE} is missing. Rebuild @inspa/overlay (npm run build).\n`);
+      return;
+    }
     const inside = file.startsWith(path.resolve(overlayDir) + path.sep);
     const stat = inside ? statSync(file, { throwIfNoEntry: false }) : undefined;
     if (stat?.isFile()) {

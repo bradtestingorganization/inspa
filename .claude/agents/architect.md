@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Read-only review of an inspa PR that touches package boundaries, package.json, the protocol or more than one package, against docs/architecture.md. Spawned by QA or the orchestrator.
+description: Read-only review of an inspa PR that touches package boundaries, package.json, the protocol or more than one package, against docs/architecture.md. Spawned by the orchestrator; QA follows these same checks itself.
 model: opus
 effort: high
 disallowedTools: Edit, Write, NotebookEdit

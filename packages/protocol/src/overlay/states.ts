@@ -1,25 +1,14 @@
 /** Overlay protocol: forced interaction and ARIA states. */
 
 import { z } from "zod";
+import { ARIA_STATES, FORCED_STATES } from "./constants.js";
 import { VersionSchema } from "./version.js";
 
-/** Interaction states the overlay can force on the selection (#265). */
-export const INTERACTION_STATES = ["hover", "focus-visible", "active", "disabled"] as const;
-
-/**
- * ARIA/form states (#368): `:checked` / `[aria-checked="true"]`, `:invalid` /
- * `[aria-invalid="true"]`, `[aria-expanded="true"]`, `[aria-selected="true"]`.
- * Forced like the interaction states (overlay-side rule copies, never the app's
- * own attributes), and only offered for an element that can take the state and
- * whose styles (its own rules, or rules where it is the ancestor) use it: the
- * overlay lists them in `inspa:computed-style`'s `states`.
- */
-export const ARIA_STATES = ["checked", "invalid", "expanded", "selected"] as const;
+/** ARIA/form states (#368): one of `ARIA_STATES`. */
 export const AriaStateSchema = z.enum(ARIA_STATES);
 export type AriaState = z.infer<typeof AriaStateSchema>;
 
-/** Every state the overlay can force on the selection (#265, #368). */
-export const FORCED_STATES = [...INTERACTION_STATES, ...ARIA_STATES] as const;
+/** Every state the overlay can force on the selection (#265, #368): one of `FORCED_STATES`. */
 export const ForcedStateSchema = z.enum(FORCED_STATES);
 export type ForcedState = z.infer<typeof ForcedStateSchema>;
 

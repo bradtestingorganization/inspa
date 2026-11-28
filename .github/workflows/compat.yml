@@ -31,16 +31,18 @@
 # picks them up and moves a failure that belongs elsewhere to its lane. A PR run only shows its
 # table in the job summary and uploads its results.
 #
-# The Electron gate (architecture, Choices, Desktop: "if WebKit or WebView2 rendering bugs pass 5
-# open in the compat matrix, try Electron"): every report ends with the count of open WebKit/WebView2
-# rendering bugs (scripts/compat/lib/electron-gate.mjs says what counts): the open issues labelled
-# `webview-rendering`, and the WebKit cells that do not pass (an expected failure, a failing run, an
-# excuse in budgets.json), one per ticket. File a rendering bug seen in Tauri's webview under that
-# label; the notify job makes the label when the repository has none. The matrix job reads those
-# issues with `gh api` (a public repository's issues need no permission of the job's; when the read
-# fails, the gate counts only the cells and says so). Past 5 on a full run of main, the notify job
-# opens an issue "Electron gate reached" (or comments on the open one when the list of bugs changed)
-# instead of failing the run: the gate only reports.
+# WebKit-only bugs (master doc, Designer panel, P0-5: Tauri stays and "the compat matrix tracks
+# WebKit-only differences"; gate test 10: "no open WebKit-only bug older than a week"): every report
+# ends with the open WebKit-only bugs and their age (scripts/compat/lib/webkit-only.mjs says what
+# counts): the open issues labelled `webview-rendering`, aged from when they were opened, and the
+# WebKit cells that do not pass (an expected failure, a failing run, an excuse in budgets.json), one
+# per ticket, aged from the first nightly in which they stopped passing (the trend history, carried
+# from run to run in the results as not-passing-since.json). File a rendering bug seen only in
+# Tauri's webview under that label; the notify job makes the label when the repository has none. The
+# matrix job reads those issues with `gh api` (a public repository's issues need no permission of the
+# job's; when the read fails, only the cells are counted and the report says so). When a full run of
+# main finds a bug older than a week, the notify job opens an issue "WebKit-only bug older than a
+# week" (or comments on the open one when the list of such bugs changed) instead of failing the run.
 #
 # One run at a time (the concurrency group); a running one is never cancelled by a newer one. GitHub
 # keeps one run waiting per group: a second on-demand run asked for while one waits replaces it.
@@ -190,9 +192,9 @@ jobs:
           # `exec`: the shell steps aside, so the runner's cancel and time limit signal matrix.mjs itself
           # (no orphan).
           exec node scripts/compat/matrix.mjs "$@"
-      # For the Electron gate. No new permission: a public repository's issues are readable with the
+      # For the WebKit-only bugs. No new permission: a public repository's issues are readable with the
       # job's token as it is. A failed read leaves no file, and the report says the issues are not counted.
-      - name: the open webview-rendering issues (for the Electron gate)
+      - name: the open webview-rendering issues (for the WebKit-only bugs)
         if: always() && steps.plan.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -202,7 +204,7 @@ jobs:
             mv "$ISSUES.part" "$ISSUES"
           else
             rm -f "$ISSUES.part"
-            echo "could not read the open webview-rendering issues: the gate counts only the WebKit cells"
+            echo "could not read the open webview-rendering issues: only the WebKit cells are counted"
           fi
       - name: the table, against the budgets and the last run
         if: always() && steps.plan.outcome == 'success'
@@ -211,7 +213,7 @@ jobs:
           JUDGE="$GITHUB_WORKSPACE/.compat-judge/scripts/compat"
           node "$JUDGE/report.mjs" "$OUT" --trend --budgets "$JUDGE/budgets.json" --previous "$PREV" \
             --summary "$GITHUB_STEP_SUMMARY" --regressions "$OUT/regressions.md" --flips "$OUT/flips.md" \
-            --issues "$ISSUES" --gate "$OUT/electron-gate.md"
+            --issues "$ISSUES" --gate "$OUT/webkit-only-stale.md" --history "$OUT/not-passing-since.json"
       - uses: actions/upload-artifact@v4
         if: always() && steps.plan.outcome == 'success'
         with:
@@ -246,8 +248,8 @@ jobs:
       RESULT: ${{ needs.matrix.result }}
       BUG_TITLE: "compat matrix failing on main"
       FLIP_TITLE: "compat matrix: expected failures that now pass"
-      GATE_TITLE: "Electron gate reached"
-      GATE_LABEL: "webview-rendering"
+      STALE_TITLE: "WebKit-only bug older than a week"
+      WEBKIT_LABEL: "webview-rendering"
     steps:
       - name: the folder
         run: echo "FILES=$RUNNER_TEMP/compat-notify" >> "$GITHUB_ENV"
@@ -310,36 +312,36 @@ jobs:
               echo "expected failures now pass: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
               ;;
           esac
-      # The Electron gate: the report writes electron-gate.md only when it is reached. It is said in an
-      # issue, never by failing the run; the same list of bugs is posted once.
-      - name: say when the Electron gate is reached
+      # Gate 10: the report writes webkit-only-stale.md only when a WebKit-only bug is older than a
+      # week. It is said in an issue, never by failing the run; the same list of bugs is posted once.
+      - name: say when a WebKit-only bug is older than a week
         if: needs.matrix.outputs.full == 'true'
         run: |
-          # The label the gate counts, made once, so that rendering bugs can be filed under it.
-          if ! gh api "repos/$GITHUB_REPOSITORY/labels/$GATE_LABEL" --silent 2>/dev/null; then
-            if gh api "repos/$GITHUB_REPOSITORY/labels" -f "name=$GATE_LABEL" -f "color=d93f0b" \
-              -f "description=A rendering bug in Tauri's WebKit or WebView2 webview (counted by the Electron gate)" --silent; then
-              echo "made the $GATE_LABEL label" >> "$GITHUB_STEP_SUMMARY"
+          # The label the report counts, made once, so that WebKit-only bugs can be filed under it.
+          if ! gh api "repos/$GITHUB_REPOSITORY/labels/$WEBKIT_LABEL" --silent 2>/dev/null; then
+            if gh api "repos/$GITHUB_REPOSITORY/labels" -f "name=$WEBKIT_LABEL" -f "color=d93f0b" \
+              -f "description=A rendering bug seen only in Tauri's WebKit webview (gate 10: none open older than a week)" --silent; then
+              echo "made the $WEBKIT_LABEL label" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "could not make the $GATE_LABEL label" >> "$GITHUB_STEP_SUMMARY"
+              echo "could not make the $WEBKIT_LABEL label" >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
-          [ -s "$FILES/electron-gate.md" ] || exit 0
-          # The first line names the bugs counted.
-          MARKER=$(head -n 1 "$FILES/electron-gate.md")
+          [ -s "$FILES/webkit-only-stale.md" ] || exit 0
+          # The first line names the bugs older than a week.
+          MARKER=$(head -n 1 "$FILES/webkit-only-stale.md")
           NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
-            --jq "[.[] | select(.pull_request == null and .title == env.GATE_TITLE)][0].number // empty")
+            --jq "[.[] | select(.pull_request == null and .title == env.STALE_TITLE)][0].number // empty")
           if [ -z "$NUM" ]; then
-            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$GATE_TITLE" -F "body=@$FILES/electron-gate.md" \
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$STALE_TITLE" -F "body=@$FILES/webkit-only-stale.md" \
               -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:platform" --jq .html_url)
-            echo "Electron gate reached: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+            echo "WebKit-only bug older than a week: opened $URL" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           SEEN=$( { gh api "repos/$GITHUB_REPOSITORY/issues/$NUM" --jq .body; gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments?per_page=100" --jq '.[].body'; } 2>/dev/null || true)
           case "$SEEN" in
-            *"$MARKER"*) echo "Electron gate reached: already said on #$NUM" >> "$GITHUB_STEP_SUMMARY" ;;
+            *"$MARKER"*) echo "WebKit-only bug older than a week: already said on #$NUM" >> "$GITHUB_STEP_SUMMARY" ;;
             *)
-              gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$FILES/electron-gate.md" --jq .html_url
-              echo "Electron gate reached: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+              gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$FILES/webkit-only-stale.md" --jq .html_url
+              echo "WebKit-only bug older than a week: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
               ;;
           esac
