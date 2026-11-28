@@ -7,15 +7,20 @@
 // (like the e2e's) is its own repo, so that relative path pointed nowhere. Instead, find the
 // plugin the way Node does: walk up looking for node_modules/@inspa/vite-plugin.
 //
-// - Workspace link (a symlink to packages/vite-plugin with a src/): build it, unless dist is
-//   already newer than every source file (so parallel variant servers don't rebuild at once).
+// - Workspace link (a symlink to packages/vite-plugin with a src/): build it, unless the last
+//   build is already newer than every source file (so parallel variant servers don't rebuild at once).
+//   "The last build" is a stamp file this script writes after each successful build (#176), not
+//   dist/index.js: tsc leaves an output alone when it compiles to the same text, so after a
+//   `git checkout` round trip index.js stays older than src forever, and every dev server start
+//   rebuilt the plugin, rewriting dist/overlay/client.bundle.js under the frames other Playwright
+//   workers had already loaded.
 //   The check and the build run under a lock (#159): with two dev servers starting together
 //   (Playwright workers, variants), one would otherwise see dist/index.js already rewritten and
 //   import the half-emitted dist while the other's tsc was still writing it.
 // - Installed from a registry (no src/): it ships dist already; nothing to do.
 // - Not found: say so and exit 0; Vite will report the missing plugin itself.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
 import { dirname, join, parse } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -43,13 +48,32 @@ function newestMtime(dir) {
   return newest;
 }
 
-/** True when `pluginDir/dist` exists and is at least as new as its src/ and tsconfig. */
+/** The stamp a successful build leaves; its mtime is when that build started. Git-ignored. */
+export const STAMP = ".build-stamp";
+
+/**
+ * True when `pluginDir/dist` exists and the last build is at least as new as its src/ and tsconfig.
+ * The last build is the stamp's mtime; with no stamp yet (dist from a root `npm run build`), it is
+ * dist/index.js's, as before.
+ */
 export function isUpToDate(pluginDir) {
   const out = join(pluginDir, "dist", "index.js");
   if (!existsSync(out)) return false;
-  const built = statSync(out).mtimeMs;
+  const stamp = statSync(join(pluginDir, STAMP), { throwIfNoEntry: false });
+  const built = (stamp ?? statSync(out)).mtimeMs;
   const sources = Math.max(newestMtime(join(pluginDir, "src")), statSync(join(pluginDir, "tsconfig.json")).mtimeMs);
   return built >= sources;
+}
+
+/**
+ * Record a build that started at `startedMs`. The stamp gets the start time, not the end, so a
+ * source saved while tsc was running still counts as newer than the build.
+ */
+export function writeStamp(pluginDir, startedMs) {
+  const file = join(pluginDir, STAMP);
+  closeSync(openSync(file, "w"));
+  const t = new Date(startedMs);
+  utimesSync(file, t, t);
 }
 
 function sleep(ms) {
@@ -87,7 +111,17 @@ export function withLock(dir, fn, { timeoutMs = 180_000, staleMs = 120_000, poll
   }
 }
 
-export function main(cwd = process.cwd(), log = console.log) {
+function npmBuild(pluginDir) {
+  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+  const r = spawnSync(npm, ["run", "build", "--prefix", pluginDir], {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
+  return r.status ?? 1;
+}
+
+/** `build(pluginDir)` returns an exit status; tests pass a fake instead of running npm. */
+export function main(cwd = process.cwd(), log = console.log, build = npmBuild) {
   const pluginDir = findPackageDir("@inspa/vite-plugin", cwd);
   if (!pluginDir) {
     log("[build-plugin] @inspa/vite-plugin is not installed; skipping (run npm install).");
@@ -96,12 +130,10 @@ export function main(cwd = process.cwd(), log = console.log) {
   if (!existsSync(join(pluginDir, "src")) || !existsSync(join(pluginDir, "tsconfig.json"))) return 0;
   return withLock(pluginDir, () => {
     if (isUpToDate(pluginDir)) return 0;
-    const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-    const r = spawnSync(npm, ["run", "build", "--prefix", pluginDir], {
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
-    return r.status ?? 1;
+    const startedMs = Date.now();
+    const status = build(pluginDir);
+    if (status === 0) writeStamp(pluginDir, startedMs);
+    return status;
   });
 }
 
