@@ -901,6 +901,8 @@ async function execute(
             summary,
             author: { agent: opts.agent.name, ...(model ? { model } : {}) },
             ...(agentResult.usage ? { usage: agentResult.usage } : {}),
+            // Visual only (#239): a held step keeps its Behaviour change flag when it is approved.
+            ...(behaviourChange ? { behaviourChange } : {}),
             timing,
           },
         };
