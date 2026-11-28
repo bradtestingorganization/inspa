@@ -216,3 +216,51 @@ export function buildReport({ results, previous = [], hadPreviousRun = previous.
 
 /** The marker that says which marks a flip notice was about, so the same list is not posted twice. */
 export const flipMarker = (unexpectedPasses, waivedPasses = []) => `<!-- compat-flip: ${[...unexpectedPasses, ...waivedPasses].map((u) => u.id).sort().join(",")} -->`;
+
+// The trend history (#223): since which nightly each cell has not passed. A hosted runner keeps
+// nothing between runs, so the history travels with the results: a run writes it next to its
+// results (report.mjs --history <dir>/HISTORY_FILE), the upload keeps it, and the next run reads it
+// back from the last full run's folder (--previous). A cell that passes drops out, so the next time
+// it stops passing it starts again from that run.
+export const HISTORY_FILE = "not-passing-since.json";
+export const HISTORY_SCHEMA_VERSION = 1;
+
+const instant = (v) => {
+  if (typeof v !== "string") return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : t;
+};
+
+/** `{ cellId: ISO time }` from a parsed history file, read without trusting it (an artifact of another run). */
+export function readHistory(parsed) {
+  const cells = parsed?.cells;
+  if (typeof cells !== "object" || cells === null || Array.isArray(cells)) return {};
+  const out = {};
+  for (const [id, since] of Object.entries(cells)) if (instant(since) != null) out[id] = new Date(instant(since)).toISOString();
+  return out;
+}
+
+/**
+ * Since when each cell in `ids` (cells that do not pass in this run, at `at`) has not passed: the
+ * history's time for it (the first nightly it stopped passing); else, with no history entry, the
+ * start of the previous run (`previousAt`) when that run's result for the cell did not pass either
+ * (a history that is starting, or an older artifact without one); else this run. A time after `at`
+ * is not believed. Returns `{ cellId: ISO time }`, the next history.
+ */
+export function notPassingSince({ ids, at, history = {}, previous = [], previousAt = null }) {
+  const now = instant(at) ?? Date.now();
+  const before = instant(previousAt);
+  const prevById = new Map(previous.map((r) => [resultCellId(r), r]));
+  const out = {};
+  for (const id of ids) {
+    const known = instant(history[id]);
+    const prev = prevById.get(id);
+    const prevFailed = prev && prev.outcome !== "pass" && prev.outcome !== "unexpected-pass";
+    const since = known != null && known <= now ? known : prevFailed && before != null && before <= now ? before : now;
+    out[id] = new Date(since).toISOString();
+  }
+  return out;
+}
+
+/** The history file's contents for a run at `at`. */
+export const historyFile = (since, at) => ({ schemaVersion: HISTORY_SCHEMA_VERSION, at: new Date(instant(at) ?? Date.now()).toISOString(), cells: since });

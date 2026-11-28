@@ -8,13 +8,11 @@
  *
  * Order, first match wins:
  *   1. The plugin option (`preview: true` / `preview: false`), written in the project's own config.
- *   2. `INSPA_PREVIEW` (or its pre-rename name, docs/rename.md): `1`/`true`/`yes`/`on` turns it on, `0`/`false`/`no`/`off` off.
+ *   2. `INSPA_PREVIEW`: `1`/`true`/`yes`/`on` turns it on, `0`/`false`/`no`/`off` off.
  *   Otherwise off.
  *
  * This module is plain Node (no Vite import) so `@inspa/next` can use it.
  */
-import { applyLegacyEnv } from "./legacy-env.js";
-
 type Env = Record<string, string | undefined>;
 
 export interface PreviewDecision {
@@ -33,7 +31,6 @@ const OFF = new Set(["0", "false", "no", "off"]);
 export function previewDecision(env: Env = process.env, option?: boolean): PreviewDecision {
   if (option === true) return { on: true, reason: "preview: true in the Inspa plugin options", source: "option" };
   if (option === false) return { on: false, reason: "preview: false in the Inspa plugin options", source: "option" };
-  applyLegacyEnv(env); // INSPA_PREVIEW, else the pre-rename name (#1641)
   const v = env.INSPA_PREVIEW?.trim().toLowerCase();
   if (v !== undefined && ON.has(v)) return { on: true, reason: `INSPA_PREVIEW=${env.INSPA_PREVIEW}`, source: "env" };
   if (v !== undefined && OFF.has(v)) return { on: false, reason: `INSPA_PREVIEW=${env.INSPA_PREVIEW}`, source: "env" };

@@ -660,6 +660,7 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
       {...(library ? { library } : {})}
       system={system}
       checks={checks}
+      projectApi={api}
       {...(loadTokenRefs ? { loadTokenRefs } : {})}
       sinceHandoff={sinceHandoff}
       beforeShots={beforeShots}

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OptionFrame } from "./CanvasOptions.js";
 import { OptionsTab, optionState } from "./OptionsTab.js";
-import { shownRightTab } from "./shell/RightPanel.js";
+import { rightTabs, shownRightTab } from "./shell/RightPanel.js";
 
 afterEach(cleanup);
 
@@ -104,5 +104,12 @@ describe("the right panel's Options tab", () => {
     expect(shownRightTab("options", false)).toBe("inspector");
     expect(shownRightTab("prompt", true)).toBe("history");
     expect(shownRightTab("review", false)).toBe("review");
+  });
+
+  it("sits between Design and Changes, before Run when both are there", () => {
+    expect(rightTabs(false, true).map((t) => t.label)).toEqual(["Design", "Options", "Changes", "Review"]);
+    expect(rightTabs(true, true).map((t) => t.label)).toEqual(["Design", "Options", "Run", "Changes", "Review"]);
+    expect(shownRightTab("run", true, false)).toBe("inspector");
+    expect(shownRightTab("run", false, true)).toBe("run");
   });
 });

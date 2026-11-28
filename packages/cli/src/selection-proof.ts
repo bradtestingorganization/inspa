@@ -78,7 +78,7 @@ export function holdLocation(root: string, value: string, pageRevs: Readonly<Rec
 
 /** After Inspa wrote `commit`: a location it kept in place holds of the new text too. */
 export function carryOver(held: HeldLocation, commit: SourceCommit): void {
-  if (held.why || held.abs !== commit.abs || !commit.inPlace || held.line === undefined || held.column === undefined) return;
+  if (held.why || held.abs !== commit.abs || !commit.elementsKept || held.line === undefined || held.column === undefined) return;
   if (!held.revs.has(hashSource(commit.before)) || !sameElementAfter(commit.before, commit.after, held.line, held.column)) return;
   held.revs.add(hashSource(commit.after));
   if (held.revs.size > MAX_REVS) held.revs.delete(held.revs.values().next().value!);
