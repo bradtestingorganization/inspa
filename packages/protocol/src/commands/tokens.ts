@@ -7,15 +7,18 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 
-/** One design token as `GET /api/tokens` lists it. `file: "tailwind"` marks the Tailwind theme scale. */
-export const TokenSchema = z.object({
+/**
+ * One design token as `GET /api/tokens` lists it (core `DesignToken`). `file: "tailwind"` marks the Tailwind theme scale.
+ * Not `Token`: `@inspa/ui` re-exports these types next to its own `Token` (#60).
+ */
+export const DesignTokenSchema = z.object({
   name: z.string(),
   value: z.string(),
   file: z.string(),
   /** The value per theme id (`dark`, …) when a theme overrides it. */
   themes: z.record(z.string(), z.string()).optional(),
 });
-export type Token = z.infer<typeof TokenSchema>;
+export type DesignToken = z.infer<typeof DesignTokenSchema>;
 
 export const listTokensCommand = defineCommand({
   name: "tokens.list",
@@ -24,7 +27,7 @@ export const listTokensCommand = defineCommand({
   path: "/api/tokens",
   summary: "The project's design tokens, found as the agent's context finds them, plus the Tailwind theme scale.",
   request: NoRequestSchema,
-  response: z.object({ files: z.array(z.string()), tokens: z.array(TokenSchema) }),
+  response: z.object({ files: z.array(z.string()), tokens: z.array(DesignTokenSchema) }),
 });
 
 /** One source line that uses or declares a token (core `TokenRef`). */
