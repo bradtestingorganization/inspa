@@ -96,6 +96,18 @@ the signed build (#1486) must re-sign every file in `macho.txt` with our identit
 
 `src-tauri/target/` and `src-tauri/resources/` are generated and ignored; delete `target/` when done (several GB).
 
+## Release builds
+
+`git tag v0.4.0 && git push origin v0.4.0` runs `.github/workflows/release.yml`:
+it builds `Inspa-<version>-macos-arm64.dmg`, `Inspa-<version>-macos-x64.dmg` (cross-compiled on Apple silicon) and `Inspa-<version>-windows-x64-setup.exe`,
+and attaches them with `SHA256SUMS` to a draft GitHub release, which a maintainer publishes.
+A manual run (`workflow_dispatch`, a version) builds the same files as workflow artifacts and makes no release.
+
+The Mac disk image comes from `scripts/package-macos.mjs`, which signs the app before it makes the image (tests: `npx vitest run apps/desktop/test/release.test.ts`):
+ad-hoc without a certificate; with one, every file in `macho.txt` and then the app with the hardened runtime and `src-tauri/entitlements.plist`, then the image; with an App Store Connect key, the image is notarized and stapled.
+On Windows, a certificate makes the workflow write `src-tauri/tauri.sign.json` (its thumbprint), which `build-windows.mjs --config tauri.sign.json` hands to Tauri to sign the app and the installer.
+Each switches on only when its secrets exist; the list is at the top of `release.yml`. Without them the run warns and still releases unsigned builds.
+
 ## Who owns which process
 
 Nothing the app starts may outlive it, whatever dies first (#1466):

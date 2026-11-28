@@ -1,0 +1,124 @@
+// The desktop release (#7): what package-macos.mjs runs for each signing level, the extra Tauri configs
+// build-windows.mjs passes through, and the release workflow's triggers, runners and secret-gated steps.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+// @ts-expect-error: a plain .mjs script, no declarations
+import * as mac from "../scripts/package-macos.mjs";
+// @ts-expect-error: a plain .mjs script, no declarations
+import * as win from "../scripts/build-windows.mjs";
+
+type Step = [string, string[]];
+const APP = "/b/Inspa.app";
+const DMG = "/o/Inspa-1.2.3-macos-arm64.dmg";
+const STAGING = "/t/stage";
+const ENT = "/e/entitlements.plist";
+const NOTARY = { APPLE_API_KEY_ID: "KEYID", APPLE_API_ISSUER: "issuer", APPLE_API_KEY_PATH: "/k/key.p8" };
+
+const opts = (extra: string[] = []) => mac.parseArgs(["--app", APP, "--out", DMG, "--entitlements", ENT, ...extra]);
+const commands = (steps: Step[]) => steps.map(([cmd, args]) => `${cmd} ${args.join(" ")}`);
+
+describe("package-macos plan", () => {
+  it("without an identity: ad-hoc signs the app, then makes the image from it, and notarizes nothing", () => {
+    const steps: Step[] = mac.plan(opts(), [], STAGING);
+    expect(commands(steps)).toEqual([
+      `codesign --force --deep --sign - ${APP}`,
+      `codesign --verify --deep --strict --verbose=2 ${APP}`,
+      `ditto ${APP} ${STAGING}/Inspa.app`,
+      `ln -s /Applications ${STAGING}/Applications`,
+      `hdiutil create -volname Inspa -srcfolder ${STAGING} -ov -format UDZO ${DMG}`,
+    ]);
+    expect(steps.some(([cmd]) => cmd === "xcrun")).toBe(false);
+  });
+
+  it('treats --identity "-" and an empty identity as ad-hoc', () => {
+    expect(opts(["--identity", "-"]).identity).toBeUndefined();
+    expect(mac.parseArgs(["--app", APP, "--out", DMG, "--identity", ""]).identity).toBeUndefined();
+  });
+
+  it("with an identity: signs each inventory entry inside out with the hardened runtime, then the app, then the image", () => {
+    const id = "Developer ID Application: Example (TEAM123456)";
+    const steps: Step[] = mac.plan(opts(["--identity", id]), ["runtime/bin/node"], STAGING);
+    const sign = `codesign --force --options runtime --timestamp --entitlements ${ENT} --sign ${id}`;
+    const c = commands(steps);
+    expect(c[0]).toBe(`${sign} ${APP}/Contents/Resources/runtime/bin/node`);
+    expect(c[1]).toBe(`${sign} ${APP}`);
+    expect(c.indexOf(`${sign} ${APP}`)).toBeLessThan(c.findIndex((s) => s.startsWith("hdiutil")));
+    expect(c).toContain(`codesign --force --timestamp --sign ${id} ${DMG}`);
+    expect(c.some((s) => s.includes("--deep --sign"))).toBe(false);
+    expect(steps.some(([cmd]) => cmd === "xcrun")).toBe(false);
+  });
+
+  it("--notarize submits the signed image, waits, and staples it last", () => {
+    const steps: Step[] = mac.plan(opts(["--identity", "Developer ID Application: X", "--notarize"]), [], STAGING, NOTARY);
+    const c = commands(steps);
+    expect(c.slice(-3)).toEqual([
+      `xcrun notarytool submit ${DMG} --key /k/key.p8 --key-id KEYID --issuer issuer --wait`,
+      `xcrun stapler staple ${DMG}`,
+      `xcrun stapler validate ${DMG}`,
+    ]);
+    expect(c.findIndex((s) => s.startsWith(`codesign --force --timestamp --sign`))).toBeLessThan(c.length - 3);
+  });
+
+  it("refuses to notarize without an identity or without the API key in the environment", () => {
+    expect(() => opts(["--notarize"])).toThrow(/needs --identity/);
+    const o = opts(["--identity", "Developer ID Application: X", "--notarize"]);
+    expect(() => mac.plan(o, [], STAGING, { ...NOTARY, APPLE_API_ISSUER: "" })).toThrow(/APPLE_API_ISSUER/);
+  });
+
+  it("needs an .app and a .dmg", () => {
+    expect(() => mac.parseArgs(["--out", DMG])).toThrow(/--app/);
+    expect(() => mac.parseArgs(["--app", APP, "--out", "/o/x.zip"])).toThrow(/--out/);
+    expect(() => mac.parseArgs(["--app", APP, "--out"])).toThrow(/needs a value/);
+  });
+
+  it("reads the inventory and refuses entries outside the resources", () => {
+    expect(mac.readInventory("runtime/bin/node\n\n")).toEqual(["runtime/bin/node"]);
+    expect(mac.readInventory("")).toEqual([]);
+    for (const bad of ["../MacOS/inspa-desktop", "/usr/bin/true", "runtime/../../x"]) expect(() => mac.readInventory(bad)).toThrow(/outside/);
+  });
+});
+
+describe("build-windows configs", () => {
+  it("passes each --config after the resources and keeps the version last", () => {
+    const o = win.parseArgs(["--version", "1.2.3", "--no-build", "--config", "tauri.sign.json"], "0.0.1");
+    expect(o.configs).toEqual(["tauri.sign.json"]);
+    expect(win.tauriBuildArgs(o)).toEqual(["tauri", "build", "--bundles", "nsis", "--config", "tauri.bundle.json", "--config", "tauri.sign.json", "--config", '{"version":"1.2.3"}', "--", "--locked"]);
+  });
+
+  it("builds with only the resources config by default", () => {
+    const o = win.parseArgs([], "0.0.1");
+    expect(o.configs).toEqual([]);
+    expect(win.tauriBuildArgs(o)).toEqual(["tauri", "build", "--bundles", "nsis", "--config", "tauri.bundle.json", "--config", '{"version":"0.0.1"}', "--", "--locked"]);
+    expect(() => win.parseArgs(["--config"], "0.0.1")).toThrow(/needs a file/);
+  });
+});
+
+describe("release workflow", () => {
+  const yml = readFileSync(fileURLToPath(new URL("../../../.github/workflows/release.yml", import.meta.url)), "utf8");
+
+  it("runs on v* tags and drafts a release with the installers", () => {
+    expect(yml).toMatch(/on:\n\s+push:\n\s+tags: \["v\*"\]/);
+    expect(yml).toContain("gh release create");
+    expect(yml).toContain("--draft");
+    expect(yml).toMatch(/Inspa-\$VERSION-macos-\$\{\{ matrix\.arch \}\}\.dmg/);
+    expect(yml).toContain("Inspa-$VERSION-windows-x64-setup.exe");
+  });
+
+  it("builds both Mac targets and Windows on runners GitHub still starts", () => {
+    for (const target of ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]) expect(yml).toContain(`target: ${target}`);
+    expect(yml).not.toMatch(/os: macos-1[34]\b/);
+  });
+
+  it("gates every signing step on its secrets and documents each secret it reads", () => {
+    const secrets = [...new Set([...yml.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))].sort();
+    expect(secrets).toEqual(["APPLE_API_ISSUER", "APPLE_API_KEY", "APPLE_API_KEY_ID", "MACOS_CERTIFICATE", "MACOS_CERTIFICATE_PASSWORD", "MACOS_SIGNING_IDENTITY", "WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD"]);
+    const header = yml.slice(0, yml.indexOf("name: release"));
+    for (const s of secrets) expect(header).toContain(s);
+    for (const step of ["macOS signing certificate", "App Store Connect key", "Windows signing certificate", "Check the Windows signature"]) {
+      const at = yml.indexOf(`- name: ${step}`);
+      expect(at, step).toBeGreaterThan(0);
+      expect(yml.slice(at, yml.indexOf("\n", yml.indexOf("if:", at))), step).toMatch(/env\.(MAC_SIGN|WIN_SIGN) == 'true'/);
+    }
+  });
+});

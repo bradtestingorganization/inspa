@@ -1,14 +1,19 @@
-# Builds the desktop app for every platform when a version tag is pushed, and attaches the installers to a
-# DRAFT GitHub Release. Nothing is public until a maintainer publishes the draft.
+# Builds the desktop app for macOS (Apple silicon and Intel) and Windows when a version tag is pushed, and attaches
+# the installers and their checksums to a DRAFT GitHub Release. Nothing is public until a maintainer publishes it.
 #
 #   git tag v0.4.0 && git push origin v0.4.0
 #
-# Each app carries its own pinned Node (apps/desktop/runtime.lock.json), so users install nothing else: no npm,
-# no Node. Code signing: macOS builds are ad-hoc signed and Windows builds are unsigned until the signing secrets
-# exist (MACOS_CERTIFICATE / APPLE_* and WINDOWS_CERTIFICATE in the `release` environment); the steps below use
-# them when they are set.
+# Each app carries its own pinned Node (apps/desktop/runtime.lock.json), so users install nothing else.
+#
+# Signing is optional and switches on per platform when its secrets exist (repository or `release` environment):
+#   macOS signing        MACOS_CERTIFICATE (base64 .p12 of a "Developer ID Application" certificate),
+#                        MACOS_CERTIFICATE_PASSWORD, MACOS_SIGNING_IDENTITY (its name, as `security find-identity` prints)
+#   macOS notarization   APPLE_API_KEY (the App Store Connect API key's .p8 text), APPLE_API_KEY_ID, APPLE_API_ISSUER
+#   Windows signing      WINDOWS_CERTIFICATE (base64 .pfx of a code-signing certificate), WINDOWS_CERTIFICATE_PASSWORD
+# Without them the macOS app is ad-hoc signed (Gatekeeper warns on first open) and the Windows installer is unsigned
+# (SmartScreen warns); the run says so in a warning and still releases.
 name: release
-run-name: "release ${{ github.ref_name }}"
+run-name: "release ${{ inputs.version || github.ref_name }}"
 
 on:
   push:
@@ -20,7 +25,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -35,18 +40,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macos-13 is retired and macos-14 no longer starts on GitHub's hosted runners (see ci.yml, desktop):
+        # both Mac targets build on macos-latest (Apple silicon); the Intel one is cross-compiled, and
+        # bundle-runtime.mjs skips running its x64 Node there ("not checked").
         include:
-          - { os: macos-14, target: aarch64-apple-darwin, kind: mac }
-          - { os: macos-13, target: x86_64-apple-darwin, kind: mac }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, kind: windows }
+          - { os: macos-latest, target: aarch64-apple-darwin, kind: mac, arch: arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, kind: mac, arch: x64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, kind: windows, arch: x64 }
     runs-on: ${{ matrix.os }}
     environment: release
     timeout-minutes: 90
+    env:
+      MAC_SIGN: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
+      MAC_NOTARIZE: ${{ secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
+      WIN_SIGN: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Version
         shell: bash
-        run: echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV"
+        run: |
+          v="${VERSION#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::version must be x.y.z (got '$VERSION')"; exit 1; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -63,44 +78,111 @@ jobs:
         run: cargo tauri --version 2>/dev/null | grep -q "$TAURI_CLI_VERSION" || cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: mkdir out
+        shell: bash
 
+      # ---- macOS ----------------------------------------------------------------------------------------------
+      - name: macOS signing certificate
+        if: matrix.kind == 'mac' && env.MAC_SIGN == 'true'
+        shell: bash
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          keychain="$RUNNER_TEMP/inspa-signing.keychain-db"
+          pass=$(openssl rand -hex 24)
+          echo "::add-mask::$pass"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/inspa-cert.p12"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security import "$RUNNER_TEMP/inspa-cert.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$RUNNER_TEMP/inspa-cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain" | grep -qF "$MACOS_SIGNING_IDENTITY" \
+            || { echo "::error::MACOS_SIGNING_IDENTITY is not an identity of MACOS_CERTIFICATE"; exit 1; }
+      - name: App Store Connect key
+        if: matrix.kind == 'mac' && env.MAC_SIGN == 'true' && env.MAC_NOTARIZE == 'true'
+        shell: bash
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          printf '%s\n' "$APPLE_API_KEY" > "$RUNNER_TEMP/inspa-notary.p8"
+          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/inspa-notary.p8" >> "$GITHUB_ENV"
       - name: Build the macOS app
         if: matrix.kind == 'mac'
         shell: bash
         run: |
-          node apps/desktop/scripts/bundle-runtime.mjs --target ${{ matrix.target }}
+          node apps/desktop/scripts/bundle-runtime.mjs --target ${{ matrix.target }} --no-build
           cd apps/desktop/src-tauri
-          cargo tauri build --target ${{ matrix.target }} --bundles app,dmg --config tauri.bundle.json --config "{\"version\":\"$VERSION\"}" -- --locked
-      - name: Sign the macOS app
+          cargo tauri build --target ${{ matrix.target }} --bundles app --config tauri.bundle.json --config "{\"version\":\"$VERSION\"}" -- --locked
+      # Signs the app first and only then makes the disk image, so the image holds the signed app.
+      - name: Sign, make the disk image, notarize
         if: matrix.kind == 'mac'
         shell: bash
         env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           app=$(ls -d apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app)
-          if [ -z "$MACOS_CERTIFICATE" ]; then
-            echo "::warning::No MACOS_CERTIFICATE: ad-hoc signature only (Gatekeeper will warn on first open)"
-            codesign --force --deep -s - "$app"
+          args=(--app "$app" --out "out/Inspa-$VERSION-macos-${{ matrix.arch }}.dmg")
+          if [ "$MAC_SIGN" = true ]; then
+            args+=(--identity "$MACOS_SIGNING_IDENTITY")
+            if [ "$MAC_NOTARIZE" = true ]; then args+=(--notarize)
+            else echo "::warning::No APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_ISSUER: signed but not notarized (Gatekeeper warns on first open)"; fi
           else
-            echo "::error::Developer ID signing and notarization are not wired yet (see the desktop shell ADR)"; exit 1
+            echo "::warning::No MACOS_CERTIFICATE / MACOS_CERTIFICATE_PASSWORD / MACOS_SIGNING_IDENTITY: ad-hoc signature only (Gatekeeper warns on first open)"
           fi
+          node apps/desktop/scripts/package-macos.mjs "${args[@]}"
+      - name: Remove the signing keychain
+        if: always() && matrix.kind == 'mac' && env.MAC_SIGN == 'true'
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/inspa-signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/inspa-notary.p8"
+
+      # ---- Windows --------------------------------------------------------------------------------------------
+      # Imports the certificate into the runner's user store and writes tauri.sign.json with its thumbprint: Tauri
+      # then signs inspa-desktop.exe and the installer with signtool (sha256, timestamped).
+      - name: Windows signing certificate
+        if: matrix.kind == 'windows' && env.WIN_SIGN == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "inspa-cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password | Where-Object HasPrivateKey | Select-Object -First 1
+          Remove-Item $pfx
+          if (-not $cert) { Write-Output "::error::WINDOWS_CERTIFICATE has no certificate with a private key"; exit 1 }
+          $config = @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = "sha256"; timestampUrl = "http://timestamp.digicert.com" } } }
+          $config | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM apps/desktop/src-tauri/tauri.sign.json
       - name: Build the Windows installer
         if: matrix.kind == 'windows'
         shell: bash
-        run: node apps/desktop/scripts/build-windows.mjs --version "$VERSION" --no-build
+        run: |
+          extra=()
+          if [ "$WIN_SIGN" = true ]; then extra=(--config tauri.sign.json)
+          else echo "::warning::No WINDOWS_CERTIFICATE / WINDOWS_CERTIFICATE_PASSWORD: the installer is unsigned (SmartScreen warns on first run)"; fi
+          node apps/desktop/scripts/build-windows.mjs --version "$VERSION" --no-build "${extra[@]}"
+          cp apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe "out/Inspa-$VERSION-windows-x64-setup.exe"
+      - name: Check the Windows signature
+        if: matrix.kind == 'windows' && env.WIN_SIGN == 'true'
+        shell: pwsh
+        run: |
+          foreach ($f in @("out/Inspa-$env:VERSION-windows-x64-setup.exe", "apps/desktop/src-tauri/target/release/inspa-desktop.exe")) {
+            $s = Get-AuthenticodeSignature $f
+            if ($s.Status -ne "Valid") { Write-Output "::error::$f is not validly signed ($($s.Status))"; exit 1 }
+          }
 
       - name: Collect
         shell: bash
-        run: |
-          mkdir -p out
-          b=apps/desktop/src-tauri/target
-          if [ "${{ matrix.kind }}" = mac ]; then
-            arch=$([ "${{ matrix.target }}" = aarch64-apple-darwin ] && echo arm64 || echo x64)
-            cp $b/${{ matrix.target }}/release/bundle/dmg/*.dmg "out/Inspa-$VERSION-macos-$arch.dmg"
-          else
-            cp $b/release/bundle/nsis/*-setup.exe "out/Inspa-$VERSION-windows-x64-setup.exe"
-          fi
-          ls -l out
+        run: ls -l out
       - uses: actions/upload-artifact@v4
         with:
           name: inspa-${{ matrix.target }}
@@ -111,6 +193,8 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -119,7 +203,13 @@ jobs:
       - name: Checksums
         working-directory: out
         run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+      # A re-run of the same tag replaces the assets on the release it already made instead of failing.
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" out/* --repo "${GITHUB_REPOSITORY}" --draft --title "Inspa ${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft --title "Inspa ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
