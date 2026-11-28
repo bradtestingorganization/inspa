@@ -3,7 +3,9 @@
 // overlay leave (packages/ui/src/perf.ts, overlay/client.ts) and checked against
 // e2e/perf-budgets.json. Next to them (#1372): the overhead Inspa adds around the agent on an
 // edit, from each fake-agent edit's recorded timing. And (#126) the same pan/zoom on a canvas of 40 screens, and the
-// time from starting `inspa` next to a dev server that is already running to the canvas showing the app. Each metric gets warm-up runs that are thrown away, then `samples`
+// time from starting `inspa` next to a dev server that is already running to the canvas showing the app. And (#125) two
+// budgets reported and not yet enforced: a direct edit written to the file (Apply styles → on disk) and the first sign
+// an agent is working (prompt sent → run strip on screen). Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -17,7 +19,7 @@
 //
 // Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
@@ -323,6 +325,115 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     await page.goto(baseUrl);
     await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
     await metric("frame", () => panZoomFrames(page));
+  });
+
+  // The two new budgets (#125, docs/architecture.md › Budgets), reported but not enforced until a baseline
+  // says what the product does today. Both edit the file, so they come after the read-only metrics.
+  const applyStyles = panel.getByRole("button", { name: "Apply styles" });
+  const status = page.locator('.ip-status[role="status"][data-state]');
+  /** Back to the editor with New invoice selected and the Design tab open (the canvas step left it). */
+  const editorWithNewInvoice = async () => {
+    await page.goto(new URL("/?view=editor", baseUrl).toString());
+    await expectInApp(page, () => expect(newInvoice).toBeVisible({ timeout: 30_000 }));
+    await selectInApp(page, newInvoice, "InvoicesPage.tsx");
+    await page.getByRole("tab", { name: "Design" }).click();
+    await expect(panel.getByRole("textbox", { name: "Margin", exact: true })).toBeVisible({ timeout: 15_000 });
+  };
+  /** Epoch time of the next `click` on `l`, read in the page (no Playwright round trip in the measurement). */
+  const armClick = (l: Locator) =>
+    l.evaluate((el) => {
+      const w = window as unknown as { __clickAt?: number };
+      delete w.__clickAt;
+      el.addEventListener("click", () => (w.__clickAt = performance.timeOrigin + performance.now()), { capture: true, once: true });
+    });
+  const clickedAt = () => page.evaluate(() => (window as unknown as { __clickAt?: number }).__clickAt);
+
+  // Direct edit written to the file (300 ms): the same Inspector margin change the preview step makes, applied with
+  // Apply styles → the new text is on disk. The end is the file's mtime once its content has the new value (the
+  // atomic write's rename keeps the time the bytes were written), so the poll's interval isn't in the reading.
+  // Both clocks are the machine's wall clock: the page's timeOrigin + now() and the file system's mtime.
+  await test.step("direct edit written to the file", async () => {
+    const file = join(app, "src", "billing", "InvoicesPage.tsx");
+    await editorWithNewInvoice();
+    const margin = panel.getByRole("textbox", { name: "Margin", exact: true });
+    let n = 0;
+    await metric("written", async () => {
+      const out: number[] = [];
+      for (let i = 0; i < WARMUP + SAMPLES; i++) {
+        // 1–4 px in turn, counted across rounds, so each value differs from the one already in the file.
+        const px = `${(n++ % 4) + 1}px`;
+        const before = readFileSync(file, "utf8");
+        await expect(margin).toBeEditable({ timeout: 15_000 });
+        await margin.fill(px);
+        await margin.press("Enter");
+        await expect(applyStyles).toBeEnabled();
+        await armClick(applyStyles);
+        await applyStyles.click();
+        let end = 0;
+        await expect
+          .poll(
+            () => {
+              const now = readFileSync(file, "utf8");
+              if (now === before || !now.includes(`"${px}`)) return false;
+              end = statSync(file).mtimeMs;
+              return true;
+            },
+            { timeout: 30_000, intervals: [5] },
+          )
+          .toBe(true);
+        const start = await clickedAt();
+        expect(start, "the click on Apply styles was seen in the page").toBeDefined();
+        out.push(end - start!);
+        // The step is recorded and the Inspector is clear before the next change.
+        await expect(status).toHaveAttribute("data-state", "done", { timeout: 60_000 });
+        await expect(panel.getByTestId("inspector-pending")).toHaveText("No changes");
+      }
+      return out.slice(-SAMPLES);
+    });
+  });
+
+  // First sign an agent is working (1 s): a prompt sent to the fake agent from the composer (Apply) → the run strip
+  // above the dock is on screen. The strip is the one place a running edit is shown (packages/ui/src/RunStrip.tsx):
+  // it appears as the run starts, before the agent's first progress line. A MutationObserver in the page sees it
+  // added and takes the time on the next animation frame (the frame that shows it), like perfMarkNextFrame.
+  await test.step("first sign an agent is working", async () => {
+    const composer = page.getByLabel("Describe the change");
+    const send = page.getByRole("button", { name: "Apply", exact: true });
+    let n = 0;
+    await metric("agentSign", async () => {
+      const out: number[] = [];
+      for (let i = 0; i < WARMUP + SAMPLES; i++) {
+        await expect(page.getByTestId("run-strip")).toHaveCount(0, { timeout: 30_000 });
+        // A different padding each time, so every run really changes the file. Agent only: not a direct write.
+        await composer.fill(`- padding: ${(n++ % 4) + 1}px`);
+        await expect(page.getByTestId("direct-chip")).toHaveCount(0);
+        await expect(send).toBeEnabled();
+        await page.evaluate(() => {
+          const w = window as unknown as { __signAt?: number; __signObs?: MutationObserver };
+          delete w.__signAt;
+          w.__signObs?.disconnect();
+          const seen = () => {
+            if (w.__signAt !== undefined || !document.querySelector('[data-testid="run-strip"]')) return;
+            w.__signObs?.disconnect();
+            w.__signAt = 0;
+            requestAnimationFrame(() => (w.__signAt = performance.timeOrigin + performance.now()));
+          };
+          w.__signObs = new MutationObserver(seen);
+          w.__signObs.observe(document.body, { childList: true, subtree: true });
+        });
+        await armClick(send);
+        await send.click();
+        let end = 0;
+        await expect
+          .poll(async () => (end = (await page.evaluate(() => (window as unknown as { __signAt?: number }).__signAt)) ?? 0) > 0, { timeout: 10_000 })
+          .toBe(true);
+        const start = await clickedAt();
+        expect(start, "the click on Apply was seen in the page").toBeDefined();
+        out.push(end - start!);
+        await expect(status).toHaveAttribute("data-state", "done", { timeout: 60_000 });
+      }
+      return out.slice(-SAMPLES);
+    });
   });
 
   // Edit overhead (#1372): what Inspa adds around the agent. Fake-agent edits through the real edit API

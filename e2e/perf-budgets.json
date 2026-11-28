@@ -43,6 +43,16 @@
       "label": "Edit overhead around the agent (queued → step recorded, minus the agent's run; fake agent)",
       "p95": 500
     },
+    "written": {
+      "label": "Direct edit written to the file (Apply styles → the change on disk; fake agent)",
+      "p95": 300,
+      "enforce": false
+    },
+    "agentSign": {
+      "label": "First sign an agent is working (prompt sent → run strip on screen; fake agent)",
+      "p95": 1000,
+      "enforce": false
+    },
     "frame40": {
       "label": "Canvas pan/zoom frame time, 40 live screens (60 fps)",
       "p95": 16,
