@@ -117,7 +117,7 @@ describe("Menu", () => {
       render(
         <>
           <Menu trigger={<button type="button">Weight</button>} items={[{ label: "Bold", onSelect: vi.fn() }]} aria-label="Weight" />
-          <Menu trigger={<button type="button" disabled={disabledB}>Fill</button>} items={[{ label: "Blue", onSelect: vi.fn() }]} aria-label="Fill" />
+          <Menu trigger={<button type="button" disabled={disabledB}><span>Fill</span></button>} items={[{ label: "Blue", onSelect: vi.fn() }]} aria-label="Fill" />
         </>,
       );
 
@@ -129,7 +129,8 @@ describe("Menu", () => {
       const first = await screen.findByRole("menu", { name: "Weight" });
       expect(first.hasAttribute("data-kit-instant")).toBe(false);
 
-      pressOver(fill.firstChild ?? fill);
+      // The press lands on the label inside the trigger, not the button itself.
+      pressOver(fill.firstElementChild);
       const second = await screen.findByRole("menu", { name: "Fill" });
       expect(second.hasAttribute("data-kit-instant")).toBe(true);
       expect(fill.getAttribute("aria-expanded")).toBe("true");
