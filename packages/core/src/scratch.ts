@@ -1,6 +1,11 @@
 /**
  * Inspa's per-project scratch directory (`<project>/.inspa/`) and lockfile.
  *
+ * `.inspa/` is the git-ignored half of inspa's project state: caches, worktrees, screenshots, the
+ * lock. What the team shares (canvas, house rules, drafts) goes in the committed design workspace,
+ * `<project>/inspa/` (`design-workspace.ts`, #27). The `!rules.md` exception below stays while
+ * `.inspa/rules.md` is still read as a fallback (`rules.ts`).
+ *
  * - {@link ensureScratchDir} creates `.inspa/` with a `.gitignore` of `*`, so
  *   worktrees, locks and screenshots never show up in the user's `git status`
  *   and we never touch the user's own `.gitignore`.

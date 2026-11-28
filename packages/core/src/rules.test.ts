@@ -1,6 +1,6 @@
 /** House rules (#1380): `.inspa/rules.md` in every edit prompt and in the Design Check. */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,11 +12,14 @@ import {
   ensureScratchDir,
   FakeAgent,
   HOUSE_RULES_FILE,
+  houseRulesFile,
   MAX_HOUSE_RULES_CHARS,
   parseAllowedValues,
   parseHouseRules,
   readHouseRules,
   runEdit,
+  WORKSPACE_RULES_FILE,
+  writeHouseRules,
   type AgentAdapter,
   type EditTask,
 } from "./index.js";
@@ -57,6 +60,44 @@ describe("readHouseRules", () => {
     expect(rules.truncated).toBe(true);
     expect(rules.text).toHaveLength(MAX_HOUSE_RULES_CHARS);
     expect(rules.allow).toEqual(["3px"]);
+  });
+});
+
+describe("house rules in the design workspace (#27)", () => {
+  const writeWorkspaceRules = (text: string) => {
+    mkdirSync(path.join(dir, "inspa"), { recursive: true });
+    writeFileSync(path.join(dir, WORKSPACE_RULES_FILE), text);
+  };
+
+  it("reads inspa/rules.md first", () => {
+    writeRules("- Allow `1px` (old place)\n");
+    writeWorkspaceRules("- Allow `2px` (workspace)\n");
+    expect(WORKSPACE_RULES_FILE).toBe("inspa/rules.md");
+    expect(houseRulesFile(dir)).toBe("inspa/rules.md");
+    expect(readHouseRules(dir)).toMatchObject({ file: "inspa/rules.md", allow: ["2px"] });
+  });
+
+  it("falls back to .inspa/rules.md when inspa/rules.md does not exist", () => {
+    mkdirSync(path.join(dir, "inspa")); // a workspace without rules still falls back
+    writeRules("- Allow `1px`\n");
+    expect(houseRulesFile(dir)).toBe(".inspa/rules.md");
+    expect(readHouseRules(dir)).toMatchObject({ file: ".inspa/rules.md", allow: ["1px"] });
+  });
+
+  it("an empty inspa/rules.md means no rules, not the old file", () => {
+    writeRules("- Allow `1px`\n");
+    writeWorkspaceRules("");
+    expect(readHouseRules(dir)).toBeUndefined();
+  });
+
+  it("writes to the file in effect, so the next read sees what was saved", () => {
+    expect(writeHouseRules(dir, "- Allow `3px`")).toMatchObject({ file: ".inspa/rules.md" });
+    expect(readFileSync(path.join(dir, ".inspa", "rules.md"), "utf8")).toBe("- Allow `3px`\n");
+    writeWorkspaceRules("- Allow `2px`\n");
+    expect(writeHouseRules(dir, "- Allow `4px`")).toMatchObject({ file: "inspa/rules.md", allow: ["4px"] });
+    expect(readFileSync(path.join(dir, "inspa", "rules.md"), "utf8")).toBe("- Allow `4px`\n");
+    expect(readFileSync(path.join(dir, ".inspa", "rules.md"), "utf8")).toBe("- Allow `3px`\n");
+    expect(readHouseRules(dir)).toMatchObject({ allow: ["4px"] });
   });
 });
 
