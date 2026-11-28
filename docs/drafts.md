@@ -65,12 +65,17 @@ From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-den
 | `.inspa/proposals/<Name>.json` (where it came from) | `inspa/drafts/<kebab>/<Name>.json`, beside the component |
 
 - A proposal name whose kebab folder is not a draft name (over 64 characters) has no draft folder and is refused. `HtmlBox` and `HTMLBox` share `html-box`; the sidecar names the component, so the second one is refused while the first exists.
-- A screen draft and a proposal cannot share a folder: a proposal whose folder a screen has is refused, and + New screen skips a slug a proposal's folder has (`invoice-list` → `invoice-list-2`).
+- A screen draft and a proposal cannot share a folder: a proposal whose folder any other draft has is refused, and + New screen skips a slug whose folder exists (`invoice-list` → `invoice-list-2`).
+- A one-letter proposal name (`A`, `B`, …) is refused: it is a take's file name, so `A` would be `inspa/drafts/a/A.tsx`, screen draft `a`'s first take.
+- A draft folder is a screen when it has an `A.tsx` and no `<Name>.json` sidecar (`screenDraftSlugs` in `packages/core/src/prototypes.ts`, `listPrototypes` in the Vite plugin), and a proposal's when it has its `<Name>.json`.
+- Discard, rename and Promote remove a proposal's folder once it is empty; a folder that still holds other files (an `intent.md`, `shots/`) stays.
+- A hand-off leaves every file under `inspa/drafts/` out of the branch; a ticked screen goes in as its page file. A promoted page can't be put in `inspa/drafts/`.
+- The app's component list and Promote's "other spots" search don't count drafts as the app's components or markup.
 - Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`.
 - Sketches sent with + New screen stay in git-ignored `.inspa/sketches/` for now: they are references, not drafts (`intent.md` `references:` takes them over in #29).
 - The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data; whether its fields move into `intent.md` front matter is decided with `intent.md` in #29.
 
-Where this stands: the name and folder rules above hold today (`checkFreeName` in `packages/core/src/proposals.ts`, `freePrototypeSlug` in `packages/cli/src/prototypes.ts`), so nothing made now is stuck when the files move. The files themselves are still written to `.inspa/prototypes/` and `.inspa/proposals/`: the move needs the engine half (#45: the dev routes, session tracking and hand-off) in the same landing.
+Where this stands: prototypes and proposals are written to, listed from and served from `inspa/drafts/` (#28 with the engine half, #45, in one landing). Nothing reads `.inspa/prototypes/` or `.inspa/proposals/` any more; files a project still has there from inplace are not moved for it.
 
 ### `intent.md`
 

@@ -16,7 +16,7 @@
  * ticked steps ({@link HandoffCheck}), re-run when steps are unticked. It never blocks the
  * handoff; clicking a finding closes the sheet and selects its element on the canvas.
  *
- * **New screens** (#437): each prototype screen (`.inspa/prototypes/<slug>.tsx`) is listed,
+ * **New screens** (#437): each prototype screen (a screen draft, `inspa/drafts/<slug>/A.tsx`, #28) is listed,
  * unticked. Ticking one promotes it to a real page file in the branch, at the place shown
  * (picked from the repo's conventions; the designer can change the file and the route).
  * Unticked prototypes stay local and never reach the branch.
@@ -164,7 +164,8 @@ function CompareHandoff({ result, link }: { result: SessionHandoffResponse; link
   );
 }
 
-const PROTO_DIR = ".inspa/prototypes/";
+/** The drafts folder (#28): no file in it reaches the branch, except a ticked screen as its page file. */
+const PROTO_DIR = "inspa/drafts/";
 
 /** Promotion row state: ticked, plus the editable target. */
 type ProtoRow = { slug: string; on: boolean; file: string; route: string };
@@ -411,7 +412,7 @@ export function SessionHandoffSheet({
                     <label className="ip-sheet-step">
                       <input type="checkbox" checked={p.on} onChange={() => setProto(p.slug, { on: !p.on })} />
                       <span>
-                        {p.slug} <code className="ip-chip ip-sheet-chip">{PROTO_DIR + p.slug}.tsx</code>
+                        {p.slug} <code className="ip-chip ip-sheet-chip">{PROTO_DIR + p.slug}/A.tsx</code>
                       </span>
                     </label>
                     {p.on && (

@@ -82,14 +82,6 @@ export async function snapshotTree(root: string): Promise<TreeSnapshot> {
   return snap;
 }
 
-/**
- * The pre-#28 flat folders, git-ignored. Engine code no longer reads them (drafts live in
- * `inspa/drafts/`, `../design-workspace.ts`); they stay exported only until drafts' half of #28
- * switches `../prototypes.ts` and `../proposals.ts` off them, which deletes these two lines.
- */
-export const PROTOTYPES_DIR = ".inspa/prototypes";
-export const PROPOSALS_DIR = ".inspa/proposals";
-
 /** Files whose status or content differs between two snapshots, sorted. */
 export function diffSnapshots(before: TreeSnapshot, after: TreeSnapshot): string[] {
   const changed = new Set<string>();
