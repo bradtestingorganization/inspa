@@ -109,7 +109,7 @@ export function useMentions({
     return false;
   };
   const commands = {
-    // Find (#1357): the tokens; their rows are built only while the omnibar is open (app/MenuLayer.tsx).
+    // Find (#1357): the tokens; their rows are built only while the omnibar is open (app/PaletteLayer.tsx).
     findTokens: mentionTokens,
   } satisfies Partial<AppCommandContext>;
   return { mention, setMention, mentionActive, setMentionActive, mentionTokens, mentionItems, syncMention, pickMention, mentionKey, commands };
