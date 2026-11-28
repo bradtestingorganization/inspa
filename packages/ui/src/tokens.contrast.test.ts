@@ -147,8 +147,8 @@ describe("12-step colour scales (#897)", () => {
           expect(ratio, `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
         }
       }
-      const onAccent = contrast(resolve(vars.get("--ip-on-accent")!, vars), resolve(vars.get("--ip-accent")!, vars));
-      expect(onAccent, "--ip-on-accent on --ip-accent").toBeGreaterThanOrEqual(4.5);
+      const onSel = contrast(resolve(vars.get("--on-sel")!, vars), resolve(vars.get("--ip-accent")!, vars));
+      expect(onSel, "--on-sel on --ip-accent").toBeGreaterThanOrEqual(4.5);
     });
   }
 
@@ -159,10 +159,10 @@ describe("12-step colour scales (#897)", () => {
     }
   });
 
-  it("the accent wash is --sel-soft in light and keeps Ink's lighter dark step (#21; the master doc has no dark theme)", () => {
+  it("the accent wash is --sel-soft in light and in dark (#130: DS-Dark sets the dark --sel-soft)", () => {
     expect(light.get("--ip-accent-soft")).toBe("var(--sel-soft)");
-    expect(dark.get("--ip-accent-soft")).toBe("var(--ip-accent-a3)");
-    expect(dark.get("--ip-accent-a3")).toBe("rgba(91, 127, 255, 0.16)");
+    expect(dark.get("--ip-accent-soft")).toBe("var(--sel-soft)");
+    expect(dark.get("--sel-soft")).toBe("rgba(91, 125, 255, 0.18)");
   });
 
   it("the canvas is darker than the panels in light and in dark (Ink, #1324; inspa --canvas, #21)", () => {
@@ -170,8 +170,8 @@ describe("12-step colour scales (#897)", () => {
     for (const vars of [light, dark]) {
       expect(luminance(resolve("var(--canvas)", vars))).toBeLessThan(luminance(resolve("var(--paper)", vars)));
     }
-    expect(dark.get("--canvas")).toBe("#0e0e0e");
-    expect(present.get("--canvas")).toBe("#0e0e0e");
+    expect(dark.get("--canvas")).toBe("#141311");
+    expect(present.get("--canvas")).toBe("#141311");
   });
 
   it("the neutral scale has no hue (Ink, #1324): R = G = B on every gray step", () => {

@@ -58,14 +58,18 @@
   .ip-logo-mark { forced-color-adjust: none; --c: CanvasText; }
   .ip-logo-mark::after { forced-color-adjust: none; background: Highlight; }
 
-  /* The live mark (#1508) is a painted orb and ring, which forced colours would blank: draw the orb in CanvasText and the
-     ring in Highlight. States must not differ by colour alone here, so they differ by shape: unknown is GrayText, and
-     failed fills the whole mark, a solid square with no ring. */
-  .ip-live::before { forced-color-adjust: none; }
-  .ip-live:not([data-state="busy"])::before { background: CanvasText; }
-  .ip-live[data-state="unknown"]::before { background: GrayText; }
-  .ip-live::after { forced-color-adjust: none; background: Highlight; }
-  .ip-live[data-state="error"]::after { display: block; inset: 0; width: auto; height: auto; background: CanvasText; border-radius: 0; -webkit-mask: none; mask: none; }
+  /* The live mark (#1508, #133) is painted art, which forced colours would blank: draw the frame's shape and the spiral
+     in CanvasText, the spiral in Highlight while an agent works. States must not differ by colour alone here, so they
+     differ by shape: unknown is GrayText, and failed fills the whole mark, a solid square over the frame and spiral. */
+  .ip-live::before {
+    forced-color-adjust: none; background: CanvasText;
+    -webkit-mask: url("./assets/live-mark/frame.svg") center / contain no-repeat; mask: url("./assets/live-mark/frame.svg") center / contain no-repeat;
+  }
+  .ip-live::after { forced-color-adjust: none; }
+  .ip-live:not([data-state="busy"])::after { background: CanvasText; }
+  .ip-live[data-state="busy"]::after { background: Highlight; }
+  .ip-live[data-state="unknown"]::before, .ip-live[data-state="unknown"]::after { background: GrayText; }
+  .ip-live[data-state="error"]::after { inset: 0; background: CanvasText; border-radius: 0; -webkit-mask: none; mask: none; }
 
   /* The banner (#1508) loses its tinted ground: a CanvasText edge keeps it a box, and a failure gets a heavier one. */
   .ip-banner { border: 1px solid CanvasText; }

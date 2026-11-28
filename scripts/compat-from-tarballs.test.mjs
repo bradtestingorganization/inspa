@@ -9,6 +9,7 @@ const ROOT = join(import.meta.dirname, "..");
 const tarballs = {
   "@inspa/core": "/t/core.tgz",
   "@inspa/protocol": "/t/protocol.tgz",
+  "@inspa/overlay": "/t/overlay.tgz",
   "@inspa/ui": "/t/ui.tgz",
   "@inspa/vite-plugin": "/t/plugin.tgz",
   inspa: "/t/inspa.tgz",
@@ -42,7 +43,7 @@ describe("from-tarballs", () => {
   });
 
   it("pins exactly the installed packages, and no pin is left without a tarball", () => {
-    expect(PINNED).toEqual(["@inspa/core", "@inspa/protocol", "@inspa/vite-plugin", "@inspa/ui", "inspa"]);
+    expect(PINNED).toEqual(["@inspa/core", "@inspa/protocol", "@inspa/overlay", "@inspa/vite-plugin", "@inspa/ui", "inspa"]);
     expect(Object.keys(tarballAppPackage(fixture, tarballs, "npm").overrides).sort()).toEqual([...PINNED].sort());
     expect(pnpmWorkspaceYaml(tarballs)).not.toContain("undefined");
   });
