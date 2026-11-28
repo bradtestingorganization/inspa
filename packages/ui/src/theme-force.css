@@ -31,6 +31,7 @@
   --danger-soft: rgba(255, 138, 128, 0.14);
   --note: #fb923c;
   --note-soft: rgba(251, 146, 60, 0.14);
+  --on-note: #1c1b18;
   --component: #b69cff;
   --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -107,6 +108,7 @@
     --danger-soft: rgba(180, 35, 24, 0.1);
     --note: #c2410c;
     --note-soft: rgba(194, 65, 12, 0.1);
+    --on-note: #ffffff;
     --component: #6d28d9;
     --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
     --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
