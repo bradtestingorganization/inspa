@@ -219,11 +219,14 @@ kbd, .ip-kbd,
 .ip-cm-cell .ip-cm-badge { font-family: var(--ip-font); }
 
 /* ---------------------------------------------------------------------------------------------
- * Base UI kit (#899): the look of the wrappers in ./kit/ (Menu, ContextMenu, Popover, Tooltip,
- * Select, Dialog, Tabs, ToggleGroup, ScrollArea). Base UI ships no styles; state comes from its
- * data attributes ([data-highlighted], [data-popup-open], [data-pressed], [data-active], ...).
- * Tokens only: colour, size, radius and shadow come from tokens.css. Controls follow #1155 (colour changes
- * instantly, only border and box-shadow ease); popup enter/exit motion lives in motion.css.
+ * Base UI kit (#899, restyled in #22): the look of the wrappers in ./kit/ (Button, Field, Menu, ContextMenu,
+ * Popover, Tooltip, Select, Dialog, Tabs, ToggleGroup, ScrollArea), on the inspa design system (master doc,
+ * Design system › Components) and its unprefixed tokens in tokens.css: controls 30 px (24 small, 38 large),
+ * radii 3 controls / 5 tabs and chips / 8 menus / 12 dialogs, sh-1 chips, sh-2 menus, sh-3 dialogs.
+ * Base UI ships no styles; state comes from its data attributes ([data-highlighted], [data-popup-open],
+ * [data-pressed], [data-active], ...). Hover and press change colour in the same frame and nothing on a kit
+ * control transitions (docs/polish.md: hover 0 ms). Focus is the two-tone ring in --sel (--ip-focus-ring).
+ * Popup enter/exit motion lives in motion.css.
  * ------------------------------------------------------------------------------------------- */
 
 /* Floating layers (#1236 stacking scale): popups sit above panels, sheets and the full-screen
@@ -231,60 +234,103 @@ kbd, .ip-kbd,
 .ip-kit-positioner { z-index: var(--ip-z-popover); }
 .ip-kit-positioner.ip-kit-tooltip-positioner { z-index: var(--ip-z-tooltip); }
 
-/* Shared floating surface: menus, select lists and popovers. */
+/* Button: a fill with no outline. Primary is ink, never blue; danger is the soft red. */
+.ip-kit-btn {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-4);
+  height: var(--control); padding: 0 var(--space-12); white-space: nowrap; flex: none;
+  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); font-weight: var(--fw-medium); line-height: 1;
+  color: var(--ink); background: var(--fill); border: 0; border-radius: var(--r-1); cursor: pointer;
+}
+.ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background-color: var(--fill-hover); }
+.ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background-color: var(--fill-on); }
+.ip-kit-btn--primary { color: var(--on-ink); background: var(--ink); font-weight: var(--fw-semibold); }
+.ip-kit-btn--primary:not(:disabled, [aria-disabled="true"], [data-disabled]):is(:hover, :active) { background-color: var(--ink-2); }
+.ip-kit-btn--ghost { background: transparent; }
+.ip-kit-btn--danger { color: var(--danger); background: var(--danger-soft); }
+.ip-kit-btn--sm { height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-sm); }
+.ip-kit-btn--lg { height: var(--control-lg); padding: 0 var(--space-16); font-size: var(--ip-fs-md); }
+.ip-kit-btn--icon { width: var(--control); padding: 0; color: var(--ink-2); }
+.ip-kit-btn--icon.ip-kit-btn--sm { width: var(--control-sm); }
+.ip-kit-btn--icon.ip-kit-btn--lg { width: var(--control-lg); }
+.ip-kit-btn--icon svg { width: var(--ip-icon); height: var(--ip-icon); flex: none; }
+.ip-kit-btn:is(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--muted); opacity: 0.6; cursor: default; }
+.ip-kit-btn:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+
+/* Field: label over a 30 px fill; focus turns the fill to paper and shows the ring. */
+.ip-kit-field { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.ip-kit-field-label { font-size: var(--ip-fs-xs); line-height: var(--lh-label); font-weight: var(--fw-medium); color: var(--muted); }
+.ip-kit-field-desc { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--lh-label); color: var(--muted); }
+.ip-kit-field-error { margin: 0; font-size: var(--ip-fs-xs); line-height: var(--lh-label); color: var(--danger); }
+.ip-kit-input {
+  box-sizing: border-box; height: var(--control); min-width: 0; padding: 0 var(--space-8);
+  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); color: var(--ink);
+  background: var(--fill); border: 0; border-radius: var(--r-1); outline: none;
+}
+.ip-kit-input--sm { height: var(--control-sm); font-size: var(--ip-fs-sm); }
+.ip-kit-input::placeholder { color: var(--muted); }
+.ip-kit-input:not(:disabled, [aria-disabled="true"], [data-disabled], :focus):hover { background-color: var(--fill-hover); }
+.ip-kit-input:focus-visible, .ip-kit-input:focus { background-color: var(--paper); box-shadow: var(--ip-focus-ring); }
+.ip-kit-input[data-invalid] { box-shadow: inset 0 0 0 1px var(--danger); }
+.ip-kit-input[data-invalid]:focus { box-shadow: inset 0 0 0 1px var(--danger), var(--ip-focus-ring); }
+.ip-kit-input:is(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--muted); opacity: 0.6; cursor: not-allowed; }
+
+/* Shared floating surface: menus, select lists and popovers. 8 px radius, sh-2, on paper. */
 .ip-kit-popup {
-  box-sizing: border-box; color: var(--ip-text); background: var(--ip-bg);
-  border: 1px solid transparent; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
-  font-family: var(--ip-font); font-size: var(--ip-fs-sm); outline: none; /* allow-focus: Base UI popup container (#899) focused by script on open (tabIndex -1), not a tab stop; its items carry the ring */
+  box-sizing: border-box; color: var(--ink); background: var(--paper);
+  border: 0; border-radius: var(--r-3); box-shadow: var(--sh-2);
+  font-family: var(--sans); font-size: var(--ip-fs-sm); outline: none; /* allow-focus: Base UI popup container (#899) focused by script on open (tabIndex -1), not a tab stop; its items carry the ring */
   transform-origin: var(--transform-origin);
 }
 
-/* Menu and select lists. */
-.ip-kit-menu { min-width: 160px; max-height: var(--available-height); overflow-y: auto; padding: var(--ip-space-4); /* allow-height: max-height: var(--available-height) -- a popup list is bounded by the space Base UI measures, not a control */ }
+/* Menu and select lists: 4 px padding, 28 px rows at 3 px radius; the highlighted row is the fill. */
+.ip-kit-menu { min-width: 160px; max-height: var(--available-height); overflow-y: auto; padding: var(--pad-popover); /* allow-height: max-height: var(--available-height) -- a popup list is bounded by the space Base UI measures, not a control */ }
 .ip-kit-menu-item {
-  display: flex; align-items: center; gap: var(--ip-space-8); min-height: var(--ip-control-md);
-  padding: 0 var(--ip-space-8); border-radius: var(--ip-radius-sm); cursor: default; user-select: none; outline: none;
-  color: var(--ip-text);
+  box-sizing: border-box; display: flex; align-items: center; gap: var(--space-8); height: var(--row);
+  padding: 0 var(--space-8); border-radius: var(--r-1); cursor: default; user-select: none; outline: none;
+  color: var(--ink); white-space: nowrap;
 }
-.ip-kit-menu-item[data-highlighted] { background: var(--ip-hover); }
+.ip-kit-menu-item[data-highlighted] { background: var(--fill); }
 .ip-kit-menu-item:focus-visible { box-shadow: var(--ip-focus-ring-inset); }
-.ip-kit-menu-item[data-disabled] { color: var(--ip-muted); opacity: 0.6; }
-.ip-kit-menu-item[data-danger] { color: var(--ip-danger); }
+.ip-kit-menu-item[data-disabled] { color: var(--muted); opacity: 0.6; }
+.ip-kit-menu-item[data-danger] { color: var(--danger); }
 .ip-kit-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ip-kit-menu-kbd { color: var(--ip-muted); font-size: var(--ip-fs-xs); }
-.ip-kit-menu-sep { height: 0; margin: var(--ip-space-4) calc(-1 * var(--ip-space-4)); border: 0; border-top: 1px solid var(--ip-border); }
+.ip-kit-menu-kbd { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: var(--ip-fs-xs); }
+.ip-kit-menu-sep { height: 0; margin: var(--space-4) calc(-1 * var(--pad-popover)); border: 0; border-top: 1px solid var(--line); }
 
 /* Select trigger: looks like a field; the list is a menu. */
 .ip-kit-select {
-  display: inline-flex; align-items: center; justify-content: space-between; gap: var(--ip-space-6);
-  min-width: 0; min-height: var(--ip-control-md); padding: 0 var(--ip-space-8); box-sizing: border-box;
-  font: inherit; font-size: var(--ip-fs-sm); color: var(--ip-text); text-align: left;
-  background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md);
-  cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; gap: var(--space-8);
+  min-width: 0; height: var(--control); padding: 0 var(--space-8);
+  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-md); color: var(--ink); text-align: left;
+  background: var(--fill); border: 0; border-radius: var(--r-1); cursor: pointer;
 }
-.ip-kit-select:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { border-color: var(--ip-border-strong); }
-.ip-kit-select[data-popup-open] { border-color: var(--ip-border-strong); background-color: var(--ip-bg); }
-.ip-kit-select[data-disabled] { opacity: 0.45; cursor: default; }
-.ip-kit-select:focus-visible:focus-visible { background-color: var(--ip-bg); box-shadow: var(--ip-focus-ring); }
+.ip-kit-select:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { background-color: var(--fill-hover); }
+.ip-kit-select[data-popup-open] { background-color: var(--fill-on); }
+.ip-kit-select[data-disabled] { color: var(--muted); opacity: 0.6; cursor: default; }
+.ip-kit-select:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-kit-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ip-kit-select-icon { display: inline-flex; color: var(--ip-muted); flex: none; }
+.ip-kit-select-icon { display: inline-flex; color: var(--muted); flex: none; }
 .ip-kit-select-popup { min-width: var(--anchor-width); }
-.ip-kit-select-check { color: var(--ip-accent-text); font-size: var(--ip-fs-xs); }
+.ip-kit-select-check { color: var(--sel-text); font-size: var(--ip-fs-xs); }
 
 /* Popover: a small panel anchored to its trigger. */
-.ip-kit-popover { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-12); max-width: min(360px, calc(100vw - 24px)); }
-.ip-kit-popover-title { margin: 0; font-size: var(--ip-fs-sm); font-weight: 600; }
+.ip-kit-popover { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12); max-width: min(360px, calc(100vw - 24px)); }
+.ip-kit-popover-title { margin: 0; font-size: var(--ip-fs-md); font-weight: var(--fw-semibold); }
 
-/* Tooltip: the inverse chip. */
+/* Tooltip: the ink chip, 5 px radius; a shortcut inside it is a translucent key. */
 .ip-kit-tooltip {
-  max-width: 280px; padding: var(--ip-space-4) var(--ip-space-8);
-  font-family: var(--ip-font); font-size: var(--ip-fs-xs); line-height: 1.4;
-  color: var(--ip-inverse-text); background: var(--ip-inverse-bg);
-  border-radius: var(--ip-radius-sm); box-shadow: var(--ip-shadow-sm);
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-8);
+  max-width: 280px; padding: var(--space-4) var(--space-8);
+  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-ui);
+  color: var(--on-ink); background: var(--ink); border-radius: var(--r-2);
+}
+.ip-kit-tooltip kbd {
+  display: inline-flex; align-items: center; padding: 0 var(--space-4); border-radius: var(--r-1);
+  font-family: var(--mono); font-size: var(--ip-fs-xs); font-weight: var(--fw-medium); line-height: var(--lh-small); color: var(--on-ink);
+  background: color-mix(in srgb, var(--on-ink) 14%, transparent);
 }
 
-/* Dialog: a centred sheet over the scrim. */
+/* Dialog: a centred sheet over the scrim, 12 px radius and sh-3. */
 /* Backdrop and dialog share --ip-z-sheet; the popup follows the backdrop in the portal, so it paints on top. */
 .ip-kit-backdrop {
   position: fixed; inset: 0; z-index: var(--ip-z-sheet); background: var(--ip-scrim);
@@ -293,48 +339,51 @@ kbd, .ip-kbd,
   /* Same layer as the backdrop; the popup is portalled after it, so it paints on top. */
   position: fixed; z-index: var(--ip-z-sheet); top: 12vh; left: 50%; transform: translateX(-50%);
   box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: 76vh; overflow: auto; /* allow-height: max-height: 76vh -- a sheet is bounded by the viewport, not a control */
-  display: flex; flex-direction: column; gap: var(--ip-space-12); padding: var(--ip-space-16);
-  color: var(--ip-text); background: var(--ip-bg); font-family: var(--ip-font); font-size: var(--ip-fs-sm);
-  border: 1px solid transparent; border-radius: var(--ip-radius-xl); box-shadow: var(--ip-shadow-lg); outline: none; /* allow-focus: Base UI dialog container (#899) focused by script when it has no focusable child, not a tab stop */
+  display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-24);
+  color: var(--ink); background: var(--paper); font-family: var(--sans); font-size: var(--ip-fs-md);
+  border: 0; border-radius: var(--r-4); box-shadow: var(--sh-3); outline: none; /* allow-focus: Base UI dialog container (#899) focused by script when it has no focusable child, not a tab stop */
 }
-.ip-kit-dialog-title { margin: 0; font-size: var(--ip-fs-md); font-weight: 600; }
-.ip-kit-dialog-desc { margin: 0; color: var(--ip-muted); font-size: var(--ip-fs-sm); }
+.ip-kit-dialog-title { margin: 0; font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); font-weight: var(--fw-semibold); }
+.ip-kit-dialog-desc { margin: 0; color: var(--muted); font-size: var(--ip-fs-md); }
 
-/* Tabs: an underline tab strip (Ink: the underline is ink, not the accent). */
-.ip-kit-tabs { display: flex; flex-direction: column; min-height: 0; }
-.ip-kit-tablist { position: relative; display: flex; gap: var(--ip-space-4); border-bottom: 1px solid var(--ip-border); }
-.ip-kit-tab {
-  min-height: var(--ip-control-md); padding: 0 var(--ip-space-8); margin-bottom: -1px;
-  font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; color: var(--ip-muted);
-  background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
+/* Tabs: a filled track (5 px radius) of 24 px tabs, 28 px overall (the master doc pads 3 px; 2 px keeps the 4 px grid and
+   a 28 px row); the active tab is a paper chip with sh-1. */
+.ip-kit-tabs { display: flex; flex-direction: column; gap: var(--space-8); min-height: 0; }
+.ip-kit-tablist {
+  position: relative; display: flex; align-self: flex-start; gap: 2px; padding: 2px;
+  background: var(--fill); border-radius: var(--r-2);
 }
-.ip-kit-tab:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ip-text); }
-.ip-kit-tab[data-active] { color: var(--ip-text); border-bottom-color: var(--ip-text); }
-.ip-kit-tab[data-disabled] { opacity: 0.45; cursor: default; }
+.ip-kit-tab {
+  box-sizing: border-box; display: inline-flex; align-items: center; height: var(--control-sm); padding: 0 var(--space-8);
+  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-sm); font-weight: var(--fw-medium); color: var(--muted);
+  background: transparent; border: 0; border-radius: var(--r-1); cursor: pointer;
+}
+.ip-kit-tab:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ink); }
+.ip-kit-tab[data-active] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--paper); box-shadow: var(--sh-1); }
+.ip-kit-tab[data-disabled] { opacity: 0.6; cursor: default; }
+.ip-kit-tab:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-kit-tabpanel { outline: none; }
 .ip-kit-tabpanel:focus-visible { box-shadow: var(--ip-focus-ring); }
 
-/* ToggleGroup: same track and chip as .ip-seg. */
-.ip-kit-seg { display: inline-flex; gap: var(--ip-space-2); padding: 1px; background: var(--ip-fill); border: 1px solid transparent; border-radius: var(--ip-radius-md); }
+/* ToggleGroup: the same track and chip as Tabs. */
+.ip-kit-seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--fill); border: 0; border-radius: var(--r-2); }
 .ip-kit-seg-item {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--ip-space-6);
-  /* a 24px chip in a 1px-padded, 1px-bordered track: 28px overall, like .ip-seg */
-  min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8);
-  font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; color: var(--ip-text-2);
-  background: transparent; border: 1px solid transparent; border-radius: var(--ip-radius-sm); cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-4);
+  height: var(--control-sm); padding: 0 var(--space-8);
+  font: inherit; font-family: var(--sans); font-size: var(--ip-fs-sm); font-weight: var(--fw-medium); color: var(--muted);
+  background: transparent; border: 0; border-radius: var(--r-1); cursor: pointer;
 }
-.ip-kit-seg-item:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ip-text); }
-.ip-kit-seg-item[data-pressed] { color: var(--ip-text); background: var(--ip-raise); box-shadow: var(--ip-shadow-sm); }
-.ip-kit-seg-item[data-disabled] { opacity: 0.45; cursor: default; }
-.ip-kit-seg-item:focus-visible:focus-visible { box-shadow: var(--ip-focus-ring); }
+.ip-kit-seg-item:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--ink); }
+.ip-kit-seg-item[data-pressed] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--paper); box-shadow: var(--sh-1); }
+.ip-kit-seg-item[data-disabled] { opacity: 0.6; cursor: default; }
+.ip-kit-seg-item:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 
 /* ScrollArea: native scrolling, thin overlay bar. */
 .ip-kit-scroll { position: relative; min-height: 0; overflow: hidden; }
 .ip-kit-scroll-viewport { height: 100%; overscroll-behavior: contain; outline: none; scrollbar-width: none; }
-.ip-kit-scroll-viewport:focus-visible { box-shadow: var(--ip-focus-ring); }
-.ip-kit-scrollbar { display: flex; padding: var(--ip-space-2); opacity: 0; }
+.ip-kit-scroll-viewport:focus-visible { box-shadow: var(--ip-focus-ring-inset); }
+.ip-kit-scrollbar { display: flex; padding: 2px; opacity: 0; }
 .ip-kit-scrollbar[data-orientation="vertical"] { width: 8px; }
 .ip-kit-scrollbar[data-orientation="horizontal"] { height: 8px; /* allow-height: height: 8px -- scrollbar track thickness, matches the vertical bar's 8px width */ }
 .ip-kit-scroll:not(:disabled, [aria-disabled="true"]):hover .ip-kit-scrollbar, .ip-kit-scrollbar[data-scrolling] { opacity: 1; }
-.ip-kit-scroll-thumb { flex: 1; background: var(--ip-border-strong); border-radius: var(--ip-radius-full); }
+.ip-kit-scroll-thumb { flex: 1; background: var(--line-strong); border-radius: var(--r-pill); }
