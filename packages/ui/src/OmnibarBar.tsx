@@ -19,6 +19,7 @@ import { formatKeys, shortcutKeys } from "./commands.js";
 import { Icon } from "./Icon.js";
 import type { IconName } from "./icons.js";
 import { DockAsk } from "./DockAsk.js";
+import { useDepthFlags } from "./modes/index.js";
 import { levelOf, type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicket, placeholderFor } from "./palette/omnibar.js";
 import { OPTIONS_COUNT } from "./palette/verbs.js";
 import { RunStrip } from "./RunStrip.js";
@@ -52,6 +53,8 @@ export function OmnibarBar({ chips, bar, mac, onOpen, onCancel, onDismiss, onVie
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
+  // Enter asks for the depth's default: one edit in Pro, ×3 in Simple (#53).
+  const { defaultOptions } = useDepthFlags();
   // The run strip sits above the dock's bar, in the dock (a flex column); outside a dock it follows the bar.
   const [dock, setDock] = useState<HTMLElement | null>(null);
   // It rests above the tool group, whatever height that wraps to.
@@ -123,7 +126,7 @@ export function OmnibarBar({ chips, bar, mac, onOpen, onCancel, onDismiss, onVie
       fold();
     } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      ask(level, e.shiftKey ? OPTIONS_COUNT : 1);
+      ask(level, e.shiftKey ? OPTIONS_COUNT : defaultOptions);
     } else if (e.key === "ArrowUp" && !text && recent?.[0]) {
       e.preventDefault();
       setText(recent[0]);
