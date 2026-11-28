@@ -4,12 +4,14 @@ import type { OutlineView } from "../CanvasOutline.js";
 import type { LeftTab } from "../shell/LeftPanel.js";
 import type { RightTab } from "../shell/RightPanel.js";
 import { PANEL_LEFT, PANEL_RIGHT } from "../Workspace.js";
-import { createStore, type StoreApi, useStore } from "./store.js";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 
 /**
  * The editor's view store (`docs/architecture.md`, "The editor's three stores"): camera, panels, hover and menus.
- * Local to this window and never synced; it holds nothing about the project. Components read it in slices
- * (`useView(s => s.rightTab)`), so a change re-renders only the components that read what changed.
+ * A Zustand store, local to this window and never synced; it holds nothing about the project. Components read it
+ * in slices (`useView(s => s.rightTab)`), so a change re-renders only the components that read what changed. A
+ * selector must return a value from the state or a primitive, never a new object per call.
  *
  * Each owner opens its own scope (`ViewScope`): the canvas home view (its camera), the canvas (its outline tab,
  * palette and screen settings) and each editor (its panels and menus). A scope lives exactly as long as the
