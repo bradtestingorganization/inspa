@@ -5,7 +5,7 @@ import { Canvas } from "./Canvas.js";
 import type { WorkspaceDoc } from "./canvasModel.js";
 import { CANVAS_TRANSIENT, createViewStore, ViewScope, type ViewStore } from "./stores/viewStore.js";
 
-// The canvas's transient view state (marquee, rename, Link, Present, Report) lives in the view store (#15).
+// The canvas's transient view state (marquee, Section tool draft, rename, Link, Present, Report) lives in the view store (#15).
 
 const TWO: WorkspaceDoc = {
   schemaVersion: 2,
@@ -81,6 +81,58 @@ describe("Canvas view state in the view store (#15)", () => {
     expect(screen.queryByTestId("canvas-linking")).toBeNull();
   });
 
+  it("the Section tool's draft is drawn from the store and makes the section on release", () => {
+    const store = createViewStore({ camera: { x: 0, y: 0, zoom: 0.5 } });
+    render(<Harness store={store} />);
+    const space = screen.getByTestId("canvas-space");
+    fireEvent.keyDown(space, { key: "S", shiftKey: true });
+    expect(screen.queryByTestId("section-draft")).toBeNull();
+
+    // Zoom 0.5: screen px (100, 100) → (50, 300) is canvas (200, 200) → (100, 600).
+    fireEvent.pointerDown(space, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(space, { clientX: 50, clientY: 300 });
+    expect(store.getState().sectionDraft).toEqual({ x: 200, y: 200, w: -100, h: 400 });
+    const box = screen.getByTestId("section-draft");
+    expect([box.style.left, box.style.top, box.style.width, box.style.height]).toEqual(["100px", "200px", "100px", "400px"]);
+
+    fireEvent.pointerUp(space, { clientX: 50, clientY: 300 });
+    expect(store.getState().sectionDraft).toBeNull();
+    expect(screen.queryByTestId("section-draft")).toBeNull();
+    expect(screen.getByTestId("canvas-section-tool").getAttribute("aria-pressed")).toBe("false");
+    // A new section starts renaming.
+    expect(screen.getByLabelText("Section name")).toBeTruthy();
+  });
+
+  it("Esc cancels a Link wherever focus is, but not while a field is being typed in (QA on #90)", () => {
+    const store = createViewStore({ camera: { x: 0, y: 0, zoom: 0.5 } });
+    render(<Harness store={store} />);
+    act(() => store.getState().setLinkFrom("a"));
+    // Focus in a field: its Esc is the field's.
+    const field = document.createElement("input");
+    document.body.append(field);
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(store.getState().linkFrom).toBe("a");
+    field.remove();
+    // Focus outside the canvas space (a menu trigger the Link was picked from).
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(store.getState().linkFrom).toBeNull();
+    expect(screen.queryByTestId("canvas-linking")).toBeNull();
+    trigger.remove();
+  });
+
+  it("Link in a screen's More menu closes the menu (QA on #90)", () => {
+    const store = createViewStore({ camera: { x: 0, y: 0, zoom: 0.5 } });
+    render(<Harness store={store} />);
+    const more = screen.getByTestId("screen-more-a");
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Link / to the next screen" }));
+    expect(store.getState().linkFrom).toBe("a");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("clears its transient state when the canvas unmounts, as its useState did, and keeps the camera", () => {
     const store = createViewStore({ camera: { x: 0, y: 0, zoom: 0.5 } });
     const { rerender } = render(<Harness store={store} />);
@@ -89,6 +141,7 @@ describe("Canvas view state in the view store (#15)", () => {
       s.setLinkFrom("a");
       s.setRenaming("b");
       s.setReportFor("f1");
+      s.setSectionDraft({ x: 0, y: 0, w: 10, h: 10 });
     });
     rerender(<Harness store={store} show={false} />);
     const s = store.getState();
