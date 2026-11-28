@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { detectThemes } from "../src/overlay/theme.js";
+import { detectThemes } from "@inspa/overlay/theme";
 import { parseThemedCssTokens, tokenThemeIds } from "../../core/src/token-themes.js";
 
 const load = (css: string) => {

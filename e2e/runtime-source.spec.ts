@@ -20,7 +20,7 @@ import { startProxy, type ProxyHandle } from "../packages/cli/src/proxy/index";
 import { product } from "./helpers";
 
 const appRoot = join(product, "e2e", "fixtures", "react18-app");
-const react18 = join(product, "packages", "vite-plugin", "src", "overlay", "runtime-source", "test", "fixtures", "react-18.3.1");
+const react18 = join(product, "packages", "overlay", "src", "runtime-source", "test", "fixtures", "react-18.3.1");
 
 /** ES-module faces of the UMD globals, for the app's import map. */
 const VENDOR_MODULES: Record<string, () => string> = {

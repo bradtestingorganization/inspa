@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { build, createLogger, createServer, type InlineConfig } from "vite";
 import { importsOf } from "./generated.js";
-import inspa, { CLIENT_URL, OVERLAY_VIRTUAL_ID, clientModuleSource, isPreviewEnv, overlayEntry, toRelativePath } from "../src/index.js";
-import { FORCED_BY } from "../src/overlay/requests.js";
+import inspa, { CLIENT_URL, OVERLAY_VIRTUAL_ID, clientModuleSource, isPreviewEnv, overlayEntry, overlayModule, toRelativePath } from "../src/index.js";
+import { FORCED_BY } from "@inspa/overlay/requests";
 
 let root: string;
 
@@ -75,7 +75,8 @@ describe("inspa() plugin", () => {
       const client = await server.transformRequest(CLIENT_URL);
       expect(client?.code).toContain("window.__INSPA__");
       expect(client?.code).toContain("installOverlay()");
-      const overlay = await server.transformRequest(overlayEntry());
+      // The module the client imports: @inspa/overlay's one-module bundle once it is built (#140), else its client.
+      const overlay = await server.transformRequest(overlayModule());
       expect(overlay?.code).toContain("inspa:select");
     } finally {
       await server.close();
@@ -185,6 +186,7 @@ describe("helpers", () => {
   });
 
   it("resolves the overlay entry to a real file", () => {
-    expect(overlayEntry()).toMatch(/overlay[\\/]client\.(js|ts)$/);
+    // @inspa/overlay's built client, or its source in a workspace without a build (#140).
+    expect(overlayEntry()).toMatch(/overlay[\\/](dist[\\/]client\.js|src[\\/]client\.ts)$/);
   });
 });

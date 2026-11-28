@@ -60,5 +60,8 @@
     "@openai/codex-sdk": "^0.167.0",
     "playwright": "~1.63.0",
     "typescript": "~5.9.3"
+  },
+  "devDependencies": {
+    "@inspa/overlay": "0.2.0"
   }
 }
