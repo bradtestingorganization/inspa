@@ -10,7 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // The real capture, from the overlay's source: what the built overlay folder holds as `runtime-source/react19/capture.js`.
-import { installCapture } from "../../../../vite-plugin/src/overlay/runtime-source/react19/capture.js";
+import { installCapture } from "@inspa/overlay/runtime-source/react19/capture";
 import { CLIENT_PATH, EARLY_PATH, EARLY_TAG, SCRIPT_TAG, startProxy, type ProxyHandle } from "../index.js";
 import { createHtmlInjector } from "../inject.js";
 import { CAPTURE_MODULE, earlySource, loadEarlySource } from "./early.js";

@@ -16,7 +16,7 @@ import { parse } from "@babel/parser";
 import MagicString from "magic-string";
 
 /** The statement a dev module ends with: the text it was compiled from and its stamps' marks (#1586, #1754). The Next loader appends it too. */
-export { pluginRevStatement } from "./overlay/runtime-source/plugin-revs.js";
+export { pluginRevStatement } from "@inspa/overlay/runtime-source/plugin-revs";
 
 export const SRC_ATTR = "data-inspa-src";
 export const COMPONENT_ATTR = "data-inspa-component";

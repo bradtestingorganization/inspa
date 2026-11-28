@@ -31,6 +31,17 @@
 # picks them up and moves a failure that belongs elsewhere to its lane. A PR run only shows its
 # table in the job summary and uploads its results.
 #
+# The Electron gate (architecture, Choices, Desktop: "if WebKit or WebView2 rendering bugs pass 5
+# open in the compat matrix, try Electron"): every report ends with the count of open WebKit/WebView2
+# rendering bugs (scripts/compat/lib/electron-gate.mjs says what counts): the open issues labelled
+# `webview-rendering`, and the WebKit cells that do not pass (an expected failure, a failing run, an
+# excuse in budgets.json), one per ticket. File a rendering bug seen in Tauri's webview under that
+# label; the notify job makes the label when the repository has none. The matrix job reads those
+# issues with `gh api` (a public repository's issues need no permission of the job's; when the read
+# fails, the gate counts only the cells and says so). Past 5 on a full run of main, the notify job
+# opens an issue "Electron gate reached" (or comments on the open one when the list of bugs changed)
+# instead of failing the run: the gate only reports.
+#
 # One run at a time (the concurrency group); a running one is never cancelled by a newer one. GitHub
 # keeps one run waiting per group: a second on-demand run asked for while one waits replaces it.
 #
@@ -109,7 +120,7 @@ jobs:
           if [ "$REF" = main ] && [ "$FIXTURES" = all ]; then full=true; artifact=compat-results; else full=false; artifact="compat-results-$REF-$GITHUB_RUN_ID"; fi
           { echo "checkout=$checkout"; echo "full=$full"; echo "artifact=$artifact"; } >> "$GITHUB_OUTPUT"
           # Where the later steps read and write (the runner's temp folder is not known before a step runs).
-          { echo "OUT=$RUNNER_TEMP/compat-results"; echo "PREV=$RUNNER_TEMP/compat-prev"; echo "CHANGED=$RUNNER_TEMP/compat-changed.txt"; } >> "$GITHUB_ENV"
+          { echo "OUT=$RUNNER_TEMP/compat-results"; echo "PREV=$RUNNER_TEMP/compat-prev"; echo "CHANGED=$RUNNER_TEMP/compat-changed.txt"; echo "ISSUES=$RUNNER_TEMP/compat-webview-issues.json"; } >> "$GITHUB_ENV"
           # The harness cache folder (the fixtures' installs and the run lock), the one actions/cache keeps.
           echo "INSPA_COMPAT_CACHE=$HOME/.cache/inspa-compat" >> "$GITHUB_ENV"
       # The code under test: main, or the PR's head merged with main.
@@ -179,13 +190,28 @@ jobs:
           # `exec`: the shell steps aside, so the runner's cancel and time limit signal matrix.mjs itself
           # (no orphan).
           exec node scripts/compat/matrix.mjs "$@"
+      # For the Electron gate. No new permission: a public repository's issues are readable with the
+      # job's token as it is. A failed read leaves no file, and the report says the issues are not counted.
+      - name: the open webview-rendering issues (for the Electron gate)
+        if: always() && steps.plan.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -f "$ISSUES"
+          if gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=webview-rendering&per_page=100" > "$ISSUES.part"; then
+            mv "$ISSUES.part" "$ISSUES"
+          else
+            rm -f "$ISSUES.part"
+            echo "could not read the open webview-rendering issues: the gate counts only the WebKit cells"
+          fi
       - name: the table, against the budgets and the last run
         if: always() && steps.plan.outcome == 'success'
         run: |
           mkdir -p "$OUT"
           JUDGE="$GITHUB_WORKSPACE/.compat-judge/scripts/compat"
           node "$JUDGE/report.mjs" "$OUT" --trend --budgets "$JUDGE/budgets.json" --previous "$PREV" \
-            --summary "$GITHUB_STEP_SUMMARY" --regressions "$OUT/regressions.md" --flips "$OUT/flips.md"
+            --summary "$GITHUB_STEP_SUMMARY" --regressions "$OUT/regressions.md" --flips "$OUT/flips.md" \
+            --issues "$ISSUES" --gate "$OUT/electron-gate.md"
       - uses: actions/upload-artifact@v4
         if: always() && steps.plan.outcome == 'success'
         with:
@@ -220,6 +246,8 @@ jobs:
       RESULT: ${{ needs.matrix.result }}
       BUG_TITLE: "compat matrix failing on main"
       FLIP_TITLE: "compat matrix: expected failures that now pass"
+      GATE_TITLE: "Electron gate reached"
+      GATE_LABEL: "webview-rendering"
     steps:
       - name: the folder
         run: echo "FILES=$RUNNER_TEMP/compat-notify" >> "$GITHUB_ENV"
@@ -280,5 +308,38 @@ jobs:
             *)
               gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$FILES/flips.md" --jq .html_url
               echo "expected failures now pass: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+      # The Electron gate: the report writes electron-gate.md only when it is reached. It is said in an
+      # issue, never by failing the run; the same list of bugs is posted once.
+      - name: say when the Electron gate is reached
+        if: needs.matrix.outputs.full == 'true'
+        run: |
+          # The label the gate counts, made once, so that rendering bugs can be filed under it.
+          if ! gh api "repos/$GITHUB_REPOSITORY/labels/$GATE_LABEL" --silent 2>/dev/null; then
+            if gh api "repos/$GITHUB_REPOSITORY/labels" -f "name=$GATE_LABEL" -f "color=d93f0b" \
+              -f "description=A rendering bug in Tauri's WebKit or WebView2 webview (counted by the Electron gate)" --silent; then
+              echo "made the $GATE_LABEL label" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "could not make the $GATE_LABEL label" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          [ -s "$FILES/electron-gate.md" ] || exit 0
+          # The first line names the bugs counted.
+          MARKER=$(head -n 1 "$FILES/electron-gate.md")
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.GATE_TITLE)][0].number // empty")
+          if [ -z "$NUM" ]; then
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$GATE_TITLE" -F "body=@$FILES/electron-gate.md" \
+              -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:platform" --jq .html_url)
+            echo "Electron gate reached: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          SEEN=$( { gh api "repos/$GITHUB_REPOSITORY/issues/$NUM" --jq .body; gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments?per_page=100" --jq '.[].body'; } 2>/dev/null || true)
+          case "$SEEN" in
+            *"$MARKER"*) echo "Electron gate reached: already said on #$NUM" >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$FILES/electron-gate.md" --jq .html_url
+              echo "Electron gate reached: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
               ;;
           esac

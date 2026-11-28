@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 // The overlay's functions of the same names: the page and the server must agree on a file's identity and on a mark.
-import { hashSource as overlayHash, sourceMark as overlayMark } from "../../vite-plugin/src/overlay/runtime-source/hash.js";
+import { hashSource as overlayHash, sourceMark as overlayMark } from "@inspa/overlay/runtime-source/hash";
 import { editJsxStructure } from "./edit/duplicate.js";
 import { editJsxProp } from "./edit/props.js";
 import { editTailwindClasses } from "./edit/tailwind.js";
