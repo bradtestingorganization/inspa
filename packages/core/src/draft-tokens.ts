@@ -55,8 +55,90 @@ const FAMILY_NAME: Record<Exclude<ProposedTokenProperty, "color">, RegExp> = {
   shadow: /shadow|elevation/i,
 };
 
-/** A shadow declaration and its value: `box-shadow: …;`, `boxShadow: "…"`, `text-shadow: …`. */
-const SHADOW_DECL = /\b(?:box|text)-?shadow\s*:\s*\{?\s*["'`]?([^;"'`{}]+)/gi;
+/**
+ * The start of a shadow declaration, up to its value: `box-shadow: `, `boxShadow: `, `"text-shadow": `.
+ * Group 1 is the `-` of a CSS name; group 2 the quote of a quoted JS key.
+ */
+const SHADOW_HEAD = /\b(?:box|text)(-?)shadow(["']?)\s*:\s*/gi;
+
+/** A shadow declaration on one line: its value's span, and the literal shadows in it. */
+type ShadowDecl = {
+  /** Where the declaration starts (its property name). */
+  head: number;
+  /** The value's span, `[start, end)`, quotes included. */
+  start: number;
+  end: number;
+  /** Each literal shadow in the value: its span (quotes included) and its text (without them). */
+  literals: { start: number; end: number; value: string }[];
+};
+
+/** Index of the quote closing the string that opens at `open`, or the line's length if it runs on. */
+function closingQuote(line: string, open: number): number {
+  const q = line[open];
+  for (let i = open + 1; i < line.length; i++) {
+    if (line[i] === "\\") i++;
+    else if (line[i] === q) return i;
+  }
+  return line.length;
+}
+
+/** `end` moved back over trailing whitespace, no further than `start`. */
+function trimEnd(line: string, start: number, end: number): number {
+  while (end > start && /\s/.test(line[end - 1]!)) end--;
+  return end;
+}
+
+/**
+ * A CSS value (`box-shadow: 0 1px 2px #000, 0 2px 4px #000;`) ends at `;`, at a brace, at a quote
+ * (the end of a `style="…"` string) or at a template's `${`. The whole value is one literal shadow.
+ */
+function cssShadowValue(line: string, from: number): Omit<ShadowDecl, "head"> {
+  let i = from;
+  while (i < line.length && !/[;{}"'`]/.test(line[i]!) && !(line[i] === "$" && line[i + 1] === "{")) i++;
+  const end = trimEnd(line, from, i);
+  const value = line.slice(from, end).replace(/\s*!important$/i, "");
+  return { start: from, end, literals: value.trim() ? [{ start: from, end, value }] : [] };
+}
+
+/**
+ * A JS value (`boxShadow: "0 2px 8px #000"`, `boxShadow: theme.shadow.md`, `boxShadow: on ? "…" : "none"`)
+ * is an expression: it ends at a `,`, `;` or closing bracket outside any bracket or string. Its
+ * literal shadows are its string literals; an expression with none (an identifier, a member
+ * access) is no literal, so it is no proposal.
+ */
+function jsShadowValue(line: string, from: number): Omit<ShadowDecl, "head"> {
+  const literals: ShadowDecl["literals"] = [];
+  let depth = 0;
+  let i = from;
+  for (; i < line.length; i++) {
+    const c = line[i]!;
+    if (c === '"' || c === "'" || c === "`") {
+      const close = closingQuote(line, i);
+      literals.push({ start: i, end: Math.min(close + 1, line.length), value: line.slice(i + 1, close) });
+      i = close;
+    } else if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) break;
+      depth--;
+    } else if ((c === "," || c === ";") && depth === 0) break;
+  }
+  return { start: from, end: trimEnd(line, from, i), literals: literals.filter((l) => l.value.trim()) };
+}
+
+/** The shadow declarations on one line, each value bounded where its declaration ends. */
+function shadowDecls(line: string): ShadowDecl[] {
+  const out: ShadowDecl[] = [];
+  let from = 0;
+  for (const m of line.matchAll(SHADOW_HEAD)) {
+    if (m.index < from) continue; // inside the previous declaration's value
+    const valueStart = m.index + m[0].length;
+    const css = m[1] === "-" && !m[2];
+    const decl = css ? cssShadowValue(line, valueStart) : jsShadowValue(line, valueStart);
+    out.push({ head: m.index, ...decl });
+    from = Math.max(decl.end, valueStart);
+  }
+  return out;
+}
 
 /** T-shirt steps, smallest first. */
 const SIZES = ["4xs", "3xs", "2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl", "8xl", "9xl"];
@@ -121,10 +203,11 @@ const VALUE_KINDS = new Set<Finding["kind"]>(["color", "spacing", "font-size", "
 const blank = (s: string) => " ".repeat(s.length);
 
 /**
- * The matcher's findings for one file, with a shadow declaration's values folded into one shadow.
- * Each shadow declaration's value is blanked before the file is matched, so a value next to it on
- * the same line (`boxShadow: "0 2px 8px #000", padding: "2px", color: "#000"`) is still its own
- * proposal; the declaration alone, with the rest of its line blanked, decides whether the shadow is.
+ * The matcher's findings for one file, with a shadow declaration's values folded into its shadows.
+ * Each shadow declaration's value, up to where the declaration ends, is blanked before the file is
+ * matched, so a value next to it on the same line (`boxShadow: "0 2px 8px #000", padding: "2px"`,
+ * `boxShadow: theme.shadow.md, padding: "2px"`) is still its own proposal. Each literal shadow in
+ * the value, alone on its line with its property name, decides whether it is a proposal.
  */
 function fileHits(take: string, file: string, text: string, tokens: readonly Token[]): Hit[] {
   const match = (t: string) =>
@@ -133,15 +216,18 @@ function fileHits(take: string, file: string, text: string, tokens: readonly Tok
   const hits: Hit[] = [];
   const blanked = lines.map((lineText, i) => {
     let out = lineText;
-    for (const m of lineText.matchAll(SHADOW_DECL)) {
-      const value = m[1]!;
-      if (!value.trim()) continue;
-      const end = m.index + m[0].length;
-      const start = end - value.length;
-      // The declaration alone on its line: off-system when the matcher flags anything in it.
-      const alone = blank(lineText.slice(0, m.index)) + lineText.slice(m.index, end) + blank(lineText.slice(end));
-      if (match(alone).length) hits.push({ take, file, line: i + 1, property: "shadow", value: value.trim() });
-      out = out.slice(0, start) + blank(value) + out.slice(end);
+    for (const d of shadowDecls(lineText)) {
+      for (const lit of d.literals) {
+        // Off-system when the matcher flags anything in it.
+        const alone =
+          blank(lineText.slice(0, d.head)) +
+          lineText.slice(d.head, d.start) +
+          blank(lineText.slice(d.start, lit.start)) +
+          lineText.slice(lit.start, lit.end) +
+          blank(lineText.slice(lit.end));
+        if (match(alone).length) hits.push({ take, file, line: i + 1, property: "shadow", value: lit.value.trim() });
+      }
+      out = out.slice(0, d.start) + blank(out.slice(d.start, d.end)) + out.slice(d.end);
     }
     return out;
   });

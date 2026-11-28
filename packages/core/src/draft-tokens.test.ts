@@ -105,6 +105,35 @@ describe("proposedTokens", () => {
     ]);
   });
 
+  it("ends an unquoted JSX shadow at its comma: the rest of the line keeps its proposals (QA repro, #193)", () => {
+    write("src/tokens.css", ":root { --space-1: 4px; --color-ink: #111; --radius-lg: 16px; --radius-md: 8px; }\n");
+    write("inspa/drafts/w/A.tsx", 'const s = { boxShadow: theme.shadow.md, padding: "2px" };\n');
+    write("inspa/drafts/w/B.tsx", "const s = { boxShadow: sh, borderRadius: 20 };\n");
+    write("inspa/drafts/w/C.tsx", 'const s = { boxShadow: fn(a, "x"), margin: 3, color: "#123456" };\n');
+    expect(proposedTokens(root, "w").map(({ take, property, value, suggestedName }) => ({ take, property, value, suggestedName }))).toEqual([
+      { take: "A", property: "spacing", value: "2px", suggestedName: "--space-2" },
+      { take: "B", property: "radius", value: "20px", suggestedName: "--radius-xl" },
+      { take: "C", property: "spacing", value: "3px", suggestedName: "--space-3" },
+      { take: "C", property: "color", value: "#123456", suggestedName: "--color-1" },
+    ]);
+  });
+
+  it("proposes each literal shadow of a JSX expression, and ends a CSS shadow at ; not at its commas", () => {
+    write("src/tokens.css", TOKENS);
+    write("inspa/drafts/w/A.tsx", 'const s = { boxShadow: on ? "0 1px 3px #000" : "none", padding: "2px" };\n');
+    write("inspa/drafts/w/B.css", ".b { box-shadow: 0 1px 2px #111, 0 4px 8px #222 !important; margin: 3px; color: #333; }\n");
+    write("inspa/drafts/w/C.tsx", 'const C = () => <div style="box-shadow: 0 0 4px #444; padding: 5px" />;\n');
+    expect(proposedTokens(root, "w").map((p) => [p.take, p.property, p.value])).toEqual([
+      ["A", "shadow", "0 1px 3px #000"],
+      ["A", "spacing", "2px"],
+      ["B", "shadow", "0 1px 2px #111, 0 4px 8px #222"],
+      ["B", "spacing", "3px"],
+      ["B", "color", "#333"],
+      ["C", "shadow", "0 0 4px #444"],
+      ["C", "spacing", "5px"],
+    ]);
+  });
+
   it("proposes no shadow for an on-system shadow next to an off-system value", () => {
     write("src/tokens.css", TOKENS);
     write("inspa/drafts/w/A.tsx", 'export const A = () => <div style={{ boxShadow: "var(--shadow-sm)", padding: "12px" }} />;\n');
