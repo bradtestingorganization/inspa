@@ -6,8 +6,13 @@
  *
  * client.ts owns the event listeners: it tracks the pointer (`ctx.pointer`), reports Alt going down
  * or up (`altChanged`), and calls `render` on every overlay frame.
+ *
+ * The labels are the canvas kit's `.k-measure` (#63, @inspa/kit/canvas.css: `--measure` pink, white mono 10,
+ * 16 px tall) and the padding / gap tint is its `.k-pad` (`--measure-soft`). Every label is pink, as the master
+ * doc's "Blue is you" board draws measurements: an off-scale value says so in its text (and `data-off-scale`),
+ * not in another colour, since orange is the Note colour (comment pins).
  */
-import { BASELINE_COLOR, GRID_COLOR, MARGIN_ACCENT, OVERLAY_ATTRIBUTE, REDLINE, SRC_ATTRIBUTE } from "../constants.js";
+import { BASELINE_COLOR, GRID_COLOR, OVERLAY_ATTRIBUTE, REDLINE, SRC_ATTRIBUTE } from "../constants.js";
 import type { OverlayContext } from "../context.js";
 import type { SpacingToken } from "../design.js";
 import type { MessageHandlers } from "../features.js";
@@ -17,9 +22,14 @@ import { px, readSpacingScale, sidesOf } from "../styles.js";
 
 export type Measure = ReturnType<typeof installMeasure>;
 
+/** A `.k-measure` label's height (canvas.css), to centre it on a vertical redline. */
+const LABEL_HEIGHT = 16;
+/** How a shown label is displayed (the kit's own display, set inline so it can be toggled with `none`). */
+const LABEL_SHOWN = "inline-flex";
+
 /** `busy`: a design-mode drag or an in-place text edit is going on, so nothing is measured. */
 export function installMeasure(ctx: OverlayContext, busy: { dragging(): boolean; editingText(): boolean }) {
-  const { win, doc, layer, post, schedule, makeLabel } = ctx;
+  const { win, doc, layer, post, schedule } = ctx;
   // Measure (#280): redlines with labels, the padding/gap region under the pointer, the grid overlay.
   const gridLayer = doc.createElement("div");
   gridLayer.setAttribute(OVERLAY_ATTRIBUTE, "grid");
@@ -32,7 +42,8 @@ export function installMeasure(ctx: OverlayContext, busy: { dragging(): boolean;
   layer.prepend(gridLayer);
   const regionBox = doc.createElement("div");
   regionBox.setAttribute(OVERLAY_ATTRIBUTE, "spacing-region");
-  regionBox.style.cssText = `position:absolute;display:none;pointer-events:none;box-sizing:border-box;background:${REDLINE}26;border:1px dashed ${REDLINE};`;
+  regionBox.className = "k-pad";
+  regionBox.style.cssText = "display:none;";
   layer.append(regionBox);
   const redlines: Array<{ line: HTMLDivElement; label: HTMLDivElement }> = [];
   let gridOn = false;
@@ -46,9 +57,10 @@ export function installMeasure(ctx: OverlayContext, busy: { dragging(): boolean;
       const line = doc.createElement("div");
       line.setAttribute(OVERLAY_ATTRIBUTE, "redline");
       line.style.cssText = `position:absolute;display:none;pointer-events:none;background:${REDLINE};`;
-      const label = makeLabel();
+      const label = doc.createElement("div");
       label.setAttribute(OVERLAY_ATTRIBUTE, "redline-label");
-      label.style.background = REDLINE;
+      label.className = "k-measure";
+      label.style.cssText = "display:none;white-space:nowrap;";
       layer.append(line, label);
       redlines.push({ line, label });
     }
@@ -130,10 +142,10 @@ export function installMeasure(ctx: OverlayContext, busy: { dragging(): boolean;
       line.style.height = horizontal ? "1px" : `${Math.abs(l.y2 - l.y1)}px`;
       label.textContent = spacingLabel(l);
       label.setAttribute("data-off-scale", l.offScale ? "true" : "false");
-      label.style.display = "block";
+      label.style.display = LABEL_SHOWN;
+      // Above a horizontal line with a 4 px gap; beside a vertical one, centred on it.
       label.style.left = `${(l.x1 + l.x2) / 2 + (horizontal ? 0 : 4)}px`;
-      label.style.top = `${(l.y1 + l.y2) / 2 - (horizontal ? 20 : 9)}px`;
-      label.style.background = l.offScale ? MARGIN_ACCENT : REDLINE;
+      label.style.top = `${(l.y1 + l.y2) / 2 - (horizontal ? LABEL_HEIGHT + 4 : LABEL_HEIGHT / 2)}px`;
     });
     for (let i = lines.length; i < redlines.length; i++) {
       redlines[i]!.line.style.display = "none";
@@ -166,8 +178,7 @@ export function installMeasure(ctx: OverlayContext, busy: { dragging(): boolean;
       const what = region.kind === "padding" ? `padding-${region.side}` : "gap";
       label.textContent = `${what} · ${spacingLabel(measure.line)}`;
       label.setAttribute("data-off-scale", measure.line.offScale ? "true" : "false");
-      label.style.display = "block";
-      label.style.background = measure.line.offScale ? MARGIN_ACCENT : REDLINE;
+      label.style.display = LABEL_SHOWN;
       label.style.left = `${(pointer?.x ?? area.left) + 12}px`;
       label.style.top = `${(pointer?.y ?? area.top) + 12}px`;
     } else {

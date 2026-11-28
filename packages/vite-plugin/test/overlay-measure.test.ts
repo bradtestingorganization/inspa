@@ -41,10 +41,8 @@ describe("measure mode (#280)", () => {
   let messages: OverlayToUiMessage[];
   const $ = (id: string) => document.getElementById(id)! as HTMLElement;
   const measures = () => messages.filter((m): m is MeasureMessage => m.type === "inspa:measure").map((m) => m.measure);
-  const labels = () =>
-    [...document.querySelectorAll<HTMLElement>(`[${OVERLAY_ATTRIBUTE}="redline-label"]`)]
-      .filter((l) => l.style.display === "block")
-      .map((l) => l.textContent);
+  const shownLabels = () => [...document.querySelectorAll<HTMLElement>(`[${OVERLAY_ATTRIBUTE}="redline-label"]`)].filter((l) => l.style.display !== "none");
+  const labels = () => shownLabels().map((l) => l.textContent);
 
   beforeEach(() => {
     document.head.innerHTML = `<style>:root { --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; }</style>`;
@@ -111,6 +109,28 @@ describe("measure mode (#280)", () => {
     const region = document.querySelector<HTMLElement>(`[${OVERLAY_ATTRIBUTE}="spacing-region"]`)!;
     expect(region.style.display).toBe("block");
     expect(region.style.height).toBe("24px");
+    // The canvas kit's padding tint (#63): .k-pad, coloured by --measure-soft from the kit, not inline.
+    expect(region.className).toBe("k-pad");
+    expect(region.style.background).toBe("");
+    expect(region.style.border).toBe("");
+  });
+
+  it("labels are the canvas kit's .k-measure, pink for on- and off-scale values alike (#63)", async () => {
+    mouse($("title"), "click", { clientX: 50, clientY: 40 });
+    mouse($("page"), "mousemove", { clientX: 400, clientY: 50, altKey: true });
+    await until(() => expect(labels()).toHaveLength(4));
+    const shown = shownLabels();
+    expect(shown.map((l) => l.getAttribute("data-off-scale"))).toEqual(["false", "true", "true", "false"]);
+    for (const l of shown) {
+      expect(l.className).toBe("k-measure");
+      expect(l.style.display).toBe("inline-flex");
+      // The colour comes from .k-measure (--measure); nothing inline paints an off-scale value another colour.
+      expect(l.style.background).toBe("");
+      expect(l.style.backgroundColor).toBe("");
+    }
+    // Vertical redlines (top / bottom): the 16 px label is centred on the line's middle.
+    // The bottom line runs from the title's bottom (64) to the page's (300): middle 182, label top 174.
+    expect(shown[2]!.style.top).toBe("174px");
   });
 
   it("inspa:grid shows the layout grid from the defaults, then from the app's tokens", async () => {
@@ -143,7 +163,7 @@ describe("measure mode (#280)", () => {
       await until(() => expect(labels()).toHaveLength(1));
       await new Promise((r) => other.setTimeout(r, 40)); // intentional: proves the other frame draws nothing within a frame
       const otherLabels = [...other.document.querySelectorAll(`[${OVERLAY_ATTRIBUTE}="redline-label"]`)].filter(
-        (l) => (l as unknown as HTMLElement).style.display === "block",
+        (l) => (l as unknown as HTMLElement).style.display !== "none",
       );
       expect(otherLabels).toHaveLength(0);
       expect(otherMessages.some((m) => m.type === "inspa:measure")).toBe(false);
