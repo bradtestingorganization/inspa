@@ -152,9 +152,12 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
     expect(decl(menu, "transform-origin")).toBe("top left");
     expect(decl(rule(inkV8, '.ip-menu[data-open] > .ip-menu-pop[data-align="end"]'), "transform-origin")).toBe("top right");
     expect(decl(rule(inkV8, ".ip-dock .ip-menu[data-open] > .ip-menu-pop"), "transform-origin")).toBe("bottom left");
-    const mention = rule(animated, ".ip-mention");
-    expect(decl(mention, "animation")).toBe("ip-menu-popin var(--dur-1) var(--ease-out) both");
-    expect(decl(mention, "transform-origin")).toBe("top left");
+    // Anchored popovers (audit, eyedropper and friends, @ mentions) share the menus' keyframes, each from its anchor corner.
+    expect(decl(rule(animated, ".ip-audit, .ip-eye, .ip-mention"), "animation")).toBe("ip-menu-popin var(--dur-1) var(--ease-out) both");
+    expect(decl(rule(animated, ".ip-audit"), "transform-origin")).toBe("top right");
+    expect(decl(rule(animated, ".ip-eye, .ip-replace, .ip-swap, .ip-cm"), "transform-origin")).toBe("top left");
+    expect(animated).toMatch(/\}\s*\.ip-mention\s*\{\s*transform-origin:\s*bottom left;\s*\}/);
+    expect(keyframes(motion, "ip-pop-in")).toBe("");
     expect(decl(rule(mediaBlock(read("element-bar.css"), "(prefers-reduced-motion: no-preference)"), ".ip-ebar"), "animation")).toBe("ip-menu-popin var(--dur-1) var(--ease-out) both");
     // The kit's Base UI popups (Menu, Select, Popover): 80 ms in, 60 ms out, none when one of a group is already open.
     expect(decl(rule(animated, ".ip-kit-popup"), "transition")).toBe("opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out)");

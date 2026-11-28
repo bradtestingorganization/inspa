@@ -10,7 +10,7 @@ import { type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { expectInApp, killTree, makeDemoCopy, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
+import { expectInApp, killTree, makeDemoCopy, openPanel, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
 
 const outDir = process.env.INSPA_THEME_SHOTS_DIR;
 let app = "";
@@ -86,23 +86,21 @@ test("theme shots: the key screens in light and dark", async ({ page }) => {
 
   await stop("03-inspector", async () => {
     await selectInApp(page, header, "<InvoiceTable>");
-    await page.getByRole("tab", { name: "Inspector" }).click();
+    // Panels are opened by what they hold (e2e/helpers.ts PANELS), so a renamed tab is fixed in one place.
+    await openPanel(page, "inspector");
     await expect(page.getByRole("complementary", { name: "Inspector" }).getByTestId("inspector-target")).toBeVisible();
   });
 
   await stop("04-tokens", async () => {
-    await page.getByRole("tab", { name: "Components" }).click();
-    await expect(page.locator('.ip-tokens [data-token="--color-accent"]')).toBeVisible({ timeout: 30_000 });
+    await openPanel(page, "components");
+    await expect(page.locator('[data-token="--color-accent"]')).toBeVisible({ timeout: 30_000 });
   });
 
-  // The prompt box lives on the right panel's Prompt tab.
-  const promptBox = async () => {
-    await page.getByRole("tab", { name: "Prompt" }).click();
-    return page.getByLabel("Describe the change");
-  };
+  // The prompt box is the composer docked under the right panel's tabs: no tab to open first.
+  const promptBox = page.getByLabel("Describe the change");
 
   await stop("05-command-palette", async () => {
-    await page.getByRole("tab", { name: "Layers" }).click();
+    await openPanel(page, "layers");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("command-palette")).toBeVisible();
   });
@@ -110,10 +108,9 @@ test("theme shots: the key screens in light and dark", async ({ page }) => {
 
   await stop("06-handoff-sheet", async () => {
     // One fake-agent edit so the session has a step to hand off.
-    const box = await promptBox(); // the selection chip shows on the Prompt tab
     await selectInApp(page, header, "<InvoiceTable>");
-    await box.fill("Make the Customer header stand out");
-    await page.getByRole("button", { name: "Apply" }).click();
+    await promptBox.fill("Make the Customer header stand out");
+    await page.getByRole("button", { name: "Apply", exact: true }).click();
     await expect(page.locator('.ip-status[role="status"]')).toHaveAttribute("data-state", "done", { timeout: 60_000 });
     await page.getByTestId("topbar-handoff").click();
     await expect(page.getByTestId("session-handoff")).toBeVisible();
@@ -123,9 +120,8 @@ test("theme shots: the key screens in light and dark", async ({ page }) => {
   await expect(page.getByTestId("session-handoff")).toBeHidden().catch(() => {});
 
   await stop("07-variant-board", async () => {
-    const box = await promptBox(); // the selection chip shows on the Prompt tab
     await selectInApp(page, header, "<InvoiceTable>");
-    await box.fill("Bolder header, give me 3 options");
+    await promptBox.fill("Bolder header, give me 3 options");
     await page.getByRole("button", { name: "Create 3" }).click();
     const board = page.getByTestId("board-view");
     for (const l of ["A", "B", "C"]) {

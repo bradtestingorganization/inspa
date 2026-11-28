@@ -5,12 +5,13 @@
 // with or without Ctrl/⌘ and never zoom the page. The browser side (frame times, reload counts with a real app) is
 // measured by scripts/canvas-zoom-perf.mjs.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { Profiler, useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOOT_WAIT_MS, CAMERA_SETTLE_MS, Canvas, FRAME_LOAD_WAIT_MS } from "./Canvas.js";
 import { loadConcurrency } from "./canvasLoad.js";
 import { LOADING_FADE_MS } from "./CanvasLoading.js";
 import { type Camera, defaultDoc, type Screen, type WorkspaceDoc } from "./canvasModel.js";
+import { createViewStore, ViewScope } from "./stores/viewStore.js";
 
 const APP = "http://localhost:5173/";
 const row = (n: number): Screen[] => Array.from({ length: n }, (_, i) => ({ id: `s${i + 1}`, route: "/", viewport: "desktop", x: i * 1400, y: 0, w: 1280, h: 800 }));
@@ -25,23 +26,30 @@ const MAX_LOADING = loadConcurrency(CORES);
 
 function Harness({ start, screens = row(4), shots = false }: { start: Camera; screens?: Screen[]; shots?: boolean }) {
   const [doc, setDoc] = useState<WorkspaceDoc>({ ...defaultDoc(), screens });
-  const [cam, setCam] = useState<Camera | null>(start);
-  camera = cam;
-  canvasRenders++;
+  const [store] = useState(() => {
+    const s = createViewStore({ camera: start });
+    camera = start;
+    s.subscribe((next, prev) => {
+      if (next.camera === prev.camera) return;
+      cameraSets++;
+      camera = next.camera;
+    });
+    return s;
+  });
   return (
-    <Canvas
-      appUrl={APP}
-      doc={doc}
-      onChange={setDoc}
-      camera={cam}
-      onCamera={(c) => {
-        cameraSets++;
-        setCam(c);
-      }}
-      routes={[]}
-      onOpen={vi.fn()}
-      {...(shots ? { shotUrl: (q: { route: string; v: string; cachedOnly?: boolean | undefined }) => `/shot?route=${q.route}&v=${q.v}${q.cachedOnly ? "&cache=only" : ""}` } : {})}
-    />
+    <ViewScope store={store}>
+      {/* Counts the canvas's own renders: it reads the camera itself, so a camera change renders it, not this harness. */}
+      <Profiler id="canvas" onRender={() => void canvasRenders++}>
+        <Canvas
+          appUrl={APP}
+          doc={doc}
+          onChange={setDoc}
+          routes={[]}
+          onOpen={vi.fn()}
+          {...(shots ? { shotUrl: (q: { route: string; v: string; cachedOnly?: boolean | undefined }) => `/shot?route=${q.route}&v=${q.v}${q.cachedOnly ? "&cache=only" : ""}` } : {})}
+        />
+      </Profiler>
+    </ViewScope>
   );
 }
 
@@ -204,6 +212,30 @@ describe("canvas zoom and pan", () => {
     fireEvent.wheel(space(), { deltaX: 0, deltaY: 60, clientX: 400, clientY: 300 });
     rest();
     expect(camera).toEqual({ x: at.x - 3, y: at.y - 72.5, zoom: at.zoom });
+  });
+
+  it("reads the camera from its view scope and writes it back there, rendering itself and not its caller (#15)", () => {
+    const store = createViewStore({ camera: { x: 0, y: 0, zoom: 0.5 } });
+    let callerRenders = 0;
+    function Caller() {
+      callerRenders++;
+      return (
+        <ViewScope store={store}>
+          <Canvas appUrl={APP} doc={{ ...defaultDoc(), screens: row(2) }} onChange={vi.fn()} routes={[]} onOpen={vi.fn()} />
+        </ViewScope>
+      );
+    }
+    render(<Caller />);
+    const before = callerRenders;
+    // Set from outside (the focused editor's zoom does this): the canvas draws it.
+    act(() => store.getState().setCamera({ x: 40, y: 20, zoom: 0.25 }));
+    expect(layer().style.transform).toBe("translate(40px, 20px) scale(0.25)");
+    expect(screen.getByTestId("canvas-zoom").textContent).toBe("25%");
+    // Set by the canvas: a zoom step lands in the store once it has animated there.
+    fireEvent.click(screen.getByTestId("canvas-zoom-in"));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(store.getState().camera!.zoom).toBeCloseTo(0.25 * 1.25, 6);
+    expect(callerRenders).toBe(before);
   });
 
   it("drag pans the layer directly and hands the camera over when the drag rests", () => {

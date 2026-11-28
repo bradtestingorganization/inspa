@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { createViewStore, useView, useViewApi, VIEW_DEFAULTS, ViewScope } from "./viewStore.js";
+import { createViewStore, useView, useViewApi, VIEW_DEFAULTS, ViewScope, type ViewStore } from "./viewStore.js";
 
 describe("createViewStore", () => {
   it("starts on the editor's defaults: layers on the left, Design on the right, nothing open", () => {
@@ -103,6 +103,28 @@ describe("ViewScope and useView", () => {
     expect(screen.getByTestId("outer").textContent).toBe("review");
     expect(screen.getByTestId("inner").textContent).toBe("inspector");
     expect(inner).not.toBe(outer);
+  });
+
+  it("a scope's own store starts from `init`, read once", () => {
+    const stores: ViewStore[] = [];
+    function Grab() {
+      stores.push(useViewApi());
+      return null;
+    }
+    const { rerender } = render(
+      <ViewScope init={{ camera: { x: 1, y: 2, zoom: 0.5 }, rightTab: "review" }}>
+        <Grab />
+      </ViewScope>,
+    );
+    expect(stores[0]!.getState().camera).toEqual({ x: 1, y: 2, zoom: 0.5 });
+    expect(stores[0]!.getState().rightTab).toBe("review");
+    rerender(
+      <ViewScope init={{ camera: null }}>
+        <Grab />
+      </ViewScope>,
+    );
+    expect(stores[1]).toBe(stores[0]);
+    expect(stores[1]!.getState().camera).toEqual({ x: 1, y: 2, zoom: 0.5 });
   });
 
   it("a scope's own store is made once and kept across renders", () => {

@@ -7,6 +7,7 @@ import { Menu } from "./Menu.js";
 import { Icon } from "../Icon.js";
 import { statusOf } from "../Workspace.js";
 import { AgentFailurePop, failureLabel, type LiveFailure } from "../AgentFailure.js";
+import { DepthSwitch } from "../modes/index.js";
 
 export interface TopBarProps {
   /** The project's name, the first crumb (Ink v8). */
@@ -255,6 +256,7 @@ export function TopBar(p: TopBarProps) {
         </button>
       </nav>
       <span className="ip-topbar-spacer" />
+      <DepthSwitch />
       <span id="ip-view-slot" className="ip-view-slot" />
       {p.settings}
       {p.share}

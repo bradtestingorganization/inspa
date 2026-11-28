@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Canvas } from "./Canvas.js";
 import { canvasShotPath, CanvasShot, type CanvasShotQuery } from "./CanvasShot.js";
 import { defaultDoc, MIN_LIVE_ZOOM } from "./canvasModel.js";
+import { ViewScope } from "./stores/viewStore.js";
 
 afterEach(() => {
   cleanup();
@@ -64,18 +65,25 @@ describe("CanvasShot (#415)", () => {
       appUrl: "http://localhost:5173/",
       doc,
       onChange: vi.fn(),
-      camera: { x: 0, y: 0, zoom: MIN_LIVE_ZOOM / 2 },
-      onCamera: vi.fn(),
       routes: [],
       onOpen: vi.fn(),
       shotUrl,
     };
-    const { rerender } = render(<Canvas {...props} reloadKey={0} />);
+    const camera = { x: 0, y: 0, zoom: MIN_LIVE_ZOOM / 2 };
+    const { rerender } = render(
+      <ViewScope init={{ camera }}>
+        <Canvas {...props} reloadKey={0} />
+      </ViewScope>,
+    );
     expect(screen.getByTitle("Screen /")).toBeTruthy();
     const src = screen.getByTestId("canvas-screen-shot").getAttribute("src")!;
     expect(src).toContain("/api/canvas/shot?route=%2F&w=1280&h=800&theme=dark");
     expect(asked.at(-1)).toMatchObject({ route: "/", w: 1280, h: 800, theme: "dark", branch: null });
-    rerender(<Canvas {...props} reloadKey={1} />);
+    rerender(
+      <ViewScope init={{ camera }}>
+        <Canvas {...props} reloadKey={1} />
+      </ViewScope>,
+    );
     expect(screen.getByTestId("canvas-screen-shot").getAttribute("src")).not.toBe(src);
   });
 });
