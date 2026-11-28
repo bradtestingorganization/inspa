@@ -3,6 +3,9 @@
 // an update travels on the cursor spring over many frames (docs/polish.md: eased between updates, never teleport)
 // and lands exactly → reduced motion jumps. Real Chromium, so the kit's adopted sheet and tokens are what colour it.
 //
+// A teammate's selection (`inspa:peer-selections`) is the kit's .k-sel in their colour, no handles, with a
+// "Name · Component" chip (the master doc's C08).
+//
 // The cursors are posted from the editor page into the frame, as usePresenceFrames does (no Cloud room in tests).
 import { type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -128,6 +131,53 @@ test.describe("with motion", () => {
       await expect(frame.locator('[data-inspa-overlay="peer-cursor"]')).toHaveCount(0);
     });
   });
+});
+
+test("a teammate's selection: .k-sel in their colour, no handles, a 'Name · Component' chip above it (#63, C08)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const frame = await open(page);
+  const target = frame.locator("h1[data-inspa-src]").first();
+  const src = await target.getAttribute("data-inspa-src");
+  expect(src).toBeTruthy();
+  const post = (selections: unknown[]) =>
+    page.evaluate(({ sel, msg }) => (document.querySelector(sel) as HTMLIFrameElement).contentWindow!.postMessage(msg, "*"), {
+      sel: APP_FRAME,
+      msg: { type: "inspa:peer-selections", version: PROTOCOL_VERSION, selections },
+    });
+  const box = frame.locator('[data-inspa-overlay="peer-select"][data-peer-id="maya"]');
+  const chip = frame.locator('[data-inspa-overlay="peer-selchip"][data-peer-id="maya"]');
+  // Re-sent until drawn, as the editor re-sends on the frame's ready: the overlay may still be installing.
+  await expect(async () => {
+    await post([{ id: "maya", name: "Maya", color: "#0e9f6e", src, label: "<StatCard>" }]);
+    await expect(box).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(box).toHaveClass("k-sel");
+  await expect(box.locator("i")).toHaveCount(0);
+  await expect(box).toHaveCSS("border-top-color", "rgb(14, 159, 110)");
+  await expect(box).toHaveCSS("border-top-style", "solid");
+  await expect(box).toHaveCSS("pointer-events", "none");
+  await expect(chip).toHaveText("Maya · StatCard");
+  await expect(chip).toHaveCSS("background-color", "rgb(14, 159, 110)");
+  await expect(chip).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(chip).toHaveCSS("height", "20px");
+  const [t, b, c] = await Promise.all(
+    [target, box, chip].map((l) => l.evaluate((el) => (({ left, top, width, height }) => ({ left, top, width, height }))(el.getBoundingClientRect()))),
+  );
+  expect(b).toEqual(t);
+  expect(c!.left).toBe(t!.left);
+  // 24 px above the box (20 px chip, 4 px clear), or just inside its top when there is no room above.
+  expect(c!.top).toBe(t!.top >= 24 ? t!.top - 24 : Math.max(0, t!.top) + 2);
+
+  // A colour outside the person set (the legacy Cloud blue) is never drawn blue.
+  await post([{ id: "dev", name: "Dev", color: "#2B59FF", src }]);
+  const dev = frame.locator('[data-inspa-overlay="peer-select"][data-peer-id="dev"]');
+  await expect(dev).toBeVisible();
+  await expect(box).toHaveCount(0);
+  expect(["rgb(14, 159, 110)", "rgb(14, 116, 144)", "rgb(180, 83, 9)", "rgb(109, 40, 217)"]).toContain(
+    await dev.evaluate((el) => getComputedStyle(el).borderTopColor),
+  );
+  await post([]);
+  await expect(frame.locator('[data-inspa-overlay^="peer-sel"]')).toHaveCount(0);
 });
 
 test.describe("reduced motion", () => {

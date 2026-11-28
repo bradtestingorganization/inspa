@@ -42,7 +42,9 @@
  * overlay post `inspa:pointer` (page coordinates plus an element anchor, or
  * `cursor: null` when the pointer leaves) to the asking origin, at most once
  * per frame. `inspa:peer-cursors` draws other people's named cursors, each
- * placed at its anchor element when this page has it.
+ * placed at its anchor element when this page has it. `inspa:peer-selections`
+ * (#63) draws what they have selected (by `data-inspa-src` and index), in
+ * their person colour with a "Name · Component" chip and no handles.
  *
  * Eyedropper (#382): `inspa:eyedropper` (`on`) puts the overlay in pick mode
  * (./eyedropper.ts): hovering outlines the stamped element under the pointer

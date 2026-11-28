@@ -27,17 +27,29 @@
  * it with the page at once. A new cursor appears where it is. Under
  * `prefers-reduced-motion: reduce` (read once) updates jump.
  *
- * Cost: one `getBoundingClientRect` per drawn cursor per frame, and element
- * lookups only when a cursor's anchor changes or its element is re-rendered.
+ * `inspa:peer-selections` lists what other people have selected (#63, the master doc's C08): each is drawn as the
+ * kit's `.k-sel` in the person's colour, with no handles (handles are yours: you can drag them, a teammate's you
+ * cannot), and a `.k-selchip` "Name · Component" on it, placed like your own selection's chip. Teammates'
+ * selections sit under your own hover and selection in the layer, so blue stays on top. One that moves to another
+ * element travels there like your own (`data-glide`, the kit's 140 ms; reduced motion: at once); one whose element
+ * is not on this page is not drawn. `selections: []` removes them.
+ *
+ * Cost: one `getBoundingClientRect` per drawn cursor and selection per frame, and element
+ * lookups only when a cursor's anchor or a selection's src changes or its element is re-rendered.
  */
 import type { MessageHandlers } from "./features.js";
 import { pointedNode } from "./pointed.js";
 import { KIT_CSS } from "./kit-css.js";
-import { PROTOCOL_VERSION, type PeerCursor, type PointerCursor, type PointerMessage } from "./protocol.js";
+import { SELCHIP_ABOVE, SELCHIP_HEIGHT } from "./constants.js";
+import { PROTOCOL_VERSION, type PeerCursor, type PeerSelection, type PointerCursor, type PointerMessage } from "./protocol.js";
 
 const SRC_ATTRIBUTE = "data-inspa-src";
 /** Most peer cursors drawn at once. */
 export const MAX_PEER_CURSORS = 30;
+/** Most teammates' selections drawn at once. */
+export const MAX_PEER_SELECTIONS = 30;
+/** How long a teammate's selection keeps `data-glide` after it moves to another element (the kit travels 140 ms). */
+const PEER_GLIDE_MS = 220;
 
 /** The cursor spring (docs/polish.md's motion tokens: cursor { 500, 40 }), unit mass. */
 export const CURSOR_SPRING = { stiffness: 500, damping: 40 } as const;
@@ -55,7 +67,7 @@ export const PERSON_COLOURS: readonly string[] = Array.from(KIT_CSS.matchAll(/--
  * Which of the fixed person colours (1-based, the kit's `data-person`) a peer is drawn in: the one its colour names,
  * else a slot from its id, so every viewer sees the same person in the same colour.
  */
-export function personSlot(peer: Pick<PeerCursor, "id" | "color">): number {
+export function personSlot(peer: { id: string; color: string }): number {
   const i = PERSON_COLOURS.indexOf(peer.color.toLowerCase());
   if (i >= 0) return i + 1;
   let h = 0;
@@ -120,12 +132,13 @@ export interface PresenceDeps {
 }
 
 export interface Presence {
-  /** `inspa:watch-pointer`, `inspa:peer-cursors`. */
+  /** `inspa:watch-pointer`, `inspa:peer-cursors`, `inspa:peer-selections`. */
   readonly onMessage: MessageHandlers;
   /** Start (an origin) or stop (null) posting `inspa:pointer`. */
   watch(origin: string | null): void;
   setPeers(raw: unknown): void;
-  /** Re-place the cursors (scroll, resize, re-render). */
+  setSelections(raw: unknown): void;
+  /** Re-place the cursors and teammates' selections (scroll, resize, re-render). */
   render(): void;
   destroy(): void;
 }
@@ -170,6 +183,47 @@ export function parsePeers(raw: unknown): PeerCursor[] {
     out.push(peer);
   }
   return out;
+}
+
+/** Validate an `inspa:peer-selections` list (it came from other people, via the parent). */
+export function parseSelections(raw: unknown): PeerSelection[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PeerSelection[] = [];
+  for (const p of raw) {
+    if (out.length >= MAX_PEER_SELECTIONS) break;
+    if (!p || typeof p !== "object") continue;
+    const { id, name, color, src, n, label } = p as Record<string, unknown>;
+    if (typeof id !== "string" || !id || typeof src !== "string" || !src) continue;
+    const sel: PeerSelection = {
+      id: id.slice(0, 64),
+      name: typeof name === "string" ? name.slice(0, 80) : "",
+      color: typeof color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : "",
+      src: src.slice(0, 512),
+    };
+    if (Number.isInteger(n) && (n as number) >= 0) sel.n = n as number;
+    if (typeof label === "string" && label) sel.label = label.slice(0, 80);
+    out.push(sel);
+  }
+  return out;
+}
+
+/**
+ * A teammate's selection chip (the master doc's C08: "Maya · StatCard"): their name and the component's. The
+ * editor's focus label is `<StatCard>`; the chip shows the bare name, as your own chip does.
+ */
+export function selectionChipText(sel: Pick<PeerSelection, "name" | "label">): string {
+  const component = (sel.label ?? "").replace(/^<\/?(.*?)\/?>$/, "$1").trim();
+  return [sel.name.trim(), component].filter(Boolean).join(" · ");
+}
+
+interface DrawnSelection {
+  sel: PeerSelection;
+  el: Element | null;
+  box: HTMLDivElement;
+  chip: HTMLDivElement;
+  /** The chip's width, read only when its text changes (-1: read it on the next frame it shows). */
+  chipWidth: number;
+  glide?: ReturnType<typeof setTimeout>;
 }
 
 export function createPresence({ doc, win, layer, post, findStamped }: PresenceDeps): Presence {
@@ -271,7 +325,111 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
     }
     for (const d of old.values()) d.node.remove();
     drawn = next;
-    render();
+    renderCursors();
+  }
+
+  // Teammates' selections (#63, C08): `.k-sel` without handles and a `.k-selchip`, in the person's colour.
+  let selections: DrawnSelection[] = [];
+  const resolveSelection = (sel: PeerSelection) => withSrc(doc, sel.src)[sel.n ?? 0] ?? null;
+
+  function makeSelection(sel: PeerSelection): DrawnSelection {
+    const box = doc.createElement("div");
+    box.setAttribute("data-inspa-overlay", "peer-select");
+    box.className = "k-sel";
+    // No handles: they are what you drag, and only your own selection has them. The 2 px corner is C08's.
+    box.style.cssText = "position:absolute;left:0;top:0;display:none;box-sizing:border-box;pointer-events:none;border-radius:2px;";
+    const chip = doc.createElement("div");
+    chip.setAttribute("data-inspa-overlay", "peer-selchip");
+    chip.className = "k-selchip";
+    chip.style.cssText = "position:absolute;left:0;top:0;display:none;pointer-events:none;";
+    // First in the layer, after the teammates' selections already drawn: under your own hover and selection (and
+    // everything else the overlay draws).
+    const chips = layer.querySelectorAll(':scope > [data-inspa-overlay="peer-selchip"]');
+    const last = chips[chips.length - 1];
+    if (last) last.after(box, chip);
+    else layer.prepend(box, chip);
+    return { sel, el: resolveSelection(sel), box, chip, chipWidth: -1 };
+  }
+
+  function dropSelection(d: DrawnSelection) {
+    if (d.glide) clearTimeout(d.glide);
+    d.box.remove();
+    d.chip.remove();
+  }
+
+  /** One selection follows another: box and chip travel together on the kit's transition, then snap again. */
+  function glideSelection(d: DrawnSelection) {
+    d.box.setAttribute("data-glide", "");
+    d.chip.setAttribute("data-glide", "");
+    if (d.glide) clearTimeout(d.glide);
+    d.glide = setTimeout(() => {
+      d.glide = undefined;
+      d.box.removeAttribute("data-glide");
+      d.chip.removeAttribute("data-glide");
+    }, PEER_GLIDE_MS);
+  }
+
+  function setSelections(raw: unknown) {
+    const list = parseSelections(raw);
+    const old = new Map(selections.map((d) => [d.sel.id, d]));
+    const next: DrawnSelection[] = [];
+    for (const sel of list) {
+      let d = old.get(sel.id);
+      old.delete(sel.id);
+      if (!d) d = makeSelection(sel);
+      else if (d.sel.src !== sel.src || (d.sel.n ?? 0) !== (sel.n ?? 0)) {
+        const was = d.el;
+        d.el = resolveSelection(sel);
+        if (was && was.isConnected && d.el && d.el !== was) glideSelection(d);
+      }
+      d.sel = sel;
+      const person = String(personSlot(sel));
+      for (const node of [d.box, d.chip]) {
+        node.setAttribute("data-peer-id", sel.id);
+        node.setAttribute("data-peer-name", sel.name);
+        node.setAttribute("data-person", person);
+      }
+      const text = selectionChipText(sel);
+      if (d.chip.textContent !== text) {
+        d.chip.textContent = text;
+        d.chipWidth = -1;
+      }
+      next.push(d);
+    }
+    for (const d of old.values()) dropSelection(d);
+    selections = next;
+    renderSelections();
+  }
+
+  /** Put each teammate's selection on its element, and its chip above the box's top-left, inside the viewport. */
+  function renderSelections() {
+    if (!selections.length) return;
+    const vw = win.innerWidth || doc.documentElement?.clientWidth || Infinity;
+    const vh = win.innerHeight || doc.documentElement?.clientHeight || Infinity;
+    const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
+    for (const d of selections) {
+      if (d.el && !d.el.isConnected) d.el = resolveSelection(d.sel);
+      const r = d.el?.getBoundingClientRect();
+      if (!r || (r.width === 0 && r.height === 0)) {
+        d.box.style.display = "none";
+        d.chip.style.display = "none";
+        continue;
+      }
+      d.box.style.display = "block";
+      d.box.style.transform = `translate(${r.left}px, ${r.top}px)`;
+      d.box.style.width = `${r.width}px`;
+      d.box.style.height = `${r.height}px`;
+      if (!d.chip.textContent) {
+        d.chip.style.display = "none";
+        continue;
+      }
+      d.chip.style.display = "";
+      if (d.chipWidth < 0) d.chipWidth = d.chip.getBoundingClientRect().width || 0;
+      const left = clamp(r.left, vw - d.chipWidth);
+      const above = r.top - SELCHIP_ABOVE;
+      const top = clamp(above >= 0 ? above : Math.max(0, r.top) + 2, vh - SELCHIP_HEIGHT);
+      d.chip.style.transform = `translate(${left}px, ${top}px)`;
+    }
   }
 
   /** Where a peer's cursor belongs now (client px): on its anchor element when this page has it, else page coordinates. */
@@ -288,6 +446,11 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
   const moving = (d: Drawn) => d.off.x !== 0 || d.off.y !== 0 || d.vel.x !== 0 || d.vel.y !== 0;
 
   function render() {
+    renderSelections();
+    renderCursors();
+  }
+
+  function renderCursors() {
     let anyMoving = false;
     for (const d of drawn) {
       const t = targetOf(d);
@@ -325,7 +488,7 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
     for (const d of drawn) if (moving(d)) stepSpring(d, dt);
     stepping = true;
     try {
-      render();
+      renderCursors();
     } finally {
       stepping = false;
     }
@@ -345,9 +508,13 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
       "inspa:peer-cursors": (data) => {
         setPeers(data.cursors);
       },
+      "inspa:peer-selections": (data) => {
+        setSelections(data.selections);
+      },
     },
     watch,
     setPeers,
+    setSelections,
     render,
     destroy() {
       win.removeEventListener("pointermove", onMove, opts);
@@ -359,6 +526,8 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
       frame = springFrame = 0;
       for (const d of drawn) d.node.remove();
       drawn = [];
+      for (const d of selections) dropSelection(d);
+      selections = [];
     },
   };
 }
