@@ -124,6 +124,18 @@ export interface SessionStep {
   direct?: true;
   /** The vote behind a picked option, when one was attached. */
   vote?: CheckpointInput["vote"];
+  /** Visual only (#239): the step changed logic; the PR body says "**Behaviour change**" under it. */
+  behaviourChange?: CheckpointInput["behaviourChange"];
+}
+
+/** Longest reason line under a flagged step (#239). */
+const MAX_BEHAVIOUR_CHARS = 600;
+
+/** The "Behaviour change" line under a flagged step (#239), or undefined for a visual step. */
+export function behaviourChangeLine(step: Pick<SessionStep, "behaviourChange">): string | undefined {
+  const reasons = step.behaviourChange?.reasons.map((r) => oneLine(r)).filter(Boolean) ?? [];
+  if (!step.behaviourChange) return undefined;
+  return `**Behaviour change**: ${reasons.length ? safeText(clipText(reasons.join("; "), MAX_BEHAVIOUR_CHARS)) : "changes logic, not only how it looks"}`;
 }
 
 /** How the hand-off PR names an adapter (#141). Another agent (an outside MCP client) keeps its own name. */
@@ -327,6 +339,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
   const parts: PrBodyPart[] = [];
   const n = input.steps.length;
   const left = input.excluded.length;
+  const flagged = input.steps.filter((s) => s.behaviourChange).length;
   parts.push([
     "## Design handoff from Inspa",
     "",
@@ -335,12 +348,18 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     "",
     // Tickets (#1359): a session started from an issue closes it when its PR merges.
     ...(input.closes !== undefined && Number.isInteger(input.closes) && input.closes > 0 ? [`Closes #${input.closes}`, ""] : []),
+    // Visual only (#239): said first, so the reviewer reads those steps as code.
+    ...(flagged
+      ? [`**Behaviour change** in ${flagged} of ${plural(n, "step")}: ${flagged === 1 ? "it changes" : "they change"} logic, not only how things look. Each is marked below; review it as code.`, ""]
+      : []),
     "## Steps",
     "",
   ]);
   parts.push({
     items: input.steps.map((s, i) => {
       const lines = [`${i + 1}. ${safeText(clipText(s.text, MAX_STEP_TEXT_CHARS))}`];
+      const behaviour = behaviourChangeLine(s);
+      if (behaviour) lines.push(`   - ${behaviour}`);
       if (s.kind === "tokens") lines.push("   - **Design-system change:** edits the shared tokens, so it affects every screen that uses them.");
       if (s.element) lines.push(`   - Element: \`${s.element}\``);
       const credit = stepCreditLine(s);
@@ -493,6 +512,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       ...(cp.usage?.costUsd !== undefined ? { costUsd: cp.usage.costUsd } : {}),
       ...(cp.vote ? { vote: cp.vote } : {}),
       ...(cp.direct ? { direct: true as const } : {}),
+      ...(cp.behaviourChange ? { behaviourChange: { reasons: [...cp.behaviourChange.reasons] } } : {}),
       files: mapProtoFiles(await changedFiles(copy, i - 1, i)),
     });
   }

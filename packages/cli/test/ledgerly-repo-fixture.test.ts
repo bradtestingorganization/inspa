@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { copyTreeWithRetry } from "./fixtures/invoices-repo.js";
+import { copyTreeWithRetry } from "./fixtures/ledgerly-repo.js";
 
 const errno = (code: string) => Object.assign(new Error(`${code}: fake`), { code });
 let root: string | undefined;

@@ -1,4 +1,4 @@
-// Recent projects on the launcher's home (#1483), against the real launcher (`inspa desktop`) and two copies of examples/invoices:
+// Recent projects on the launcher's home (#1483), against the real launcher (`inspa desktop`) and two copies of examples/ledgerly:
 //   - opening a project puts it on the list; after the launcher is quit and started again both are there, newest first
 //   - one click on a row opens that project's editor again
 //   - a project whose folder was deleted is still listed, marked "Folder not found", and goes only with Remove from list

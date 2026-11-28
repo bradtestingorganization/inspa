@@ -17,7 +17,7 @@ const BOUNDARY_ALLOW = [
   { file: "e2e/selection-sync.spec.ts", import: "../packages/cli/src/mcp/tools/selection" },
   // The demo app's unit tests stamp JSX from source so they run without a build (`@inspa/vite-plugin/transform`
   // resolves to dist/).
-  { file: "examples/invoices/vitest.config.ts", import: "../../packages/vite-plugin/src/transform.js" },
+  { file: "examples/ledgerly/vitest.config.ts", import: "../../packages/vite-plugin/src/transform.js" },
   // Tests from inplace that cross between the proxy (cli) and the overlay's runtime source (vite-plugin), which
   // share code neither package exports. They go away when @inspa/overlay and @inspa/daemon are split out.
   { file: "packages/cli/src/mcp/server.test.ts", import: "../../../vite-plugin/src/transform.js" },

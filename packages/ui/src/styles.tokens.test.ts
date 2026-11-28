@@ -17,7 +17,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { allowParts, allows, type Allow, cascadeCss } from "./test/css.js";
+import { allowParts, allows, type Allow, cascadeCss, rootTokens } from "./test/css.js";
 import { PANEL_LEFT, PANEL_RIGHT } from "./Workspace.js";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
@@ -94,17 +94,9 @@ function parseColour(lit: string): Rgba | null {
   return null;
 }
 
-/** The light-theme :root custom properties from tokens.css (the inspa tokens and the Ink names), as name -> value. */
-function rootTokens(): Map<string, string> {
-  const css = readFileSync(join(SRC, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const root = /:root\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
-  const map = new Map<string, string>();
-  for (const m of root.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) map.set(m[1] ?? "", (m[2] ?? "").trim());
-  return map;
-}
-
-/** Every token, and the Ink names (--ip-*) the guard suggests until components move to the inspa names (#21). */
-const ALL_TOKENS = rootTokens();
+/** Every light-theme :root token (the kit's inspa tokens and the Ink names, #220), and the Ink names (--ip-*) the guard
+ * suggests until components move to the inspa names (#21). */
+const ALL_TOKENS = rootTokens("light");
 const TOKENS = new Map([...ALL_TOKENS].filter(([name]) => name.startsWith("--ip-")));
 
 /** A token's value with `var(--*)` aliases followed (Ink names alias inspa tokens, #21, or scale steps, #897). */

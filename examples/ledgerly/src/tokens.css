@@ -1,7 +1,7 @@
 /*
  * Design tokens for the Invoices demo. The single source of truth for visual
  * values: components may only use these custom properties.
- * `src/tokens.json` is generated from this file: `npm run tokens -w examples/invoices`
+ * `src/tokens.json` is generated from this file: `npm run tokens -w examples/ledgerly`
  * (a test fails if they drift).
  *
  * Fonts: Geist / Geist Mono are used if installed locally; no web fonts are

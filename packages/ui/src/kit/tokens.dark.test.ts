@@ -1,13 +1,10 @@
 // The dark theme is the master doc's (#130): Design system › Dark theme (DS-Dark, "Same rules, lights down"), the same
 // token names with every value re-mixed. Parses tokens.css itself (vitest stubs CSS imports, even ?raw), so a value
 // that drifts from DS-Dark, or a text pair that drops under DS-Dark's 5:1, fails here.
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCss, rootTokens } from "../test/css.js";
 
-// Not `new URL(...)`: in jsdom that is jsdom's URL class, which node's fileURLToPath rejects.
-const raw = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "tokens.css"), "utf8");
+const raw = readCss("tokens.css");
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The body of the first `{...}` block after `from`, with nested braces balanced. */
@@ -27,9 +24,8 @@ function declarations(body: string): Map<string, string> {
   return out;
 }
 
-const light = declarations(blockAfter(css, css.search(/^:root\s*\{/m)));
-const darkMedia = blockAfter(css, css.indexOf("@media (prefers-color-scheme: dark)"));
-const darkOnly = declarations(blockAfter(darkMedia, darkMedia.indexOf(":root")));
+const light = rootTokens("light");
+const darkOnly = rootTokens("dark");
 const dark = new Map([...light, ...darkOnly]);
 const present = declarations(blockAfter(css, css.search(/^\.ip-present\s*\{/m)));
 
@@ -128,13 +124,12 @@ describe("dark theme tokens are DS-Dark's (#130)", () => {
   });
 
   it("text and icons on the editor's solid --note fills take --on-note (pins, badges; #201)", () => {
-    const ui = join(dirname(fileURLToPath(import.meta.url)), "..");
     const rules = [
-      [join(ui, "notes.css"), ".ip-dnote-marker"],
-      [join(ui, "viewmore.css"), '.ip-note-tool[aria-pressed="true"]'],
+      ["notes.css", ".ip-dnote-marker"],
+      ["viewmore.css", '.ip-note-tool[aria-pressed="true"]'],
     ] as const;
     for (const [file, sel] of rules) {
-      const src = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const src = readCss(file).replace(/\/\*[\s\S]*?\*\//g, "");
       const body = [...src.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.trim() === sel)?.[2] ?? "";
       expect(body, `${sel} paints solid --note`).toMatch(/background:\s*var\(--(ip-)?note\)/);
       expect(body, `${sel} text`).toMatch(/(^|;)\s*color:\s*var\(--on-note\)/);

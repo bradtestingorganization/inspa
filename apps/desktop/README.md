@@ -273,7 +273,7 @@ What a script cannot do: WebKit opens a `target="_blank"` link only on a real cl
 With `INSPA_AGENT=fake` in the environment of a release build (`INSPA_AGENT=fake open Inspa.app` does not pass it; run `Inspa.app/Contents/MacOS/inspa-desktop` from a terminal):
 
 1. Start the app; the launcher appears in the window.
-2. Open a folder: the native folder dialog opens; pick a Vite project outside the repo (a copy of `product/examples/invoices`).
+2. Open a folder: the native folder dialog opens; pick a Vite project outside the repo (a copy of `product/examples/ledgerly`).
 3. Go through the set-up steps; the window moves to the editor on another loopback port.
 4. Click each link that leaves the app; each opens in the default browser and the window stays where it was:
    the "download git" link (set-up step "Git", shown when git is missing: run with `INSPA_GIT=/nonexistent`),

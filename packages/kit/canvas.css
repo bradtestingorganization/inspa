@@ -8,10 +8,13 @@
  *   .k-measure      a measurement label (px and token); .k-pad the padding it measures
  *   .k-agent        the spark comet round what a run holds, 1.6 s a lap; reduced motion: a still spark ring
  *   .k-agentchip    the agent and the file it is editing
+ *   .k-landed       a change landed: a blue wash settles on exactly what changed, once, in 600 ms; on a .k-agent the
+ *                   comet stops and fades into the outline in 140 ms
+ *   .k-undone       undo or redo: the same wash in a neutral tone on what came back, in 220 ms (faster than doing)
  *   .k-cursor       a teammate's pointer (an svg arrow and a <span> name); placed with transform every frame by script
  *   .k-pin          a comment pin, Note orange, stuck to an element
  *
- * Colours come only from the inspa tokens (packages/ui/src/tokens.css until the tokens move here): load the tokens
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
  * Strokes are hairlines at any zoom: set `--k-zoom` to the camera's scale where the kit is drawn under a transform.
  * Only transform and opacity move, inside prefers-reduced-motion: no-preference (docs/polish.md).
@@ -23,7 +26,7 @@
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="2"] { --k-color: var(--person-2); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="3"] { --k-color: var(--person-3); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="4"] { --k-color: var(--person-4); }
-:where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-cursor, .k-pin) {
+:where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin) {
   --k-px: calc(1px / var(--k-zoom, 1));
   position: absolute;
   box-sizing: border-box;
@@ -106,6 +109,30 @@
   font-weight: var(--fw-semibold);
 }
 
+/* A change lands, or an undo brings something back: a wash and a 1.5 px outline on the box's own pseudo-element,
+   placed over what changed (the kit's box, never the app's element, so nothing is painted inside the app's document).
+   At rest it is not drawn; the settle animation below draws it once and fades it out. Script sets the class once per
+   landing and takes it off on animationend (or after the duration under reduced motion). Blue for a change that
+   landed: --sel at 16%, the master doc's wash (POL-Motion "Change lands"). For what an undo brought back a neutral
+   grey, never blue: ink half mixed into paper, a mid grey in light and dark alike, at the same 16%. */
+.k-landed { --k-wash: color-mix(in srgb, var(--sel) 16%, transparent); --k-ring: var(--sel); }
+.k-undone {
+  --k-grey: color-mix(in srgb, var(--ink), var(--paper));
+  --k-wash: color-mix(in srgb, var(--k-grey) 16%, transparent);
+  --k-ring: var(--k-grey);
+}
+.k-landed::after, .k-undone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-1);
+  background: var(--k-wash);
+  box-shadow: inset 0 0 0 calc(1.5 * var(--k-px)) var(--k-ring);
+  opacity: 0;
+}
+/* The comet collapses into the outline: when a run's .k-agent box takes .k-landed, the spark ring stops and fades. */
+.k-agent.k-landed::before { opacity: 0; }
+
 /* Presence: teammate cursors and comment pins */
 .k-cursor { left: 0; top: 0; display: flex; align-items: flex-start; gap: 2px; will-change: transform; }
 .k-cursor svg { width: 16px; height: 16px; }
@@ -140,11 +167,17 @@
   .k-sel[data-glide], .k-selchip[data-glide] { transition: transform var(--dur-2) var(--ease-out); }
   .k-sel[data-glide] > i { animation: k-fade var(--dur-1) var(--ease-out) both; }
   .k-agent::before { animation: k-comet 1.6s linear infinite; }
+  .k-landed::after { animation: k-settle var(--dur-settle) var(--ease-out) both; }
+  .k-undone::after { animation: k-settle var(--dur-3) var(--ease-out) both; }
+  .k-agent.k-landed::before { animation: k-settle var(--dur-2) var(--ease-out) both; }
 }
 @keyframes k-fade { from { opacity: 0; } }
 @keyframes k-comet { to { --k-a: 360deg; } }
+@keyframes k-settle { from { opacity: 1; } to { opacity: 0; } }
 
-/* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. */
+/* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. A landing or an
+   undo draws no wash, only the still outline, for as long as script keeps the class on. */
 @media (prefers-reduced-motion: reduce) {
   .k-agent::before { background: linear-gradient(135deg, var(--spark-1), var(--spark-2) 50%, var(--spark-3)); }
+  .k-landed::after, .k-undone::after { background: none; opacity: 1; }
 }

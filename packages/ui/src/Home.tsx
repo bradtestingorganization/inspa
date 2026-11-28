@@ -24,6 +24,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App, type AppProps, type BoardState } from "./App.js";
+import { ScreenSrcsScope } from "./stores/screenSrcs.js";
 import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
 import { createApi, recipeText, resolveAppUrl, type AppRoute, type InspaApi, type ProposalInfo, type Recipe, type SessionAction, type SessionInfo } from "./api.js";
 import { screenTitles } from "./changeScope.js";
@@ -60,7 +61,8 @@ import { People, ScreenPeople } from "./shell/People.js";
 import { ShareMenu } from "./shell/Share.js";
 import { SendToEngineers } from "./shell/SendToEngineers.js";
 import { Splash } from "./Splash.js";
-import { diffSummary, type OptionFrame } from "./CanvasOptions.js";
+import { boardFrames, type OptionFrame } from "./CanvasOptions.js";
+import type { OptionsView } from "./OptionsTab.js";
 
 export interface HomeProps {
   api?: InspaApi;
@@ -123,7 +125,10 @@ function zoomHosted(c: Camera, pct: number): Camera {
 export function Home(props: HomeProps) {
   return (
     <ViewScope>
-      <HomeView {...props} />
+      {/* What each screen's page renders (#233): the canvas writes it, the focused editor's blast radius reads it. */}
+      <ScreenSrcsScope>
+        <HomeView {...props} />
+      </ScreenSrcsScope>
     </ViewScope>
   );
 }
@@ -139,6 +144,8 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
   const variantsClient = useMemo(() => variantsProp ?? createVariantsClient(), [variantsProp]);
   /** Each screen's options board (#521), by screen id; in memory only, never saved with the layout. */
   const [boards, setBoards] = useState<Record<string, BoardState>>({});
+  /** The Options tab's View (#148): the focused screen's option frames side by side, or at the phone width. */
+  const [optionsView, setOptionsView] = useState<OptionsView>("side");
   const setBoardFor = useCallback((screenId: string, next: BoardState) => {
     setBoards((cur) => {
       if (next.kind === "none") {
@@ -575,16 +582,8 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
     const n = optionCount(b);
     if (n > 0 && doc.screens.some((s) => s.id === id)) options[id] = n;
     if (!doc.screens.some((s) => s.id === id)) continue;
-    if (b.kind === "pending") optionFrames[id] = b.branches.map((br, i) => ({ letter: "ABCDEFGH"[i] ?? String(i + 1), name: b.names?.[i] ?? br, url: null }));
-    else if (b.kind === "ready")
-      optionFrames[id] = b.variants.map((v, i) => ({
-        letter: (v.letter ?? "abcdefgh"[i] ?? String(i + 1)).toUpperCase(),
-        // A short name (the direction, "Warm"), the headline when there is none.
-        name: v.direction?.name ?? v.headline ?? v.branch,
-        url: v.url,
-        summary: diffSummary(v.diffs, v.changedFiles?.length ?? v.diffs?.length ?? 0),
-        ...(v.state === "failed" || v.error ? { error: v.error ?? "This option failed to start." } : {}),
-      }));
+    const frames = boardFrames(b);
+    if (frames) optionFrames[id] = frames;
   }
   const editor = focusScreen ? (
     <div className="ip-focus-editor" data-testid="focus-editor">
@@ -624,6 +623,8 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
         }}
         board={boards[focusScreen.id] ?? NO_BOARD}
         onBoard={(next) => setBoardFor(focusScreen.id, next)}
+        optionsView={optionsView}
+        onOptionsView={setOptionsView}
       />
     </div>
   ) : null;
@@ -675,6 +676,7 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
         if (focusScreen?.id === s.id) setPickRequest((cur) => ({ letter, n: (cur?.n ?? 0) + 1 }));
       }}
       onDiscardOptions={(s) => setBoardFor(s.id, { kind: "none" })}
+      optionsView={optionsView}
       firstRun={firstRun}
       onFirstRun={setFirstRun}
       mainUrl={main.url ?? null}

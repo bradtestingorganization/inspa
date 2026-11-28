@@ -7,7 +7,7 @@
 //   - an item moves (drag) and resizes (its corner); Undo takes the resize back;
 //   - Make code calls the draft codegen port with the 6 items: here the fake, which writes nothing and says so.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, type FrameLocator, type Locator, test } from "@playwright/test";
