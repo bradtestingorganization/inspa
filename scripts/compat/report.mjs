@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { renderTable } from "./lib/result.mjs";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { findFixtures, loadBudgets, planMatrix, renderPlan } from "./lib/matrix.mjs";
-import { buildReport, flipMarker } from "./lib/trend.mjs";
-import { electronGate, gateIssueBody } from "./lib/electron-gate.mjs";
+import { buildReport, flipMarker, HISTORY_FILE, historyFile, readHistory } from "./lib/trend.mjs";
+import { staleIssueBody, webkitOnly } from "./lib/webkit-only.mjs";
 
 /** Every result.json under `dir`, parsed, sorted by fixture then mode. */
 export function collectResults(dir) {
@@ -25,7 +25,8 @@ export function collectResults(dir) {
 }
 
 // The matrix report (#1459): node scripts/compat/report.mjs [dir] --trend [--previous <dir>] [--budgets <file>]
-//   [--summary <file>] [--regressions <file>] [--flips <file>] [--issues <file>] [--gate <file>], or --dry-run.
+//   [--summary <file>] [--regressions <file>] [--flips <file>] [--issues <file>] [--gate <file>]
+//   [--history <file>], or --dry-run.
 // One row per fixture, mode and browser: React version, first-selectable time, accuracy (n of 20),
 // direct edit, outcome, and what changed since the run in --previous. With <dir>/matrix.json (written
 // by matrix.mjs) a planned cell without a result is a row too. Exit code 1 when a required cell or
@@ -35,12 +36,14 @@ export function collectResults(dir) {
 // either run that cannot be read is left out and named, never fatal. --dry-run starts nothing and
 // writes nothing: it prints the plan of the full matrix, checks budgets.json against it, and the
 // table of whatever results exist.
-// Both end with the Electron gate (#181, lib/electron-gate.mjs): the open WebKit/WebView2 rendering
-// bugs against the threshold. --issues is the open `webview-rendering` issues as the GitHub REST API
-// returns them (the workflow fetches them; the report itself never goes to the network); without it,
-// or when it cannot be read, only the WebKit cells are counted and the section says so. --gate
-// <file> is written only when the gate is reached: the body of the issue that says so. The gate
-// never changes the exit code.
+// Both end with the WebKit-only bugs (#223, lib/webkit-only.mjs): each open one with its age, and
+// the verdict of gate 10 (none older than a week). --issues is the open `webview-rendering` issues as
+// the GitHub REST API returns them (the workflow fetches them; the report itself never goes to the
+// network); without it, or when it cannot be read, only the WebKit cells are counted and the section
+// says so. A cell's age comes from the trend history: the last full run's `not-passing-since.json`
+// in --previous (lib/trend.mjs); --history <file> writes this run's, for the next run. --gate <file>
+// is written only when gate 10 is broken: the body of the issue that says so. The verdict never
+// changes the exit code.
 
 /**
  * Every result.json and check.json under a folder, read without trusting it: a file that is not JSON,
@@ -94,6 +97,17 @@ export function collectChecks(dir) {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** A parsed JSON file, or null when it is missing or not JSON. */
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+/** An ISO time from a value of another run's file, or null. */
+const instantOf = (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
+
 /** `<dir>/matrix.json` (what the run was meant to do), or null when the folder has none or it is unreadable. */
 export function readMatrix(dir) {
   try {
@@ -103,11 +117,11 @@ export function readMatrix(dir) {
   }
 }
 
-const TREND_FLAGS = ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate"];
+const TREND_FLAGS = ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate", "--history"];
 export const isTrendRun = (argv) => argv.some((arg) => TREND_FLAGS.includes(arg));
 
 export function parseTrendArgs(argv) {
-  const opts = { dir: null, previous: null, budgets: null, summary: null, regressions: null, flips: null, issues: null, gate: null, dryRun: false };
+  const opts = { dir: null, previous: null, budgets: null, summary: null, regressions: null, flips: null, issues: null, gate: null, history: null, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -123,6 +137,7 @@ export function parseTrendArgs(argv) {
     else if (arg === "--flips") opts.flips = value();
     else if (arg === "--issues") opts.issues = value();
     else if (arg === "--gate") opts.gate = value();
+    else if (arg === "--history") opts.history = value();
     else if (arg.startsWith("-")) throw new Error(`unknown option ${arg}`);
     else if (opts.dir) throw new Error(`one results folder per report (got "${opts.dir}" and "${arg}")`);
     else opts.dir = arg;
@@ -157,7 +172,7 @@ const fence = "```";
 const tail = (text, lines) => String(text ?? "").trimEnd().split("\n").slice(-lines).join("\n");
 
 /** The matrix report. Returns the exit code: 0, 1 (a required cell regressed) or 2 (usage, or nothing to report). */
-export function trendMain(argv, { out = (text) => console.log(text), err = (text) => console.error(text), defaultDir = join(dirname(fileURLToPath(import.meta.url)), ".results"), root = undefined } = {}) {
+export function trendMain(argv, { out = (text) => console.log(text), err = (text) => console.error(text), defaultDir = join(dirname(fileURLToPath(import.meta.url)), ".results"), root = undefined, now = () => new Date() } = {}) {
   let opts;
   let budgets;
   try {
@@ -191,8 +206,8 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
       return 2;
     }
     if (results.length) out(`\nThe results under ${dir}:\n\n${buildReport({ results, budgets, plan: matrix?.plan ?? null, checks: current.checks, hadPreviousRun: false }).markdown}`);
-    // The gate over the full plan of this checkout and whatever results exist.
-    out(`\n${electronGate({ results, plan, budgets, ...readIssues(opts.issues) }).markdown}`);
+    // The WebKit-only bugs over the full plan of this checkout and whatever results exist.
+    out(`\n${webkitOnly({ results, plan, budgets, at: now().toISOString(), ...readIssues(opts.issues) }).markdown}`);
     out("\ndry run: nothing was started and nothing was written");
     return 0;
   }
@@ -218,11 +233,23 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
   const commit = matrix?.environment?.commit ?? results[0]?.environment?.commit ?? "unknown";
   const notes = [...(matrix?.notes ?? []), ...(matrix?.stopped ? [matrix.stopped] : []), ...(matrix && !matrix.full ? ["a part of the matrix, not all of it"] : [])];
   const body = [report.markdown, ...(notes.length ? ["", ...notes.map((n) => `- ${n}`)] : [])].join("\n");
-  const gate = electronGate({ results, plan: matrix?.plan ?? null, budgets, partial: Boolean(matrix && !matrix.full), ...readIssues(opts.issues) });
+  const at = instantOf(matrix?.startedAt) ?? now().toISOString();
+  const gate = webkitOnly({
+    results,
+    plan: matrix?.plan ?? null,
+    budgets,
+    partial: Boolean(matrix && !matrix.full),
+    at,
+    history: opts.previous ? readHistory(readJson(join(opts.previous, HISTORY_FILE))) : {},
+    previous,
+    previousAt: opts.previous ? instantOf(readMatrix(opts.previous)?.startedAt) : null,
+    ...readIssues(opts.issues),
+  });
   out(`${body}\n\n${gate.markdown}`);
 
   if (opts.summary) appendFileSync(opts.summary, `## Compat matrix at \`${commit}\`: ${report.ok ? "no required cell regressed" : `${report.regressions.length} regressed`}\n\n${body}\n\n${gate.markdown}\n`);
-  if (opts.gate && gate.reached) writeFileSync(opts.gate, gateIssueBody(gate, commit));
+  if (opts.gate && !gate.holds) writeFileSync(opts.gate, staleIssueBody(gate, commit));
+  if (opts.history) writeFileSync(opts.history, `${JSON.stringify(historyFile(gate.history, at), null, 2)}\n`);
   if (opts.regressions && !report.ok) {
     const lines = [body, ""];
     for (const r of report.regressions.filter((x) => x.log).slice(0, 3)) lines.push(`<details><summary>${r.id}: the end of its output</summary>`, "", fence, tail(r.log, 25), fence, "", "</details>", "");

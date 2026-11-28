@@ -2,7 +2,8 @@
  * The canvas's right panel (Ink v8, change list B5): Design, Changes and Review, the same three tabs as in a screen's
  * editor, so the chrome does not change when you focus a screen. On the canvas, Design shows the session (what it
  * changed; flows live in the left bar's Flows tab) or the selected screen (its preview settings, Focus); Changes lists the session's steps;
- * Review lists the notes pinned to elements.
+ * Review lists the notes pinned to elements. With nothing selected and `empty` given, Design is that instead of the
+ * session (#146; master doc › Canvas screens › C03: Nothing selected, Project, Design check; ./DesignEmpty.tsx).
  */
 import { useEffect, useMemo, useState } from "react";
 import type { DesignerNoteInfo } from "./api/notes.js";
@@ -42,6 +43,8 @@ export interface CanvasPanelProps {
   onAct?: ((action: SessionAction, body: { n?: number; steps?: number[] }) => Promise<SessionActionResult>) | undefined;
   /** The Design of something else selected on the canvas (a component proposal's ./CanvasProposals.tsx panel). */
   selectedView?: React.ReactNode;
+  /** Nothing selected on the canvas (#146): the Design tab shows this (./DesignEmpty.tsx) instead of the session. */
+  empty?: React.ReactNode;
 }
 
 const changed = (s: Screen, routes: readonly string[] | undefined) => !!routes?.some((r) => r === s.route || r.split("?")[0] === s.route.split("?")[0]);
@@ -294,7 +297,7 @@ export function CanvasPanel(p: CanvasPanelProps) {
       }
     >
       <div className="ip-cp" data-testid="canvas-panel">
-        {tab === "design" ? (p.selectedView ?? screenView ?? sessionView) : tab === "changes" ? changesView : reviewView}
+        {tab === "design" ? (p.selectedView ?? screenView ?? p.empty ?? sessionView) : tab === "changes" ? changesView : reviewView}
       </div>
     </Panel>
   );

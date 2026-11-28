@@ -4,6 +4,7 @@
  * `Workspace` (`.inspa/workspace.json`).
  */
 
+import { type BlankDraft, parseBlankDrafts } from "./blankDraftModel.js";
 import { parseScratch, type ScratchItem } from "./scratchModel.js";
 import { type DataStates, PRESENT_QUERY, withDataState, withRequestHold } from "./protocol.js";
 
@@ -258,6 +259,8 @@ export interface WorkspaceDoc {
   components?: ComponentNode[];
   /** Scratch notes and drafts (Ink v8, scratchModel.ts); absent = none. */
   scratch?: ScratchItem[];
+  /** Blank-canvas drafts (#236, blankDraftModel.ts): library components arranged freely; absent = none. */
+  blankDrafts?: BlankDraft[];
 }
 
 export interface Camera {
@@ -323,6 +326,7 @@ export function parseDoc(v: unknown): WorkspaceDoc {
   const scratch = parseScratch(ws.scratch);
   const sections = parseSections(ws.sections, screens, components, scratch);
   const flows = parseFlows(ws.flows, screens);
+  const blankDrafts = parseBlankDrafts(ws.blankDrafts);
   return {
     schemaVersion: 2,
     screens,
@@ -331,6 +335,7 @@ export function parseDoc(v: unknown): WorkspaceDoc {
     ...(flows.length ? { flows } : {}),
     ...(components.length ? { components } : {}),
     ...(scratch.length ? { scratch } : {}),
+    ...(blankDrafts.length ? { blankDrafts } : {}),
   };
 }
 
@@ -1532,4 +1537,4 @@ export function resizeComponent(doc: WorkspaceDoc, id: string, size: { w: number
 }
 
 /** Sections and component nodes: what Zoom to fit shows besides the screens. */
-export const extraBounds = (doc: WorkspaceDoc): Bounds[] => [...sectionsOf(doc), ...componentsOf(doc).map(componentBox), ...(doc.scratch ?? []).map(({ x, y, w, h }) => ({ x, y, w, h }))];
+export const extraBounds = (doc: WorkspaceDoc): Bounds[] => [...sectionsOf(doc), ...componentsOf(doc).map(componentBox), ...(doc.scratch ?? []).map(({ x, y, w, h }) => ({ x, y, w, h })), ...(doc.blankDrafts ?? []).map(({ x, y, w, h }) => ({ x, y, w, h }))];

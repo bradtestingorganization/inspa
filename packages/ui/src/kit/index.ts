@@ -22,3 +22,4 @@ export { Chip, type ChipProps, type ChipVariant } from "./Chip.js";
 export { Row, type RowIcon, type RowLevel, type RowProps } from "./Row.js";
 export { Toast, ToastRegion, TOAST_DURATION, type ToastAction, type ToastProps, type ToastRegionProps, type ToastTone } from "./Toast.js";
 export { followOmnibarLine, OMNIBAR_LINE_VAR, type OmnibarLine } from "./omnibarLine.js";
+export { applyStoredAppearance, CANVAS_TONES, getCanvasTone, setCanvasTone, type CanvasTone } from "./appearance.js";

@@ -11,11 +11,13 @@
 //!    with a deadline, a launcher that dies is noticed and what it started is swept, and the next start sweeps
 //!    what a crashed run left behind.
 //!
-//! The page gets one native permission, the folder dialog (`dialog:allow-open`), and only on the
-//! launcher's own origin (a capability added at run time with the exact port).
+//! The page gets two native permissions, the folder dialog (`dialog:allow-open`) and Check in Chrome
+//! (`open_in_chrome`, chrome.rs, #224), and only on the launcher's own origin (a capability added at run time with
+//! the exact port).
 //!
 //! A release built with an updater key also checks for updates (updater.rs, #129); without one it never does.
 
+pub mod chrome;
 pub mod deep_link;
 pub mod launcher;
 pub mod lifecycle;
@@ -30,6 +32,7 @@ mod updater;
 mod winjob;
 
 use lifecycle::{Action, Event, Lifecycle, State};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -102,6 +105,48 @@ fn open_outside(app: &AppHandle, url: &url::Url) {
             eprintln!("[shell] could not open {url} in the browser: {e}");
         }
     }
+}
+
+/// Check in Chrome (#224): open frame addresses in the person's Chrome (else Chromium, else the default browser).
+/// chrome.rs decides which addresses may go; nothing reaches a shell. Answers
+/// `{ opened: "chrome" | "chromium" | "default-browser" | null, refused: [{ url, reason }] }`; `opened` is null when
+/// nothing was opened. Granted only on the launcher's origin (`open_window`).
+#[tauri::command(async)]
+fn open_in_chrome(app: AppHandle, urls: Vec<String>) -> serde_json::Value {
+    let launcher_port = app.state::<Shell>().launcher.lock().unwrap().as_ref().and_then(|l| l.info.url.parse::<url::Url>().ok()).and_then(|u| u.port_or_known_default());
+    let checked = chrome::check(&urls, launcher_port);
+    let mut refused: Vec<serde_json::Value> = checked.refused.iter().map(|r| serde_json::json!({ "url": r.url, "reason": r.reason })).collect();
+    let mut opened = None;
+    if !checked.accepted.is_empty() {
+        let os = chrome::Os::current();
+        if let Some(found) = chrome::find(os, &|k: &str| std::env::var(k).ok(), &|p: &std::path::Path| p.exists()) {
+            let mut cmd = chrome::command(os, &found, &checked.accepted);
+            cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            match cmd.spawn() {
+                Ok(mut child) => {
+                    eprintln!("[shell] opened {} frame(s) in {}", checked.accepted.len(), found.browser.as_str());
+                    // Reaped off this thread: `open` returns at once, but a browser started here may run for hours.
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                    opened = Some(found.browser.as_str());
+                }
+                Err(e) => eprintln!("[shell] could not start {}: {e}; using the default browser", found.path.display()),
+            }
+        }
+        if opened.is_none() {
+            for url in &checked.accepted {
+                match app.opener().open_url(url.as_str(), None::<&str>) {
+                    Ok(()) => opened = Some("default-browser"),
+                    Err(e) => {
+                        eprintln!("[shell] could not open {url} in the browser: {e}");
+                        refused.push(serde_json::json!({ "url": url.as_str(), "reason": "the default browser could not open it" }));
+                    }
+                }
+            }
+        }
+    }
+    serde_json::json!({ "opened": opened, "refused": refused })
 }
 
 /// Feed one event to the lifecycle and perform what it says. Returns true when an exit request must be prevented.
@@ -283,7 +328,8 @@ fn shell_link(app: &AppHandle, url: &url::Url) -> bool {
     true
 }
 
-/// The window, on the launcher's URL, with the folder dialog for the launcher's exact origin and nothing else.
+/// The window, on the launcher's URL, with the folder dialog and Check in Chrome for the launcher's exact origin and
+/// nothing else.
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let shell = app.state::<Shell>();
     let Some(l) = shell.launcher.lock().unwrap().clone() else { return Ok(()) };
@@ -299,7 +345,9 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             .remote(origin)
             .local(false)
             .window("main")
-            .permission("dialog:allow-open"),
+            .permission("dialog:allow-open")
+            // The app's own command: build.rs declares it, so no origin reaches it without a capability naming it.
+            .permission("allow-open-in-chrome"),
     )?;
 
     let started_at = shell.started_at;
@@ -417,6 +465,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![open_in_chrome])
         .on_menu_event(|app, event| {
             if event.id() == updater::MENU_ID {
                 updater::check(app, updater::Asked::ByPerson, Duration::ZERO, UPDATE_HOOKS);

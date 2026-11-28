@@ -2,12 +2,18 @@
  * Commands: the desktop launcher, the server that runs with no project chosen (cli `launcher/routes/`).
  * Refusals answer `{ error }` with the route's status (400 malformed, 422 a folder that can't be opened).
  *
- * Described so far: health, open, apps, recents. The launcher's other routes are listed as not yet described in
- * `commands.test.ts`.
+ * This file has health, open, apps and recents. The set-up steps (install, env, git, GitHub sign-in) are in
+ * `launcher-steps.ts`; the dev server, new projects, cloning and pull requests in `launcher-projects.ts`. Both are
+ * re-exported here, and {@link launcherCommands} lists all three files' commands.
  */
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { launcherProjectCommands } from "./launcher-projects.js";
+import { launcherStepCommands } from "./launcher-steps.js";
+
+export * from "./launcher-steps.js";
+export * from "./launcher-projects.js";
 
 /** A full path from the root of the disk. */
 const FolderSchema = z.string().trim().min(1);
@@ -146,4 +152,6 @@ export const launcherCommands = [
   listRecentsCommand,
   recordRecentCommand,
   removeRecentCommand,
+  ...launcherStepCommands,
+  ...launcherProjectCommands,
 ] as const;

@@ -26,6 +26,7 @@ import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
 import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema, SourceLocationSchema } from "./shapes.js";
+import { NeedsApprovalSchema } from "./runs.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
 
@@ -179,6 +180,8 @@ const DoneEventShape = {
   groups: z.array(EditGroupResultSchema).optional(),
   /** With `groups`: at least one call failed. */
   partial: z.boolean().optional(),
+  /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
+  needsApproval: NeedsApprovalSchema.optional(),
   durationMs: z.number(),
 };
 
@@ -263,6 +266,8 @@ export const EditReplySchema = z.object({
   outOfScope: OutOfScopeSchema.optional(),
   groups: z.array(EditGroupResultSchema).optional(),
   partial: z.literal(true).optional(),
+  /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
+  needsApproval: NeedsApprovalSchema.optional(),
   durationMs: z.number(),
   /** How many earlier steps the agent was given. */
   history: z.number(),

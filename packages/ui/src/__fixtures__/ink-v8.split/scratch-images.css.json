@@ -1,9 +1,0 @@
-{
- "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
- "rules": [
-  [216,".ip-scratch-image",["position: absolute","display: flex","flex-direction: column","background: var(--ip-bg)","border-radius: var(--ip-radius-md)","box-shadow: var(--ip-shadow-md)","cursor: grab"]],
-  [217,".ip-scratch-image img",["flex: 1 1 auto","min-height: 0","width: 100%","object-fit: contain","border-radius: var(--ip-radius-md) var(--ip-radius-md) 0 0","pointer-events: none","user-select: none"]],
-  [218,".ip-scratch-image .ip-scratch-by",["padding: var(--ip-space-4) var(--ip-space-8)"]],
-  [219,".ip-scratch-image .ip-scratch-x",["position: absolute","top: var(--ip-space-4)","right: var(--ip-space-4)"]]
- ]
-}
