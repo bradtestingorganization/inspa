@@ -1,62 +1,62 @@
-/* The omnibar: the command palette with chips, the resting bar, the wheel, and how it grows out of the dock. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* The omnibar: the command palette with chips, the resting bar, the wheel, and how it grows out of the dock. Moved from ink.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* ---------- The omnibar (#1357, ui-revamp §11.1 to §11.3): the command palette with chips for what it
    acts on, two fixed rows (Ask, Ticket), then Commands and Find under quiet headings, and a line of keys.
    Its base (the panel, the input, a row) is the palette's in styles.css. ---------- */
-.ip-omni { width: min(640px, calc(100% - var(--ip-space-32))); }
-.ip-omni-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ip-space-4); min-width: 0; padding: var(--ip-space-8) var(--ip-space-12) 0; }
-.ip-omni-chip { display: inline-flex; align-items: center; gap: var(--ip-space-4); min-width: 0; max-width: 100%; min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-text-2); background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-md); cursor: pointer; }
-.ip-omni-chip:last-of-type { font-weight: 600; color: var(--ip-text); }
-.ip-omni-chip:hover:not(:disabled) { background: var(--ip-fill-hover); }
+.ip-omni { width: min(640px, calc(100% - var(--space-32))); }
+.ip-omni-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-width: 0; padding: var(--space-8) var(--space-12) 0; }
+.ip-omni-chip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; min-height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-xs); color: var(--ink-2); background: var(--fill); border: 0; border-radius: var(--r-2); cursor: pointer; }
+.ip-omni-chip:last-of-type { font-weight: 600; color: var(--ink); }
+.ip-omni-chip:hover:not(:disabled) { background: var(--fill-hover); }
 .ip-omni-chip:disabled { opacity: 1; cursor: default; }
 .ip-omni-chip:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-omni-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ip-omni-detail { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); font-weight: 400; color: var(--ip-text-2); }
-.ip-omni-icon { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-text-2); }
-.ip-omni-chip .ip-omni-icon { width: var(--ip-space-12); height: var(--ip-space-12); }
-.ip-omni-chip[data-level="element"] .ip-omni-icon { color: var(--ip-component); }
+.ip-omni-detail { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); font-weight: 400; color: var(--ink-2); }
+.ip-omni-icon { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ink-2); }
+.ip-omni-chip .ip-omni-icon { width: var(--space-12); height: var(--space-12); }
+.ip-omni-chip[data-level="element"] .ip-omni-icon { color: var(--component); }
 /* The field: the search icon and Esc sit over the input's own padding, so its focus ring spans the row. */
-.ip-omni-field { position: relative; display: flex; align-items: center; border-bottom: 1px solid var(--ip-border); }
-.ip-omni-field > .ip-omni-icon { position: absolute; left: var(--ip-space-12); pointer-events: none; }
-.ip-omni-field > .ip-kbd { position: absolute; right: var(--ip-space-12); color: var(--ip-text-2); pointer-events: none; }
-.ip-omni-field .ip-palette-input { flex: 1; min-width: 0; padding-left: calc(var(--ip-space-12) + var(--ip-icon) + var(--ip-space-8)); padding-right: calc(var(--ip-space-32) + var(--ip-space-24)); border-bottom: 0; }
-.ip-omni .ip-palette-item[aria-selected="true"] .ip-omni-icon { color: var(--ip-text); }
-.ip-omni .ip-palette-item[data-row="ask"] .ip-omni-icon { color: var(--ip-text); }
+.ip-omni-field { position: relative; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.ip-omni-field > .ip-omni-icon { position: absolute; left: var(--space-12); pointer-events: none; }
+.ip-omni-field > .ip-kbd { position: absolute; right: var(--space-12); color: var(--ink-2); pointer-events: none; }
+.ip-omni-field .ip-palette-input { flex: 1; min-width: 0; padding-left: calc(var(--space-12) + var(--ip-icon) + var(--space-8)); padding-right: calc(var(--space-32) + var(--space-24)); border-bottom: 0; }
+.ip-omni .ip-palette-item[aria-selected="true"] .ip-omni-icon { color: var(--ink); }
+.ip-omni .ip-palette-item[data-row="ask"] .ip-omni-icon { color: var(--ink); }
 .ip-omni .ip-palette-item[data-row="ask"] .ip-palette-title { font-weight: 500; }
-.ip-omni-quote { font-weight: 400; color: var(--ip-text-2); }
-.ip-omni-head { padding: var(--ip-space-8) var(--ip-space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); }
-.ip-omni-foot { display: flex; align-items: center; gap: var(--ip-space-12); min-height: var(--ip-control-lg); padding: var(--ip-space-4) var(--ip-space-12); font-size: var(--ip-fs-xs); color: var(--ip-text-2); border-top: 1px solid var(--ip-border); }
-.ip-omni-note { color: var(--ip-text); }
-.ip-omni-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ip-space-4) var(--ip-space-12); margin-left: auto; }
+.ip-omni-quote { font-weight: 400; color: var(--ink-2); }
+.ip-omni-head { padding: var(--space-8) var(--space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ink-2); }
+.ip-omni-foot { display: flex; align-items: center; gap: var(--space-12); min-height: var(--ip-control-lg); padding: var(--space-4) var(--space-12); font-size: var(--ip-fs-xs); color: var(--ink-2); border-top: 1px solid var(--line); }
+.ip-omni-note { color: var(--ink); }
+.ip-omni-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4) var(--space-12); margin-left: auto; }
 /* ---------- Omnibar 2 to 4 (#1358, #1359, #1360; ui-revamp §11.4 to §11.6) ---------- */
 /* The resting bar (OmnibarBar.tsx): on the canvas home the omnibar rests at the bottom centre, above the tool group.
    It is Inspa's own surface, so it carries the spark while the agent works; the screens never do (#1364). */
 .ip-omnibar-rest {
-  position: absolute; left: 50%; bottom: calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--ip-space-16) + var(--ip-space-8)); transform: translateX(-50%); z-index: var(--ip-z-canvas-overlay);
-  display: flex; align-items: center; gap: var(--ip-space-4); box-sizing: border-box; width: min(560px, calc(100% - var(--ip-space-32))); min-height: var(--ip-bar); padding: var(--ip-space-4);
-  font-size: var(--ip-fs-md); color: var(--ip-text); background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+  position: absolute; left: 50%; bottom: calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-16) + var(--space-8)); transform: translateX(-50%); z-index: var(--ip-z-canvas-overlay);
+  display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; width: min(560px, calc(100% - var(--space-32))); min-height: var(--ip-bar); padding: var(--space-4);
+  font-size: var(--ip-fs-md); color: var(--ink); background: var(--paper); border-radius: var(--r-3); box-shadow: var(--sh-2);
 }
-.ip-omnibar-open { display: flex; align-items: center; gap: var(--ip-space-8); flex: 1 1 0; min-width: 0; min-height: var(--ip-control-lg); padding: 0 var(--ip-space-8) 0 var(--ip-space-4); font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: text; }
+.ip-omnibar-open { display: flex; align-items: center; gap: var(--space-8); flex: 1 1 0; min-width: 0; min-height: var(--ip-control-lg); padding: 0 var(--space-8) 0 var(--space-4); font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: var(--r-2); cursor: text; }
 .ip-omnibar-open:hover { background: var(--ip-hover); }
 .ip-omnibar-open:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-.ip-omnibar-chip { flex: 0 1 auto; max-width: 45%; font-weight: 600; color: var(--ip-text); cursor: inherit; }
-.ip-omnibar-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-text-2); }
-.ip-omnibar-rest:not([data-state="rest"]) .ip-omnibar-text { color: var(--ip-text); }
-.ip-omnibar-open > .ip-kbd { flex: none; color: var(--ip-text-2); }
-.ip-omnibar-open > .ip-live { flex: none; margin: 0 var(--ip-space-4); }
-.ip-omnibar-queued { flex: none; padding: 0 var(--ip-space-4); font-size: var(--ip-fs-xs); color: var(--ip-text-2); white-space: nowrap; }
+.ip-omnibar-chip { flex: 0 1 auto; max-width: 45%; font-weight: 600; color: var(--ink); cursor: inherit; }
+.ip-omnibar-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.ip-omnibar-rest:not([data-state="rest"]) .ip-omnibar-text { color: var(--ink); }
+.ip-omnibar-open > .ip-kbd { flex: none; color: var(--ink-2); }
+.ip-omnibar-open > .ip-live { flex: none; margin: 0 var(--space-4); }
+.ip-omnibar-queued { flex: none; padding: 0 var(--space-4); font-size: var(--ip-fs-xs); color: var(--ink-2); white-space: nowrap; }
 .ip-omnibar-rest > .ip-toggle { flex: none; min-height: var(--ip-control-lg); }
 
 /* The wheel (Wheel.tsx): the omnibar's six verbs at the pointer, while Q is held. Drawn in Inspa's window, never in the app. */
 .ip-wheel-layer { position: fixed; inset: 0; z-index: var(--ip-z-tooltip); cursor: default; }
-.ip-wheel { position: absolute; width: 0; height: 0; font-size: var(--ip-fs-sm); color: var(--ip-text); pointer-events: none; }
-.ip-wheel-ring { position: absolute; left: -132px; top: -132px; width: 264px; height: 264px; border-radius: var(--ip-radius-full); background: var(--ip-bg); box-shadow: var(--ip-shadow-lg); }
-.ip-wheel-ring[data-lit]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: conic-gradient(from var(--ip-wheel-from), var(--ip-fill-hover) 0 var(--ip-wheel-width), transparent var(--ip-wheel-width)); }
-.ip-wheel-slice { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-2); padding: var(--ip-space-4) var(--ip-space-6); font-weight: 500; color: var(--ip-text-2); white-space: nowrap; border-radius: var(--ip-radius-md); }
+.ip-wheel { position: absolute; width: 0; height: 0; font-size: var(--ip-fs-sm); color: var(--ink); pointer-events: none; }
+.ip-wheel-ring { position: absolute; left: -132px; top: -132px; width: 264px; height: 264px; border-radius: var(--r-pill); background: var(--paper); box-shadow: var(--sh-3); }
+.ip-wheel-ring[data-lit]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: conic-gradient(from var(--ip-wheel-from), var(--fill-hover) 0 var(--ip-wheel-width), transparent var(--ip-wheel-width)); }
+.ip-wheel-slice { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-2); padding: var(--space-4) var(--ip-space-6); font-weight: 500; color: var(--ink-2); white-space: nowrap; border-radius: var(--r-2); }
 .ip-wheel-slice svg { width: var(--ip-icon); height: var(--ip-icon); }
-.ip-wheel-slice[data-active] { color: var(--ip-text); }
+.ip-wheel-slice[data-active] { color: var(--ink); }
 .ip-wheel-slice[data-disabled] { opacity: 0.35; }
-.ip-wheel-centre { position: absolute; left: -44px; top: -44px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 88px; height: 88px; padding: var(--ip-space-4); text-align: center; background: var(--ip-bg); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-full); }
-.ip-wheel-level { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-wheel-centre { position: absolute; left: -44px; top: -44px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 88px; height: 88px; padding: var(--space-4); text-align: center; background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-pill); }
+.ip-wheel-level { font-size: var(--ip-fs-xs); color: var(--ink-2); }
 .ip-wheel-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) {
   /* The prototype's wheel: it springs open with a twist, and its slices fly out from the centre one after another. */
