@@ -423,10 +423,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const historyAt = useRef<number | null>(null);
   const localIds = useRef(0);
   const panels = usePanels();
-  const {
-    leftTab, setLeftTab, rightTab, setRightTab, leftWidth, setLeftWidth, rightWidth, setRightWidth,
-    leftCollapsed, setLeftCollapsed, rightCollapsed, setRightCollapsed, showLeft, showRight,
-  } = panels;
+  const { setRightTab, setLeftCollapsed, setRightCollapsed, showLeft, showRight } = panels;
   // Breakpoints mode (#263): the app at 2–3 widths; widths are remembered per viewer.
   const [bpOn, setBpOn] = useState(false);
   // Style inspector (#189): computed values from the overlay; its changes live in `pendingDesign`.
@@ -3378,8 +3375,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       left={
         <LeftPanel
           footer={leftFooter}
-          api={api} tab={leftTab} onTab={setLeftTab} width={leftWidth} onWidth={setLeftWidth} collapsed={leftCollapsed} onCollapsed={setLeftCollapsed}
-          appUrl={appUrl} hasSelection={!!selection} componentView={componentView} onShowComponent={showComponent}
+          api={api}          appUrl={appUrl} hasSelection={!!selection} componentView={componentView} onShowComponent={showComponent}
           loadComponents={loadComponents} loadComponent={loadComponent} onSelectSite={selectSite} missingSite={missingSite}
           loadTokens={loadTokens} onPickToken={pickToken} tokenFocus={tokenFocus} onWhereUsed={whereUsed} tokenUsage={tokenUsage}
           onSelectTokenUses={selectTokenUses} loadTokenRefs={loadTokenRefs} previewToken={previewToken} keepToken={keepToken}
@@ -3475,8 +3471,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       }
       right={
         <RightPanel
-          api={api} tab={rightTab} onTab={setRightTab} width={rightWidth} onWidth={setRightWidth} collapsed={rightCollapsed} onCollapsed={setRightCollapsed}
-          edit={edit} undoNote={undoNote} variantsRunning={variantsRunning} thread={threadView} changeDetail={changeDetail} {...(changeShots ? { changeShots } : {})}
+          api={api}          edit={edit} undoNote={undoNote} variantsRunning={variantsRunning} thread={threadView} changeDetail={changeDetail} {...(changeShots ? { changeShots } : {})}
           appUrl={appUrl} appOrigin={appOrigin} send={send} routeField={routeField} busy={pending} historyBusy={historyBusy}
           session={session} selection={selection} multi={multi} componentView={componentView} scopeChoice={selectionHead} scope={scope} uses={uses}
           protoSlug={protoSlug} loadPrototypes={loadPrototypesForHandoff} onLink={linkTo}

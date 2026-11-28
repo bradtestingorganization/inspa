@@ -7,6 +7,7 @@ import { LayersPanel, type LayersPanelProps } from "../LayersPanel.js";
 import { LibraryPanel, type LibraryPanelProps } from "../LibraryPanel.js";
 import { PagesPanel, type PagesPanelProps } from "../PagesPanel.js";
 import type { LayerNode } from "../protocol.js";
+import { useView, useViewApi } from "../stores/viewStore.js";
 import { type ComponentAction, SystemView } from "../SystemView.js";
 import type { TokensPanelProps } from "../TokensPanel.js";
 import { Panel, type TabDef } from "../Workspace.js";
@@ -26,12 +27,6 @@ export interface LeftPanelProps {
   api: InspaApi;
   /** Under the tabs' content (Ink v8: Try the loop). */
   footer?: ReactNode;
-  tab: LeftTab;
-  onTab: (t: LeftTab) => void;
-  width: number;
-  onWidth: (w: number) => void;
-  collapsed: boolean;
-  onCollapsed: (c: boolean) => void;
   appUrl: string | null | undefined;
   /** Something is selected on the canvas (Layers offers Select matching). */
   hasSelection: boolean;
@@ -96,6 +91,8 @@ export interface LeftPanelProps {
  * components rendered again for each key and each step of a send, keeping the main thread busy
  * while you write and as you leave the field. The `on…` props go down as stable functions that call
  * the latest ones, and the panel's body is memoised on everything else (data, loaders, `footer`).
+ * Its tab, width and collapsed state it reads from the view store (#15), so a tab change or a resize renders the
+ * panel and not App.
  */
 export function LeftPanel(p: LeftPanelProps) {
   const latest = useRef(p);
@@ -130,28 +127,32 @@ const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
   const routeList = p.routes?.routes;
   const current = routeList?.find((r) => r.path === p.route);
   const systemContext = useMemo(() => (current && routeList ? { route: current, routes: routeList } : null), [current, routeList]);
+  const tab = useView((s) => s.leftTab);
+  const width = useView((s) => s.leftWidth);
+  const collapsed = useView((s) => s.leftCollapsed);
+  const { setLeftTab, setLeftWidth, setLeftCollapsed } = useViewApi().getState();
   return (
     <Panel
       side="left"
       label="Sidebar"
       tabs={LEFT_TABS}
-      active={p.tab === "library" ? "components" : p.tab}
-      onTab={p.onTab}
-      width={p.width}
-      onWidth={p.onWidth}
-      collapsed={p.collapsed}
-      onCollapsed={p.onCollapsed}
+      active={tab === "library" ? "components" : tab}
+      onTab={setLeftTab}
+      width={width}
+      onWidth={setLeftWidth}
+      collapsed={collapsed}
+      onCollapsed={setLeftCollapsed}
       footer={p.footer}
     >
-      {p.tab === "components" || p.tab === "library" ? (
+      {tab === "components" || tab === "library" ? (
         <SystemView
           loadComponents={loadComponents}
           loadTokens={loadTokens}
           appUrl={appUrl ?? null}
           thumbnails={!!loadComponents}
           health={p.checkCount === undefined ? null : { off: p.checkCount, onOpen: p.onOpenCheck }}
-          view={p.tab === "library" ? "library" : "system"}
-          onView={(v) => p.onTab(v === "library" ? "library" : "components")}
+          view={tab === "library" ? "library" : "system"}
+          onView={(v) => setLeftTab(v === "library" ? "library" : "components")}
           library={
             loadComponents ? (
               <LibraryPanel
@@ -187,7 +188,7 @@ const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
           {...(p.planTokenRename && p.renameToken ? { planRename: p.planTokenRename, onRename: p.renameToken } : {})}
           {...(p.addToken ? { onAdd: p.addToken } : {})}
         />
-      ) : p.tab === "layers" ? (
+      ) : tab === "layers" ? (
         <LayersPanel
           tree={p.layerTree?.nodes ?? null}
           truncated={!!p.layerTree?.truncated}
@@ -205,7 +206,7 @@ const LeftPanelBody = memo(function LeftPanelBody(p: LeftPanelProps) {
         <>
           <div className="ip-pages-head">
             <span className="ip-t-title">Pages</span>
-            <button type="button" className="ip-icon-btn" aria-label="Back to Layers" title="Back to Layers" onClick={() => p.onTab("layers")}>
+            <button type="button" className="ip-icon-btn" aria-label="Back to Layers" title="Back to Layers" onClick={() => setLeftTab("layers")}>
               ×
             </button>
           </div>
