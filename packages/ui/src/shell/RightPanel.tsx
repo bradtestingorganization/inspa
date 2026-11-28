@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { AddLabel } from "../AddLabel.js";
 import type { InspaApi, SessionInfo, SessionSummary } from "../api.js";
+import { BlastRadius } from "../BlastRadiusStrip.js";
 import { BreakpointScopeRow } from "../BreakpointScopeRow.js";
 import type { CatalogDetail, ComponentView } from "../components.js";
 import { groupKey } from "../design.js";
@@ -219,6 +220,8 @@ export function RightPanel(p: RightPanelProps) {
       </div>
       {tab === "inspector" ? (
         <>
+          {/* Blast radius (#233): the other screens this edit changes, before it lands. */}
+          {!multiOn && <BlastRadius target={p.target} />}
           {p.quickDesign}
           {p.protoSlug && selection?.src && !multiOn && api.linkElement && (
             <PrototypeLink current={p.protoSlug} loadPrototypes={p.loadPrototypes} onLink={p.onLink} busy={busy || p.historyBusy} />

@@ -69,6 +69,7 @@ import { type BeforeShot, CanvasPeek } from "./CanvasChanged.js"; // #1369
 import { FlowReportSheet, type ReportChecks } from "./FlowReport.js"; // #1379
 import { CanvasFlows } from "./CanvasFlows.js";
 import { CanvasScreens, samePage } from "./CanvasScreens.js"; // #145: the screens layer
+import { useCanvasScreenSrcs } from "./canvasScreenSrcs.js"; // #233: the blast radius
 import { SystemCanvas, type SystemRun, type SystemTokensApi } from "./SystemCanvas.js"; // the Design system page
 import { type CanvasPage, pageOf, type SystemTarget, targetDetail, targetLabel, withPage } from "./systemCanvasModel.js";
 import { type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
@@ -873,6 +874,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (at) openEditor(s, at);
     else openEditor(s);
   };
+  // Blast radius (#233): what each screen's page renders, its name and thumbnail, for the focused editor's Design panel.
+  useCanvasScreenSrcs({
+    screens: doc.screens,
+    frames,
+    hostedId: hosting?.id ?? null,
+    title: screenTitle,
+    shot: (s) =>
+      shotUrl && appUrl && s.branch !== "main"
+        ? shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: null, v: `${SHOT_BOOT}-${reloadKey}` })
+        : null,
+    // Focused already (the strip is in the focused editor): switch the editor to that screen; the camera flies there.
+    focus: (s) => (hosting ? openEditor(s) : onOpen(s)),
+  });
   /** Focus starts: remember where the camera was (Esc flies back there) and quiet the rest of the canvas. */
   const beginFocus = (s: Screen) => {
     flewFrom.current = flying.current ?? camRef.current;

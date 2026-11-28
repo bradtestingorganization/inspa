@@ -24,6 +24,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App, type AppProps, type BoardState } from "./App.js";
+import { ScreenSrcsScope } from "./stores/screenSrcs.js";
 import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
 import { createApi, recipeText, resolveAppUrl, type AppRoute, type InspaApi, type ProposalInfo, type Recipe, type SessionAction, type SessionInfo } from "./api.js";
 import { screenTitles } from "./changeScope.js";
@@ -123,7 +124,10 @@ function zoomHosted(c: Camera, pct: number): Camera {
 export function Home(props: HomeProps) {
   return (
     <ViewScope>
-      <HomeView {...props} />
+      {/* What each screen's page renders (#233): the canvas writes it, the focused editor's blast radius reads it. */}
+      <ScreenSrcsScope>
+        <HomeView {...props} />
+      </ScreenSrcsScope>
     </ViewScope>
   );
 }
