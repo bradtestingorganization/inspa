@@ -1,30 +1,30 @@
-/* The agent at work: the run strip above the dock and the live mark on badges. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* The agent at work: the run strip above the dock and the live mark on badges. Moved from ink-v8.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* ---------- The agent at work (Ink v8, the prototype's #strip, comet and shimmer) ----------
    A running edit is one strip just above the dock's bar (RunStrip.tsx): the live mark, the step (it shimmers, spark.css),
    the time, what waits, Cancel. The composer under it carries the comet (spark.css). On the canvas home the strip is the
    dock's own child, after the bar in the DOM, so it is ordered first. */
 .ip-strip {
-  display: inline-flex; align-items: center; gap: var(--ip-space-8); flex: none; box-sizing: border-box; max-width: 100%; height: var(--ip-bar);
-  padding: 0 var(--ip-space-4) 0 var(--ip-space-12); color: var(--ip-text); white-space: nowrap;
-  background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+  display: inline-flex; align-items: center; gap: var(--space-8); flex: none; box-sizing: border-box; max-width: 100%; height: var(--ip-bar);
+  padding: 0 var(--space-4) 0 var(--space-12); color: var(--ink); white-space: nowrap;
+  background: var(--paper); border-radius: var(--r-3); box-shadow: var(--sh-2);
 }
 .ip-dock > .ip-strip { order: -1; }
 .ip-strip > .ip-live { flex: none; }
 .ip-strip-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ip-strip-timer { flex: none; font-variant-numeric: tabular-nums; color: var(--ip-muted); }
-.ip-strip-badge { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); background: var(--ip-fill); border-radius: var(--ip-radius-sm); }
+.ip-strip-timer { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
+.ip-strip-badge { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ink-2); background: var(--fill); border-radius: var(--r-1); }
 .ip-strip-btn {
-  display: inline-flex; align-items: center; flex: none; height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font: inherit; font-size: var(--ip-fs-xs); font-weight: 500;
-  color: var(--ip-text-2); background: transparent; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+  display: inline-flex; align-items: center; flex: none; height: var(--control-sm); padding: 0 var(--space-8); font: inherit; font-size: var(--ip-fs-xs); font-weight: 500;
+  color: var(--ink-2); background: transparent; border: 0; border-radius: var(--r-2); cursor: pointer;
 }
-.ip-strip-btn:hover { color: var(--ip-text); background: var(--ip-hover); }
+.ip-strip-btn:hover { color: var(--ink); background: var(--ip-hover); }
 .ip-strip-btn:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 /* Badges that say the agent is on something carry the live mark: an option's Running, a file of a parallel edit. */
-.ip-tile-state:has(> .ip-live) { display: inline-flex; align-items: center; gap: var(--ip-space-4); padding-left: var(--ip-space-4); }
+.ip-tile-state:has(> .ip-live) { display: inline-flex; align-items: center; gap: var(--space-4); padding-left: var(--space-4); }
 .ip-group:has(> .ip-live) { align-items: center; }
 .ip-group > .ip-live { width: 12px; height: 12px; }
 /* A tile clips its preview: its comet runs just inside the edge. */
 .ip-tile-preview--pending::after, .ip-tile[data-regenerating]:not([data-regenerating="base"]) .ip-tile-preview::after { inset: 0; }
-.ip-activity-spin { color: var(--ip-agent); }
+.ip-activity-spin { color: var(--agent); }
 /* Focus (the editor is the canvas zoomed in): the dock's bar takes a firmer edge over the darkened canvas. */
-.ip-center[data-focus] .ip-dockbar { box-shadow: 0 0 0 1px var(--ip-border-strong), var(--ip-shadow-md); }
+.ip-center[data-focus] .ip-dockbar { box-shadow: 0 0 0 1px var(--line-strong), var(--sh-2); }
