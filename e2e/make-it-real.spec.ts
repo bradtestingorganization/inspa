@@ -1,4 +1,4 @@
-// Playwright project `make-it-real` (derived from this file, see e2e/projects.mjs): Simple's way out (#136): Simple shows "Make it real" and no "Hand off", clicking it opens the hand-off sheet; Pro shows "Hand off" and no "Make it real"; the canvas bar follows the same choice; starts `inspa` itself
+// Playwright project `make-it-real` (derived from this file, see e2e/projects.mjs): Simple's way out (#136): Simple shows "Make it real" and no "Hand off", clicking it opens the hand-off sheet in plain words (no files, no diff); Pro shows "Hand off" and no "Make it real"; the canvas bar follows the same choice; starts `inspa` itself
 //
 // E2E with the fake agent on a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under
 // examples/). One inspector edit gives the session a change, so both ways out are enabled; nothing is handed off.
@@ -74,15 +74,35 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     await info.attach("topbar-simple", { body: await topbar.screenshot(), contentType: "image/png" });
     await expect(real).toBeEnabled();
     await real.click();
-    await expect(page.getByTestId("session-handoff")).toBeVisible();
+    const sheet = page.getByTestId("session-handoff");
+    await expect(sheet).toBeVisible();
+    // The same sheet, in plain words: a Make it real heading, no file list, no diff, no branch or pull request.
+    await expect(page.getByRole("dialog", { name: "Make it real" })).toBeVisible();
+    await expect(page.getByTestId("handoff-title")).toContainText("Make 1 change real");
+    await expect(page.getByTestId("handoff-files")).toHaveCount(0);
+    await expect(page.getByTestId("handoff-view-diff")).toHaveCount(0);
+    await expect(page.getByTestId("session-handoff-submit")).toHaveText("Make it real");
+    await expect(sheet.getByText("A developer gets every ticked change to review and build.", { exact: false })).toBeVisible();
+    await expect(page.getByTestId("handoff-title")).not.toContainText(/branch|pull request|\bPR\b/i);
+    // No file chips: the step's element is named plainly ("Button"), not "Button · src/…:33".
+    await expect(sheet.locator("code", { hasText: /\.tsx|src\// })).toHaveCount(0);
+    await expect(sheet.locator("code", { hasText: /^Button$/ })).toHaveCount(1);
     await info.attach("make-it-real-sheet", { body: await page.screenshot(), contentType: "image/png" });
   });
 
-  await test.step("back to Pro: Hand off again, at once", async () => {
+  await test.step("back to Pro: Hand off again, at once, and its sheet keeps the files", async () => {
     await page.keyboard.press("Escape");
+    await expect(page.getByTestId("session-handoff")).toHaveCount(0);
     await page.getByTestId("depth-switch").getByRole("button", { name: "Pro" }).click();
     await expect(page.getByTestId("topbar-handoff")).toBeVisible();
     await expect(page.getByTestId("topbar-make-it-real")).toHaveCount(0);
+    await page.getByTestId("topbar-handoff").click();
+    await expect(page.getByRole("dialog", { name: "Hand off this session" })).toBeVisible();
+    await expect(page.getByTestId("handoff-title")).toContainText("Hand off 1 change");
+    await expect(page.getByTestId("handoff-files")).toContainText(rel);
+    await expect(page.getByTestId("session-handoff-submit")).toHaveText("Hand off");
+    await info.attach("hand-off-sheet-pro", { body: await page.screenshot(), contentType: "image/png" });
+    await page.keyboard.press("Escape");
   });
 });
 
