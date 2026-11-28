@@ -19,7 +19,6 @@
  *   asset prefix, a custom server.
  * - `git`: `gitPreflight` (./launcher/git-preflight.ts, which never runs the macOS git stub), then the
  *   repository, uncommitted changes and the remote hand-off pushes to (its host only: a URL may hold a token).
- * - `old-name`: `findLegacySetup` (./legacy-project.ts): files still under the name before Inspa.
  *
  * Everything outside the process goes through {@link ProjectDoctorDeps}; tests pass fakes.
  */
@@ -37,7 +36,6 @@ import type { DoctorLine } from "./doctor-devserver.js";
 import { describeSupport, findSupport, supportLabel, supportVariant, UNTESTED, type ModeSupport } from "./doctor-support.js";
 import { gitPreflight, machineDeps, type GitPreflight } from "./launcher/git-preflight.js";
 import { detectPackageManager, findOnPath, installState, MANAGER_NAMES, type InstallState } from "./launcher/package-manager.js";
-import { findLegacySetup, type LegacySetupFinding } from "./legacy-project.js";
 import { listApps, nodeWorkspaceFs, type WorkspaceApp, type WorkspaceFs } from "./workspace/index.js";
 import { PickError, rememberedAppsPath, resolveApp, rootIsApp } from "./workspace/pick.js";
 
@@ -59,7 +57,6 @@ export interface ProjectDoctorDeps {
   onPath(name: string): string | null;
   /** Who answers at the project's expected port (`findRunningDevServer`), or null when it did not answer in time. */
   findServer(project: DetectedProject): Promise<FindResult | null>;
-  legacy(dir: string): LegacySetupFinding[];
   gitPreflight(dir: string): Promise<GitPreflight>;
   /** The running CLI's version ("0.0.0" in a checkout: not compared). */
   cliVersion: string;
@@ -121,7 +118,6 @@ export function nodeProjectDoctorDeps(runner: BoundedRunner, env: Record<string,
       const found = findRunningDevServer(project, { ...(port ? { ports: [port] } : {}), timeoutMs: ms - 100, owners }).catch(() => null);
       return Promise.race([found, timeout]);
     },
-    legacy: findLegacySetup,
     // The launcher's check, its commands run within doctor's bounds.
     gitPreflight: (dir) =>
       gitPreflight(dir, {
@@ -515,18 +511,6 @@ async function checkGitRepo(dir: string, deps: ProjectDoctorDeps): Promise<Docto
   return ok("git", message);
 }
 
-// --- old name ---------------------------------------------------------------------------------------
-
-function checkOldName(dir: string, deps: ProjectDoctorDeps): DoctorLine {
-  const found = safe(() => deps.legacy(dir), []);
-  if (!found.length) return ok("old-name", "Nothing left over from before the product was renamed Inspa.");
-  return warn(
-    "old-name",
-    `Set up before the rename to Inspa: ${found.map((f) => `${f.file} (${f.found})`).join("; ")}.`,
-    found.map((f) => `${f.file}: ${f.fix}.`).join(" "),
-  );
-}
-
 // --- all of them ------------------------------------------------------------------------------------
 
 /** Folders a command's path is shown in full from: the system's and the usual package managers' own. */
@@ -594,7 +578,6 @@ export async function runProjectChecks(cwd: string, deps: ProjectDoctorDeps, opt
   }
   const dir = mono.dir ?? cwd;
   lines.push(await gitLine);
-  lines.push(checkOldName(dir, deps));
 
   // A dev script or a config can hold a secret (`API_KEY=... vite`): nothing is printed without redaction.
   const redact = doctorRedactor(dir, deps.fs, deps.env);

@@ -24,7 +24,6 @@
  * Not for the browser: ./config-rules.ts reads the config file (node:fs).
  */
 
-import { LEGACY_NAME } from "../legacy-names.js";
 import { CHECK_KINDS, judgeFinding, type LoadedCheckRules, type RuleSeverity } from "./config-rules.js";
 
 export * from "./config-rules.js";
@@ -47,8 +46,7 @@ export interface IgnoreDirective {
   to: number;
 }
 
-// Also the pre-rename spelling (LEGACY_NAME, legacy-names.ts), still found in user code (#1641).
-const DIRECTIVE = new RegExp(String.raw`(?:\/\/|\/\*)\s*(?:inspa|${LEGACY_NAME})-ignore-(next-line|line)(?![\w-])([^\n]*)`);
+const DIRECTIVE = /(?:\/\/|\/\*)\s*inspa-ignore-(next-line|line)(?![\w-])([^\n]*)/;
 
 /** How far a JSX opening tag is followed when looking for its end. */
 const MAX_TAG_LINES = 80;
@@ -98,7 +96,7 @@ function tagEnd(lines: readonly string[], index: number): number {
 
 /** Every `inspa-ignore-*` comment in a file, with the lines it covers. */
 export function parseIgnores(code: string): IgnoreDirective[] {
-  if (!code.includes("inspa-ignore-") && !code.includes(`${LEGACY_NAME}-ignore-`)) return [];
+  if (!code.includes("inspa-ignore-")) return [];
   const lines = code.split(/\r?\n/);
   const out: IgnoreDirective[] = [];
   lines.forEach((text, i) => {

@@ -8,7 +8,6 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { walkProjectFiles } from "./context.js";
-import { LEGACY_CONFIG_FILE } from "./legacy-names.js";
 
 export interface TokenRef {
   /** Relative to the project root, POSIX. */
@@ -25,7 +24,7 @@ const SOURCE_EXT = new Set([
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts",
   ".vue", ".svelte", ".astro", ".html", ".mdx", ".json",
 ]);
-const SKIP_FILES = new Set(["package.json", "package-lock.json", "tsconfig.json", "inspa.config.json", LEGACY_CONFIG_FILE]);
+const SKIP_FILES = new Set(["package.json", "package-lock.json", "tsconfig.json", "inspa.config.json"]);
 const MAX_FILE_BYTES = 512 * 1024;
 
 /** Defaults for one scan. */
