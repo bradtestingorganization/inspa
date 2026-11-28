@@ -1,6 +1,7 @@
 /**
  * Component proposals (Ink's Scratch rule; core's proposals.ts): Make component writes a proposal
- * in `.inspa/proposals/` instead of the repo, and Promote is the one way it becomes code.
+ * as a draft in `inspa/drafts/<kebab>/` (#28) instead of the app's source, and Promote is the one
+ * way it becomes code.
  *
  *   GET  /api/proposals                              → { proposals: ProposalInfo[] }
  *   POST /api/proposals { src, name, route? }        → { ok, proposal, files, message, step }
@@ -13,7 +14,7 @@
  * No agent runs here: create is core's deterministic extraction written to the proposal file,
  * and promote finds the markup again and swaps it. Iterating a proposal (Add variant) is an
  * ordinary agent edit (`POST /api/edit`) on its file. Each write is one session step (the session
- * tracks `.inspa/proposals` like prototypes, and the handoff leaves the folder out), so Undo
+ * tracks `inspa/drafts/` like any file, and the handoff leaves every draft out), so Undo
  * works; only Promote's step changes the app. Refusals answer 422 `{ ok: false, reason, error }`
  * (`invalid-name`, `exists`, `not-found`, `moved`, `unsafe`, `invalid`); busy is 409.
  */
@@ -138,7 +139,7 @@ export function createProposalsApi(opts: EditApiOptions) {
       if (path === "/api/proposals") {
         const src = str(o, "src");
         const name = str(o, "name");
-        return step(res, { prompt: `Proposed <${name}> (scratch, not in the repo)`, summary: `Proposal ${name} in .inspa/proposals; the app's source is unchanged`, component: name, ...(route ? { route } : {}) }, async () => {
+        return step(res, { prompt: `Proposed <${name}> (a draft, not in the app)`, summary: `Proposal ${name} in inspa/drafts; the app's source is unchanged`, component: name, ...(route ? { route } : {}) }, async () => {
           const proposal = await createProposal(opts.root, { src, name });
           return { proposal, files: [proposal.proposalFile] };
         });
@@ -146,14 +147,14 @@ export function createProposalsApi(opts: EditApiOptions) {
       if (path === "/api/proposals/rename") {
         const name = str(o, "name");
         const to = str(o, "to");
-        return step(res, { prompt: `Renamed proposal <${name}> to <${to}>`, summary: "Scratch only", component: to }, async () => {
+        return step(res, { prompt: `Renamed proposal <${name}> to <${to}>`, summary: "Drafts only", component: to }, async () => {
           const proposal = await renameProposal(opts.root, name, to);
           return { proposal, files: [proposal.proposalFile] };
         });
       }
       if (path === "/api/proposals/discard") {
         const name = str(o, "name");
-        return step(res, { prompt: `Discarded proposal <${name}>`, summary: "Scratch only; the app's source never changed", component: name }, async () => {
+        return step(res, { prompt: `Discarded proposal <${name}>`, summary: "Drafts only; the app's source never changed", component: name }, async () => {
           await discardProposal(opts.root, name);
           return { name, files: [] as string[] };
         });

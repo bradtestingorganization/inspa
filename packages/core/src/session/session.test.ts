@@ -150,13 +150,13 @@ describe("sessions", () => {
     expect(read(SP)).toBe("export const color = 'red1';\n");
   });
 
-  it("records a prototype screen deleted with its whole folder (#657)", async () => {
-    const proto = ".inspa/prototypes/billing.tsx";
-    mkdirSync(join(root, ".inspa/prototypes"), { recursive: true });
+  it("records a prototype screen (a draft, #28) deleted with its whole folder (#657)", async () => {
+    const proto = "inspa/drafts/billing/A.tsx";
+    mkdirSync(join(root, "inspa/drafts/billing"), { recursive: true });
     write(proto, "export default function Billing() { return null; }\n");
     await checkpoint(s, { kind: "prompt", prompt: "billing screen" });
     expect((await stepDiff(s, 1)).map((d) => [d.file, d.status])).toEqual([[proto, "added"]]);
-    rmSync(join(root, ".inspa/prototypes"), { recursive: true });
+    rmSync(join(root, "inspa/drafts"), { recursive: true });
     await checkpoint(s, { kind: "manual" });
     expect((await stepDiff(s, 2)).map((d) => [d.file, d.status])).toEqual([[proto, "deleted"]]);
     expect(await undo(s)).toBe(true);

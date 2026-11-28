@@ -43,6 +43,17 @@ describe("countUncommittedFiles (#192)", () => {
     expect(await countUncommittedFiles(path.join(repo, "app"))).toBe(3);
   });
 
+  it("ignores drafts in inspa/drafts/ (#28): every option gets them", async () => {
+    mkdirSync(path.join(repo, "inspa", "drafts", "welcome"), { recursive: true });
+    writeFileSync(path.join(repo, "inspa", "README.md"), "x\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "workspace");
+    writeFileSync(path.join(repo, "inspa", "drafts", "welcome", "A.tsx"), "x\n");
+    expect(await countUncommittedFiles(repo)).toBe(0);
+    writeFileSync(path.join(repo, "inspa", "README.md"), "changed\n");
+    expect(await countUncommittedFiles(repo)).toBe(1);
+  });
+
   it("uncommittedNote reads naturally", () => {
     expect(uncommittedNote(0)).toBeUndefined();
     expect(uncommittedNote(1)).toBe("Your uncommitted changes in 1 file are not included (variants start from HEAD).");
