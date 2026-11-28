@@ -30,12 +30,4 @@ export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/launcher/pull/prepare",
   "/api/launcher/pull/trust",
   "/api/launcher/repos",
-  "/api/proposals",
-  "/api/proposals/*",
-  "/api/proposals/discard",
-  "/api/proposals/matches",
-  "/api/proposals/promote",
-  "/api/proposals/rename",
-  "/api/scratch/images",
-  "/api/scratch/images/*",
 ];
