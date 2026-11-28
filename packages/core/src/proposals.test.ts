@@ -9,6 +9,7 @@ import {
   listProposals,
   promoteProposal,
   promotedSource,
+  proposalDraftFolders,
   proposalMatches,
   readProposalModule,
   renameProposal,
@@ -106,6 +107,40 @@ describe("component proposals", () => {
     await expect(createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "StatusPill" })).rejects.toMatchObject({ reason: "exists" });
     await expect(createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "StatusCell" })).rejects.toMatchObject({ reason: "exists" });
     await expect(createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "cell" })).rejects.toMatchObject({ reason: "invalid-name" });
+  });
+
+  it("refuses a name with no draft folder: its kebab folder would be over 64 characters (#28)", async () => {
+    const src = `${FILE}:${at(TABLE, "<td>")}`;
+    // 33 two-letter words: 66 characters in PascalCase, a 98-character folder in kebab case.
+    const long = "Ab".repeat(33);
+    await expect(createProposal(root, { src, name: long })).rejects.toMatchObject({ reason: "invalid-name", message: expect.stringContaining("at most 64 characters") });
+    // 64 characters of folder is still fine: `Ab` × 21 + `A` is `ab-ab-…-ab-a`, 64 characters.
+    const fits = `${"Ab".repeat(21)}A`;
+    expect((await createProposal(root, { src, name: fits })).name).toBe(fits);
+    expect([...proposalDraftFolders(root).keys()]).toEqual([`${"ab-".repeat(21)}a`]);
+    await expect(renameProposal(root, fits, long)).rejects.toMatchObject({ reason: "invalid-name" });
+    expect(listProposals(root).map((p) => p.name)).toEqual([fits]);
+    expect(await read(FILE)).toBe(TABLE);
+  });
+
+  it("refuses a name whose draft folder another proposal or a screen draft has (#28)", async () => {
+    const src = `${FILE}:${at(TABLE, "<td>")}`;
+    await createProposal(root, { src, name: "HtmlBox" });
+    expect(proposalDraftFolders(root)).toEqual(new Map([["html-box", "HtmlBox"]]));
+    // `HTMLBox` is `html-box` too.
+    await expect(createProposal(root, { src, name: "HTMLBox" })).rejects.toMatchObject({ reason: "exists" });
+    // Renaming another proposal onto the folder is refused; renaming the folder's own proposal is not.
+    await createProposal(root, { src, name: "StatusCell" });
+    await expect(renameProposal(root, "StatusCell", "HTMLBox")).rejects.toMatchObject({ reason: "exists" });
+    expect((await renameProposal(root, "HtmlBox", "HtmlBoxWide")).name).toBe("HtmlBoxWide");
+    expect(proposalDraftFolders(root)).toEqual(new Map([["html-box-wide", "HtmlBoxWide"], ["status-cell", "StatusCell"]]));
+
+    // A + New screen called `pill-cell` has the folder `PillCell` would get.
+    await mkdir(join(root, ".inspa/prototypes"), { recursive: true });
+    await writeFile(join(root, ".inspa/prototypes/pill-cell.tsx"), "export default () => null;\n");
+    await expect(createProposal(root, { src, name: "PillCell" })).rejects.toMatchObject({ reason: "exists", message: expect.stringContaining("pill-cell") });
+    await expect(renameProposal(root, "StatusCell", "PillCell")).rejects.toMatchObject({ reason: "exists" });
+    expect(listProposals(root).map((p) => p.name)).toEqual(["HtmlBoxWide", "StatusCell"]);
   });
 
   it("rename moves the files and renames the component and its props type", async () => {
