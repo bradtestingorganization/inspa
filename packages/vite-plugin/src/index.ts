@@ -14,6 +14,7 @@ import { previewDecision, previewLogLine } from "./preview-env.js";
 import { stampJsx } from "./transform.js";
 import { pluginRevStatement } from "./overlay/runtime-source/plugin-revs.js";
 import { injectClientIntoHtml } from "./ssr-html.js";
+import { watchTrailingChanges } from "./trailing-change.js";
 import { HOT_UPDATE_MESSAGE, parseDataStates, PROTOCOL_VERSION, type DataStates } from "./overlay/protocol.js";
 import { HOT_UPDATE_EVENT } from "./overlay/style-sync.js";
 import {
@@ -271,6 +272,11 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
     },
 
     configureServer(server) {
+      // #109: a change the watcher's throttle drops (a second write within 50 ms) still hot-reloads (./trailing-change.ts).
+      if (enabled) {
+        const stopTrailing = watchTrailingChanges(server.watcher);
+        server.httpServer?.once("close", stopTrailing);
+      }
       // Server-rendered pages (#1631): React Router 7, Remix and the like render the document
       // themselves and never call transformIndexHtml, so the client tag is put into their HTML here.
       if (enabled && options.injectClient !== false) {
