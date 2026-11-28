@@ -37,8 +37,11 @@ test("Simple hides the Layers tab and the terminal and asks for ×3; Pro shows t
   await expect(layersTab).toBeVisible();
   await expect(x3).toHaveAttribute("aria-pressed", "false");
   await page.locator("body").click({ position: { x: 1, y: 1 } });
+  const terminal = page.getByTestId("topbar-terminal");
+  await expect(terminal).toHaveAttribute("aria-pressed", "false");
   await page.keyboard.press("ControlOrMeta+Backquote");
   await expect(page.getByTestId("activity")).toBeVisible();
+  await expect(terminal).toHaveAttribute("aria-pressed", "true");
   await info.attach("editor-pro", { body: await page.screenshot(), contentType: "image/png" });
 
   await sw.getByRole("button", { name: "Simple" }).click();
@@ -46,6 +49,7 @@ test("Simple hides the Layers tab and the terminal and asks for ×3; Pro shows t
   await expect(layersTab).toHaveCount(0);
   await expect(sidebar.getByRole("tab", { name: "System" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("activity")).toHaveCount(0);
+  await expect(terminal).toHaveCount(0);
   await expect(x3).toHaveAttribute("aria-pressed", "true");
   await expect(x3).toHaveAttribute("data-value", "3");
   await info.attach("editor-simple", { body: await page.screenshot(), contentType: "image/png" });
@@ -54,6 +58,13 @@ test("Simple hides the Layers tab and the terminal and asks for ×3; Pro shows t
   await expect(layersTab).toBeVisible();
   await expect(page.getByTestId("activity")).toBeVisible();
   await expect(x3).toHaveAttribute("aria-pressed", "false");
+  // The top bar's Terminal button (QA note on #83) toggles the same pane as ⌘`.
+  await expect(terminal).toHaveAttribute("aria-pressed", "true");
+  await terminal.click();
+  await expect(page.getByTestId("activity")).toHaveCount(0);
+  await expect(terminal).toHaveAttribute("aria-pressed", "false");
+  await terminal.click();
+  await expect(page.getByTestId("activity")).toBeVisible();
 });
 
 test("Simple hides the diff buttons of an edit (History, the thread, the result's View changes); Pro shows them again", async ({ page }, info) => {

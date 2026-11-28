@@ -7,7 +7,7 @@ import { Menu } from "./Menu.js";
 import { Icon } from "../Icon.js";
 import { statusOf } from "../Workspace.js";
 import { AgentFailurePop, failureLabel, type LiveFailure } from "../AgentFailure.js";
-import { DepthSwitch } from "../modes/index.js";
+import { DepthGate, DepthSwitch } from "../modes/index.js";
 
 export interface TopBarProps {
   /** The project's name, the first crumb (Ink v8). */
@@ -259,6 +259,7 @@ export function TopBar(p: TopBarProps) {
       <DepthSwitch />
       <span id="ip-view-slot" className="ip-view-slot" />
       {p.settings}
+      {p.onActivity && <TerminalButton open={!!p.activityOpen} onToggle={p.onActivity} />}
       {p.share}
       <button
         type="button"
@@ -282,6 +283,31 @@ export function TopBar(p: TopBarProps) {
         ) : null}
       </button>
     </header>
+  );
+}
+
+/**
+ * The agent's terminal (master doc, "Ask the agent": a "Terminal ⌃`" button): a quiet button before Share that shows or hides
+ * the activity pane, as ⌘`/Ctrl+` does. Pro only (#53): Simple hides the terminal and its button
+ * (`useDepthFlags().terminal`).
+ */
+export function TerminalButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const keys = formatKeys(shortcutKeys("activity"));
+  return (
+    <DepthGate flag="terminal">
+      <button
+        type="button"
+        className="ip-toggle ip-topbar-terminal"
+        data-testid="topbar-terminal"
+        aria-pressed={open}
+        title={`${open ? "Hide" : "Show"} the agent's activity (${keys})`}
+        onClick={onToggle}
+      >
+        <Icon name="terminal" />
+        <span>Terminal</span>
+        <kbd className="ip-kbd" aria-hidden="true">{keys}</kbd>
+      </button>
+    </DepthGate>
   );
 }
 

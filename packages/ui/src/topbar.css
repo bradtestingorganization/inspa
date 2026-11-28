@@ -37,3 +37,8 @@
 .ip-toggle {
   white-space: nowrap;
 }
+/* The terminal button (master doc "Ask the agent": a quiet "Terminal ⌃`" before Share): pressed while the activity pane is open. */
+.ip-topbar-terminal.ip-topbar-terminal { height: var(--ip-control-md); padding: 0 var(--ip-space-8); gap: var(--ip-space-6); font-size: var(--ip-fs-sm); color: var(--ip-text-2); background: transparent; box-shadow: none; }
+.ip-topbar-terminal.ip-topbar-terminal:not(:disabled):hover,
+.ip-topbar-terminal.ip-topbar-terminal[aria-pressed="true"] { color: var(--ip-text); background: var(--ip-hover); }
+.ip-topbar-terminal .ip-kbd { color: var(--ip-muted); }
