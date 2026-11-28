@@ -12,6 +12,8 @@ playwright/.cache/
 # Temp demo copies made by e2e/edit-loop.spec.ts
 examples/.e2e-*/
 .build-lock/
+# Turborepo's run logs (its cache is in node_modules/.cache/turbo, turbo.json)
+.turbo/
 # agent worktrees
 .claude/worktrees/
 __pycache__/

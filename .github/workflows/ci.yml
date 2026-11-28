@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+# `npm run build` and `npm run typecheck:built` run through Turborepo (turbo.json, #8); no usage data leaves the runner.
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
 # A new push to a PR replaces that PR's running check. Pushes to main are never cancelled: every commit on main
 # gets its own verdict (cancelling them left main with nothing but cancelled runs).
 concurrency:
@@ -28,10 +32,11 @@ jobs:
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - run: git config --global user.name ci && git config --global user.email ci@localhost
       - run: npm ci --no-audit --no-fund
-      # The incremental caches (TypeScript build info, ESLint's content cache, vitest's timings), restored after
-      # `npm ci` because it empties node_modules. Saved under the lockfile and a hash of the sources; a miss falls
-      # back to the newest entry for the same lockfile, then to any. A stale entry is safe: tsc and ESLint compare
-      # file contents, and scripts/tsc-cached.mjs drops a build's info when its output folder is missing, so the
+      # The incremental caches (TypeScript build info, ESLint's content cache, vitest's timings, Turborepo's task
+      # cache), restored after `npm ci` because it empties node_modules. Saved under the lockfile and a hash of the
+      # sources; a miss falls back to the newest entry for the same lockfile, then to any. A stale entry is safe: tsc,
+      # ESLint and turbo compare file contents (a turbo hit restores what a build of the same inputs emitted, with its
+      # tsc build info), and scripts/tsc-cached.mjs drops a build's info when its output folder is missing, so the
       # emitting builds still run cold on a fresh checkout. Warm: lint about 1 s instead of 27 s.
       - uses: actions/cache@v4
         with:
@@ -39,7 +44,7 @@ jobs:
             node_modules/.cache
             node_modules/.vite/vitest
             examples/*/node_modules/.cache
-          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js') }}
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
           restore-keys: |
             check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             check-${{ runner.os }}-

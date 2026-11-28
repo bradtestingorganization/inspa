@@ -124,9 +124,17 @@ test("the Screens sidebar: Add, row actions, section and flow rows, keyboard, co
 
     await more(page, "s1", "Link to the next screen");
     await expect(page.getByTestId("canvas-linking")).toContainText("Home");
+    // "Esc cancels", wherever focus is: here it is on the outline row's More trigger, outside the canvas space (#15).
     await page.keyboard.press("Escape");
-    // Esc reaches the canvas only when it has focus: Cancel always works.
-    if (await page.getByTestId("canvas-linking").isVisible()) await page.getByTestId("canvas-linking").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("canvas-linking")).toHaveCount(0);
+    // Link from the screen header's ⋯ menu closes the menu, and one Esc cancels the Link (QA on #90).
+    const header = page.locator('[data-testid="canvas-screen"][data-screen="s1"]');
+    await header.hover();
+    await page.getByTestId("screen-more-s1").click();
+    await header.getByRole("button", { name: "Link Home to the next screen" }).click();
+    await expect(page.getByTestId("canvas-linking")).toContainText("Home");
+    await expect(page.getByTestId("screen-more-s1")).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Escape");
     await expect(page.getByTestId("canvas-linking")).toHaveCount(0);
 
     await more(page, "s1", "Duplicate");

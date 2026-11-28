@@ -12,6 +12,7 @@ import { directEditCommands } from "./direct-edits.js";
 import { inspectorWriteCommands } from "./inspector-writes.js";
 import { launcherCommands } from "./launcher.js";
 import { presenceCommands } from "./presence.js";
+import { projectCommands } from "./project.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
 import { tokensCommands } from "./tokens.js";
@@ -30,6 +31,7 @@ export * from "./variants.js";
 export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
 export * from "./presence.js";
+export * from "./project.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -43,6 +45,7 @@ export const COMMANDS: readonly Command[] = [
   ...directEditCommands,
   ...inspectorWriteCommands,
   ...presenceCommands,
+  ...projectCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

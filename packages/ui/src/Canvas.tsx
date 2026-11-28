@@ -58,8 +58,9 @@ import type { AppRoute } from "./api.js";
 import { addRoutesGrouped, examplesFromLinks, flowsFromLinks, missingPages, type PageLinks, removeSectionAndScreens, routePath, routesNeedingExample, tidyCanvas } from "./canvasAutoLayout.js";
 import { type FirstRunInfo, FirstRunBar, LinkScan } from "./CanvasFirstRun.js";
 import { CanvasOutline } from "./CanvasOutline.js";
-import { CANVAS_TRANSIENT, useView, useViewApi } from "./stores/viewStore.js";
+import { CANVAS_TRANSIENT, useView, useViewApi, useViewEffect } from "./stores/viewStore.js";
 import { CanvasMarquee } from "./CanvasMarquee.js";
+import { CanvasSectionDraft } from "./CanvasSectionDraft.js";
 import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentDrag, readComponentDrag } from "./CanvasComponentNode.js"; // #1377
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
@@ -404,11 +405,11 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     );
   };
   // The canvas's view store (#15): the camera, the screen settings popover, the left bar's tab, the ⌘K palette, and the
-  // canvas's transient view state (the marquee, a rename, a Link, Present and a flow's Report).
+  // canvas's transient view state (the marquee, the Section tool's draft, a rename, a Link, Present and a flow's Report).
   const viewApi = useViewApi();
   const {
     setCamera: onCamera, setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette,
-    setMarquee, setRenaming, setLinkFrom, setPresenting, setReportFor,
+    setMarquee, setSectionDraft, setRenaming, setLinkFrom, setPresenting, setReportFor,
   } = viewApi.getState();
   // That transient state lives only while the canvas does, as its `useState` did: a trip to the full editor or a
   // component view unmounts the canvas, and it comes back with nothing renaming, linking or presenting.
@@ -494,9 +495,11 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const [drag, setDrag] = useState<{ ids: string[]; section?: string; scratch?: string[]; dx: number; dy: number } | null>(null);
   /** A section being resized by its handles, shown at this box (the Canvas grouping docs page). */
   const [resizing, setResizing] = useState<{ id: string; box: Bounds } | null>(null);
-  /** The Section tool (Shift+S): a drag on the canvas draws a section; `sectionDraft` is the box being drawn. */
+  /**
+   * The Section tool (Shift+S): a drag on the canvas draws a section. The box being drawn is the view store's
+   * `sectionDraft`, which only `CanvasSectionDraft` reads: drawing one never renders the canvas (#15).
+   */
   const [sectionTool, setSectionTool] = useState(false);
-  const [sectionDraft, setSectionDraft] = useState<Bounds | null>(null);
   /**
    * The layout as shown (the Canvas grouping docs page): a drag or resize applied through the same model function its drop
    * runs, so the sections' boxes and what they hold move in the same frame and the preview is what the drop does.
@@ -1573,7 +1576,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       setMarquee(null);
     }
     if (g?.kind === "section") {
-      const r = sectionDraft;
+      const r = viewApi.getState().sectionDraft;
       setSectionDraft(null);
       setSectionTool(false);
       if (r) {
@@ -1659,6 +1662,22 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       setRenaming(sel.id);
     } else if (!e.metaKey && !e.ctrlKey && !e.altKey && zoomKey(e)) e.preventDefault();
   };
+
+  // The Link banner says "Esc cancels", wherever focus is (#15): Link is picked from an outline row's or a screen's
+  // ⋯ menu, which keep focus outside the canvas space. An open menu takes its Esc first (it stops it in capture), and
+  // a field being typed in keeps it; Esc on the canvas space is handled by `onKeyDown` above.
+  useViewEffect(
+    (s) => !!s.linkFrom,
+    () => {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== "Escape" || e.defaultPrevented || isTyping(e.target) || hostedRef.current) return;
+        setLinkFrom(null);
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    },
+    [],
+  );
 
   // ---- Flows and Present (#331) ----
   const finishLink = (to: string) => {
@@ -2272,13 +2291,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
               change(resizeSection(doc, id, box));
             }}
           />
-          {sectionDraft && (
-            <div
-              className="ip-section-draft"
-              data-testid="section-draft"
-              style={{ left: Math.min(sectionDraft.x, sectionDraft.x + sectionDraft.w), top: Math.min(sectionDraft.y, sectionDraft.y + sectionDraft.h), width: Math.abs(sectionDraft.w), height: Math.abs(sectionDraft.h) }}
-            />
-          )}
+          <CanvasSectionDraft />
           {/* Hidden by CSS (canvas-home.css) while the camera moves or a screen is focused, and here when zoomed out past reading. */}
           <svg className="ip-flow-arrows" aria-hidden="true" width="1" height="1" data-testid="flow-arrows" data-far={cam.zoom < MIN_LIVE_ZOOM ? "" : undefined}>
             <defs>
@@ -2438,9 +2451,10 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                     aria-label={`Link ${screenTitle(s)} to the next screen`}
                     title="Draw an arrow to the screen that comes next in a flow"
                     aria-pressed={linkFrom === s.id}
+                    // Picking Link closes the menu (#15): the next click picks a screen, and Esc cancels it.
+                    data-menu-close=""
                     onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    onClick={() => {
                       setLinkFrom((cur) => (cur === s.id ? null : s.id));
                     }}
                   >
