@@ -53,6 +53,16 @@
   --note: #c2410c;
   --note-soft: rgba(194, 65, 12, 0.1);
   --component: #6d28d9;
+  /* Canvas kit (#24, @inspa/kit/canvas.css): drawn over the user's app, so the same in both themes. The spark's
+     resting ring under the comet; measurements and the padding they show; the fixed set of teammate colours, one per
+     person in the room (cursor, their selection, their avatar), in the master doc's order. */
+  --spark-rest: rgba(190, 24, 93, 0.1);
+  --measure: #e2366f;
+  --measure-soft: rgba(226, 54, 111, 0.14);
+  --person-1: #0e9f6e;
+  --person-2: #0e7490;
+  --person-3: #b45309;
+  --person-4: #6d28d9;
 
   /* Type: Studio. Sans for everything, the serif italic for one word of emphasis in marketing only, mono for code,
      paths, tokens and numbers that line up. Each step: size / line height (and tracking where the doc sets one). */

@@ -2,7 +2,7 @@
   "name": "@inspa/kit",
   "version": "0.2.0",
   "private": true,
-  "description": "inspa design-system kit: the Studio fonts today; the tokens and Base UI components follow (docs/architecture.md).",
+  "description": "inspa design-system kit: the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) today; the tokens and Base UI components follow (docs/architecture.md).",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "engines": {
@@ -10,10 +10,12 @@
   },
   "exports": {
     "./package.json": "./package.json",
-    "./fonts.css": "./fonts.css"
+    "./fonts.css": "./fonts.css",
+    "./canvas.css": "./canvas.css"
   },
   "files": [
-    "fonts.css"
+    "fonts.css",
+    "canvas.css"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

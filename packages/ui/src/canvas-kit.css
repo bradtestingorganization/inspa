@@ -1,0 +1,4 @@
+/* The canvas kit (#24): selection and handles, the component chip, hover and measure, the agent's spark comet,
+   teammate cursors and comment pins, drawn on the inspa tokens. The rules live in @inspa/kit so Cloud draws the same
+   kit; this file only brings them into the editor's sheet, after tokens.css. */
+@import "@inspa/kit/canvas.css";
