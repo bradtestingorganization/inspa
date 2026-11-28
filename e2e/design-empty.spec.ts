@@ -3,7 +3,7 @@
 // E2E for the empty Design tab (#146; master doc › Canvas screens › C03, right pane "Design"), with the fake agent:
 // a throwaway copy of the demo gets one off-token padding (13px on the page title, as in audit-check.spec.ts), so
 // the screen's design check has something to count. With nothing selected the Design tab says so, lists the
-// project's Tokens, Components and Agent (rows the server can't tell, such as Framework today, are left out), and
+// project's Framework, Styling, Tokens, Components and Agent (a row the server can't tell is left out), and
 // its Design check card shows the chip's number; Review opens the chip's popover. Selecting an element replaces
 // the empty state with the Inspector, and clearing the selection brings it back.
 //
@@ -69,9 +69,9 @@ test("nothing selected: the Design tab shows the project and the design check, a
     expect(Number(await row("Components").textContent())).toBeGreaterThan(0);
     // INSPA_AGENT=fake: the provider each run uses.
     await expect(row("Agent")).toHaveText("Fake agent", { timeout: 20_000 });
-    // Not Tailwind, and the server doesn't name the framework or the styling yet: no guessed rows.
-    await expect(empty.locator('[data-row-label="Framework"]')).toHaveCount(0);
-    await expect(empty.locator('[data-row-label="Styling"]')).toHaveCount(0);
+    // The server names the framework and the styling from the project's files (#165, GET /api/config).
+    await expect(row("Framework")).toHaveText("Vite + React", { timeout: 20_000 });
+    await expect(row("Styling")).toHaveText("Plain CSS", { timeout: 20_000 });
   });
 
   await test.step("the Design check card counts what the chip counts, by kind", async () => {

@@ -61,9 +61,11 @@ beforeAll(() => {
       `}`,
     ].join("\n"),
   );
-  // Ignored: tests and node_modules.
+  // Ignored: tests, node_modules and drafts (#28), whose screens and proposals are not the app.
   writeFileSync(path.join(root, "src", "billing", "Page.test.tsx"), `<Button variant="ghost">t</Button>`);
   writeFileSync(path.join(root, "node_modules", "lib", "X.tsx"), `<Button variant="lib">t</Button>`);
+  mkdirSync(path.join(root, "inspa", "drafts", "welcome"), { recursive: true });
+  writeFileSync(path.join(root, "inspa", "drafts", "welcome", "A.tsx"), `export default () => <Button variant="draft">t</Button>;\nexport function Nope() { return null; }\n`);
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -93,7 +95,7 @@ describe("call-site cases", () => {
     expect(distinctCases(many)).toHaveLength(MAX_CASES);
   });
 
-  it("scans the project (not tests or node_modules) for a component's uses", () => {
+  it("scans the project (not tests, node_modules or inspa/drafts) for a component's uses", () => {
     const cases = findCases(root, "Button");
     expect(cases.map(caseLabel)).toEqual([
       `children="Button"`,

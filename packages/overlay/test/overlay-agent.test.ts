@@ -3,7 +3,7 @@
 // and the agent chip naming the agent and the file, from `inspa:glint`.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OVERLAY_ATTRIBUTE, installOverlay, type OverlayHandle } from "../src/client.js";
-import { AGENTCHIP_GAP, AGENTCHIP_HEIGHT, fileOfSrc } from "../src/features/glint.js";
+import { AGENTCHIP_GAP, AGENTCHIP_HEIGHT, AGENT_NAME_MAX, agentName, fileOfSrc } from "../src/features/glint.js";
 import { KIT_CSS } from "../src/kit-css.js";
 
 const rect = (left: number, top: number, width: number, height: number) =>
@@ -14,16 +14,18 @@ describe("the agent comet and chip (#63)", () => {
   const $ = (id: string) => document.getElementById(id)!;
   const one = (kind: string) => document.querySelector(`[${OVERLAY_ATTRIBUTE}="${kind}"]`) as HTMLElement;
   const flush = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-  const glint = (src: string | null) =>
-    window.dispatchEvent(
-      new MessageEvent("message", { data: { type: "inspa:glint", version: 1, src }, source: window.parent, origin: "http://localhost:4400" }),
-    );
+  const send = (data: Record<string, unknown>) =>
+    window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...data }, source: window.parent, origin: "http://localhost:4400" }));
+  const glint = (src: string | null, agent?: string) => send({ type: "inspa:glint", src, ...(agent === undefined ? {} : { agent }) });
+  const SRC = { detail: "src/billing/InvoiceDetail.tsx:12:3", other: "src/billing/Totals.tsx:4:5" } as const;
+  const select = (id: keyof typeof SRC) => send({ type: "inspa:select-src", src: SRC[id] });
 
   beforeEach(() => {
     sessionStorage.clear();
     document.body.innerHTML = `
       <main id="app">
-        <section id="detail" data-inspa-src="src/billing/InvoiceDetail.tsx:12:3" data-inspa-component="InvoiceDetail">Detail</section>
+        <section id="detail" data-inspa-src="${SRC.detail}" data-inspa-usage="src/App.tsx:7:5" data-inspa-component="InvoiceDetail">Detail</section>
+        <p id="other" data-inspa-src="${SRC.other}" data-inspa-usage="src/App.tsx:8:5" data-inspa-component="Totals">Totals</p>
       </main>`;
     $("detail").getBoundingClientRect = () => rect(46, 76, 162, 54);
     overlay = installOverlay({ post: () => {} });
@@ -71,6 +73,85 @@ describe("the agent comet and chip (#63)", () => {
     const noPref = /@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n\}/.exec(KIT_CSS)![1];
     expect(noPref).toContain(".k-agent::before { animation: k-comet 1.6s linear infinite; }");
     expect(KIT_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.k-agent::before \{ background: linear-gradient/);
+  });
+
+  it("names the agent the message names (#63, DS-Canvas 'Claude Code'), and 'Agent' again when the next one names none", async () => {
+    glint("src/billing/InvoiceDetail.tsx:12:3", "Claude Code");
+    await flush();
+    expect(one("agentchip").querySelector("b")!.textContent).toBe("Claude Code");
+    expect(one("agentchip").textContent).toBe("Claude CodeEditing InvoiceDetail.tsx");
+    glint("src/billing/InvoiceDetail.tsx:12:3");
+    await flush();
+    expect(one("agentchip").querySelector("b")!.textContent).toBe("Agent");
+  });
+
+  it("the blue leaves the element the comet is on, and comes back when the run lets go", async () => {
+    $("other").getBoundingClientRect = () => rect(46, 200, 80, 20);
+    select("detail");
+    await flush();
+    const box = one("select");
+    const chip = one("selchip");
+    expect(box.style.display).toBe("block");
+    expect(chip.style.display).toBe("");
+    glint("src/billing/InvoiceDetail.tsx:12:3", "Claude Code");
+    await flush();
+    expect(one("agent").style.display).toBe("block");
+    expect(box.style.display).toBe("none");
+    expect(chip.style.display).toBe("none");
+    // Selecting something else while the run goes on: the blue is on that one, the comet stays where it is.
+    select("other");
+    await flush();
+    expect(box.style.display).toBe("block");
+    expect(box.style.transform).toBe("translate(46px, 200px)");
+    expect(chip.style.display).toBe("");
+    expect(one("agent").style.top).toBe("76px");
+    select("detail");
+    await flush();
+    expect(box.style.display).toBe("none");
+    glint(null);
+    await flush();
+    expect(one("agent").style.display).toBe("none");
+    expect(box.style.display).toBe("block");
+    expect(box.style.transform).toBe("translate(46px, 76px)");
+    expect(chip.style.display).toBe("");
+  });
+
+  it("in a multi-selection only the held element loses its blue", async () => {
+    $("other").getBoundingClientRect = () => rect(46, 200, 80, 20);
+    send({ type: "inspa:select-src", src: "src/App.tsx:7:5", srcs: ["src/App.tsx:7:5", "src/App.tsx:8:5"] });
+    await flush();
+    expect(overlay.selection).toEqual([$("detail"), $("other")]);
+    const shown = () =>
+      Array.from(document.querySelectorAll<HTMLElement>(`[${OVERLAY_ATTRIBUTE}="select"]`))
+        .filter((b) => b.style.display === "block")
+        .map((b) => b.style.transform);
+    expect(shown().sort()).toEqual(["translate(46px, 200px)", "translate(46px, 76px)"]);
+    glint(SRC.detail);
+    await flush();
+    expect(shown()).toEqual(["translate(46px, 200px)"]);
+    glint(null);
+    await flush();
+    expect(shown()).toHaveLength(2);
+  });
+
+  it("a held element that has no box (not on screen) keeps its blue: there is no comet to take its place", async () => {
+    select("detail");
+    await flush();
+    $("detail").getBoundingClientRect = () => rect(0, 0, 0, 0);
+    glint("src/billing/InvoiceDetail.tsx:12:3");
+    await flush();
+    expect(one("agent").style.display).toBe("none");
+    expect(one("select").style.display).toBe("block");
+  });
+
+  it("caps a long agent name and keeps it on one line", () => {
+    expect(agentName("  Claude\n Code ")).toBe("Claude Code");
+    expect(agentName("")).toBe("Agent");
+    expect(agentName(undefined)).toBe("Agent");
+    expect(agentName(7)).toBe("Agent");
+    const long = agentName("x".repeat(100));
+    expect(long).toHaveLength(AGENT_NAME_MAX);
+    expect(long.endsWith("…")).toBe(true);
   });
 
   it("names the file from a src", () => {

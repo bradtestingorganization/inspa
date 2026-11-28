@@ -133,6 +133,7 @@ test("the workspace by keyboard: focus order, palette, nudge and undo", async ({
       ["button", /^(Simple|Pro)$/], // the Simple and Pro switch (#31)
       ["button", /^View /], // the view menu: zoom and overlays (ui-revamp §10.1)
       ["button", "Settings"], // the top bar's gear (#524)
+      ["button", "Terminal"], // the agent's activity pane, before Share (master doc "Ask the agent", #117)
       ["button", /^Share/], // Share: Inspa Cloud review links (ui-revamp §12.12)
       ["tab", "Layers"],
       ["button", "Hide sidebar"],

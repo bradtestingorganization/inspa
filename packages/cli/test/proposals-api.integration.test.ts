@@ -1,7 +1,7 @@
 /**
  * Integration tests for component proposals: `/api/proposals*` on the real Inspa server with a
  * design session, on a temp git copy of examples/ledgerly. Make component writes a proposal in
- * `.inspa/proposals` (src never changes), an agent edit iterates it (fake agent), Promote writes
+ * `inspa/drafts/<kebab>/` (#28; src never changes), an agent edit iterates it (fake agent), Promote writes
  * the component and swaps the markup as one step, Discard removes it.
  */
 import { execFileSync } from "node:child_process";
@@ -15,7 +15,7 @@ import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const TABLE = "src/billing/InvoiceTable.tsx";
-const PROPOSAL = ".inspa/proposals/StatusCell.tsx";
+const PROPOSAL = "inspa/drafts/status-cell/StatusCell.tsx";
 const NEW = "src/components/StatusCell.tsx";
 
 let dir: string;
@@ -77,10 +77,10 @@ describe("component proposals API", () => {
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body).toMatchObject({ ok: true, files: [PROPOSAL], step: 1 });
     expect(body.proposal).toMatchObject({ name: "StatusCell", from: cell(), target: NEW, route: "/__inspa/proposal/StatusCell", props: ["inv"], variants: ["Default"] });
-    // Nothing in the repo changed: the proposal is git-ignored scratch.
+    // Nothing in the app changed: the proposal is a draft, the only new files (#28).
     expect(read(TABLE)).toBe(original);
     expect(existsSync(join(dir, NEW))).toBe(false);
-    expect(git("status", "--porcelain")).toBe("");
+    expect(git("status", "--porcelain")).toBe("?? inspa/\n");
     const list = (await (await get("/api/proposals")).json()) as { proposals: Array<{ name: string; rootSrc: string }> };
     expect(list.proposals.map((p) => p.name)).toEqual(["StatusCell"]);
 
@@ -103,6 +103,7 @@ describe("component proposals API", () => {
     expect(read(NEW)).toContain('data-inspa-edit="a"'); // the iterated proposal is what lands
     expect(read(NEW)).not.toContain("proposalVariants");
     expect(existsSync(join(dir, PROPOSAL))).toBe(false);
+    expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false); // its emptied draft folder goes too
     expect(tasks).toHaveLength(1); // Promote itself runs no agent
     // The promote step lists the app files only.
     const s = (await (await get("/api/session")).json()) as { session: { steps: Array<{ kind: string; files?: string[]; prompt?: string }> } };
@@ -122,18 +123,21 @@ describe("component proposals API", () => {
     // (git may write it back with CRLF line ends on Windows)
     expect(read(PROPOSAL).replace(/\r\n/g, "\n")).toBe(created);
     expect(read(TABLE)).toBe(original);
-    expect(git("status", "--porcelain")).toBe("");
+    expect(git("status", "--porcelain")).toBe("?? inspa/\n");
   });
 
   it("rename, refusals and bad requests", async () => {
     await post("/api/proposals", { src: cell(), name: "StatusCell" });
     const r = await post("/api/proposals/rename", { name: "StatusCell", to: "PillCell" });
-    expect(((await r.json()) as { proposal: { name: string; target: string } }).proposal).toMatchObject({ name: "PillCell", target: "src/components/PillCell.tsx" });
+    expect(((await r.json()) as { proposal: { name: string; target: string } }).proposal).toMatchObject({ name: "PillCell", target: "src/components/PillCell.tsx", proposalFile: "inspa/drafts/pill-cell/PillCell.tsx" });
+    expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false);
     expect(await (await post("/api/proposals", { src: cell(), name: "StatusPill" })).json()).toMatchObject({ ok: false, reason: "exists" });
     expect(await (await post("/api/proposals", { src: cell(), name: "cell" })).json()).toMatchObject({ ok: false, reason: "invalid-name" });
     expect((await post("/api/proposals", { name: "X" })).status).toBe(400);
     expect(await (await post("/api/proposals/promote", { name: "Nope" })).json()).toMatchObject({ ok: false, reason: "not-found" });
     expect((await post("/api/proposals/promote", { name: "PillCell", also: "x" })).status).toBe(400);
-    expect(git("status", "--porcelain")).toBe("");
+    // A one-letter name is a take's file name (A.tsx), never a proposal (#28).
+    expect(await (await post("/api/proposals", { src: cell(), name: "A" })).json()).toMatchObject({ ok: false, reason: "invalid-name" });
+    expect(git("status", "--porcelain")).toBe("?? inspa/\n");
   });
 });

@@ -194,12 +194,12 @@ describe("carryOver: Inspa's own in-place edit keeps the selection (#1586)", () 
   it("a write to another file, or from a text the location was never proven in, carries nothing", () => {
     const held = holdLocation(root, SECOND);
     const after = PAIR_TEXT.replace("second card", "2");
-    carryOver(held, { file: TWINS, abs: path.join(root, TWINS), before: TWINS_TEXT, after: TWINS_TEXT, inPlace: true });
-    carryOver(held, { file: PAIR, abs: path.join(root, PAIR), before: `// other\n${PAIR_TEXT}`, after, inPlace: true });
-    carryOver(held, { file: PAIR, abs: path.join(root, PAIR), before: PAIR_TEXT, after, inPlace: false });
+    carryOver(held, { file: TWINS, abs: path.join(root, TWINS), before: TWINS_TEXT, after: TWINS_TEXT, elementsKept: true });
+    carryOver(held, { file: PAIR, abs: path.join(root, PAIR), before: `// other\n${PAIR_TEXT}`, after, elementsKept: true });
+    carryOver(held, { file: PAIR, abs: path.join(root, PAIR), before: PAIR_TEXT, after, elementsKept: false });
     write(PAIR, after);
     expect(proveHeld(held)).toEqual({ why: "rev" });
-    carryOver(held, { file: PAIR, abs: path.join(root, PAIR), before: PAIR_TEXT, after, inPlace: true });
+    carryOver(held, { file: PAIR, abs: path.join(root, PAIR), before: PAIR_TEXT, after, elementsKept: true });
     expect(proveHeld(held)).toEqual({ token: token(after, SECOND) });
   });
 });

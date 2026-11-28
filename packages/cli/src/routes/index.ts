@@ -1,3 +1,4 @@
+import { createAgentProviderRoutes } from "./agent-provider.js";
 import { createAppRoutesRoutes } from "./app-routes.js";
 import { createComponentsRoutes } from "./components.js";
 import { createCloudRoutes } from "./cloud.js";
@@ -45,6 +46,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createScratchImageRoutes, // GET/POST /api/scratch/images (Ink v8: reference images on Scratch, in .inspa/)
   createLauncherRoutes(), // POST /api/launcher (Ink: the Inspa logo opens the launcher, the projects home)
   createStaticHandoffRoutes(), // GET/POST /api/static/handoff (HTML/CSS projects: Send to engineers)
+  createAgentProviderRoutes, // GET/PUT /api/agent-provider (#241: Bedrock, Vertex, Azure OpenAI; per user, not per project)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */

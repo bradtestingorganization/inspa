@@ -579,15 +579,20 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     highlight.refresh();
     const treeHover = tree.hover;
     const fromTree = treeHover && treeHover.isConnected && treeHover !== selected ? treeHover : null;
-    const hoverEl = fromTree ?? (active() && hovered !== selected ? hovered : null);
+    // "Blue is you, the spark is the agent" (#63): an element a feature holds (the agent comet, ./features/glint.ts)
+    // wears no blue, neither the selection's box and chip nor the hover's, until the feature lets go.
+    const blue = (el: Element | null | undefined): Element | null => (el && !installed.some((f) => f.holds?.(el)) ? el : null);
+    const hoverEl = blue(fromTree ?? (active() && hovered !== selected ? hovered : null));
+    const selectEl = blue(selected);
+    const extraEls = extras.map((x) => blue(x.el));
     // Reads first, then writes (perf): every outline's box is read before any outline moves.
     const rectOf = (el: Element | null | undefined) => (el && el.isConnected ? el.getBoundingClientRect() : null);
     const hoverRect = rectOf(hoverEl);
-    const selectRect = rectOf(selected);
-    const extraRects = extras.map((x) => rectOf(x.el));
-    place(selectBox, selectLabel, selected, selectRect, false);
-    placeChip(selected && selected.isConnected ? selected : null, selectRect);
-    extraBoxes.forEach((b, i) => place(b.box, b.label, extras[i]?.el ?? null, extraRects[i], false));
+    const selectRect = rectOf(selectEl);
+    const extraRects = extraEls.map(rectOf);
+    place(selectBox, selectLabel, selectEl, selectRect, false);
+    placeChip(selectEl && selectEl.isConnected ? selectEl : null, selectRect);
+    extraBoxes.forEach((b, i) => place(b.box, b.label, extraEls[i] ?? null, extraRects[i], false));
     place(hoverBox, hoverLabel, hoverEl, hoverRect);
     if (hoverSince !== null) {
       // Speed budget (#742): pointer event → hover outline placed in this frame.
@@ -607,7 +612,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       layer.append(box, label);
       const i = extraBoxes.length;
       extraBoxes.push({ box, label });
-      place(box, label, extras[i]?.el ?? null, extraRects[i], false);
+      place(box, label, extraEls[i] ?? null, extraRects[i], false);
     }
     highlight.render();
     tokens.render();

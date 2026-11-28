@@ -73,6 +73,26 @@ export function checkFindings(open: readonly Pick<CheckItem, "kind">[]): CheckFi
   return { count: open.length, byKind };
 }
 
+/**
+ * The canvas's findings: every checked screen's, added up by kind (#146, the canvas's Design tab with nothing
+ * selected). Null when no screen has been checked yet, so there is no card rather than a wrong "all clear".
+ */
+export function sumFindings(each: Iterable<CheckFindings | null | undefined>): CheckFindings | null {
+  let out: CheckFindings | null = null;
+  for (const f of each) {
+    if (!f) continue;
+    out ??= { count: 0, byKind: {} };
+    out.count += f.count;
+    for (const [kind, n] of Object.entries(f.byKind) as Array<[CheckKind, number]>) out.byKind[kind] = (out.byKind[kind] ?? 0) + n;
+  }
+  return out;
+}
+
+/** The all-clear for the canvas: as the System tab's health says it. */
+export function canvasAllClear(screens: number): string {
+  return `Every value on the ${screens} checked ${screens === 1 ? "screen" : "screens"} uses your tokens.`;
+}
+
 const KIND_WORDS: ReadonlyArray<[CheckKind, string, string]> = [
   ["color", "colour", "colours"],
   ["spacing", "spacing value", "spacing values"],
@@ -80,9 +100,12 @@ const KIND_WORDS: ReadonlyArray<[CheckKind, string, string]> = [
   ["radius", "corner radius", "corner radii"],
 ];
 
-/** "3 colours and 1 spacing value bypass your tokens." With none: says everything is on your tokens. */
-export function checkSentence(f: CheckFindings): string {
-  if (!f.count) return "Every value on this screen uses your tokens.";
+/**
+ * "3 colours and 1 spacing value bypass your tokens." With none: says everything is on your tokens (`allClear`, for
+ * the canvas's several screens; by default the one screen's).
+ */
+export function checkSentence(f: CheckFindings, allClear = "Every value on this screen uses your tokens."): string {
+  if (!f.count) return allClear;
   const parts = KIND_WORDS.flatMap(([kind, one, many]) => {
     const n = f.byKind[kind] ?? 0;
     return n ? [`${n} ${n === 1 ? one : many}`] : [];

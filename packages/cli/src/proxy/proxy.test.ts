@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CLIENT_PATH, clientSource, EARLY_PATH, INJECTED_SELECTOR, narrowAcceptEncoding, OVERLAY_PREFIX, SCRIPT_TAG, startProxy, type ProxyHandle } from "./index.js";
+import { CLIENT_PATH, clientSource, EARLY_PATH, INJECTED_SELECTOR, narrowAcceptEncoding, OVERLAY_BUNDLE_FILE, OVERLAY_PREFIX, SCRIPT_TAG, startProxy, type ProxyHandle } from "./index.js";
 import { createHtmlInjector, injectionOffset, MAX_HOLD_BYTES } from "./inject.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -181,6 +181,7 @@ beforeAll(async () => {
   overlayDir = mkdtempSync(path.join(tmpdir(), "inspa-proxy-overlay-"));
   mkdirSync(path.join(overlayDir, "features"));
   writeFileSync(path.join(overlayDir, "client.js"), `import "./features/a.js";\nexport function installOverlay() {}\n`);
+  writeFileSync(path.join(overlayDir, "client.bundle.js"), `export function installOverlay() {} // bundled\n`);
   writeFileSync(path.join(overlayDir, "features", "a.js"), `export const a = 1;\n`);
   writeFileSync(path.join(overlayDir, "client.d.ts"), `export {};\n`);
   writeFileSync(path.join(overlayDir, "..", "inspa-proxy-secret.js"), `secret\n`);
@@ -507,7 +508,8 @@ describe("startProxy", () => {
     const client = await call(proxy.url, `${OVERLAY_PREFIX}client.js`);
     expect(client.status).toBe(200);
     expect(client.headers["content-type"]).toBe("text/javascript; charset=utf-8");
-    expect(client.body.toString()).toContain("export function installOverlay");
+    // #51: `client.js` is answered by the bundle, never by the raw module (its imports would not resolve in a browser).
+    expect(client.body.toString()).toBe("export function installOverlay() {} // bundled\n");
     expect((await call(proxy.url, `${OVERLAY_PREFIX}features/a.js?v=1`)).body.toString()).toBe("export const a = 1;\n");
     expect((await call(proxy.url, `${OVERLAY_PREFIX}client.js`, { method: "HEAD" })).headers["content-length"]).toBe(String(client.body.length));
 
@@ -610,6 +612,23 @@ describe("createHtmlInjector", () => {
   });
 });
 
+describe("an overlay build without its bundle", () => {
+  it("answers client.js with a 500 that names the missing bundle, not the raw module", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "inspa-proxy-nobundle-"));
+    writeFileSync(path.join(dir, "client.js"), `import "@inspa/protocol/overlay/constants";\nexport function installOverlay() {}\n`);
+    const p = await startProxy({ target, root: "/r", overlayDir: dir });
+    try {
+      const r = await call(p.url, `${OVERLAY_PREFIX}client.js`);
+      expect(r.status).toBe(500);
+      expect(r.body.toString()).toContain(OVERLAY_BUNDLE_FILE);
+      expect(r.body.toString()).not.toContain("installOverlay");
+    } finally {
+      await p.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the overlay build copy", () => {
   const script = path.resolve(here, "..", "..", "scripts", "copy-overlay.mjs");
 
@@ -620,6 +639,7 @@ describe("the overlay build copy", () => {
       const to = path.join(dir, "to");
       mkdirSync(path.join(from, "features"), { recursive: true });
       writeFileSync(path.join(from, "client.js"), "export {};\n");
+      writeFileSync(path.join(from, "client.bundle.js"), "export {};\n");
       writeFileSync(path.join(from, "client.d.ts"), "export {};\n");
       writeFileSync(path.join(from, "client.js.map"), "{}\n");
       writeFileSync(path.join(from, "features", "a.js"), "export {};\n");
@@ -629,19 +649,29 @@ describe("the overlay build copy", () => {
       const ok = spawnSync(process.execPath, [script, from, to], { encoding: "utf8" });
       expect(ok.stderr).toBe("");
       expect(ok.status).toBe(0);
-      expect(readdirSync(to).sort()).toEqual(["client.js", "features"]);
+      expect(readdirSync(to).sort()).toEqual(["client.bundle.js", "client.js", "features"]);
       expect(readdirSync(path.join(to, "features"))).toEqual(["a.js"]);
 
       const missing = spawnSync(process.execPath, [script, path.join(dir, "nowhere"), to], { encoding: "utf8" });
       expect(missing.status).toBe(1);
       expect(missing.stderr).toContain("Build @inspa/overlay first");
+
+      // #51: the browser runs only client.bundle.js, so an overlay build without it fails the copy (and the build).
+      rmSync(path.join(from, "client.bundle.js"));
+      const unbundled = spawnSync(process.execPath, [script, from, to], { encoding: "utf8" });
+      expect(unbundled.status).toBe(1);
+      expect(unbundled.stderr).toContain(`${path.join(from, "client.bundle.js")} not found`);
+      expect(unbundled.stderr).toContain("Build @inspa/overlay first");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("the overlay sources have no bare imports, so the browser can load the built modules as they are", () => {
+  it("the overlay sources import only each other and the zod-free protocol constants, which the bundle inlines", () => {
     const overlaySrc = path.resolve(here, "..", "..", "..", "overlay", "src");
+    // #51: the one bare import the overlay may make. It is a module with no imports of its own (a test in
+    // @inspa/protocol holds that), so client.bundle.js stays self-contained and carries no zod.
+    const allowed = new Set(["@inspa/protocol/overlay/constants"]);
     const bare: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -649,10 +679,10 @@ describe("the overlay build copy", () => {
         if (entry.isDirectory()) walk(file);
         else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
           const code = readFileSync(file, "utf8");
-          // Type-only imports are erased by tsc; every other specifier must be relative and end in .js.
+          // Type-only imports are erased by tsc; every other specifier must be relative (and end in .js) or allowed.
           for (const m of code.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gm)) {
             const spec = m[1] ?? m[2] ?? m[3]!;
-            if (!/^\.{1,2}\/.*\.js$/.test(spec)) bare.push(`${path.relative(overlaySrc, file)}: ${spec}`);
+            if (!/^\.{1,2}\/.*\.js$/.test(spec) && !allowed.has(spec)) bare.push(`${path.relative(overlaySrc, file)}: ${spec}`);
           }
         }
       }
