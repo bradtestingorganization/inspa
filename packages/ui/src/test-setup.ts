@@ -1,5 +1,5 @@
 import { cleanup, configure } from "@testing-library/react";
-import { vi } from "vitest";
+import { afterAll, vi } from "vitest";
 import * as React from "react";
 
 // findBy*/waitFor give up after 1s by default. Under parallel load a re-render after a click or a
@@ -23,6 +23,32 @@ if (dom) {
 // The ui project runs with `isolate: false` (vitest.config.ts, #401): test files in one worker share a
 // jsdom window instead of building a new one per file, which was most of this project's wall time.
 // This file still runs before every test file, so reset what a previous file could have left behind.
+
+// Testing Library's `screen` is bound to the <body> that existed when @testing-library/dom was first imported in
+// this worker, and with `isolate: false` that import is shared by every later file. A file that replaces the
+// <body> (e.g. `document.documentElement.innerHTML = ...`) left `screen` querying a detached, empty one: every
+// later file in the worker failed with "Unable to find an element" on `<body style="" />` (#317). Keep the
+// worker's first <head>/<body>: put them back before each file, and fail the file that swapped them.
+const DOM_ROOTS = Symbol.for("inspa.test-setup.domRoots");
+const roots = ((globalThis as Record<symbol, { head: HTMLHeadElement; body: HTMLElement } | undefined>)[DOM_ROOTS] ??= {
+  head: document.head,
+  body: document.body,
+});
+function restoreDomRoots(): boolean {
+  if (document.head === roots.head && document.body === roots.body) return false;
+  document.documentElement.replaceChildren(roots.head, roots.body);
+  return true;
+}
+restoreDomRoots();
+afterAll(() => {
+  if (restoreDomRoots()) {
+    throw new Error(
+      "This test file replaced document.head/body (e.g. `document.documentElement.innerHTML = ...`). The ui " +
+        "project shares one jsdom window per worker and Testing Library's `screen` stays bound to the original " +
+        "<body>, so later files would query an empty one. Write into document.head/body instead (#317).",
+    );
+  }
+});
 
 cleanup();
 document.body.innerHTML = "";
