@@ -15,6 +15,7 @@ export * from "./agent/claude.js";
 export * from "./agent/cursor.js";
 export * from "./agent/errors.js";
 export * from "./agent/fake.js";
+export * from "./agent/guest-sandbox.js";
 export * from "./agent/headline.js";
 export * from "./agent/index.js";
 export * from "./agent/mode.js";
