@@ -18,9 +18,13 @@ const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const from = path.resolve(process.argv[2] ?? path.join(pkg, "..", "overlay", "dist"));
 const to = path.resolve(process.argv[3] ?? path.join(pkg, "dist", "overlay"));
 
-if (!existsSync(path.join(from, "client.js"))) {
-  console.error(`copy-overlay: ${path.join(from, "client.js")} not found. Build @inspa/overlay first.`);
-  process.exit(1);
+// Both are required: `client.js` marks a built overlay (the CLI's proxyObstacle checks it) and `client.bundle.js` is
+// what the browser runs. Without the bundle the page would get no overlay, so a missing one fails the build here.
+for (const file of ["client.js", "client.bundle.js"]) {
+  if (!existsSync(path.join(from, file))) {
+    console.error(`copy-overlay: ${path.join(from, file)} not found. Build @inspa/overlay first.`);
+    process.exit(1);
+  }
 }
 rmSync(to, { recursive: true, force: true });
 cpSync(from, to, {
