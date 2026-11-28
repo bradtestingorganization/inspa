@@ -9,19 +9,21 @@
  */
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Dialogs and sheets (Hand off, Compare, Combine, ⌘K): the scrim fades, the sheet rises and settles. */
-  .ip-compare-backdrop { animation: ip-fade-in var(--dur-fast) var(--ease-standard) both; }
-  .ip-compare, .ip-palette { animation: ip-sheet-in var(--dur-base) var(--ease-emphasized) both; }
+  /* Dialogs and sheets (Hand off, Compare, Combine, ⌘K), docs/polish.md (#25): the sheet rises 8 px and fades in
+     220 ms, ease-out, and its backdrop fades with it. They unmount on close, so Escape is never delayed. */
+  .ip-compare-backdrop { animation: ip-fade-in var(--dur-3) var(--ease-out) both; }
+  .ip-compare, .ip-palette { animation: ip-dialog-in var(--dur-3) var(--ease-out) both; }
 
   /* Floating panels over the canvas (Audit, Find and replace, Eyedropper, Flows): drop in from their edge. */
   .ip-audit, .ip-eye, .ip-flows-panel { animation: ip-panel-in var(--dur-base) var(--ease-emphasized) both; }
 
-  /* Popovers (@ mentions): a quick scale-in from the prompt. */
-  .ip-mention { transform-origin: top left; animation: ip-pop-in var(--dur-fast) var(--ease-spring) both; }
+  /* Popovers (@ mentions), as menus (#25): scale .97→1 and fade from the prompt's corner in 80 ms, ease-out. */
+  .ip-mention { transform-origin: top left; animation: ip-menu-popin var(--dur-1) var(--ease-out) both; }
 
-  /* Toasts: a status message slides in each time it changes state (done, error) and when it appears. */
-  .ip-status[data-state="done"], .ip-status[data-state="error"] { animation: ip-toast-in var(--dur-base) var(--ease-spring) both; }
-  .ip-board-status:not(:empty) { animation: ip-toast-in var(--dur-base) var(--ease-spring) both; }
+  /* Toasts (#25): a status message rises 12 px and fades in 220 ms, ease-out, each time it changes state (done,
+     error) and when it appears. */
+  .ip-status[data-state="done"], .ip-status[data-state="error"] { animation: ip-toast-in var(--dur-3) var(--ease-out) both; }
+  .ip-board-status:not(:empty) { animation: ip-toast-in var(--dur-3) var(--ease-out) both; }
 
   /* Base UI kit (#899, #22, docs/polish.md): Base UI sets [data-starting-style] on mount and [data-ending-style]
      before unmount, and waits for the transition. Menus and popovers scale .97→1 and fade from the trigger corner
@@ -54,10 +56,11 @@
 }
 
 @keyframes ip-fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes ip-sheet-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes ip-dialog-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes ip-panel-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-@keyframes ip-pop-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
-@keyframes ip-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ip-toast-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* Menus and popovers: scale .97→1 and fade (the legacy .ip-menu-pop and the element bar use it too). */
+@keyframes ip-menu-popin { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
 @keyframes ip-shimmer {
   0% { opacity: 0; transform: translateX(-100%); }
   20% { opacity: 1; }

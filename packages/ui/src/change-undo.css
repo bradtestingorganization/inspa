@@ -25,7 +25,7 @@
 .ip-cp-ch-head > b { flex: 1 1 auto; min-width: 0; }
 .ip-cp-ch[data-undone] { opacity: 0.55; }
 /* Ink Toast: inverse, 36 tall, past tense, its action underlined. Sticks to the bottom of the list. */
-.ip-change-toast { position: sticky; bottom: var(--ip-space-8); z-index: 2; display: flex; align-items: center; gap: var(--ip-space-12); min-height: 36px; margin: var(--ip-space-8); padding: var(--ip-space-6) var(--ip-space-12); font-size: var(--ip-fs-sm); color: var(--ip-inverse-text); background: var(--ip-inverse-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); animation: ip-toast-in var(--dur-base) var(--ease-spring) both; }
+.ip-change-toast { position: sticky; bottom: var(--ip-space-8); z-index: 2; display: flex; align-items: center; gap: var(--ip-space-12); min-height: 36px; margin: var(--ip-space-8); padding: var(--ip-space-6) var(--ip-space-12); font-size: var(--ip-fs-sm); color: var(--ip-inverse-text); background: var(--ip-inverse-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); animation: ip-toast-in var(--dur-3) var(--ease-out) both; }
 .ip-change-toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ip-change-toast > button { flex: none; padding: 0; font: inherit; font-weight: 600; color: inherit; background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .ip-change-toast > .ip-change-toast-x { display: inline-grid; place-items: center; text-decoration: none; opacity: 0.7; }
