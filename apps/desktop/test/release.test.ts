@@ -112,7 +112,10 @@ describe("release workflow", () => {
 
   it("gates every signing step on its secrets and documents each secret it reads", () => {
     const secrets = [...new Set([...yml.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))].sort();
-    expect(secrets).toEqual(["APPLE_API_ISSUER", "APPLE_API_KEY", "APPLE_API_KEY_ID", "MACOS_CERTIFICATE", "MACOS_CERTIFICATE_PASSWORD", "MACOS_SIGNING_IDENTITY", "WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD"]);
+    expect(secrets).toEqual([
+      "APPLE_API_ISSUER", "APPLE_API_KEY", "APPLE_API_KEY_ID", "MACOS_CERTIFICATE", "MACOS_CERTIFICATE_PASSWORD", "MACOS_SIGNING_IDENTITY",
+      "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "TAURI_UPDATER_PUBKEY", "WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD",
+    ]);
     const header = yml.slice(0, yml.indexOf("name: release"));
     for (const s of secrets) expect(header).toContain(s);
     for (const step of ["macOS signing certificate", "App Store Connect key", "Windows signing certificate", "Check the Windows signature"]) {
@@ -120,5 +123,24 @@ describe("release workflow", () => {
       expect(at, step).toBeGreaterThan(0);
       expect(yml.slice(at, yml.indexOf("\n", yml.indexOf("if:", at))), step).toMatch(/env\.(MAC_SIGN|WIN_SIGN) == 'true'/);
     }
+  });
+
+  it("signs update bundles and writes latest.json only with the updater key, and says when it skipped (#129)", () => {
+    const ifOf = (step: string) => {
+      const at = yml.indexOf(`- name: ${step}\n`);
+      expect(at, step).toBeGreaterThan(0);
+      return yml.slice(at, yml.indexOf("\n", yml.indexOf("if:", at)));
+    };
+    expect(yml).toContain("UPDATER: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.TAURI_UPDATER_PUBKEY != '' }}");
+    for (const step of ["Updater public key", "macOS update bundle", "Windows update signature"]) expect(ifOf(step), step).toMatch(/env\.UPDATER == 'true'/);
+    expect(ifOf("Updater skipped")).toMatch(/env\.UPDATER != 'true'/);
+    const skipped = yml.slice(yml.indexOf("- name: Updater skipped\n"), yml.indexOf("# ---- macOS"));
+    expect(skipped).toContain("auto-update skipped");
+    expect(skipped).toContain('>> "$GITHUB_STEP_SUMMARY"');
+    // Only the public key reaches the build; the private key is in the environment of the two signing steps alone.
+    const privateKeySteps = yml.split("\n      - ").filter((s) => s.includes("TAURI_SIGNING_PRIVATE_KEY: ${{"));
+    expect(privateKeySteps.map((s) => s.slice(s.indexOf("name: ") + 6, s.indexOf("\n")))).toEqual(["macOS update bundle", "Windows update signature"]);
+    expect(yml.match(/--config tauri\.updater\.json/g)?.length).toBe(2);
+    expect(yml).toContain("updater-manifest.mjs --dir out");
   });
 });

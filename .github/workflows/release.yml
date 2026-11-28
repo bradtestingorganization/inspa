@@ -12,6 +12,14 @@
 #   Windows signing      WINDOWS_CERTIFICATE (base64 .pfx of a code-signing certificate), WINDOWS_CERTIFICATE_PASSWORD
 # Without them the macOS app is ad-hoc signed (Gatekeeper warns on first open) and the Windows installer is unsigned
 # (SmartScreen warns); the run says so in a warning and still releases.
+#
+# Auto-update (#129) switches on the same way, when the updater key secrets exist (`cargo tauri signer generate`,
+# apps/desktop/README.md):
+#   updater              TAURI_SIGNING_PRIVATE_KEY (the private key file's text), TAURI_UPDATER_PUBKEY (the public
+#                        key's text), TAURI_SIGNING_PRIVATE_KEY_PASSWORD (only if the key has a password)
+# With them the apps carry the public key and check for updates, each update bundle (the signed .app as .tar.gz, the
+# Windows installer) gets a .sig, and the release gets latest.json. Without them the apps never check for updates and
+# the job summary says the updater was skipped.
 name: release
 run-name: "release ${{ inputs.version || github.ref_name }}"
 
@@ -54,6 +62,7 @@ jobs:
       MAC_SIGN: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
       MAC_NOTARIZE: ${{ secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
       WIN_SIGN: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+      UPDATER: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.TAURI_UPDATER_PUBKEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Version
@@ -80,6 +89,23 @@ jobs:
       - run: npm run build
       - run: mkdir out
         shell: bash
+
+      # ---- Auto-update key (#129) -----------------------------------------------------------------------------
+      # Only the PUBLIC key goes into the app, through a config merged at build time (never committed). Without the
+      # secrets there is no key in the build, so the app's updater stays off.
+      - name: Updater public key
+        if: env.UPDATER == 'true'
+        shell: bash
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+        run: |
+          node -e 'require("fs").writeFileSync("apps/desktop/src-tauri/tauri.updater.json", JSON.stringify({ plugins: { updater: { pubkey: process.env.TAURI_UPDATER_PUBKEY.trim() } } }))'
+      - name: Updater skipped
+        if: env.UPDATER != 'true'
+        shell: bash
+        run: |
+          echo "::notice::No TAURI_SIGNING_PRIVATE_KEY / TAURI_UPDATER_PUBKEY: auto-update skipped (this build never checks for updates; no latest.json)"
+          echo "Auto-update skipped for ${{ matrix.target }}: no TAURI_SIGNING_PRIVATE_KEY / TAURI_UPDATER_PUBKEY secret, so this build has no updater key and never checks for updates." >> "$GITHUB_STEP_SUMMARY"
 
       # ---- macOS ----------------------------------------------------------------------------------------------
       - name: macOS signing certificate
@@ -116,8 +142,10 @@ jobs:
         shell: bash
         run: |
           node apps/desktop/scripts/bundle-runtime.mjs --target ${{ matrix.target }} --no-build
+          extra=()
+          if [ "$UPDATER" = true ]; then extra=(--config tauri.updater.json); fi
           cd apps/desktop/src-tauri
-          cargo tauri build --target ${{ matrix.target }} --bundles app --config tauri.bundle.json --config "{\"version\":\"$VERSION\"}" -- --locked
+          cargo tauri build --target ${{ matrix.target }} --bundles app --config tauri.bundle.json "${extra[@]}" --config "{\"version\":\"$VERSION\"}" -- --locked
       # Signs the app first and only then makes the disk image, so the image holds the signed app.
       - name: Sign, make the disk image, notarize
         if: matrix.kind == 'mac'
@@ -137,6 +165,19 @@ jobs:
             echo "::warning::No MACOS_CERTIFICATE / MACOS_CERTIFICATE_PASSWORD / MACOS_SIGNING_IDENTITY: ad-hoc signature only (Gatekeeper warns on first open)"
           fi
           node apps/desktop/scripts/package-macos.mjs "${args[@]}"
+      # The updater replaces the whole app with this archive, so it is made from the app as signed above.
+      - name: macOS update bundle
+        if: matrix.kind == 'mac' && env.UPDATER == 'true'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          app=$(ls -d apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app)
+          bundle="out/Inspa-$VERSION-macos-${{ matrix.arch }}.app.tar.gz"
+          tar -czf "$bundle" -C "$(dirname "$app")" "$(basename "$app")"
+          cargo tauri signer sign --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$bundle"
+          test -s "$bundle.sig"
       - name: Remove the signing keychain
         if: always() && matrix.kind == 'mac' && env.MAC_SIGN == 'true'
         shell: bash
@@ -169,6 +210,7 @@ jobs:
           extra=()
           if [ "$WIN_SIGN" = true ]; then extra=(--config tauri.sign.json)
           else echo "::warning::No WINDOWS_CERTIFICATE / WINDOWS_CERTIFICATE_PASSWORD: the installer is unsigned (SmartScreen warns on first run)"; fi
+          if [ "$UPDATER" = true ]; then extra+=(--config tauri.updater.json); fi
           node apps/desktop/scripts/build-windows.mjs --version "$VERSION" --no-build "${extra[@]}"
           cp apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe "out/Inspa-$VERSION-windows-x64-setup.exe"
       - name: Check the Windows signature
@@ -179,6 +221,16 @@ jobs:
             $s = Get-AuthenticodeSignature $f
             if ($s.Status -ne "Valid") { Write-Output "::error::$f is not validly signed ($($s.Status))"; exit 1 }
           }
+      # Tauri 2's updater runs the installer itself (with /UPDATE), so the installer is the update bundle.
+      - name: Windows update signature
+        if: matrix.kind == 'windows' && env.UPDATER == 'true'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          cargo tauri signer sign --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "out/Inspa-$VERSION-windows-x64-setup.exe"
+          test -s "out/Inspa-$VERSION-windows-x64-setup.exe.sig"
 
       - name: Collect
         shell: bash
@@ -196,10 +248,24 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
+      # The update bundles are signed only when the updater key exists: then latest.json lists each with its
+      # signature. Apps read it from releases/latest, so it reaches them only once this draft is published.
+      - name: Update manifest
+        run: |
+          if ls out/*.sig > /dev/null 2>&1; then
+            node src/apps/desktop/scripts/updater-manifest.mjs --dir out --version "${GITHUB_REF_NAME#v}" --repo "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" > latest.json
+            mv latest.json out/latest.json && cat out/latest.json
+          else
+            echo "::notice::No update signatures: no latest.json (auto-update skipped)"
+            echo "Auto-update skipped: no update bundles were signed (no TAURI_SIGNING_PRIVATE_KEY / TAURI_UPDATER_PUBKEY), so the release has no latest.json." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Checksums
         working-directory: out
         run: sha256sum * > SHA256SUMS && cat SHA256SUMS
