@@ -17,7 +17,8 @@ import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { DEFAULT_MODEL } from "./settings.js";
 import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/diff.js";
-import { PROTOTYPES_DIR, repoPaths, snapshotTree } from "./edit/git.js";
+import { repoPaths, snapshotTree } from "./edit/git.js";
+import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { applyStep, type Checkpoint, type Session } from "./session/session.js";
 import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
@@ -176,6 +177,7 @@ async function linkedWorktreeExclude(worktree: string): Promise<string | undefin
 /**
  * How many files in `root`'s repository have uncommitted changes (modified, staged, deleted or
  * untracked). Variants start from HEAD, so these changes are NOT in any variant or handoff (#192).
+ * Drafts (`inspa/drafts/`, #28) don't count: every option gets them as they are.
  * Returns 0 when git can't tell (not a repo).
  */
 export async function countUncommittedFiles(root: string): Promise<number> {
@@ -190,6 +192,8 @@ export async function countUncommittedFiles(root: string): Promise<number> {
     if (f[0] === "R" || f[0] === "C") i++;
     const file = f.slice(3);
     if (file === ".inspa/" || file.startsWith(".inspa/") || file.includes("/.inspa/")) continue;
+    // Drafts are copied into every option's worktree (seedDrafts), committed or not.
+    if (file.startsWith(`${DRAFTS_PATH}/`) || file.includes(`/${DRAFTS_PATH}/`)) continue;
     n++;
   }
   return n;
@@ -337,7 +341,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       const appDir = relRoot ? path.join(worktree, relRoot) : worktree;
       made.push({ id, letter, branch, worktree, appDir, slot, base: head });
       await excludeDevServerDirs(worktree);
-      made[made.length - 1]!.base = await seedPrototypes(root, appDir, worktree, identity, head);
+      made[made.length - 1]!.base = await seedDrafts(root, appDir, worktree, identity, head);
       if (opts.seed?.length) await applyPatch(worktree, opts.seed);
     }
   } catch (e) {
@@ -365,8 +369,8 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       );
       const elapsedMs = Date.now() - started;
       const report = await describeChanges(m.appDir, result.changedFiles, opts.task, direction, houseRules);
+      // Drafts (#28) are committed files in `inspa/drafts/`, so this stages the agent's edits to them too.
       await git(m.worktree, "add", "-A");
-      await addPrototypes(m.appDir);
       const staged = (await exec("git", ["diff", "--cached", "--quiet"], m.worktree)).code !== 0;
       if (staged) {
         const message = variantCommitMessage(opts.commitPrompt ?? opts.task.prompt, m.letter);
@@ -422,46 +426,43 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
   return { ok, failures };
 }
 
-/** Prototype screen files (`*.tsx`) in `appDir`'s `.inspa/prototypes/`, sorted. */
-async function prototypeNames(appDir: string): Promise<string[]> {
-  return readdir(path.join(appDir, PROTOTYPES_DIR)).then(
-    (names) => names.filter((n) => n.endsWith(".tsx")).sort(),
-    () => [],
-  );
-}
-
 /**
- * Stage `appDir`'s prototype screens (git-ignored, so `add -A` skips them) in its worktree.
- * Callers run `add -A` first, which already stages edits to and deletions of tracked prototypes
- * (ignore rules only hide untracked files), so only new screens need the forced add, and with no
- * prototypes folder there is nothing to do: no `ls-files` spawn per variant (#657).
+ * The files of each draft in `appDir`'s `inspa/drafts/` (#28), root-relative and sorted: the
+ * takes, a proposal's component and sidecar, `intent.md`. Sub-folders (`shots/`) are left out.
  */
-async function addPrototypes(appDir: string): Promise<void> {
-  if (!existsSync(path.join(appDir, PROTOTYPES_DIR))) return;
-  if ((await prototypeNames(appDir)).length === 0) {
-    const tracked = (await git(appDir, "ls-files", "--", PROTOTYPES_DIR)).trim();
-    if (!tracked) return;
+async function draftFiles(appDir: string): Promise<string[]> {
+  const top = path.join(appDir, DRAFTS_PATH);
+  const out: string[] = [];
+  for (const d of await readdir(top, { withFileTypes: true }).catch(() => [])) {
+    if (!d.isDirectory() || !isDraftName(d.name)) continue;
+    for (const f of await readdir(path.join(top, d.name), { withFileTypes: true }).catch(() => [])) {
+      if (f.isFile()) out.push(`${DRAFTS_PATH}/${d.name}/${f.name}`);
+    }
   }
-  await git(appDir, "add", "-A", "-f", "--", PROTOTYPES_DIR);
+  return out.sort();
 }
 
 /**
- * Prototype screens (#436) live in the git-ignored `.inspa/prototypes/`, so a worktree made
- * from HEAD has none and `/__inspa/proto/<slug>` would have nothing to serve there. Copy the
- * main tree's prototypes into the option's worktree and commit them there (force-added), so the
- * option's own commit (and its patch from the returned base commit) holds only the agent's
- * change to them. Returns the worktree's HEAD after that: the option's `baseCommit` (`head`, the
- * commit the worktree was made at, when nothing was committed: no `rev-parse` spawn, #657).
+ * Drafts (#28) are committed, but a new or edited one is often not committed yet, and a worktree
+ * made from `head` would then have nothing (or the old take) to serve at `/__inspa/proto/<slug>`.
+ * Copy the main tree's drafts into the option's worktree and commit them there, so the option's
+ * own commit (and its patch from the returned base commit) holds only the agent's change to them.
+ * Returns the worktree's HEAD after that: the option's `baseCommit` (`head`, the commit the
+ * worktree was made at, when no draft differs from it: no `rev-parse` spawn, #657).
  */
-async function seedPrototypes(root: string, appDir: string, worktree: string, identity: string[], head: string): Promise<string> {
-  const names = await prototypeNames(root);
-  if (names.length === 0) return head;
-  await mkdir(path.join(appDir, PROTOTYPES_DIR), { recursive: true });
-  for (const n of names) await copyFile(path.join(root, PROTOTYPES_DIR, n), path.join(appDir, PROTOTYPES_DIR, n));
-  await addPrototypes(appDir);
+async function seedDrafts(root: string, appDir: string, worktree: string, identity: string[], head: string): Promise<string> {
+  const files = await draftFiles(root);
+  if (files.length === 0) return head;
+  for (const f of files) {
+    await mkdir(path.dirname(path.join(appDir, f)), { recursive: true });
+    await copyFile(path.join(root, f), path.join(appDir, f));
+  }
+  // A team that keeps drafts local only (#28) ignores `inspa/drafts`: then `add` refuses, and the copies are
+  // still there for the dev server to serve, just not in the option's commits.
+  await exec("git", ["add", "-A", "--", DRAFTS_PATH], appDir);
   const staged = (await exec("git", ["diff", "--cached", "--quiet"], worktree)).code !== 0;
   if (!staged) return head;
-  await git(worktree, ...identity, "commit", "--no-verify", "-q", "-m", "Inspa: prototype screens");
+  await git(worktree, ...identity, "commit", "--no-verify", "-q", "-m", "Inspa: drafts");
   return (await git(worktree, "rev-parse", "HEAD")).trim();
 }
 

@@ -5,7 +5,7 @@
  * Setup is one line in `vite.config`:
  *   plugins: [react(), inspa()]
  */
-import { existsSync, watch } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createFilter, normalizePath, type FilterPattern, type HtmlTagDescriptor, type Plugin } from "vite";
@@ -37,7 +37,8 @@ import {
   STATES_VIRTUAL_ID,
 } from "./harness.js";
 import {
-  PROTOTYPES_DIR,
+  DRAFTS_DIR,
+  PROTOTYPE_TAKE,
   PROTO_MODULE,
   PROTO_PATH,
   isPrototypeSlug,
@@ -50,7 +51,8 @@ import {
 import { PROPOSAL_MODULE, isProposalName, proposalExists, proposalHtml, proposalModuleFile, proposalModuleSource, proposalNameFromPath } from "./proposal.js";
 
 export {
-  PROTOTYPES_DIR,
+  DRAFTS_DIR,
+  PROTOTYPE_TAKE,
   PROTO_PATH,
   PROTO_MODULE,
   isPrototypeSlug,
@@ -60,7 +62,7 @@ export {
   prototypeModuleSource,
 } from "./prototype.js";
 export type { PrototypeModuleInfo } from "./prototype.js";
-export { PROPOSALS_DIR, PROPOSAL_PATH, PROPOSAL_MODULE, isProposalName, proposalModuleSource } from "./proposal.js";
+export { PROPOSAL_PATH, PROPOSAL_MODULE, isProposalName, proposalFolder, proposalModuleFile, proposalModuleSource } from "./proposal.js";
 export type { ProposalModuleInfo } from "./proposal.js";
 export { stampJsx, SRC_ATTR, COMPONENT_ATTR, USAGE_ATTR } from "./transform.js";
 export type { StampOptions, StampResult } from "./transform.js";
@@ -154,7 +156,7 @@ export interface InspaPluginOptions {
    * app's providers; `styles` overrides the global CSS (default: the `.css` imports
    * of the entry module). `false` turns the page off. Never served by `vite build`
    * or `vite preview`. The same wrapper and styles apply to prototype screens (#332),
-   * served at `/__inspa/proto/<slug>` from `.inspa/prototypes/<slug>.tsx`.
+   * served at `/__inspa/proto/<slug>` from `inspa/drafts/<slug>/A.tsx` (#28).
    */
   componentHarness?: ComponentHarnessOptions | false;
   /**
@@ -289,47 +291,17 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
         });
       }
       if (!harnessOn()) return;
-      // `.inspa/` is outside Vite's watcher (see `config`), so an agent edit of a prototype would never hot-reload its
-      // screen: watch just `.inspa/prototypes` here and reload the changed module.
-      let protoWatching = false;
-      const watchPrototypes = () => {
-        const dir = path.join(root, PROTOTYPES_DIR);
-        if (protoWatching || !existsSync(dir)) return;
-        protoWatching = true;
-        const timers = new Map<string, ReturnType<typeof setTimeout>>();
-        try {
-          const w = watch(dir, (_event, name) => {
-            if (!name || !name.endsWith(".tsx")) return;
-            clearTimeout(timers.get(name));
-            timers.set(
-              name,
-              setTimeout(() => {
-                const file = normalizePath(path.join(dir, name));
-                const mods = [...(server.moduleGraph.getModulesByFile(file) ?? [])];
-                for (const m of mods) void server.reloadModule(m).catch(() => undefined);
-              }, 50),
-            );
-          });
-          w.on("error", () => undefined);
-          server.httpServer?.once("close", () => {
-            w.close();
-            for (const t of timers.values()) clearTimeout(t);
-          });
-        } catch {
-          protoWatching = false;
-        }
-      };
-      watchPrototypes();
-      // Prototype screens (#332): `/__inspa/proto/<slug>` renders `.inspa/prototypes/<slug>.tsx`.
+      // Drafts (#28) are in the committed `inspa/drafts/`, inside Vite's watcher like app code, so an agent edit of a
+      // prototype or a proposal hot-reloads it with no watcher of our own.
+      // Prototype screens (#332): `/__inspa/proto/<slug>` renders `inspa/drafts/<slug>/A.tsx`.
       server.middlewares.use((req, res, next) => {
-        watchPrototypes();
         const url = new URL(req.url ?? "/", "http://localhost");
         const slug = prototypeSlugFromPath(url.pathname);
         if (slug === null) return next();
         if (!isPrototypeSlug(slug) || !prototypeExists(root, slug)) {
           res.statusCode = 404;
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(`No prototype "${slug}" in .inspa/prototypes (expected ${PROTO_PATH}/<slug> for .inspa/prototypes/<slug>.tsx).`);
+          res.end(`No prototype "${slug}" in ${DRAFTS_DIR} (expected ${PROTO_PATH}/<slug> for ${DRAFTS_DIR}/<slug>/${PROTOTYPE_TAKE}).`);
           return;
         }
         server.transformIndexHtml(req.url ?? PROTO_PATH, prototypeHtml(slug), req.originalUrl).then((html) => {
@@ -339,7 +311,7 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
           res.end(html);
         }, next);
       });
-      // Component proposals: `/__inspa/proposal/<Name>` renders `.inspa/proposals/<Name>.tsx` once per variant (./proposal.ts).
+      // Component proposals: `/__inspa/proposal/<Name>` renders `inspa/drafts/<kebab>/<Name>.tsx` once per variant (./proposal.ts).
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");
         const name = proposalNameFromPath(url.pathname);
@@ -347,12 +319,9 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
         if (!isProposalName(name) || !proposalExists(root, name)) {
           res.statusCode = 404;
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(`No proposal "${name}" in .inspa/proposals.`);
+          res.end(`No proposal "${name}" in ${DRAFTS_DIR}.`);
           return;
         }
-        // `.inspa/` is outside the watcher, so an agent edit of the proposal never invalidates its module: drop it on each
-        // load of the sheet, so a reloaded sheet shows the file as it is now.
-        for (const m of server.moduleGraph.getModulesByFile(path.join(root, proposalModuleFile(name)).replace(/\\/g, "/")) ?? []) server.moduleGraph.invalidateModule(m);
         server.transformIndexHtml(req.url ?? "/", proposalHtml(name), req.originalUrl).then((html) => {
           res.statusCode = 200;
           res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -414,7 +383,8 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
         const harness = options.componentHarness || {};
         const styles = (harness.styles ?? entryStyles(root)).map((s) => safeRelative(root, s)).filter((s): s is string => !!s);
         const wrapper = safeRelative(root, harness.wrapper);
-        return proposalModuleSource({ name, ...(proposalExists(root, name) ? { file: proposalModuleFile(name) } : {}), styles, ...(wrapper ? { wrapper } : {}) });
+        const file = proposalExists(root, name) ? proposalModuleFile(name) : undefined;
+        return proposalModuleSource({ name, ...(file ? { file } : {}), styles, ...(wrapper ? { wrapper } : {}) });
       }
       if (id.startsWith(`${RESOLVED_PROTO_PREFIX}?`)) {
         if (!harnessOn()) return null;

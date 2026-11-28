@@ -40,7 +40,7 @@ import {
 import type { TokenInput } from "../guardrails/offSystem.js";
 import { capPrBody, clipText, safeText, type PrBodyPart } from "../pr-body.js";
 import { ScreenshotsUnavailableError } from "../screenshot-browser.js";
-import { PROPOSALS_DIR, PROTOTYPES_DIR } from "../edit/git.js";
+import { DRAFT_FIRST_TAKE, DRAFTS_PATH, isDraftName, screenDraftFile } from "../design-workspace.js";
 import { PROTO_ROUTE, promotePrototypesInTree, PrototypePromotionError, type PromotedPrototype, type PrototypePromotion } from "../prototypes.js";
 import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
@@ -78,8 +78,8 @@ export interface SessionHandoffOptions {
   /** Steps (1..current checkpoint) the designer unticked; they are left out of the branch. */
   exclude?: number[];
   /**
-   * Prototype screens (#437) to promote to real pages in the branch. Every prototype file
-   * (`.inspa/prototypes/*`) is left out of the branch; these ones are written at `file`.
+   * Prototype screens (#437) to promote to real pages in the branch. Every draft file
+   * (`inspa/drafts/**`, #28) is left out of the branch; these screens are written at `file`.
    */
   prototypes?: PrototypePromotion[];
   /** Keep one commit per step instead of one squashed commit. Default false. */
@@ -164,15 +164,19 @@ export function srcSelector(src: string): string {
   return /:\d+:\d+$/.test(src) ? `[data-inspa-src="${esc(src)}"]` : `[data-inspa-src^="${esc(src)}:"]`;
 }
 
-/** The prototype slug of a `src` in `.inspa/prototypes/<slug>.tsx`, else `undefined`. */
+/** Is `src` (a file, or `file:line[:col]`) inside the drafts folder `inspa/drafts/`? */
+const inDrafts = (src: string) => src.startsWith(`${DRAFTS_PATH}/`);
+
+/** The prototype slug of a `src` in a screen draft, `inspa/drafts/<slug>/A.tsx` (#28), else `undefined`. */
 function prototypeSlug(src: string): string | undefined {
-  const m = new RegExp(`^${PROTOTYPES_DIR.replace(/\./g, "\\.")}/([^/]+)\\.[jt]sx?(?::|$)`).exec(src);
-  return m?.[1];
+  if (!inDrafts(src)) return undefined;
+  const [slug, file, ...rest] = src.slice(DRAFTS_PATH.length + 1).split("/");
+  return rest.length === 0 && isDraftName(slug) && file?.replace(/(?::\d+){1,2}$/, "") === DRAFT_FIRST_TAKE ? slug : undefined;
 }
 
 /**
  * Page pair plus one element pair per distinct element the steps touched. An element of a
- * prototype screen (`.inspa/prototypes/<slug>.tsx`, #437) is shot at its prototype route
+ * prototype screen (`inspa/drafts/<slug>/A.tsx`, #437, #28) is shot at its prototype route
  * `/__inspa/proto/<slug>` on the after preview only (#915): it isn't on the app's page at
  * `afterUrl`, and the base has no such screen. Each touched prototype also gets a page shot.
  */
@@ -183,9 +187,9 @@ export function sessionShots(steps: Pick<Checkpoint, "component" | "src">[], bef
   for (const s of steps) {
     if (!s.src || seen.has(s.src)) continue;
     seen.add(s.src);
-    // A component proposal's element is scratch: not on any page of the branch.
-    if (s.src.startsWith(`${PROPOSALS_DIR}/`)) continue;
     const slug = prototypeSlug(s.src);
+    // Any other draft (a component proposal's element) is not on any page of the branch.
+    if (slug === undefined && inDrafts(s.src)) continue;
     if (slug === undefined) {
       shots.push({ label: stepElement(s)!, beforeUrl, afterUrl, selector: srcSelector(s.src) });
       continue;
@@ -432,9 +436,10 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   // Unticked steps come out of a detached copy; the live session is never changed.
   const copy = excluded.length ? await withoutSteps(session, excluded) : { ...session, checkpoints: session.checkpoints.slice(0, session.cur + 1) };
   // A step's prototype files are listed as the page they become, or not at all when they stay local.
-  const promotedFile = new Map((opts.prototypes ?? []).map((p) => [`${PROTOTYPES_DIR}/${p.slug}.tsx`, p.file]));
+  // Every other draft file (unpromoted screens, proposals, intent.md, shots) stays out of the branch (#28).
+  const promotedFile = new Map((opts.prototypes ?? []).map((p) => [screenDraftFile(p.slug), p.file]));
   const mapProtoFiles = (files: string[]) =>
-    [...new Set(files.flatMap((f) => (f.startsWith(`${PROPOSALS_DIR}/`) ? [] : f.startsWith(`${PROTOTYPES_DIR}/`) ? (promotedFile.has(f) ? [promotedFile.get(f)!] : []) : [f])))];
+    [...new Set(files.flatMap((f) => (!inDrafts(f) ? [f] : promotedFile.has(f) ? [promotedFile.get(f)!] : [])))];
   const steps: SessionStep[] = [];
   for (let i = 1; i <= copy.cur; i++) {
     const cp = copy.checkpoints[i]!;

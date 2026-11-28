@@ -30,7 +30,7 @@ import { dirname, join, resolve } from "node:path";
 import { buildFileDiff, MAX_DIFF_FILE_BYTES, MAX_DIFF_FILES, type FileDiff } from "../edit/diff.js";
 import { writeFileAtomic } from "../atomic-write.js";
 import { ensureScratchDir } from "../scratch.js";
-import { PROPOSALS_DIR, PROTOTYPES_DIR, repoPaths } from "../edit/git.js";
+import { repoPaths } from "../edit/git.js";
 import { isEditRunning } from "../edit/run.js";
 import type { AgentUsage } from "../agent/types.js";
 import type { EditTiming } from "../edit/timing.js";
@@ -265,9 +265,9 @@ async function worktreeTree(root: string, parent: string): Promise<string> {
       await writeFile(env.GIT_INDEX_FILE!, cached.bytes);
       await utimes(env.GIT_INDEX_FILE!, cached.mtime, cached.mtime);
     } else await git(root, ["read-tree", parent], { env });
+    // Drafts (prototype screens and component proposals, #28) are committed files in `inspa/drafts/`,
+    // so this covers them too; nothing under the git-ignored `.inspa/` is ever added.
     await git(root, ["add", "-A", "--", "."], { env });
-    await addPrototypes(root, env);
-    await addProposals(root, env);
     const after = await readFile(env.GIT_INDEX_FILE!).catch(() => undefined);
     // `git add` leaves an index it didn't change untouched: the bytes we wrote for `parentTree`
     // still describe exactly that tree, so no `write-tree` is needed (no hand edits, the common case).
@@ -280,37 +280,6 @@ async function worktreeTree(root: string, parent: string): Promise<string> {
     if (bytes && info) remember(indexByTree, `${top}\0${tree}`, { bytes, mtime: Math.floor(info.mtimeMs / 1000) }, INDEX_CACHE_MAX);
     return tree;
   });
-}
-
-/**
- * Prototype screens (#436) live in the git-ignored `.inspa/prototypes/`, so `add -A` skips
- * them; force-add them (and record deletions) so checkpoints, undo/redo and step diffs cover
- * them like any other file. Nothing else under `.inspa/` is ever added.
- */
-async function addPrototypes(root: string, env: Record<string, string>): Promise<void> {
-  const names = await readdir(join(root, PROTOTYPES_DIR)).catch(() => undefined);
-  // No folder: nothing to force-add, and `add -A -- .` already staged the deletion of any
-  // tracked prototype (ignore rules only hide untracked files). Saves two spawns per checkpoint (#657).
-  if (!names) return;
-  const onDisk = names.filter((n) => n.endsWith(".tsx"));
-  if (onDisk.length) {
-    await git(root, ["add", "-A", "-f", "--", PROTOTYPES_DIR], { env });
-    return;
-  }
-  const inIndex = (await git(root, ["ls-files", "-z", "--", PROTOTYPES_DIR], { env })).out.toString().split("\0").filter(Boolean);
-  if (onDisk.length === 0 && inIndex.length === 0) return;
-  await git(root, ["add", "-A", "-f", "--", PROTOTYPES_DIR], { env });
-}
-
-/** Component proposals (../proposals.ts) are scratch in `.inspa/proposals/`, tracked like prototypes (the handoff leaves them out). */
-async function addProposals(root: string, env: Record<string, string>): Promise<void> {
-  const names = await readdir(join(root, PROPOSALS_DIR)).catch(() => undefined);
-  if (!names) return;
-  if (!names.some((n) => /\.(?:tsx|json)$/.test(n))) {
-    const inIndex = (await git(root, ["ls-files", "-z", "--", PROPOSALS_DIR], { env })).out.toString().split("\0").filter(Boolean);
-    if (!inIndex.length) return;
-  }
-  await git(root, ["add", "-A", "-f", "--", PROPOSALS_DIR], { env });
 }
 
 async function commitTree(cwd: string, tree: string, parent: string, message: string): Promise<string> {
