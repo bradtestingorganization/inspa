@@ -10,6 +10,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { findFixtures, loadBudgets, planMatrix, renderPlan } from "./lib/matrix.mjs";
 import { buildReport, flipMarker } from "./lib/trend.mjs";
 import { electronGate, gateIssueBody } from "./lib/electron-gate.mjs";
+import { collectRenderDiffs, webkitOnlyDifferences } from "./lib/render-diff.mjs";
 
 /** Every result.json under `dir`, parsed, sorted by fixture then mode. */
 export function collectResults(dir) {
@@ -219,9 +220,11 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
   const notes = [...(matrix?.notes ?? []), ...(matrix?.stopped ? [matrix.stopped] : []), ...(matrix && !matrix.full ? ["a part of the matrix, not all of it"] : [])];
   const body = [report.markdown, ...(notes.length ? ["", ...notes.map((n) => `- ${n}`)] : [])].join("\n");
   const gate = electronGate({ results, plan: matrix?.plan ?? null, budgets, partial: Boolean(matrix && !matrix.full), ...readIssues(opts.issues) });
-  out(`${body}\n\n${gate.markdown}`);
+  // The render-diff checks' WebKit-only differences (#225): reported here; they change no exit code.
+  const webkitOnly = webkitOnlyDifferences(collectRenderDiffs(dir));
+  out(`${body}\n\n${webkitOnly.markdown}\n\n${gate.markdown}`);
 
-  if (opts.summary) appendFileSync(opts.summary, `## Compat matrix at \`${commit}\`: ${report.ok ? "no required cell regressed" : `${report.regressions.length} regressed`}\n\n${body}\n\n${gate.markdown}\n`);
+  if (opts.summary) appendFileSync(opts.summary, `## Compat matrix at \`${commit}\`: ${report.ok ? "no required cell regressed" : `${report.regressions.length} regressed`}\n\n${body}\n\n${webkitOnly.markdown}\n\n${gate.markdown}\n`);
   if (opts.gate && gate.reached) writeFileSync(opts.gate, gateIssueBody(gate, commit));
   if (opts.regressions && !report.ok) {
     const lines = [body, ""];
@@ -247,11 +250,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (isTrendRun(process.argv.slice(2))) process.exit(trendMain(process.argv.slice(2)));
   const dir = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), ".results");
   const results = collectResults(dir);
-  if (results.length === 0) {
+  if (results.length === 0 && collectRenderDiffs(dir).records.length === 0) {
     console.error(`no result.json under ${dir}`);
     process.exit(2);
   }
   console.log(renderTable(results));
+  const diffs = collectRenderDiffs(dir);
+  if (diffs.records.length || diffs.unreadable.length) console.log(`\n${webkitOnlyDifferences(diffs).markdown}`);
   // A run in a browser its fixture does not require (`required: false`) is in the table and fails nothing.
   process.exit(results.every((r) => r.ok || r.required === false) ? 0 : 1);
 }
