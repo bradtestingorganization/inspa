@@ -26,8 +26,10 @@
 # Red on a full run of main, or a scheduled run that was cancelled (its time limit, or a person: GitHub
 # reports both as cancelled): opens an issue "compat matrix failing on main" with the table, or
 # comments on the one still open. Marks that no longer hold (an expected failure that passes, a
-# `required: false` in budgets.json whose cell passes): an issue that says which to take off. A PR run
-# only shows its table in the job summary and uploads its results.
+# `required: false` in budgets.json whose cell passes): an issue that says which to take off. Both are
+# opened as board tickets of the platform lane (`todo`, a priority, `lane:platform`): the lane
+# picks them up and moves a failure that belongs elsewhere to its lane. A PR run only shows its
+# table in the job summary and uploads its results.
 #
 # One run at a time (the concurrency group); a running one is never cancelled by a newer one. GitHub
 # keeps one run waiting per group: a second on-demand run asked for while one waits replaces it.
@@ -254,7 +256,8 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$BODY" --jq .html_url
             echo "compat matrix still red: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
           else
-            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$BODY" -f "labels[]=bug" --jq .html_url)
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$BODY" \
+              -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:platform" --jq .html_url)
             echo "compat matrix red: opened $URL" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: say which expected failures now pass
@@ -265,7 +268,8 @@ jobs:
           NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
             --jq "[.[] | select(.pull_request == null and .title == env.FLIP_TITLE)][0].number // empty")
           if [ -z "$NUM" ]; then
-            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$FLIP_TITLE" -F "body=@$FILES/flips.md" --jq .html_url)
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$FLIP_TITLE" -F "body=@$FILES/flips.md" \
+              -f "labels[]=todo" -f "labels[]=P3" -f "labels[]=lane:platform" --jq .html_url)
             echo "expected failures now pass: opened $URL" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

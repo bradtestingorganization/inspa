@@ -327,7 +327,8 @@ export async function main(argv, { log = (line) => console.log(`[matrix] ${line}
       const dir = join(outDir, cellDir(cell.fixture, cell.mode, cell.browser));
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const args = [join(root, "scripts", "compat", "run.mjs"), cell.fixture, "--mode", cell.mode, "--out", dir];
+      // The fixture's folder, not its name: run.mjs finds a name only under scripts/compat/test/fixtures/.
+      const args = [join(root, "scripts", "compat", "run.mjs"), cell.path, "--mode", cell.mode, "--out", dir];
       if (cell.browser !== DEFAULT_BROWSER) args.push("--browser", cell.browser);
       const cellStart = new Date();
       const r = await runCell(args);

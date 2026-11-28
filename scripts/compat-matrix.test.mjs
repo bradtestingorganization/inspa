@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { acquireLock, killRegisteredGroups, registerGroup, unregisterGroup } from "./compat/lib/prepare.mjs";
+import { acquireLock, killRegisteredGroups, registerGroup, resolveFixture, unregisterGroup } from "./compat/lib/prepare.mjs";
 import { AFFECTED_RULES, affectedRules, budgetFor, cellDir, cellId, findFixtures, loadBudgets, planMatrix, renderPlan, resultCellId, validateBudgets } from "./compat/lib/matrix.mjs";
 import { renderTable } from "./compat/lib/result.mjs";
 import { buildReport, cellWaiver, checkWaiver, flipMarker, judgeCell, sinceLastRun, TREND_HEAD } from "./compat/lib/trend.mjs";
@@ -152,7 +152,7 @@ describe("the plan", () => {
   it("adds the standalone check for lockfile fixtures with a plugin mode on Next or Vite, and no other", () => {
     const plan = planMatrix({ fixtures, root: PRODUCT });
     expect(plan.checks.map((c) => c.id)).toEqual(["next-app/standalone", "vite-app/standalone"]);
-    expect(plan.checks[0].run).toEqual(["scripts/compat/standalone.mjs", "next-app", "--mode", "plugin"]);
+    expect(plan.checks[0].run).toEqual(["scripts/compat/standalone.mjs", "scripts/compat/test/fixtures/next-app", "--mode", "plugin"]);
     // A monorepo fixture: the workspace root names neither, but standalone.mjs starts the app the manifest names (#1720).
     const monorepo = fixture("mono", { rootDeps: { typescript: "5.0.0" } });
     expect(planMatrix({ fixtures: [monorepo], root: PRODUCT }).checks.map((c) => c.id)).toEqual(["mono/standalone"]);
@@ -201,21 +201,21 @@ describe("the plan", () => {
 
   it("maps a PR's changed paths to the cells they affect", () => {
     const ids = (paths) => planMatrix({ fixtures, changedPaths: paths, root: PRODUCT });
-    const proxy = ids(["product/packages/cli/src/proxy/inject.ts", "README.md"]);
+    const proxy = ids(["packages/cli/src/proxy/inject.ts", "README.md"]);
     expect(proxy.cells.every((c) => c.via === "proxy")).toBe(true);
     expect(proxy.cells.length).toBe(5);
     expect(proxy.checks).toEqual([]);
-    const lookup = ids(["product/packages/vite-plugin/src/overlay/runtime-source/react19/stack.ts"]);
+    const lookup = ids(["packages/vite-plugin/src/overlay/runtime-source/react19/stack.ts"]);
     expect(lookup.cells.map((c) => c.id)).toEqual(proxy.cells.map((c) => c.id));
-    const next = ids(["product/packages/next/src/index.ts"]);
+    const next = ids(["packages/next/src/index.ts"]);
     expect(next.cells.map((c) => c.id)).toEqual(["next-app/plugin/chromium", "next-app/zero-config/chromium"]);
     expect(next.checks.map((c) => c.id)).toEqual(["next-app/standalone"]);
-    expect(ids(["product/scripts/compat/lib/measure.mjs"]).full).toBe(true);
-    const none = ids(["product/packages/ui/src/App.tsx", ""]);
+    expect(ids(["scripts/compat/lib/measure.mjs"]).full).toBe(true);
+    const none = ids(["packages/ui/src/App.tsx", ""]);
     expect(none.cells).toEqual([]);
     expect(none.checks).toEqual([]);
     expect(none.notes.join(" ")).toMatch(/no fixture is affected/);
-    expect(affectedRules(["product\\packages\\next\\x.ts"]).map((r) => r.name)).toEqual(["the Next package"]);
+    expect(affectedRules(["packages\\next\\x.ts"]).map((r) => r.name)).toEqual(["the Next package"]);
     expect(AFFECTED_RULES.length).toBeGreaterThanOrEqual(4);
   });
 
@@ -223,7 +223,7 @@ describe("the plan", () => {
     const text = renderPlan(planMatrix({ fixtures, budgets: { schemaVersion: 1, defaults: { firstSelectableMs: 45000 } }, root: PRODUCT }), { defaults: { firstSelectableMs: 45000 } });
     expect(text).toMatch(/\| next-app\/plugin\/chromium +\| 19 +\| pass +\| yes +\| 45s/);
     expect(text).toMatch(/\| webpack-app\/zero-config\/chromium +\| 18 +\| fail \(#1530\) +\| yes +\| -/);
-    expect(text).toContain("- check vite-app/standalone: node scripts/compat/standalone.mjs vite-app --mode plugin");
+    expect(text).toContain("- check vite-app/standalone: node scripts/compat/standalone.mjs scripts/compat/test/fixtures/vite-app --mode plugin");
     expect(text).toMatch(/9 cell\(s\), 2 check\(s\), the full matrix/);
   });
 });
@@ -493,7 +493,7 @@ describe("report.mjs --trend", () => {
     expect(readFileSync(join(files, "summary.md"), "utf8")).toMatch(/^## Compat matrix at `fedcba9`: 1 regressed/);
     const flips = readFileSync(join(files, "flips.md"), "utf8");
     expect(flips.split("\n")[0]).toBe("<!-- compat-flip: b/plugin/chromium -->");
-    expect(flips).toContain("- `b/plugin/chromium` (#1614): `product/scripts/compat/test/fixtures/b/compat.json`, `modes.plugin`");
+    expect(flips).toContain("- `b/plugin/chromium` (#1614): `scripts/compat/test/fixtures/b/compat.json`, `modes.plugin`");
     expect(t.lines.out.join("\n")).toMatch(/no previous run/);
   });
 
@@ -534,7 +534,7 @@ describe("report.mjs --trend", () => {
     expect(trendMain([dir, "--dry-run", "--summary", join(files, "summary.md"), "--regressions", join(files, "r.md"), "--flips", join(files, "f.md")], t)).toBe(0);
     const text = t.lines.out.join("\n");
     expect(text).toMatch(/\| vite-react19\/zero-config\/chromium +\| 19 +\| pass +\| yes/);
-    expect(text).toMatch(/- check vite-react19\/standalone: node scripts\/compat\/standalone\.mjs vite-react19 --mode plugin/);
+    expect(text).toMatch(/- check vite-react19\/standalone: node scripts\/compat\/standalone\.mjs scripts\/compat\/test\/fixtures\/vite-react19 --mode plugin/);
     expect(text).toMatch(/the full matrix/);
     expect(text).toMatch(/dry run: nothing was started and nothing was written/);
     expect(readdirSync(files)).toEqual([]);
@@ -600,7 +600,8 @@ describe("matrix.mjs", () => {
       calls.push({ args: args.map((a) => a.replace(root, "<root>").replace(out, "<out>")), timeoutMs: opts.timeoutMs });
       const script = args[0];
       if (script.endsWith("run.mjs")) {
-        const [, fx, , mode] = args;
+        const [, path, , mode] = args;
+        const fx = path.split("/").pop();
         if (fx === "alpha" && mode === "plugin") writeFileSync(join(outArg(args), "result.json"), JSON.stringify(result("alpha", "plugin")));
         if (fx === "alpha" && mode === "zero-config") return { code: null, signal: "SIGKILL", timedOut: true, output: "still starting", durationMs: 30_000 };
         if (fx === "beta") return { code: 1, signal: null, timedOut: false, output: "TypeError: boom", durationMs: 1200 };
@@ -612,10 +613,10 @@ describe("matrix.mjs", () => {
     expect(await matrixMain(["--out", out, "--cell-timeout", "30"], { root, run, log: (l) => logged.push(l) })).toBe(0);
 
     expect(calls.map((c) => c.args.join(" "))).toEqual([
-      `<root>/scripts/compat/run.mjs alpha --mode plugin --out <out>/alpha/plugin`,
-      `<root>/scripts/compat/run.mjs alpha --mode zero-config --out <out>/alpha/zero-config`,
-      `<root>/scripts/compat/run.mjs beta --mode zero-config --out <out>/beta/zero-config`,
-      `<root>/scripts/compat/standalone.mjs alpha --mode plugin`,
+      `<root>/scripts/compat/run.mjs scripts/compat/test/fixtures/alpha --mode plugin --out <out>/alpha/plugin`,
+      `<root>/scripts/compat/run.mjs scripts/compat/test/fixtures/alpha --mode zero-config --out <out>/alpha/zero-config`,
+      `<root>/scripts/compat/run.mjs scripts/compat/test/fixtures/beta --mode zero-config --out <out>/beta/zero-config`,
+      `<root>/scripts/compat/standalone.mjs scripts/compat/test/fixtures/alpha --mode plugin`,
     ]);
     expect(calls.every((c) => c.timeoutMs === 30_000)).toBe(true);
     const results = collectResults(out);
@@ -661,14 +662,33 @@ describe("matrix.mjs", () => {
     };
     await matrixMain(["--out", out, "--fixtures", "alpha", "--browsers", "webkit", "--no-checks"], { root, run, log: () => {} });
     expect(seen).toEqual([
-      "alpha --mode plugin --out <out>/alpha/plugin",
-      "alpha --mode plugin --out <out>/alpha/plugin.webkit --browser webkit",
-      "alpha --mode zero-config --out <out>/alpha/zero-config",
-      "alpha --mode zero-config --out <out>/alpha/zero-config.webkit --browser webkit",
+      "scripts/compat/test/fixtures/alpha --mode plugin --out <out>/alpha/plugin",
+      "scripts/compat/test/fixtures/alpha --mode plugin --out <out>/alpha/plugin.webkit --browser webkit",
+      "scripts/compat/test/fixtures/alpha --mode zero-config --out <out>/alpha/zero-config",
+      "scripts/compat/test/fixtures/alpha --mode zero-config --out <out>/alpha/zero-config.webkit --browser webkit",
     ]);
     const webkit = collectResults(out).find((r) => r.browser === "webkit");
     expect(webkit).toMatchObject({ outcome: "crash", required: false });
     expect(readMatrix(out).full).toBe(false);
+  });
+
+  it("gives run.mjs and standalone.mjs a fixture's folder, so a fixture outside scripts/compat/test/fixtures is found", async () => {
+    const root = sandbox();
+    const dir = join(root, "packages", "next", "test", "fixtures", "compat", "gamma");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "compat.json"), JSON.stringify({ schemaVersion: 1, name: "gamma", modes: { plugin: {} } }));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { next: "15.0.0" } }));
+    writeFileSync(join(dir, "package-lock.json"), "{}");
+    const out = fresh();
+    const seen = [];
+    const run = async (args) => {
+      seen.push(args.slice(0, 2).map((a) => a.replace(root, "<root>")).join(" "));
+      return { code: 0, signal: null, timedOut: false, output: "", durationMs: 1 };
+    };
+    await matrixMain(["--out", out, "--fixtures", "gamma"], { root, run, log: () => {} });
+    expect(seen).toEqual(["<root>/scripts/compat/run.mjs packages/next/test/fixtures/compat/gamma", "<root>/scripts/compat/standalone.mjs packages/next/test/fixtures/compat/gamma"]);
+    // The folder resolves from the repository root, as run.mjs and standalone.mjs resolve it.
+    expect(resolveFixture(seen[0].split(" ")[1], { cwd: fresh(), product: root, fixtures: join(root, "scripts", "compat", "test", "fixtures") })).toBe(dir);
   });
 
   it("stops starting cells when its time budget is spent, and the plan still says what was meant to run", async () => {
@@ -962,12 +982,12 @@ describe("results that cannot be trusted, marks that no longer hold, fixtures th
     expect(trendMain([now, "--trend", "--budgets", file, "--flips", flips], t)).toBe(0);
     const text = t.lines.join("\n");
     expect(text).toMatch(/\*\*Excused in `budgets\.json`, and now passing\*\*/);
-    expect(text).toContain('- `next-app/plugin/chromium` (#1699): `product/scripts/compat/budgets.json`, `cells["next-app/plugin"]`');
-    expect(text).toContain('- `next-app/standalone` (#1699): `product/scripts/compat/budgets.json`, `checks[id="next-app/standalone"]`');
-    expect(text).not.toMatch(/`next-pages\/plugin\/chromium` \(#1699\): `product/); // still failing: its entry stays
+    expect(text).toContain('- `next-app/plugin/chromium` (#1699): `scripts/compat/budgets.json`, `cells["next-app/plugin"]`');
+    expect(text).toContain('- `next-app/standalone` (#1699): `scripts/compat/budgets.json`, `checks[id="next-app/standalone"]`');
+    expect(text).not.toMatch(/`next-pages\/plugin\/chromium` \(#1699\): `scripts\/compat\/budgets/); // still failing: its entry stays
     const notice = readFileSync(flips, "utf8");
     expect(notice.split("\n")[0]).toBe("<!-- compat-flip: next-app/plugin/chromium,next-app/standalone -->");
-    expect(notice).toContain("Marked `required: false` in `product/scripts/compat/budgets.json` (delete the entry):");
+    expect(notice).toContain("Marked `required: false` in `scripts/compat/budgets.json` (delete the entry):");
     expect(notice).toContain('- `next-app/plugin/chromium` (#1699): `cells["next-app/plugin"]`');
   });
 
@@ -1005,7 +1025,7 @@ describe("results that cannot be trusted, marks that no longer hold, fixtures th
 });
 
 describe("the workflow", () => {
-  // product/ is the public repository's root: its .github/workflows are that repository's Actions.
+  // The repository root is the product: its .github/workflows are this repository's Actions.
   const yml = readFileSync(join(PRODUCT, ".github", "workflows", "compat.yml"), "utf8").replaceAll("\r\n", "\n");
   const job = (name) => yml.slice(yml.indexOf(`\n  ${name}:\n`), name === "matrix" ? yml.indexOf("\n  notify:\n") : undefined);
   const minutes = (text, re) => Number(re.exec(text)[1]);
@@ -1147,7 +1167,7 @@ describe("the workflow", () => {
     expect(matrix).toMatch(/\[\[ "\$extra" =~ \$words \]\] \|\| \{/);
     expect(matrix).toMatch(/\nnpx playwright install --with-deps chromium \$extra\n/);
     expect(matrix.indexOf("--list-browsers")).toBeLessThan(matrix.indexOf("npx playwright install"));
-    // main's report and budgets judge, whatever a PR changes in them (the repository root is product/).
+    // main's report and budgets judge, whatever a PR changes in them (the repository root is the product).
     expect(job("matrix")).toMatch(/ref: main\n\s+path: \.compat-judge\n\s+sparse-checkout: scripts\/compat\n\s+persist-credentials: false/);
     const table = stepScript("the table, against the budgets and the last run");
     expect(table).toContain('JUDGE="$GITHUB_WORKSPACE/.compat-judge/scripts/compat"');
@@ -1159,8 +1179,17 @@ describe("the workflow", () => {
     expect(existsSync(join(PRODUCT, "scripts", "compat", "budgets.json"))).toBe(true);
   });
 
+  it("opens its issues as platform-lane board tickets", () => {
+    const bug = stepScript("open or update the bug issue");
+    expect(bug).toMatch(/-f "labels\[\]=bug" -f "labels\[\]=todo" -f "labels\[\]=P2" -f "labels\[\]=lane:platform"/);
+    const flips = stepScript("say which expected failures now pass");
+    expect(flips).toMatch(/-f "labels\[\]=todo" -f "labels\[\]=P3" -f "labels\[\]=lane:platform"/);
+    // A status, a priority and a lane on each, nothing else (tools/board.py lists only such issues).
+    for (const label of yml.match(/labels\[\]=[^"]+/g)) expect(label).toMatch(/^labels\[\]=(bug|todo|P[123]|lane:platform)$/);
+  });
+
   it("names nothing outside the public repository", () => {
-    expect(yml).not.toMatch(/\blane:|labels\[\]=(?!bug\b)|\bagent\b|\/Users\/|@(?!localhost\b)[a-z]+\.[a-z]{2,}/i);
+    expect(yml).not.toMatch(/\bagent\b|\/Users\/|@(?!localhost\b)[a-z]+\.[a-z]{2,}/i);
     for (const word of [["board", "py"].join("."), ["MISSION", "md"].join("."), ["company", "json"].join(".")]) expect(yml).not.toContain(word);
   });
 });

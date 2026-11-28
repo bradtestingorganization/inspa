@@ -203,10 +203,10 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
     const lines = [flipMarker(report.unexpectedPasses, report.waivedPasses), `At \`${commit}\` these passed although they are marked as failing. Take each mark off, and close the ticket if nothing else holds it open.`];
     if (report.unexpectedPasses.length) {
       lines.push("", "Marked `expected: \"fail\"` in the fixture's `compat.json` (take `expected` and `ticket` off the mode):");
-      for (const u of report.unexpectedPasses) lines.push(`- \`${u.id}\`${u.ticket ? ` (#${u.ticket})` : ""}${u.path ? `: \`product/${u.path}/compat.json\`, \`modes.${u.mode}\`` : ""}`);
+      for (const u of report.unexpectedPasses) lines.push(`- \`${u.id}\`${u.ticket ? ` (#${u.ticket})` : ""}${u.path ? `: \`${u.path}/compat.json\`, \`modes.${u.mode}\`` : ""}`);
     }
     if (report.waivedPasses.length) {
-      lines.push("", "Marked `required: false` in `product/scripts/compat/budgets.json` (delete the entry):");
+      lines.push("", "Marked `required: false` in `scripts/compat/budgets.json` (delete the entry):");
       for (const w of report.waivedPasses) lines.push(`- \`${w.id}\`${w.ticket ? ` (#${w.ticket})` : ""}: \`${w.key}\``);
     }
     writeFileSync(opts.flips, `${lines.join("\n")}\n`);

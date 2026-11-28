@@ -204,7 +204,7 @@ export function buildReport({ results, previous = [], hadPreviousRun = previous.
   }
   if (waivedPasses.length) {
     lines.push("", "**Excused in `budgets.json`, and now passing** (delete the entry, so the next failure counts):");
-    for (const w of waivedPasses) lines.push(`- \`${w.id}\`${w.ticket ? ` (#${w.ticket})` : ""}: \`product/scripts/compat/budgets.json\`, \`${w.key}\``);
+    for (const w of waivedPasses) lines.push(`- \`${w.id}\`${w.ticket ? ` (#${w.ticket})` : ""}: \`scripts/compat/budgets.json\`, \`${w.key}\``);
   }
   if (removed.length) {
     lines.push("", "**Removed since the last run** (the last full run had them, this one has not: a `compat.json` that is no longer found, or a check taken out):");

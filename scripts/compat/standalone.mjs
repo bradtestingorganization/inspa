@@ -30,7 +30,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function devCommand(pkg, port) {
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   if (deps.next) return ["next", "dev", "-p", String(port)];
-  if (deps.vite) return ["vite", "--port", String(port), "--strictPort"];
+  // Vite listens on `localhost`, which a hosted runner resolves to ::1 only: the check asks 127.0.0.1.
+  if (deps.vite) return ["vite", "--host", "127.0.0.1", "--port", String(port), "--strictPort"];
   throw new UsageError(`${pkg.name ?? "the app"} depends on neither next nor vite: the standalone check does not know how to start it`);
 }
 

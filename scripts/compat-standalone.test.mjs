@@ -70,6 +70,8 @@ describe("standalone check: the app with the plugin and no Inspa running", () =>
   it("starts a Next or a Vite app with its own dev command on the given port", () => {
     expect(devCommand({ dependencies: { next: "14.2.35", react: "18.3.1" } }, 4100)).toEqual(["next", "dev", "-p", "4100"]);
     expect(devCommand({ devDependencies: { vite: "8.0.0" } }, 4100)).toEqual(expect.arrayContaining(["vite", "4100"]));
+    // The address the check asks, not `localhost` (::1 only on a hosted runner).
+    expect(devCommand({ devDependencies: { vite: "8.0.0" } }, 4100).join(" ")).toContain("--host 127.0.0.1");
     expect(() => devCommand({ name: "cra-app", dependencies: { "react-scripts": "5.0.1" } }, 4100)).toThrow(UsageError);
   });
 
