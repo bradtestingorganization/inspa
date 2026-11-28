@@ -28,6 +28,10 @@ function call(base: string, pathname: string, method = "GET"): Promise<Reply> {
   });
 }
 
+/** Built at run time (CLAUDE.md: never commit a literal shaped like a credential). */
+const fakeJwt = () => ["eyJ" + "hbGciOiJIUzI1NiJ9", "eyJ" + "zdWIiOiIxMjM0NTY3ODkwIn0", "c2lnbmF0dXJlLXBhcnQtb2YtdGhlLXRva2Vu"].join(".");
+const fakeGoogleKey = () => "AI" + "za" + "Sy" + "B1c2D3e4F5g6H7i8J9k0L1m2N3o4P5q";
+
 const INVOICES = { invoices: [{ id: "inv_1", customer: "Acme", total: 120 }] };
 
 /** A stand-in for the app's dev server with its API behind it. `broken`: the API answers 503. */
@@ -209,6 +213,22 @@ describe("proxy fixtures (#242)", () => {
     expect(reply.text).toContain("could not reach the dev server");
   });
 
+  it("records a request whose query holds a token without the token, and replays it", async () => {
+    await setUp("record");
+    const jwt = fakeJwt();
+    expect((await call(proxy!.url, `/api/me?access_token=${jwt}`)).status).toBe(201);
+    const data = await recorded(1);
+    expect(readFileSync(file, "utf8")).not.toContain(jwt);
+    expect(data.fixtures[0]!.urlPattern).toMatch(/^\/api\/me\?access_token=%5Bredacted/);
+
+    await stop(upstream!);
+    proxy!.fixtures!.setMode("replay");
+    const replayed = await call(proxy!.url, `/api/me?access_token=${jwt}`);
+    expect(replayed.status).toBe(201);
+    expect(replayed.headers[FIXTURE_HEADER]).toBe("default");
+    expect(JSON.parse(replayed.text).name).toBe("Ada");
+  });
+
   it("never overwrites a file that is not a fixtures file", async () => {
     await setUp("record");
     const { mkdirSync } = await import("node:fs");
@@ -245,6 +265,34 @@ describe("importHarFile (#242)", () => {
       { method: "GET", urlPattern: "/api/invoices", status: 200, headers: { "content-type": "application/json" }, body: INVOICES, recordedAt: "2026-11-28T09:00:00.000Z", from: "har:staging.har" },
     ]);
     expect(() => importHarFile(harFile, root, { name: "../x" })).toThrow(/not a fixtures name/);
+  });
+});
+
+describe("importHarFile with a token in a URL (#242)", () => {
+  it("writes the URL without the key, and the proxy replays the request that carried it", async () => {
+    const origin = "https://staging.ledgerly.test";
+    const key = fakeGoogleKey();
+    const har = {
+      log: {
+        entries: [
+          { _resourceType: "fetch", request: { method: "GET", url: `${origin}/api/maps?q=paris&key=${key}` }, response: { status: 200, content: { mimeType: "application/json", text: JSON.stringify({ lat: 48.8 }) } } },
+        ],
+      },
+    };
+    const harFile = path.join(root, "staging.har");
+    writeFileSync(harFile, JSON.stringify(har));
+    const result = importHarFile(harFile, root, { name: "staging" });
+    expect(readFileSync(result.file, "utf8")).not.toContain(key);
+
+    // Replay with nothing running behind the proxy: the target port is a closed one.
+    const up = await startUpstream(state);
+    const target = up.target;
+    await stop(up.server);
+    proxy = await startProxy({ target, root, fixtures: { file: result.file, mode: "replay" }, onRequestError: () => {} });
+    const replayed = await call(proxy.url, `/api/maps?key=${key}&q=paris`);
+    expect(replayed.status).toBe(200);
+    expect(replayed.headers[FIXTURE_HEADER]).toBe("staging");
+    expect(JSON.parse(replayed.text)).toEqual({ lat: 48.8 });
   });
 });
 

@@ -18,6 +18,10 @@ import {
 const fakeJwt = () => ["eyJ" + "hbGciOiJIUzI1NiJ9", "eyJ" + "zdWIiOiIxMjM0NTY3ODkwIn0", "c2lnbmF0dXJlLXBhcnQtb2YtdGhlLXRva2Vu"].join(".");
 const fakeStripe = () => ["sk", "live", "A1b2C3d4E5f6G7h8I9j0K1l2"].join("_");
 const fakeOpaque = () => "Zx9" + "Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0LmNb";
+const fakeGoogleKey = () => "AI" + "za" + "Sy" + "B1c2D3e4F5g6H7i8J9k0L1m2N3o4P5q";
+const fakeGitlab = () => ["gl" + "pat", "Ab12Cd34Ef56Gh78Ij90"].join("-");
+const fakeNpm = () => ["np" + "m", "Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78"].join("_");
+const fakeAwsSignature = () => "9f86d081884c7d65" + "9a2feaa0c55ad015" + "a3bf4f1b2b0b822c" + "d15d6c15b0f00a08";
 
 const ORIGIN = "https://staging.ledgerly.test";
 
@@ -91,6 +95,78 @@ describe("harToFixtures", () => {
     const har: Har = { log: { entries: [entry("GET", `${ORIGIN}/api/keys`, "application/json", JSON.stringify({ password: "hunter2", list: [fakeOpaque(), "plain words"], uuid: "3f2b8c1e-6d4a-4b7e-9c1d-2a3b4c5d6e7f" }))] } };
     const [keys] = harToFixtures(har, { origin: ORIGIN });
     expect(keys!.body).toEqual({ password: REDACTED, list: [REDACTED, "plain words"], uuid: "3f2b8c1e-6d4a-4b7e-9c1d-2a3b4c5d6e7f" });
+  });
+
+  it("redacts credentials inside longer JSON strings: a note, an Authorization line, signed URLs", () => {
+    const body = {
+      note: `use ${fakeStripe()} to call the API`,
+      header: `Authorization: Bearer ${fakeJwt()}`,
+      image: `https://cdn.ledgerly.test/a.png?token=${fakeJwt()}&w=200`,
+      s3: `https://bucket.s3.test/inv.pdf?X-Amz-Expires=300&X-Amz-Signature=${fakeAwsSignature()}`,
+      path: `https://app.ledgerly.test/reset/${fakeOpaque()}/done`,
+      deploy: `npm token ${fakeNpm()} and ${fakeGitlab()}`,
+      plain: "Invoice INV-2041 for Acme, due 2026-12-01",
+      picture: "https://cdn.ledgerly.test/Images/Product42-Large.png?w=200",
+    };
+    const har: Har = { log: { entries: [entry("GET", `${ORIGIN}/api/notes`, "application/json", JSON.stringify(body))] } };
+    const [notes] = harToFixtures(har, { origin: ORIGIN });
+    const text = JSON.stringify(notes);
+    for (const secret of [fakeStripe(), fakeJwt(), fakeAwsSignature(), fakeOpaque(), fakeNpm(), fakeGitlab()]) expect(text).not.toContain(secret);
+    expect(notes!.body).toEqual({
+      note: `use ${REDACTED} to call the API`,
+      header: `Authorization: Bearer ${REDACTED}`,
+      image: `https://cdn.ledgerly.test/a.png?token=${REDACTED}&w=200`,
+      s3: `https://bucket.s3.test/inv.pdf?X-Amz-Expires=300&X-Amz-Signature=${REDACTED}`,
+      path: `https://app.ledgerly.test/reset/${REDACTED}/done`,
+      deploy: `npm token ${REDACTED} and ${REDACTED}`,
+      plain: body.plain,
+      picture: body.picture,
+    });
+  });
+
+  it("redacts short values under camelCase secret keys", () => {
+    const har: Har = { log: { entries: [entry("GET", `${ORIGIN}/api/s`, "application/json", JSON.stringify({ sessionToken: "abc123", secretKey: "s3", tokenCount: "12", author: "Ada" }))] } };
+    const [s] = harToFixtures(har, { origin: ORIGIN });
+    expect(s!.body).toEqual({ sessionToken: REDACTED, secretKey: REDACTED, tokenCount: "12", author: "Ada" });
+  });
+
+  it("redacts credentials in the request URL, and replay still matches the request", () => {
+    const har: Har = {
+      log: {
+        entries: [
+          entry("GET", `${ORIGIN}/api/me?access_token=${fakeJwt()}`, "application/json", JSON.stringify({ name: "Ada" })),
+          entry("GET", `${ORIGIN}/api/maps?key=${fakeGoogleKey()}&q=paris`, "application/json", JSON.stringify({ lat: 48.8 })),
+          entry("GET", `${ORIGIN}/api/share/${fakeOpaque()}`, "application/json", JSON.stringify({ shared: true })),
+        ],
+      },
+    };
+    const fixtures = harToFixtures(har, { origin: ORIGIN });
+    const text = serializeFixturesFile("staging", fixtures);
+    for (const secret of [fakeJwt(), fakeGoogleKey(), fakeOpaque()]) expect(text).not.toContain(secret);
+    expect(fixtures.map((f) => f.urlPattern)).toEqual([
+      `/api/me?access_token=${encodeURIComponent(REDACTED).replace(/%20/g, "+")}`,
+      `/api/maps?key=${encodeURIComponent(REDACTED).replace(/%20/g, "+")}&q=paris`,
+      `/api/share/${encodeURIComponent(REDACTED)}`,
+    ]);
+    // The same requests, with the token they carried, find their fixtures; so does a fresh token.
+    expect(matchFixture(fixtures, { method: "GET", url: `/api/me?access_token=${fakeJwt()}` })?.body).toEqual({ name: "Ada" });
+    expect(matchFixture(fixtures, { method: "GET", url: `/api/me?access_token=${fakeOpaque()}` })?.body).toEqual({ name: "Ada" });
+    expect(matchFixture(fixtures, { method: "GET", url: `/api/maps?q=paris&key=${fakeGoogleKey()}` })?.body).toEqual({ lat: 48.8 });
+    expect(matchFixture(fixtures, { method: "GET", url: `${ORIGIN}/api/share/${fakeOpaque()}` })?.body).toEqual({ shared: true });
+    expect(matchFixture(fixtures, { method: "GET", url: "/api/maps?q=rome&key=x" })).toBeUndefined();
+    // A key is its own key, so a stored pattern normalises to itself.
+    for (const f of fixtures) expect(fixtureUrlKey(f.urlPattern)).toBe(f.urlPattern);
+  });
+
+  it("matches a hand-written pattern that still holds a raw query value", () => {
+    const hand: Fixture = { method: "GET", urlPattern: "/api/maps?key=abc&q=paris", status: 200, headers: {}, body: "ok", recordedAt: "2026-11-28T10:00:00.000Z", from: "hand" };
+    expect(matchFixture([hand], { method: "GET", url: "/api/maps?q=paris&key=def" })?.body).toBe("ok");
+  });
+
+  it("redacts the same way in text bodies", () => {
+    const har: Har = { log: { entries: [entry("GET", `${ORIGIN}/api/t`, "text/plain", `Authorization: Bearer ${fakeJwt()}\nsee /a.png?sig=abc123`, { _resourceType: "fetch" })] } };
+    const [t] = harToFixtures(har, { origin: ORIGIN });
+    expect(t!.body).toBe(`Authorization: Bearer ${REDACTED}\nsee /a.png?sig=${REDACTED}`);
   });
 
   it("decodes base64 bodies, keeps text answers to fetch, and skips 204, 304 and failed entries", () => {

@@ -24,7 +24,11 @@ export const FixturesNameSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
 export const FixtureSchema = z.object({
   /** Upper case: `GET`, `POST`. */
   method: z.string().regex(/^[A-Z]+$/),
-  /** The path plus its query with parameters sorted by name (`/api/invoices?page=2&q=x`). Matched exactly. */
+  /**
+   * The path plus its query with parameters sorted by name (`/api/invoices?page=2&q=x`). Credential-shaped
+   * query values and path segments, and values under secret-named parameters, are redacted; a request is
+   * normalised the same way before it is matched exactly.
+   */
   urlPattern: z.string().startsWith("/"),
   status: z.number().int().min(100).max(599),
   /** Only `content-type` is ever kept. */

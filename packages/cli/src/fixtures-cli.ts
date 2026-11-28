@@ -13,7 +13,8 @@ export const FIXTURES_HELP = `Usage: inspa fixtures import <file.har> [--name <n
 Turns the API responses in a HAR file (Chrome DevTools › Network › Export HAR) into
 inspa/fixtures/<name>.json, so the canvas can show real data with no backend running.
 Only the app's own JSON and fetch responses are kept: no pages, scripts, styles or images,
-no cookies or authorization headers, and values that look like tokens are redacted.
+no cookies or authorization headers, and values that look like tokens are redacted,
+in bodies and in URLs alike.
 
   --name <name>    The fixtures file (default: "default"). Lower case, digits, - and _.
   --origin <url>   The app's origin in the HAR (default: the origin of its first page).
