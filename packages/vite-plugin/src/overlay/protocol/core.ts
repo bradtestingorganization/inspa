@@ -1,26 +1,37 @@
-/** Inspa overlay protocol: shared building blocks (version, rects, sources, element info, handshake and mode). Re-exported by `../protocol.ts`; see its header for the rules. */
+/**
+ * Inspa overlay protocol: shared building blocks (version, rects, sources, element info, handshake and mode).
+ * Re-exported by `../protocol.ts`; see its header for the rules.
+ *
+ * The message shapes are zod schemas in `@inspa/protocol` (packages/protocol/src/overlay/core.ts) and their types
+ * are re-exported here. This file keeps what the overlay runs: the constants and the helpers. A constant the
+ * schemas also use is typed against `@inspa/protocol`'s, so the two cannot drift.
+ */
 
-import type { DataStates } from "./routes.js";
+import type * as Protocol from "@inspa/protocol";
+import type { InspaUsageOf, KeyPointer, OverlayMode } from "@inspa/protocol";
 
-export const PROTOCOL_VERSION = 1 as const;
+export type {
+  AnnounceMessage,
+  CoreToOverlayMessage,
+  CoreToUiMessage,
+  HelloMessage,
+  HotUpdateMessage,
+  InspaElementInfo,
+  InspaProps,
+  InspaRect,
+  InspaSource,
+  InspaStyles,
+  InspaUsageOf,
+  KeyMessage,
+  KeyPointer,
+  ModeMessage,
+  OverlayMode,
+  ReadyMessage,
+  SourceMessage,
+  StampSource,
+} from "@inspa/protocol";
 
-/** Viewport-relative rectangle (CSS pixels, relative to the app's own window). */
-export interface InspaRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/** Parsed `data-inspa-src="file:line:col"`. */
-export interface InspaSource {
-  /** Root-relative POSIX path, e.g. `src/billing/InvoiceTable.tsx`. */
-  file: string;
-  /** 1-based. */
-  line: number;
-  /** 1-based. */
-  column: number;
-}
+export const PROTOCOL_VERSION: typeof Protocol.PROTOCOL_VERSION = 1;
 
 /**
  * Computed styles the overlay reports (#188), in this order: size, spacing,
@@ -56,44 +67,6 @@ export const STYLE_PROPERTIES = [
   "box-shadow",
 ] as const;
 
-/** Property → computed value, for `STYLE_PROPERTIES`. */
-export type InspaStyles = Record<string, string>;
-
-/** JSON-safe props snapshot. Functions become `"[function]"`, React elements `"[element]"`. */
-export type InspaProps = Record<string, unknown>;
-
-/** Everything the overlay knows about one stamped element. */
-/**
- * #1611: set on an element that has no source of its own. Its `src` is then the USAGE that
- * rendered it: the place in the project's own files where the component it belongs to is used
- * (`<Button ...>` in src/App.tsx), which is what an edit changes. Never an element around it.
- */
-export interface InspaUsageOf {
-  /** The component used at `src`, e.g. `Button`. */
-  component: string;
-  /**
-   * Where the element itself is written: `outside` (a file outside the project folder, e.g. a
-   * sibling package of a workspace: `definedIn`), `package` (an installed package: `package`),
-   * or `unknown` (nothing records it: `createElement`, `cloneElement`, a prebuilt library).
-   */
-  from: "outside" | "package" | "unknown";
-  /** With `outside`: the file, as a path from the project root (`../../packages/ui/src/Button.tsx`). */
-  definedIn?: string;
-  /** With `package`: its name (`@mui/material`). */
-  package?: string;
-  /**
-   * With `unknown` (#1704): `unread-stack` when the element IS written in the project, but the
-   * browser's stack has no frame of its JSX call (WebKit leaves it out for JSX a function returns),
-   * so where in the file is not known. Absent: nothing records where it is written.
-   */
-  reason?: "unread-stack";
-  /**
-   * With `reason` (#1704, QA on PR #1773): the engine of the page, from its user agent. In WebKit the
-   * stack has no frame of the call; in Chrome and Firefox it has one that could not be proven.
-   */
-  engine?: "chromium" | "firefox" | "webkit" | "unknown";
-}
-
 /** Keep only a well-formed {@link InspaUsageOf} from an untrusted value. */
 export function parseUsageOf(v: unknown): InspaUsageOf | undefined {
   if (!v || typeof v !== "object") return undefined;
@@ -111,166 +84,15 @@ export function parseUsageOf(v: unknown): InspaUsageOf | undefined {
   };
 }
 
-export interface InspaElementInfo {
-  /** Raw `data-inspa-src` value: `file:line:col`. */
-  src: string;
-  /** Parsed `src`, or null if it was malformed. */
-  source: InspaSource | null;
-  /** `data-inspa-component`, e.g. `InvoiceTable`. */
-  component: string;
-  /** `data-inspa-usage` (call site of a composite like `<Button>`), if any. */
-  usage?: string;
-  /** #1611: the element has no source of its own, and `src` is the usage that rendered it. */
-  usageOf?: InspaUsageOf;
-  /**
-   * For the files of `src` and `usage`, the identity of the text these locations were checked against
-   * (`{ "src/A.tsx": "<hash>" }`): the runtime lookup's (#1422), or on a page of the build plugin the
-   * text its modules were compiled from (#1586). The server holds the shared selection to it.
-   */
-  rev?: Record<string, string>;
-  /**
-   * Runtime source lookup only (#1422): what is written at `src`, in the text that location was read
-   * against: the JSX tag name and the identity of the source that starts there. Sent back with every
-   * edit; the server refuses the edit when the file does not have that at the claimed place.
-   */
-  mark?: { tag: string; text: string };
-  /** The same for `usage`. */
-  usageMark?: { tag: string; text: string };
-  /**
-   * Runtime source lookup only (#1422): the selection token of `src` and of `usage`, by location:
-   * `{ "src/A.tsx:42:5": "src/A.tsx:42:5#<rev>.<mark>" }`. A token binds the location, the text of
-   * the file it was read against and what is written there, as they were when this element was
-   * described; it is never changed afterwards. The UI sends the token in place of the location
-   * with every request, and the server refuses a location whose token does not hold of the file.
-   * A location with no entry has no token: it cannot be proven.
-   */
-  tokens?: Record<string, string>;
-  /** Lower-case DOM tag name, e.g. `td`. */
-  tag: string;
-  /** Props of the nearest React component instance (best effort, may be `{}`). */
-  props: InspaProps;
-  /** Element box in the app's viewport. */
-  rect: InspaRect;
-  /** The label the overlay shows: `<InvoiceTable> src/billing/InvoiceTable.tsx:42`, or for a usage (`usageOf`) `Button, used in src/App.tsx:12`. */
-  label: string;
-  /** First ~80 characters of the element's text, whitespace collapsed. */
-  text: string;
-  /** Computed styles (`STYLE_PROPERTIES`); sent with `inspa:select` (#188), not with hovers. */
-  styles?: InspaStyles;
-}
-
-/** Sent once when the overlay is installed. The UI should answer with `inspa:mode`. */
-export interface ReadyMessage {
-  type: "inspa:ready";
-  version: typeof PROTOCOL_VERSION;
-  /** `location.href` of the app. */
-  url: string;
-  /** Data states (#291) the app declared in the plugin options, if any. */
-  dataStates?: DataStates;
-  /** Where the page's source stamps come from (#1420), when the page is already rendered at install. Absent: not known yet, an `inspa:source` follows. */
-  source?: StampSource;
-  /** The page's React major version (#1420), when it could be told. */
-  react?: number;
-}
-
-/**
- * Where a page's `data-inspa-src` stamps come from (#1420): the build `plugin`; the `runtime`
- * source lookup (./../runtime-source, no plugin in the app); or `none`: no element on the page
- * can be traced to a source file, so nothing can be selected.
- */
-export type StampSource = "plugin" | "runtime" | "none";
-
-/**
- * App → UI (#1420): which source path is active, sent once it is known (after the app's first
- * render) unless `inspa:ready` already said the same, and again if it changes (`none` becomes
- * `runtime` when a later render brings elements with a source). No page content: sent like `inspa:ready`.
- */
-export interface SourceMessage {
-  type: "inspa:source";
-  version: typeof PROTOCOL_VERSION;
-  source: StampSource;
-  /** The page's React major version, when it could be told (from the DevTools hook, else the fibers' shape, where 18 also covers 17). */
-  react?: number;
-  /** With `none`: one plain sentence saying why, for the UI and `doctor` to show as it is. */
-  detail?: string;
-}
-
 /**
  * App → UI (#1372): Vite applied a hot update in the app frame. Sent by the plugin's client module
  * (not the overlay), so it only exists on a Vite dev server. The UI passes it to the server, which
  * times "hot reload seen" for the edit that caused it. A full reload shows up as a new `inspa:ready`.
  */
-export const HOT_UPDATE_MESSAGE = "inspa:hot-update";
-export interface HotUpdateMessage {
-  type: typeof HOT_UPDATE_MESSAGE;
-  version: typeof PROTOCOL_VERSION;
-}
+export const HOT_UPDATE_MESSAGE: typeof Protocol.HOT_UPDATE_MESSAGE = "inspa:hot-update";
 
 /** How a click in the app is interpreted. */
-export type OverlayMode = "edit" | "design" | "comment" | "off";
-export const OVERLAY_MODES: readonly OverlayMode[] = ["edit", "design", "comment", "off"];
-
-/**
- * UI → app: set the overlay mode. While not `off`, the app's own clicks are blocked.
- * `mode` wins when present; otherwise `on: true` means `edit` and `on: false` means `off`.
- */
-export interface ModeMessage {
-  type: "inspa:mode";
-  version: typeof PROTOCOL_VERSION;
-  on: boolean;
-  mode?: OverlayMode;
-}
-
-/**
- * UI → app: the parent introduces itself. The overlay remembers `event.origin`
- * and from then on sends `inspa:pin` only there. Answer `inspa:ready` with it.
- */
-export interface HelloMessage {
-  type: "inspa:hello";
-  version: typeof PROTOCOL_VERSION;
-}
-
-/**
- * UI → app (Ink v8 focus): say `inspa:ready` again. The editor took over a frame the canvas had already loaded
- * (focusing a screen keeps it on the canvas, with no reload), so it never saw the first one.
- */
-export interface AnnounceMessage {
-  type: "inspa:announce";
-  version: typeof PROTOCOL_VERSION;
-}
-
-/**
- * App → UI (#270): a workspace shortcut pressed while focus is inside the app. The UI handles
- * it as if it was pressed in its own window (⌘K palette, ⌘Z undo, zoom, viewport presets…).
- */
-export interface KeyMessage {
-  type: "inspa:key";
-  version: typeof PROTOCOL_VERSION;
-  key: string;
-  meta: boolean;
-  ctrl: boolean;
-  shift: boolean;
-  alt: boolean;
-  /** The key was released. Only sent for the keys that are held, not pressed: `b` (Peek before, #1369) and `q` (the wheel, #1360). */
-  up?: boolean;
-  /**
-   * The wheel (#1360), with `q` going down: where the pointer is in the app's viewport (CSS px),
-   * and the stamped element under it, so the wheel opens at the pointer and names that element.
-   */
-  at?: KeyPointer;
-}
-
-/** Where the pointer was when a held key went down inside the app (#1360). */
-export interface KeyPointer {
-  x: number;
-  y: number;
-  /** The stamped element under the pointer: its layers-tree id (`inspa:select-node` selects it). */
-  nodeId?: string;
-  /** `<InvoiceTable>` or the tag, for the wheel's centre. */
-  label?: string;
-  /** It is the root of a component instance (it has a call site): Open goes into the component. */
-  instance?: boolean;
-}
+export const OVERLAY_MODES: readonly OverlayMode[] = ["edit", "design", "comment", "off"] as const satisfies typeof Protocol.OVERLAY_MODES;
 
 /** Keep only a well-formed {@link KeyPointer} from an untrusted message. */
 export function parseKeyPointer(v: unknown): KeyPointer | undefined {
@@ -336,7 +158,3 @@ export function forwardsKey(
   // L locks the selection from the agent (Ink v8).
   return overlayActive && ["1", "2", "3", "4", "?", "/", "n", "i", "p", "f", "\\", "t", "q", "l", "Delete", "Backspace"].includes(key);
 }
-
-/** This file's messages by direction: ../protocol.ts builds `OverlayToUiMessage` / `UiToOverlayMessage` from these. */
-export type CoreToUiMessage = ReadyMessage | KeyMessage | SourceMessage;
-export type CoreToOverlayMessage = HelloMessage | AnnounceMessage | ModeMessage;

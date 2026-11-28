@@ -2,10 +2,11 @@
  * The postMessage protocol between the overlay client (inside the user's app,
  * usually in an iframe) and the Inspa UI (the parent window).
  *
- * This file and the feature files under `./protocol/` (re-exported here, #960)
- * are the single source of truth for the message shapes. It has no
- * runtime dependencies, so the UI can import it from
- * `@inspa/vite-plugin/protocol`.
+ * The message shapes are zod schemas in `@inspa/protocol` (packages/protocol/src/overlay/), the single source of
+ * truth; their TypeScript types are inferred from the schemas and re-exported by this file and the feature files
+ * under `./protocol/` (re-exported here, #960). Those re-exports are type-only, so this file still has no runtime
+ * dependencies and the UI can import it from `@inspa/vite-plugin/protocol`. The constants and helpers the overlay
+ * runs stay in `./protocol/`; a constant the schemas also use is typed against `@inspa/protocol`'s.
  *
  * Every message carries `version` (currently 1). A receiver must ignore
  * messages whose `type` does not start with `inspa:` or whose `version` it
@@ -13,9 +14,9 @@
  * removing or changing a field requires bumping `PROTOCOL_VERSION`.
  *
  * The messages of each direction are listed where they are defined: every
- * `./protocol/<feature>.ts` ends with its `<Feature>ToUiMessage` (app → UI) and
+ * family in `@inspa/protocol` ends with its `<Feature>ToUiMessage` (app → UI) and
  * `<Feature>ToOverlayMessage` (UI → app) unions, and `OverlayToUiMessage` /
- * `UiToOverlayMessage` below are built from those.
+ * `UiToOverlayMessage` are built from those.
  *
  * Source stamps (#1420, ./features/runtime-source.ts): `inspa:ready` carries `source`
  * (`plugin`, `runtime` or `none`) and `react` (the major version) when the page is already
@@ -268,62 +269,15 @@ export * from "./protocol/anchors.js";
 export * from "./protocol/presence.js";
 export * from "./protocol/draw.js";
 
-import { type A11yToOverlayMessage, type A11yToUiMessage } from "./protocol/a11y.js";
-import { type AnchorsToOverlayMessage, type AnchorsToUiMessage } from "./protocol/anchors.js";
-import { type AuditToOverlayMessage, type AuditToUiMessage } from "./protocol/audit.js";
-import { type CanvasToOverlayMessage, type CanvasToUiMessage } from "./protocol/canvas.js";
-import { OVERLAY_MODES, PROTOCOL_VERSION, type ModeMessage, type OverlayMode, type CoreToOverlayMessage, type CoreToUiMessage } from "./protocol/core.js";
-import { type DrawToOverlayMessage, type DrawToUiMessage } from "./protocol/draw.js";
-import { type EditsToOverlayMessage, type EditsToUiMessage } from "./protocol/edits.js";
-import { type LayersToOverlayMessage, type LayersToUiMessage } from "./protocol/layers.js";
-import { type PresenceToOverlayMessage, type PresenceToUiMessage } from "./protocol/presence.js";
-import { type RequestsToOverlayMessage, type RequestsToUiMessage } from "./protocol/requests.js";
-import { type RoutesToOverlayMessage, type RoutesToUiMessage } from "./protocol/routes.js";
-import { type SelectionToOverlayMessage, type SelectionToUiMessage } from "./protocol/selection.js";
-import { type StatesToOverlayMessage } from "./protocol/states.js";
-import { type StylesToOverlayMessage, type StylesToUiMessage } from "./protocol/styles.js";
-import { type ThemesToOverlayMessage, type ThemesToUiMessage } from "./protocol/themes.js";
-import { type TokensToOverlayMessage, type TokensToUiMessage } from "./protocol/tokens.js";
+import type { InspaMessage, ModeMessage, OverlayMode } from "@inspa/protocol";
+import { OVERLAY_MODES, PROTOCOL_VERSION } from "./protocol/core.js";
 
 /**
- * The two directions of the protocol, built from each feature file's own unions: a new message
- * is added to `<Feature>ToUiMessage` / `<Feature>ToOverlayMessage` in its `./protocol/<feature>.ts`,
- * not here. Only a new feature file needs a line in each list below.
+ * The two directions of the protocol, built in `@inspa/protocol` (packages/protocol/src/overlay/index.ts) from each
+ * family's own unions: a new message is added to `<Feature>ToUiMessage` / `<Feature>ToOverlayMessage` in its
+ * schema file there, not here.
  */
-export type OverlayToUiMessage =
-  | CoreToUiMessage
-  | SelectionToUiMessage
-  | RoutesToUiMessage
-  | RequestsToUiMessage
-  | StylesToUiMessage
-  | ThemesToUiMessage
-  | A11yToUiMessage
-  | EditsToUiMessage
-  | LayersToUiMessage
-  | CanvasToUiMessage
-  | AuditToUiMessage
-  | TokensToUiMessage
-  | AnchorsToUiMessage
-  | PresenceToUiMessage
-  | DrawToUiMessage;
-export type UiToOverlayMessage =
-  | CoreToOverlayMessage
-  | SelectionToOverlayMessage
-  | RoutesToOverlayMessage
-  | RequestsToOverlayMessage
-  | StylesToOverlayMessage
-  | StatesToOverlayMessage
-  | ThemesToOverlayMessage
-  | A11yToOverlayMessage
-  | EditsToOverlayMessage
-  | LayersToOverlayMessage
-  | CanvasToOverlayMessage
-  | AuditToOverlayMessage
-  | TokensToOverlayMessage
-  | AnchorsToOverlayMessage
-  | PresenceToOverlayMessage
-  | DrawToOverlayMessage;
-export type InspaMessage = OverlayToUiMessage | UiToOverlayMessage;
+export type { InspaMessage, OverlayToUiMessage, UiToOverlayMessage } from "@inspa/protocol";
 
 /** True if `data` looks like an Inspa message of a version this code understands. */
 export function isInspaMessage(data: unknown): data is InspaMessage {

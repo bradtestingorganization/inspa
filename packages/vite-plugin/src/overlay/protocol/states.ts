@@ -1,9 +1,23 @@
-/** Inspa overlay protocol: forced interaction and ARIA states. Re-exported by `../protocol.ts`; see its header for the rules. */
+/**
+ * Inspa overlay protocol: forced interaction and ARIA states. Re-exported by `../protocol.ts`; see its header for the rules.
+ *
+ * The message shapes are zod schemas in `@inspa/protocol` (packages/protocol/src/overlay/states.ts) and their types
+ * are re-exported here. This file keeps what the overlay runs: the constants and the helpers.
+ */
 
-import { PROTOCOL_VERSION } from "./core.js";
+import type * as Protocol from "@inspa/protocol";
+import type { AriaState, ForcedState } from "@inspa/protocol";
+
+export type {
+  AriaState,
+  ForceStateMessage,
+  ForcedState,
+  StateRule,
+  StatesToOverlayMessage,
+} from "@inspa/protocol";
 
 /** Interaction states the overlay can force on the selection (#265). */
-export const INTERACTION_STATES = ["hover", "focus-visible", "active", "disabled"] as const;
+export const INTERACTION_STATES = ["hover", "focus-visible", "active", "disabled"] as const satisfies typeof Protocol.INTERACTION_STATES;
 
 /**
  * ARIA/form states (#368): `:checked` / `[aria-checked="true"]`, `:invalid` /
@@ -13,12 +27,10 @@ export const INTERACTION_STATES = ["hover", "focus-visible", "active", "disabled
  * whose styles (its own rules, or rules where it is the ancestor) use it: the
  * overlay lists them in `inspa:computed-style`'s `states`.
  */
-export const ARIA_STATES = ["checked", "invalid", "expanded", "selected"] as const;
-export type AriaState = (typeof ARIA_STATES)[number];
+export const ARIA_STATES = ["checked", "invalid", "expanded", "selected"] as const satisfies typeof Protocol.ARIA_STATES;
 
 /** Every state the overlay can force on the selection (#265, #368). */
-export const FORCED_STATES = [...INTERACTION_STATES, ...ARIA_STATES] as const;
-export type ForcedState = (typeof FORCED_STATES)[number];
+export const FORCED_STATES = [...INTERACTION_STATES, ...ARIA_STATES] as const satisfies typeof Protocol.FORCED_STATES;
 
 /** True for the ARIA/form states (#368), which the overlay offers per element. */
 export function isAriaState(state: unknown): state is AriaState {
@@ -45,30 +57,3 @@ export const DISABLEABLE_TAGS = ["button", "input", "select", "textarea", "field
 export function supportsState(tag: string, state: ForcedState): boolean {
   return state !== "disabled" || (DISABLEABLE_TAGS as readonly string[]).includes(tag.toLowerCase());
 }
-
-/** One stylesheet rule that styles a forced state (#265). */
-export interface StateRule {
-  /** The rule's own selector (one of its comma-separated parts), e.g. `.btn--primary:hover`. */
-  selector: string;
-  /** Root-relative file of the stylesheet (`src/components/Button.css`), when the dev server says. */
-  file?: string;
-  /**
-   * True when the element is the rule's ancestor, not its subject (#368): `.card:hover .title`
-   * for a selected `.card`. It shows the state's effect inside; a change to the element's own
-   * style never goes into it.
-   */
-  inside?: true;
-}
-
-/**
- * UI → app (#265): force an interaction state on the selected element(s), or
- * `null` to restore normal rendering. Answered with `inspa:computed-style`.
- */
-export interface ForceStateMessage {
-  type: "inspa:force-state";
-  version: typeof PROTOCOL_VERSION;
-  state: ForcedState | null;
-}
-
-/** This file's messages by direction: ../protocol.ts builds `OverlayToUiMessage` / `UiToOverlayMessage` from these. */
-export type StatesToOverlayMessage = ForceStateMessage;
