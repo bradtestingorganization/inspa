@@ -4,16 +4,6 @@
  * route, so this list only shrinks. `/api/x/*` stands for every route under `/api/x/`.
  */
 export const NOT_YET_DESCRIBED: readonly string[] = [
-  "/api/assets",
-  "/api/export-image",
-  "/api/fonts",
-  "/api/icons",
-  "/api/icons/*",
-  "/api/icons/at",
-  "/api/icons/preview",
-  "/api/icons/swap",
-  "/api/intentional",
-  "/api/intentional/list",
   "/api/launcher",
   "/api/launcher/clone",
   "/api/launcher/devserver",
@@ -46,9 +36,6 @@ export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/proposals/matches",
   "/api/proposals/promote",
   "/api/proposals/rename",
-  "/api/replace-image",
-  "/api/replace-image/assets",
-  "/api/replace-image/file",
   "/api/scratch/images",
   "/api/scratch/images/*",
 ];
