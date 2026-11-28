@@ -21,6 +21,9 @@
 .ip-tab:hover { color: var(--ink); }
 /* The selected tab is a paper chip raised on sh-1 (master .i-tab--on). No underline, no accent. */
 .ip-tab[aria-selected="true"] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--paper); box-shadow: var(--sh-1); }
+/* The ring every control gets (kit.css), restated here: the chip's sh-1 above outranks kit.css's :where() ring,
+   and the selected tab is the panel's one Tab stop (#80). Doubled pseudo-class as on .ip-kit-tab. */
+.ip-tab:focus-visible:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-panel-body { flex: 1; min-height: 0; overflow-y: auto; }
 .ip-panel-foot {
   display: flex; align-items: center; gap: var(--space-8); flex: none; padding: var(--space-8) var(--space-12);
