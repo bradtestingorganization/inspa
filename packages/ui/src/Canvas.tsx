@@ -58,6 +58,7 @@ import type { AppRoute } from "./api.js";
 import { addRoutesGrouped, examplesFromLinks, flowsFromLinks, missingPages, type PageLinks, removeSectionAndScreens, routePath, routesNeedingExample, tidyCanvas } from "./canvasAutoLayout.js";
 import { type FirstRunInfo, FirstRunBar, LinkScan } from "./CanvasFirstRun.js";
 import { CanvasOutline } from "./CanvasOutline.js";
+import { CanvasDragged, type SectionResize } from "./CanvasDragged.js";
 import { CANVAS_TRANSIENT, useView, useViewApi, useViewEffect } from "./stores/viewStore.js";
 import { CanvasMarquee } from "./CanvasMarquee.js";
 import { CanvasSectionDraft } from "./CanvasSectionDraft.js";
@@ -125,11 +126,9 @@ import {
   renameFlow,
   type AlignMode,
   alignScreens,
-  type Bounds,
   type Camera,
   createSection,
   drawSection,
-  dropTargets,
   EMPTY_SECTION,
   fitSection,
   layoutSections,
@@ -383,11 +382,11 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     );
   };
   // The canvas's view store (#15): the camera, the screen settings popover, the left bar's tab, the ⌘K palette, and the
-  // canvas's transient view state (the marquee, the Section tool's draft, a rename, a Link, Present and a flow's Report).
+  // canvas's transient view state (the marquee, the Section tool's draft, a move, a rename, a Link, Present and a flow's Report).
   const viewApi = useViewApi();
   const {
     setCamera: onCamera, setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette,
-    setMarquee, setSectionDraft, setRenaming, setLinkFrom, setPresenting, setReportFor,
+    setMarquee, setSectionDraft, setDrag, setRenaming, setLinkFrom, setPresenting, setReportFor,
   } = viewApi.getState();
   // That transient state lives only while the canvas does, as its `useState` did: a trip to the full editor or a
   // component view unmounts the canvas, and it comes back with nothing renaming, linking or presenting.
@@ -469,25 +468,15 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   /** Each screen's options, for the focus camera (it takes the focused screen's options in). */
   const optionsRef = useRef(optionFrames);
   optionsRef.current = optionFrames;
-  /** A drag in progress: these screens and Scratch items (or a section) shown moved by (dx, dy). */
-  const [drag, setDrag] = useState<{ ids: string[]; section?: string; scratch?: string[]; dx: number; dy: number } | null>(null);
+  // A move in progress (screens, Scratch items or a section) is the view store's `drag`, which only `CanvasDragged`
+  // reads: it draws the layout as shown (`shownLayout`), so dragging never renders the whole canvas (#15).
   /** A section being resized by its handles, shown at this box (the Canvas grouping docs page). */
-  const [resizing, setResizing] = useState<{ id: string; box: Bounds } | null>(null);
+  const [resizing, setResizing] = useState<SectionResize | null>(null);
   /**
    * The Section tool (Shift+S): a drag on the canvas draws a section. The box being drawn is the view store's
    * `sectionDraft`, which only `CanvasSectionDraft` reads: drawing one never renders the canvas (#15).
    */
   const [sectionTool, setSectionTool] = useState(false);
-  /**
-   * The layout as shown (the Canvas grouping docs page): a drag or resize applied through the same model function its drop
-   * runs, so the sections' boxes and what they hold move in the same frame and the preview is what the drop does.
-   */
-  const shown = useMemo(() => {
-    if (resizing) return resizeSection(doc, resizing.id, resizing.box);
-    if (!drag) return doc;
-    if (drag.section) return moveSection(doc, drag.section, drag.dx, drag.dy);
-    return moveItems(doc, { screens: drag.ids, scratch: drag.scratch ?? [] }, drag.dx, drag.dy);
-  }, [doc, drag, resizing]);
   const space = useRef(false);
   const gesture = useRef<{
     kind: "pan" | "move" | "marquee" | "section";
@@ -1485,8 +1474,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     panning: () => space.current,
     onBuild: onBuild && canNewScreen ? onBuild : undefined,
     blocked: palette || !!presenting || !!hostId,
-    // The sketches as shown, and their drags through the canvas, so a section's box follows them (the Canvas grouping docs page).
-    shown: shown.scratch ?? [],
+    // The sketches' drags through the canvas, so a section's box follows them (the Canvas grouping docs page); the layer
+    // is drawn with the Scratch items as shown (`sketch.layer(shown.scratch)` below).
     onItemDrag: (id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy }),
     onItemDragEnd: () => setDrag(null),
     onItemDrop: (id, dx, dy) => {
@@ -1565,6 +1554,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         setRenamingSection(made.id);
       }
     }
+    const drag = viewApi.getState().drag;
     const moved = !!drag && (Math.round(drag.dx) !== 0 || Math.round(drag.dy) !== 0);
     if (g?.kind === "move" && drag && moved) {
       change(g.section ? moveSection(doc, g.section, drag.dx, drag.dy) : moveScreens(doc, drag.ids, drag.dx, drag.dy));
@@ -1860,10 +1850,6 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         { id: "edit", label: "Edit component", run: (c) => library.onOpen({ name: c.name, file: c.file }) },
       ]
     : [];
-  /** The sections a drag would drop its screens or notes into: lit up while dragging. */
-  const dropOn = drag && !drag.section ? dropTargets(shown, { screens: drag.ids, scratch: drag.scratch ?? [] }) : [];
-  /** The screens as they are drawn: a drag's offset applied. */
-  const drawn = shown.screens;
 
   // ---- Shared by the title buttons on the canvas and the Screens sidebar (#1365) ----
   const fitTo = (next: WorkspaceDoc) => {
@@ -2222,188 +2208,199 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         {!booting && warming && !hostId && wantLive.length > 0 && bootLoaded < wantLive.length && <CanvasLoading loaded={bootLoaded} total={wantLive.length} quiet />}
         {/* Focus for the selected screen, outside the zoomed layer: one readable size at any zoom (a title shrinks
             with the canvas below 25%), just above the screen's top-right corner so it never covers the app. Hidden
-            while the camera moves (the layer then moves on its own), back in place when it settles. */}
-        {(() => {
-          const s = !hostId && sel.length === 1 ? drawn.find((x) => x.id === selected) : undefined;
-          if (!s) return null;
-          const right = cam.x + (s.x + s.w) * cam.zoom;
-          const top = cam.y + (s.y - TITLE_BAR) * cam.zoom;
-          return (
-            <button
-              type="button"
-              className="ip-focus-float"
-              data-testid="canvas-focus-float"
-              aria-label={`Focus ${screenTitle(s)}`}
-              title="Focus (double-click, or Enter)"
-              style={{ left: Math.round(right), top: Math.round(top) }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onOpen(s)}
-            >
-              <Icon name="open" />
-              Focus
-            </button>
-          );
-        })()}
-        <div ref={layer} className="ip-canvas-layer" data-testid="canvas-layer" data-focusing={focusing ? "" : undefined} style={{ transform: `translate(${Math.round(cam.x)}px, ${Math.round(cam.y)}px) scale(${cam.zoom})` }}>
-          {/* Sections (the Canvas grouping docs page): named boxes that hold screens, nodes and Scratch items. */}
-          <CanvasSections
-            doc={shown}
-            zoom={cam.zoom}
-            chrome={chrome}
-            selected={selSection}
-            renaming={renamingSection}
-            dropOn={dropOn}
-            onLabelDown={onSectionDown}
-            onStartRename={setRenamingSection}
-            onRename={(id, name) => change(renameSection(doc, id, name))}
-            onFit={(id) => change(fitSection(doc, id))}
-            onUngroup={ungroup}
-            onDelete={deleteSection}
-            onResizing={(id, box) => {
-              setSel([]);
-              setSelSection(id);
-              setResizing(box ? { id, box } : null);
-            }}
-            onResize={(id, box) => {
-              setResizing(null);
-              change(resizeSection(doc, id, box));
-            }}
-          />
-          <CanvasSectionDraft />
-          {/* The flow arrows and the screens (#145: ./CanvasScreens.tsx); their gestures, camera and drops stay here. */}
-          <CanvasScreens
-            doc={doc}
-            drag={drag}
-            zoom={cam.zoom}
-            chrome={chrome}
-            appUrl={appUrl}
-            mainUrl={mainUrl}
-            mainNote={mainNote}
-            onNeedMain={onNeedMain}
-            hostId={hostId}
-            hosting={hosting}
-            focusing={focusing}
-            started={started}
-            loadedFrames={loadedFrames}
-            settled={settled}
-            reloadKey={reloadKey}
-            shotUrl={shotUrl}
-            dataStates={dataStates}
-            appTheme={appTheme}
-            fullBox={fullBox}
-            sel={sel}
-            dimmed={dimmed}
-            working={working}
-            renaming={renaming}
-            linkFrom={linkFrom}
-            settingsFor={settingsFor}
-            screenChecks={screenChecks}
-            changed={changed}
-            beforeShots={beforeShots}
-            options={options}
-            screenExtra={screenExtra}
-            space={space}
-            hostBody={hostBody}
-            frameRef={frameRef}
-            frameSrcFor={frameSrcFor}
-            forgetFrameSrc={(key) => frameSrc.current.delete(key)}
-            frameLoaded={frameLoaded}
-            markShot={markShot}
-            finishLink={finishLink}
-            pickScreen={pickScreen}
-            setSelected={setSelected}
-            onTitleDown={onTitleDown}
-            onOpen={onOpen}
-            onRename={(id, name) => change(renameScreen(doc, id, name))}
-            setRenaming={setRenaming}
-            setLinkFrom={setLinkFrom}
-            setStates={setStates}
-            toggleSettings={toggleSettings}
-            deleteScreen={deleteScreen}
-            setFocusing={setFocusing}
-            openEditor={openEditor}
-            focusAt={focusAt}
-          />
-          {/* Ink v8 (B9): a screen's options, as frames above it. */}
-          {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
-          {/* #1375: each screen's states, in a row beside it. */}
-          <CanvasStates screens={drawn} appUrl={appUrl} mainUrl={mainUrl} dataStates={dataStates} cam={cam} size={size} chrome={chrome} reloadKey={reloadKey} shotUrl={shotUrl} ready={(id) => !booting || isLoaded(id)} onOpen={openState} onSetStates={(x, states) => setStates(x.id, states)} onSelect={() => { setSel([]); setSelSection(null); }} />
-          {/* #1369: hold \ over a changed screen for its before shot. */}
-          {beforeShots && <CanvasPeek screens={drawn} changed={changed} before={beforeShots} selected={selected} chrome={chrome} />}
-          {/* #1377: component nodes, and the outlines of the selected one's instances on the live screens. */}
-          {library && (
-            <CanvasComponentNodes
-              nodes={componentsOf(doc)}
-              sections={sectionsOf(doc)}
-              sectionDrag={drag?.section ? { section: drag.section, dx: drag.dx, dy: drag.dy } : null}
-              screens={drawn}
-              frames={() => frames.current}
-              library={library}
-              appUrl={appUrl}
-              cam={cam}
-              chrome={chrome}
-              reloadKey={reloadKey}
-              focus={nodeFocus}
-              onSelect={() => {
-                setSel([]);
-                setSelSection(null);
-              }}
-              onMove={(id, dx, dy) => change(moveComponent(doc, id, dx, dy))}
-              onRemove={(id) => change(removeComponent(doc, id))}
-              onRows={(id, rows, s) => change(setComponentRows(doc, id, rows, s))}
-              onResize={(id, s) => {
-                const next = resizeComponent(docRef.current, id, s);
-                if (next !== docRef.current) onChange(next);
-              }}
-            />
-          )}
-          {/* Ink v8: Scratch notes and drafts, never in the repo. */}
-          <CanvasScratch
-            items={shown.scratch ?? []}
-            zoom={cam.zoom}
-            onChange={(items) => change(withScratch(doc, items))}
-            onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
-            onDragEnd={() => setDrag(null)}
-            onDrop={(id, dx, dy) => {
-              setDrag(null);
-              change(moveItems(doc, { scratch: [id] }, dx, dy));
-            }}
-            {...(onBuild && canNewScreen
-              ? {
-                  onBuild: (d: ScratchItem) => {
-                    // Ink v8: a ghost of the draft lifts and drops away as it goes to the agent to become code.
-                    void ghost(document.querySelector(`[data-scratch="${d.id}"]`));
-                    onBuild(draftPrompt(d), d.name?.trim() || undefined);
-                    change(withScratch(doc, removeItem(doc.scratch ?? [], d.id)));
-                  },
-                }
-              : {})}
-          />
-          {/* Component proposals: a sheet of each one's variants, in Scratch (never in the repo until Promote). */}
-          {proposals && (
-            <CanvasProposals
-              items={shown.scratch ?? []}
-              proposals={proposals}
-              appUrl={appUrl ?? null}
-              zoom={cam.zoom}
-              selected={selProposal}
-              reloadKey={reloadKey}
-              onSelect={(name) => {
-                setSel([]);
-                setSelSection(null);
-                setSelProposal(name);
-              }}
-              onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
-              onDragEnd={() => setDrag(null)}
-              onDrop={(id, dx, dy) => {
-                setDrag(null);
-                change(moveItems(doc, { scratch: [id] }, dx, dy));
-              }}
-            />
-          )}
-          {sketch.layer}
-          <CanvasMarquee zoom={cam.zoom} />
-        </div>
+            while the camera moves (the layer then moves on its own), back in place when it settles.
+            From here to the end of the layer, the layout is drawn as a move shows it (#15: only this re-renders mid-drag). */}
+        <CanvasDragged doc={doc} resizing={resizing}>
+          {({ shown, drag, dropOn }) => {
+            /** The screens as they are drawn: a drag's offset applied. */
+            const drawn = shown.screens;
+            return (
+              <>
+                {(() => {
+                  const s = !hostId && sel.length === 1 ? drawn.find((x) => x.id === selected) : undefined;
+                  if (!s) return null;
+                  const right = cam.x + (s.x + s.w) * cam.zoom;
+                  const top = cam.y + (s.y - TITLE_BAR) * cam.zoom;
+                  return (
+                    <button
+                      type="button"
+                      className="ip-focus-float"
+                      data-testid="canvas-focus-float"
+                      aria-label={`Focus ${screenTitle(s)}`}
+                      title="Focus (double-click, or Enter)"
+                      style={{ left: Math.round(right), top: Math.round(top) }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => onOpen(s)}
+                    >
+                      <Icon name="open" />
+                      Focus
+                    </button>
+                  );
+                })()}
+                <div ref={layer} className="ip-canvas-layer" data-testid="canvas-layer" data-focusing={focusing ? "" : undefined} style={{ transform: `translate(${Math.round(cam.x)}px, ${Math.round(cam.y)}px) scale(${cam.zoom})` }}>
+                  {/* Sections (the Canvas grouping docs page): named boxes that hold screens, nodes and Scratch items. */}
+                  <CanvasSections
+                    doc={shown}
+                    zoom={cam.zoom}
+                    chrome={chrome}
+                    selected={selSection}
+                    renaming={renamingSection}
+                    dropOn={dropOn}
+                    onLabelDown={onSectionDown}
+                    onStartRename={setRenamingSection}
+                    onRename={(id, name) => change(renameSection(doc, id, name))}
+                    onFit={(id) => change(fitSection(doc, id))}
+                    onUngroup={ungroup}
+                    onDelete={deleteSection}
+                    onResizing={(id, box) => {
+                      setSel([]);
+                      setSelSection(id);
+                      setResizing(box ? { id, box } : null);
+                    }}
+                    onResize={(id, box) => {
+                      setResizing(null);
+                      change(resizeSection(doc, id, box));
+                    }}
+                  />
+                  <CanvasSectionDraft />
+                  {/* The flow arrows and the screens (#145: ./CanvasScreens.tsx); their gestures, camera and drops stay here. */}
+                  <CanvasScreens
+                    doc={doc}
+                    drag={drag}
+                    zoom={cam.zoom}
+                    chrome={chrome}
+                    appUrl={appUrl}
+                    mainUrl={mainUrl}
+                    mainNote={mainNote}
+                    onNeedMain={onNeedMain}
+                    hostId={hostId}
+                    hosting={hosting}
+                    focusing={focusing}
+                    started={started}
+                    loadedFrames={loadedFrames}
+                    settled={settled}
+                    reloadKey={reloadKey}
+                    shotUrl={shotUrl}
+                    dataStates={dataStates}
+                    appTheme={appTheme}
+                    fullBox={fullBox}
+                    sel={sel}
+                    dimmed={dimmed}
+                    working={working}
+                    renaming={renaming}
+                    linkFrom={linkFrom}
+                    settingsFor={settingsFor}
+                    screenChecks={screenChecks}
+                    changed={changed}
+                    beforeShots={beforeShots}
+                    options={options}
+                    screenExtra={screenExtra}
+                    space={space}
+                    hostBody={hostBody}
+                    frameRef={frameRef}
+                    frameSrcFor={frameSrcFor}
+                    forgetFrameSrc={(key) => frameSrc.current.delete(key)}
+                    frameLoaded={frameLoaded}
+                    markShot={markShot}
+                    finishLink={finishLink}
+                    pickScreen={pickScreen}
+                    setSelected={setSelected}
+                    onTitleDown={onTitleDown}
+                    onOpen={onOpen}
+                    onRename={(id, name) => change(renameScreen(doc, id, name))}
+                    setRenaming={setRenaming}
+                    setLinkFrom={setLinkFrom}
+                    setStates={setStates}
+                    toggleSettings={toggleSettings}
+                    deleteScreen={deleteScreen}
+                    setFocusing={setFocusing}
+                    openEditor={openEditor}
+                    focusAt={focusAt}
+                  />
+                  {/* Ink v8 (B9): a screen's options, as frames above it. */}
+                  {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
+                  {/* #1375: each screen's states, in a row beside it. */}
+                  <CanvasStates screens={drawn} appUrl={appUrl} mainUrl={mainUrl} dataStates={dataStates} cam={cam} size={size} chrome={chrome} reloadKey={reloadKey} shotUrl={shotUrl} ready={(id) => !booting || isLoaded(id)} onOpen={openState} onSetStates={(x, states) => setStates(x.id, states)} onSelect={() => { setSel([]); setSelSection(null); }} />
+                  {/* #1369: hold \ over a changed screen for its before shot. */}
+                  {beforeShots && <CanvasPeek screens={drawn} changed={changed} before={beforeShots} selected={selected} chrome={chrome} />}
+                  {/* #1377: component nodes, and the outlines of the selected one's instances on the live screens. */}
+                  {library && (
+                    <CanvasComponentNodes
+                      nodes={componentsOf(doc)}
+                      sections={sectionsOf(doc)}
+                      sectionDrag={drag?.section ? { section: drag.section, dx: drag.dx, dy: drag.dy } : null}
+                      screens={drawn}
+                      frames={() => frames.current}
+                      library={library}
+                      appUrl={appUrl}
+                      cam={cam}
+                      chrome={chrome}
+                      reloadKey={reloadKey}
+                      focus={nodeFocus}
+                      onSelect={() => {
+                        setSel([]);
+                        setSelSection(null);
+                      }}
+                      onMove={(id, dx, dy) => change(moveComponent(doc, id, dx, dy))}
+                      onRemove={(id) => change(removeComponent(doc, id))}
+                      onRows={(id, rows, s) => change(setComponentRows(doc, id, rows, s))}
+                      onResize={(id, s) => {
+                        const next = resizeComponent(docRef.current, id, s);
+                        if (next !== docRef.current) onChange(next);
+                      }}
+                    />
+                  )}
+                  {/* Ink v8: Scratch notes and drafts, never in the repo. */}
+                  <CanvasScratch
+                    items={shown.scratch ?? []}
+                    zoom={cam.zoom}
+                    onChange={(items) => change(withScratch(doc, items))}
+                    onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
+                    onDragEnd={() => setDrag(null)}
+                    onDrop={(id, dx, dy) => {
+                      setDrag(null);
+                      change(moveItems(doc, { scratch: [id] }, dx, dy));
+                    }}
+                    {...(onBuild && canNewScreen
+                      ? {
+                          onBuild: (d: ScratchItem) => {
+                            // Ink v8: a ghost of the draft lifts and drops away as it goes to the agent to become code.
+                            void ghost(document.querySelector(`[data-scratch="${d.id}"]`));
+                            onBuild(draftPrompt(d), d.name?.trim() || undefined);
+                            change(withScratch(doc, removeItem(doc.scratch ?? [], d.id)));
+                          },
+                        }
+                      : {})}
+                  />
+                  {/* Component proposals: a sheet of each one's variants, in Scratch (never in the repo until Promote). */}
+                  {proposals && (
+                    <CanvasProposals
+                      items={shown.scratch ?? []}
+                      proposals={proposals}
+                      appUrl={appUrl ?? null}
+                      zoom={cam.zoom}
+                      selected={selProposal}
+                      reloadKey={reloadKey}
+                      onSelect={(name) => {
+                        setSel([]);
+                        setSelSection(null);
+                        setSelProposal(name);
+                      }}
+                      onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
+                      onDragEnd={() => setDrag(null)}
+                      onDrop={(id, dx, dy) => {
+                        setDrag(null);
+                        change(moveItems(doc, { scratch: [id] }, dx, dy));
+                      }}
+                    />
+                  )}
+                  {sketch.layer(shown.scratch ?? [])}
+                  <CanvasMarquee zoom={cam.zoom} />
+                </div>
+              </>
+            );
+          }}
+        </CanvasDragged>
         {sketch.bar}
       </div>
       {systemSeen && !hostId && (
