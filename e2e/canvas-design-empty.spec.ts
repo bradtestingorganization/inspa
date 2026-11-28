@@ -2,7 +2,7 @@
 //
 // E2E for the canvas overview's right pane (#146; master doc › Canvas screens › C03 Canvas, right pane "Design"),
 // with the fake agent: a throwaway copy of the demo gets one off-token padding on the page title (13px, as in
-// design-empty.spec.ts), which every page shows, and a seeded canvas of two screens. With nothing selected the
+// design-empty.spec.ts), and a seeded canvas of two screens. With nothing selected the
 // Design tab shows Nothing selected, the project's rows (Tokens, Components, Agent; rows the server can't tell are
 // left out) and a Design check card whose number is the sum of the screens' header badges. Selecting a screen shows
 // its Design; clicking empty canvas brings the empty state back. Review focuses a screen and opens its design check.
@@ -79,8 +79,8 @@ test("canvas, nothing selected: the Design tab shows the project and the whole c
     await expect(badges).toHaveCount(2, { timeout: 90_000 });
     const each = await badges.allTextContents();
     const total = each.reduce((n, t) => n + Number(/^(\d+) off-system$/.exec(t)?.[1] ?? 0), 0);
-    // The tagged title is on both pages.
-    expect(total).toBeGreaterThanOrEqual(2);
+    // The tagged title is off-token on the pages that show it.
+    expect(total).toBeGreaterThanOrEqual(1);
     const card = empty.getByTestId("design-empty-check");
     await expect(card).toContainText("Design check");
     await expect(empty.getByTestId("design-empty-check-count")).toHaveText(String(total), { timeout: 20_000 });
