@@ -106,6 +106,32 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
   });
 });
 
+test("Simple's done screen says what happens next, with the machinery under Details", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  // The first test left the session one change; this copy has no remote, so the hand-off keeps it here.
+  await page.goto(inspaUrl);
+  await page.getByTestId("depth-switch").getByRole("button", { name: "Simple" }).click();
+  const real = page.getByTestId("topbar-make-it-real");
+  await expect(real).toBeEnabled({ timeout: 30_000 });
+  await real.click();
+  await page.getByTestId("session-handoff-submit").click();
+  const result = page.getByTestId("session-handoff-result");
+  await expect(result).toBeVisible({ timeout: 60_000 });
+  const done = page.getByTestId("made-real");
+  await expect(done).toBeVisible();
+  await expect(page.getByTestId("handoff-title")).not.toContainText(/branch|pull request|\bPR\b/i);
+  await expect(page.getByTestId("made-real-body")).not.toContainText(/branch|pull request|\bPR\b|git |\.tsx/i);
+  // The branch, the git steps and the PR body are one click away, collapsed.
+  const details = page.getByTestId("made-real-details");
+  await expect(details).toHaveJSProperty("open", false);
+  await expect(result.locator("details[data-testid=made-real-details] > :not(summary)").first()).toBeHidden();
+  await info.attach("made-real-done", { body: await page.screenshot(), contentType: "image/png" });
+  await details.locator("summary").click();
+  await expect(details).toHaveJSProperty("open", true);
+  await info.attach("made-real-details", { body: await page.screenshot(), contentType: "image/png" });
+  await page.keyboard.press("Escape");
+});
+
 test("the canvas bar follows the same choice", async ({ page }) => {
   await page.goto(canvasUrl);
   await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
