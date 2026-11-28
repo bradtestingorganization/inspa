@@ -7,7 +7,7 @@
  * nodes whose name, tag, text or file match, with their ancestors; ↑/↓ step through the matches,
  * Enter selects one, Esc clears the filter. Dragging a row onto a sibling row, or Alt+Shift+↑/↓ on a
  * focused row (#418), moves it among its siblings through the canvas drag's move edit (#340).
- * With a selection, the "Select matching" card under the tree (#445, ⌥⌘A; #279) says how far it reaches
+ * With a selection, the "Select matching" card pinned under the tree (#445, ⌥⌘A; #279) says how far it reaches
  * ("3 StatusPills on this screen, 11 across the app", ./matchingCount.ts) and selects every element like it.
  * Each row's eye (#496, on hover; always shown on a hidden row) hides or shows it, the Inspector's Hide
  * toggle applied at once, and the "Hidden only" chip lists only hidden elements (with their ancestors).
@@ -17,7 +17,7 @@ import type { IconName } from "./icons.js";
 import { Menu } from "./shell/Menu.js";
 import { matchingCount, matchingText } from "./matchingCount.js";
 import { useDepthFlags } from "./modes/DepthSwitch.js";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { filterRows, type FilteredRow, type LayerRow, layerMove, layerPath, layerSiblings, layerStep, layerTitle, visibleRows } from "./layers.js";
 import type { LayerNode, ReorderPreviewMessage } from "./protocol.js";
 
@@ -175,7 +175,7 @@ export function LayersPanel({ tree, truncated, selectedId, selectedIds, onSelect
     if (row && typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
   };
   return (
-    <section className="ip-layers" aria-label="Layers">
+    <section className="ip-layers" aria-label="Layers" style={LAYERS_FILL}>
       <div className="ip-layers-find">
         <span className="ip-find-icon" aria-hidden="true">
           <Icon name="search" />
@@ -385,16 +385,34 @@ export function LayersPanel({ tree, truncated, selectedId, selectedIds, onSelect
       )}
       {truncated && <p className="ip-tokens-note">Large page: only the first part of the tree is shown.</p>}
       {onSelectMatching && !filtering && selectedId && (
-        <SelectMatchingCard
-          count={matchingCount(tree, selectedId, { uses: selectionUses, truncated })}
-          filePaths={filePaths}
-          keys={selectMatchingKeys}
-          onClick={onSelectMatching}
-        />
+        <div className="ip-layers-matching-foot" data-testid="layers-select-matching-foot" style={MATCHING_FOOT}>
+          <SelectMatchingCard
+            count={matchingCount(tree, selectedId, { uses: selectionUses, truncated })}
+            filePaths={filePaths}
+            keys={selectMatchingKeys}
+            onClick={onSelectMatching}
+          />
+        </div>
       )}
     </section>
   );
 }
+
+/**
+ * #279 (C04): the card is pinned to the foot of the Layers pane, the tree scrolling above it, so it is in view
+ * whatever the tree's length (the panel body is the scroller: sticky to its bottom, pushed down by the section
+ * filling the body when the tree is short). Layout only, inline so the kit lane can move it into layers.css
+ * with the card's own look (`.ip-layers-matching`).
+ */
+const LAYERS_FILL: CSSProperties = { minHeight: "100%" };
+const MATCHING_FOOT: CSSProperties = {
+  position: "sticky",
+  bottom: 0,
+  zIndex: "var(--ip-z-raised)",
+  marginTop: "auto",
+  padding: "var(--ip-space-8) var(--ip-panel-pad-x)",
+  background: "var(--paper)",
+};
 
 /**
  * #279 (C04): "Select matching · 3 StatusPills on this screen, 11 across the app" under the tree. Clicking it

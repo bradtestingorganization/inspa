@@ -5,9 +5,10 @@
  * "On this screen" counts what the first press selects, from the layers tree the panel already has:
  * every node with the selection's source location and call site (the overlay's `line` scope,
  * `packages/overlay/src/matching.ts`). "Across the app" is the component's use count the editor already
- * fetched for the scope pills (`api.usages`, "(11 uses)"); it is left out when unknown, when the
- * selection has no call site (a plain element), or when the tree was truncated (then the screen count
- * isn't known either). Never guessed. Pure; unit-tested in matchingCount.test.ts.
+ * fetches by the component's name (`api.usages`, `GET /api/usages?component=<Name>`), whether or not the
+ * selected instance carries a call-site attribute; it is left out when unknown, for a plain element (the
+ * count is a component's), or when the tree was truncated (then the screen count isn't known either).
+ * Never guessed. Pure; unit-tested in matchingCount.test.ts.
  */
 import { plainName, type LayerNode } from "./protocol.js";
 
@@ -40,6 +41,12 @@ function walk(nodes: readonly LayerNode[], visit: (n: LayerNode) => void): void 
   }
 }
 
+/** The component the selected layer row is (its name, for the uses count), or null for a plain element or no selection. */
+export function matchingComponent(tree: readonly LayerNode[] | null, selectedId: string | null): string | null {
+  const sel = tree && selectedId ? find(tree, selectedId) : null;
+  return sel && sel.kind === "component" && sel.component ? sel.component : null;
+}
+
 /** The selection's matches in `tree`; null when nothing is selected, it isn't in the tree, or the tree was truncated. */
 export function matchingCount(
   tree: readonly LayerNode[] | null,
@@ -59,8 +66,8 @@ export function matchingCount(
   });
   const isComponent = sel.kind === "component" && !!sel.component;
   const out: MatchingCount = { onScreen, component, isComponent, name: isComponent ? sel.component : sel.tag };
-  // The uses count is the call sites of a shared component: it says nothing about an element without one.
-  if (isComponent && sel.usage && opts.uses !== undefined) out.acrossApp = opts.uses;
+  // The uses count is a component's (its call sites across the app): it says nothing about a plain element.
+  if (isComponent && opts.uses !== undefined) out.acrossApp = opts.uses;
   return out;
 }
 

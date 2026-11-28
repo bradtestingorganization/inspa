@@ -38,6 +38,7 @@ import { enqueue, moveQueued, removeQueued, takeNext, waitReason, type EditQueue
 import { useSelectionSync } from "./selection-sync.js";
 import { parseGroupResults } from "./editGroups.js";
 import { MultiScopeChoice } from "./MultiScopeChoice.js";
+import { matchingComponent } from "./matchingCount.js";
 import { multiOptionsBlocked, multiScopeTarget, selectedComponents, targetComponents, useComponentUses, type MultiScope } from "./multiScope.js";
 import { PeekLayer } from "./Peek.js";
 import { TicketChips, ticketsOfSession, ticketsOnRoute, useTickets } from "./TicketDraft.js";
@@ -886,6 +887,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const [structureNote, setStructureNote] = useState<string | null>(null);
   const layers = useLayers({ send, selection, multi, showLeft, setStructureNote });
   const { layerTree, selectedNode, setSelectedNode, selectedNodes, setSelectedNodes, selectNode, hoverNode, findRequest } = layers;
+  // #279: the Layers "Select matching" card's "M across the app", by the selected component row's name, so it is
+  // known whether or not this instance has a call-site attribute, and keyed so it never shows the last one's count.
+  const selComponent = matchingComponent(layerTree?.nodes ?? null, selectedNode);
+  const selComponentNames = useMemo(() => (selComponent ? [selComponent] : []), [selComponent]);
+  const selComponentUses = useComponentUses(api.usages, selComponentNames);
+  const matchingUses = selComponent ? selComponentUses[selComponent] : undefined;
   useEffect(() => {
     if (!appOrigin) return;
     const onMessage = (event: MessageEvent) => {
@@ -3430,7 +3437,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           onInsert={beginInsert} inserting={inserting?.name ?? null} onAddVariant={addVariant} {...(onAddToCanvas ? { onAddToCanvas } : {})}
           layerTree={layerTree} selectedNode={selectedNode} selectedNodes={selectedNodes} onSelectNode={selectNode} onHoverNode={hoverNode}
           findRequest={findRequest} layersHidden={layersHidden} onMoveLayer={(msg) => reorderRef.current(msg)}
-          onToggleHidden={toggleNodeHidden} onSelectMatching={() => void selectMatching()} selectionUses={uses}
+          onToggleHidden={toggleNodeHidden} onSelectMatching={() => void selectMatching()} selectionUses={matchingUses}
           routes={routes} visited={visited} route={route} onOpenRoute={openRoute} onReplaceText={() => setReplaceOpen(true)}
           checkCount={ticketDraft.checkItems?.length ?? null} onOpenCheck={openScreenCheck}
         />

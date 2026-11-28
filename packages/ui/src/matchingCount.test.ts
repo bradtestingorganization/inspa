@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchingCount, matchingText } from "./matchingCount.js";
+import { matchingComponent, matchingCount, matchingText } from "./matchingCount.js";
 import type { LayerNode } from "./protocol.js";
 
 const PILL = "src/components/StatusPill.tsx:7:5";
@@ -24,8 +24,18 @@ describe("matchingCount (#279)", () => {
   it("takes across-the-app from the component's uses; unknown is left out, never guessed", () => {
     expect(matchingCount(TREE, "a", { uses: 11 })?.acrossApp).toBe(11);
     expect(matchingCount(TREE, "a")).not.toHaveProperty("acrossApp");
-    // A plain element has no call site: the uses count says nothing about it.
+    // Known even when the instance has no call-site attribute (the demo's pills, #286): the count is the component's.
+    const bare: LayerNode = { id: "z", kind: "component", label: "StatusPill", component: "StatusPill", tag: "span", src: PILL, children: [] };
+    expect(matchingCount([bare], "z", { uses: 1 })?.acrossApp).toBe(1);
+    // A plain element isn't a component: the uses count says nothing about it.
     expect(matchingCount(TREE, "x", { uses: 11 })).toEqual({ onScreen: 2, component: 2, isComponent: false, name: "button" });
+  });
+
+  it("names the selected component row for its uses count, not a plain element's enclosing component", () => {
+    expect(matchingComponent(TREE, "b")).toBe("StatusPill");
+    expect(matchingComponent(TREE, "x")).toBeNull();
+    expect(matchingComponent(TREE, null)).toBeNull();
+    expect(matchingComponent(null, "b")).toBeNull();
   });
 
   it("is null with nothing selected, a node not in the tree, or a truncated tree", () => {
