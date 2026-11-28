@@ -5,7 +5,6 @@
  */
 export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/assets",
-  "/api/compare-main",
   "/api/export-image",
   "/api/fonts",
   "/api/icons",
@@ -52,9 +51,4 @@ export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/replace-image/file",
   "/api/scratch/images",
   "/api/scratch/images/*",
-  "/api/system/audit",
-  "/api/system/fix",
-  "/api/tickets",
-  "/api/tickets/open",
-  "/api/tickets/start",
 ];
