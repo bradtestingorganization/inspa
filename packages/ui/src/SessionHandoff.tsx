@@ -508,7 +508,7 @@ export function SessionHandoffSheet({
                 disabled={pending || ticked === 0}
                 onClick={() => void submit()}
               >
-                <Icon name="pr" />
+                {leaving === "hand-off" && <Icon name="pr" />}
                 {pending ? copy.pending : copy.submit}
               </button>
             </div>
