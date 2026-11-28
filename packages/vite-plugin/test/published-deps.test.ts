@@ -68,8 +68,9 @@ describe("@inspa/vite-plugin as published", () => {
   it("installs every package its code and types import", () => {
     const installed = new Set([...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})]);
     const imported = importedPackages();
-    // The scan sees the imports it must: the plugin's own runtime ones and the type-only ones from the protocol.
-    expect([...imported.keys()]).toEqual(expect.arrayContaining(["@babel/parser", "magic-string", "vite", "@inspa/protocol"]));
+    // The scan sees the imports it must: the plugin's own runtime ones and the overlay's (#140; the protocol's are the
+    // overlay's now, test/published-deps.test.ts there).
+    expect([...imported.keys()]).toEqual(expect.arrayContaining(["@babel/parser", "magic-string", "vite", "@inspa/overlay"]));
     const missing = [...imported].filter(([name]) => !installed.has(name)).map(([name, file]) => `${name} (imported by ${file})`);
     expect(missing).toEqual([]);
   });

@@ -1,7 +1,7 @@
 # Stacks recorded per JavaScript engine (#1688)
 
 `../recorded/` holds `_debugStack` strings recorded in Chromium only.
-These are the same kind of recording from other engines, for `frameOfStack` (`packages/vite-plugin/src/overlay/runtime-source/react19/stack.ts`) and the React 19 reader.
+These are the same kind of recording from other engines, for `frameOfStack` (`packages/overlay/src/runtime-source/react19/stack.ts`) and the React 19 reader.
 The format is `../recorded/`'s (`toolchain`, `expected`, `stacks`, `scripts`) plus `engine`.
 The folder is separate so that `viteRecordings()` does not pick the files up before the reader handles them.
 A file's name starts with its engine (`jsc-`, `chromium-`, `firefox-`):

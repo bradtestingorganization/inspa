@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Record the fiber shape of the app-rsc fixture's /classes page as React builds it in the browser (#1729), with
 // `<Providers>{children}</Providers>` in the root layout and the plugin installed, for the unit test that replays it
-// without Next (packages/vite-plugin/src/overlay/runtime-source/next-rsc-providers.test.ts).
+// without Next (packages/overlay/src/runtime-source/next-rsc-providers.test.ts).
 //
 //   cd product && npm run build
-//   node packages/next/test/record-rsc-fibers.mjs packages/vite-plugin/src/overlay/runtime-source/test/fixtures/next15-rsc-providers.json
+//   node packages/next/test/record-rsc-fibers.mjs packages/overlay/src/runtime-source/test/fixtures/next15-rsc-providers.json
 //
 // It opens the page with JavaScript on, waits for hydration, reads the fibers React left on the DOM nodes of the
 // elements below (their props are React's: the overlay only ever writes DOM attributes), and writes every fiber on the way from each of them to the root: its kind (ReactWorkTag), its type (a tag name, or a

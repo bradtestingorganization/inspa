@@ -4,21 +4,21 @@
 //
 //   node scripts/copy-overlay.mjs [from] [to]
 //
-// Defaults: from = ../vite-plugin/dist/overlay, to = dist/overlay (both relative to packages/cli).
+// Defaults: from = ../overlay/dist (@inspa/overlay's build, #140), to = dist/overlay (both relative to packages/cli).
 // The overlay modules only import each other by relative path (no bare imports), so the
 // browser loads them as they are: no bundler. Only `.js` files are copied (no .d.ts, no maps).
-// Runs after `tsc` in the CLI's `build` script; @inspa/vite-plugin must be built first
+// Runs after `tsc` in the CLI's `build` script; @inspa/overlay must be built first
 // (the root `npm run build` and `pree2e` already build it before the CLI).
 import { cpSync, existsSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const from = path.resolve(process.argv[2] ?? path.join(pkg, "..", "vite-plugin", "dist", "overlay"));
+const from = path.resolve(process.argv[2] ?? path.join(pkg, "..", "overlay", "dist"));
 const to = path.resolve(process.argv[3] ?? path.join(pkg, "dist", "overlay"));
 
 if (!existsSync(path.join(from, "client.js"))) {
-  console.error(`copy-overlay: ${path.join(from, "client.js")} not found. Build @inspa/vite-plugin first.`);
+  console.error(`copy-overlay: ${path.join(from, "client.js")} not found. Build @inspa/overlay first.`);
   process.exit(1);
 }
 rmSync(to, { recursive: true, force: true });
