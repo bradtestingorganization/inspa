@@ -7,6 +7,8 @@
 }
 .ip-inspa-home:hover { background: var(--ip-hover); }
 .ip-inspa-home[aria-busy="true"] { cursor: progress; }
+/* The mark in the top bar at 24 px (master doc › Brand › InUse, "Top bar"): the small cut, still big enough to read. */
+.ip-inspa-home .ip-live { width: var(--ip-space-24); height: var(--ip-space-24); }
 .ip-inspa-home-note {
   position: absolute; top: calc(100% + var(--ip-space-4)); left: 0; z-index: var(--ip-z-popover); width: max-content; max-width: 320px;
   padding: var(--ip-space-6) var(--ip-space-8); font-size: var(--ip-fs-sm); color: var(--ip-text); white-space: normal;
