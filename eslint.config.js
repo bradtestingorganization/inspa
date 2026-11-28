@@ -21,27 +21,14 @@ const BOUNDARY_ALLOW = [
   // Tests from inplace that cross between the proxy (cli) and the overlay's runtime source (vite-plugin), which
   // share code neither package exports. They go away when @inspa/overlay and @inspa/daemon are split out.
   { file: "packages/cli/src/mcp/server.test.ts", import: "../../../vite-plugin/src/transform.js" },
-  {
-    file: "packages/cli/src/proxy/react19/react19.test.ts",
-    import: "../../../../vite-plugin/src/overlay/runtime-source/react19/capture.js",
-  },
-  {
-    file: "packages/cli/src/proxy/webpack-runtime.test.ts",
-    import: "../../../vite-plugin/src/overlay/runtime-source/bundled.js",
-  },
-  {
-    file: "packages/cli/src/proxy/webpack-runtime.test.ts",
-    import: "../../../vite-plugin/src/overlay/runtime-source/react19/capture.js",
-  },
   { file: "packages/cli/test/components-api.integration.test.ts", import: "../../vite-plugin/src/transform.js" },
-  { file: "packages/core/src/source-resolve.test.ts", import: "../../vite-plugin/src/overlay/runtime-source/hash.js" },
   {
-    file: "packages/vite-plugin/src/overlay/runtime-source/react19/arguments.test.ts",
-    import: "../../../../../cli/src/proxy/react19/runtime-uses.js",
+    file: "packages/overlay/src/runtime-source/react19/arguments.test.ts",
+    import: "../../../../cli/src/proxy/react19/runtime-uses.js",
   },
   {
-    file: "packages/vite-plugin/src/overlay/runtime-source/react19/engines.test.ts",
-    import: "../../../../../cli/src/proxy/react19/runtime-uses.js",
+    file: "packages/overlay/src/runtime-source/react19/engines.test.ts",
+    import: "../../../../cli/src/proxy/react19/runtime-uses.js",
   },
   // Checks the plugin's token themes against core's; @inspa/core does not export token-themes.
   { file: "packages/vite-plugin/test/token-themes-parity.test.ts", import: "../../core/src/token-themes.js" },
