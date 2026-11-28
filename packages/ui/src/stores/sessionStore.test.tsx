@@ -13,7 +13,7 @@ const session = (cur: number, id = "s1"): SessionInfo => ({
   id,
   name: "Session",
   cur,
-  steps: [{ n: 0, kind: "base", text: "Session start" } as SessionInfo["steps"][number], ...Array.from({ length: cur }, (_, i) => ({ n: i + 1, kind: "edit", text: `step ${i + 1}`, prompt: `p${i + 1}` }) as SessionInfo["steps"][number])],
+  steps: [{ n: 0, kind: "base", text: "Session start" } as unknown as SessionInfo["steps"][number], ...Array.from({ length: cur }, (_, i) => ({ n: i + 1, kind: "edit", text: `step ${i + 1}`, prompt: `p${i + 1}` }) as unknown as SessionInfo["steps"][number])],
 });
 const sel = (src: string): Selection => ({ src, tag: "div", text: "" }) as unknown as Selection;
 const entry = (id: string, status: ThreadEntry["status"] = "done"): ThreadEntry => ({ id, prompt: id, selection: { src: "a.tsx:1" }, status, progress: [], files: [] });
