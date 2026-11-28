@@ -1,6 +1,21 @@
-/** Inspa overlay protocol: request holds (loading / error / network states). Re-exported by `../protocol.ts`; see its header for the rules. */
+/**
+ * Inspa overlay protocol: request holds (loading / error / network states). Re-exported by `../protocol.ts`; see its header for the rules.
+ *
+ * The message shapes are zod schemas in `@inspa/protocol` (packages/protocol/src/overlay/requests.ts) and their types
+ * are re-exported here. This file keeps what the overlay runs: the constants and the helpers.
+ */
 
-import { PROTOCOL_VERSION } from "./core.js";
+import type * as Protocol from "@inspa/protocol";
+import type { RequestHold, RequestHoldMode } from "@inspa/protocol";
+
+export type {
+  RequestHold,
+  RequestHoldMessage,
+  RequestHoldMode,
+  RequestsMessage,
+  RequestsToOverlayMessage,
+  RequestsToUiMessage,
+} from "@inspa/protocol";
 
 /**
  * Forced request states (#307): the overlay holds the page's same-origin `fetch`
@@ -13,16 +28,11 @@ import { PROTOCOL_VERSION } from "./core.js";
  * so its data is fetched again (switching Loading off just releases the held
  * requests) and reports `inspa:requests` whenever the count changes.
  */
-export const REQUEST_HOLD_MODES = ["loading", "error", "network"] as const;
-export type RequestHoldMode = (typeof REQUEST_HOLD_MODES)[number];
-export interface RequestHold {
-  /** `loading`: hold until switched off. `error`: answer with a 500. `network`: fail like a dropped connection. */
-  mode: RequestHoldMode;
-  /** Only requests whose URL contains this (or matches it as a glob with `*`). Empty/absent: all same-origin requests. */
-  match?: string;
-}
+export const REQUEST_HOLD_MODES = ["loading", "error", "network"] as const satisfies typeof Protocol.REQUEST_HOLD_MODES;
+
 /** The app URL query parameters that carry the forced request state. */
 export const REQUESTS_QUERY = "__inspa_requests";
+
 export const REQUESTS_MATCH_QUERY = "__inspa_requests_match";
 
 /** The hold if well-formed, else null. The filter is trimmed and capped at 200 chars. */
@@ -93,24 +103,3 @@ export function requestMatches(url: string, origin: string, match?: string): boo
   }
   return u.href.includes(filter) || rel.includes(filter);
 }
-
-/** UI → app (#307): force (or with null, stop forcing) a request state on the page. */
-export interface RequestHoldMessage {
-  type: "inspa:request-hold";
-  version: typeof PROTOCOL_VERSION;
-  hold: RequestHold | null;
-}
-
-/** App → UI (#307): the forced request state, how many requests it holds right now, and the requests seen on this page. */
-export interface RequestsMessage {
-  type: "inspa:requests";
-  version: typeof PROTOCOL_VERSION;
-  hold: RequestHold | null;
-  held: number;
-  /** Same-origin request paths (path + query) this page made, newest last, at most 20: suggestions for the filter. */
-  seen: string[];
-}
-
-/** This file's messages by direction: ../protocol.ts builds `OverlayToUiMessage` / `UiToOverlayMessage` from these. */
-export type RequestsToUiMessage = RequestsMessage;
-export type RequestsToOverlayMessage = RequestHoldMessage;
