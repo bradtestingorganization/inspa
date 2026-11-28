@@ -11,7 +11,8 @@
 // 2. Every `.js` file is minified whole with the build's own minifier (oxc, through Vite): comments, whitespace
 //    and local names go; nothing is reordered or dropped (no compress pass), so the code does what it did.
 // 3. Source maps are deleted.
-// Type declarations stay in dist/ for the workspace; package.json `files` leaves them out of the package.
+// Type declarations stay in dist/ and are published with the package; they import @inspa/protocol's types, which is
+// why it is a dependency (#51).
 // Running it again on a minified dist/ changes nothing (tsc's incremental build only rewrites changed files).
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
