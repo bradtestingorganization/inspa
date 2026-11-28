@@ -6,15 +6,13 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { readCss, styleImports } from "./test/css.js";
+import { readCss, rootTokens, styleImports } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(join(here, "..", "package.json"));
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
 const kitCss = strip(readFileSync(require.resolve("@inspa/kit/canvas.css"), "utf8"));
-const tokens = strip(readCss("tokens.css"));
-const rootBody = tokens.slice(tokens.search(/^:root\s*\{/m), tokens.indexOf("}", tokens.search(/^:root\s*\{/m)));
-const defined = new Map([...rootBody.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
+const defined = rootTokens("light");
 
 describe("the canvas kit in the editor (#24)", () => {
   it("styles.css loads canvas-kit.css, which imports @inspa/kit/canvas.css", () => {

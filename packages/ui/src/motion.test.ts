@@ -5,11 +5,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cssFiles, INK_AREAS, INK_V8_AREAS } from "./test/css.js";
+import { cssFiles, INK_AREAS, INK_V8_AREAS, readCss } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(here, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const tokens = read("tokens.css");
+const tokens = readCss("tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
 const motion = read("motion.css");
 const styles = read("styles.css");
 

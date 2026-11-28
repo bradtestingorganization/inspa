@@ -11,7 +11,7 @@
  *   .k-cursor       a teammate's pointer (an svg arrow and a <span> name); placed with transform every frame by script
  *   .k-pin          a comment pin, Note orange, stuck to an element
  *
- * Colours come only from the inspa tokens (packages/ui/src/tokens.css until the tokens move here): load the tokens
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
  * Strokes are hairlines at any zoom: set `--k-zoom` to the camera's scale where the kit is drawn under a transform.
  * Only transform and opacity move, inside prefers-reduced-motion: no-preference (docs/polish.md).

@@ -1,6 +1,6 @@
 // @inspa/kit/motion: the motion tokens as one JS export (#139, master doc › Polish › POL-Motion "Motion tokens, in
 // @inspa/kit"). The same durations and easings as the --dur-* and --ease-* custom properties in
-// packages/ui/src/tokens.css (test/motion.test.ts fails if the two drift), plus the Motion springs, which have no CSS
+// tokens.css, this package's (test/motion.test.ts fails if the two drift), plus the Motion springs, which have no CSS
 // spelling. Plain ESM so the package needs no build step. Use it for anything CSS cannot animate: Web Animations
 // one-offs, Motion springs, the camera and cursors on requestAnimationFrame.
 

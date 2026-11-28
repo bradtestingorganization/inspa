@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import axe from "axe-core";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rootTokens } from "../test/css.js";
 import { Avatars, Badge, Button, Checkbox, Field, Kbd, Menu, Progress, Switch, Tabs, Tooltip, TooltipProvider } from "./index.js";
 
 afterEach(cleanup);
@@ -371,9 +372,9 @@ describe("kit.css: badges, keys, people and progress (#132, Chips, badges, peopl
   });
 
   it("--live and --note have dark values (the master doc's DS-Dark)", () => {
-    const dark = css("tokens.css").match(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(decl(dark, "--live")).toBe("#34d399");
-    expect(decl(dark, "--note")).toBe("#fb923c");
-    expect(decl(dark, "--note-soft")).toBe("rgba(251, 146, 60, 0.14)");
+    const dark = rootTokens("dark");
+    expect(dark.get("--live")).toBe("#34d399");
+    expect(dark.get("--note")).toBe("#fb923c");
+    expect(dark.get("--note-soft")).toBe("rgba(251, 146, 60, 0.14)");
   });
 });

@@ -120,7 +120,9 @@ export function customPropertyBlocks(file: string, source: string): Block[] {
 const BLOCKS = cssFiles().flatMap((f) => customPropertyBlocks(f, readCss(f)));
 /** A block on the root element: its var() aliases resolve against the same element's tokens. */
 const onRoot = (b: Block) => b.path[b.path.length - 1]!.startsWith(":root");
-const BASE = BLOCKS.find((b) => b.file === "tokens.css" && b.path.join(" / ") === ":root")!;
+/** tokens.css's light :root: the kit's inspa tokens and the Ink names (#220) are two `:root` blocks, read as one. */
+const isBase = (b: Block) => b.file === "tokens.css" && b.path.join(" / ") === ":root";
+const BASE: Block = { file: "tokens.css", path: [":root"], props: new Map(BLOCKS.filter(isBase).flatMap((b) => [...b.props])) };
 const where = (b: Block) => `${b.file} ${b.path.join(" / ")}`;
 
 /** Why `ink` and `inspa` can differ somewhere, or [] when they are the same value in every scope. */
@@ -133,7 +135,7 @@ function splits(ink: string, inspa: string): string[] {
   if (!alias && base !== BASE.props.get(inspa)) return [`tokens.css :root sets ${ink}: ${base} but ${inspa}: ${BASE.props.get(inspa)}`];
   const same = (b: Block) => b.props.get(ink) === `var(${inspa})` || (b.props.has(inspa) && b.props.get(ink) === b.props.get(inspa));
   for (const b of BLOCKS) {
-    if (b === BASE) continue;
+    if (isBase(b)) continue;
     if (b.props.has(ink) && !same(b)) out.push(`${where(b)} sets ${ink}: ${b.props.get(ink)}`);
     // An alias on the root follows the root's own token; anywhere else (or for a literal pair) both must be set.
     if (b.props.has(inspa) && !b.props.has(ink) && (!alias || !onRoot(b))) out.push(`${where(b)} sets ${inspa} without ${ink}`);

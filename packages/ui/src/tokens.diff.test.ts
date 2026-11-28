@@ -5,31 +5,14 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { rootTokens } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (file: string) => readFileSync(join(here, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const css = read("tokens.css");
 const diffCss = read("diffviewer.css");
 
-function blockAfter(src: string, from: number): string {
-  const open = src.indexOf("{", from);
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}" && --depth === 0) return src.slice(open + 1, i);
-  }
-  throw new Error("unbalanced braces in tokens.css");
-}
-
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
-  return out;
-}
-
-const light = declarations(blockAfter(css, css.search(/^:root\s*\{/m)));
-const darkMedia = blockAfter(css, css.indexOf("@media (prefers-color-scheme: dark)"));
-const dark = new Map([...light, ...declarations(blockAfter(darkMedia, darkMedia.indexOf(":root")))]);
+const light = rootTokens("light");
+const dark = new Map([...light, ...rootTokens("dark")]);
 
 type Rgba = [number, number, number, number];
 
