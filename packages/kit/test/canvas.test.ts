@@ -101,7 +101,7 @@ describe("@inspa/kit canvas kit (#24)", () => {
       expect(m[1]).toMatch(/^transform var\(--dur-\d\) var\(--ease-[\w-]+\)$/);
     }
     const names = [...css.matchAll(/@keyframes\s+(k-[\w-]+)/g)].map((m) => m[1]!);
-    expect(names).toEqual(["k-fade", "k-comet"]);
+    expect(names).toEqual(["k-fade", "k-comet", "k-rise", "k-fold"]);
     for (const name of names) {
       // The comet turns its own angle (a paint-only custom property); everything else is opacity or transform.
       for (const [, prop] of block(css, `@keyframes ${name} {`).matchAll(/([\w-]+)\s*:/g)) {
@@ -109,6 +109,42 @@ describe("@inspa/kit canvas kit (#24)", () => {
       }
     }
     expect(noPref).not.toMatch(/k-hover/);
+  });
+
+  describe("options arrive and a pick (#269, POL-Motion › Options arrive, Pick an option)", () => {
+    const anim = (sel: string) => {
+      for (const m of noPref.matchAll(/([^{}]+)\{\s*animation:\s*([^;]+);\s*\}/g)) if (m[1]!.trim() === sel) return m[2]!.trim();
+      return undefined;
+    };
+
+    it("an option rises 8 px and fades in over --dur-3 on --ease-out, --k-i times the stagger late", () => {
+      expect(anim(".k-option-in")).toBe("k-rise var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both");
+      const from = block(block(css, "@keyframes k-rise {"), "from {");
+      expect(decl(from, "opacity")).toBe("0");
+      expect(decl(from, "transform")).toBe("translateY(8px)");
+    });
+
+    it("the stagger is the 40 ms token (zeroed by reduced motion), so option i starts i x 40 ms after the first", () => {
+      const tokens = readFileSync(join(kit, "..", "ui", "src", "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(block(tokens, ":root {")).toMatch(/--stagger: 40ms;/);
+      expect(block(tokens, "@media (prefers-reduced-motion: reduce) {")).toMatch(/--stagger: 0ms;/);
+      const delay = /calc\(var\(--k-i, 0\) \* var\(--stagger, (\d+)ms\)\)/.exec(anim(".k-option-in") ?? "");
+      expect(Number(delay?.[1])).toBe(40);
+    });
+
+    it("the losing takes fold down from their top edge and fade over --dur-3", () => {
+      expect(anim(".k-option-out")).toBe("k-fold var(--dur-3) var(--ease-exit) both");
+      const fold = block(css, "@keyframes k-fold {");
+      expect(decl(block(fold, "to {"), "opacity")).toBe("0");
+      expect(decl(block(fold, "to {"), "transform")).toBe("scaleY(0)");
+      expect(decl(rule(".k-option-out"), "transform-origin")).toBe("top");
+    });
+
+    it("reduced motion: options appear at once and the losing takes are gone at once", () => {
+      expect(top.has(".k-option-in")).toBe(false);
+      expect(decl(rule(".k-option-out"), "opacity")).toBe("0");
+      expect(reduce).not.toMatch(/k-option/);
+    });
   });
 
   it("teammate cursors and comment pins: the master doc's arrow, name label and Note-orange pin", () => {

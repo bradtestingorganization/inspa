@@ -44,3 +44,91 @@ export function prefersReducedMotion(win = typeof window === "undefined" ? undef
   }
   return reduced;
 }
+
+/** Options arrive this many ms apart (tokens.css's --stagger; 0 under reduced motion, like the durations). */
+export const stagger = 40;
+
+/** One frame at 60 Hz: the spacing of the spring samples `flipTo` hands the Web Animations API. */
+const FRAME = 1000 / 60;
+/** Close enough to the target to call the spring settled (a thousandth of the move). */
+const REST = 0.001;
+/** A spring that has not settled by then is cut off there. */
+const MAX_MS = 2000;
+
+/**
+ * Samples a Motion spring (mass 1 unless given) released from rest at 0 towards 1, one value per 60 Hz frame from
+ * t = 0 to the moment it reaches 1. The progress never passes 1 and never goes back (POL-Feel: no bounce or
+ * overshoot): an underdamped spring stops where it first reaches the target. spring.pick (stiffness 320, damping 30)
+ * is underdamped at mass 1 (damping ratio about 0.84), so unclamped it would pass the target by about 0.8%; clamped,
+ * it lands in about 270 ms, close to POL-Motion's 320 ms for the pick.
+ * @param {{ stiffness: number, damping: number, mass?: number }} s
+ * @returns {number[]}
+ */
+export function sampleSpring(s) {
+  const m = s.mass ?? 1;
+  const w = Math.sqrt(s.stiffness / m);
+  const zeta = s.damping / (2 * Math.sqrt(s.stiffness * m));
+  /** @param {number} ms the distance left to the target at `ms`, starting at 1 with no velocity */
+  const left = (ms) => {
+    const t = ms / 1000;
+    if (zeta < 1) {
+      const wd = w * Math.sqrt(1 - zeta * zeta);
+      return Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+    }
+    if (zeta === 1) return Math.exp(-w * t) * (1 + w * t);
+    const r = Math.sqrt(zeta * zeta - 1);
+    const r1 = -w * (zeta - r);
+    const r2 = -w * (zeta + r);
+    return (r2 * Math.exp(r1 * t) - r1 * Math.exp(r2 * t)) / (r2 - r1);
+  };
+  const out = [0];
+  let p = 0;
+  for (let ms = FRAME; ms < MAX_MS; ms += FRAME) {
+    const d = left(ms);
+    if (d <= REST) break;
+    p = Math.max(p, 1 - d);
+    out.push(p);
+  }
+  out.push(1);
+  return out;
+}
+
+/** @type {WeakMap<object, { cancel(): void }>} */
+const flips = new WeakMap();
+/** @param {number} n */
+const round = (n) => Math.round(n * 1000) / 1000;
+
+/**
+ * FLIP an element into the place it has now, from where it was (`fromRect`, from getBoundingClientRect before the
+ * DOM changed): the pick moving into the original's place (POL-Motion › Pick an option). Runs spring.pick (or
+ * `options.spring`), sampled per frame, with the Web Animations API on `transform` only, about the element's centre
+ * (keep the default transform-origin). A second call on the same element interrupts the first; measure `fromRect`
+ * mid-flight and it starts from wherever it is. Under a zoomed canvas the move is divided by the element's on-screen
+ * scale. Under reduced motion, or with nothing to move, it does nothing: the element is already in its place.
+ * @param {Element} el
+ * @param {{ left: number, top: number, width: number, height: number }} fromRect
+ * @param {{ spring?: { stiffness: number, damping: number, mass?: number } }} [options]
+ * @returns {Animation | null}
+ */
+export function flipTo(el, fromRect, options = {}) {
+  const win = el.ownerDocument?.defaultView ?? undefined;
+  if (prefersReducedMotion(win) || typeof el.animate !== "function") return null;
+  flips.get(el)?.cancel();
+  flips.delete(el);
+  const to = el.getBoundingClientRect();
+  if (!to.width || !to.height) return null;
+  const local = /** @type {HTMLElement} */ (el).offsetWidth;
+  const zoom = local ? to.width / local : 1;
+  const dx = (fromRect.left + fromRect.width / 2 - (to.left + to.width / 2)) / zoom;
+  const dy = (fromRect.top + fromRect.height / 2 - (to.top + to.height / 2)) / zoom;
+  const sx = fromRect.width / to.width;
+  const sy = fromRect.height / to.height;
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.001 && Math.abs(sy - 1) < 0.001) return null;
+  const samples = sampleSpring(options.spring ?? spring.pick);
+  const keyframes = samples.map((p) => ({
+    transform: `translate(${round(dx * (1 - p))}px, ${round(dy * (1 - p))}px) scale(${round(sx + (1 - sx) * p)}, ${round(sy + (1 - sy) * p)})`,
+  }));
+  const animation = el.animate(keyframes, { duration: (samples.length - 1) * FRAME, easing: "linear" });
+  flips.set(el, animation);
+  return animation;
+}

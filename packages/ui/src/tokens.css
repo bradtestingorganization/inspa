@@ -141,6 +141,8 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* Options arrive 40 ms apart (DS-Foundations › Motion): the canvas kit's .k-option-in delays by --k-i of these. */
+  --stagger: 40ms;
   /* The master doc's Foundations names for the same values. */
   --dur-fast: var(--dur-2);
   --dur-base: var(--dur-3);
@@ -334,6 +336,7 @@
     --dur-3: 0ms;
     --dur-4: 0ms;
     --dur-settle: 0ms;
+    --stagger: 0ms;
   }
 }
 

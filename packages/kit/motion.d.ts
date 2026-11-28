@@ -32,3 +32,32 @@ export declare const spring: {
 
 /** Whether the viewer asked for reduced motion; read once per window, false without a window or `matchMedia`. */
 export declare function prefersReducedMotion(win?: { matchMedia?: (query: string) => { matches: boolean } }): boolean;
+
+/** Options arrive this many ms apart: tokens.css's --stagger (0 under reduced motion). */
+export declare const stagger: 40;
+
+/** A spring for `sampleSpring` and `flipTo`: a Motion spring, mass 1 unless given. */
+export interface SpringOptions extends Spring {
+  readonly mass?: number;
+}
+
+/** A rectangle as getBoundingClientRect gives it. */
+export interface RectLike {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The spring's progress from 0 to 1, one value per 60 Hz frame, ending at 1. Never passes 1 and never goes back: an
+ * underdamped spring stops where it first reaches the target (no overshoot).
+ */
+export declare function sampleSpring(spring: SpringOptions): number[];
+
+/**
+ * FLIP `el` from `fromRect` (measured before the DOM changed) into its place now, on spring.pick (or
+ * `options.spring`), with the Web Animations API on `transform` only. Interrupts an earlier flip of the same element.
+ * Returns null, doing nothing, under reduced motion or when there is nothing to move.
+ */
+export declare function flipTo(el: Element, fromRect: RectLike, options?: { spring?: SpringOptions }): Animation | null;

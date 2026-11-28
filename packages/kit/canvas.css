@@ -10,6 +10,9 @@
  *   .k-agentchip    the agent and the file it is editing
  *   .k-cursor       a teammate's pointer (an svg arrow and a <span> name); placed with transform every frame by script
  *   .k-pin          a comment pin, Note orange, stuck to an element
+ *   .k-option-in    an option frame arriving: rises 8 px and fades in, `--k-i` (0, 1, 2 ...) times --stagger late
+ *   .k-option-out   a losing take on a pick: folds down from its top edge and fades; the pick FLIPs with flipTo()
+ *                   from @inspa/kit/motion
  *
  * Colours come only from the inspa tokens (packages/ui/src/tokens.css until the tokens move here): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
@@ -133,6 +136,11 @@
   box-shadow: var(--sh-1);
 }
 
+/* Options (POL-Motion › Options arrive, Pick an option): set .k-option-in on each option frame as that option
+   finishes, with --k-i its place in the set; on a pick, .k-option-out on the others (remove them when it ends) and
+   flipTo(pick, rectBefore) for the pick. Under reduced motion they appear and disappear at once. */
+.k-option-out { opacity: 0; transform-origin: top; pointer-events: none; }
+
 /* Motion (docs/polish.md): a selection that follows another travels 140 ms and its handles fade in 80 ms; from nothing
    selected it appears at once (script sets data-glide only when one selection follows another). The chip rides with
    the box and its label crossfades; its width changes at once. Hover never animates. */
@@ -140,9 +148,13 @@
   .k-sel[data-glide], .k-selchip[data-glide] { transition: transform var(--dur-2) var(--ease-out); }
   .k-sel[data-glide] > i { animation: k-fade var(--dur-1) var(--ease-out) both; }
   .k-agent::before { animation: k-comet 1.6s linear infinite; }
+  .k-option-in { animation: k-rise var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
+  .k-option-out { animation: k-fold var(--dur-3) var(--ease-exit) both; }
 }
 @keyframes k-fade { from { opacity: 0; } }
 @keyframes k-comet { to { --k-a: 360deg; } }
+@keyframes k-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes k-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scaleY(0); } }
 
 /* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. */
 @media (prefers-reduced-motion: reduce) {
