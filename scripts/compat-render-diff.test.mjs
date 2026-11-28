@@ -184,6 +184,39 @@ describe("the WebKit-only differences section", () => {
     expect(differences.map((d) => d.screen)).toEqual(["start"]);
     expect(markdown).toContain("- app login (`/login`): not shot (page.goto: Timeout 180000ms exceeded.)");
     expect(markdown).toContain("Within tolerance: app app 0.10%.");
+    expect(markdown).toContain("1 fixture(s), 2 screen(s) shot in Chromium and WebKit");
+    expect(markdown).not.toContain("every screen is within its tolerance");
+  });
+
+  it("does not say None when a screen within tolerance sits next to one that was not shot", () => {
+    const dir = join(tmp, "mixed");
+    mkdirSync(join(dir, "_checks", "app__render-diff"), { recursive: true });
+    const screens = [
+      { screen: "start", route: "/", ratio: 0.001, over: false, files: { diff: "start.diff.png" } },
+      { screen: "login", route: "/login", over: false, error: "x" },
+    ];
+    writeFileSync(join(dir, "_checks", "app__render-diff", "render-diff.json"), JSON.stringify({ fixture: "app", tolerance: 0.005, screens }));
+    const { differences, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
+    expect(differences).toEqual([]);
+    expect(markdown).not.toContain("every screen is within its tolerance");
+    expect(markdown).toContain("1 fixture(s), 1 screen(s) shot in Chromium and WebKit");
+    expect(markdown).toContain("No WebKit-only difference among the 1 screen(s) shot; 1 not shot:");
+    expect(markdown).toContain("- app login (`/login`): not shot (x)");
+    expect(markdown).toContain("Within tolerance: app start 0.10%.");
+  });
+
+  it("says nothing was compared when every screen failed", () => {
+    const dir = join(tmp, "all-failed");
+    mkdirSync(join(dir, "_checks", "app__render-diff"), { recursive: true });
+    const screens = ["/", "/login", "/app"].map((route, i) => ({ screen: `s${i}`, route, over: false, error: "browserType.launch: Executable doesn't exist\nhelp" }));
+    writeFileSync(join(dir, "_checks", "app__render-diff", "render-diff.json"), JSON.stringify({ fixture: "app", tolerance: 0.005, screens }));
+    const { differences, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
+    expect(differences).toEqual([]);
+    expect(markdown).not.toContain("every screen is within its tolerance");
+    expect(markdown).not.toContain("shot in Chromium and WebKit at 1280x800");
+    expect(markdown).not.toContain("Within tolerance");
+    expect(markdown).toContain("No screen was shot in both Chromium and WebKit, so nothing was compared; 3 not shot:");
+    expect(markdown).toContain("- app s1 (`/login`): not shot (browserType.launch: Executable doesn't exist)");
   });
 
   it("says so when no render-diff check ran", () => {
