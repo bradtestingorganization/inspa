@@ -18,7 +18,7 @@
 .ip-tools .ip-toggle:not(:disabled, [aria-disabled="true"]):hover { color: var(--ink); background-color: var(--ip-hover); }
 /* The active tool is the one control that takes the accent: it is "where you are". */
 .ip-tools.ip-tools .ip-toggle[aria-pressed="true"],
-.ip-tools.ip-tools .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { color: var(--ip-on-accent); background-color: var(--ip-accent); }
+.ip-tools.ip-tools .ip-toggle[aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):is(:hover, :active) { color: var(--on-sel); background-color: var(--ip-accent); }
 .ip-tools.ip-tools .ip-toggle { box-shadow: none; }
 .ip-tools.ip-tools .ip-toggle:focus-visible { box-shadow: var(--ip-focus-ring); }
 .ip-tools .ip-toggle { min-width: var(--ip-control-lg); padding: 0 var(--space-8); }
