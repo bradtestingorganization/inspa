@@ -1,13 +1,15 @@
 /**
  * The right panel's Run tab (#147, master doc › Canvas screens › C05 Agent, the "Agent run" pane): the detail of the
  * running edit in one place: its Plan (steps done / now / next), its Leash (scope, locks, house rules, ask first, all
- * read-only here), the Agent it runs on, and what happens When it lands.
+ * read-only here, with links to where each is set when the caller passes them), the Agent it runs on, and what happens
+ * When it lands.
  *
  * Presentational only: the caller (App) passes the run and the agent controls. `runTabOnSend` / `runTabOnLand` are the
  * tab rules: a prompt sent from the omnibar opens Run, and the landed run goes back to Design unless the designer
  * picked another tab meanwhile.
  */
 import type { AgentScope } from "./api.js";
+import { SCOPES } from "./app/useControls.js";
 import { useDepthFlags } from "./modes/index.js";
 import type { RightTab } from "./shell/RightPanel.js";
 
@@ -27,14 +29,21 @@ export interface RunInfo {
   progress?: string | null;
 }
 
+/** A locked element: its name from the element tree or the selection ("PageHeader"), and its lock key (`file:line`). */
+export interface RunLock {
+  /** The element's name; when unknown, the panel falls back to the file's name (`lockName`). */
+  name?: string | null;
+  key: string;
+}
+
 export interface RunLeash {
   scope: AgentScope;
   /** What the scope applies to, as a chip ("InvoiceTable"); null when nothing is selected. */
   target?: string | null;
-  /** Locked elements, as lock keys (`file:line`). */
-  locks: readonly string[];
-  /** How many house rules there are. */
-  rules: number;
+  /** The locked elements. */
+  locks: readonly RunLock[];
+  /** The house rules themselves, one per line (`ruleLines(rulesText)`); empty = none. */
+  rules: readonly string[];
   askFirst: boolean;
 }
 
@@ -46,9 +55,28 @@ export interface RunPanelProps {
   agent: string;
   /** Show file paths (Pro); Simple shows names only. Defaults to the depth setting. */
   filePaths?: boolean;
+  /** Opens the agent menu by the omnibar, where Scope, Locked and Ask first are set; omitted = no link. */
+  onOpenControls?: () => void;
+  /** Opens the House rules dialog, where Rules are set; omitted = no link. */
+  onOpenRules?: () => void;
 }
 
-const SCOPE_LABEL: Record<AgentScope, string> = { element: "This element only", component: "Its component", screen: "The whole screen" };
+/** How long the Rules line may get before it is cut with "…" (the full text stays in its title). */
+export const RULES_LINE_MAX = 60;
+
+/** `.inspa/rules.md` text → its rules, one per line, without list markers ("- Tokens only" → "Tokens only"). */
+export function ruleLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((l) => l.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, "").trim())
+    .filter((l) => l && !l.startsWith("#"));
+}
+
+/** The house rules on one line: "Tokens only · no new deps", cut with "…" past `max` characters. */
+export function rulesLine(rules: readonly string[], max = RULES_LINE_MAX): string {
+  const line = rules.join(" · ");
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
 
 /** `src/billing/InvoiceTable.tsx:42` → `InvoiceTable`: the plain name of a locked element's file. */
 export function lockName(key: string): string {
@@ -57,10 +85,10 @@ export function lockName(key: string): string {
   return base.replace(/\.[^.]+$/, "") || key;
 }
 
-/** The step label: "Step 2 of 5", or "All 5 steps done". */
+/** The step label, lowercase as on the board: "step 2 of 5", or "all 5 steps done". */
 export function stepCount(plan: RunPlan): string {
   const n = plan.steps.length;
-  return plan.done >= n ? `All ${n} steps done` : `Step ${plan.done + 1} of ${n}`;
+  return plan.done >= n ? `all ${n} steps done` : `step ${plan.done + 1} of ${n}`;
 }
 
 /** A prompt was sent from the omnibar: open Run. Direct edits don't call this. */
@@ -73,7 +101,7 @@ export function runTabOnLand(current: RightTab): RightTab {
   return current === "run" ? "inspector" : current;
 }
 
-export function RunPanel({ run, leash, agent, filePaths: forced }: RunPanelProps) {
+export function RunPanel({ run, leash, agent, filePaths: forced, onOpenControls, onOpenRules }: RunPanelProps) {
   const depth = useDepthFlags();
   const filePaths = forced ?? depth.filePaths;
   const plan = run.plan && run.plan.steps.length ? run.plan : null;
@@ -89,7 +117,7 @@ export function RunPanel({ run, leash, agent, filePaths: forced }: RunPanelProps
                 const status = i < plan.done ? "done" : i === plan.done && run.state === "running" ? "now" : "next";
                 return (
                   <li key={i} data-status={status} data-testid="run-step" aria-current={status === "now" ? "step" : undefined}>
-                    <span aria-hidden="true">{status === "done" ? "✓" : status === "now" ? "●" : "○"}</span> {s}
+                    <span aria-hidden="true">{status === "done" ? "✓" : status === "now" ? "●" : i + 1}</span> {s}
                     {status === "now" && <span className="ip-sr-only"> (now)</span>}
                   </li>
                 );
@@ -107,7 +135,7 @@ export function RunPanel({ run, leash, agent, filePaths: forced }: RunPanelProps
           <dl className="ip-run-leash">
             <dt>Scope</dt>
             <dd data-testid="run-scope">
-              {SCOPE_LABEL[leash.scope]}
+              {SCOPES.find((s) => s.id === leash.scope)?.label}
               {leash.target && (
                 <>
                   {" "}
@@ -120,21 +148,42 @@ export function RunPanel({ run, leash, agent, filePaths: forced }: RunPanelProps
             <dt>Locked</dt>
             <dd data-testid="run-locks">
               {leash.locks.length
-                ? leash.locks.map((k, i) => (
-                    <span key={k} data-testid="run-lock">
+                ? leash.locks.map((l, i) => (
+                    <span key={l.key} data-testid="run-lock">
                       {i ? ", " : ""}
-                      {lockName(k)}
-                      {filePaths && <code className="ip-run-path"> {k}</code>}
+                      {l.name || lockName(l.key)}
+                      {filePaths && <code className="ip-run-path"> {l.key}</code>}
                     </span>
                   ))
                 : "Nothing"}
             </dd>
             <dt>Rules</dt>
-            <dd data-testid="run-rules">{leash.rules ? `${leash.rules} house rule${leash.rules === 1 ? "" : "s"}${filePaths ? " in .inspa/rules.md" : ""}` : "No house rules"}</dd>
+            <dd data-testid="run-rules">
+              {leash.rules.length ? (
+                <span className="ip-run-rules" title={leash.rules.join(" · ")} data-testid="run-rules-line">
+                  {rulesLine(leash.rules)}
+                </span>
+              ) : (
+                "No house rules"
+              )}
+              {filePaths && leash.rules.length > 0 && <code className="ip-run-path"> .inspa/rules.md</code>}
+              {onOpenRules && (
+                <>
+                  {" "}
+                  <button type="button" className="ip-run-where" onClick={onOpenRules} data-testid="run-open-rules">
+                    Edit house rules
+                  </button>
+                </>
+              )}
+            </dd>
             <dt>Ask first</dt>
             <dd data-testid="run-ask-first">{leash.askFirst ? "On: each change waits for Keep or Discard" : "Off"}</dd>
           </dl>
-          <span className="ip-run-where">Set these in the agent menu by the omnibar (the lock button).</span>
+          {onOpenControls && (
+            <button type="button" className="ip-run-where" onClick={onOpenControls} data-testid="run-open-controls">
+              Change in the agent menu
+            </button>
+          )}
         </section>
       )}
 
