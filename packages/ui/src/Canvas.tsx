@@ -57,7 +57,8 @@ import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPoi
 import type { AppRoute } from "./api.js";
 import { addRoutesGrouped, examplesFromLinks, flowsFromLinks, missingPages, type PageLinks, removeSectionAndScreens, routePath, routesNeedingExample, tidyCanvas } from "./canvasAutoLayout.js";
 import { type FirstRunInfo, FirstRunBar, LinkScan } from "./CanvasFirstRun.js";
-import { CanvasOutline, type OutlineView } from "./CanvasOutline.js";
+import { CanvasOutline } from "./CanvasOutline.js";
+import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
 import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentDrag, readComponentDrag } from "./CanvasComponentNode.js"; // #1377
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
@@ -373,7 +374,19 @@ function samePage(a: string, b: string): boolean {
   }
 }
 
-export function Canvas({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
+/**
+ * The canvas. It opens its own view scope (stores/viewStore.tsx) for its outline tab, palette and screen settings,
+ * which live as long as it does; the camera stays its caller's (`camera`, `onCamera`).
+ */
+export function Canvas(props: CanvasProps) {
+  return (
+    <ViewScope>
+      <CanvasView {...props} />
+    </ViewScope>
+  );
+}
+
+function CanvasView({ appUrl, doc, onChange, camera, onCamera, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -431,14 +444,16 @@ export function Canvas({ appUrl, doc, onChange, camera, onCamera, routes, onOpen
   const [undo, setUndo] = useState<WorkspaceDoc[]>([]);
   const [addRoute, setAddRoute] = useState("/");
   const [addViewport, setAddViewport] = useState<ScreenSizeId>("desktop");
-  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  // The canvas's view store (#15): the screen settings popover, the left bar's tab and the ⌘K palette.
+  const { setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette } = useViewApi().getState();
+  const settingsFor = useView((s) => s.screenSettings);
   /** Flows (#331): the left bar's tab (Flows is its own tab), the screen a Link starts from, Present, and the ⌘K palette. */
-  const [outlineView, setOutlineView] = useState<OutlineView>("screens");
+  const outlineView = useView((s) => s.outlineView);
   const setFlowsOpen = (open: boolean) => setOutlineView((v) => (open ? "flows" : v === "flows" ? "screens" : v));
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [presenting, setPresenting] = useState<{ flow: string } | null>(null);
   const [presentNotes, setPresentNotes] = useState<DesignerNoteInfo[]>([]);
-  const [palette, setPalette] = useState(false);
+  const palette = useView((s) => s.menu === "palette");
   /** Themes and data states the app's overlay reported from any screen's frame (#328). */
   const [themes, setThemes] = useState<string[]>([]);
   const [dataStates, setDataStates] = useState<DataStates | null>(null);

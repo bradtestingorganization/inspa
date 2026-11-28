@@ -23,7 +23,8 @@
  * of the flows the session touched are built unseen and sent with the handoff for the PR body.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { App, type BoardState } from "./App.js";
+import { App, type AppProps, type BoardState } from "./App.js";
+import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
 import { createApi, recipeText, resolveAppUrl, type AppRoute, type InspaApi, type ProposalInfo, type Recipe, type SessionAction, type SessionInfo } from "./api.js";
 import { screenTitles } from "./changeScope.js";
 import { ScreenTitlesContext } from "./ChangeUndo.js";
@@ -32,7 +33,7 @@ import { scratchLeftOut } from "./scratchModel.js";
 import { SessionHandoffSheet } from "./SessionHandoff.js";
 import { SessionsSheet } from "./SessionsView.js";
 import { changedRoutesOf } from "./sessionScreens.js";
-import { Canvas, type HostedFrame } from "./Canvas.js";
+import { Canvas, type CanvasProps, type HostedFrame } from "./Canvas.js";
 import { readFullScreen, writeFullScreen } from "./focusFull.js";
 import { layoutFromRoutes } from "./canvasAutoLayout.js";
 import type { FirstRunInfo } from "./CanvasFirstRun.js";
@@ -114,7 +115,33 @@ function zoomHosted(c: Camera, pct: number): Camera {
   return zoomAt(c, pct / 100 / c.zoom, area.left + area.width / 2 - space.left, area.top + area.height / 2 - space.top);
 }
 
-export function Home({ api: apiProp, search, variantsClient: variantsProp }: HomeProps) {
+/**
+ * The canvas home view. It opens the view scope (stores/viewStore.tsx) that keeps the canvas camera, so the camera
+ * survives a trip to an editor; the canvas and the focused editor read it in slices, and Home itself never renders
+ * again for a pan or a zoom.
+ */
+export function Home(props: HomeProps) {
+  return (
+    <ViewScope>
+      <HomeView {...props} />
+    </ViewScope>
+  );
+}
+
+/** The canvas, on the home view's camera: only this renders again when the camera moves. */
+function CameraCanvas(props: Omit<CanvasProps, "camera" | "onCamera">) {
+  const camera = useView((s) => s.camera);
+  const setCamera = useView((s) => s.setCamera);
+  return <Canvas {...props} camera={camera} onCamera={setCamera} />;
+}
+
+/** A screen's editor focused on the canvas, given the camera's zoom in percent: it renders again only when that changes. */
+function FocusedApp(props: Omit<AppProps, "hostZoom">) {
+  const hostZoom = useView((s) => (s.camera ? Math.round(s.camera.zoom * 100) : null));
+  return <App {...props} {...(hostZoom !== null ? { hostZoom } : {})} />;
+}
+
+function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomeProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const variantsClient = useMemo(() => variantsProp ?? createVariantsClient(), [variantsProp]);
   /** Each screen's options board (#521), by screen id; in memory only, never saved with the layout. */
@@ -134,7 +161,8 @@ export function Home({ api: apiProp, search, variantsClient: variantsProp }: Hom
   const [appUrl, setAppUrl] = useState<string | null | undefined>(undefined);
   const [doc, setDoc] = useState<WorkspaceDoc | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
-  const [camera, setCamera] = useState<Camera | null>(null);
+  /** The camera lives in the view store (#15): Home sets it (the editor's zoom) but never reads it while rendering. */
+  const viewApi = useViewApi();
   /** Ink v8 focus: the camera from before flying into a screen, and the screen to fly back out of. */
   const focusFrom = useRef<Camera | null>(null);
   const [returnFrom, setReturnFrom] = useState<{ id: string; camera: Camera } | null>(null);
@@ -567,7 +595,7 @@ export function Home({ api: apiProp, search, variantsClient: variantsProp }: Hom
   }
   const editor = focusScreen ? (
     <div className="ip-focus-editor" data-testid="focus-editor">
-      <App
+      <FocusedApp
         key={focusScreen.id}
         api={api}
         search={query}
@@ -582,11 +610,10 @@ export function Home({ api: apiProp, search, variantsClient: variantsProp }: Hom
           setFull(false);
           if (v !== "fit") change(setScreenSettings(doc, focusScreen.id, sizeSettings(v)));
         }}
-        {...(camera ? { hostZoom: Math.round(camera.zoom * 100) } : {})}
         onHostZoom={(pct) => {
           // Full screen is 1:1: a zoom leaves it (back to the fitted screen); a zoom then zooms from there.
           if (full) setFull(false);
-          else setCamera((c) => (c ? zoomHosted(c, pct) : c));
+          else viewApi.getState().setCamera((c) => (c ? zoomHosted(c, pct) : c));
         }}
         full={full}
         onFull={setFull}
@@ -611,7 +638,7 @@ export function Home({ api: apiProp, search, variantsClient: variantsProp }: Hom
     <ScreenTitlesContext.Provider value={titles}>
     <div className="ip-focus-stack" data-focused={focusScreen ? "" : undefined}>
     {splash !== "off" && <Splash label="Opening the canvas…" leaving={splash === "leaving"} {...(splash === "on" ? { onSkip: () => setSplash("leaving") } : {})} />}
-    <Canvas
+    <CameraCanvas
       arrive={arriving}
       {...(session && api.sessionAction ? { onChangeAct: actOnSession } : {})}
       arriveHeld={splash === "on"}
@@ -623,8 +650,6 @@ export function Home({ api: apiProp, search, variantsClient: variantsProp }: Hom
       appUrl={appUrl}
       doc={doc}
       onChange={change}
-      camera={camera}
-      onCamera={setCamera}
       routes={routes}
       onFocusStart={(from) => {
         focusFrom.current = from;

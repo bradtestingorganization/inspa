@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import type { AppCommandContext } from "../palette/index.js";
 import { type LayerNode, PROTOCOL_VERSION, type Selection, type UiToOverlayMessage } from "../protocol.js";
 import type { LeftTab } from "../shell/LeftPanel.js";
+import { useViewApi } from "../stores/viewStore.js";
 import { TREE_NAV_DIRS, treeNavTarget, type TreeNavDir } from "../treeNav.js";
 import type { MessageHandlers, ShortcutHandlers } from "./dispatch.js";
 
@@ -36,9 +37,14 @@ export function useLayers({
       send({ type: "inspa:select-node", version: PROTOCOL_VERSION, id, ...(toggle ? { toggle: true } : {}) }),
     [send],
   );
+  // The hovered row goes in the view store (#15), read by whatever outlines it; nothing here renders again for it.
+  const { setHover } = useViewApi().getState();
   const hoverNode = useCallback(
-    (id: string | null) => send({ type: "inspa:hover-node", version: PROTOCOL_VERSION, id }),
-    [send],
+    (id: string | null) => {
+      setHover(id);
+      send({ type: "inspa:hover-node", version: PROTOCOL_VERSION, id });
+    },
+    [send, setHover],
   );
 
   // Find layer (#350): open the Layers tab and focus its filter.

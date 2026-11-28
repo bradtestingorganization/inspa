@@ -181,6 +181,7 @@ import { useNotes } from "./app/useNotes.js";
 import { useOmnibar } from "./app/useOmnibar.js";
 import { usePages } from "./app/usePages.js";
 import { usePanels } from "./app/usePanels.js";
+import { useView, useViewApi, ViewScope } from "./stores/viewStore.js";
 import { useViewport } from "./app/useViewport.js";
 import { chainOf, useSessionHistory } from "./app/useSessionHistory.js";
 import { useSetup } from "./app/useSetup.js";
@@ -335,9 +336,23 @@ function originOf(url: string): string | null {
   }
 }
 
-export function App({ api: apiProp, variantsClient: variantsProp, search, initialRoute, initialViewport, onCanvas, focused, focusLabel, onCanvasAction, initialSelect, initialComponent, onAddToCanvas, onProposal, board: boardProp, onBoard, host, onHostSrc, onHostViewport, hostZoom, onHostZoom, initialPick, pickRequest, initialAppUrl, full = false, onFull }: AppProps) {
+/**
+ * The editor. Each one opens its own view scope (stores/viewStore.tsx): its panels and menus live as long as it does,
+ * so a screen's editor opens with them as new.
+ */
+export function App(props: AppProps) {
+  return (
+    <ViewScope>
+      <Editor {...props} />
+    </ViewScope>
+  );
+}
+
+function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRoute, initialViewport, onCanvas, focused, focusLabel, onCanvasAction, initialSelect, initialComponent, onAddToCanvas, onProposal, board: boardProp, onBoard, host, onHostSrc, onHostViewport, hostZoom, onHostZoom, initialPick, pickRequest, initialAppUrl, full = false, onFull }: AppProps) {
   /** Focused on the canvas (Ink v8): a screen's options are frames above it on the canvas, not a board over the editor. */
   const optionsOnCanvas = !!onHostSrc;
+  /** The editor's view store (#15): panels and menus; its setters never change. */
+  const viewApi = useViewApi();
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const variantsClient = useMemo(() => variantsProp ?? createVariantsClient(), [variantsProp]);
   const [appUrl, setAppUrl] = useState<string | null | undefined>(initialAppUrl);
@@ -382,7 +397,8 @@ export function App({ api: apiProp, variantsClient: variantsProp, search, initia
   const controlsMenuRef = useRef<ReactNode>(null);
   const [tourDemo, setTourDemo] = useState(false);
   /** The agent's activity pane (Ink v8): the session's runs as the agent's terminal shows them. */
-  const [activityOpen, setActivityOpen] = useState(false);
+  const activityOpen = useView((s) => s.activityOpen);
+  const setActivityOpen = viewApi.getState().setActivityOpen;
   const landedSeq = useRef(0);
   // #1509: the last failed edit, shown on the live mark (and as a banner when it blocks every edit).
   const agentFailure = useAgentFailure<Pick<ThreadEntry, "selection" | "prompt" | "images">>();
@@ -554,8 +570,9 @@ export function App({ api: apiProp, variantsClient: variantsProp, search, initia
   const sessionId = session?.id ?? null;
   /** Drag to reorder (#340): a drop or ⌘/Ctrl+Alt+↑/↓ in the app (see `reorderRef.current` below). */
   const reorderRef = useRef<(msg: ReorderPreviewMessage) => void>(() => {});
-  /** Command palette / cheat sheet (#270). */
-  const [overlayUi, setOverlayUi] = useState<"palette" | "cheatsheet" | null>(null);
+  /** Command palette / cheat sheet (#270): the view store's open menu. */
+  const overlayUi = useView((s) => s.menu);
+  const setOverlayUi = viewApi.getState().setMenu;
   const keyRef = useRef<(e: KeyLike) => boolean>(() => false);
   /** Peek before (#1369): the held state, for the message handler. */
   const peekRef = useRef<{ release: () => void }>({ release: () => {} });
