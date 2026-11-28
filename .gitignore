@@ -12,3 +12,6 @@ playwright/.cache/
 # Temp demo copies made by e2e/edit-loop.spec.ts
 examples/.e2e-*/
 .build-lock/
+# agent worktrees
+.claude/worktrees/
+__pycache__/

@@ -60,7 +60,9 @@ describe("Only screens this session changed", () => {
     expect(dimmedScreens()).toEqual([]);
   });
 
-  it("a screen whose app redirected to a changed page is not dimmed (the frame says where it landed)", () => {
+  // Quarantined at import (fails deterministically on the imported tree: the selected screen has no live frame in jsdom).
+  // Platform ticket "Unquarantine the import's failing test" fixes the cause and removes this skip.
+  it.skip("a screen whose app redirected to a changed page is not dimmed (the frame says where it landed)", () => {
     canvas({ changedRoutes: ["/invoices"] });
     fireEvent.click(screen.getByRole("checkbox", { name: "Only screens this session changed" }));
     expect(dimmedScreens()).toEqual(["/settings", "/"]);

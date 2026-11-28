@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""Ticket board for the agents that build inspa. GitHub is the only shared state.
+
+Stdlib plus the `gh` CLI, REST only (GraphQL is not available in cloud sessions).
+Tickets are GitHub issues with labels:
+  status    todo -> in-progress -> in-review -> closed
+  priority  P1 / P2 / P3
+  lane      lane:platform | lane:engine | lane:editor | lane:kit | lane:drafts
+  holds     blocked, needs-human, parked (never claimed)
+The pinned issue labelled `company-status` holds the plan and one section per lane.
+Label it `drain` to stop new claims: open PRs still land.
+
+  python3 tools/board.py list --lane engine
+  python3 tools/board.py claim --lane engine          # or: claim 12
+  python3 tools/board.py comment 12 "took items 1-2"
+  python3 tools/board.py pr-open 12 --title "..." --body "..." --part
+  python3 tools/board.py pr-list --lane engine
+  python3 tools/board.py pr-wait 40                   # waits for CI on the PR's head
+  python3 tools/board.py pr-approve 40                # QA: label qa-approved, merge when green
+  python3 tools/board.py pr-merge 40                  # merge if every required check is green
+  python3 tools/board.py pr-reject 40 "why"
+  python3 tools/board.py release 12 "what's done, branch"
+  python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
+  python3 tools/board.py reap --hours 2 --lane engine
+  python3 tools/board.py status-get
+  python3 tools/board.py status-lane engine --text "..."
+  python3 tools/board.py create --title "..." --body "..." --lane engine --priority P2
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+LANES = ["platform", "engine", "editor", "kit", "drafts"]
+HOLDS = {"blocked", "needs-human", "parked", "epic"}
+PRIO = {"P1": 1, "P2": 2, "P3": 3}
+WIP_LIMIT = 4  # open PRs per lane before claims stop
+REQUIRED_CHECKS = ["check"]
+FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
+LOCK_MINUTES = 75
+
+
+def agent_id() -> str:
+    return os.environ.get("AGENT_ID") or f"agent-{os.getpid()}"
+
+
+def repo() -> str:
+    if os.environ.get("INSPA_REPO"):
+        return os.environ["INSPA_REPO"]
+    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    m = re.search(r"[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", url)
+    if not m:
+        sys.exit("board: can't tell the repo; set INSPA_REPO=owner/name")
+    return f"{m.group(1)}/{m.group(2)}"
+
+
+def gh(method: str, path: str, body: dict | None = None, ok404: bool = False):
+    args = ["gh", "api", "-X", method, path, "-H", "Accept: application/vnd.github+json"]
+    if body is not None:
+        args += ["--input", "-"]
+    for attempt in range(4):
+        r = subprocess.run(args, input=json.dumps(body) if body is not None else None, capture_output=True, text=True)
+        if r.returncode == 0:
+            return json.loads(r.stdout) if r.stdout.strip() else None
+        if ok404 and ("404" in r.stderr or "Not Found" in r.stderr):
+            return None
+        if any(s in r.stderr for s in ("502", "503", "timeout", "rate limit")) and attempt < 3:
+            time.sleep(2 ** attempt * 3)
+            continue
+        raise RuntimeError(f"gh api {method} {path}: {r.stderr.strip() or r.stdout.strip()}")
+
+
+def R(path: str) -> str:
+    return f"repos/{repo()}/{path}"
+
+
+def labels_of(item) -> set[str]:
+    return {l["name"] for l in item.get("labels", [])}
+
+
+def lane_of(item) -> str:
+    for l in labels_of(item):
+        if l.startswith("lane:"):
+            return l[5:]
+    return "platform"
+
+
+def prio_of(item) -> int:
+    for l in labels_of(item):
+        if l in PRIO:
+            return PRIO[l]
+    return 9
+
+
+def issues(state="open", labels="") -> list:
+    q = f"issues?state={state}&per_page=100" + (f"&labels={labels}" if labels else "")
+    return [i for i in gh("GET", R(q)) if "pull_request" not in i]
+
+
+def prs(state="open") -> list:
+    return gh("GET", R(f"pulls?state={state}&per_page=100"))
+
+
+def comments(n: int) -> list:
+    return gh("GET", R(f"issues/{n}/comments?per_page=100"))
+
+
+def comment(n: int, text: str) -> None:
+    gh("POST", R(f"issues/{n}/comments"), {"body": text})
+
+
+def set_labels(n: int, add=(), remove=()) -> None:
+    for l in remove:
+        gh("DELETE", R(f"issues/{n}/labels/{l}"), ok404=True)
+    if add:
+        gh("POST", R(f"issues/{n}/labels"), {"labels": list(add)})
+
+
+def status_issue():
+    found = issues(labels="company-status")
+    return found[0] if found else None
+
+
+def draining() -> bool:
+    s = status_issue()
+    return bool(s and "drain" in labels_of(s))
+
+
+def parse_time(s: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def deps_open(i, open_numbers: set[int]) -> list[int]:
+    return [int(n) for n in re.findall(r"[Dd]epends on #(\d+)", i.get("body") or "") if int(n) in open_numbers]
+
+
+def claimable(lane: str | None) -> list:
+    out = []
+    open_numbers = {i["number"] for i in issues()}
+    for i in issues(labels="todo"):
+        if labels_of(i) & HOLDS:
+            continue
+        if lane and lane_of(i) != lane:
+            continue
+        if deps_open(i, open_numbers):
+            continue
+        out.append(i)
+    return sorted(out, key=lambda i: (prio_of(i), i["number"]))
+
+
+def lane_prs(lane: str | None) -> list:
+    return [p for p in prs() if not lane or lane_of(p) == lane]
+
+
+def ticket_of_pr(pr) -> int | None:
+    m = re.search(r"Ticket #(\d+)", pr.get("body") or "")
+    return int(m.group(1)) if m else None
+
+
+def show_ticket(i) -> None:
+    print(f"#{i['number']} [{', '.join(sorted(labels_of(i)))}] {i['title']}\n")
+    print(i.get("body") or "")
+    cs = comments(i["number"])
+    if cs:
+        print("\n--- comments (latest 20) ---")
+        for c in cs[-20:]:
+            print(f"\n[{c['created_at']}] {c['user']['login']}:\n{c['body']}")
+
+
+# ---------------------------------------------------------------- commands
+def cmd_list(a):
+    for i in claimable(a.lane):
+        print(f"#{i['number']} P{prio_of(i)} lane:{lane_of(i)} {i['title']}")
+
+
+def try_claim(i) -> bool:
+    me = agent_id()
+    n = i["number"]
+    comment(n, f"<!-- claim agent={me} -->\nClaimed by `{me}`.")
+    time.sleep(3)
+    cs = comments(n)
+    last_reset = 0
+    for idx, c in enumerate(cs):
+        if re.search(r"<!-- (release|pr-open)", c["body"]):
+            last_reset = idx + 1
+    claims = [c for c in cs[last_reset:] if "<!-- claim agent=" in c["body"]]
+    winner = re.search(r"agent=(\S+) -->", claims[0]["body"]).group(1) if claims else None
+    if winner != me:
+        return False
+    set_labels(n, add=["in-progress"], remove=["todo"])
+    return True
+
+
+def cmd_claim(a):
+    if draining():
+        print("DRAINING (the status issue is labelled drain)\nNOTHING_TO_CLAIM")
+        return
+    if a.number:
+        i = gh("GET", R(f"issues/{a.number}"))
+        if "todo" not in labels_of(i) or labels_of(i) & HOLDS:
+            print("NOTHING_TO_CLAIM")
+            return
+        cands = [i]
+    else:
+        if a.lane and len(lane_prs(a.lane)) >= WIP_LIMIT:
+            print(f"WIP_LIMIT ({WIP_LIMIT} open PRs in lane {a.lane})\nNOTHING_TO_CLAIM")
+            return
+        cands = claimable(a.lane)
+    for i in cands:
+        if try_claim(i):
+            show_ticket(gh("GET", R(f"issues/{i['number']}")))
+            return
+    print("NOTHING_TO_CLAIM")
+
+
+def cmd_release(a):
+    comment(a.number, f"<!-- release agent={agent_id()} -->\nReleased: {a.note}")
+    set_labels(a.number, add=["todo"], remove=["in-progress", "in-review"])
+    print(f"released #{a.number}")
+
+
+def cmd_comment(a):
+    comment(a.number, a.text)
+    print("ok")
+
+
+def cmd_move(a):
+    status = a.status
+    set_labels(a.number, add=[status], remove=[s for s in ("todo", "in-progress", "in-review") if s != status])
+    if a.note:
+        comment(a.number, a.note)
+    print(f"#{a.number} -> {status}")
+
+
+def cmd_create(a):
+    labels = ["todo", a.priority, f"lane:{a.lane}"] + (a.label or [])
+    i = gh("POST", R("issues"), {"title": a.title, "body": a.body, "labels": labels})
+    print(f"#{i['number']} {i['html_url']}")
+
+
+def cmd_pr_open(a):
+    branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if branch in ("", "HEAD", "main"):
+        sys.exit("pr-open: check out your agent/<n>-<slug> branch first and push it")
+    t = gh("GET", R(f"issues/{a.number}"))
+    closes = "" if a.part else f"\n\nCloses #{a.number}"
+    body = f"Ticket #{a.number}{' (one slice)' if a.part else ''}\n\n{a.body}{closes}\n\nAgent: `{agent_id()}`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    owner = repo().split("/")[0]
+    existing = gh("GET", R(f"pulls?state=open&head={owner}:{branch}"))
+    pr = existing[0] if existing else gh("POST", R("pulls"), {"title": a.title, "head": branch, "base": "main", "body": body})
+    keep = [l for l in labels_of(t) if l.startswith("lane:") or l in PRIO or l in ("bug", "docs")]
+    if keep:
+        gh("POST", R(f"issues/{pr['number']}/labels"), {"labels": keep})
+    comment(a.number, f"<!-- pr-open pr={pr['number']} -->\nPR #{pr['number']} opened on `{branch}`{' for one slice; the area stays open for the next' if a.part else ''}.")
+    if a.part:
+        set_labels(a.number, add=["todo"], remove=["in-progress"])
+    else:
+        set_labels(a.number, add=["in-review"], remove=["in-progress", "todo"])
+    print(f"PR #{pr['number']} {pr['html_url']}")
+
+
+def checks_of(sha: str) -> dict:
+    runs = gh("GET", R(f"commits/{sha}/check-runs?per_page=100")).get("check_runs", [])
+    out = {}
+    for r in runs:
+        name = r["name"]
+        state = r["conclusion"] or r["status"]
+        prev = out.get(name)
+        if prev is None or r["id"] > prev[1]:
+            out[name] = (state, r["id"])
+    return {k: v[0] for k, v in out.items()}
+
+
+def summarize(pr) -> str:
+    c = checks_of(pr["head"]["sha"])
+    tags = sorted(labels_of(pr))
+    req = ", ".join(f"{k}={c.get(k, 'missing')}" for k in REQUIRED_CHECKS)
+    return f"#{pr['number']} lane:{lane_of(pr)} [{', '.join(tags)}] {req} :: {pr['title']} ({pr['head']['ref']})"
+
+
+def cmd_pr_list(a):
+    for p in lane_prs(a.lane):
+        print(summarize(p))
+
+
+def wait_checks(n: int, minutes: int) -> dict:
+    deadline = time.time() + minutes * 60
+    while True:
+        pr = gh("GET", R(f"pulls/{n}"))
+        c = checks_of(pr["head"]["sha"])
+        pending = [k for k in REQUIRED_CHECKS if c.get(k) in (None, "queued", "in_progress", "pending")]
+        if not pending or time.time() > deadline:
+            return c
+        time.sleep(30)
+
+
+def cmd_pr_wait(a):
+    c = wait_checks(a.number, a.minutes)
+    for k, v in sorted(c.items()):
+        print(f"{k}: {v}")
+    print("GREEN" if c.get("check") == "success" else ("PENDING" if c.get("check") in (None, "queued", "in_progress") else "RED"))
+
+
+def cmd_pr_approve(a):
+    gh("POST", R(f"issues/{a.number}/labels"), {"labels": ["qa-approved"]})
+    gh("DELETE", R(f"issues/{a.number}/labels/changes-requested"), ok404=True)
+    comment(a.number, f"QA approved by `{agent_id()}`.\n\n{a.note or ''}")
+    a.minutes = 30
+    cmd_pr_merge(a)
+
+
+def cmd_pr_merge(a):
+    pr = gh("GET", R(f"pulls/{a.number}"))
+    if pr["state"] != "open":
+        print(f"#{a.number} is {pr['state']}")
+        return
+    if pr.get("mergeable") is False:
+        reject(a.number, "The PR conflicts with main. Merge origin/main into the branch, keep both sides' intent, rerun the tests.")
+        print("CONFLICT")
+        return
+    if "qa-approved" not in labels_of(pr) and not labels_of(pr) & FAST:
+        print("NEEDS_QA: P1/P2 PRs merge only after board.py pr-approve")
+        return
+    c = wait_checks(a.number, getattr(a, "minutes", 30))
+    bad = {k: c.get(k) for k in REQUIRED_CHECKS if c.get(k) != "success"}
+    if bad:
+        state = "RED" if any(v in ("failure", "cancelled", "timed_out") for v in bad.values()) else "PENDING"
+        print(f"{state}: {bad}")
+        return
+    try:
+        gh("PUT", R(f"pulls/{a.number}/merge"), {"merge_method": "squash"})
+    except RuntimeError as e:
+        print(f"MERGE_REFUSED: {e}")
+        return
+    t = ticket_of_pr(pr)
+    if t:
+        comment(t, f"PR #{a.number} merged.")
+    print(f"MERGED #{a.number}")
+
+
+def reject(n: int, reason: str) -> None:
+    pr = gh("GET", R(f"pulls/{n}"))
+    gh("DELETE", R(f"issues/{n}/labels/qa-approved"), ok404=True)
+    gh("POST", R(f"issues/{n}/labels"), {"labels": ["changes-requested"]})
+    comment(n, f"<!-- sent-back -->\nSent back by `{agent_id()}`:\n\n{reason}")
+    t = ticket_of_pr(pr)
+    if t:
+        backs = sum("<!-- sent-back -->" in c["body"] for c in comments(n))
+        if backs >= 3:
+            set_labels(t, add=["needs-human"], remove=["in-review", "in-progress"])
+            comment(t, f"PR #{n} was sent back {backs} times; needs a human look.")
+        else:
+            comment(t, f"<!-- release -->\nPR #{n} sent back: {reason}\nContinue on branch `{pr['head']['ref']}`.")
+            set_labels(t, add=["todo"], remove=["in-review", "in-progress"])
+
+
+def cmd_pr_reject(a):
+    reject(a.number, a.reason)
+    print(f"rejected #{a.number}")
+
+
+def cmd_lock(a):
+    s = status_issue()
+    if not s:
+        sys.exit("lock: no open issue labelled company-status")
+    tag = f"lane={a.lane} slot={a.slot}"
+    if a.action == "release":
+        comment(s["number"], f"<!-- unlock {tag} -->\nRun finished ({agent_id()}): {a.note or ''}")
+        print("released")
+        return
+    last = None
+    for c in comments(s["number"]):
+        if f"<!-- lock {tag}" in c["body"] or f"<!-- unlock {tag}" in c["body"]:
+            last = c
+    if last and "<!-- lock " in last["body"] and (now() - parse_time(last["created_at"])).total_seconds() < LOCK_MINUTES * 60:
+        holder = re.search(r"agent=(\S+)", last["body"])
+        print(f"BUSY {holder.group(1) if holder else '?'}")
+        return
+    comment(s["number"], f"<!-- lock {tag} agent={agent_id()} -->\nRun started ({agent_id()}).")
+    print("ACQUIRED")
+
+
+def cmd_reap(a):
+    open_pr_tickets = {ticket_of_pr(p) for p in prs()}
+    for i in issues(labels="in-progress"):
+        if a.lane and lane_of(i) != a.lane:
+            continue
+        if i["number"] in open_pr_tickets:
+            continue
+        cs = [c for c in comments(i["number"]) if "<!-- claim" in c["body"]]
+        if cs and (now() - parse_time(cs[-1]["created_at"])).total_seconds() > a.hours * 3600:
+            comment(i["number"], f"<!-- release agent={agent_id()} -->\nReaped: claimed over {a.hours} h ago with no PR.")
+            set_labels(i["number"], add=["todo"], remove=["in-progress"])
+            print(f"reaped #{i['number']}")
+
+
+def cmd_status_get(a):
+    s = status_issue()
+    print(f"#{s['number']} {s['title']} [{', '.join(sorted(labels_of(s)))}]\n\n{s['body']}" if s else "no status issue")
+
+
+def cmd_status_lane(a):
+    s = status_issue()
+    if not s:
+        sys.exit("no status issue")
+    body = s["body"] or ""
+    start, end = f"<!-- lane:{a.lane} -->", f"<!-- /lane:{a.lane} -->"
+    stamp = now().strftime("%Y-%m-%d %H:%M UTC")
+    section = f"{start}\n### {a.lane} · updated {stamp}\n{a.text.strip()}\n{end}"
+    if start in body and end in body:
+        body = body[: body.index(start)] + section + body[body.index(end) + len(end):]
+    else:
+        body = body.rstrip() + "\n\n" + section + "\n"
+    gh("PATCH", R(f"issues/{s['number']}"), {"body": body})
+    print("ok")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_list)
+    s = sub.add_parser("claim"); s.add_argument("number", nargs="?", type=int); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_claim)
+    s = sub.add_parser("release"); s.add_argument("number", type=int); s.add_argument("note"); s.set_defaults(f=cmd_release)
+    s = sub.add_parser("comment"); s.add_argument("number", type=int); s.add_argument("text"); s.set_defaults(f=cmd_comment)
+    s = sub.add_parser("move"); s.add_argument("number", type=int); s.add_argument("status", choices=["todo", "in-progress", "in-review"]); s.add_argument("--note"); s.set_defaults(f=cmd_move)
+    s = sub.add_parser("create"); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--priority", choices=list(PRIO), default="P2"); s.add_argument("--label", action="append"); s.set_defaults(f=cmd_create)
+    s = sub.add_parser("pr-open"); s.add_argument("number", type=int); s.add_argument("--title", required=True); s.add_argument("--body", required=True); s.add_argument("--part", action="store_true"); s.set_defaults(f=cmd_pr_open)
+    s = sub.add_parser("pr-list"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_pr_list)
+    s = sub.add_parser("pr-wait"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_wait)
+    s = sub.add_parser("pr-approve"); s.add_argument("number", type=int); s.add_argument("--note"); s.set_defaults(f=cmd_pr_approve)
+    s = sub.add_parser("pr-merge"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_merge)
+    s = sub.add_parser("pr-reject"); s.add_argument("number", type=int); s.add_argument("reason"); s.set_defaults(f=cmd_pr_reject)
+    s = sub.add_parser("lock"); s.add_argument("action", choices=["acquire", "release"]); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--slot", default="1"); s.add_argument("--note"); s.set_defaults(f=cmd_lock)
+    s = sub.add_parser("reap"); s.add_argument("--hours", type=float, default=2); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_reap)
+    s = sub.add_parser("status-get"); s.set_defaults(f=cmd_status_get)
+    s = sub.add_parser("status-lane"); s.add_argument("lane", choices=LANES); s.add_argument("--text", required=True); s.set_defaults(f=cmd_status_lane)
+    a = p.parse_args()
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()
