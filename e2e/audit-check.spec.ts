@@ -8,7 +8,7 @@
 // `inspa-ignore-next-line spacing` above the element: the value leaves the count and the page, and sits in
 // a closed "Intentional" group. Closing the popover removes every outline.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,5 +1,5 @@
 // Revamp guard (#953, milestone #894 rule 5 "keyboard access stays green"): the workspace used with
-// the keyboard alone, on a throwaway copy of examples/invoices with the fake agent. After the page
+// the keyboard alone, on a throwaway copy of examples/ledgerly with the fake agent. After the page
 // load nothing is clicked:
 //   1. Tab from the top of the page reaches the top bar, the sidebar, the canvas toolbar, the canvas's
 //      scroll area and then the canvas (the app iframe), in that order; every control on the way shows a focus ring.

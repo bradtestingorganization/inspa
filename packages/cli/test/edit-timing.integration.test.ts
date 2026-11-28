@@ -1,7 +1,7 @@
 /**
  * Integration tests for edit timing (#1372), scoped mode on the step (#1370) and the selection
  * warm-up (#1371): the real Inspa server, the real runEdit job, core sessions and the FakeAgent,
- * on a temp git copy of examples/invoices.
+ * on a temp git copy of examples/ledgerly.
  *
  * The CI budget for Inspa's own overhead around the agent is measured by e2e/perf.spec.ts
  * (`editOverhead` in e2e/perf-budgets.json, next to the #742 budgets); the last test here keeps
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FAKE_WIDER_HINT, FakeAgent, firstJsxLine, inspaOverheadMs, timingParts, timingTotalMs, type AgentAdapter, type EditTiming, type SessionPrimer } from "@inspa/core";
 import { createSessionState, run, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const TABLE = "src/billing/InvoiceTable.tsx";
@@ -23,7 +23,7 @@ let server: InspaServer | undefined;
 let line: number;
 
 const read = (f: string) => readFileSync(join(dir, f), "utf8");
-const invoicesRepo = useInvoicesRepo("inspa-edit-timing-");
+const invoicesRepo = useLedgerlyRepo("inspa-edit-timing-");
 
 async function serve(agent: AgentAdapter = new FakeAgent()) {
   const session = createSessionState(dir);

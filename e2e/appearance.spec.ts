@@ -5,7 +5,7 @@
 // something else, pick the hidden title from Layers and turn Hide off → Apply is one code edit with
 // text-align and opacity → Undo puts the file back.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";

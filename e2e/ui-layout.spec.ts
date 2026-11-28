@@ -1,5 +1,5 @@
 // E2E layout invariants for the UI revamp (#954, part of #894, "no regressions"): at the laptop and
-// desktop widths designers use (1024x768, 1280x800, 1440x900, 1920x1080), on examples/invoices,
+// desktop widths designers use (1024x768, 1280x800, 1440x900, 1920x1080), on examples/ledgerly,
 //   - the document never scrolls sideways (scrollWidth <= clientWidth),
 //   - the top bar is one row (its height stays under TOPBAR_MAX),
 //   - no side panel covers the app: the visible part of the app iframe (editor) or of the canvas

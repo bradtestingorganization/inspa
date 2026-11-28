@@ -1,6 +1,6 @@
 /**
  * Integration tests for + New screen (#436): `GET/POST /api/prototypes` on the real Inspa
- * server with a design session, on a temp git copy of examples/invoices, with the fake agent.
+ * server with a design session, on a temp git copy of examples/ledgerly, with the fake agent.
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { createSessionState, startInspaServer, type InspaServer } from "../src/i
 import { freePrototypeSlug } from "../src/prototypes.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
-const invoices = fileURLToPath(new URL("../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 
 let dir: string;
 let server: InspaServer | undefined;

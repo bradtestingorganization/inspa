@@ -5,7 +5,7 @@
 // Reload). The app's real Vite hot reload is reported back, so the step records "hot reload seen".
 // A second edit that needs a wider search (#1370, the fake agent's `fake:wider`) says so on its row.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";

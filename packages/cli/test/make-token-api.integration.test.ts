@@ -1,7 +1,7 @@
 /**
  * Integration tests for Make token (#409): `GET /api/make-token` (dry run) and `POST /api/edit`
  * with `token`, on the real Inspa server with a design session and the FakeAgent, on a temp
- * git copy of examples/invoices. The tokens file and the component change in one step.
+ * git copy of examples/ledgerly. The tokens file and the component change in one step.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, firstJsxLine } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -22,8 +22,8 @@ let server: InspaServer | undefined;
 const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "pipe" }).toString();
 const read = (f: string) => readFileSync(join(dir, f), "utf8");
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-make-token-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-make-token-");
 
 beforeEach(async () => {
   dir = invoicesRepo();

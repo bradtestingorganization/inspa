@@ -4,7 +4,7 @@
 // Run plan → one edit: the file changes, the app hot-reloads, and the agent says it followed the
 // 2-step plan with 1 answer.
 //
-// Runs against a throwaway copy of examples/invoices (see helpers.ts), never the checked-in demo.
+// Runs against a throwaway copy of examples/ledgerly (see helpers.ts), never the checked-in demo.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

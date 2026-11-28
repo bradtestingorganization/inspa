@@ -1,6 +1,6 @@
 /**
  * Integration tests for component proposals: `/api/proposals*` on the real Inspa server with a
- * design session, on a temp git copy of examples/invoices. Make component writes a proposal in
+ * design session, on a temp git copy of examples/ledgerly. Make component writes a proposal in
  * `.inspa/proposals` (src never changes), an agent edit iterates it (fake agent), Promote writes
  * the component and swaps the markup as one step, Discard removes it.
  */
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, type AgentAdapter, type EditTask } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const TABLE = "src/billing/InvoiceTable.tsx";
@@ -30,7 +30,7 @@ function loc(file: string, needle: string): string {
   return `${file}:${i + 1}:${lines[i]!.indexOf(needle) + 1}`;
 }
 
-const invoicesRepo = useInvoicesRepo("inspa-proposals-api-");
+const invoicesRepo = useLedgerlyRepo("inspa-proposals-api-");
 
 beforeEach(async () => {
   dir = invoicesRepo();

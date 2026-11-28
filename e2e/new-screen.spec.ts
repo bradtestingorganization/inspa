@@ -11,7 +11,7 @@
 // screens ticked → the branch has them as real page files (src/pages/…), the link rewritten to
 // the other page's route, and no .inspa/prototypes file.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

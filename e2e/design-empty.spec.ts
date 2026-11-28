@@ -7,7 +7,7 @@
 // its Design check card shows the chip's number; Review opens the chip's popover. Selecting an element replaces
 // the empty state with the Inspector, and clearing the selection brings it back.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +61,7 @@ test("nothing selected: the Design tab shows the project and the design check, a
 
   await test.step("the Project rows have the project's real values; what the server can't tell is left out", async () => {
     await expect(row("Tokens")).toHaveText(/^\d+( · light and dark)?$/, { timeout: 20_000 });
-    // examples/invoices has a dark theme (tokens.css's [data-theme="dark"]).
+    // examples/ledgerly has a dark theme (tokens.css's [data-theme="dark"]).
     await expect(row("Tokens")).toContainText("light and dark");
     const n = Number(/^\d+/.exec((await row("Tokens").textContent()) ?? "")?.[0]);
     expect(n).toBeGreaterThan(0);
