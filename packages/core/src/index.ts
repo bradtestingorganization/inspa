@@ -33,6 +33,7 @@ export * from "./component-preview.js";
 export * from "./components.js";
 export * from "./context.js";
 export * from "./controls.js";
+export * from "./guests.js";
 export * from "./design-workspace.js";
 export * from "./designCheck/comment.js";
 export * from "./designer-scope.js";
