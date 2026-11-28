@@ -183,6 +183,18 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
     expect(decl(rule(read("change-undo.css"), ".ip-change-toast"), "animation")).toBe("ip-toast-in var(--dur-3) var(--ease-out) both");
   });
 
+  it("the kit Toast (#221) animates only transform and opacity, on the motion tokens, and is still under reduced motion", () => {
+    expect(decl(rule(animated, ".ip-kit-toast"), "animation")).toBe("ip-toast-in var(--dur-3) var(--ease-out) both");
+    const frames = keyframes(motion, "ip-toast-in");
+    expect([...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1])).toEqual(["opacity", "transform", "opacity", "transform"]);
+    // Outside the no-preference block nothing animates or transitions the toast, so reduced motion keeps it still.
+    const kit = read("kit.css");
+    for (const m of kit.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (m[1]!.includes(".ip-kit-toast")) expect(m[2], m[1]!.trim()).not.toMatch(/(animation|transition)\s*:/);
+    }
+    expect(motion.replace(mediaBlock(motion, "(prefers-reduced-motion: no-preference)"), "")).not.toMatch(/\.ip-kit-toast/);
+  });
+
   it("each keyframes name is defined once across the editor's stylesheets", () => {
     const seen = new Map<string, string>();
     for (const { file, css } of everySheet()) {
