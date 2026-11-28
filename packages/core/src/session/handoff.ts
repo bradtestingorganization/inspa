@@ -45,7 +45,7 @@ import { PROTO_ROUTE, promotePrototypesInTree, PrototypePromotionError, type Pro
 import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
 import { designerScope, designerScopeSection } from "../designer-scope.js";
-import { changedFiles, checkpointTree, withoutSteps, type Checkpoint, type CheckpointKind, type Session } from "./session.js";
+import { changedFiles, checkpointTree, stepAuthor, withoutSteps, type Checkpoint, type CheckpointInput, type CheckpointKind, type Session } from "./session.js";
 
 /** One before/after screenshot pair in the PR. */
 export interface SessionShot {
@@ -116,6 +116,40 @@ export interface SessionStep {
   files: string[];
   /** Forced request states (#307): the state the page was forced into when the step was made, e.g. `loading`. */
   forced?: "loading" | "request error";
+  /** Credit (#141): who asked and which agent made it (no `agent`: a direct write). */
+  author?: CheckpointInput["author"];
+  /** What the step's agent run(s) cost in dollars, when the provider reported it. */
+  costUsd?: number;
+  /** Inspa wrote the change itself, with no agent (#1373). */
+  direct?: true;
+  /** The vote behind a picked option, when one was attached. */
+  vote?: CheckpointInput["vote"];
+}
+
+/** How the hand-off PR names an adapter (#141). Another agent (an outside MCP client) keeps its own name. */
+const AGENT_LABELS: Record<string, string> = { claude: "Claude Code", openai: "Codex", codex: "Codex", cursor: "Cursor", fake: "Fake agent" };
+
+/** `$0.04`, or `<$0.01` for a run that cost less than a cent. */
+function usd(n: number): string {
+  return n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`;
+}
+
+/**
+ * The credit line of a step in the hand-off PR (#141): `Bea · Claude Code · sonnet · $0.04`, or
+ * `Bea · Direct write` when Inspa made the change itself. A step without an agent names only who made it. Undefined
+ * when the step names nobody (steps saved before #141 that recorded no model either).
+ */
+export function stepCreditLine(step: Pick<SessionStep, "author" | "costUsd" | "direct">): string | undefined {
+  const a = step.author ?? {};
+  const name = (t: string) => safeText(clipText(oneLine(t), 100));
+  const parts: string[] = [];
+  if (a.person) parts.push(name(a.person));
+  if (a.agent) parts.push(AGENT_LABELS[a.agent] ?? name(a.agent));
+  else if (step.direct) parts.push("Direct write");
+  if (a.model) parts.push(a.model === "default" ? "default model" : name(a.model));
+  if (!parts.length) return undefined;
+  if (step.costUsd !== undefined && Number.isFinite(step.costUsd)) parts.push(usd(step.costUsd));
+  return parts.join(" · ");
 }
 
 export interface SessionHandoffResult extends HandoffResult {
@@ -309,6 +343,9 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
       const lines = [`${i + 1}. ${safeText(clipText(s.text, MAX_STEP_TEXT_CHARS))}`];
       if (s.kind === "tokens") lines.push("   - **Design-system change:** edits the shared tokens, so it affects every screen that uses them.");
       if (s.element) lines.push(`   - Element: \`${s.element}\``);
+      const credit = stepCreditLine(s);
+      if (credit) lines.push(`   - By: ${credit}`);
+      if (s.vote) lines.push(`   - Vote: picked with ${s.vote.votes} of ${plural(s.vote.of, "vote")}`);
       if (s.forced) lines.push(`   - Designed the ${s.forced} state (the page's requests were ${s.forced === "loading" ? "held" : "answered with an error"} by Inspa).`);
       lines.push(`   - Files: ${s.files.length ? s.files.map((f) => `\`${f}\``).join(", ") : "_none_"}`);
       return lines;
@@ -445,12 +482,17 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
     const cp = copy.checkpoints[i]!;
     const element = stepElement(cp);
     const forced = forcedRequestState(cp.route);
+    const author = stepAuthor(cp);
     steps.push({
       n: kept[i - 1]!,
       kind: cp.kind,
       text: stepText(cp),
       ...(element ? { element } : {}),
       ...(forced ? { forced } : {}),
+      ...(author ? { author } : {}),
+      ...(cp.usage?.costUsd !== undefined ? { costUsd: cp.usage.costUsd } : {}),
+      ...(cp.vote ? { vote: cp.vote } : {}),
+      ...(cp.direct ? { direct: true as const } : {}),
       files: mapProtoFiles(await changedFiles(copy, i - 1, i)),
     });
   }

@@ -68,6 +68,9 @@ test("edit two elements, reset one to the session start: the other's edit surviv
     await textEdit(page, srcOf(original, due), "Due date");
     expect(readFileSync(file, "utf8")).toBe(original.replace(customer, '<th scope="col">Client</th>').replace(due, '<th scope="col">Due date</th>'));
     await expectInApp(page, () => expect(app.getByRole("columnheader", { name: "Client" })).toBeVisible({ timeout: 20_000 }));
+    // #109: the preview has drawn both edits (the second came within the watcher's throttle of the first), so the
+    // selection below is of the file as it is, not of the one before the second edit.
+    await expect(app.getByRole("columnheader", { name: "Due date" })).toBeVisible({ timeout: 20_000 });
   });
 
   await test.step("select Client → Inspector → Reset to session start", async () => {

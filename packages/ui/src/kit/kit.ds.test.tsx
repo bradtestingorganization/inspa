@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import axe from "axe-core";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Button, Field, Menu, Tabs, Tooltip, TooltipProvider } from "./index.js";
+import { Avatars, Badge, Button, Checkbox, Field, Kbd, Menu, Progress, Switch, Tabs, Tooltip, TooltipProvider } from "./index.js";
 
 afterEach(cleanup);
 
@@ -169,6 +169,20 @@ describe("axe on the other kit components", () => {
     expect(await violations()).toEqual([]);
   });
 
+  it("Switch and Checkbox, labelled, bare, checked, mixed and disabled", async () => {
+    const { container } = render(
+      <div>
+        <Switch label="Ask before big changes" defaultChecked />
+        <Switch aria-label="Dark" />
+        <Switch label="Off" disabled />
+        <Checkbox label="Light" defaultChecked />
+        <Checkbox aria-label="All screens" indeterminate />
+        <Checkbox label="Locked" disabled />
+      </div>,
+    );
+    expect(await violations(container)).toEqual([]);
+  });
+
   it("a shown Tooltip", async () => {
     render(
       <main>
@@ -186,6 +200,26 @@ describe("axe on the other kit components", () => {
     fireEvent.focus(trigger);
     await screen.findByText("Focus screen");
     expect(await violations()).toEqual([]);
+  });
+
+  it("Badge, Kbd, Avatars and Progress (#132)", async () => {
+    const { container } = render(
+      <div>
+        <Badge variant="ok" dot>
+          Merged
+        </Badge>
+        <Badge variant="sel">In review</Badge>
+        <Badge variant="warn">Off-system</Badge>
+        <Badge variant="danger">Failed</Badge>
+        <Badge variant="note">3 comments</Badge>
+        <Badge variant="scratch">Scratch</Badge>
+        <Kbd>⌘K</Kbd>
+        <Avatars people={[{ name: "Maya Chen" }, { name: "Dev Patel" }, { name: "Bo Hughes" }, { name: "Ann Lee" }, { name: "Ed Ruiz" }]} max={3} live />
+        <Progress value={62} caption="Writing option 2 of 3 · InvoiceDetail.tsx" />
+        <Progress value={null} aria-label="Starting the dev server" />
+      </div>,
+    );
+    expect(await violations(container)).toEqual([]);
   });
 });
 
@@ -243,6 +277,29 @@ describe("kit.css follows the design-system components (#22)", () => {
     expect(decl(css("tokens.css"), "--ip-accent")).toBe("var(--sel)");
   });
 
+  it("switch and checkbox: --fill-on at rest, ink when on (never blue), paper thumb, 16 px controls, 24 px hit target (#131)", () => {
+    const both = body("kit.css", ".ip-kit-switch, .ip-kit-check");
+    expect(decl(both, "background")).toBe("var(--fill-on)");
+    expect(decl(both, "height")).toBe("var(--ip-icon)");
+    expect(decl(body("kit.css", ".ip-kit-switch"), "width")).toBe("28px");
+    expect(decl(body("kit.css", ".ip-kit-switch"), "border-radius")).toBe("var(--r-pill)");
+    expect(decl(body("kit.css", ".ip-kit-check"), "width")).toBe("var(--ip-icon)");
+    expect(decl(body("kit.css", ".ip-kit-check"), "border-radius")).toBe("var(--r-1)");
+    expect(decl(body("kit.css", ".ip-kit-check"), "color")).toBe("var(--on-ink)");
+    expect(decl(body("kit.css", ".ip-kit-switch[data-checked], .ip-kit-check:is([data-checked], [data-indeterminate])"), "background-color")).toBe("var(--ink)");
+    const thumb = body("kit.css", ".ip-kit-switch-thumb");
+    expect(decl(thumb, "background")).toBe("var(--paper)");
+    expect(decl(thumb, "box-shadow")).toBe("var(--sh-1)");
+    // 16 px control + 4 px each side = 24 px (docs/polish.md, POL-Feel: hit targets at least 24 px).
+    expect(decl(body("kit.css", ".ip-kit-switch::before, .ip-kit-check::before"), "inset")).toBe("-4px");
+    const row = body("kit.css", ".ip-kit-toggle-row");
+    expect([decl(row, "font-size"), decl(row, "line-height"), decl(row, "min-height")]).toEqual(["var(--ip-fs-md)", "var(--lh-ui)", "var(--control-sm)"]);
+    expect(decl(body("kit.css", ".ip-kit-switch[data-disabled], .ip-kit-check[data-disabled]"), "opacity")).toBe("0.6");
+    expect(decl(body("kit.css", ".ip-kit-switch:focus-visible:focus-visible, .ip-kit-check:focus-visible:focus-visible"), "box-shadow")).toBe(RING);
+    const toggles = [...css("kit.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /ip-kit-(switch|check|toggle)/.test(m[1]!));
+    expect(toggles.filter((m) => /var\(--(sel|ip-accent)/.test(m[2]!)).map((m) => m[1]!.trim())).toEqual([]);
+  });
+
   it("hover is 0 ms: no kit control rule transitions anything", () => {
     const kitRules = [...css("kit.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1]!.includes(".ip-kit-"));
     expect(kitRules.length).toBeGreaterThan(30);
@@ -256,5 +313,67 @@ describe("kit.css follows the design-system components (#22)", () => {
     expect(decl(body("motion.css", ".ip-kit-popup[data-ending-style]"), "transition-duration")).toBe("calc(var(--dur-1) * 0.75)");
     expect(decl(body("kit.css", ".ip-kit-popup"), "transform-origin")).toBe("var(--transform-origin)");
     expect(decl(body("motion.css", ":is(.ip-kit-popup, .ip-kit-tooltip)[data-instant]"), "transition")).toBe("none");
+    // a press from an open kit Menu straight onto another Menu's trigger (kit/Menu.tsx) opens it without animation
+    expect(decl(body("motion.css", ".ip-kit-popup[data-kit-instant]"), "transition")).toBe("none");
+  });
+});
+
+describe("kit.css: badges, keys, people and progress (#132, Chips, badges, people; Toasts and progress)", () => {
+  it("badges are a soft fill with the signal's text colour, 3 px radius as the doc draws them", () => {
+    const pairs: Record<string, [string, string]> = {
+      ok: ["var(--ok)", "var(--ok-soft)"],
+      sel: ["var(--sel-text)", "var(--sel-soft)"],
+      warn: ["var(--warn)", "var(--warn-soft)"],
+      danger: ["var(--danger)", "var(--danger-soft)"],
+      note: ["var(--note)", "var(--note-soft)"],
+    };
+    for (const [v, [color, bg]] of Object.entries(pairs)) {
+      const b = body("kit.css", `.ip-kit-badge--${v}`);
+      expect(decl(b, "color"), v).toBe(color);
+      expect(decl(b, "background"), v).toBe(bg);
+    }
+    const base = body("kit.css", ".ip-kit-badge");
+    expect(decl(base, "border-radius")).toBe("var(--r-1)");
+    expect(decl(base, "font-weight")).toBe("var(--fw-semibold)");
+    expect(decl(body("kit.css", ".ip-kit-badge--scratch"), "background")).toMatch(/^repeating-linear-gradient\(135deg, var\(--fill\)/);
+  });
+
+  it("pills only for avatars, the live dot, the scroll thumb and the switch track (#131)", () => {
+    const pills = [...css("kit.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1]!.includes(".ip-kit-") && /border-radius\s*:\s*var\(--r-pill\)/.test(m[2]!))
+      .map((m) => m[1]!.trim());
+    expect(pills.sort()).toEqual([".ip-kit-av", ".ip-kit-dot", ".ip-kit-scroll-thumb", ".ip-kit-switch"]);
+  });
+
+  it("Kbd is Mono on the fill at 3 px; avatars use the person colours in order; the live label is --live", () => {
+    const k = body("kit.css", ".ip-kit-kbd");
+    expect(decl(k, "font-family")).toBe("var(--mono)");
+    expect(decl(k, "background")).toBe("var(--fill)");
+    expect(decl(k, "border-radius")).toBe("var(--r-1)");
+    expect(decl(body("kit.css", ".ip-kit-av"), "--ip-kit-person")).toBe("var(--person-1)");
+    for (const n of [2, 3, 4]) expect(decl(body("kit.css", `.ip-kit-av[data-person="${n}"]`), "--ip-kit-person")).toBe(`var(--person-${n})`);
+    expect(decl(body("kit.css", ".ip-kit-live"), "color")).toBe("var(--live)");
+  });
+
+  it("progress is ink on the pressed fill, grown by transform; indeterminate sweeps by transform only", () => {
+    expect(decl(body("kit.css", ".ip-kit-progress-track"), "background")).toBe("var(--fill-on)");
+    const bar = body("kit.css", ".ip-kit-progress-bar");
+    expect(decl(bar, "background")).toBe("var(--ink)");
+    expect(decl(bar, "transform")).toBe("scaleX(var(--ip-kit-progress, 0))");
+    expect(decl(bar, "width")).toBeUndefined();
+    expect(decl(body("motion.css", ".ip-kit-progress-bar"), "transition")).toBe("transform var(--dur-3) var(--ease-out)");
+    const sweep = body("motion.css", ".ip-kit-progress[data-indeterminate] .ip-kit-progress-bar");
+    expect(decl(sweep, "animation")).toMatch(/^ip-kit-progress-sweep .* infinite$/);
+    const frames = css("motion.css").match(/@keyframes ip-kit-progress-sweep\s*\{([\s\S]*?\})\s*\}/)?.[1] ?? "";
+    expect([...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1])).toEqual(["transform", "transform"]);
+    // Reduced motion: the rule outside motion.css's no-preference block keeps it still.
+    expect(decl(body("kit.css", ".ip-kit-progress[data-indeterminate] .ip-kit-progress-bar"), "transform")).toBe("none");
+  });
+
+  it("--live and --note have dark values (the master doc's DS-Dark)", () => {
+    const dark = css("tokens.css").match(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(decl(dark, "--live")).toBe("#34d399");
+    expect(decl(dark, "--note")).toBe("#fb923c");
+    expect(decl(dark, "--note-soft")).toBe("rgba(251, 146, 60, 0.14)");
   });
 });

@@ -71,12 +71,19 @@ test("select the page header, Alt-hover the table → redline with a token name;
     }).toPass({ timeout: 20_000 });
     await expect(label).toHaveText(new RegExp(`^${gap}px · (--space-\\d+|off-scale \\(nearest: --space-\\d+\\))$`));
     await expect(label).toContainText("--space-5"); // 25px: off-scale, nearest --space-5 (the header's margin)
+    // The canvas kit's .k-measure (#63): --measure pink even off-scale (orange is the Note colour), 16 px, white mono.
+    await expect(label).toHaveClass("k-measure");
+    await expect(label).toHaveCSS("background-color", "rgb(226, 54, 111)");
+    await expect(label).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(label).toHaveCSS("height", "16px");
     await expect(app.locator('[data-inspa-overlay="redline"]').filter({ visible: true })).toHaveCount(1);
 
     // Token hover: the cell's left padding is --space-5 (24px).
     const tb = (await th.boundingBox())!;
     await page.mouse.move(tb.x + 6, tb.y + tb.height / 2, { steps: 2 });
     await expect(label.filter({ hasText: "padding-left" })).toHaveText("padding-left · 24px · --space-5");
+    // The padding it measures is tinted with the kit's .k-pad (--measure-soft).
+    await expect(app.locator('[data-inspa-overlay="spacing-region"]')).toHaveCSS("background-color", "rgba(226, 54, 111, 0.14)");
   } finally {
     await page.keyboard.up("Alt");
   }

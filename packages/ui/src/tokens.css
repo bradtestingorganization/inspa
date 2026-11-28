@@ -1,7 +1,8 @@
 /*
  * inspa tokens (#21): the one tokens file. Every design-system token of the master doc (Design system › Foundations:
- * colour, Studio type, space, shape, elevation) and the motion tokens of docs/polish.md, then the Ink names (--ip-*)
- * that component CSS still uses, kept as aliases of the inspa tokens so nothing breaks while components move over.
+ * colour, Studio type, space, shape, elevation; its dark values from Design system › Dark theme, #130) and the motion
+ * tokens of docs/polish.md, then the Ink names (--ip-*) that component CSS still uses, kept as aliases of the inspa
+ * tokens so nothing breaks while components move over.
  *
  *   1. inspa design system   --paper, --ink, --sel, --sans, --r-*, --sh-*, ...   (master doc names, unprefixed)
  *   2. motion                --dur-*, --ease-*                                    (docs/polish.md)
@@ -39,6 +40,8 @@
   --sel: #2f5bff;
   --sel-soft: rgba(47, 91, 255, 0.11);
   --sel-text: #2448d8;
+  /* Text on solid blue (a pressed blue toggle). White here; dark lifts --sel, so it takes a deep blue (DS-Dark). */
+  --on-sel: #ffffff;
   --spark-1: #7c3aed;
   --spark-2: #0891b2;
   --spark-3: #db2777;
@@ -124,7 +127,8 @@
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
 
   /* ---- 2. Motion (docs/polish.md). One easing family; only transform and opacity move; reduced motion zeroes every
-     duration below. Springs are Motion's, not CSS: camera { stiffness: 260, damping: 32 },
+     duration below. JS reads the same values, with the springs, from @inspa/kit/motion (kept in step by
+     packages/kit/test/motion.test.ts). Springs are Motion's, not CSS: camera { stiffness: 260, damping: 32 },
      cursor { stiffness: 500, damping: 40 }, pick { stiffness: 320, damping: 30 }. ---- */
   --dur-instant: 0ms;
   --dur-1: 80ms;
@@ -202,6 +206,7 @@
   --ip-accent-hover: var(--ip-accent-10);
   --ip-accent-text: var(--sel-text);
   --ip-accent-soft: var(--sel-soft);
+  /* White text on a fixed-hue fill (teammate avatars, note pins). Text on solid --sel is --on-sel, not this. */
   --ip-on-accent: #ffffff;
   /* The agent: --ip-agent is its solid colour (the working dot, an agent badge); the three spark stops are the logo's
      violet, cyan and pink, used only as a stroke around whatever the agent is making (spark.css) and as the lit
@@ -330,42 +335,51 @@
   }
 }
 
-/* Dark: same roles, tuned values; follows the OS setting. The master doc defines no dark theme yet, so the inspa
-   tokens take Ink's dark values for the same roles. Aliases declared on :root resolve against these, so only the
-   tokens that change are listed. */
+/* Dark (master doc › Design system › Dark theme, DS-Dark "Same rules, lights down"): the same system with every
+   token re-mixed, not a second design. Grounds go warm charcoal, ink goes warm white, the signals lift so they still
+   read at a glance; soft fills are the same colour at 14%. Follows the OS setting (theme-force.css pins it). Aliases
+   declared on :root resolve against these, so only the tokens that change are listed. --white, the canvas kit's
+   colours and Studio's type, space and shape are the same in both themes. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #1a1a1a;
-    --raised: #202020;
-    /* In dark the canvas is darker than the panels, so a light app frame is the brightest thing on screen. */
-    --canvas: #0e0e0e;
-    --line: #3a3a3a;
-    --line-strong: #474747;
-    --fill: #272727;
-    --fill-hover: #303030;
-    --fill-on: #363636;
-    --ink: #f0f0f0;
-    --ink-2: #b0b0b0;
-    --muted: #b0b0b0;
-    --on-ink: #1a1a1a;
-    --sel: #3d66ff;
-    --sel-soft: rgba(91, 127, 255, 0.22);
-    --sel-text: #8fa8ff;
+    --paper: #211f1c;
+    --raised: #292724;
+    /* Lighter is closer: the canvas is darkest, panels one step up, menus one more; a light app frame is the
+       brightest thing on screen. */
+    --canvas: #141311;
+    --line: #36342f;
+    --line-strong: #4a4740;
+    --fill: #2d2b27;
+    --fill-hover: #35332f;
+    --fill-on: #403d37;
+    --ink: #f2f0ea;
+    --ink-2: #cdc9be;
+    --muted: #a29d90;
+    --on-ink: #1c1b18;
+    --sel: #5b7dff;
+    --sel-soft: rgba(91, 125, 255, 0.18);
+    --sel-text: #93a8ff;
+    /* White on the lifted blue is 3.6:1, so text on solid blue goes deep blue. */
+    --on-sel: #0c1238;
     --spark-1: #a78bfa;
     --spark-2: #22d3ee;
     --spark-3: #f472b6;
     --agent: #f472b6;
-    --ok: #3ccf91;
-    --ok-soft: rgba(60, 207, 145, 0.14);
-    --warn: #f5b84a;
-    --warn-soft: rgba(245, 184, 74, 0.14);
-    --danger: #ff6b5c;
-    --danger-soft: rgba(255, 107, 92, 0.14);
-    --component: #a78bfa;
-    --sh-1: 0 1px 2px rgba(0, 0, 0, 0.5);
-    --sh-2: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 8px 24px rgba(0, 0, 0, 0.5);
-    --sh-3: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 24px 64px rgba(0, 0, 0, 0.6);
-    /* Ink scales (#897): same step roles as light, values tuned for a dark ground. */
+    --live: #34d399;
+    --ok: #5fcf8f;
+    --ok-soft: rgba(95, 207, 143, 0.14);
+    --warn: #e8a93f;
+    --warn-soft: rgba(232, 169, 63, 0.14);
+    --danger: #ff8a80;
+    --danger-soft: rgba(255, 138, 128, 0.14);
+    --note: #fb923c;
+    --note-soft: rgba(251, 146, 60, 0.14);
+    --component: #b69cff;
+    /* Depth without shadows: shadows stay, but a 1 px line (--line) does the work they did on paper. */
+    --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
+    --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
+    /* Ink scales (#897): same step roles as light, values tuned for a dark ground. DS-Dark is silent on them. */
     --ip-gray-1: #1a1a1a;
     --ip-gray-2: #202020;
     --ip-gray-3: #272727;
@@ -394,15 +408,11 @@
     --ip-accent-12: #d9e2ff;
     --ip-accent-a3: rgba(91, 127, 255, 0.16);
     --ip-accent-a4: rgba(91, 127, 255, 0.22);
-    /* Ink names whose dark value is not their light alias */
-    --ip-raise: var(--ip-gray-6);
+    /* Ink names whose dark value is not their light alias, only where DS-Dark is silent. (DS-Dark sets the selected
+       tab and switch thumb on --paper, the focus ring on --sel and the selected fill on --sel-soft, so --ip-raise,
+       --ip-focus-outer and --ip-accent-soft keep their light aliases.) */
     --ip-primary-hover: #ffffff;
     --ip-agent-soft: rgba(244, 114, 182, 0.14);
-    /* The master doc has one light --sel-soft and no dark theme. In dark, Ink kept the accent wash (0.16) lighter
-       than the selected fill (0.22); --sel-soft takes the selected value, so the wash stays on its own step. */
-    --ip-accent-soft: var(--ip-accent-a3);
-    /* The dark accent is only 3.6:1 on the canvas; the ring takes the lighter accent text hue instead. */
-    --ip-focus-outer: var(--ip-accent-text);
     --ip-scrim: rgba(0, 0, 0, 0.6);
     --ip-syntax-string: #a3e635;
     --ip-syntax-keyword: #c4b5fd;
@@ -417,22 +427,22 @@
 }
 
 /* Present mode (#331) is always dark, whatever the OS theme: a black stage that frames the app. Custom properties
-   that alias another resolve where they are declared, so this inner element re-declares the dark grounds and ink and
-   the Ink names that read them. */
+   that alias another resolve where they are declared, so this inner element re-declares DS-Dark's grounds and ink
+   and the Ink names that read them. */
 .ip-present {
   --ip-present-stage: #000000;
-  --paper: #1a1a1a;
-  --raised: #202020;
-  --canvas: #0e0e0e;
-  --line: #3a3a3a;
-  --line-strong: #474747;
-  --fill: #272727;
-  --fill-hover: #303030;
-  --fill-on: #363636;
-  --ink: #f0f0f0;
-  --ink-2: #b0b0b0;
-  --muted: #b0b0b0;
-  --on-ink: #1a1a1a;
+  --paper: #211f1c;
+  --raised: #292724;
+  --canvas: #141311;
+  --line: #36342f;
+  --line-strong: #4a4740;
+  --fill: #2d2b27;
+  --fill-hover: #35332f;
+  --fill-on: #403d37;
+  --ink: #f2f0ea;
+  --ink-2: #cdc9be;
+  --muted: #a29d90;
+  --on-ink: #1c1b18;
   /* The dark gray scale (#897), the same values as the dark theme. */
   --ip-gray-1: #1a1a1a;
   --ip-gray-2: #202020;
@@ -454,7 +464,7 @@
   --ip-fill: var(--fill);
   --ip-fill-hover: var(--fill-hover);
   --ip-fill-pressed: var(--fill-on);
-  --ip-raise: var(--ip-gray-6);
+  --ip-raise: var(--paper);
   --ip-primary: var(--ink);
   --ip-primary-hover: #ffffff;
   --ip-on-primary: var(--on-ink);
@@ -464,9 +474,10 @@
   --ip-text-2: var(--ink-2);
   --ip-muted: var(--muted);
   --ip-hover: var(--ip-gray-a3);
-  /* The ring tokens are computed on :root, so the always-dark stage redeclares them with its own ground. */
+  /* The ring tokens are computed on :root, so the always-dark stage redeclares them with its own ground and DS-Dark's
+     focus ring, the dark --sel. */
   --ip-focus-inner: var(--ip-bg);
-  --ip-focus-outer: #8fa8ff;
+  --ip-focus-outer: #5b7dff;
   --ip-focus-ring: 0 0 0 2px var(--ip-focus-inner), 0 0 0 4px var(--ip-focus-outer);
   --ip-focus-ring-inset: inset 0 0 0 2px var(--ip-focus-outer), inset 0 0 0 3px var(--ip-focus-inner);
   color-scheme: dark;

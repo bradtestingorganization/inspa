@@ -1,0 +1,431 @@
+/**
+ * Commands: the agent edit, the one that runs the coding agent on a prompt (cli `edit-api.ts`, `prototypes.ts`,
+ * `api.ts` `postEditPlan`, `routes/direct-support.ts`). Plan first, run the edit, stop it, make a new screen, tell
+ * the edit its hot reload was seen, and ask beforehand whether Inspa could write a change itself.
+ *
+ * - `POST /api/edit` and `POST /api/prototypes` answer in one of two ways, by the `Accept` header. Anything but
+ *   `application/x-ndjson`: they wait and answer one JSON object, the `response` here ({@link EditReplySchema}), or a
+ *   failure ({@link EditFailureSchema}: 400 `invalid-request`, 409 `busy`, 422 `token-refused`, 499 `cancelled`,
+ *   504 `timeout`, 500, 403 `out-of-scope`). With `Accept: application/x-ndjson` they answer 200 and a stream, one JSON
+ *   object per line ({@link EditStreamLineSchema}): `thread` first, `prototype` next for a new screen, then the edit's
+ *   events (core `EditEvent`), ending with `done` or `error`. Closing the stream does not stop the edit:
+ *   `POST /api/edit/cancel` does. A request refused before the edit starts answers its JSON failure in both modes.
+ * - `POST /api/edit-plan` runs the planner only (no file changes); it shares the variants routes' busy flag
+ *   (409 `{ error }`) and answers 422 when the agent's plan can't be read.
+ * - `GET /api/direct-support` runs in an edit-request context, so a stale `src` answers 409 `stale-source`.
+ *
+ * Deliberately stricter than the routes (as in `shapes.ts`): a `route` or `view` the route would drop, a `fresh` or
+ * `replaces` of the wrong type, a mark of an unknown shape and a sketch box out of range are refused here; the routes
+ * ignore them. `n` of a drawn mark is optional, since the route numbers the marks itself. What a schema can't know is
+ * refused by the route alone: an image `ref` to a thread entry that is gone, a token that already exists.
+ *
+ * Schemas only, no exported types: `@inspa/ui` re-exports this package's types next to its own names (#60).
+ */
+
+import { z } from "zod";
+import { defineCommand, NoRequestSchema } from "./command.js";
+import { SessionStepTimingSchema } from "./session.js";
+import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema, SourceLocationSchema } from "./shapes.js";
+import { NewTokenSchema } from "./tokens.js";
+import { ApprovedEditPlanSchema } from "./variants.js";
+
+// ── what an edit request carries ──
+
+/** At most this many elements in one multi-selection edit, the primary included (core `MAX_SELECTED`). */
+const MAX_SELECTED = 20;
+/** Reference images per prompt, and the size of each one decoded (core `MAX_EDIT_IMAGES`, `MAX_EDIT_IMAGE_BYTES`). */
+const MAX_EDIT_IMAGES = 4;
+const MAX_EDIT_IMAGE_BYTES = 4 * 1024 * 1024;
+/** A dropped asset's size, decoded (core `MAX_ASSET_BYTES`). */
+const MAX_ASSET_BYTES = 2 * 1024 * 1024;
+/** Drawn marks per edit (cli `MAX_DRAWN_MARKS`) and numbered boxes per sketch (cli `MAX_SKETCH_BLOCKS`). */
+const MAX_DRAWN_MARKS = 20;
+const MAX_SKETCH_BLOCKS = 200;
+
+/** How many bytes a base64 string decodes to, as the routes count them. */
+const decodedBytes = (data: string) => Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+
+/** Base64 with no `data:` prefix, at most `max` bytes decoded. */
+const base64Of = (max: number) =>
+  z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "base64, no data: prefix")
+    .refine((d) => decodedBytes(d) <= max, `at most ${max / (1024 * 1024)} MB`);
+
+/** A reference image's own type (core `EDIT_IMAGE_TYPES`). */
+const EditImageTypeSchema = z.enum(["image/png", "image/jpeg", "image/webp"]);
+
+/** A reference image's bytes, as an edit sends them. */
+const EditImageBytesSchema = z.object({
+  mediaType: EditImageTypeSchema,
+  data: base64Of(MAX_EDIT_IMAGE_BYTES),
+  /** Kept to 200 characters. */
+  name: z.string().optional(),
+});
+
+/** A reference image: its bytes, or `ref`, an earlier thread entry's image sent again (`t3/0`: entry 3, image 0). */
+export const EditImageSchema = z.union([z.object({ ref: z.string().regex(/^t\d+\/\d+$/) }), EditImageBytesSchema]);
+
+/** A dropped icon or image ("Use here"): written into the assets folder under a new name as part of the edit. */
+export const EditAssetSchema = z.object({
+  /** The file's own name; only used to name the new file. */
+  name: z.string().optional(),
+  mediaType: z.enum(["image/svg+xml", "image/png", "image/jpeg", "image/webp"]),
+  data: base64Of(MAX_ASSET_BYTES),
+});
+
+/** One mark the designer drew on the page (core `DrawnMark`), with the element under it. */
+export const DrawnMarkSchema = z.object({
+  n: z.number().int().positive().optional(),
+  kind: z.enum(["pen", "box", "arrow", "note"]),
+  /** A note's text; spaces are collapsed and it is cut to 300 characters. */
+  text: z.string().optional(),
+  /** The element under the mark: `file:line[:col]`. */
+  src: z.string().max(1000).regex(/^[^:]+:\d+(:\d+)?$/).optional(),
+  component: z.string().max(100).optional(),
+  tag: z.string().max(40).optional(),
+  /** The mark's box on the annotated screenshot, CSS px. */
+  rect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional(),
+});
+
+/** The designer's frame (the step's shots are taken at it): its size in CSS px and the theme forced in it. */
+const EditViewSchema = z.object({
+  width: z.number().min(100).max(4000),
+  height: z.number().min(100).max(4000),
+  theme: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+});
+
+/**
+ * Make token: the token an edit writes to the tokens file first, held to core `parseNewToken`'s rules (the routes trim
+ * the name and the value): `--`, a letter or digit, then up to 62 more letters, digits, `-` or `_`; a value of at most 200 characters with no
+ * `;`, braces, line break or comment.
+ */
+const EditNewTokenSchema = NewTokenSchema.extend({
+  name: z.string().trim().regex(/^--[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/),
+  value: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine((v) => !/[;{}\n\r]|\/\*|\*\//.test(v), "no ; { } line breaks or comments"),
+});
+
+/** What the designer asks for: not blank. The route trims it. */
+const PromptSchema = z.string().refine((s) => s.trim() !== "", "a prompt");
+
+// ── what an edit answers ──
+
+/** Why an edit failed (core `EditErrorReason`). */
+export const EditErrorReasonSchema = z.enum(["busy", "timeout", "cancelled", "invalid-request", "context-failed", "agent-failed", "git-failed"]);
+
+/** What the agent run cost, as the provider reported it (core `AgentUsage`); a field it didn't report is absent. */
+export const AgentUsageSchema = z.object({
+  /** `claude`, `openai`, `cursor`, `fake` (`a+b` for a sum of runs). */
+  provider: z.string(),
+  model: z.string().optional(),
+  inputTokens: z.number().optional(),
+  outputTokens: z.number().optional(),
+  /** Dollars, only when the provider reports it. */
+  costUsd: z.number().optional(),
+});
+
+/** What one call of a multi-file multi-selection did (core `EditGroupResult`). */
+export const EditGroupResultSchema = z.object({
+  file: z.string(),
+  elements: z.number(),
+  ok: z.boolean(),
+  /** Its files in the step: empty for a failed call, whose changes were put back. */
+  changed: z.array(z.string()),
+  summary: z.string().optional(),
+  error: z.string().optional(),
+  durationMs: z.number(),
+});
+
+/** Files the agent changed outside the designer scope: put back (not in `files`), or kept because they couldn't be. */
+const OutOfScopeSchema = z.object({ reverted: z.array(z.string()), kept: z.array(z.string()) });
+
+/** A new screen: its slug, its file (`.inspa/prototypes/<slug>.tsx`) and where the dev server shows it. */
+export const PrototypeInfoSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/),
+  file: z.string(),
+  /** `/__inspa/proto/<slug>`. */
+  route: z.string(),
+});
+
+/** One progress event of the agent, passed through (core `AgentEvent`). */
+export const AgentEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("status"), message: z.string() }),
+  z.object({ type: z.literal("text"), message: z.string() }),
+  z.object({ type: z.literal("tool"), message: z.string(), tool: z.string() }),
+  z.object({ type: z.literal("file-changed"), message: z.string(), file: z.string() }),
+]);
+
+const DoneEventShape = {
+  type: z.literal("done"),
+  jobId: z.string(),
+  files: z.array(z.string()),
+  diffs: z.array(FileDiffSchema).optional(),
+  /** Off-system values the edit added: `[]` is on-system, absent when the check couldn't run. */
+  findings: z.array(DesignFindingSchema).optional(),
+  summary: z.string(),
+  /** Files an agent that can't announce its writes also changed outside the selected element. */
+  alsoChanged: z.array(z.string()).optional(),
+  headline: z.string().optional(),
+  outOfScope: OutOfScopeSchema.optional(),
+  usage: AgentUsageSchema.optional(),
+  timing: SessionStepTimingSchema.optional(),
+  /** The scoped run was retried as the open task. */
+  widened: z.boolean().optional(),
+  groups: z.array(EditGroupResultSchema).optional(),
+  /** With `groups`: at least one call failed. */
+  partial: z.boolean().optional(),
+  durationMs: z.number(),
+};
+
+const EditEventSchemas = [
+  z.object({
+    type: z.literal("started"),
+    jobId: z.string(),
+    /** The project root, absolute. */
+    root: z.string(),
+    selection: ElementSelectionSchema,
+    prompt: z.string(),
+    /** The adapter's name. */
+    agent: z.string(),
+    at: z.string(),
+  }),
+  z.object({
+    type: z.literal("context"),
+    jobId: z.string(),
+    /** `<InvoiceTable> src/billing/InvoiceTable.tsx:42 · 12 tokens`. */
+    summary: z.string(),
+    /** What the agent was given (core `EditContext`). */
+    context: ReadyContextSchema,
+  }),
+  z.object({
+    type: z.literal("agent-output"),
+    jobId: z.string(),
+    event: AgentEventSchema,
+    /** A multi-file multi-selection: which of the calls said it. */
+    group: z.object({ index: z.number(), file: z.string() }).optional(),
+  }),
+  z.object({
+    /** A multi-file multi-selection runs as one agent call per file: each is `queued` up front, then runs and ends. */
+    type: z.literal("group"),
+    jobId: z.string(),
+    index: z.number(),
+    of: z.number(),
+    file: z.string(),
+    elements: z.number(),
+    state: z.enum(["queued", "running", "done", "failed"]),
+    message: z.string().optional(),
+  }),
+  z.object({ type: z.literal("files-changed"), jobId: z.string(), files: z.array(z.string()) }),
+] as const;
+
+const ErrorEventSchema = z.object({
+  type: z.literal("error"),
+  jobId: z.string(),
+  reason: EditErrorReasonSchema,
+  message: z.string(),
+  /** With `agent-failed`: what kind of failure, when the adapter could tell (core `AgentErrorKind`). */
+  agentErrorKind: z.enum(["not-installed", "auth", "rate-limited", "model-unavailable", "other"]).optional(),
+  /** A one-line fix the UI shows. */
+  hint: z.string().optional(),
+  /** Files changed before it failed. */
+  files: z.array(z.string()),
+  durationMs: z.number(),
+});
+
+/** One event of an edit job as core `runEdit` yields it. */
+export const EditEventSchema = z.discriminatedUnion("type", [...EditEventSchemas, z.object(DoneEventShape), ErrorEventSchema]);
+
+/** One line of the NDJSON answer: the thread entry's id first, then a new screen's prototype, then the edit's events. */
+export const EditStreamLineSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("thread"), id: z.string() }),
+  PrototypeInfoSchema.extend({ type: z.literal("prototype") }),
+  ...EditEventSchemas,
+  /** `history`: how many earlier steps the agent was given. */
+  z.object({ ...DoneEventShape, history: z.number() }),
+  ErrorEventSchema,
+]);
+
+/** The JSON answer of an edit that ran to the end. */
+export const EditReplySchema = z.object({
+  ok: z.literal(true),
+  jobId: z.string(),
+  /** The agent's summary. */
+  message: z.string(),
+  headline: z.string().optional(),
+  files: z.array(z.string()),
+  diffs: z.array(FileDiffSchema).optional(),
+  findings: z.array(DesignFindingSchema).optional(),
+  outOfScope: OutOfScopeSchema.optional(),
+  groups: z.array(EditGroupResultSchema).optional(),
+  partial: z.literal(true).optional(),
+  durationMs: z.number(),
+  /** How many earlier steps the agent was given. */
+  history: z.number(),
+  /** The thread entry. */
+  thread: z.string(),
+  prototype: PrototypeInfoSchema.optional(),
+});
+
+/** The JSON answer of an edit that failed or was refused. Refused before it started: no `jobId`, `files` or `thread`. */
+export const EditFailureSchema = z.object({
+  ok: z.literal(false),
+  error: z.string(),
+  /** An {@link EditErrorReasonSchema} value, `token-refused`, or a scope refusal (`out-of-scope`). */
+  reason: z.string().optional(),
+  jobId: z.string().optional(),
+  files: z.array(z.string()).optional(),
+  thread: z.string().optional(),
+});
+
+// ── the commands ──
+
+export const editPlanCommand = defineCommand({
+  name: "edit.plan",
+  group: "edit",
+  method: "POST",
+  path: "/api/edit-plan",
+  summary:
+    "Plan first: the agent reads the code and proposes numbered steps, the files, components and tokens it would touch, and up to 3 questions. Changes no file.",
+  request: z
+    .object({
+      prompt: PromptSchema,
+      selection: ElementSelectionSchema.optional(),
+      context: ReadyContextSchema.optional(),
+      /** Read and checked as for variants (1 to 26), not used. */
+      n: z.number().int().min(1).max(26).optional(),
+    })
+    .refine((r) => r.selection !== undefined || r.context !== undefined, "a selection or a context"),
+  response: z.object({
+    plan: z.object({
+      /** At most 12, each one line. */
+      steps: z.array(z.string()).min(1),
+      files: z.array(z.string()),
+      components: z.array(z.string()),
+      tokens: z.array(z.string()),
+      /** At most 3. */
+      questions: z.array(z.string()),
+    }),
+  }),
+});
+
+export const runEditCommand = defineCommand({
+  name: "edit.run",
+  group: "edit",
+  method: "POST",
+  path: "/api/edit",
+  summary:
+    "Run the agent on a prompt for the selected element (and the rest of a multi-selection), as one session step and one Undo. JSON answer, or an NDJSON stream of progress with `Accept: application/x-ndjson`.",
+  request: z.object({
+    selection: ElementSelectionSchema.refine((s) => (s.also?.length ?? 0) <= MAX_SELECTED - 1, `at most ${MAX_SELECTED} elements`),
+    prompt: PromptSchema,
+    /** Forget the earlier steps first ("start fresh"): the agent gets no history. */
+    fresh: z.boolean().optional(),
+    /** "Edit and rerun": the thread entry this one replaces. */
+    replaces: z.string().max(64).optional(),
+    images: z.array(EditImageSchema).max(MAX_EDIT_IMAGES).optional(),
+    asset: EditAssetSchema.optional(),
+    route: PageRouteSchema.optional(),
+    /** Make token: a token the edit writes to the tokens file first (422 `token-refused` for a duplicate). */
+    token: EditNewTokenSchema.optional(),
+    marks: z.array(DrawnMarkSchema).max(MAX_DRAWN_MARKS).nullable().optional(),
+    /** The plan the designer approved after `POST /api/edit-plan`. */
+    plan: ApprovedEditPlanSchema.optional(),
+    view: EditViewSchema.optional(),
+  }),
+  response: EditReplySchema,
+});
+
+export const cancelEditCommand = defineCommand({
+  name: "edit.cancel",
+  group: "edit",
+  method: "POST",
+  path: "/api/edit/cancel",
+  summary: "Stop the running edit (or the one being set up). `cancelled` is its job id, or null when none had started.",
+  request: NoRequestSchema,
+  response: z.object({ ok: z.literal(true), cancelled: z.string().nullable() }),
+});
+
+export const listPrototypesCommand = defineCommand({
+  name: "edit.prototypes",
+  group: "edit",
+  method: "GET",
+  path: "/api/prototypes",
+  summary: "The new screens made with Inspa, by slug, each with where the handoff would put it in the app by default.",
+  request: NoRequestSchema,
+  response: z.object({
+    prototypes: z.array(PrototypeInfoSchema.extend({ promote: z.object({ file: z.string(), route: z.string() }) })),
+  }),
+});
+
+/** One numbered box of a sketch: its number on the picture, its label, and where it is in % of the sketch. */
+const SketchBlockSchema = z.object({
+  n: z.number().int().positive(),
+  /** Kept to 300 characters. */
+  label: z.string().optional(),
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  w: z.number().min(0).max(100),
+  h: z.number().min(0).max(100),
+});
+
+export const newPrototypeCommand = defineCommand({
+  name: "edit.newPrototype",
+  group: "edit",
+  method: "POST",
+  path: "/api/prototypes",
+  summary:
+    "New screen: write a placeholder page under `.inspa/prototypes/` and run the agent on it to build the described screen (from a sketch, with `sketch`). Answers as `POST /api/edit`, with the prototype.",
+  request: z.object({
+    prompt: PromptSchema,
+    /** The slug comes from it; default the prompt's first words. Kept to 80 characters. */
+    name: z.string().optional(),
+    /** Build from a sketch: the drawing, checked as a reference image, and its numbered boxes. */
+    sketch: EditImageBytesSchema.extend({ blocks: z.array(SketchBlockSchema).max(MAX_SKETCH_BLOCKS).optional() }).optional(),
+  }),
+  response: EditReplySchema.extend({ prototype: PrototypeInfoSchema }),
+});
+
+export const reloadSeenCommand = defineCommand({
+  name: "edit.reloaded",
+  group: "edit",
+  method: "POST",
+  path: "/api/timing/reloaded",
+  summary:
+    "The UI saw the app hot-reload: it counts for the last edit's timing (the server's own clock is the time). `recorded` once it is on the step.",
+  request: NoRequestSchema,
+  response: z.object({ ok: z.literal(true), recorded: z.boolean() }),
+});
+
+/** Which write a direct edit makes: Tailwind classes in a Tailwind project, else the element's CSS rule. */
+const DirectViaSchema = z.enum(["tailwind", "css-rule"]);
+
+export const directSupportCommand = defineCommand({
+  name: "edit.directSupport",
+  group: "edit",
+  method: "GET",
+  path: "/api/direct-support",
+  summary:
+    "Whether Inspa can write a change to this element itself or only the agent can, asked before the designer types: the refusal the direct edit would give, or `direct: null` when the element can't be read.",
+  request: z.object({ src: SourceLocationSchema }),
+  response: z.union([
+    z.object({ direct: z.literal(true), via: DirectViaSchema }),
+    z.object({ direct: z.literal(false), via: DirectViaSchema, reason: z.string(), why: z.string() }),
+    z.object({ direct: z.null(), via: DirectViaSchema }),
+  ]),
+});
+
+/** The agent edit's commands, for `COMMANDS`. */
+export const agentEditCommands = [
+  editPlanCommand,
+  runEditCommand,
+  cancelEditCommand,
+  listPrototypesCommand,
+  newPrototypeCommand,
+  reloadSeenCommand,
+  directSupportCommand,
+];

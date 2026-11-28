@@ -104,13 +104,14 @@ const PRIMARY = ".ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply";
 /**
  * The only rules allowed to paint a gradient (https://inspa.app/docs/design-system.html, "Where accents may appear").
  * The logo mark draws its handles with gradients; the Hand off shimmer is the one Y2K moment; the image picker
- * checkerboard and the pending-tile stripes are neutral patterns, not colour.
+ * checkerboard, the pending-tile stripes and the Scratch badge's hatch (fill and paper, #132) are neutral patterns, not colour.
  */
 const GRADIENT_ALLOWED = [
   /^\.ip-logo-mark$/,
   /\.ip-sheet-result:has\(\[data-testid="pr-url"\]\)::after/,
   /^\.ip-image-choice img$/,
   /^\.ip-tile-preview--pending$/,
+  /^\.ip-kit-badge--scratch$/,
 ];
 
 /** Stylesheets the gradient check has never read, each with why. Only ever shrinks; a new stylesheet is not added here. */
@@ -118,7 +119,7 @@ const GRADIENT_NOT_GUARDED: Record<string, string> = {
   "tokens.css": "defines --ip-shimmer, the one gradient token (checked above)",
   "theme-force.css": "generated from tokens.css (theme-force.test.ts): it copies --ip-shimmer for the pinned chrome theme",
   "changes.css": "the Y2K kit (#1324), moved from ink.css (#26): the burst on a change that just landed, drawn with gradients; ink.test.ts guards it",
-  "live-mark.css": "the Y2K kit (#1324), moved from ink.css (#26): the live mark's comet, drawn with gradients; ink.test.ts guards it",
+  "live-mark.css": "the Y2K kit (#1324), moved from ink.css (#26): the live mark's spark spiral (#133), drawn with a gradient; ink.test.ts guards it",
   "omnibar.css": "the Y2K kit (#1324), moved from ink.css (#26): the wheel's lit slice, drawn with gradients; ink.test.ts guards it",
   "pending.css": "the Y2K kit (#1324), moved from ink.css (#26): the generating frame, the dither and the screen ghost, drawn with gradients; ink.test.ts guards it",
   "spark.css": "the Y2K kit (#1324), moved from ink.css (#26): the comet, the shimmer, the sweeps, the sparkle burst and the splash, drawn with gradients; ink.test.ts guards it",
@@ -161,15 +162,22 @@ describe("Y2K as accents only (#908)", () => {
     });
   }
 
+  // Text on solid blue is --on-sel (#130, DS-Dark: white on the lifted dark blue is 3.6:1). No stylesheet paints
+  // --ip-accent-hover, so the accent itself is the only solid blue text sits on.
   for (const [theme, vars] of Object.entries(themes)) {
-    it(`${theme}: --ip-on-accent keeps AA (4.5:1) on the accent and its hover`, () => {
-      const text = resolve(vars.get("--ip-on-accent")!, vars);
-      for (const bg of ["--ip-accent", "--ip-accent-hover"]) {
+    it(`${theme}: --on-sel keeps AA (4.5:1) on the accent`, () => {
+      const text = resolve(vars.get("--on-sel")!, vars);
+      for (const bg of ["--sel", "--ip-accent"]) {
         const fill = resolve(vars.get(bg)!, vars);
         expect(contrast(text, fill), `${text} on ${bg} ${fill}`).toBeGreaterThanOrEqual(4.5);
       }
     });
   }
+
+  it("no stylesheet paints the accent hover, so --on-sel has no other solid blue to read on", () => {
+    const users = guardedCss({ "tokens.css": "defines it", "theme-force.css": "generated from tokens.css" }).filter((f) => /var\(--ip-accent-hover\)/.test(read(f)));
+    expect(users).toEqual([]);
+  });
 
   it("paints gradients only on the logo, the Hand off shimmer and two neutral patterns", () => {
     const found: string[] = [];

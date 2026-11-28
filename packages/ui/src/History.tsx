@@ -29,7 +29,7 @@ import { timingTotalMs } from "@inspa/core/timing";
 import { ChangeTiming, ChangeTotal, SessionTiming, StepTiming } from "./ChangeTiming.js";
 import type { SessionAction, SessionActionResult, SessionInfo, SessionStep, SessionSummary } from "./api.js";
 import { headlineOf, ViewMore } from "./ViewMore.js";
-import { requestHoldOf } from "./protocol.js";
+import { plainName, requestHoldOf } from "./protocol.js";
 import { StarForm, StarMark } from "./StarChange.js"; // #1378: starred changes
 
 /** Forced request states (#307): `Loading state` / `Request error state` when the step's route carried one. */
@@ -137,9 +137,13 @@ export function sessionLabel(s: Pick<SessionSummary, "name" | "steps" | "updated
   return [s.name, `${s.steps} ${s.steps === 1 ? "step" : "steps"}`, ...(when ? [when] : [])].join(" · ");
 }
 
-/** `Component · file:line` for a step's element, or null. */
-export function elementChip(step: Pick<SessionStep, "src" | "component">): string | null {
+/**
+ * `Component · file:line` for a step's element, or null. Without `filePaths` (Simple, #31) only the component's
+ * plain name (`Invoice table`), and null for an element known only by where it is.
+ */
+export function elementChip(step: Pick<SessionStep, "src" | "component">, filePaths = true): string | null {
   if (!step.src) return null;
+  if (!filePaths) return step.component ? plainName(step.component) : null;
   const m = /^(.*?):(\d+)(?::\d+)?$/.exec(step.src);
   const where = m ? `${m[1]}:${m[2]}` : step.src;
   return step.component ? `${step.component} · ${where}` : where;
@@ -149,11 +153,11 @@ export function elementChip(step: Pick<SessionStep, "src" | "component">): strin
  * The element chip with multi-select (#277): `<chip> +N more` for a step whose edit ran on
  * several elements, and a title naming every call site. Null when the step has no element.
  */
-export function stepElements(step: Pick<SessionStep, "src" | "component" | "also" | "count">): { text: string; title: string } | null {
-  const chip = elementChip(step);
+export function stepElements(step: Pick<SessionStep, "src" | "component" | "also" | "count">, filePaths = true): { text: string; title: string } | null {
+  const chip = elementChip(step, filePaths);
   if (!chip) return null;
   const others = (step.also ?? []).flatMap((a) => {
-    const c = elementChip(a);
+    const c = elementChip(a, filePaths);
     return c ? [c] : [];
   });
   // Select matching (#445): `12 × StatusPill · src/components/StatusPill.tsx:16`.
@@ -203,8 +207,9 @@ function tierTime(step: SessionStep): string | null {
 }
 
 export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: viewDiff, currentRoute, onOpenRoute, sessions, onSwitch, onFork, detailOf, currentExtra, onStar, shotsOf, findingsOf, onAct, titles: titlesProp }: HistoryPanelProps) {
-  // Simple hides diffs (#53): no Diff / View diff on a step.
-  const onViewDiff = useDepthFlags().diff ? viewDiff : undefined;
+  // Simple hides diffs (#53): no Diff / View diff on a step; and file paths (#31): no file:line, no changed-file list.
+  const { diff, filePaths } = useDepthFlags();
+  const onViewDiff = diff ? viewDiff : undefined;
   // #1495: the screen's check, for a row's "Show on page".
   const liveCheck = useLiveCheck();
   // Older changes are one line each; a row opens to show its details. The current one is always open.
@@ -326,7 +331,7 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
           {(g.group && closed.has(g.key) ? [] : g.steps).map((step) => {
             const current = step.n === session.cur;
             const undone = step.n > session.cur;
-            const chip = stepElements(step);
+            const chip = stepElements(step, filePaths);
             const elsewhere = !!step.route && !!currentRoute && step.route !== currentRoute;
             const forced = forcedStateOf(step.route);
             const detail = detailOf?.(step.n);
@@ -578,9 +583,13 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
                     <ul aria-label={`What change ${step.n} introduced`}>
                       {[...check.off, ...check.other].map((f, i) => (
                         <li key={i} data-testid={isClientBoundary(f) ? "history-finding-other" : "history-finding"}>
-                          <code>
-                            {f.file}:{f.line}
-                          </code>{" "}
+                          {filePaths && (
+                            <>
+                              <code>
+                                {f.file}:{f.line}
+                              </code>{" "}
+                            </>
+                          )}
                           {findingText(f)}
                         </li>
                       ))}
@@ -600,10 +609,10 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
                 {/* #334: the technical part (full summary, files) behind View more. */}
                 {detail && <StepTiming timing={step.timing}>{detail}</StepTiming>}
                 {!detail && ((step.summary && (step.prompt || headlineOf(step.summary) !== step.summary.trim())) ||
-                  (step.files && step.files.length > 0)) && (
+                  (filePaths && step.files && step.files.length > 0)) && (
                   <ViewMore className="ip-history-more" testId={`history-more-${step.n}`}>
                     {step.summary && <p className="ip-history-summary">{step.summary}</p>}
-                    {step.files && step.files.length > 0 && (
+                    {filePaths && step.files && step.files.length > 0 && (
                       <p className="ip-history-meta ip-history-changed">{step.files.join(", ")}</p>
                     )}
                   </ViewMore>

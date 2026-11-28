@@ -17,7 +17,7 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for CI on the PR's head
   python3 tools/board.py pr-approve 40                # QA: label qa-approved, merge when green
-  python3 tools/board.py pr-merge 40                  # merge if every required check is green
+  python3 tools/board.py pr-merge 40                  # merge if every required check is green (enqueue when main needs a merge queue)
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
@@ -43,7 +43,7 @@ import time
 LANES = ["platform", "engine", "editor", "kit", "drafts"]
 HOLDS = {"blocked", "needs-human", "parked", "epic"}
 PRIO = {"P1": 1, "P2": 2, "P3": 3}
-WIP_LIMIT = 4  # open PRs per lane before claims stop
+WIP_LIMIT = 6  # open PRs per lane before claims stop (two slots can run in one lane)
 # `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded (e2e/perf-budgets.json).
 REQUIRED_CHECKS = ["check", "perf"]
 FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
@@ -343,6 +343,19 @@ def cmd_pr_merge(a):
         state = "RED" if any(v in ("failure", "cancelled", "timed_out") for v in bad.values()) else "PENDING"
         print(f"{state}: {bad}")
         return
+    base = pr["base"]["ref"]
+    if merge_queue_required(base):
+        how = enqueue(pr)
+        if how:
+            print(f"path: merge queue on {base} ({how})")
+            t = ticket_of_pr(pr)
+            if t:
+                comment(t, f"PR #{a.number} added to the merge queue; it merges when its merge group's checks pass.")
+            print(f"QUEUED #{a.number}")
+            return
+        print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
+              "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
+    print(f"path: direct merge on {base}")
     try:
         gh("PUT", R(f"pulls/{a.number}/merge"), {"merge_method": "squash"})
     except RuntimeError as e:
@@ -352,6 +365,47 @@ def cmd_pr_merge(a):
     if t:
         comment(t, f"PR #{a.number} merged.")
     print(f"MERGED #{a.number}")
+
+
+def merge_queue_required(branch: str) -> bool:
+    """True when the branch's active rules (rulesets, REST) include `merge_queue` (#128). An unreadable answer counts
+    as off: the direct merge then runs, and GitHub itself refuses it if a queue is in fact required."""
+    try:
+        rules = gh("GET", R(f"rules/branches/{branch}"), ok404=True) or []
+    except RuntimeError:
+        return False
+    return any(isinstance(r, dict) and r.get("type") == "merge_queue" for r in rules)
+
+
+def graphql(query: str, **variables) -> dict:
+    args = ["gh", "api", "graphql", "-f", f"query={query}"]
+    for k, v in variables.items():
+        args += ["-f", f"{k}={v}"]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"gh api graphql: {r.stderr.strip() or r.stdout.strip()}")
+    out = json.loads(r.stdout or "{}")
+    if out.get("errors"):
+        raise RuntimeError(f"gh api graphql: {out['errors']}")
+    return out
+
+
+def enqueue(pr) -> str | None:
+    """Add a PR to its base branch's merge queue; returns which route did it, or None when none works here. GitHub has
+    no REST endpoint for the queue: GraphQL `enqueuePullRequest` is the API. Cloud sessions block GraphQL but offer a
+    REST route that turns on auto-merge, which on a queue-required branch means "enqueue when ready"."""
+    try:
+        graphql("mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { position } } }",
+                id=pr["node_id"])
+        return "GraphQL enqueuePullRequest"
+    except RuntimeError as e:
+        print(f"enqueue: GraphQL refused: {str(e)[:200]}")
+    try:
+        gh("PUT", R(f"pulls/{pr['number']}/ccr/auto_merge"), {"merge_method": "squash"})
+        return "auto-merge, REST ccr route"
+    except RuntimeError as e:
+        print(f"enqueue: auto-merge route refused: {str(e)[:200]}")
+    return None
 
 
 def reject(n: int, reason: str) -> None:

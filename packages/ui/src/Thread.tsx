@@ -61,10 +61,11 @@ export interface ThreadEntryItemProps extends Pick<ThreadViewProps, "busy" | "on
 
 /** One prompt: in the thread as a list item, or (`compact`) as the detail of its step in Changes. */
 export function ThreadEntryItem({ e, busy, onStop, onRetry, onEditRerun, onViewDiff: viewDiff, stopAsk, compact = false, onKeepPartial, onDiscardPartial }: ThreadEntryItemProps) {
-  // Simple hides diffs (#53): no Diff button on a step.
-  const onViewDiff = useDepthFlags().diff ? viewDiff : undefined;
+  // Simple hides diffs (#53): no Diff button on a step; and file paths (#31): no file:line, a count of files only.
+  const { diff, filePaths } = useDepthFlags();
+  const onViewDiff = diff ? viewDiff : undefined;
   const Tag = compact ? "div" : "li";
-        const chip = elementChip(e.selection);
+        const chip = elementChip(e.selection, filePaths);
         // Multi-select (#257): one entry for every element the edit ran on.
         const more = e.selection.also?.length ?? 0;
         const where = chip && more ? `${chip} +${more} more` : chip;
@@ -147,7 +148,8 @@ export function ThreadEntryItem({ e, busy, onStop, onRetry, onEditRerun, onViewD
               <div className="ip-thread-result">
                 {e.files.length ? (
                   <span data-testid="thread-files">
-                    {e.files.length === 1 ? "1 file" : `${e.files.length} files`}: {e.files.join(", ")}
+                    {e.files.length === 1 ? "1 file" : `${e.files.length} files`}
+                    {filePaths && `: ${e.files.join(", ")}`}
                   </span>
                 ) : (
                   <span>No files changed</span>
@@ -228,6 +230,8 @@ export function ThreadView({
   onKeepPartial,
   onDiscardPartial,
 }: ThreadViewProps) {
+  // Simple hides file paths (#31): a queued prompt names its element plainly.
+  const { filePaths } = useDepthFlags();
   if (!entries.length && !queued.length) return null;
   return (
     <>
@@ -239,7 +243,7 @@ export function ThreadView({
     {queued.length > 0 && (
       <ol className="ip-thread ip-thread-queue" data-testid="thread-queue" aria-label="Queued prompts">
         {queued.map((q, i) => {
-          const chip = elementChip(q.selection);
+          const chip = elementChip(q.selection, filePaths);
           const more = q.selection.also?.length ?? 0;
           const where = chip && more ? `${chip} +${more} more` : chip;
           return (

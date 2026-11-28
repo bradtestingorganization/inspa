@@ -93,6 +93,8 @@ function labelFor(file: string, diff: FileDiff | undefined, anchor?: string): st
  * "on-system ✓". Renders nothing when the check didn't run.
  */
 export function Guardrail({ findings }: { findings?: Finding[] }) {
+  // Simple hides file paths (#31): each finding is its sentence, with no file:line.
+  const { filePaths } = useDepthFlags();
   if (!findings) return null;
   if (findings.length === 0) {
     return (
@@ -108,9 +110,13 @@ export function Guardrail({ findings }: { findings?: Finding[] }) {
     <ul className="ip-guard-list" aria-label={label}>
       {items.map((f, i) => (
         <li key={i}>
-          <code>
-            {f.file}:{f.line}
-          </code>{" "}
+          {filePaths && (
+            <>
+              <code>
+                {f.file}:{f.line}
+              </code>{" "}
+            </>
+          )}
           {findingText(f)}
         </li>
       ))}
@@ -153,8 +159,8 @@ export function ContrastGuard({ regression }: { regression?: ContrastRegression 
 
 export function EditResult({ outcome, anchor, testId = "edit-result", contrast }: EditResultProps) {
   const [viewing, setViewing] = useState<string | null>(null);
-  // Simple hides diffs (#53): the file list stays, View changes goes.
-  const { diff } = useDepthFlags();
+  // Simple hides diffs (#53): View changes goes; and file paths (#31): the count stays, the list of paths goes.
+  const { diff, filePaths } = useDepthFlags();
   if (!outcome || outcome.kind !== "done") return null;
   const { files, durationMs } = outcome;
   const diffList = outcome.diffs ?? [];
@@ -169,7 +175,7 @@ export function EditResult({ outcome, anchor, testId = "edit-result", contrast }
           : `Changed ${files.length} file${files.length === 1 ? "" : "s"}`}
         {durationMs !== undefined && <span className="ip-result-time"> · {formatDuration(durationMs)}</span>}
       </div>
-      {files.length > 0 && (
+      {filePaths && files.length > 0 && (
         <ul className="ip-result-files" aria-label="Changed files">
           {files.map((f) => {
             const d = diffs.get(f);

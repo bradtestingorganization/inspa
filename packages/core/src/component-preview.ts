@@ -226,6 +226,7 @@ export async function keepComponentPreview(opts: KeepPreviewOptions): Promise<Ch
     summary: previewSummary(preview),
     ...(preview.src ? { src: preview.src } : {}),
     component: preview.component,
+    ...(preview.variant.agent ? { author: { agent: preview.variant.agent, ...(preview.variant.model ? { model: preview.variant.model } : {}) } } : {}),
   });
   await discardComponentPreview({ root: session.root, preview });
   return cp;

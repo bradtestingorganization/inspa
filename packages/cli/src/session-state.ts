@@ -299,6 +299,12 @@ export async function publicShots(s: Session | undefined, pending?: ReadonlySet<
   };
 }
 
+/** A step's credit (#141) as the API sends it: `{ author }` when it names anyone, else nothing. */
+function withAuthor(c: Session["checkpoints"][number]): { author?: { person?: string; agent?: string; model?: string } } {
+  const author = core.stepAuthor(c);
+  return author ? { author } : {};
+}
+
 /** The public shape of a session in API responses. `files[n]`: root-relative paths step n changed. */
 export function publicSession(s: Session, files?: Array<string[] | undefined>) {
   return {
@@ -317,6 +323,8 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
       ...(c.route ? { route: c.route } : {}),
       ...(c.star ? { star: c.star } : {}),
       ...(c.model ? { model: c.model } : {}),
+      ...withAuthor(c),
+      ...(c.vote ? { vote: { ...c.vote } } : {}),
       ...(typeof c.elapsedMs === "number" ? { elapsedMs: c.elapsedMs } : {}),
       ...(c.direct ? { direct: true } : {}),
       ...(c.timing ? { timing: { ...c.timing } } : {}),
@@ -675,6 +683,9 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     const prompt = opt("prompt", MAX_PROMPT);
     const src = opt("src", 500);
     const route = opt("route", 500);
+    // #141: the outside agent that made the edits (record_step sends its MCP client's name) and its model.
+    const agent = opt("agent", 100);
+    const model = opt("model", 100);
     const s = await ensure().catch((e: unknown) => {
       throw new ActionError(500, "session-failed", (e as Error).message);
     });
@@ -694,6 +705,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       ...(prompt ? { prompt } : {}),
       ...(src ? { src } : {}),
       ...(route ? { route } : {}),
+      ...(agent || model ? { author: { ...(agent ? { agent } : {}), ...(model ? { model } : {}) } } : {}),
     });
     await syncHistory(s);
     return { status: 200, body: { ok: true, files, session: await publicSessionWithFiles(s) } };

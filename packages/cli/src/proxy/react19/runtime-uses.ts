@@ -1,7 +1,7 @@
 /**
  * Every use a module makes of React's JSX runtime, read from the module's code by parsing it (#1704,
  * QA on PR #1773): what the page's React 19 reader needs before it may trust a module version's
- * `jsxDEV` source arguments (packages/vite-plugin/src/overlay/runtime-source/react19/arguments.ts).
+ * `jsxDEV` source arguments (packages/overlay/src/runtime-source/react19/arguments.ts).
  *
  * In JavaScriptCore a JSX call in tail position has no stack frame, so such an element can only be
  * placed by the source argument its `jsxDEV` call carries. The reader uses an argument of a module

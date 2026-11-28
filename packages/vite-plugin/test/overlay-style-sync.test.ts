@@ -3,7 +3,7 @@
 // give is put right. React's props on a node are faked with the key React DOM uses.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientModuleSource } from "../src/index.js";
-import { HOT_UPDATE_EVENT, installStyleSync, reactStyle, syncElementStyle, syncInlineStyles } from "../src/overlay/style-sync.js";
+import { HOT_UPDATE_EVENT, installStyleSync, reactStyle, syncElementStyle, syncInlineStyles } from "@inspa/overlay/style-sync";
 
 const PROPS = "__reactProps$abc123";
 

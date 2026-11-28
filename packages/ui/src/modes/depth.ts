@@ -21,11 +21,16 @@ export interface DepthFlags {
   tokenNames: boolean;
   /** How many takes the omnibar asks for by default: Simple ×3, Pro one result. */
   defaultOptions: 1 | 3;
+  /**
+   * The way out of a session (master doc, "What each depth shows": Leaving): Simple's top bar says "Make it real"
+   * (`MakeItReal`), Pro's keeps Hand off. Both open the same hand-off flow.
+   */
+  leaving: "make-it-real" | "hand-off";
 }
 
 const FLAGS: Readonly<Record<Depth, Readonly<DepthFlags>>> = {
-  simple: { layers: false, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 3 },
-  pro: { layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, defaultOptions: 1 },
+  simple: { layers: false, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 3, leaving: "make-it-real" },
+  pro: { layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, defaultOptions: 1, leaving: "hand-off" },
 };
 
 export function depthFlags(depth: Depth): Readonly<DepthFlags> {

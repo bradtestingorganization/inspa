@@ -38,6 +38,26 @@ import { LEGACY_STATE } from "../legacy-names.js";
 
 export type CheckpointKind = "prompt" | "inspector" | "variant" | "manual" | "text" | "move" | "tokens" | "insert" | "swap" | "duplicate" | "delete" | "component" | "revert";
 
+/**
+ * Who made a step (#141): `@inspa/protocol`'s `StepAuthor` (history.ts), the run record's `author`. Written out here
+ * until core can depend on @inspa/protocol (the tarball packing order in scripts/compat/packages.mjs packs core
+ * first; see #141); the protocol schema is what the API answers are checked against.
+ */
+export interface CheckpointAuthor {
+  /** Who asked: the host's git `user.name` until Cloud identities exist. */
+  person?: string;
+  /** The adapter that ran (`claude`, `openai`, `cursor`, `fake`, or an outside agent's MCP client); none for a direct write. */
+  agent?: string;
+  model?: string;
+}
+
+/** The vote behind a picked option (#141): `@inspa/protocol`'s `StepVote`. The pick got `votes` of the `of` votes cast. */
+export interface CheckpointVote {
+  votes: number;
+  of: number;
+  url?: string;
+}
+
 export interface CheckpointInput {
   kind: CheckpointKind;
   /** The designer's prompt, for `prompt` / `variant` checkpoints (a description of the change for `text`). */
@@ -52,8 +72,19 @@ export interface CheckpointInput {
   summary?: string;
   /** The app route the designer was on when the step was made (#264), e.g. `/invoices?state=empty`. */
   route?: string;
-  /** #524: the model the agent ran on for this step (`default` = the provider's default). */
+  /**
+   * #524: the model the agent ran on for this step (`default` = the provider's default). Kept for steps saved
+   * before `author` (#141): read the model with {@link stepAuthor}, which falls back to it.
+   */
   model?: string;
+  /**
+   * Credit (#141): who asked for the step and which agent made it, the run record's `author`. The session fills
+   * `person` (the host's git `user.name`) when the caller leaves it out; `agent` is the adapter that ran, and
+   * absent for a direct write. Steps saved before #141 have none.
+   */
+  author?: CheckpointAuthor;
+  /** The vote behind a picked option, when the Cloud vote attached one (#141). */
+  vote?: CheckpointVote;
   /** #524: how long the agent took for this step, in ms. */
   elapsedMs?: number;
   /**
@@ -407,6 +438,35 @@ async function save(s: Session): Promise<void> {
   }
 }
 
+/**
+ * The person a step is credited to (#141): the host's git `user.name` in `root` (repo, then global config), until
+ * Cloud identities exist. Undefined when none is set.
+ */
+export async function hostPerson(root: string): Promise<string | undefined> {
+  try {
+    return (await gitText(root, ["config", "user.name"])) || undefined;
+  } catch {
+    return undefined; // not set: git config exits 1
+  }
+}
+
+/** `input` with `author.person` filled from the host when the caller did not name one. */
+async function credited(root: string, input: CheckpointInput): Promise<CheckpointInput> {
+  if (input.author?.person) return input;
+  const person = await hostPerson(root);
+  return person ? { ...input, author: { ...input.author, person } } : input;
+}
+
+/**
+ * A step's credit (#141): its `author`, with the model read from the older top-level `model` for steps saved
+ * before `author` existed. Undefined when the step names nobody.
+ */
+export function stepAuthor(c: Pick<CheckpointInput, "author" | "model">): CheckpointAuthor | undefined {
+  const model = c.author?.model ?? c.model;
+  const out: CheckpointAuthor = { ...c.author, ...(model ? { model } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
 function message(n: number, c: CheckpointInput): string {
   const what = c.summary ?? c.prompt ?? "";
   return `inspa checkpoint ${n}: ${c.kind}${what ? ` - ${what}` : ""}`;
@@ -553,7 +613,8 @@ export async function listSessions(root: string): Promise<Session[]> {
  * Record the current working tree as a new checkpoint after the current one. After
  * an undo, this drops the redo tail (like an editor). Returns the new checkpoint.
  */
-export async function checkpoint(s: Session, input: CheckpointInput): Promise<Checkpoint> {
+export async function checkpoint(s: Session, step: CheckpointInput): Promise<Checkpoint> {
+  const input = await credited(s.root, step);
   const parent = shaOf(s.checkpoints, s.cur);
   const n = s.cur + 1;
   const sha = await commitTree(s.root, await worktreeTree(s.root, parent), parent, message(n, input));
@@ -572,7 +633,8 @@ export async function checkpoint(s: Session, input: CheckpointInput): Promise<Ch
  * before an agent wrote over them). Returns undefined, and records nothing, when that tree is the
  * current checkpoint's.
  */
-export async function checkpointAs(s: Session, input: CheckpointInput, files: ReadonlyMap<string, string | null>): Promise<Checkpoint | undefined> {
+export async function checkpointAs(s: Session, step: CheckpointInput, files: ReadonlyMap<string, string | null>): Promise<Checkpoint | undefined> {
+  const input = await credited(s.root, step);
   const parent = shaOf(s.checkpoints, s.cur);
   const repo = await repoOf(s.root);
   const onDisk = await worktreeTree(s.root, parent);
@@ -835,8 +897,9 @@ function patchPaths(patch: Buffer): string[] {
  *
  * Like {@link checkpoint}, this drops the redo tail after an undo. Returns the new checkpoint.
  */
-export async function applyStep(s: Session, patch: Buffer, input: CheckpointInput): Promise<Checkpoint> {
+export async function applyStep(s: Session, patch: Buffer, step: CheckpointInput): Promise<Checkpoint> {
   if (!patch.length) throw new Error("Nothing to apply: that option didn't change any files.");
+  const input = await credited(s.root, step);
   const repo = await repoOf(s.root);
   const cur = shaOf(s.checkpoints, s.cur);
   const tree = await worktreeTree(s.root, cur);
@@ -882,7 +945,8 @@ export async function applyStep(s: Session, patch: Buffer, input: CheckpointInpu
  * {@link SessionConflictError} naming the files, and nothing (files or session) changes. When the
  * changes are already gone from the current files it throws an `Error` and changes nothing.
  */
-export async function revertSteps(s: Session, steps: number[], input: CheckpointInput): Promise<Checkpoint> {
+export async function revertSteps(s: Session, steps: number[], step: CheckpointInput): Promise<Checkpoint> {
+  const input = await credited(s.root, step);
   const todo = [...new Set(steps)].sort((a, b) => b - a);
   if (!todo.length) throw new RangeError("Pick at least one step to undo.");
   for (const n of todo) {

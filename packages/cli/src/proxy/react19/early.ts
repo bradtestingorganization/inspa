@@ -5,7 +5,7 @@
  * It is a classic, parser-blocking `<script src="/__inspa/early.js">`, injected in front of the
  * overlay's module script. Module scripts are deferred, so this one runs before React and before
  * the app's first module. Its whole body is `installCapture` from the overlay
- * (packages/vite-plugin/src/overlay/runtime-source/react19/capture.ts), called with `window`:
+ * (packages/overlay/src/runtime-source/react19/capture.ts), called with `window`:
  * it wraps `jsxDEV` when ./vite-runtime.ts hands it the runtime, and lifts React's cap on stacks.
  *
  * The function is taken from the built overlay modules the proxy already serves (`overlayDir`),

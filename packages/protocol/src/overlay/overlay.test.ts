@@ -351,6 +351,23 @@ describe("every message", () => {
     expect(HotUpdateMessageSchema.parse({ type: "inspa:hot-update", version })).toEqual({ type: "inspa:hot-update", version });
   });
 
+  it("carries a teammate's selection (#63): src, which element with it, and the chip's name", () => {
+    const msg = {
+      type: "inspa:peer-selections",
+      version,
+      selections: [
+        { id: "u1", name: "Maya", color: "#0e9f6e", src: "src/StatCard.tsx:4:5", n: 1, label: "StatCard" },
+        { id: "u2", name: "Dev", color: "#0e7490", src: "src/App.tsx:9:3" },
+      ],
+    };
+    expect(PresenceToOverlayMessageSchema.parse(JSON.parse(JSON.stringify(msg)))).toEqual(msg);
+    expect(UiToOverlayMessageSchema.parse(msg)).toEqual(msg);
+    const ok = (sel: Record<string, unknown>) => UiToOverlayMessageSchema.safeParse({ ...msg, selections: [sel] }).success;
+    expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e" })).toBe(false);
+    expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e", src: "src/A.tsx:1:1", n: -1 })).toBe(false);
+    expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e", src: "src/A.tsx:1:1", n: 0.5 })).toBe(false);
+  });
+
   it("checks a dropped File only as a File", () => {
     const file = new File(["x"], "logo.png", { type: "image/png" });
     expect(CanvasToUiMessageSchema.parse({ type: "inspa:file-drop", version, file }).type).toBe("inspa:file-drop");

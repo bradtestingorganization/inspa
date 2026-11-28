@@ -1,34 +1,34 @@
-/* The main menu (the live mark's popover) and the designer controls in the dock. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* The main menu (the live mark's popover) and the designer controls in the dock. Moved from ink-v8.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* The live mark's popover is the main menu (Ink v8): the status, then the command menu and the shortcuts. */
-.ip-live-pop-menu { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--ip-space-4)); padding-top: var(--ip-space-4); border-top: 1px solid var(--ip-border); }
+.ip-live-pop-menu { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--space-4)); padding-top: var(--space-4); border-top: 1px solid var(--line); }
 .ip-live-pop-item {
-  display: flex; align-items: center; gap: var(--ip-space-8); width: 100%; height: var(--ip-row); padding: 0 var(--ip-space-8);
-  font: inherit; color: var(--ip-text); text-align: left; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer;
+  display: flex; align-items: center; gap: var(--space-8); width: 100%; height: var(--row); padding: 0 var(--space-8);
+  font: inherit; color: var(--ink); text-align: left; background: none; border: 0; border-radius: var(--r-2); cursor: pointer;
 }
 .ip-live-pop-item:hover { background: var(--ip-hover); }
 .ip-live-pop-item:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
-.ip-live-pop-item > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-text-2); }
+.ip-live-pop-item > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ink-2); }
 .ip-live-pop-item > span { flex: 1 1 auto; }
-.ip-live-pop-item > .ip-kbd { color: var(--ip-muted); }
+.ip-live-pop-item > .ip-kbd { color: var(--muted); }
 
 /* Designer controls (Ink v8, §12.7): the agent menu in the dock, which opens upwards, and the House rules dialog. */
-.ip-dock .ip-menu-pop { top: auto; bottom: calc(100% + var(--ip-space-8)); }
-.ip-menu-trigger.ip-leash { justify-content: center; width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; color: var(--ip-text-2); }
-.ip-menu-trigger.ip-leash > svg:first-of-type { width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-text-2); }
-.ip-leash-pop { display: flex; flex-direction: column; gap: var(--ip-space-2); width: 280px; padding: var(--ip-space-4); white-space: normal; }
-.ip-leash-pop .ip-menu-label { margin: 0; padding: var(--ip-space-4) var(--ip-space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-muted); }
-.ip-menu-pop .ip-seg .ip-toggle.ip-leash-scope { flex-direction: column; align-items: flex-start; gap: 0; height: auto; padding: var(--ip-space-6) var(--ip-space-8); text-align: left; }
-.ip-leash-line { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
-.ip-leash-check { display: flex; align-items: center; gap: var(--ip-space-8); height: var(--ip-row); padding: 0 var(--ip-space-8); cursor: pointer; }
-.ip-leash-locks { display: flex; align-items: center; justify-content: space-between; gap: var(--ip-space-8); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-dock .ip-menu-pop { top: auto; bottom: calc(100% + var(--space-8)); }
+.ip-menu-trigger.ip-leash { justify-content: center; width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; color: var(--ink-2); }
+.ip-menu-trigger.ip-leash > svg:first-of-type { width: var(--ip-icon); height: var(--ip-icon); color: var(--ink-2); }
+.ip-leash-pop { display: flex; flex-direction: column; gap: var(--ip-space-2); width: 280px; padding: var(--space-4); white-space: normal; }
+.ip-leash-pop .ip-menu-label { margin: 0; padding: var(--space-4) var(--space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--muted); }
+.ip-menu-pop .ip-seg .ip-toggle.ip-leash-scope { flex-direction: column; align-items: flex-start; gap: 0; height: auto; padding: var(--ip-space-6) var(--space-8); text-align: left; }
+.ip-leash-line { font-size: var(--ip-fs-xs); color: var(--ink-2); }
+.ip-leash-check { display: flex; align-items: center; gap: var(--space-8); height: var(--row); padding: 0 var(--space-8); cursor: pointer; }
+.ip-leash-locks { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding: 0 var(--space-8); font-size: var(--ip-fs-xs); color: var(--muted); }
 .ip-leash-pop .ip-live-pop-item:disabled { opacity: 0.4; cursor: default; }
-.ip-rules-dialog { width: min(520px, calc(100vw - var(--ip-space-32))); }
+.ip-rules-dialog { width: min(520px, calc(100vw - var(--space-32))); }
 .ip-rules-text.ip-rules-text { width: 100%; min-height: 160px; font-family: var(--ip-mono); font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); resize: vertical; /* allow-mono: code -- the rules file, Markdown */ }
-.ip-rules-error { margin: 0; color: var(--ip-danger); }
-.ip-rules-actions { display: flex; justify-content: flex-end; gap: var(--ip-space-8); }
-.ip-keep-strip { gap: var(--ip-space-8); }
+.ip-rules-error { margin: 0; color: var(--danger); }
+.ip-rules-actions { display: flex; justify-content: flex-end; gap: var(--space-8); }
+.ip-keep-strip { gap: var(--space-8); }
 /* A resolved note (Review, Ink v8) stays, quieter, and leaves the handoff PR. */
-.ip-dnote[data-resolved] .ip-dnote-text { color: var(--ip-text-2); text-decoration: line-through; }
+.ip-dnote[data-resolved] .ip-dnote-text { color: var(--ink-2); text-decoration: line-through; }
 /* The chrome theme in the main menu (Ink v8, §12.8). */
-.ip-live-pop-theme { display: flex; align-items: center; justify-content: space-between; gap: var(--ip-space-8); padding-top: var(--ip-space-6); border-top: 1px solid var(--ip-border); color: var(--ip-text-2); }
-.ip-live-pop-theme .ip-seg .ip-toggle { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); }
+.ip-live-pop-theme { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); padding-top: var(--ip-space-6); border-top: 1px solid var(--line); color: var(--ink-2); }
+.ip-live-pop-theme .ip-seg .ip-toggle { min-height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-xs); }

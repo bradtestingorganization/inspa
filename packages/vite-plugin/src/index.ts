@@ -6,16 +6,17 @@
  *   plugins: [react(), inspa()]
  */
 import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createFilter, normalizePath, type FilterPattern, type HtmlTagDescriptor, type Plugin } from "vite";
 import { importBare, moduleCode } from "./codegen.js";
 import { previewDecision, previewLogLine } from "./preview-env.js";
 import { stampJsx } from "./transform.js";
-import { pluginRevStatement } from "./overlay/runtime-source/plugin-revs.js";
+import { pluginRevStatement } from "@inspa/overlay/runtime-source/plugin-revs";
 import { injectClientIntoHtml } from "./ssr-html.js";
-import { HOT_UPDATE_MESSAGE, parseDataStates, PROTOCOL_VERSION, type DataStates } from "./overlay/protocol.js";
-import { HOT_UPDATE_EVENT } from "./overlay/style-sync.js";
+import { watchTrailingChanges } from "./trailing-change.js";
+import { HOT_UPDATE_MESSAGE, parseDataStates, PROTOCOL_VERSION, type DataStates } from "@inspa/overlay/protocol";
+import { HOT_UPDATE_EVENT } from "@inspa/overlay/style-sync";
 import {
   type ComponentHarnessOptions,
   HARNESS_MODULE,
@@ -94,18 +95,22 @@ const RESOLVED_CLIENT_ID = "\0inspa:client";
 const RESOLVED_HARNESS_PREFIX = "\0inspa:harness";
 const RESOLVED_PROTO_PREFIX = "\0inspa:proto";
 const RESOLVED_PROPOSAL_PREFIX = "\0inspa:proposal";
-/** The hover/select overlay (./overlay/client.ts), imported by the client module. */
+/** The hover/select overlay (@inspa/overlay's client), imported by the client module. */
 export const OVERLAY_VIRTUAL_ID = "virtual:inspa/overlay";
-/** Waits for React to hydrate `document` before the overlay adds its layer (./overlay/hydration.ts, #1630). */
+/** Waits for React to hydrate `document` before the overlay adds its layer (@inspa/overlay's hydration.ts, #1630). */
 export const HYDRATION_VIRTUAL_ID = "virtual:inspa/hydration";
 
-/** Absolute path of the overlay client: `dist/overlay/client.js` when built, the `.ts` source under tests. */
+/**
+ * Absolute path of the overlay client, in @inspa/overlay (#140): its `dist/client.js` when built, the `.ts` source in a
+ * workspace without a build.
+ */
 export function overlayEntry(): string {
-  const js = fileURLToPath(new URL("./overlay/client.js", import.meta.url));
-  return existsSync(js) ? js : js.replace(/\.js$/, ".ts");
+  const dir = path.dirname(createRequire(import.meta.url).resolve("@inspa/overlay/package.json"));
+  const js = path.join(dir, "dist", "client.js");
+  return existsSync(js) ? js : path.join(dir, "src", "client.ts");
 }
 
-/** The file name of the overlay bundled into one module, next to `client.js` (scripts/build-dist.mjs). */
+/** The file name of the overlay bundled into one module, next to `client.js` (@inspa/overlay's scripts/build-dist.mjs). */
 export const OVERLAY_BUNDLE = "client.bundle.js";
 
 /**
@@ -273,6 +278,11 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
     },
 
     configureServer(server) {
+      // #109: a change the watcher's throttle drops (a second write within 50 ms) still hot-reloads (./trailing-change.ts).
+      if (enabled) {
+        const stopTrailing = watchTrailingChanges(server.watcher);
+        server.httpServer?.once("close", stopTrailing);
+      }
       // Server-rendered pages (#1631): React Router 7, Remix and the like render the document
       // themselves and never call transformIndexHtml, so the client tag is put into their HTML here.
       if (enabled && options.injectClient !== false) {

@@ -1,29 +1,40 @@
-/* The live mark: the small orb that is the agent's status, and the popover it opens. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
-/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
-@property --ip-live-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+/* The live mark: the inspa mark is the agent's status, and the popover it opens. Moved from ink.css (#26); the orb became the logo in #133. */
 
-/* ---------- The live mark: a small orb that is the agent's status (§10.4, Ink v8). Blue at rest, the one blue thing
-   with nothing selected; while the agent works the core turns the spark's cyan and a comet runs round a ring. ---------- */
-.ip-live { position: relative; display: inline-block; flex: none; width: var(--ip-icon); height: var(--ip-icon); }
-.ip-live::before { content: ""; position: absolute; inset: 22%; border-radius: var(--ip-radius-full); background: var(--ip-accent); box-shadow: 0 0 0 2px var(--ip-accent-soft); }
+/* ---------- The live mark (#133, master doc › DS-Canvas › The live mark): the framed spiral in ink at rest; while an
+   agent works the spiral winds in the spark colours, then settles back to ink. The frame is the brand's small cut
+   (brand/inspa-mark-small.svg, the cut for 16 to 32 px) on ::before, and it never moves; its blue is the selection frame
+   only, so nothing else here is blue. The spiral is ::after, a mask over a colour, turning about the frame's centre
+   (50, 50 in the 14.5–89.5 viewBox of assets/live-mark/). ---------- */
+.ip-live {
+  --ip-live-frame: url("./assets/live-mark/frame.svg");
+  position: relative; display: inline-block; flex: none; width: var(--ip-icon); height: var(--ip-icon);
+}
+.ip-live::before, .ip-live::after { content: ""; position: absolute; inset: 0; }
+.ip-live::before { background: var(--ip-live-frame) center / contain no-repeat; }
 .ip-live::after {
-  content: ""; display: none; position: absolute; inset: 0; border-radius: var(--ip-radius-full);
-  background: conic-gradient(from var(--ip-live-angle), transparent 0 50%, color-mix(in srgb, var(--ip-spark-1) 50%, transparent) 70%, var(--ip-spark-2) 90%, white 95%, transparent 96%);
-  -webkit-mask: radial-gradient(circle, transparent 54%, var(--ip-text) 57%); mask: radial-gradient(circle, transparent 54%, var(--ip-text) 57%);
+  background: var(--ip-text); transform-origin: 47.333% 47.333%;
+  -webkit-mask: url("./assets/live-mark/spiral.svg") center / contain no-repeat; mask: url("./assets/live-mark/spiral.svg") center / contain no-repeat;
 }
-.ip-live[data-state="busy"]::before { inset: 32%; background: var(--ip-spark-2); box-shadow: none; }
-.ip-live[data-state="busy"]::after { display: block; }
-.ip-live[data-state="warn"]::before { background: var(--ip-warn); box-shadow: 0 0 0 2px var(--ip-warn-soft); }
-.ip-live[data-state="unknown"]::before { background: var(--ip-border-strong); box-shadow: none; }
-/* Failed (#1508): the orb in --ip-danger, and still. It has no rule in the motion block below: a failure waits for you. */
-.ip-live[data-state="error"]::before, .ip-live[data-state="error"]::after { background: var(--ip-danger); }
-.ip-live[data-state="error"]::before { box-shadow: 0 0 0 2px var(--ip-danger-soft); }
-.ip-live[data-state="error"]::after { display: none; }
+/* Dark (DS-Dark › Logo and icons): the on-dark art, a warm-white frame behind and the lifted blue; the spiral's ink and
+   spark stops come from the dark tokens. Follows the OS unless the chrome theme is pinned (theme-force.css). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ip-live { --ip-live-frame: url("./assets/live-mark/frame-on-dark.svg"); }
+}
+:root[data-theme="dark"] .ip-live { --ip-live-frame: url("./assets/live-mark/frame-on-dark.svg"); }
+/* Working: the spark gradient laid across the spiral itself (it spans 25% to 70% of the mark's diagonal). */
+.ip-live[data-state="busy"]::after { background: linear-gradient(135deg, var(--ip-spark-1) 25%, var(--ip-spark-2) 47%, var(--ip-spark-3) 70%); }
+.ip-live[data-state="warn"]::after { background: var(--ip-warn); }
+.ip-live[data-state="unknown"]::before { opacity: 0.4; }
+.ip-live[data-state="unknown"]::after { background: var(--ip-border-strong); }
+/* Failed (#1508): the spiral in --ip-danger, and still. It has no rule in the motion block below: a failure waits for you. */
+.ip-live[data-state="error"]::after { background: var(--ip-danger); }
 .ip-live--lg { width: 28px; height: 28px; }
+/* POL-Motion › Agent working: the logo's spiral turns, one turn per 1.6 s loop, linear, transform only. Reduced motion
+   keeps the spark spiral, still: the meaning stays, the movement goes. */
 @media (prefers-reduced-motion: no-preference) {
-  .ip-live[data-state="busy"]::after { animation: ip-chase 1s linear infinite; }
+  .ip-live[data-state="busy"]::after { animation: ip-wind 1.6s linear infinite; }
 }
-@keyframes ip-chase { to { --ip-live-angle: 360deg; } }
+@keyframes ip-wind { to { transform: rotate(360deg); } }
 
 /* The live mark opens the agent's status (§10.4). */
 .ip-menu-trigger.ip-live-btn { width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; justify-content: center; }
@@ -34,10 +45,3 @@
 .ip-live-pop-row > span:first-child { flex: 1 1 0; min-width: 0; color: var(--ip-text); }
 .ip-live-pop-url > span:first-child { color: var(--ip-text-2); }
 .ip-live-pop-url code { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); overflow: hidden; text-overflow: ellipsis; }
-
-/* ---------- Pending states and the comet (Ink v8, change list I1–I6). No checker anywhere something is pending. ---------- */
-/* I5: the orb runs the same comet while busy; its core breathes in four steps (the prototype's v4 and v8 timings). */
-@media (prefers-reduced-motion: no-preference) {
-  .ip-live[data-state="busy"]::before { animation: ip-breathe 960ms steps(4) infinite; }
-}
-@keyframes ip-breathe { 50% { transform: scale(0.7); } }

@@ -36,5 +36,8 @@
     "@inspa/core": "0.2.0",
     "@inspa/ui": "0.2.0",
     "@modelcontextprotocol/sdk": "1.32.2"
+  },
+  "devDependencies": {
+    "@inspa/overlay": "0.2.0"
   }
 }

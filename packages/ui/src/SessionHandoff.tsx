@@ -51,6 +51,7 @@ import { DiffDialog } from "./DiffViewer.js";
 import { HandoffCheck } from "./HandoffCheck.js";
 import { elementChip, stepTitle } from "./History.js";
 import { handedOffInfo, SessionPrStatus, type PrStatusInfo } from "./PrStatusCard.js";
+import { leavingCopy, useDepthFlags } from "./modes/index.js"; // Simple's sheet says Make it real, with no paths (#136)
 
 export interface SessionHandoffSheetProps {
   session: SessionInfo;
@@ -201,6 +202,8 @@ export function SessionHandoffSheet({
   leftOut,
 }: SessionHandoffSheetProps) {
   const sessionId = session.id;
+  const { leaving, filePaths, diff: showDiff } = useDepthFlags();
+  const copy = leavingCopy(leaving);
   const readPrStatus = useMemo(() => (onLoadPrStatus ? () => onLoadPrStatus(sessionId) : null), [onLoadPrStatus, sessionId]);
   const [protos, setProtos] = useState<ProtoRow[]>([]);
   useEffect(() => {
@@ -308,10 +311,12 @@ export function SessionHandoffSheet({
 
   return (
     <div className="ip-compare-backdrop" onClick={(e) => e.target === e.currentTarget && !pending && onClose()}>
-      <section className="ip-compare ip-sheet" role="dialog" aria-modal="true" aria-label="Hand off this session" data-testid="session-handoff">
+      <section className="ip-compare ip-sheet" role="dialog" aria-modal="true" aria-label={copy.dialogLabel} data-testid="session-handoff">
         <div className="ip-compare-bar">
           <strong className="ip-compare-title" data-testid="handoff-title">
-            {state.kind === "done" ? (compareLink(state.result) ? "Branch pushed" : "Handed off") : `Hand off ${ticked} ${ticked === 1 ? "change" : "changes"}`}
+            {state.kind === "done"
+              ? copy.doneTitle(compareLink(state.result) ? "pushed" : state.result.handoff.prUrl ? "pr" : "kept")
+              : copy.title(ticked)}
             <span className="ip-sheet-session"> · {session.name}</span>
           </strong>
           <button type="button" className="ip-compare-close" onClick={onClose} disabled={pending} aria-label="Close">
@@ -342,9 +347,7 @@ export function SessionHandoffSheet({
           <>
             {/* #1510: a session that was handed off before shows where its PR stands. Nothing is drawn for a draft. */}
             {readPrStatus && <SessionPrStatus key="before" load={readPrStatus} />}
-            <p className="ip-note">
-              One branch and a draft PR with every ticked step. Your files and the session stay as they are.
-            </p>
+            <p className="ip-note">{copy.note}</p>
             {/* The design check comes first (ui-revamp §10.5): what is on system, before what is sent. */}
             {onLoadCheck && ticked > 0 && (
               <HandoffCheck
@@ -364,7 +367,7 @@ export function SessionHandoffSheet({
             <fieldset className="ip-sheet-steps" disabled={pending}>
               <legend>Steps</legend>
               {steps.map((s) => {
-                const chip = elementChip(s);
+                const chip = elementChip(s, filePaths);
                 return (
                   <label key={s.n} className="ip-sheet-step" data-testid={`handoff-step-${s.n}`}>
                     <input type="checkbox" checked={!unticked.has(s.n)} onChange={() => toggle(s.n)} />
@@ -376,33 +379,35 @@ export function SessionHandoffSheet({
                 );
               })}
             </fieldset>
-            <div className="ip-sheet-files" data-testid="handoff-files">
-              <div className="ip-sheet-files-head">
-                <strong>Files</strong>
-                {onLoadDiff && (
-                  <button
-                    type="button"
-                    className="ip-result-view"
-                    data-testid="handoff-view-diff"
-                    disabled={pending || ticked === 0 || diff.kind === "loading"}
-                    onClick={() => void viewDiff()}
-                  >
-                    {diff.kind === "loading" ? "Loading diff…" : "View diff"}
-                  </button>
+            {filePaths && (
+              <div className="ip-sheet-files" data-testid="handoff-files">
+                <div className="ip-sheet-files-head">
+                  <strong>Files</strong>
+                  {onLoadDiff && showDiff && (
+                    <button
+                      type="button"
+                      className="ip-result-view"
+                      data-testid="handoff-view-diff"
+                      disabled={pending || ticked === 0 || diff.kind === "loading"}
+                      onClick={() => void viewDiff()}
+                    >
+                      {diff.kind === "loading" ? "Loading diff…" : "View diff"}
+                    </button>
+                  )}
+                </div>
+                {files.length ? (
+                  <ul>
+                    {files.map((f) => (
+                      <li key={f}>
+                        <code>{f}</code>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="ip-note">No files listed for the ticked steps.</p>
                 )}
               </div>
-              {files.length ? (
-                <ul>
-                  {files.map((f) => (
-                    <li key={f}>
-                      <code>{f}</code>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="ip-note">No files listed for the ticked steps.</p>
-              )}
-            </div>
+            )}
             {protos.length > 0 && (
               <fieldset className="ip-sheet-steps" disabled={pending} data-testid="handoff-prototypes">
                 <legend>New screens</legend>
@@ -450,11 +455,12 @@ export function SessionHandoffSheet({
                     />
                     <span>
                       <span className="ip-sheet-step-n">{note.n}.</span> {note.text}
-                      <code className="ip-chip ip-sheet-chip">
-                        {note.component ? `${note.component} · ` : ""}
-                        {noteWhere(note.src)}
-                        {note.detached ? " (detached)" : ""}
-                      </code>
+                      {(filePaths || note.component || note.detached) && (
+                        <code className="ip-chip ip-sheet-chip">
+                          {filePaths ? `${note.component ? `${note.component} · ` : ""}${noteWhere(note.src)}` : elementChip(note, false)}
+                          {note.detached ? " (detached)" : ""}
+                        </code>
+                      )}
                     </span>
                   </label>
                 ))}
@@ -478,7 +484,7 @@ export function SessionHandoffSheet({
             {state.kind === "error" && (
               <div className="ip-warning" role="alert" data-testid="session-handoff-error" data-conflict={state.conflict || undefined}>
                 <p>{state.message}</p>
-                {state.files && (
+                {state.files && filePaths && (
                   <ul>
                     {state.files.map((f) => (
                       <li key={f}>
@@ -503,8 +509,8 @@ export function SessionHandoffSheet({
                 disabled={pending || ticked === 0}
                 onClick={() => void submit()}
               >
-                <Icon name="pr" />
-                {pending ? "Handing off…" : "Hand off"}
+                {leaving === "hand-off" && <Icon name="pr" />}
+                {pending ? copy.pending : copy.submit}
               </button>
             </div>
           </>

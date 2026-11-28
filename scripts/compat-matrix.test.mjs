@@ -457,8 +457,9 @@ describe("report.mjs --trend", () => {
   it("is asked for by its own flags; without them report.mjs is the table it always was", () => {
     expect(isTrendRun(["some/dir"])).toBe(false);
     expect(isTrendRun([])).toBe(false);
-    for (const flag of ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips"]) expect(isTrendRun(["dir", flag]), flag).toBe(true);
-    expect(parseTrendArgs(["d", "--trend", "--previous", "p", "--budgets", "b", "--summary", "s", "--regressions", "r", "--flips", "f"])).toEqual({ dir: "d", previous: "p", budgets: "b", summary: "s", regressions: "r", flips: "f", dryRun: false });
+    for (const flag of ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate"]) expect(isTrendRun(["dir", flag]), flag).toBe(true);
+    expect(parseTrendArgs(["d", "--trend", "--previous", "p", "--budgets", "b", "--summary", "s", "--regressions", "r", "--flips", "f"])).toEqual({ dir: "d", previous: "p", budgets: "b", summary: "s", regressions: "r", flips: "f", issues: null, gate: null, dryRun: false });
+    expect(parseTrendArgs(["d", "--issues", "i.json", "--gate", "g.md"])).toMatchObject({ issues: "i.json", gate: "g.md" });
     expect(() => parseTrendArgs(["--previous"])).toThrow(/--previous needs a value/);
     expect(() => parseTrendArgs(["--nope"])).toThrow(/unknown option --nope/);
     expect(() => parseTrendArgs(["a", "b"])).toThrow(/one results folder/);
@@ -1171,7 +1172,7 @@ describe("the workflow", () => {
     expect(job("matrix")).toMatch(/ref: main\n\s+path: \.compat-judge\n\s+sparse-checkout: scripts\/compat\n\s+persist-credentials: false/);
     const table = stepScript("the table, against the budgets and the last run");
     expect(table).toContain('JUDGE="$GITHUB_WORKSPACE/.compat-judge/scripts/compat"');
-    expect(table).toMatch(/node "\$JUDGE\/report\.mjs" "\$OUT" --trend --budgets "\$JUDGE\/budgets\.json" --previous "\$PREV" \\\n\s+--summary "\$GITHUB_STEP_SUMMARY" --regressions "\$OUT\/regressions\.md" --flips "\$OUT\/flips\.md"/);
+    expect(table).toMatch(/node "\$JUDGE\/report\.mjs" "\$OUT" --trend --budgets "\$JUDGE\/budgets\.json" --previous "\$PREV" \\\n\s+--summary "\$GITHUB_STEP_SUMMARY" --regressions "\$OUT\/regressions\.md" --flips "\$OUT\/flips\.md" \\\n\s+--issues "\$ISSUES" --gate "\$OUT\/electron-gate\.md"/);
     expect(job("matrix")).toMatch(/- name: the table, against the budgets and the last run\n\s+if: always\(\) && steps\.plan\.outcome == 'success'\n/);
     for (const flag of ["--summary", "--regressions", "--flips"]) expect(parseTrendArgs(["d", flag, "x"])).toBeTruthy();
     expect(parseArgs(["--out", "o", "--budget-min", "140", "--changed-file", "c", "--dry-run"]).budgetMs).toBe(140 * 60_000);
