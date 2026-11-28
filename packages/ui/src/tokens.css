@@ -362,6 +362,11 @@
     --warn-soft: rgba(245, 184, 74, 0.14);
     --danger: #ff6b5c;
     --danger-soft: rgba(255, 107, 92, 0.14);
+    /* --live and --note had no dark values, so the "here now" label and the note badge stayed light-theme colours on
+       a dark ground (#132). These are the master doc's DS-Dark values for the two. */
+    --live: #34d399;
+    --note: #fb923c;
+    --note-soft: rgba(251, 146, 60, 0.14);
     --component: #a78bfa;
     --sh-1: 0 1px 2px rgba(0, 0, 0, 0.5);
     --sh-2: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 8px 24px rgba(0, 0, 0, 0.5);

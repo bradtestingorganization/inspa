@@ -104,13 +104,14 @@ const PRIMARY = ".ip-handoff, .ip-submit, .ip-pick, .ip-replace-apply";
 /**
  * The only rules allowed to paint a gradient (https://inspa.app/docs/design-system.html, "Where accents may appear").
  * The logo mark draws its handles with gradients; the Hand off shimmer is the one Y2K moment; the image picker
- * checkerboard and the pending-tile stripes are neutral patterns, not colour.
+ * checkerboard, the pending-tile stripes and the Scratch badge's hatch (fill and paper, #132) are neutral patterns, not colour.
  */
 const GRADIENT_ALLOWED = [
   /^\.ip-logo-mark$/,
   /\.ip-sheet-result:has\(\[data-testid="pr-url"\]\)::after/,
   /^\.ip-image-choice img$/,
   /^\.ip-tile-preview--pending$/,
+  /^\.ip-kit-badge--scratch$/,
 ];
 
 /** Stylesheets the gradient check has never read, each with why. Only ever shrinks; a new stylesheet is not added here. */
