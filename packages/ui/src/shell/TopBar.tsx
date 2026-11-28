@@ -42,6 +42,11 @@ export interface TopBarProps {
   };
   /** The last part of the breadcrumb: the selected element or component. */
   selectionLabel?: string | undefined;
+  /**
+   * The selection already has a step in this session (#149, `selectionEdited`): an "Edited" badge after the
+   * breadcrumb. It goes when Undo steps back past those steps.
+   */
+  edited?: boolean | undefined;
   /** How many changes Hand off will send (the session's steps). */
   changeCount?: number | undefined;
   /** Hand off: a picked option (board ready) or the session's steps. */
@@ -254,6 +259,16 @@ export function TopBar(p: TopBarProps) {
           {crumb.screen}
           <Icon name="chevron-down" />
         </button>
+        {/* Master doc › C04 Inspect: the selection's source already has a change in this session (#149). */}
+        {p.edited && (
+          <span
+            className="ip-crumb-badge ip-edited-badge"
+            data-testid="edited-badge"
+            title={`${p.selectionLabel ?? "The selection"} has changes in this session. Undo takes them back.`}
+          >
+            Edited
+          </span>
+        )}
       </nav>
       <span className="ip-topbar-spacer" />
       <DepthSwitch />
