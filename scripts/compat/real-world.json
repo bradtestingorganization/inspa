@@ -1,0 +1,96 @@
+{
+  "$comment": "Real-world apps the compat harness runs beside the fixtures (#229). Never vendored: `node scripts/compat/matrix.mjs --real-world <name>` fetches `sha` into INSPA_COMPAT_CACHE. Licence, framework and lockfile were read from each repo at its sha on 2026-11-28. `verified` turns true only once the harness has run the app green at that sha. Bump the shas monthly, in a PR of their own.",
+  "schemaVersion": 1,
+  "apps": [
+    {
+      "name": "excalidraw",
+      "repo": "https://github.com/excalidraw/excalidraw",
+      "sha": "f4e5226a3d84d51758e5967c23674f3671c11ea5",
+      "licence": "MIT",
+      "framework": "vite-react",
+      "packageManager": "yarn",
+      "lockfile": "yarn.lock",
+      "install": ["npx", "--yes", "yarn@1.22.22", "install", "--frozen-lockfile", "--ignore-scripts"],
+      "dev": ["npx", "--yes", "yarn@1.22.22", "start"],
+      "routes": ["/"],
+      "verified": false
+    },
+    {
+      "name": "epic-stack",
+      "$comment": "React Router 7. Dev runs with MOCKS=true (MSW stands in for the email and GitHub services); the SQLite database comes from the repo's own migrations.",
+      "repo": "https://github.com/epicweb-dev/epic-stack",
+      "sha": "893610db76127fb5a5f1ffa786bee6b050637429",
+      "licence": "MIT",
+      "framework": "react-router7",
+      "packageManager": "npm",
+      "lockfile": "package-lock.json",
+      "install": ["npm", "ci", "--no-audit", "--no-fund"],
+      "setup": [
+        ["cp", ".env.example", ".env"],
+        ["npx", "prisma", "migrate", "deploy"],
+        ["npx", "prisma", "generate", "--sql"]
+      ],
+      "dev": ["npm", "run", "dev"],
+      "routes": ["/", "/login"],
+      "verified": false
+    },
+    {
+      "name": "tanstack-start-basic",
+      "$comment": "examples/react/start-basic of the TanStack Router monorepo. The example has no lockfile of its own (the monorepo's is pnpm workspaces), so its install is not reproducible.",
+      "repo": "https://github.com/TanStack/router",
+      "sha": "10b22c276ea785fcc9cc051011a4a1541ec2d0b4",
+      "licence": "MIT",
+      "framework": "tanstack-start",
+      "dir": "examples/react/start-basic",
+      "packageManager": "npm",
+      "lockfile": null,
+      "install": ["npm", "install", "--no-audit", "--no-fund"],
+      "dev": ["npm", "run", "dev"],
+      "routes": ["/", "/posts"],
+      "verified": false
+    },
+    {
+      "name": "astro-framework-react",
+      "$comment": "examples/framework-react of the Astro monorepo: React islands in Astro pages. No lockfile of its own.",
+      "repo": "https://github.com/withastro/astro",
+      "sha": "d5af08b89ffd1dd0bafe6eb08be8cb7d821a021b",
+      "licence": "MIT",
+      "framework": "astro-react",
+      "dir": "examples/framework-react",
+      "packageManager": "npm",
+      "lockfile": null,
+      "install": ["npm", "install", "--no-audit", "--no-fund"],
+      "dev": ["npm", "run", "dev"],
+      "routes": ["/"],
+      "verified": false
+    },
+    {
+      "name": "tailwind-nextjs-blog",
+      "$comment": "Next.js 15 app router, React 19. Swapped in for shadcn-ui/next-template, which has no licence file and is on Next 13.",
+      "repo": "https://github.com/timlrx/tailwind-nextjs-starter-blog",
+      "sha": "b45bef66b40c63b6f57c15ee8cd090682238df4c",
+      "licence": "MIT",
+      "framework": "next-app",
+      "packageManager": "yarn",
+      "lockfile": "yarn.lock",
+      "install": ["corepack", "yarn", "install", "--immutable"],
+      "dev": ["corepack", "yarn", "dev"],
+      "routes": ["/", "/blog"],
+      "verified": false
+    },
+    {
+      "name": "startbootstrap-agency",
+      "$comment": "A plain HTML/CSS/JS theme: `npm start` builds it to dist/ and serves it with browser-sync.",
+      "repo": "https://github.com/StartBootstrap/startbootstrap-agency",
+      "sha": "b2d5d5c6b1396bc5b0e8dd92c693b106cfb7cee1",
+      "licence": "MIT",
+      "framework": "html-css",
+      "packageManager": "npm",
+      "lockfile": "package-lock.json",
+      "install": ["npm", "ci", "--no-audit", "--no-fund"],
+      "dev": ["npm", "start"],
+      "routes": ["/"],
+      "verified": false
+    }
+  ]
+}

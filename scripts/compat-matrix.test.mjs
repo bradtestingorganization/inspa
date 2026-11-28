@@ -558,7 +558,7 @@ describe("report.mjs --trend", () => {
 
 describe("matrix.mjs", () => {
   it("parses its options and refuses anything else", () => {
-    expect(parseArgs([])).toEqual({ out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false });
+    expect(parseArgs([])).toEqual({ out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false, realWorld: null });
     expect(parseArgs(["--out", "o", "--fixtures", "vite-*,next-app-client", "--changed-file", "c", "--browsers", "firefox,webkit", "--cell-timeout", "30", "--budget-min", "2", "--no-checks", "--dry-run", "--list-browsers"])).toEqual({
       out: "o",
       fixtures: ["vite-*", "next-app-client"],
@@ -569,6 +569,7 @@ describe("matrix.mjs", () => {
       checks: false,
       dryRun: true,
       listBrowsers: true,
+      realWorld: null,
     });
     for (const bad of [["--fixtures", "a b"], ["--fixtures", "../x"], ["--fixtures", "a;rm"], ["--fixtures"], ["--browsers", "opera"], ["--cell-timeout", "0"], ["--budget-min", "soon"], ["--wat"], ["stray"]]) expect(() => parseArgs(bad), bad.join(" ")).toThrow(UsageError);
   });
