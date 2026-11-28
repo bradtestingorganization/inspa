@@ -1,38 +1,42 @@
-/* Side panels (split from styles.css, #1310): the body and centre columns, the left and right panels (#209) with their tabs, foot, resize edge and collapsed rail, and the placeholder. Imported by styles.css. */
+/* Side panels (split from styles.css, #1310): the body and centre columns, the left and right panels (#209) with their tabs, foot, resize edge and collapsed rail, and the placeholder. Imported by styles.css.
+   On the inspa design system (#23, master doc .a-pane, .i-tabs): docked panels are paper with one hairline and no
+   shadow; the head is a 44 px bar; tabs sit in a fill track and the selected one is a raised paper chip. */
 /* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
 .ip-body { flex: 1; min-height: 0; display: flex; }
 .ip-center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 /* Side panels (#209): tabs on top, scrolling body, an optional footer, a drag edge to resize. */
-.ip-panel { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--ip-bg); }
-.ip-panel--left { width: var(--ip-panel-left); border-right: 1px solid var(--ip-border); }
-.ip-panel--right { width: var(--ip-panel-right); border-left: 1px solid var(--ip-border); }
-.ip-panel-head { display: flex; align-items: center; gap: 4px; flex: none; padding: 0 var(--ip-space-8); height: var(--ip-bar); }
-.ip-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
+.ip-panel { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
+.ip-panel--left { width: var(--ip-panel-left); border-right: 1px solid var(--line); }
+.ip-panel--right { width: var(--ip-panel-right); border-left: 1px solid var(--line); }
+.ip-panel-head { display: flex; align-items: center; gap: var(--space-4); flex: none; padding: 0 var(--space-8); height: var(--bar); }
+.ip-tabs { display: flex; align-items: center; gap: var(--ip-space-2); min-width: 0; overflow: hidden; }
+/* The panel's tab track hugs its tabs; the hide button keeps the far end. */
+.ip-panel-head > .ip-tabs { flex: 0 1 auto; margin-right: auto; padding: var(--ip-space-2); background: var(--fill); border-radius: var(--r-2); }
 .ip-tab {
-  height: var(--ip-control-md); padding: 0 var(--ip-space-8); white-space: nowrap; cursor: pointer;
-  font: inherit; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: 500; color: var(--ip-text-2);
-  background: none; border: 0; border-radius: var(--ip-radius-md);
+  height: var(--control-sm); padding: 0 var(--space-8); white-space: nowrap; cursor: pointer;
+  font: inherit; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: var(--fw-medium); color: var(--muted);
+  background: none; border: 0; border-radius: var(--r-1);
 }
-.ip-tab:hover { color: var(--ip-text); }
-/* Ink: the selected tab is a neutral pill. No underline, no accent. */
-.ip-tab[aria-selected="true"] { color: var(--ip-text); font-weight: 600; background: var(--ip-fill); }
+.ip-tab:hover { color: var(--ink); }
+/* The selected tab is a paper chip raised on sh-1 (master .i-tab--on). No underline, no accent. */
+.ip-tab[aria-selected="true"] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--paper); box-shadow: var(--sh-1); }
 .ip-panel-body { flex: 1; min-height: 0; overflow-y: auto; }
 .ip-panel-foot {
-  display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 12px;
-  border-top: 1px solid var(--ip-border); background: var(--ip-bg);
+  display: flex; align-items: center; gap: var(--space-8); flex: none; padding: var(--space-8) var(--space-12);
+  border-top: 1px solid var(--line); background: var(--paper);
 }
 .ip-panel-foot:has(.ip-status:empty):not(:has(.ip-cancel)) { display: none; }
 .ip-resize { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 1; /* allow-off-grid: 1 */ }
 .ip-panel--left .ip-resize { right: -3px; /* allow-off-grid: 1 */ }
 .ip-panel--right .ip-resize { left: -3px; /* allow-off-grid: 1 */ }
-.ip-resize:hover { background: var(--ip-border-strong); }
+.ip-resize:hover { background: var(--line-strong); }
 /* The ring every control gets (kit.css), on the full-height bar (#953). */
 .ip-resize:focus-visible { background: var(--ip-accent); outline: none; box-shadow: var(--ip-focus-ring); }
-.ip-rail { flex: none; width: 28px; display: flex; justify-content: center; padding-top: 6px; background: var(--ip-bg); /* allow-off-grid: 1 */ }
-.ip-rail--left { border-right: 1px solid var(--ip-border); }
-.ip-rail--right { border-left: 1px solid var(--ip-border); }
+.ip-rail { flex: none; width: 28px; display: flex; justify-content: center; padding-top: 6px; background: var(--paper); /* allow-off-grid: 1 */ }
+.ip-rail--left { border-right: 1px solid var(--line); }
+.ip-rail--right { border-left: 1px solid var(--line); }
 
-.ip-placeholder { padding: 12px; color: var(--ip-muted); font-size: var(--ip-fs-sm); line-height: 1.5; }
-.ip-placeholder strong { color: var(--ip-text); font-size: var(--ip-fs-sm); }
-.ip-placeholder p { margin: 4px 0 0; }
+.ip-placeholder { padding: var(--space-12); color: var(--muted); font-size: var(--ip-fs-sm); line-height: 1.5; }
+.ip-placeholder strong { color: var(--ink); font-size: var(--ip-fs-sm); }
+.ip-placeholder p { margin: var(--space-4) 0 0; }
