@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, type SetStateAction, useContext, useState } from "react";
+import { createContext, type DependencyList, type ReactNode, type SetStateAction, useContext, useEffect, useState } from "react";
 import type { Camera } from "../canvasModel.js";
 import type { OutlineView } from "../CanvasOutline.js";
 import type { LeftTab } from "../shell/LeftPanel.js";
@@ -139,4 +139,39 @@ export function useViewApi(): ViewStore {
 /** A slice of the nearest scope's view state; the component renders again only when that slice changes. */
 export function useView<U>(selector: (s: ViewState) => U): U {
   return useStore(useViewApi(), selector);
+}
+
+/**
+ * Renders `children` with a slice of the view state: only this re-renders when the slice changes, not the component
+ * that builds `children` (App builds its Activity pane and menus here, #15).
+ */
+export function ViewSlice<U>({ select, children }: { select: (s: ViewState) => U; children: (slice: U) => ReactNode }) {
+  return <>{children(useView(select))}</>;
+}
+
+/**
+ * `useEffect` gated on the view state, without the caller rendering again when it changes: `effect` runs while
+ * `when(state)` is true, and its cleanup runs when it turns false, on a deps change and on unmount, as an effect with
+ * that condition in its deps would. `when` is read again whenever the store changes or `deps` do.
+ */
+export function useViewEffect(when: (s: ViewState) => boolean, effect: () => void | (() => void), deps: DependencyList): void {
+  const store = useViewApi();
+  useEffect(() => {
+    let active = false;
+    let cleanup: void | (() => void);
+    const check = (s: ViewState) => {
+      const want = when(s);
+      if (want === active) return;
+      active = want;
+      if (want) cleanup = effect();
+      else if (cleanup) cleanup();
+    };
+    check(store.getState());
+    const unsubscribe = store.subscribe(check);
+    return () => {
+      unsubscribe();
+      if (active && cleanup) cleanup();
+    };
+    // `when` and `effect` are taken fresh whenever `deps` change, as useEffect takes its own callback.
+  }, [store, ...deps]);
 }

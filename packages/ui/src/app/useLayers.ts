@@ -15,15 +15,12 @@ export function useLayers({
   selection,
   multi,
   showLeft,
-  overlayUi,
   setStructureNote,
 }: {
   send: (msg: UiToOverlayMessage) => void;
   selection: Selection | null;
   multi: Selection[];
   showLeft: (t: LeftTab) => void;
-  /** The omnibar is open (`"palette"`): its Find lists the page's layers (#1357). */
-  overlayUi: "palette" | "cheatsheet" | null;
   /** The short note over the canvas: says why a tree move went nowhere. */
   setStructureNote: (note: string | null) => void;
 }) {
@@ -87,8 +84,8 @@ export function useLayers({
     findLayer,
     canTreeNav,
     treeNav: (dir) => void treeNav(dir),
-    // Find (#1357): the page's layers, built only while the omnibar is open.
-    findLayers: overlayUi === "palette" ? (layerTree?.nodes ?? null) : null,
+    // Find (#1357): the page's layers; their rows are built only while the omnibar is open (app/MenuLayer.tsx).
+    findLayers: layerTree?.nodes ?? null,
     selectNode: (id) => selectNode(id),
   } satisfies Partial<AppCommandContext>;
   return { layerTree, selectedNode, setSelectedNode, selectedNodes, setSelectedNodes, selectNode, hoverNode, findRequest, onMessage, shortcuts, commands };

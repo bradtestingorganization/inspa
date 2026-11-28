@@ -3,6 +3,7 @@ import type { CatalogComponent } from "../components.js";
 import { applyMention, mentionQuery, moveActive, rankMentions, type MentionItem } from "../mentions.js";
 import type { AppCommandContext } from "../palette/index.js";
 import { loadRecent } from "../recentTokensModel.js";
+import { useViewEffect } from "../stores/viewStore.js";
 import type { Token } from "../tokens.js";
 
 /** Prompt @ mentions (#424): the `@query` at the caret, the popup's active row, and what it offers. */
@@ -10,7 +11,6 @@ export function useMentions({
   loadTokens,
   catalog,
   sessionId,
-  overlayUi,
   prompt,
   setPrompt,
   inputRef,
@@ -20,8 +20,6 @@ export function useMentions({
   loadTokens: () => Promise<{ tokens: Token[] }>;
   catalog: CatalogComponent[] | null;
   sessionId: string | null;
-  /** The omnibar is open (`"palette"`): its Find lists the tokens too (#1357). */
-  overlayUi: "palette" | "cheatsheet" | null;
   prompt: string;
   setPrompt: Dispatch<SetStateAction<string>>;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -38,19 +36,23 @@ export function useMentions({
   const mentionDismissed = useRef<number | null>(null);
   // A token added, edited or renamed (#494) reloads the list on the next @.
   useEffect(() => setMentionTokens(null), [loadTokens]);
-  // The omnibar's Find lists the tokens too (#1357): they load when it first opens.
-  const wantTokens = !!mention || overlayUi === "palette";
-  useEffect(() => {
-    if (!wantTokens || mentionTokens) return;
-    let live = true;
-    loadTokens().then(
-      (r) => live && setMentionTokens(r.tokens),
-      () => live && setMentionTokens([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, [wantTokens, mentionTokens, loadTokens]);
+  // The omnibar's Find lists the tokens too (#1357): they load when it first opens. The view store's open menu is
+  // watched without rendering the editor again (#15).
+  const mentionOn = !!mention;
+  useViewEffect(
+    (s) => !mentionTokens && (mentionOn || s.menu === "palette"),
+    () => {
+      let live = true;
+      loadTokens().then(
+        (r) => live && setMentionTokens(r.tokens),
+        () => live && setMentionTokens([]),
+      );
+      return () => {
+        live = false;
+      };
+    },
+    [mentionOn, mentionTokens, loadTokens],
+  );
   const mentionItems = useMemo(
     () =>
       mention
@@ -107,8 +109,8 @@ export function useMentions({
     return false;
   };
   const commands = {
-    // Find (#1357): the tokens, built only while the omnibar is open.
-    findTokens: overlayUi === "palette" ? mentionTokens : null,
+    // Find (#1357): the tokens; their rows are built only while the omnibar is open (app/MenuLayer.tsx).
+    findTokens: mentionTokens,
   } satisfies Partial<AppCommandContext>;
   return { mention, setMention, mentionActive, setMentionActive, mentionTokens, mentionItems, syncMention, pickMention, mentionKey, commands };
 }

@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
-import { createViewStore, useView, useViewApi, VIEW_DEFAULTS, ViewScope, type ViewStore } from "./viewStore.js";
+import { createViewStore, useView, useViewApi, useViewEffect, VIEW_DEFAULTS, ViewScope, ViewSlice, type ViewStore } from "./viewStore.js";
 
 describe("createViewStore", () => {
   it("starts on the editor's defaults: layers on the left, Design on the right, nothing open", () => {
@@ -159,5 +160,90 @@ describe("ViewScope and useView", () => {
     } finally {
       console.error = err;
     }
+  });
+});
+
+describe("ViewSlice", () => {
+  it("renders its children with the slice; only it renders again, not the component that built it", () => {
+    const store = createViewStore();
+    let outer = 0;
+    function Editor() {
+      outer++;
+      return <ViewSlice select={(s) => s.activityOpen}>{(open) => <p data-testid="pane">{open ? "open" : "closed"}</p>}</ViewSlice>;
+    }
+    render(
+      <ViewScope store={store}>
+        <Editor />
+      </ViewScope>,
+    );
+    expect(screen.getByTestId("pane").textContent).toBe("closed");
+    act(() => store.getState().setActivityOpen(true));
+    expect(screen.getByTestId("pane").textContent).toBe("open");
+    act(() => store.getState().setMenu("palette"));
+    expect(outer).toBe(1);
+  });
+});
+
+describe("useViewEffect", () => {
+  it("runs while the condition holds and cleans up when it stops, without rendering the caller", () => {
+    const store = createViewStore();
+    const log: string[] = [];
+    let renders = 0;
+    function Loader() {
+      renders++;
+      useViewEffect(
+        (s) => s.menu === "palette",
+        () => {
+          log.push("run");
+          return () => log.push("cleanup");
+        },
+        [],
+      );
+      return null;
+    }
+    const { unmount } = render(
+      <ViewScope store={store}>
+        <Loader />
+      </ViewScope>,
+    );
+    expect(log).toEqual([]);
+    act(() => store.getState().setMenu("palette"));
+    act(() => store.getState().setHover("n1"));
+    expect(log).toEqual(["run"]);
+    act(() => store.getState().setMenu("cheatsheet"));
+    expect(log).toEqual(["run", "cleanup"]);
+    act(() => store.getState().setMenu("palette"));
+    unmount();
+    expect(log).toEqual(["run", "cleanup", "run", "cleanup"]);
+    expect(renders).toBe(1);
+  });
+
+  it("starts at once when the condition already holds, and again with fresh values when deps change", () => {
+    const store = createViewStore({ menu: "palette" });
+    const log: string[] = [];
+    let bump: () => void = () => {};
+    function Loader() {
+      const [n, setN] = useState(0);
+      bump = () => setN((x) => x + 1);
+      useViewEffect(
+        (s) => s.menu === "palette" && n < 2,
+        () => {
+          log.push(`run ${n}`);
+          return () => log.push(`cleanup ${n}`);
+        },
+        [n],
+      );
+      return null;
+    }
+    render(
+      <ViewScope store={store}>
+        <Loader />
+      </ViewScope>,
+    );
+    expect(log).toEqual(["run 0"]);
+    act(() => bump());
+    expect(log).toEqual(["run 0", "cleanup 0", "run 1"]);
+    act(() => bump());
+    expect(log).toEqual(["run 0", "cleanup 0", "run 1", "cleanup 1"]);
   });
 });
