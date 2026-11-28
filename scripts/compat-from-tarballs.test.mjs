@@ -42,7 +42,7 @@ describe("from-tarballs", () => {
   });
 
   it("pins exactly the installed packages, and no pin is left without a tarball", () => {
-    expect(PINNED).toEqual(["@inspa/core", "@inspa/protocol", "@inspa/vite-plugin", "@inspa/ui", "inspa"]);
+    expect(PINNED).toEqual(["@inspa/protocol", "@inspa/core", "@inspa/vite-plugin", "@inspa/ui", "inspa"]);
     expect(Object.keys(tarballAppPackage(fixture, tarballs, "npm").overrides).sort()).toEqual([...PINNED].sort());
     expect(pnpmWorkspaceYaml(tarballs)).not.toContain("undefined");
   });
