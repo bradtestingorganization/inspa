@@ -97,6 +97,8 @@ export interface CanvasScreensProps {
   setFocusing: (id: string) => void;
   openEditor: (s: Screen) => void;
   focusAt: (s: Screen, clientX: number, clientY: number) => void;
+  /** #235: opens this screen in the user's Chrome at its route, size and theme. Absent = no item. */
+  onCheckInChrome?: ((s: Screen) => void) | undefined;
 }
 
 export function CanvasScreens({
@@ -104,7 +106,7 @@ export function CanvasScreens({
   reloadKey, shotUrl, dataStates, appTheme, fullBox, sel, dimmed, working, renaming, linkFrom, settingsFor, screenChecks,
   changed, beforeShots, options, screenExtra, space, hostBody, frameRef, frameSrcFor, forgetFrameSrc, frameLoaded, markShot,
   finishLink, pickScreen, setSelected, onTitleDown, onOpen, onRename, setRenaming, setLinkFrom, setStates, toggleSettings,
-  deleteScreen, setFocusing, openEditor, focusAt,
+  deleteScreen, setFocusing, openEditor, focusAt, onCheckInChrome,
 }: CanvasScreensProps) {
   /** Esc in the rename field: the blur that follows must not save. */
   const cancelRename = useRef(false);
@@ -278,6 +280,19 @@ export function CanvasScreens({
               >
                 Link
               </button>
+              {onCheckInChrome && base && (
+                <button
+                  type="button"
+                  className="ip-link-btn"
+                  data-testid={`check-in-chrome-${s.id}`}
+                  title="Open this screen in Chrome at its size and theme, to check how it really looks"
+                  data-menu-close=""
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onCheckInChrome(s0)}
+                >
+                  Check in Chrome
+                </button>
+              )}
               <button
                 type="button"
                 className="ip-link-btn"

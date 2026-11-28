@@ -94,6 +94,7 @@ import { type ComponentAction, SystemView } from "./SystemView.js"; // the Syste
 import { type LiveCheck, showScreenCheck, useLiveCheck } from "./designCheckBus.js";
 import type { TokenRef } from "./tokenUsage.js";
 import { type DataStates, parseDataStates, PROTOCOL_VERSION } from "./protocol.js";
+import { type ChromeTarget, checkInChrome, chromeTargets, NO_CHROME, openExternal } from "./checkInChrome.js"; // #235
 import { screenChanged, urlPath } from "./sessionScreens.js"; // #1378: "Only screens this session changed"
 import { CanvasProposals, ProposalPanel, type ProposalActions } from "./CanvasProposals.js"; // component proposals in Scratch
 import type { ProposalInfo } from "./api/proposals.js";
@@ -440,6 +441,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const [dataStates, setDataStates] = useState<DataStates | null>(null);
   /** The theme the app shows by itself on a System screen (appTheme.ts): System screens are shot in it. */
   const [appTheme, setAppTheme] = useState<string | null>(() => readAppTheme(appUrl));
+  /** #235: frames Chrome couldn't open, offered in the default browser instead (one sentence, NO_CHROME). */
+  const [noChrome, setNoChrome] = useState<{ targets: ChromeTarget[]; blocked: boolean } | null>(null);
   const appUrlRef = useRef(appUrl);
   appUrlRef.current = appUrl;
   const noteAppTheme = (t: string) => {
@@ -2068,6 +2071,27 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       )}
       {firstRun && <FirstRunBar info={firstRun} onUndo={undoFirstRun} onDismiss={() => onFirstRun?.(null)} />}
       {scanning && <LinkScan appUrl={appUrl} paths={scanPaths} follow={(pages) => examplesFromLinks(docRef.current, routes, pages).map((e) => e.path)} onDone={onScanned} />}
+      {noChrome && (
+        <div className="ip-canvas-linking" role="status" data-testid="check-in-chrome-note">
+          {noChrome.blocked ? "The browser blocked the new window. Allow pop-ups for inspa and try again." : NO_CHROME}
+          {!noChrome.blocked && (
+            <button
+              type="button"
+              className="ip-link-btn"
+              onClick={() => {
+                const targets = noChrome.targets;
+                setNoChrome(null);
+                for (const t of targets) void openExternal(t.url, { browser: "default", width: t.width, height: t.height });
+              }}
+            >
+              Open in default browser
+            </button>
+          )}
+          <button type="button" className="ip-link-btn" onClick={() => setNoChrome(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {linkFrom && (
         <div className="ip-canvas-linking" role="status" data-testid="canvas-linking">
           Click the screen that comes after <strong>{linkScreen ? screenTitle(linkScreen) : "this one"}</strong>. Esc cancels.
@@ -2323,6 +2347,15 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
             setFocusing={setFocusing}
             openEditor={openEditor}
             focusAt={focusAt}
+            onCheckInChrome={(scr) => {
+              const ids = sel.includes(scr.id) ? sel : [scr.id];
+              const targets = chromeTargets(doc.screens, ids, { appUrl, mainUrl }, dataStates);
+              if (targets.length === 0) return;
+              setNoChrome(null);
+              void checkInChrome(targets).then((r) => {
+                if (r !== "opened") setNoChrome({ targets, blocked: r === "blocked" });
+              });
+            }}
           />
           {/* Ink v8 (B9): a screen's options, as frames above it. */}
           {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
