@@ -1,5 +1,5 @@
 // Motion tokens (#139): @inspa/kit/motion is the JS spelling of the --dur-* and --ease-* tokens in
-// packages/ui/src/tokens.css, plus the Motion springs (master doc › Polish › POL-Motion "Motion tokens, in @inspa/kit").
+// @inspa/kit/tokens.css (#220), plus the Motion springs (master doc › Polish › POL-Motion "Motion tokens, in @inspa/kit").
 // One source of truth, two spellings: this test parses tokens.css and fails when either side drifts.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
 import { dur, ease, prefersReducedMotion, spring } from "../motion.js";
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), "..");
-const tokensCss = readFileSync(join(kit, "..", "ui", "src", "tokens.css"), "utf8");
-// The motion section of tokens.css (section 2), without comments.
-const section = tokensCss.slice(tokensCss.indexOf("---- 2. Motion"), tokensCss.indexOf("---- 3. Ink scales"));
+const tokensCss = readFileSync(join(kit, "tokens.css"), "utf8");
+// The motion section of tokens.css (section 2, the end of its :root block), without comments.
+const section = tokensCss.slice(tokensCss.indexOf("---- 2. Motion"), tokensCss.indexOf("\n}", tokensCss.indexOf("---- 2. Motion")));
 const motionCss = section.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[\s\S]*?\*\//, "");
 
 /** Literal (non-var()) --dur-* and --ease-* declarations of the motion section, by name. */
