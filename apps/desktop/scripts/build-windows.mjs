@@ -1,26 +1,28 @@
 #!/usr/bin/env node
 // Build the Windows desktop app in one go: the installer a release ships.
 //
-//   node apps/desktop/scripts/build-windows.mjs [--version x.y.z] [--no-bundle] [--no-build]
+//   node apps/desktop/scripts/build-windows.mjs [--version x.y.z] [--no-bundle] [--no-build] [--config <file>]...
 //
 // 1. bundle-runtime.mjs: the pinned Node and the app's packages into src-tauri/resources/ (checked outside the repo).
 // 2. `cargo tauri build --bundles nsis` with tauri.bundle.json (the resources) and the version.
 // 3. Prints the installer's path, size and SHA-256.
 //
 // The result is `src-tauri/target/release/bundle/nsis/Inspa_<version>_x64-setup.exe`: it installs for the current
-// user (no administrator prompt) and needs no Node on the machine. It is NOT code-signed: Windows SmartScreen warns
-// on first run until it is signed.
+// user (no administrator prompt) and needs no Node on the machine. It is NOT code-signed unless a --config sets
+// `bundle.windows.certificateThumbprint` (the release workflow writes one when its certificate secret exists; Tauri
+// then signs inspa-desktop.exe and the installer with signtool): otherwise SmartScreen warns on first run.
 //
 // --version   the app's version (default: the CLI's, packages/cli/package.json), exactly x.y.z
 // --no-bundle reuse src-tauri/resources/ as it is (after a change to the Rust shell only)
 // --no-build  passed to bundle-runtime.mjs: reuse the packages' dist/ folders
+// --config    one more Tauri config file merged over tauri.bundle.json (repeatable), relative to src-tauri/
 //
 // Needs, once per machine: Rust (rustup, the MSVC toolchain), Visual Studio's C++ build tools, and
 // `cargo install tauri-cli --version 2.12.4 --locked`. Tauri downloads NSIS itself the first time.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,7 +38,31 @@ export function parseArgs(argv, fallbackVersion) {
   const value = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
   const version = value("--version") ?? fallbackVersion;
   if (!isVersion(version)) throw new Error(`--version needs x.y.z (got ${JSON.stringify(version)})`);
-  return { version, bundle: !argv.includes("--no-bundle"), build: !argv.includes("--no-build") };
+  const configs = [];
+  argv.forEach((a, i) => {
+    if (a !== "--config") return;
+    const file = argv[i + 1];
+    if (!file || file.startsWith("--")) throw new Error("--config needs a file");
+    configs.push(file);
+  });
+  return { version, bundle: !argv.includes("--no-bundle"), build: !argv.includes("--no-build"), configs };
+}
+
+/** `cargo tauri build`'s arguments: the resources, the extra configs, then the version (which nothing overrides). */
+export function tauriBuildArgs(opts) {
+  const configs = ["tauri.bundle.json", ...opts.configs].flatMap((c) => ["--config", c]);
+  return ["tauri", "build", "--bundles", "nsis", ...configs, "--config", JSON.stringify({ version: opts.version }), "--", "--locked"];
+}
+
+/** Does one of the extra configs give Tauri a certificate to sign with? */
+function signs(opts) {
+  return opts.configs.some((c) => {
+    try {
+      return Boolean(JSON.parse(readFileSync(resolve(TAURI, c), "utf8")).bundle?.windows?.certificateThumbprint);
+    } catch {
+      return false;
+    }
+  });
 }
 
 function run(cmd, argv, opts = {}) {
@@ -64,7 +90,7 @@ export function main(argv) {
   // Installers of earlier versions would be left next to the new one.
   const out = join(TAURI, "target", "release", "bundle", "nsis");
   rmSync(out, { recursive: true, force: true });
-  run("cargo", ["tauri", "build", "--bundles", "nsis", "--config", "tauri.bundle.json", "--config", JSON.stringify({ version: opts.version }), "--", "--locked"], { cwd: TAURI });
+  run("cargo", tauriBuildArgs(opts), { cwd: TAURI });
 
   const installers = existsSync(out) ? readdirSync(out).filter((f) => f.endsWith("-setup.exe")) : [];
   if (installers.length !== 1) throw new Error(`expected one installer in ${out}, found ${installers.length}`);
@@ -73,7 +99,7 @@ export function main(argv) {
   console.log(`\nInspa ${opts.version} for Windows:`);
   console.log(`  ${file}`);
   console.log(`  ${Math.round((statSync(file).size / 1024 / 1024) * 10) / 10} MiB, SHA-256 ${sha256}`);
-  console.log(`  not code-signed: SmartScreen warns on first run`);
+  if (!signs(opts)) console.log(`  not code-signed: SmartScreen warns on first run`);
   return { file, sha256, version: opts.version };
 }
 
