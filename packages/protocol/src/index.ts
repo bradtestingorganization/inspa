@@ -9,3 +9,4 @@ export * from "./overlay/index.js";
 export * from "./commands/index.js";
 export * from "./history.js";
 export * from "./mcp/index.js";
+export * from "./fixtures.js";
