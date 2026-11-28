@@ -32,6 +32,7 @@ import {
   placeholderFor,
   SECTION_LABELS,
 } from "./palette/omnibar.js";
+import { useDepthFlags } from "./modes/index.js";
 import { OPTIONS_COUNT, verb } from "./palette/verbs.js";
 import { isTreeNavShortcut, treeNavAllowed } from "./treeNav.js";
 
@@ -217,8 +218,11 @@ export function CommandPalette({ commands: given, onClose, mac, chips = NO_CHIPS
     input.current?.focus();
   };
   const askReason = (options: number): string | null => askBlocked?.(level, options) ?? (onAsk ? null : "Not available here yet");
-  /** What row 1 and Tab ask for: one change, or options when the wheel's Options slice opened it. */
-  const plain = intent === "options" ? OPTIONS_COUNT : 1;
+  /** What row 1 and Tab ask for: one change, or options when the wheel's Options slice opened it or the depth asks
+   * for ×3 by default (Simple, #53). */
+  const { defaultOptions } = useDepthFlags();
+  const asOptions = intent === "options" || defaultOptions > 1;
+  const plain = asOptions ? OPTIONS_COUNT : 1;
   const ask = (options: number) => {
     if (!text) return setNote("Type what to change first");
     const reason = askReason(options);
@@ -270,9 +274,9 @@ export function CommandPalette({ commands: given, onClose, mac, chips = NO_CHIPS
       const reason = askReason(plain);
       return (
         <>
-          <Icon name={intent === "options" ? OPTIONS.icon : ASK.icon} className="ip-omni-icon" />
+          <Icon name={asOptions ? OPTIONS.icon : ASK.icon} className="ip-omni-icon" />
           <span className="ip-palette-title">
-            {intent === "options" ? OPTIONS.title : ASK.title}
+            {asOptions ? OPTIONS.title : ASK.title}
             {text ? <span className="ip-omni-quote">{`: "${text}"`}</span> : null}
             {reason && <span className="ip-palette-reason"> · {reason}</span>}
           </span>

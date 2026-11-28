@@ -21,6 +21,7 @@ import { parseFindings, type Finding } from "./api.js";
 import { showScreenCheck, useLiveCheck } from "./designCheckBus.js";
 import { findingText, isClientBoundary } from "./diff.js";
 import { Icon } from "./Icon.js";
+import { useDepthFlags } from "./modes/index.js";
 import type { IconName } from "./icons.js";
 import { Menu } from "./shell/Menu.js";
 import { runLabel } from "./Settings.js";
@@ -201,7 +202,9 @@ function tierTime(step: SessionStep): string | null {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff, currentRoute, onOpenRoute, sessions, onSwitch, onFork, detailOf, currentExtra, onStar, shotsOf, findingsOf, onAct, titles: titlesProp }: HistoryPanelProps) {
+export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: viewDiff, currentRoute, onOpenRoute, sessions, onSwitch, onFork, detailOf, currentExtra, onStar, shotsOf, findingsOf, onAct, titles: titlesProp }: HistoryPanelProps) {
+  // Simple hides diffs (#53): no Diff / View diff on a step.
+  const onViewDiff = useDepthFlags().diff ? viewDiff : undefined;
   // #1495: the screen's check, for a row's "Show on page".
   const liveCheck = useLiveCheck();
   // Older changes are one line each; a row opens to show its details. The current one is always open.

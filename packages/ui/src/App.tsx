@@ -169,6 +169,8 @@ import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
 import { appCommands, type AppCommandContext } from "./palette/index.js";
 import { useAssets } from "./app/useAssets.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
+import { useProjectDepth } from "./app/useProjectDepth.js";
+import { useDepthFlags } from "./modes/index.js";
 import { useCompareMain } from "./app/useCompareMain.js";
 import { useEyedropper } from "./app/useEyedropper.js";
 import { useRecipes } from "./app/useRecipes.js";
@@ -385,6 +387,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** Ask before keeping (Ink v8): each landed change gets its own number, so the Keep / Discard strip is per change. */
   const lastEditRef = useRef<EditState>(edit);
   const tour = useTour();
+  useProjectDepth(api); // Simple or Pro on project open (#53)
   // The project's name, the top bar's first crumb (Ink v8).
   const [projectName, setProjectName] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -472,8 +475,11 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const [ariaStates, setAriaStates] = useState<Record<string, AriaState[]>>({});
   /** What each element's inspector preview in the overlay currently is (JSON of its changes). */
   const previewSent = useRef(new Map<string, string>());
-  /** Options count from the control; a prompt like "give me 3 options" overrides it. */
-  const [options, setOptions] = useState(1);
+  /** Options count from the control; a prompt like "give me 3 options" overrides it. Until the person sets it, the
+   * depth's default (#53): ×3 in Simple, one edit in Pro. */
+  const depthOptions = useDepthFlags().defaultOptions;
+  const [optionsChoice, setOptions] = useState<number | null>(null);
+  const options = optionsChoice ?? depthOptions;
   const [boardLocal, setBoardLocal] = useState<BoardState>({ kind: "none" });
   /** The board: the caller's per-screen one when given (#521), else this editor's own. */
   const board = boardProp ?? boardLocal;
