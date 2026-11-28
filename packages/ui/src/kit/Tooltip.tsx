@@ -27,12 +27,17 @@ const MODIFIERS: Record<string, string> = { "⌘": "Meta", "⇧": "Shift", "⌥"
 const KEYS: Record<string, string> = {
   "↵": "Enter", "⏎": "Enter", "⌫": "Backspace", "⌦": "Delete", "⎋": "Escape", "⇥": "Tab", Esc: "Escape",
   "↑": "ArrowUp", "↓": "ArrowDown", "←": "ArrowLeft", "→": "ArrowRight",
+  // WAI-ARIA: the plus key is spelled "Plus" ("+" separates keys); the minus sign shows as U+2212 but is "-".
+  "+": "Plus", "−": "-",
 };
 
-/** The `aria-keyshortcuts` value for a shortcut as the app shows it: "⌘K" is "Meta+K", "⇧↵" is "Shift+Enter". */
+/**
+ * The `aria-keyshortcuts` value for a shortcut as the app shows it: "⌘K" is "Meta+K", "⇧↵" is "Shift+Enter", "+" is
+ * "Plus". A shortcut already in ARIA spelling ("Control+Shift+K") passes through.
+ */
 function ariaKeyshortcuts(shortcut: string): string {
   const s = shortcut.trim();
-  if (s.includes("+")) return s;
+  if (/^[A-Za-z]+\+./.test(s)) return s;
   const mods: string[] = [];
   let i = 0;
   while (i < s.length && MODIFIERS[s[i]!]) mods.push(MODIFIERS[s[i++]!]!);

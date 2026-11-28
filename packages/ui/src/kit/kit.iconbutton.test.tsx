@@ -86,6 +86,21 @@ describe("Tooltip shortcut", () => {
         <Tooltip content="Ask for 3 options" shortcut="⇧↵">
           <button type="button">Options</button>
         </Tooltip>
+        <Tooltip content="Zoom in" shortcut="+">
+          <button type="button">In</button>
+        </Tooltip>
+        <Tooltip content="Zoom out" shortcut="−">
+          <button type="button">Out</button>
+        </Tooltip>
+        <Tooltip content="Bigger text" shortcut="⌘+">
+          <button type="button">Bigger</button>
+        </Tooltip>
+        <Tooltip content="Zoom to fit" shortcut="⇧1">
+          <button type="button">Fit</button>
+        </Tooltip>
+        <Tooltip content="Command palette" shortcut="Control+Shift+P">
+          <button type="button">Palette</button>
+        </Tooltip>
         <Tooltip content="Undo the last edit">
           <button type="button">Undo</button>
         </Tooltip>
@@ -95,6 +110,11 @@ describe("Tooltip shortcut", () => {
     expect(ks("C")).toBe("C");
     expect(ks("Ask")).toBe("Meta+K");
     expect(ks("Options")).toBe("Shift+Enter");
+    expect(ks("In")).toBe("Plus");
+    expect(ks("Out")).toBe("-");
+    expect(ks("Bigger")).toBe("Meta+Plus");
+    expect(ks("Fit")).toBe("Shift+1");
+    expect(ks("Palette")).toBe("Control+Shift+P");
     expect(ks("Undo")).toBeNull();
   });
 
