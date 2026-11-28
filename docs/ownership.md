@@ -10,6 +10,8 @@ Each lane owns part of the tree. Edit only your lane's paths. If your slice need
 | **kit** | every `*.css` file in `packages/ui/src/`, `packages/ui/src/kit/`, `packages/ui/src/assets/`, `brand/`, new `packages/kit/`, `docs/polish.md` follow-ups |
 | **drafts** | `packages/core/src/{prototypes,proposals,scratch,scratch-images}.ts` and their tests, `packages/cli/src/{prototypes,proposals-api}.ts`, `packages/ui/src/{CanvasScratch,CanvasProposals,scratchModel}.*`, new `packages/ui/src/modes/`, the `inspa/` workspace format |
 
+Dependencies: any lane may add a dependency to a package it owns (`npm install <dep> -w <package>`), which also changes `package-lock.json`. That is the one allowed lockfile edit outside platform. On a lockfile conflict, merge `origin/main` and re-run `npm install`; never hand-edit the lockfile.
+
 Seams (edited only by their owner, one PR at a time): `package.json` and the lockfile (platform), `packages/ui/src/App.tsx` (editor), `packages/core/src/index.ts` (engine).
 
 Founder-only, never edited by agents: `LICENSE`, `CLAUDE.md`, `docs/architecture.md`, `.claude/`.
