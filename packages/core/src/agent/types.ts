@@ -6,6 +6,7 @@ import type { SourceLocation } from "../index.js";
 import type { FigmaReference } from "../figma.js";
 import type { PlanRequest, VariantDirection } from "../plan.js";
 import type { ApprovedPlan, EditPlanRequest } from "../edit-plan.js";
+import type { RunSandbox } from "./guest-sandbox.js";
 
 /** A design token from the project (e.g. a CSS custom property). */
 /** What `@name` mentions in a prompt resolved to (#424). */
@@ -189,6 +190,12 @@ export interface EditTask {
    * never retried as the open task (the other calls are editing the rest): it fails instead.
    */
   part?: EditPart;
+  /**
+   * Guest runs (#240, guest-sandbox.ts): `guest` when a guest of a shared session asked for this run. It then runs
+   * on the host's machine with edit tools only (no shell, network or env), never touching secret files. An adapter
+   * that can't sandbox it refuses the run instead of running it unsandboxed. Omitted: the host's own run.
+   */
+  sandbox?: RunSandbox;
 }
 
 /** One of the agent calls a multi-select change runs as at once (#1367). */

@@ -14,6 +14,13 @@
  * never asks for approval), and `read-only` for planning. On top of that every file change
  * Codex reports is checked against `cwd`, and a change outside it fails the run.
  *
+ * Guest runs (#240, guest-sandbox.ts): the same sandbox with the network off, the CLI started with `guestEnv`
+ * only, and commands given the core env only (`CODEX_GUEST_CONFIG`). Codex can't be told to use no shell, so
+ * Inspa stops a guest's run at the first command, MCP call, web search or change to a secret file it reports.
+ * Codex reads files through its shell, so a guest's Codex run often stops there; Claude, which refuses a call
+ * before it runs, suits guest runs better.
+ * On Windows, where Codex has no sandbox, a guest's run is refused before it starts.
+ *
  * The SDK is loaded lazily on first use, so tests and the FakeAgent never load it. Tests
  * inject a `codex` stub instead (see `OpenAIAgentOptions.codex`).
  */
@@ -30,6 +37,7 @@ import { withAgentErrors } from "./errors.js";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, type ModeAttempt } from "./mode.js";
 import { throwIfAborted } from "./types.js";
 import { codexUsage } from "./usage.js";
+import { assertKnownSandbox, guestEnv, guestWriteRefusal, isSecretPath, SandboxUnavailable, secretPathRefusal, type RunSandbox } from "./guest-sandbox.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditResult, EditTask, RunOptions } from "./types.js";
 
 export const OPENAI_SDK = "@openai/codex-sdk";
@@ -119,6 +127,15 @@ export const CODEX_CONFIG = {
   sandbox_workspace_write: { exclude_tmpdir_env_var: true, exclude_slash_tmp: true, network_access: false },
 } as const;
 
+/**
+ * Guest runs (#240): the same sandbox (network stays off), and any command Codex starts inherits only the core
+ * variables (PATH, HOME, ...), never a key. Codex itself gets `guestEnv` (`codexClientOptions`).
+ */
+export const CODEX_GUEST_CONFIG = {
+  ...CODEX_CONFIG,
+  shell_environment_policy: { inherit: "core" },
+} as const;
+
 export interface OpenAIAgentOptions {
   /** Model id. `default`/empty = the user's Codex default. */
   model?: string;
@@ -126,13 +143,17 @@ export interface OpenAIAgentOptions {
   maxTurns?: number;
   /** Inject the Codex client (tests use a stub; production loads the SDK lazily). */
   codex?: CodexLike;
+  /** The platform, for the guest-run check (#240). Default `process.platform`; tests pass their own. */
+  platform?: NodeJS.Platform;
 }
 
 /** Options for the SDK's `new Codex(...)`. */
 export interface CodexClientOptions {
-  config: typeof CODEX_CONFIG;
+  config: typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG;
   /** API key for `codex exec`; the SDK passes it to the CLI as `CODEX_API_KEY`. */
   apiKey?: string;
+  /** Guest runs (#240): the CLI's whole environment (the SDK then does not inherit `process.env`). */
+  env?: Record<string, string>;
 }
 
 /**
@@ -140,16 +161,20 @@ export interface CodexClientOptions {
  * never `OPENAI_API_KEY`, so a documented `OPENAI_API_KEY` is passed on as the SDK's
  * `apiKey` (which the SDK sets as `CODEX_API_KEY` for the CLI). `CODEX_API_KEY` wins
  * when both are set; with neither, Codex uses its own login (`codex login`).
+ *
+ * A guest's run (#240) gets `CODEX_GUEST_CONFIG` and `env: guestEnv(env, "openai")`: the CLI sees PATH, HOME,
+ * the locale and Codex's own sign-in, and nothing else of the host's environment.
  */
-export function codexClientOptions(env: NodeJS.ProcessEnv = process.env): CodexClientOptions {
+export function codexClientOptions(env: NodeJS.ProcessEnv = process.env, sandbox?: RunSandbox): CodexClientOptions {
   const apiKey = env.CODEX_API_KEY?.trim() || env.OPENAI_API_KEY?.trim();
+  if (sandbox === "guest") return { config: CODEX_GUEST_CONFIG, ...(apiKey ? { apiKey } : {}), env: guestEnv(env, "openai") };
   return { config: CODEX_CONFIG, ...(apiKey ? { apiKey } : {}) };
 }
 
-async function loadCodex(): Promise<CodexLike> {
+async function loadCodex(sandbox?: RunSandbox): Promise<CodexLike> {
   try {
     const mod = (await import(OPENAI_SDK)) as { Codex: new (opts?: CodexClientOptions) => CodexLike };
-    return new mod.Codex(codexClientOptions());
+    return new mod.Codex(codexClientOptions(process.env, sandbox));
   } catch (err) {
     throw new Error(
       `Inspa could not load ${OPENAI_SDK}, which ships with Inspa; its install looks incomplete. ` +
@@ -171,6 +196,27 @@ export function codexThreadOptions(cwd: string, mode: "edit" | "plan", model?: s
     networkAccessEnabled: false,
     webSearchMode: "disabled",
   };
+}
+
+/**
+ * Why a guest's run (#240) must stop at this Codex item, or undefined. A command, an MCP tool call or a web
+ * search is never a guest's (no shell, no network); a file change must not touch a secret file or the host's
+ * settings (`isSecretPath`, `guestWriteRefusal`). Codex reports a command when it starts, inside its own sandbox
+ * (no network, writes only in `cwd`, core env only), and Inspa stops the whole run there. Pure, so it is unit-tested.
+ */
+export function codexGuestRefusal(item: CodexItem, cwd: string): string | undefined {
+  const stopped = "so Inspa stopped the run. A guest's run may only read and edit files.";
+  if (item.type === "command_execution") return `Codex tried to run \`${item.command}\` in a guest's run, ${stopped}`;
+  if (item.type === "mcp_tool_call") return `Codex tried to call ${item.server}: ${item.tool} in a guest's run, ${stopped}`;
+  if (item.type === "web_search") return `Codex tried to search the web in a guest's run, ${stopped}`;
+  if (item.type === "file_change") {
+    for (const change of item.changes) {
+      if (isSecretPath(change.path, cwd)) return `${secretPathRefusal(change.path)} Codex changed it anyway, ${stopped}`;
+      const refusal = guestWriteRefusal(change.path, cwd);
+      if (refusal) return `${refusal} Codex changed it anyway, ${stopped}`;
+    }
+  }
+  return undefined;
 }
 
 /** Items that count as one agent step against `maxTurns`. */
@@ -205,6 +251,7 @@ async function runTurn(
   opts: RunOptions,
   maxTurns: number,
   what: "run" | "planning",
+  sandbox?: RunSandbox,
 ): Promise<TurnOutcome> {
   const emit: (e: AgentEvent) => void = opts.onEvent ?? (() => {});
   const cwd = opts.cwd;
@@ -235,6 +282,12 @@ async function runTurn(
       }
       if (ev.type !== "item.started" && ev.type !== "item.completed") continue;
       const item = ev.item;
+      // #240: Codex has no per-tool switch, so a guest's run is stopped at the first thing it may not do.
+      const refusal = sandbox === "guest" ? codexGuestRefusal(item, cwd) : undefined;
+      if (refusal) {
+        abortController.abort();
+        throw new Error(refusal);
+      }
       if (STEP_ITEMS.has(item.type) && !counted.has(item.id)) {
         counted.add(item.id);
         if (counted.size > maxTurns) {
@@ -327,6 +380,11 @@ export class OpenAIAgent implements AgentAdapter {
    */
   private async runEdit(task: EditTask, opts: RunOptions): Promise<EditResult> {
     throwIfAborted(opts.signal);
+    assertKnownSandbox("OpenAI Codex", task.sandbox);
+    // #240: Codex's own sandbox is what keeps a guest's commands off the network and out of the host's files.
+    if (task.sandbox === "guest" && (this.options.platform ?? process.platform) === "win32") {
+      throw new SandboxUnavailable("OpenAI Codex", "guest", "Codex's sandbox is not available on Windows");
+    }
     return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
   }
 
@@ -336,10 +394,10 @@ export class OpenAIAgent implements AgentAdapter {
     const scoped = attempt.mode === "scoped" && !!attempt.files;
     const maxTurns = scoped ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     const prompt: EditPromptOptions = { ...(scoped ? { scopedFiles: attempt.files! } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
-    const codex = this.options.codex ?? (await loadCodex());
+    const codex = this.options.codex ?? (await loadCodex(task.sandbox));
     const thread = codex.startThread(codexThreadOptions(opts.cwd, "edit", this.options.model));
     emit({ type: "status", message: `OpenAI Codex: working on ${formatSourceLabel(task.context.target)}` });
-    const { answer, changed, usage: raw } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run")).catch(
+    const { answer, changed, usage: raw } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run", task.sandbox)).catch(
       (err: unknown) => {
         if (scoped && err instanceof StepLimitError) throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} steps`, err.wrote);
         throw err;
