@@ -1,0 +1,5 @@
+/* The selection's scope and notes at the top of the right panel. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* The selection's scope and notes (Ink v8): the top of the right panel, as the design's "This instance | Component". */
+.ip-design-scope { display: flex; flex-direction: column; gap: var(--ip-space-6); padding: var(--ip-space-8) var(--ip-space-12); border-bottom: 1px solid var(--ip-border); }
+.ip-design-scope:empty { display: none; }
+.ip-design-scope .ip-matching-note { max-width: none; }

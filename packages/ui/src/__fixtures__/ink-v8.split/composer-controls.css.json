@@ -1,0 +1,15 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [220,".ip-dock .ip-menu-trigger.ip-leash",["display: inline-flex","align-items: center","gap: var(--ip-space-4)","width: auto","padding: 0 var(--ip-space-6)","color: var(--ip-text-2)","font-size: var(--ip-fs-sm)"]],
+  [221,".ip-dock .ip-menu-trigger.ip-leash > svg:first-of-type",["width: var(--ip-space-12)","height: var(--ip-space-12)"]],
+  [222,".ip-leash-label",["white-space: nowrap"]],
+  [223,".ip-x3",["flex: none","height: var(--ip-control-sm)","padding: 0 var(--ip-space-6)","font: inherit","font-size: var(--ip-fs-sm)","font-weight: 600","color: var(--ip-text-2)","background: none","border: 0","border-radius: var(--ip-radius-md)","cursor: pointer"]],
+  [224,".ip-x3:hover",["color: var(--ip-text)","background: var(--ip-hover)"]],
+  [225,".ip-x3[aria-pressed=\"true\"]",["color: var(--ip-on-primary)","background: var(--ip-primary)"]],
+  [226,".ip-x3:disabled",["opacity: 0.4","cursor: default"]],
+  [227,".ip-x3:focus-visible",["outline: none","box-shadow: var(--ip-focus-ring)"]],
+  [228,".ip-composer-more",["display: flex","flex-direction: column","min-width: 220px"]],
+  [229,".ip-composer-more .ip-review",["display: flex","align-items: center","gap: var(--ip-space-8)","height: var(--ip-row)","padding: 0 var(--ip-space-8)"]]
+ ]
+}

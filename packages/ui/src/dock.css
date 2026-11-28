@@ -1,0 +1,138 @@
+/* The dock: the canvas tools and the composer in one bar, in the editor and on the canvas home. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* Ink v8, the inspa canvas design. The dock: one bar at the bottom centre of the canvas, holding the tools and the one
+   composer, with strips for modal states (pending design changes, Keep or Discard, notes about the last edit) stacked
+   just above it. In the editor the dock keeps one fixed row of the canvas column, so the app's frame never resizes;
+   its contents stack upwards from the bottom of that row, over the canvas, when the composer needs more lines.
+   Imported by styles.css. */
+/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+.ip-center { position: relative; }
+
+.ip-dock {
+  position: absolute; left: 50%; bottom: var(--ip-space-16); transform: translateX(-50%); z-index: var(--ip-z-canvas-overlay);
+  display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-8);
+  width: min(840px, calc(100% - var(--ip-space-32))); pointer-events: none;
+}
+.ip-dock > * { pointer-events: auto; }
+/* The editor's dock: the last row of the canvas column, on the canvas ground, as tall as its contents. It never covers
+   the app; Recipes and Refining float above the bar as pills, so the common flow never changes its height. */
+.ip-dock:not(.ip-dock--home) {
+  position: relative; left: auto; bottom: auto; transform: none; z-index: var(--ip-z-canvas-overlay); flex: none; width: 100%;
+  padding: var(--ip-space-8) var(--ip-space-16) var(--ip-space-16); background: var(--ip-canvas);
+}
+/* The pills' row (Recipes, Refining) is reserved in the dock's own height, so they never cover the app either. */
+.ip-dock:not(.ip-dock--home):has(.ip-recipes :is(.ip-recipe:not([data-built-in]), .ip-recipe-save, .ip-recipe-note), .ip-promptbar > .ip-refining) {
+  padding-top: calc(var(--ip-control-md) + var(--ip-space-8) * 2);
+}
+.ip-dock-stack {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-8);
+  width: 100%; max-width: 720px; margin: 0 auto; pointer-events: none;
+}
+.ip-dock-stack > * { pointer-events: auto; }
+.ip-dock-stack > :is(.ip-pending, .ip-move-note) { max-width: 100%; background: var(--ip-bg); border: 0; border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); }
+.ip-dock-stack > .ip-pending { padding: var(--ip-space-4) var(--ip-space-4) var(--ip-space-4) var(--ip-space-12); }
+
+.ip-dockbar {
+  display: flex; align-items: flex-end; gap: var(--ip-space-2); width: 100%; padding: var(--ip-space-4);
+  background: var(--ip-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md);
+}
+.ip-dockbar:not(:has(.ip-promptbar)) { width: auto; }
+.ip-dock .ip-tools {
+  position: static; transform: none; flex: none; height: var(--ip-control-lg); padding: 0; gap: var(--ip-space-2);
+  background: transparent; border-radius: 0; box-shadow: none;
+}
+.ip-dock .ip-tools .ip-toggle { width: var(--ip-control-lg); min-width: var(--ip-control-lg); padding: 0; justify-content: center; }
+.ip-dock .ip-undo-redo { margin-left: var(--ip-space-2); }
+.ip-dock .ip-undo-redo .ip-icon-btn { width: var(--ip-control-lg); height: var(--ip-control-lg); }
+.ip-toolbar-sep { flex: none; align-self: flex-end; width: 1px; height: var(--ip-icon); margin: 0 var(--ip-space-4) var(--ip-space-8); background: var(--ip-border); }
+
+/* The composer: chip, field, controls and send on its last line; its extras (scope, recipes, notes, chips) take whole
+   lines above it, inside the same field. Nothing appears or moves on focus, so a click never lands on a moved control. */
+.ip-dock .ip-promptbar {
+  position: relative; flex: 1 1 0; min-width: 0; min-height: var(--ip-control-lg); display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--ip-space-6);
+  padding: 0 var(--ip-space-2) 0 var(--ip-space-6); background: var(--ip-fill); border: 0; border-radius: var(--ip-radius-md);
+}
+.ip-dock .ip-promptbar:focus-within { background: var(--ip-bg); box-shadow: 0 0 0 1.5px var(--ip-accent); }
+.ip-dock .ip-promptbar > :is(.ip-composer-head, .ip-chip) { flex: 0 1 auto; max-width: 42%; min-width: 0; }
+.ip-dock .ip-promptbar .ip-chip {
+  align-self: center; height: calc(var(--ip-control-sm) - var(--ip-space-2)); min-height: 0; padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs);
+  background: var(--ip-bg); border: 0; border-radius: var(--ip-radius-md); box-shadow: var(--ip-shadow-sm);
+}
+.ip-dock .ip-promptbar .ip-chip--empty { color: var(--ip-muted); background: none; box-shadow: none; padding-left: var(--ip-space-2); font-family: var(--ip-font); }
+
+/* The card and its row are flattened into the bar. */
+.ip-dock .ip-composer-card { display: contents; }
+.ip-dock .ip-composer-card .ip-promptrow { display: contents; }
+.ip-dock .ip-composer-card .ip-input,
+.ip-dock .ip-composer-card input.ip-input:not(.ip-mock-repo) {
+  flex: 1 1 60px; min-width: 40px; width: auto; height: var(--ip-control-lg); min-height: var(--ip-control-lg); padding: 0;
+  font-size: var(--ip-fs-md); background: none; border: 0; box-shadow: none;
+}
+.ip-dock .ip-composer-card .ip-input:focus-visible:focus-visible { box-shadow: none; /* allow-focus: the dock's composer draws the ring on the whole field (.ip-promptbar:focus-within) */ }
+.ip-dock .ip-composer-card .ip-attach-btn { width: var(--ip-control-sm); min-width: var(--ip-control-sm); padding: 0; justify-content: center; }
+.ip-dock .ip-composer-card .ip-options { width: 72px; margin-left: 0; height: var(--ip-control-sm); min-height: 0; font-family: var(--ip-mono); font-weight: 600; color: var(--ip-text-2); background-color: transparent; box-shadow: none; /* allow-mono: value -- the option count, like the design's ×3 */ }
+.ip-dock .ip-composer-card .ip-review { padding: 0 var(--ip-space-4); }
+.ip-dock .ip-send.ip-send { width: var(--ip-control-md); height: var(--ip-control-md); margin-left: 0; }
+/* Agent only (#1493) reads like the design's scope chip: a quiet tag in the bar, before the controls. */
+.ip-dock .ip-agent-only { flex: none; margin: 0; white-space: nowrap; }
+
+/* The extras: each a whole line above the bar's line. */
+.ip-dock .ip-promptbar > :not(.ip-composer-head, .ip-chip, .ip-composer-card, .ip-mention),
+.ip-dock .ip-composer-card > :not(.ip-input, .ip-promptrow, input[type="file"], .ip-agent-only, :has(> .ip-agent-only), .ip-mention) {
+  order: -1; flex: 1 0 100%; min-width: 0; margin: 0;
+}
+.ip-dock .ip-promptbar > :first-child:not(.ip-composer-card, .ip-composer-head, .ip-chip) { margin-top: var(--ip-space-6); }
+.ip-dock .ip-promptbar :is(.ip-draw-chip, .ip-text-note) { padding: var(--ip-space-2) var(--ip-space-2) 0; background: none; border: 0; }
+/* Refining is a quiet pill floating above the bar's left end, not a line of its own. */
+.ip-dock .ip-promptbar > .ip-refining {
+  position: absolute; left: 0; bottom: calc(100% + var(--ip-space-12)); max-width: 40%; height: var(--ip-control-md); margin: 0; padding: 0 var(--ip-space-6) 0 var(--ip-space-12);
+  font-size: var(--ip-fs-xs); background: var(--ip-bg); border: 0; border-radius: var(--ip-radius-full); box-shadow: var(--ip-shadow-md);
+}
+.ip-dock-stack:has(> .ip-pending, > .ip-move-note, .ip-keep-strip) .ip-promptbar > .ip-refining { display: none; }
+.ip-dock .ip-promptbar:has(> .ip-refining) .ip-recipes { left: 42%; justify-content: flex-start; }
+.ip-dock .ip-matching-note { max-width: none; }
+/* Recipes are the design's suggestion pills, floating just above the bar; a strip above the bar takes their place. */
+.ip-dock .ip-composer-card > .ip-recipes.ip-recipes {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + var(--ip-space-12)); justify-content: center; gap: var(--ip-space-6);
+  padding: 0; background: none; box-shadow: none; pointer-events: none;
+}
+.ip-dock .ip-recipes > * { pointer-events: auto; }
+/* Ink v8: no pills of Inspa's own over the canvas. The row shows only for the project's recipes (or while saving one);
+   the built-in recipes are in the omnibar (⌘K). */
+.ip-dock .ip-recipes:not(:has(.ip-recipe:not([data-built-in]), .ip-recipe-save, .ip-recipe-note)) { display: none; }
+.ip-dock-stack:has(> .ip-pending, > .ip-move-note) .ip-recipes { display: none; }
+.ip-dock .ip-recipes :is(.ip-recipe-save, .ip-recipe-note) { padding: var(--ip-space-4) var(--ip-space-8); background: var(--ip-bg); border-radius: var(--ip-radius-md); box-shadow: var(--ip-shadow-md); }
+.ip-dock .ip-recipes :is(.ip-recipe, .ip-recipe-add) {
+  height: var(--ip-control-md); padding: 0 var(--ip-space-12); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text);
+  background: var(--ip-bg); border: 0; border-radius: var(--ip-radius-full); box-shadow: var(--ip-shadow-md);
+}
+.ip-dock .ip-recipes :is(.ip-recipe, .ip-recipe-add):not(:disabled):hover { background: var(--ip-fill-hover); }
+.ip-dock .ip-recipes .ip-recipe-add { color: var(--ip-text-2); }
+
+/* The canvas home's dock: the canvas tools as icons, then the resting omnibar as the composer. */
+.ip-dock--home { width: min(720px, calc(100% - var(--ip-space-32))); }
+.ip-dock--home .ip-dockbar { align-items: center; flex-wrap: nowrap; width: 100%; }
+.ip-dock .ip-tools--home {
+  position: static; transform: none; flex: none; flex-wrap: nowrap; height: auto; min-height: var(--ip-control-lg); max-width: none;
+  padding: 0; gap: var(--ip-space-2); background: transparent; box-shadow: none;
+}
+.ip-dock .ip-tools--home .ip-canvas-add { gap: var(--ip-space-2); }
+.ip-tool-btn.ip-tool-btn { width: var(--ip-control-lg); min-width: var(--ip-control-lg); min-height: var(--ip-control-lg); padding: 0; justify-content: center; }
+.ip-dock--home .ip-toolbar-sep { align-self: center; margin-bottom: 0; }
+.ip-dock .ip-omnibar-rest {
+  position: relative; inset: auto; transform: none; flex: 1 1 0; width: auto; min-width: 0; min-height: var(--ip-control-lg);
+  padding: 0 var(--ip-space-2); background: var(--ip-fill); border-radius: var(--ip-radius-md); box-shadow: none;
+}
+.ip-dock .ip-omnibar-rest .ip-omnibar-open:hover { background: none; }
+.ip-dock .ip-omnibar-rest .ip-omnibar-chip { height: calc(var(--ip-control-sm) - var(--ip-space-2)); background: var(--ip-bg); box-shadow: var(--ip-shadow-sm); }
+
+/* The canvas home's zoom in the top bar: quiet, like the editor's view menu. */
+.ip-canvas-bar .ip-zoom-seg { background: transparent; }
+.ip-canvas-bar .ip-zoom-seg .ip-toggle { background: transparent; box-shadow: none; }
+
+/* The right panel no longer holds the composer: its foot is the agent's status line only. */
+.ip-panel--right .ip-panel-foot { border-top: 1px solid var(--ip-border); }
+
+@media (max-width: 860px) {
+  .ip-dock { width: calc(100% - var(--ip-space-16)); }
+  .ip-dock .ip-composer-card .ip-attach-btn, .ip-dock .ip-composer-card .ip-review { display: none; }
+}

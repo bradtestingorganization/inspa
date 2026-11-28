@@ -1,0 +1,39 @@
+/* The canvas's right panel: its head, sections, rows and key-value grid. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* ---------- The canvas's right panel (Ink v8, B5): the prototype's insp-head, sections, rows and key-value grid ---------- */
+.ip-cp { display: flex; flex-direction: column; min-height: 0; }
+.ip-cp-head { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-12); }
+.ip-cp-name { display: flex; align-items: center; gap: var(--ip-space-8); min-width: 0; }
+.ip-cp-name b { min-width: 0; overflow: hidden; font-size: var(--ip-fs-md); line-height: var(--ip-lh-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ip-cp-name > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-muted); }
+.ip-cp-badge { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); background: var(--ip-fill); border-radius: var(--ip-radius-sm); }
+.ip-cp-src { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-text-2); overflow-wrap: anywhere; /* allow-mono: path -- the route and branch */ }
+.ip-cp-section { display: flex; flex-direction: column; gap: var(--ip-space-8); padding: var(--ip-space-8) var(--ip-space-12) var(--ip-space-12); border-top: 1px solid var(--ip-border); }
+.ip-cp-title { display: flex; align-items: center; height: var(--ip-control-sm); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-text); }
+.ip-cp-note { color: var(--ip-text-2); }
+.ip-cp-pad { padding: 0 var(--ip-space-12) var(--ip-space-12); }
+.ip-cp-rows { display: flex; flex-direction: column; margin: 0 calc(var(--ip-space-8) * -1); }
+.ip-cp-row { display: flex; align-items: center; gap: var(--ip-space-6); height: var(--ip-row, 28px); padding: 0 var(--ip-space-8); font: inherit; color: var(--ip-text); text-align: left; background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer; }
+.ip-cp-row:hover { background: var(--ip-hover); }
+.ip-cp-row > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-muted); }
+.ip-cp-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-cp-row-meta { margin-left: auto; padding-left: var(--ip-space-8); font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-cp-kv { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--ip-space-6) var(--ip-space-8); align-items: center; }
+.ip-cp-kv > span:nth-child(odd) { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-cp-kv .ip-seg { justify-self: start; }
+.ip-cp-kv .ip-seg .ip-toggle { min-height: 0; height: calc(var(--ip-control-sm) - var(--ip-space-6)); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); }
+.ip-cp-kv .ip-cp-select { justify-self: start; height: calc(var(--ip-control-sm) - var(--ip-space-6)); padding: 0 var(--ip-space-6); font: inherit; font-size: var(--ip-fs-xs); color: var(--ip-text); background: var(--ip-bg); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-sm); }
+.ip-cp-btns { display: flex; flex-wrap: wrap; gap: var(--ip-space-6); }
+.ip-cp-grow { flex: 1 1 0; justify-content: center; }
+.ip-cp-grow .ip-kbd { padding-left: var(--ip-space-6); font-size: var(--ip-fs-xs); color: var(--ip-muted); }
+.ip-cp-empty { display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-6); padding: var(--ip-space-24) var(--ip-space-16); text-align: center; }
+.ip-cp-empty p { max-width: 220px; margin: 0; color: var(--ip-text-2); }
+.ip-cp-changes { display: flex; flex-direction: column; gap: var(--ip-space-4); padding: var(--ip-space-8); }
+.ip-cp-ch { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ip-space-6); padding: var(--ip-space-8); border-radius: var(--ip-radius-lg); }
+.ip-cp-ch:first-child { background: var(--ip-bg-raised); }
+.ip-cp-ch-head { display: flex; align-items: center; gap: var(--ip-space-8); min-width: 0; max-width: 100%; }
+.ip-cp-ch-head b { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ip-cp-ch-head > svg { flex: none; width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-ok); }
+.ip-cp-thread { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ip-space-6); padding: var(--ip-space-12); border-top: 1px solid var(--ip-border); }
+.ip-cp-thread p { margin: 0; }
+.ip-cp-thread[data-resolved] { opacity: 0.55; }
+.ip-cp-foot { justify-content: space-between; }

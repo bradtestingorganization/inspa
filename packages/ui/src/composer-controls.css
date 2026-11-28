@@ -1,0 +1,12 @@
+/* The composer's controls: the agent menu in the dock, x3 and More. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* ---------- The composer, as in the canvas prototype: chip, field, scope, ×3, send (Ink v8) ---------- */
+.ip-dock .ip-menu-trigger.ip-leash { display: inline-flex; align-items: center; gap: var(--ip-space-4); width: auto; padding: 0 var(--ip-space-6); color: var(--ip-text-2); font-size: var(--ip-fs-sm); }
+.ip-dock .ip-menu-trigger.ip-leash > svg:first-of-type { width: var(--ip-space-12); height: var(--ip-space-12); }
+.ip-leash-label { white-space: nowrap; }
+.ip-x3 { flex: none; height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font: inherit; font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ip-text-2); background: none; border: 0; border-radius: var(--ip-radius-md); cursor: pointer; }
+.ip-x3:hover { color: var(--ip-text); background: var(--ip-hover); }
+.ip-x3[aria-pressed="true"] { color: var(--ip-on-primary); background: var(--ip-primary); }
+.ip-x3:disabled { opacity: 0.4; cursor: default; }
+.ip-x3:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-composer-more { display: flex; flex-direction: column; min-width: 220px; }
+.ip-composer-more .ip-review { display: flex; align-items: center; gap: var(--ip-space-8); height: var(--ip-row); padding: 0 var(--ip-space-8); }

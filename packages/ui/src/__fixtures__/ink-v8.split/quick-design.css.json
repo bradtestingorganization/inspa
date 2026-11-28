@@ -1,0 +1,15 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [238,".ip-quick",["display: flex","flex-direction: column"]],
+  [239,".ip-quick-section",["display: flex","flex-direction: column","gap: var(--ip-space-8)","padding: var(--ip-space-12)","border-top: 1px solid var(--ip-border)"]],
+  [240,".ip-quick-section h3",["margin: 0","font-size: var(--ip-fs-sm)","font-weight: 600"]],
+  [241,".ip-quick-row",["display: grid","grid-template-columns: 64px minmax(0, 1fr)","align-items: center","gap: var(--ip-space-8)"]],
+  [242,".ip-quick-label",["font-size: var(--ip-fs-xs)","color: var(--ip-text-2)"]],
+  [243,".ip-quick-control",["display: flex","flex-direction: column","gap: var(--ip-space-4)","min-width: 0"]],
+  [244,".ip-quick-field",["display: flex","align-items: center","gap: var(--ip-space-4)","min-width: 0"]],
+  [245,".ip-quick-field > .ip-fsel",["flex: 1 1 0"]],
+  [246,".ip-quick-meta",["margin: 0","font-size: var(--ip-fs-xs)","color: var(--ip-text-2)"]],
+  [247,".ip-quick-more",["display: flex","flex-wrap: wrap","gap: var(--ip-space-6)"]]
+ ]
+}

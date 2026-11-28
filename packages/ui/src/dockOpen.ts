@@ -1,6 +1,6 @@
 /**
  * The dock fills when you write (Ink v8, the prototype's omni-open): clicking into the editor dock's composer makes the
- * bar a text bar, the tools folding away (ink-v8.css). This sets `data-open` on the dock while its field has focus,
+ * bar a text bar, the tools folding away (dock-open.css). This sets `data-open` on the dock while its field has focus,
  * and keeps it while focus stays anywhere in the dock (the ×3, the scope, send), as the prototype keeps its omnibar
  * open until you click outside it. It clears when focus leaves the dock; a field that still holds text keeps the bar
  * open by itself (`:placeholder-shown`, in the CSS), so it folds back once you leave it empty.

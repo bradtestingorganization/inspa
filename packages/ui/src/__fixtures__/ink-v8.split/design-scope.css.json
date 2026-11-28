@@ -1,0 +1,8 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [179,".ip-design-scope",["display: flex","flex-direction: column","gap: var(--ip-space-6)","padding: var(--ip-space-8) var(--ip-space-12)","border-bottom: 1px solid var(--ip-border)"]],
+  [180,".ip-design-scope:empty",["display: none"]],
+  [181,".ip-design-scope .ip-matching-note",["max-width: none"]]
+ ]
+}

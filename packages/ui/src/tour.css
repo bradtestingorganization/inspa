@@ -1,0 +1,14 @@
+/* Try the loop: the checklist at the foot of the left panel. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* Try the loop (Ink v8, §12.9): a checklist at the foot of the left panel that ticks itself. */
+.ip-tour { flex: none; margin: var(--ip-space-8); padding: var(--ip-space-4); background: var(--ip-bg-raised); border-radius: var(--ip-radius-lg); }
+.ip-tour-head { display: flex; align-items: center; gap: var(--ip-space-8); height: var(--ip-row); padding: 0 var(--ip-space-2) 0 var(--ip-space-8); }
+.ip-tour-count { color: var(--ip-text-2); font-variant-numeric: tabular-nums; }
+.ip-tour-head .ip-icon-btn:first-of-type { margin-left: auto; }
+.ip-tour-head .ip-icon-btn { width: var(--ip-control-sm); height: var(--ip-control-sm); }
+.ip-tour-list { margin: 0; padding: 0 0 var(--ip-space-4); list-style: none; }
+.ip-tour-list li { display: flex; gap: var(--ip-space-8); padding: var(--ip-space-4) var(--ip-space-8); line-height: var(--ip-lh-sm); color: var(--ip-text-2); }
+.ip-tour-list li[data-state="next"] { color: var(--ip-text); }
+.ip-tour-list li[data-state="done"] { color: var(--ip-muted); text-decoration: line-through; }
+.ip-tour-tick { flex: none; display: grid; place-items: center; width: var(--ip-icon); height: var(--ip-icon); border-radius: var(--ip-radius-sm); box-shadow: inset 0 0 0 1px var(--ip-border-strong); }
+.ip-tour-list li[data-state="done"] .ip-tour-tick { color: var(--ip-on-primary); background: var(--ip-primary); box-shadow: none; }
+.ip-tour-tick > svg { width: 12px; height: 12px; }

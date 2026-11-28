@@ -1,0 +1,18 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [275,".ip-home-main > [data-testid=\"canvas-space\"]::before",["content: \"\"","position: absolute","inset: 0","z-index: 0","background: var(--ip-scrim)","opacity: 0","pointer-events: none","transition: opacity var(--dur-base) var(--ease-standard)"]],
+  [276,".ip-home-main > [data-testid=\"canvas-space\"][data-focusing]::before",["opacity: 0.35"]],
+  [277,".ip-canvas-layer > *",["transition: opacity var(--dur-base) var(--ease-standard)"]],
+  [278,".ip-canvas-layer[data-focusing] > :not([data-focused])",["opacity: 0.14","pointer-events: none"]],
+  [279,".ip-center[data-focus] .ip-canvas-scroll:has(> .ip-frame-box:not([data-viewport=\"fit\"]))",["position: relative","padding: var(--ip-space-8) calc(var(--ip-space-24) * 2) var(--ip-space-24)"]],
+  [280,".ip-center[data-focus]",["position: relative"]],
+  [281,".ip-center[data-focus] .ip-canvas::before",["content: \"\"","position: absolute","inset: 0","background: var(--ip-scrim)","opacity: 0.35","pointer-events: none"]],
+  [282,".ip-center[data-focus] .ip-canvas > *",["position: relative"]],
+  [283,".ip-center[data-focus] .ip-frame-box:not([data-viewport=\"fit\"])",["border-radius: 0","box-shadow: 0 0 0 1px var(--ip-gray-a4), 0 2px 8px var(--ip-hover)"]],
+  [284,".ip-hbtn",["display: inline-flex","align-items: center","gap: var(--ip-space-2)","height: var(--ip-control-sm)","padding: 0 var(--ip-space-6)","font: inherit","font-size: var(--ip-fs-xs)","font-weight: 500","color: var(--ip-text)","background: var(--ip-bg)","border: 0","border-radius: var(--ip-radius-md)","box-shadow: var(--ip-shadow-sm)","cursor: pointer"]],
+  [285,".ip-hbtn:hover",["background: var(--ip-fill-hover)"]],
+  [286,".ip-hbtn > svg",["width: 12px","height: 12px","color: var(--ip-muted)"]],
+  [287,".ip-exit-focus",["margin-left: var(--ip-space-4)"]]
+ ]
+}

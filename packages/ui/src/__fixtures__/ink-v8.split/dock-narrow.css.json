@@ -1,0 +1,16 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [264,".ip-dock:not(.ip-dock--home) .ip-dockbar",["container: ip-dockbar / inline-size"]],
+  [265,"@container ip-dockbar (max-width: 600px) { .ip-dock .ip-undo-redo, .ip-dock .ip-toolbar-sep",["display: none"]],
+  [266,"@container ip-dockbar (max-width: 760px) { .ip-dock .ip-leash-label",["display: none"]],
+  [267,"@container ip-dockbar (max-width: 760px) { .ip-dock .ip-composer-card .ip-input, .ip-dock .ip-composer-card input.ip-input:not(.ip-mock-repo)",["min-width: 80px"]],
+  [268,"@container ip-dockbar (max-width: 760px) { .ip-dock .ip-agent-only",["display: inline-flex","align-items: center","width: var(--ip-space-16)","padding: 0","overflow: hidden","color: transparent","white-space: nowrap"]],
+  [269,"@container ip-dockbar (max-width: 760px) { .ip-dock .ip-agent-only::before",["content: \"\"","flex: none","display: inline-block","margin-right: var(--ip-space-16)","width: var(--ip-space-6)","height: var(--ip-space-6)","border-radius: var(--ip-radius-full)","background: var(--ip-text-2)"]],
+  [270,"@container ip-dockbar (max-width: 760px) { .ip-dock .ip-promptbar > :is(.ip-composer-head, .ip-chip)",["max-width: 30%"]],
+  [271,"@container ip-dockbar (max-width: 760px) { .ip-dock .ip-composer-card .ip-input, .ip-dock .ip-composer-card input.ip-input:not(.ip-mock-repo)",["flex-basis: 80px"]],
+  [272,".ip-dock:not(.ip-dock--home)",["height: calc(var(--ip-control-lg) + var(--ip-space-4) * 2 + var(--ip-space-8) + var(--ip-space-16))","padding: 0"]],
+  [273,".ip-dock:not(.ip-dock--home):has(.ip-recipes :is(.ip-recipe:not([data-built-in]), .ip-recipe-save, .ip-recipe-note), .ip-promptbar > .ip-refining)",["padding: 0"]],
+  [274,".ip-dock:not(.ip-dock--home) > .ip-dock-stack",["position: absolute","left: var(--ip-space-16)","right: var(--ip-space-16)","bottom: var(--ip-space-16)","width: auto","justify-content: flex-end"]]
+ ]
+}

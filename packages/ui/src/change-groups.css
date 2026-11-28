@@ -1,0 +1,14 @@
+/* Changes grouped by where they apply. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* Changes grouped by where they apply (changeScope.ts): a quiet header per group, the whole project first, then each page. */
+.ip-history-order { align-self: flex-start; margin: var(--ip-space-8) var(--ip-space-12) var(--ip-space-4); }
+.ip-history-group { display: flex; align-items: center; gap: var(--ip-space-6); height: var(--ip-row); margin-top: var(--ip-space-8); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); font-weight: 600; color: var(--ip-text-2); list-style: none; }
+.ip-history-group:first-child { margin-top: 0; }
+.ip-history-group > svg { flex: none; width: 12px; height: 12px; color: var(--ip-muted); }
+.ip-history-group[data-scope="page"] .ip-history-group-name { font-family: var(--ip-mono); font-weight: 500; color: var(--ip-text); /* allow-mono: path -- the page's route */ }
+.ip-history-group-count { margin-left: auto; font-weight: 500; color: var(--ip-muted); font-variant-numeric: tabular-nums; }
+.ip-cp-group { display: flex; flex-direction: column; gap: var(--ip-space-4); }
+.ip-cp-group + .ip-cp-group { margin-top: var(--ip-space-8); }
+.ip-cp-group-head { display: flex; align-items: center; gap: var(--ip-space-6); height: var(--ip-row); font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
+.ip-cp-group-head > svg { flex: none; width: 12px; height: 12px; color: var(--ip-muted); }
+.ip-cp-group[data-scope="page"] .ip-cp-group-head > b { font-family: var(--ip-mono); font-weight: 500; color: var(--ip-text); /* allow-mono: path -- the page's route */ }
+.ip-cp-group-head > .ip-cp-row-meta { margin-left: auto; }

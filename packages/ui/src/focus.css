@@ -1,0 +1,17 @@
+/* Focus: the canvas zoomed in on one screen. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* ---------- Focus (Ink v8): the same canvas, zoomed in on one screen, everything else quiet ---------- */
+.ip-home-main > [data-testid="canvas-space"]::before { content: ""; position: absolute; inset: 0; z-index: 0; background: var(--ip-scrim); opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-standard); }
+.ip-home-main > [data-testid="canvas-space"][data-focusing]::before { opacity: 0.35; }
+.ip-canvas-layer > * { transition: opacity var(--dur-base) var(--ease-standard); }
+.ip-canvas-layer[data-focusing] > :not([data-focused]) { opacity: 0.14; pointer-events: none; }
+/* The editor is the canvas zoomed in on one screen (Ink v8 focus): the darkened canvas around it, the frame fitted
+   with the prototype's 48px margin and its canvas shadow, the header above it, and Exit focus at its end. */
+.ip-center[data-focus] .ip-canvas-scroll:has(> .ip-frame-box:not([data-viewport="fit"])) { position: relative; padding: var(--ip-space-8) calc(var(--ip-space-24) * 2) var(--ip-space-24); }
+.ip-center[data-focus] { position: relative; }
+.ip-center[data-focus] .ip-canvas::before { content: ""; position: absolute; inset: 0; background: var(--ip-scrim); opacity: 0.35; pointer-events: none; }
+.ip-center[data-focus] .ip-canvas > * { position: relative; }
+.ip-center[data-focus] .ip-frame-box:not([data-viewport="fit"]) { border-radius: 0; box-shadow: 0 0 0 1px var(--ip-gray-a4), 0 2px 8px var(--ip-hover); }
+.ip-hbtn { display: inline-flex; align-items: center; gap: var(--ip-space-2); height: var(--ip-control-sm); padding: 0 var(--ip-space-6); font: inherit; font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text); background: var(--ip-bg); border: 0; border-radius: var(--ip-radius-md); box-shadow: var(--ip-shadow-sm); cursor: pointer; }
+.ip-hbtn:hover { background: var(--ip-fill-hover); }
+.ip-hbtn > svg { width: 12px; height: 12px; color: var(--ip-muted); }
+.ip-exit-focus { margin-left: var(--ip-space-4); }

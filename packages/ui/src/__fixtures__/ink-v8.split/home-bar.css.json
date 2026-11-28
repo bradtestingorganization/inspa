@@ -1,0 +1,19 @@
+{
+ "source": "origin/main b531e904 packages/ui/src/ink-v8.css",
+ "rules": [
+  [495,".ip-dock--home[data-open]",["width: min(780px, calc(100% - var(--ip-space-32)))"]],
+  [496,".ip-dock--home[data-open] .ip-dockbar > :is(.ip-tools, .ip-undo-redo)",["width: 0","min-width: 0","overflow: hidden","opacity: 0","visibility: hidden","pointer-events: none"]],
+  [497,".ip-dock--home[data-open] .ip-dockbar > .ip-toolbar-sep",["display: none"]],
+  [498,".ip-dock--home[data-open] :is(.ip-omnibar-rest, .ip-omnibar-open)",["min-height: calc(var(--ip-control-lg) + var(--ip-space-12))","background: var(--ip-bg)"]],
+  [499,".ip-dock--home > .ip-dock-ask",["order: -1","pointer-events: auto"]],
+  [500,".ip-omnibar-field",["cursor: text"]],
+  [501,".ip-omnibar-input",["flex: 1 1 0","min-width: 0","height: var(--ip-control-lg)","padding: 0","font: inherit","color: var(--ip-text)","background: none","border: 0","outline: none","box-shadow: none"]],
+  [502,".ip-omnibar-input::placeholder",["color: var(--ip-text-2)"]],
+  [503,".ip-omnibar-rest:not([data-state=\"rest\"]) .ip-omnibar-input::placeholder",["color: var(--ip-text)"]],
+  [504,".ip-dock--home[data-open] .ip-omnibar-input",["font-size: var(--ip-fs-lg)"]],
+  [505,".ip-omnibar-keys",["display: inline-flex","align-items: center","flex: none","height: var(--ip-control-sm)","padding: 0 var(--ip-space-4)","background: none","border: 0","border-radius: var(--ip-radius-sm)","cursor: pointer"]],
+  [506,".ip-omnibar-keys:hover",["background: var(--ip-hover)"]],
+  [507,".ip-omnibar-keys > .ip-kbd",["padding: 0","color: var(--ip-text-2)"]],
+  [508,".ip-omnibar-field:has(.ip-omnibar-input:focus-visible)",["box-shadow: var(--ip-focus-ring)"]]
+ ]
+}
