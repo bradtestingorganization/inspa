@@ -139,6 +139,8 @@ test("pin an open modal as a named frame beside its screen; undo removes it", as
     await expect(pinned(page, "s1")).toHaveAttribute("data-restore", "restored", { timeout: 60_000 });
     await expect(pinned(page, "s1").getByTestId("canvas-pinned-live")).toHaveAttribute("src", /\/invoices$/);
     await expect(pinned(page, "s1").getByTestId("canvas-pinned-live")).not.toHaveAttribute("data-loading", /.*/);
+    // Close the zoom menu for the picture.
+    if ((await page.getByRole("button", { name: "Zoom to fit" }).count()) > 0) await page.keyboard.press("Escape");
     await test.info().attach("canvas-pinned-state.png", { body: await page.screenshot(), contentType: "image/png" });
     if (process.env.INSPA_E2E_SHOT_DIR) await page.screenshot({ path: join(process.env.INSPA_E2E_SHOT_DIR, "canvas-pinned-state.png") });
   });
