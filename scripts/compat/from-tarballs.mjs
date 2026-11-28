@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pack-and-install proof (#1641): the five packages as npm would ship them, installed into a fresh
+// Pack-and-install proof (#1641): the packages in packages.mjs as npm would ship them, installed into a fresh
 // project outside the repo with npm, pnpm and yarn, then measured by the compat harness.
 //
 //   node scripts/compat/from-tarballs.mjs                      build, pack, then npm, pnpm and yarn
@@ -10,9 +10,10 @@
 // For each package manager:
 //   1. copy the fixture's sources (not its lockfile or node_modules) to <tmp>/<pm>, outside the repo,
 //      with its plugin-mode config (`modes.plugin.files`: the vite.config that imports @inspa/vite-plugin);
-//   2. add `inspa` and `@inspa/vite-plugin` as `file:` tarballs, and pin @inspa/core, @inspa/ui and the
-//      plugin to the tarballs too (npm `overrides`, pnpm-workspace.yaml `overrides`, yarn `resolutions`), so nothing
-//      comes from the registry or a workspace link; install with that package manager;
+//   2. add `inspa` and `@inspa/vite-plugin` as `file:` tarballs, and pin every package in PINNED (@inspa/core,
+//      @inspa/protocol, @inspa/ui, the plugin and the CLI) to the tarballs too (npm `overrides`, pnpm-workspace.yaml
+//      `overrides`, yarn `resolutions`), so nothing comes from the registry or a workspace link; install with that
+//      package manager;
 //   3. check the installed `inspa` is a real copy inside the project, at the packed version;
 //   4. start the installed `inspa` (its own bin, not this repo's) with the fake agent, and run the
 //      harness measurement: `inspa` starts, the Vite plugin loads (elements are selectable and located
@@ -24,7 +25,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PACKAGES } from "./packages.mjs";
+import { PACKAGES, PINNED } from "./packages.mjs";
 import { resolveMode, validateManifest } from "./lib/manifest.mjs";
 import { measure, startInspa, stopInspa } from "./lib/measure.mjs";
 import { acquireLock, cleanEnv, COPY_SKIP, FIXTURES, gitBaseline, PRODUCT } from "./lib/prepare.mjs";
@@ -35,7 +36,7 @@ export const PMS = ["npm", "pnpm", "yarn"];
 /** The package.json of the app for one package manager: the fixture's, plus the tarballs. */
 export function tarballAppPackage(fixturePkg, tarballs, pm) {
   const spec = (name) => `file:${tarballs[name]}`;
-  const pins = Object.fromEntries(["@inspa/core", "@inspa/ui", "@inspa/vite-plugin", "inspa"].map((n) => [n, spec(n)]));
+  const pins = Object.fromEntries(PINNED.map((n) => [n, spec(n)]));
   const pkg = {
     ...fixturePkg,
     name: `inspa-tarballs-${pm}`,
@@ -49,7 +50,7 @@ export function tarballAppPackage(fixturePkg, tarballs, pm) {
 
 /** pnpm's settings file for the app: the same pins as npm's `overrides`. */
 export function pnpmWorkspaceYaml(tarballs) {
-  const pins = ["@inspa/core", "@inspa/ui", "@inspa/vite-plugin", "inspa"].map((n) => `  ${JSON.stringify(n)}: ${JSON.stringify(`file:${tarballs[n]}`)}`);
+  const pins = PINNED.map((n) => `  ${JSON.stringify(n)}: ${JSON.stringify(`file:${tarballs[n]}`)}`);
   return `overrides:\n${pins.join("\n")}\n`;
 }
 
@@ -93,7 +94,7 @@ async function main(argv) {
   const releaseLock = await acquireLock({ log });
   try {
     if (opts.build) {
-      log("building the five packages");
+      log(`building ${PACKAGES.length} packages`);
       run("npm", ["run", "build", ...PACKAGES.flatMap((p) => ["-w", p.name])], { cwd: PRODUCT, stdio: "inherit" });
     }
     const tarDir = join(root, "tarballs");
