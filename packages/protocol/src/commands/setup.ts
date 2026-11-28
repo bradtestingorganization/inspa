@@ -1,0 +1,55 @@
+/** Commands: the server's health, the editor's config and first-run setup (cli `routes/meta.ts`, `setup.ts`). */
+
+import { z } from "zod";
+import { defineCommand, NoRequestSchema } from "./command.js";
+
+export const healthCommand = defineCommand({
+  name: "setup.health",
+  group: "setup",
+  method: "GET",
+  path: "/api/health",
+  summary: "Is the project server up, and which app it serves.",
+  request: NoRequestSchema,
+  response: z.object({ ok: z.literal(true), appUrl: z.string() }),
+});
+
+export const configCommand = defineCommand({
+  name: "setup.config",
+  group: "setup",
+  method: "GET",
+  path: "/api/config",
+  summary: "What the editor needs at start: the app's URL, whether edits are on, the project's name for the breadcrumb.",
+  request: NoRequestSchema,
+  response: z.object({ appUrl: z.string(), edit: z.boolean(), project: z.string().optional() }),
+});
+
+/** Where the screenshot browser stands (core `BrowserStatus`). */
+export const BrowserStatusSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("unknown") }),
+  z.object({ state: z.literal("checking") }),
+  z.object({ state: z.literal("downloading"), message: z.string() }),
+  z.object({ state: z.literal("ready"), browser: z.string() }),
+  z.object({ state: z.literal("unavailable"), reason: z.string() }),
+]);
+export type BrowserStatus = z.infer<typeof BrowserStatusSchema>;
+
+/** `GET /api/setup` (cli `SetupInfo`). */
+export const SetupInfoSchema = z.object({
+  agent: z.string(),
+  /** Null when the agent needs no sign-in (the fake agent). */
+  signIn: z.object({ signedIn: z.boolean(), message: z.string(), fix: z.string().optional() }).nullable(),
+  browser: BrowserStatusSchema,
+});
+export type SetupInfo = z.infer<typeof SetupInfoSchema>;
+
+export const setupCommand = defineCommand({
+  name: "setup.status",
+  group: "setup",
+  method: "GET",
+  path: "/api/setup",
+  summary: "First-run setup: is the agent signed in, is there a screenshot browser. 404 when the CLI gave the server none.",
+  request: NoRequestSchema,
+  response: SetupInfoSchema,
+});
+
+export const setupCommands = [healthCommand, configCommand, setupCommand] as const;
