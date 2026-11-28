@@ -86,7 +86,7 @@ import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicke
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
 import { Select } from "./kit/index.js";
 import { InspaHome } from "./shell/InspaHome.js";
-import { DepthSwitch } from "./modes/index.js"; // Simple and Pro (#31): the switch in the canvas bar too
+import { DepthSwitch, MakeItReal } from "./modes/index.js"; // Simple and Pro (#31): the switch in the canvas bar too; Make it real (#136)
 import { Menu as ShellMenu } from "./shell/Menu.js";
 import { Present } from "./Present.js";
 import { type ComponentAction, SystemView } from "./SystemView.js"; // the System tab
@@ -2072,6 +2072,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         </span>
         {share}
         {(
+          <MakeItReal testId="canvas-make-it-real" changeCount={changeCount} disabled={!changeCount} onHandoff={onHandOff}>
           <button type="button" className="ip-handoff" data-testid="canvas-handoff" disabled={!changeCount || !onHandOff} onClick={onHandOff} title="Review this session's changes and hand them off as one branch and draft PR">
             Hand off
             {changeCount ? (
@@ -2080,6 +2081,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
               </span>
             ) : null}
           </button>
+          </MakeItReal>
         )}
       </header>
       )}
