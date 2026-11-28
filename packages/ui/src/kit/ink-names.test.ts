@@ -71,6 +71,8 @@ export const ON_INSPA_NAMES = [
   "canvas-outline.css", "design-check.css", "option-tiles.css", "sessions.css",
   "sr-only.css", "canvas-chrome.css", "composer.css", "changes.css", "canvas-screens.css", "omnibar.css",
   "dock.css",
+  "canvas-motion.css",
+  "dock-open.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */
