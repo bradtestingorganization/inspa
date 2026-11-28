@@ -34,7 +34,8 @@
   /* Base UI kit (#899, #22, docs/polish.md): Base UI sets [data-starting-style] on mount and [data-ending-style]
      before unmount, and waits for the transition. Menus and popovers scale .97→1 and fade from the trigger corner
      (--transform-origin) in 80 ms, out in 60 ms, ease-out; a menu or tooltip opened while another of its group is
-     open ([data-instant]) does not animate. Dialogs rise 8 px and fade in 220 ms, close in 140 ms. */
+     open ([data-instant]) does not animate, nor does a click from an open kit Menu straight to another one
+     ([data-kit-instant], kit/Menu.tsx). Dialogs rise 8 px and fade in 220 ms, close in 140 ms. */
   .ip-kit-popup { transition: opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
   .ip-kit-popup:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
   .ip-kit-popup[data-ending-style] { transition-duration: calc(var(--dur-1) * 0.75); }
@@ -42,6 +43,7 @@
   .ip-kit-tooltip:is([data-starting-style], [data-ending-style]) { opacity: 0; }
   .ip-kit-tooltip[data-ending-style] { transition-duration: calc(var(--dur-1) * 0.75); }
   :is(.ip-kit-popup, .ip-kit-tooltip)[data-instant] { transition: none; }
+  .ip-kit-popup[data-kit-instant] { transition: none; }
   .ip-kit-backdrop { transition: opacity var(--dur-3) var(--ease-out); }
   .ip-kit-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
   .ip-kit-backdrop[data-ending-style] { transition-duration: var(--dur-2); }

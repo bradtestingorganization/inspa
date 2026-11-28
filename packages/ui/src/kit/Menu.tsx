@@ -5,7 +5,7 @@
  */
 import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import type { ReactElement, ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 export type MenuEntry =
   | {
@@ -46,13 +46,72 @@ export interface MenuProps {
   align?: "start" | "center" | "end";
 }
 
+/**
+ * One click from an open Menu to the next, with no animation (docs/polish.md "Menus, popovers": opening a second menu
+ * while one is open does not animate, and nothing blocks the next click). A standalone Menu is modal: its backdrop
+ * takes the press meant for a neighbouring trigger, so switching cost two clicks and the second one animated as a
+ * fresh open. Each mounted Menu registers its trigger here. When one closes on an outside press that landed on another
+ * registered trigger, that menu opens at once and both popups skip their transition ([data-kit-instant], motion.css).
+ * Base UI's own [data-instant] already covers the grouped cases (menubar, keyboard opens, tooltip groups).
+ */
+const triggers = new Map<Element, () => void>();
+/** The trigger just handed to, until the press that did it ends: its own outside-press (the same press's mousedown) must not close it. */
+let handedTo: Element | null = null;
+const endPress = () => {
+  handedTo = null;
+};
+
+/** The enabled registered trigger (other than `own`) under the press, if any. */
+function triggerUnder(event: Event | undefined, own: Element | null): Element | undefined {
+  if (!(event instanceof MouseEvent) || typeof document.elementsFromPoint !== "function") return undefined; // PointerEvent is a MouseEvent; jsdom has no hit testing
+  for (const hit of document.elementsFromPoint(event.clientX, event.clientY)) {
+    for (const el of triggers.keys()) {
+      if (el !== own && el.contains(hit) && !el.matches(":disabled, [aria-disabled='true'], [data-disabled]")) return el;
+    }
+  }
+  return undefined;
+}
+
 export function Menu({ trigger, items, side = "bottom", align = "start", ...rest }: MenuProps) {
+  const [open, setOpen] = useState(false);
+  const [instant, setInstant] = useState(false);
+  const own = useRef<Element | null>(null);
+  const isOpen = useRef(false);
+  const registerTrigger = useCallback((el: Element | null) => {
+    own.current = el;
+    if (!el) return;
+    triggers.set(el, () => {
+      isOpen.current = true;
+      setInstant(true);
+      setOpen(true);
+    });
+    return () => {
+      triggers.delete(el);
+    };
+  }, []);
+  const onOpenChange = (next: boolean, details: BaseMenu.Root.ChangeEventDetails) => {
+    if (!next && details.reason === "outside-press" && handedTo !== null && handedTo === own.current) {
+      details.cancel();
+      return;
+    }
+    if (next === isOpen.current) return; // the same press seen twice (pointerdown, then mousedown)
+    const to = !next && details.reason === "outside-press" ? triggerUnder(details.event, own.current) : undefined;
+    isOpen.current = next;
+    setInstant(to !== undefined);
+    setOpen(next);
+    if (to) {
+      handedTo = to;
+      window.addEventListener("pointerup", endPress, { once: true, capture: true });
+      window.addEventListener("pointercancel", endPress, { once: true, capture: true });
+      triggers.get(to)?.();
+    }
+  };
   return (
-    <BaseMenu.Root>
-      <BaseMenu.Trigger render={trigger} />
+    <BaseMenu.Root open={open} onOpenChange={onOpenChange}>
+      <BaseMenu.Trigger ref={registerTrigger} render={trigger} />
       <BaseMenu.Portal>
         <BaseMenu.Positioner className="ip-kit-positioner" side={side} align={align} sideOffset={4}>
-          <BaseMenu.Popup className="ip-kit-popup ip-kit-menu" aria-label={rest["aria-label"]}>
+          <BaseMenu.Popup className="ip-kit-popup ip-kit-menu" aria-label={rest["aria-label"]} data-kit-instant={instant ? "" : undefined}>
             <Items items={items} />
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
