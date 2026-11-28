@@ -5,9 +5,9 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { closeWarmAgents } from "@inspa/core";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
-import { sendJson } from "./http.js";
 import { createRoutes } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
+import { createDaemonListener } from "./router.js";
 import { createCanvasShotApi, type CanvasShooter } from "./canvas-shot-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
 import { createSelectionApi } from "./selection-api.js";
@@ -61,10 +61,6 @@ export interface InspaServer {
   close: () => Promise<void>;
 }
 
-function json(res: ServerResponse, body: unknown, status = 200): void {
-  sendJson(res, status, body);
-}
-
 function notFound(res: ServerResponse): void {
   res.writeHead(404, { "content-type": "application/json" });
   res.end(JSON.stringify({ error: "not found" }));
@@ -90,7 +86,8 @@ function listen(server: Server, port: number, host: string): Promise<number> {
  * Start the local Inspa server: the built UI, the project/read routes registered in
  * routes/index.ts (#962), /api/canvas/shot (#415), /api/selection (#591), Export as PNG (#471)
  * and (with `edit`) the edit-tool routes in edit-routes.ts. Add new routes to one of those
- * registries, not here.
+ * registries, not here. All of them sit behind one Hono router (router.ts, #11) whose one
+ * middleware is the session guard (guard.ts).
  */
 export async function startInspaServer(opts: InspaServerOptions): Promise<InspaServer> {
   const root = resolve(opts.uiDir);
@@ -108,9 +105,9 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const selectionApi = createSelectionApi({ ...(editOpts ? { onSelect: () => prepareEditAgent(editOpts) } : {}), ...(projectRoot ? { root: projectRoot } : {}) });
   const token = newSessionToken();
   let boundPort = -1;
-  const server = createServer((req, res) => {
-    const denied = checkRequest(req, boundPort, token);
-    if (denied) return json(res, { error: denied.error }, denied.status);
+  // The existing handlers, in their order, mounted behind the router (router.ts, #11), whose one
+  // middleware is the session guard (guard.ts): a request reaches them only once the guard passed it.
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     // Project/read routes live in routes/index.ts (#962); edit-tool routes in edit-routes.ts (#552).
     if (routes(req, res, path)) return;
@@ -150,7 +147,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
     res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
     createReadStream(file).pipe(res);
-  });
+  };
+  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle }));
 
   // No WebSocket routes yet; still apply the same Host/Origin checks so a future one can't skip them.
   server.on("upgrade", (req, socket) => {
