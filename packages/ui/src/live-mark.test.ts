@@ -63,6 +63,19 @@ describe("the live mark is the inspa mark (#133)", () => {
     expect(spiral).toContain("transform-origin: 47.333% 47.333%");
   });
 
+  it("turns about the frame's centre, (50, 50): the master doc's 47.5% in the large cut, 47.333% in this small cut (#201)", () => {
+    const at = (svg: string, pct: number) => {
+      const [x, , w] = numbers(/viewBox="([^"]+)"/.exec(svg)![1]!);
+      return x! + (w! * pct) / 100;
+    };
+    const origin = numbers(/transform-origin: ([^;]+);/.exec(rule(css, ".ip-live::after"))![1]!);
+    expect(origin).toHaveLength(2);
+    for (const pct of origin) expect(at(art("spiral.svg"), pct)).toBeCloseTo(50, 1);
+    // The master doc's 47.5% 47.5% (POL-Motion › Agent working) names the same point in the large cut's viewBox.
+    const large = readFileSync(join(here, "../../../brand/inspa-spiral-working.svg"), "utf8");
+    expect(at(large, 47.5)).toBeCloseTo(50, 1);
+  });
+
   it("follows the OS and the pinned chrome theme to the on-dark art", () => {
     const dark = '--ip-live-frame: url("./assets/live-mark/frame-on-dark.svg");';
     expect(rule(mediaBlock(css, "(prefers-color-scheme: dark)"), ':root:not([data-theme="light"]) .ip-live')).toBe(dark);
@@ -73,7 +86,8 @@ describe("the live mark is the inspa mark (#133)", () => {
     expect(rule(css, '.ip-live[data-state="busy"]::after')).toMatch(/^background: linear-gradient\(135deg, var\(--ip-spark-1\) [\d.]+%, var\(--ip-spark-2\) [\d.]+%, var\(--ip-spark-3\) [\d.]+%\);$/);
     expect(css.match(/--ip-spark-/g)).toHaveLength(3);
     const motion = mediaBlock(css, "(prefers-reduced-motion: no-preference)");
-    expect(rule(motion, '.ip-live[data-state="busy"]::after')).toBe("animation: ip-wind 1.6s linear infinite;");
+    // POL-Motion › Agent working (#201): the spiral turns once per 2.4 s, slower than the comet's 1.6 s lap.
+    expect(rule(motion, '.ip-live[data-state="busy"]::after')).toBe("animation: ip-wind 2.4s linear infinite;");
     // Nothing animates outside that block, so with reduced motion the spark spiral stays still.
     expect(css.replace(motion, "")).not.toMatch(/animation:/);
     expect(motion).not.toMatch(/::before/);

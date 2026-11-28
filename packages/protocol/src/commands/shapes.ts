@@ -1,6 +1,8 @@
 /**
  * Shapes several command areas share: a file's diff, an off-system finding, the selected element, the page a write
  * was made on, and a PNG answer. Kept apart from `command.ts` (the framework) so each area file imports only shapes.
+ * The design session and its steps are the session area's (`session.ts`: `SessionSnapshotSchema`,
+ * `AddedStepSchema`); an area whose write adds a step imports them from there.
  */
 
 import { z } from "zod";
@@ -90,25 +92,6 @@ export type ElementSelection = z.infer<typeof ElementSelectionSchema>;
  */
 export const ReadyContextSchema = z.looseObject({
   target: z.looseObject({ file: z.string().min(1), line: z.number().int().positive(), component: z.string().optional() }),
-});
-
-/**
- * The design session as a write that adds a step answers it (cli `publicSession`): its steps, oldest first, and
- * `cur`, the step the working tree is at. Each step's own fields are the session area's to describe.
- */
-export const DesignSessionStateSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  cur: z.number(),
-  steps: z.array(z.looseObject({ n: z.number(), kind: z.string(), at: z.string() })),
-});
-
-/** The step a pick or a kept preview added: its number, kind and what History shows for it. */
-export const AddedStepSchema = z.object({
-  n: z.number(),
-  kind: z.string(),
-  prompt: z.string().optional(),
-  summary: z.string().optional(),
 });
 
 /** What a direct edit (no agent) answers besides its own fields. `step` is the session step it became, if any. */

@@ -68,8 +68,13 @@ describe("inDesignerScope", () => {
     expect(inDesignerScope({ deny: ["src/api/**"] }, "src/api/x.ts")).toBe(false);
     expect(inDesignerScope(undefined, "anything.ts")).toBe(true);
   });
-  it("always allows Inspa's own .inspa/ files (prototype screens)", () => {
-    expect(inDesignerScope(scope, ".inspa/prototypes/new-page.tsx")).toBe(true);
+  it("always allows Inspa's own .inspa/ files and the drafts in inspa/drafts/ (#28)", () => {
+    expect(inDesignerScope(scope, ".inspa/sessions/x.json")).toBe(true);
+    expect(inDesignerScope(scope, "inspa/drafts/new-page/A.tsx")).toBe(true);
+    expect(inDesignerScope(scope, "inspa/drafts/stat-card-dense/StatCardDense.tsx")).toBe(true);
+    expect(inDesignerScope({ deny: ["inspa/**"] }, "inspa/drafts/new-page/A.tsx")).toBe(true);
+    // The rest of the design workspace is not a draft.
+    expect(inDesignerScope(scope, "inspa/rules.md")).toBe(false);
   });
 });
 

@@ -424,17 +424,21 @@ kbd, .ip-kbd,
   font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: var(--lh-ui); font-weight: var(--fw-semibold);
   color: var(--ink-2); background: var(--fill); border-radius: var(--r-1);
 }
-.ip-kit-badge--ok { color: var(--ok); background: var(--ok-soft); }
+.ip-kit-badge--ok { color: var(--ok-text); background: var(--ok-soft); }
 .ip-kit-badge--sel { color: var(--sel-text); background: var(--sel-soft); }
-.ip-kit-badge--warn { color: var(--warn); background: var(--warn-soft); }
+.ip-kit-badge--warn { color: var(--warn-text); background: var(--warn-soft); }
 .ip-kit-badge--danger { color: var(--danger); background: var(--danger-soft); }
-.ip-kit-badge--note { color: var(--note); background: var(--note-soft); }
+.ip-kit-badge--note { color: var(--note-text); background: var(--note-soft); }
 .ip-kit-badge--scratch {
   background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px);
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-/* The live dot: a pill in the current colour (a badge's, or --live on the "here now" label). */
+/* The live dot: a pill in the current colour (a badge's text colour), or --live on the "here now" label. Where the
+   word takes a darker --*-text (#219), the dot keeps the signal itself. */
 .ip-kit-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: currentColor; /* allow-height: height: 8px -- the live dot is a mark as tall as it is wide, not a control */ }
+.ip-kit-badge--ok > .ip-kit-dot { background: var(--ok); }
+.ip-kit-badge--warn > .ip-kit-dot { background: var(--warn); }
+.ip-kit-badge--note > .ip-kit-dot { background: var(--note); }
 
 /* Kbd (#132): the doc's i-kbd. Mono 11/500 on the fill, 3 px radius, a hairline under it; 18 px tall from its line. */
 .ip-kit-kbd {
@@ -444,28 +448,31 @@ kbd, .ip-kbd,
 }
 .ip-kit-tooltip .ip-kit-kbd { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) 14%, transparent); box-shadow: none; }
 
-/* Avatars (#132): initials on the person's colour (the fixed --person-1..4 set, the same in both themes, so the
-   initials are white like the canvas kit's chips), a pill, a 2 px paper ring so the stack overlaps cleanly. */
+/* Avatars (#132): initials on the person's colour (the fixed --person-1..4 set, the same in both themes) in that
+   person's --on-person-n (#219: ink on the green, white on the rest), a pill, a 2 px paper ring so the stack overlaps. */
 .ip-kit-people { display: inline-flex; align-items: center; gap: var(--space-8); }
 .ip-kit-avs { display: inline-flex; align-items: center; }
 .ip-kit-av {
   --ip-kit-person: var(--person-1);
+  --ip-kit-on-person: var(--on-person-1);
   box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: var(--control-sm); height: var(--control-sm); overflow: hidden;
-  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-semibold); color: var(--white);
+  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-semibold); color: var(--ip-kit-on-person);
   background: var(--ip-kit-person); border-radius: var(--r-pill); box-shadow: 0 0 0 2px var(--paper);
   user-select: none;
 }
-.ip-kit-av[data-person="2"] { --ip-kit-person: var(--person-2); }
-.ip-kit-av[data-person="3"] { --ip-kit-person: var(--person-3); }
-.ip-kit-av[data-person="4"] { --ip-kit-person: var(--person-4); }
+.ip-kit-av[data-person="2"] { --ip-kit-person: var(--person-2); --ip-kit-on-person: var(--on-person-2); }
+.ip-kit-av[data-person="3"] { --ip-kit-person: var(--person-3); --ip-kit-on-person: var(--on-person-3); }
+.ip-kit-av[data-person="4"] { --ip-kit-person: var(--person-4); --ip-kit-on-person: var(--on-person-4); }
 .ip-kit-av--more { color: var(--ink-2); background: var(--fill-on); }
 .ip-kit-avs > .ip-kit-av + .ip-kit-av { margin-left: calc(-1 * var(--space-4)); }
 .ip-kit-av-img { width: 100%; height: 100%; object-fit: cover; }
 .ip-kit-live {
   display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap;
-  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-semibold); color: var(--live);
+  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-semibold); color: var(--live-text);
 }
+/* The word is --live-text (#219); the dot stays the signal. */
+.ip-kit-live > .ip-kit-dot { background: var(--live); }
 
 /* Progress (#132): a 4 px ink bar on the pressed fill; the caption under it names the file. The bar is always full
    width and scaled from the start edge (motion.css eases the scale), so nothing is sized by width. Indeterminate is a
