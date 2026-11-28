@@ -51,6 +51,8 @@ export interface ViewState {
 
   /** The canvas: the Shift+drag marquee (#330), in canvas px, while it is drawn. Only the marquee itself reads it. */
   marquee: Bounds | null;
+  /** The canvas: the box the Section tool (Shift+S) is drawing, in canvas px. Only the draft itself reads it. */
+  sectionDraft: Bounds | null;
   /** The canvas: the screen whose title is being renamed. */
   renaming: string | null;
   /** The canvas: the screen a Link (#331) starts from, while the next click picks where it goes. */
@@ -78,6 +80,7 @@ export interface ViewState {
   setScreenSettings: Setter<string | null>;
   setHover: Setter<string | null>;
   setMarquee: Setter<Bounds | null>;
+  setSectionDraft: Setter<Bounds | null>;
   setRenaming: Setter<string | null>;
   setLinkFrom: Setter<string | null>;
   setPresenting: Setter<{ flow: string } | null>;
@@ -110,6 +113,7 @@ export const VIEW_DEFAULTS: ViewData = {
   screenSettings: null,
   hover: null,
   marquee: null,
+  sectionDraft: null,
   renaming: null,
   linkFrom: null,
   presenting: null,
@@ -119,6 +123,7 @@ export const VIEW_DEFAULTS: ViewData = {
 /** The canvas's state that lives only while the canvas is mounted: `Canvas` puts it back to these on unmount. */
 export const CANVAS_TRANSIENT = {
   marquee: null,
+  sectionDraft: null,
   renaming: null,
   linkFrom: null,
   presenting: null,
@@ -161,6 +166,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       setScreenSettings: setter("screenSettings"),
       setHover: setter("hover"),
       setMarquee: setter("marquee"),
+      setSectionDraft: setter("sectionDraft"),
       setRenaming: setter("renaming"),
       setLinkFrom: setter("linkFrom"),
       setPresenting: setter("presenting"),
