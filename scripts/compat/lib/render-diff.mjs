@@ -109,9 +109,13 @@ export function webkitOnlyDifferences({ records, unreadable = [] }) {
       lines.push("| Fixture | Screen | Differing pixels | Tolerance | Diff |", "| --- | --- | --- | --- | --- |");
       for (const d of differences) lines.push(`| ${d.fixture} | ${d.screen} (\`${d.route}\`) | ${percent(d.ratio)} | ${percent(d.tolerance)} | \`${d.diff}\` |`);
     }
-    const failed = records.filter((r) => r.error);
-    if (failed.length) lines.push("", ...failed.map((r) => `- ${r.fixture}: not shot (${String(r.error).split("\n")[0]})`));
-    const within = records.flatMap((r) => r.screens.filter((s) => !s.over).map((s) => `${r.fixture} ${s.screen} ${percent(s.ratio)}`));
+    // Not shot: a fixture that never got to its screens, or one screen that could not be shot (the others still were).
+    const failed = records.flatMap((r) => [
+      ...(r.error ? [`- ${r.fixture}: not shot (${String(r.error).split("\n")[0]})`] : []),
+      ...r.screens.filter((s) => s.error).map((s) => `- ${r.fixture} ${s.screen} (\`${s.route}\`): not shot (${String(s.error).split("\n")[0]})`),
+    ]);
+    if (failed.length) lines.push("", ...failed);
+    const within = records.flatMap((r) => r.screens.filter((s) => !s.over && !s.error).map((s) => `${r.fixture} ${s.screen} ${percent(s.ratio)}`));
     if (within.length) lines.push("", `Within tolerance: ${within.join(", ")}.`);
   }
   if (unreadable.length) lines.push("", `Unreadable and left out: ${unreadable.join(", ")}.`);
