@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs script without types
-import { findPackageDir, isUpToDate, main, withLock } from "./build-plugin.mjs";
+import { findPackageDir, isUpToDate, main, STAMP, withLock } from "./build-plugin.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "build-plugin.mjs");
 
@@ -57,6 +57,67 @@ describe("build-plugin (demo predev)", () => {
     const later = new Date(Date.now() + 60_000);
     utimesSync(join(plugin, "src", "index.ts"), later, later);
     expect(isUpToDate(plugin)).toBe(false);
+  });
+
+  // #176: tsc leaves dist/index.js alone when it compiles to the same text, so after a checkout
+  // round trip it stays older than src; each dev server start then rebuilt the plugin mid-run.
+  describe("build stamp", () => {
+    const old = () => new Date(Date.now() - 60_000);
+    /** A built plugin whose dist/index.js is older than src, as after `git checkout` there and back. */
+    function staleDist(): string {
+      const { plugin } = workspace();
+      mkdirSync(join(plugin, "dist"));
+      writeFileSync(join(plugin, "dist", "index.js"), "");
+      utimesSync(join(plugin, "dist", "index.js"), old(), old());
+      utimesSync(join(plugin, "tsconfig.json"), old(), old());
+      return plugin;
+    }
+
+    it("builds once, then trusts the stamp although tsc left dist/index.js older than src", () => {
+      const plugin = staleDist();
+      const ws = join(plugin, "..", "..");
+      let builds = 0;
+      const build = () => (builds++, 0); // like tsc: rewrites nothing, so index.js stays old
+      expect(main(ws, () => undefined, build)).toBe(0);
+      expect(builds).toBe(1);
+      expect(existsSync(join(plugin, STAMP))).toBe(true);
+      expect(main(ws, () => undefined, build)).toBe(0);
+      expect(main(ws, () => undefined, build)).toBe(0);
+      expect(builds).toBe(1);
+      // A real source change still rebuilds.
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(join(plugin, "src", "index.ts"), later, later);
+      expect(main(ws, () => undefined, build)).toBe(0);
+      expect(builds).toBe(2);
+    });
+
+    it("leaves no stamp when the build fails, so the next start tries again", () => {
+      const plugin = staleDist();
+      const ws = join(plugin, "..", "..");
+      let builds = 0;
+      expect(main(ws, () => undefined, () => (builds++, 2))).toBe(2);
+      expect(existsSync(join(plugin, STAMP))).toBe(false);
+      expect(main(ws, () => undefined, () => (builds++, 0))).toBe(0);
+      expect(builds).toBe(2);
+    });
+
+    it("stamps the build's start, so a source saved during the build still counts as newer", () => {
+      const plugin = staleDist();
+      const ws = join(plugin, "..", "..");
+      let builds = 0;
+      const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      const saveDuringBuild = () => {
+        builds++;
+        pause(50);
+        const during = new Date();
+        utimesSync(join(plugin, "src", "index.ts"), during, during);
+        pause(50);
+        return 0;
+      };
+      expect(main(ws, () => undefined, saveDuringBuild)).toBe(0);
+      expect(builds).toBe(1);
+      expect(isUpToDate(plugin)).toBe(false);
+    });
   });
 
   it("skips building a registry install (no src/), which ships dist", () => {
