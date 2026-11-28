@@ -5,6 +5,10 @@ export interface InspaConfig {
   appUrl: string;
   /** The project's name, for the breadcrumb (Ink v8). */
   project?: string;
+  /** The app's framework as the server names it (`Vite + React`), when it says (#146: the Design tab's Project rows). */
+  framework?: string;
+  /** How the app is styled (`Tailwind v4`, `CSS Modules`, `Plain CSS`), when the server says (#146). */
+  styling?: string;
 }
 
 /** `GET /api/setup` (#184): first-run status, read fresh on every request (#1453). Mirrors the CLI's SetupInfo. */
@@ -49,7 +53,13 @@ export function setupApi({ call }: Http): SetupApi {
     async getConfig() {
       const cfg = await call<Partial<InspaConfig>>("/api/config");
       if (typeof cfg.appUrl !== "string" || !cfg.appUrl) throw new ApiError("config has no appUrl", 500);
-      return { appUrl: cfg.appUrl, ...(typeof cfg.project === "string" && cfg.project ? { project: cfg.project } : {}) };
+      const text = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+      return {
+        appUrl: cfg.appUrl,
+        ...(typeof cfg.project === "string" && cfg.project ? { project: cfg.project } : {}),
+        ...(text(cfg.framework) ? { framework: cfg.framework } : {}),
+        ...(text(cfg.styling) ? { styling: cfg.styling } : {}),
+      };
     },
   };
 }

@@ -99,7 +99,10 @@ describe("style inspector (#189)", () => {
     render(<App api={mockApi()} search="" />);
     await screen.findByTitle("Your app");
     openPanel("Inspector");
-    expect(screen.getByRole("complementary", { name: "Inspector" }).textContent).toContain("Select an element");
+    // #146: Nothing selected, the hint, and what the project is.
+    const panel = screen.getByRole("complementary", { name: "Inspector" });
+    expect(panel.textContent).toContain("Nothing selected");
+    expect(panel.textContent).toContain("Click anything in your app to see its styles");
   });
 
   it("renders the computed values, with the matching token", async () => {

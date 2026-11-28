@@ -12,3 +12,7 @@ export { Dialog, type DialogProps } from "./Dialog.js";
 export { Tabs, type TabItem, type TabsProps } from "./Tabs.js";
 export { ToggleGroup, type ToggleOption, type ToggleGroupProps } from "./ToggleGroup.js";
 export { ScrollArea, type ScrollAreaProps } from "./ScrollArea.js";
+export { Badge, type BadgeProps, type BadgeVariant } from "./Badge.js";
+export { Kbd, type KbdProps } from "./Kbd.js";
+export { Avatar, Avatars, initialsOf, type AvatarsProps, type Person, type PersonColor } from "./Avatars.js";
+export { Progress, type ProgressProps } from "./Progress.js";

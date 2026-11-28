@@ -1,5 +1,5 @@
 {
-  "$comment": "Speed budgets (#742), checked by e2e/perf.spec.ts. Milliseconds, p95 (nearest rank, e2e/perf-stats.mjs) over `samples` runs after `warmup` runs: with 40 samples the two slowest are outliers (#794). `slack` is added before comparing: rAF frame intervals at 60 Hz are 16.7 ms, so a 16 ms frame budget gets 1 ms of vsync slack. `enforce: false` reports the metric in the table but doesn't fail the run: for metrics the product is over today, each with a follow-up ticket; flip it to true when that ships. `editOverhead` (#1372) is server-side: what Inspa adds around the agent on an edit, from each fake-agent edit's recorded timing (packages/core/src/edit/timing.ts, `inspaOverheadMs`). `rounds` and `fitness` (#1601): a metric is judged by the median of `rounds` rounds against the budget as written (never scaled), and an over-budget metric counts only when the machine was fit to measure on; see e2e/perf-fitness.ts.",
+  "$comment": "Speed budgets (#742), checked by e2e/perf.spec.ts. Milliseconds, p95 (nearest rank, e2e/perf-stats.mjs) over `samples` runs after `warmup` runs: with 40 samples the two slowest are outliers (#794). `slack` is added before comparing: rAF frame intervals at 60 Hz are 16.7 ms, so a 16 ms frame budget gets 1 ms of vsync slack. `enforce: false` reports the metric in the table but doesn't fail the run: for metrics the product is over today, each with a follow-up ticket; flip it to true when that ships. `editOverhead` (#1372) is server-side: what Inspa adds around the agent on an edit, from each fake-agent edit's recorded timing (packages/core/src/edit/timing.ts, `inspaOverheadMs`). `rounds` and `fitness` (#1601): a metric is judged by the median of `rounds` rounds against the budget as written (never scaled), and an over-budget metric counts only when the machine was fit to measure on; see e2e/perf-fitness.ts. `frame40` and `devToCanvas` (#126) are docs/architecture.md's new budgets 'pan and zoom with 40 screens at 60 fps' and 'running dev server to canvas ≤ 5 s', reported (`enforce: false`) until main's perf runs give a baseline: `frame40` is `frame`'s gesture on a canvas of 40 live screens; `devToCanvas` is a whole start of `inspa` attached to a dev server that is already running, so its value is the median of a few starts (the label says how many), not a p95.",
   "tolerance": 0.2,
   "$tolerance": "CI on GitHub-hosted runners (#4): an enforced metric fails only when the median of its rounds is over (budget + slack) × (1 + tolerance), so 20% absorbs runner noise. The table still shows the budget as written. hover (16 ms) and preview (direct edit visible, optimistic, 100 ms) are the two budgets docs/architecture.md checks in CI; the `perf` job in .github/workflows/ci.yml runs this file's spec on its own and writes the table to the job summary.",
   "warmup": 3,
@@ -42,6 +42,17 @@
     "editOverhead": {
       "label": "Edit overhead around the agent (queued → step recorded, minus the agent's run; fake agent)",
       "p95": 500
+    },
+    "frame40": {
+      "label": "Canvas pan/zoom frame time, 40 live screens (60 fps)",
+      "p95": 16,
+      "slack": 1,
+      "enforce": false
+    },
+    "devToCanvas": {
+      "label": "Running dev server → canvas (inspa started → first screen's app + overlay; median of 5 starts)",
+      "p95": 5000,
+      "enforce": false
     }
   }
 }

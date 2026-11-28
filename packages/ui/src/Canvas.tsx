@@ -64,13 +64,14 @@ import { CanvasSectionDraft } from "./CanvasSectionDraft.js";
 import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentDrag, readComponentDrag } from "./CanvasComponentNode.js"; // #1377
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
-import { CanvasStates, StatesMenuItems } from "./CanvasStates.js"; // #1375
-import { type BeforeShot, beforeOf, CanvasPeek, ChangedChip } from "./CanvasChanged.js"; // #1369
+import { CanvasStates } from "./CanvasStates.js"; // #1375
+import { type BeforeShot, CanvasPeek } from "./CanvasChanged.js"; // #1369
 import { FlowReportSheet, type ReportChecks } from "./FlowReport.js"; // #1379
 import { CanvasFlows } from "./CanvasFlows.js";
+import { CanvasScreens, samePage } from "./CanvasScreens.js"; // #145: the screens layer
 import { SystemCanvas, type SystemRun, type SystemTokensApi } from "./SystemCanvas.js"; // the Design system page
 import { type CanvasPage, pageOf, type SystemTarget, targetDetail, targetLabel, withPage } from "./systemCanvasModel.js";
-import { CanvasShot, type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
+import { type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
 import { readAppTheme, saveAppTheme, shotTheme } from "./appTheme.js";
 import { CanvasOptions, type OptionFrame, optionLayout } from "./CanvasOptions.js";
 import { CanvasLoading, CanvasLoadingCard, LOADING_FADE_MS } from "./CanvasLoading.js";
@@ -115,7 +116,6 @@ import {
   statesFor,
   connectScreens,
   createFlow,
-  flowArrows,
   flowScreens,
   flowsOf,
   moveInFlow,
@@ -162,7 +162,6 @@ import {
   sectionsOf,
   setScreenSettings,
   TITLE_BAR,
-  TITLE_HEIGHT,
   titleScale,
   viewportLabel,
   type WorkspaceDoc,
@@ -345,33 +344,12 @@ export const MOVING_RECHECK_MS = 300;
 /** The canvas's loading screen goes after this long even if some frames never loaded, in ms. */
 export const BOOT_WAIT_MS = 15_000;
 
-function urlFor(appUrl: string, route: string): string {
-  try {
-    return new URL(route, appUrl).toString();
-  } catch {
-    return appUrl;
-  }
-}
-
 /** The focused screen's live frame on the canvas and its body (the box the editor lays its layers in), at the screen's size. */
 export interface HostedFrame {
   frame: HTMLIFrameElement;
   body: HTMLElement;
   w: number;
   h: number;
-}
-
-/** The same page, ignoring the order of its query (so handing the frame over never reloads it for nothing). */
-function samePage(a: string, b: string): boolean {
-  try {
-    const x = new URL(a);
-    const y = new URL(b);
-    x.searchParams.sort();
-    y.searchParams.sort();
-    return x.href === y.href;
-  } catch {
-    return a === b;
-  }
 }
 
 /**
@@ -511,8 +489,6 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     return moveItems(doc, { screens: drag.ids, scratch: drag.scratch ?? [] }, drag.dx, drag.dy);
   }, [doc, drag, resizing]);
   const space = useRef(false);
-  /** Esc in the rename field: the blur that follows must not save. */
-  const cancelRename = useRef(false);
   const gesture = useRef<{
     kind: "pan" | "move" | "marquee" | "section";
     ids?: string[];
@@ -2292,281 +2268,60 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
             }}
           />
           <CanvasSectionDraft />
-          {/* Hidden by CSS (canvas-home.css) while the camera moves or a screen is focused, and here when zoomed out past reading. */}
-          <svg className="ip-flow-arrows" aria-hidden="true" width="1" height="1" data-testid="flow-arrows" data-far={cam.zoom < MIN_LIVE_ZOOM ? "" : undefined}>
-            <defs>
-              <marker id="ip-flow-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M0,0 L10,5 L0,10 z" />
-              </marker>
-            </defs>
-            {flowArrows(doc, drag).map((a) => (
-              <line
-                key={`${a.flow}:${a.from}:${a.to}`}
-                data-testid="flow-arrow"
-                data-flow={a.flow}
-                data-from={a.from}
-                data-to={a.to}
-                x1={a.x1}
-                y1={a.y1}
-                x2={a.x2}
-                y2={a.y2}
-                strokeWidth={Math.max(2, 2 / cam.zoom)}
-                markerEnd="url(#ip-flow-head)"
-              />
-            ))}
-          </svg>
-          {doc.screens.map((s0) => {
-            const s = drag?.ids.includes(s0.id) ? { ...s0, x: s0.x + drag.dx, y: s0.y + drag.dy } : s0;
-            const base = s.branch === "main" ? mainUrl : appUrl;
-            // Selecting a screen never swaps its picture for a frame (that reloaded it): live is about the camera only.
-            const hosted = s.id === hostId;
-            // Being focused, it starts its frame as the camera starts to fly (not once the editor is open).
-            const live = !!base && (hosted || focusing === s.id || started.has(s.id));
-            const frameKey = `${s.id}:${reloadKey}`;
-            // As the canvas opens (no reload yet), only a kept shot (cachedOnly): none rather than the headless browser
-            // shooting while the frames load; it is shot in the background for the next start.
-            const shot = shotUrl && base ? shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: s.branch === "main" ? "main" : null, v: `${SHOT_BOOT}-${reloadKey}`, cachedOnly: reloadKey === 0 }) : null;
-            const own = base ? urlFor(base, screenRoute(s, dataStates)) : "";
-            const src = live ? frameSrcFor(frameKey, s.id, hosted && hosting?.src && !samePage(hosting.src, own) ? hosting.src : own) : own;
-            if (!live) frameSrc.current.delete(frameKey);
-            const needsMain = s.branch === "main" && !mainUrl;
-            // Full screen: the focused screen's frame is the clear area's size (a responsive viewport), at 1:1.
-            const fit = hosted && fullBox ? fullScreenFit(fullBox, s) : null;
-            const fw = fit?.w ?? s.w;
-            const fh = fit?.h ?? s.h;
-            return (
-              <div
-                key={s.id}
-                className="ip-screen"
-                data-screen={s.id}
-                data-testid="canvas-screen"
-                data-route={s.route}
-                data-viewport={s.viewport}
-                data-theme={s.theme ?? "system"}
-                data-data-state={s.dataState ?? "default"}
-                data-selected={sel.includes(s.id) || undefined}
-                data-dim={dimmed(s) || undefined}
-                data-focused={focusing === s.id || undefined}
-                data-full={fit ? "" : undefined}
-                data-working={working?.[s.id] !== undefined || undefined}
-                // Focused on another screen, this one is only the dimmed canvas around the editor.
-                aria-hidden={(hostId && hostId !== s.id) || undefined}
-                inert={(hostId && hostId !== s.id) || undefined}
-                style={{ left: s.x, top: s.y - TITLE_BAR, width: fw, paddingTop: TITLE_BAR }}
-                onPointerDown={(e) => {
-                  if (space.current) return;
-                  if (linkFrom) {
-                    e.stopPropagation();
-                    finishLink(s.id);
-                    return;
-                  }
-                  if (e.shiftKey) pickScreen(e, s.id);
-                  else setSelected(s.id);
-                }}
-                onDoubleClick={() => renaming !== s.id && onOpen(s)}
-              >
-                <div
-                  className="ip-screen-title"
-                  data-testid="canvas-screen-title"
-                  style={{ width: s.w / chrome, height: TITLE_HEIGHT, top: TITLE_BAR - TITLE_HEIGHT, transform: `scale(${chrome})` }}
-                  onPointerDown={(e) => onTitleDown(e, s)}
-                >
-                  {renaming === s.id ? (
-                    <input
-                      autoFocus
-                      aria-label="Screen name"
-                      defaultValue={screenTitle(s)}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                        if (e.key === "Escape") {
-                          cancelRename.current = true;
-                          (e.target as HTMLInputElement).blur();
-                        }
-                      }}
-                      onBlur={(e) => {
-                        if (!cancelRename.current && e.target.value.trim() !== screenTitle(s)) change(renameScreen(doc, s.id, e.target.value === s.route ? "" : e.target.value));
-                        cancelRename.current = false;
-                        setRenaming(null);
-                      }}
-                    />
-                  ) : (
-                    <span className="ip-screen-name">{screenTitle(s)}</span>
-                  )}
-                  <span className="ip-screen-meta">
-                    {s.label ? `${s.route} · ` : ""}
-                    {viewportLabel(s)}
-                    {` · ${s.theme ? s.theme[0]!.toUpperCase() + s.theme.slice(1) : "System"}`}
-                    {s.dataState ? ` · ${s.dataState}` : ""}
-                    {s.branch ? ` · ${s.branch}` : ""}
-                  </span>
-                  {/* Ink v8 (B11): the screen's design check, as the prototype's header badge; it opens the screen. */}
-                  {screenChecks.counts[s.id] != null && (
-                    <button
-                      type="button"
-                      className="ip-check-badge"
-                      data-state={screenChecks.counts[s.id] ? "warn" : "ok"}
-                      data-testid="canvas-check-badge"
-                      title={screenChecks.counts[s.id] ? "Values on this screen that bypass your tokens: open it to see and fix them" : "Every value on this screen uses your tokens"}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => onOpen(s)}
-                    >
-                      {screenChecks.counts[s.id] ? `${screenChecks.counts[s.id]} off-system` : "On system"}
-                    </button>
-                  )}
-                  {/* #1369: changed in this session; hold B over the screen to see it before. */}
-                  {changed.has(s.id) && <ChangedChip screen={s} canPeek={!!beforeOf(s, changed, beforeShots ?? {})} />}
-                  {!!options?.[s.id] && (
-                    <button
-                      type="button"
-                      className="ip-link-btn ip-screen-options"
-                      data-testid="canvas-options-chip"
-                      aria-label={`Open the ${options[s.id]} options for ${screenTitle(s)}`}
-                      title="Options for this screen are in its editor: open it to compare and pick"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpen(s);
-                      }}
-                    >
-                      {options[s.id]} option{options[s.id] === 1 ? "" : "s"}
-                    </button>
-                  )}
-                  {screenExtra?.(s)}
-                  {/* Ink v8: the header's chips, then Focus on the selected screen; everything else is in its ⋯ menu. */}
-                  <span className="ip-title-actions" onPointerDown={(e) => e.stopPropagation()}>
-                  {/* Focus sits in the title bar, never over the screen's content; it shows on hover and on the selected
-                      screen and never gets cut off (the name and meta give way first). Double-click and Enter focus too. */}
-                  <button type="button" className="ip-hbtn ip-screen-focus" data-testid="canvas-focus" aria-label={`Focus ${screenTitle(s)}`} title="Focus (double-click, or Enter)" onClick={() => onOpen(s)}>
-                    <Icon name="open" />
-                    Focus
-                  </button>
-                  <ShellMenu label={`More for ${screenTitle(s)}`} testId={`screen-more-${s.id}`} triggerClass="ip-hbtn ip-screen-more" value={<Icon name="more" />} plain align="end">
-                  <span className="ip-screen-menu">
-                  {/* #1375: this screen's states beside it. */}
-                  <StatesMenuItems screen={s0} dataStates={dataStates} onSetStates={(states) => setStates(s.id, states)} />
-                  <button
-                    type="button"
-                    className="ip-link-btn"
-                    aria-label={`Link ${screenTitle(s)} to the next screen`}
-                    title="Draw an arrow to the screen that comes next in a flow"
-                    aria-pressed={linkFrom === s.id}
-                    // Picking Link closes the menu (#15): the next click picks a screen, and Esc cancels it.
-                    data-menu-close=""
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => {
-                      setLinkFrom((cur) => (cur === s.id ? null : s.id));
-                    }}
-                  >
-                    Link
-                  </button>
-                  <button
-                    type="button"
-                    className="ip-link-btn"
-                    aria-label={`Settings for ${screenTitle(s)}`}
-                    aria-expanded={settingsFor === s.id}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => toggleSettings(s.id)}
-                  >
-                    Settings
-                  </button>
-                  <button
-                    type="button"
-                    className="ip-link-btn"
-                    aria-label={`Rename ${screenTitle(s)}`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => setRenaming(s.id)}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    type="button"
-                    className="ip-link-btn"
-                    aria-label={`Delete ${screenTitle(s)}`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => deleteScreen(s.id)}
-                  >
-                    Delete
-                  </button>
-                  </span>
-                  </ShellMenu>
-                  </span>
-                </div>
-                {/* #1358: a screen being edited shows the live mark and the current step under its title. Never the spark (#1364). */}
-                {working?.[s.id] !== undefined && (
-                  <div className="ip-screen-working" role="status" data-testid="canvas-screen-working" style={{ top: TITLE_BAR + 4 / chrome, maxWidth: s.w / chrome, transform: `scale(${chrome})` }}>
-                    <span className="ip-live" data-state="busy" aria-hidden="true" />
-                    <span>{working[s.id]}</span>
-                  </div>
-                )}
-                <div className="ip-screen-body" style={{ height: fh }} ref={hosted ? hostBody : undefined} data-testid={hosted ? "frame-box" : undefined}>
-                  {live ? (
-                    <>
-                    {/* The screenshot (or, until there is one, a dither ghost) stays under the frame until the app has loaded
-                        in it and faded in: no white flash. */}
-                    {!settled.has(frameKey) && (
-                      <div className="ip-screen-frame-under" aria-hidden="true">
-                        <div className="ip-screen-ghost" />
-                        {shot && <CanvasShot title={screenTitle(s)} src={shot} onLoaded={() => markShot(frameKey)} />}
-                      </div>
-                    )}
-                    <iframe
-                      key={reloadKey}
-                      ref={frameRef(s.id)}
-                      className="ip-screen-frame"
-                      data-loading={!loadedFrames.has(frameKey) || undefined}
-                      onLoad={() => frameLoaded(frameKey, s.id)}
-                      src={src}
-                      // Focused, it is the editor's frame ("Your app"), and takes the keyboard and the pointer.
-                      title={hosted ? "Your app" : `Screen ${screenTitle(s)}`}
-                      tabIndex={hosted ? 0 : -1}
-                      style={{ width: fw, height: fh }}
-                    />
-                    </>
-                  ) : (
-                    <div className="ip-screen-placeholder" data-testid="canvas-screen-placeholder">
-                      {base && <div className="ip-screen-ghost" aria-hidden="true" />}
-                      {shot && <CanvasShot title={screenTitle(s)} src={shot} onLoaded={() => markShot(frameKey)} />}
-                      {screenTitle(s)}
-                      {needsMain && (
-                        <span className="ip-screen-branch-note" data-testid="canvas-screen-main-note">
-                          {" "}
-                          · main: {mainNote ?? "not running"}
-                          {onNeedMain && (
-                            <button type="button" className="ip-link-btn" onPointerDown={(e) => e.stopPropagation()} onClick={onNeedMain}>
-                              Start main app
-                            </button>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {/* Catches clicks so the frame is a preview here. Ink v8 focus: a click on a screen flies into it and opens it
-                      with the element under the pointer selected; its title bar selects it (and drags it). */}
-                  {!hosted && (
-                    <div
-                      className="ip-screen-shield"
-                      // A click selects the screen; a double-click focuses it (flies in, the element under the pointer selected).
-                      onClick={(e) => {
-                        if (e.shiftKey || e.detail > 1 || linkFrom || hostId) return;
-                        setSelected(s0.id);
-                      }}
-                      onDoubleClick={(e) => {
-                        if (e.shiftKey || linkFrom) return;
-                        // Focused on another screen: double-clicking this one moves the focus to it.
-                        if (hostId) {
-                          setFocusing(s0.id);
-                          openEditor(s0);
-                          return;
-                        }
-                        focusAt(s0, e.clientX, e.clientY);
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          {/* The flow arrows and the screens (#145: ./CanvasScreens.tsx); their gestures, camera and drops stay here. */}
+          <CanvasScreens
+            doc={doc}
+            drag={drag}
+            zoom={cam.zoom}
+            chrome={chrome}
+            appUrl={appUrl}
+            mainUrl={mainUrl}
+            mainNote={mainNote}
+            onNeedMain={onNeedMain}
+            hostId={hostId}
+            hosting={hosting}
+            focusing={focusing}
+            started={started}
+            loadedFrames={loadedFrames}
+            settled={settled}
+            reloadKey={reloadKey}
+            shotUrl={shotUrl}
+            dataStates={dataStates}
+            appTheme={appTheme}
+            fullBox={fullBox}
+            sel={sel}
+            dimmed={dimmed}
+            working={working}
+            renaming={renaming}
+            linkFrom={linkFrom}
+            settingsFor={settingsFor}
+            screenChecks={screenChecks}
+            changed={changed}
+            beforeShots={beforeShots}
+            options={options}
+            screenExtra={screenExtra}
+            space={space}
+            hostBody={hostBody}
+            frameRef={frameRef}
+            frameSrcFor={frameSrcFor}
+            forgetFrameSrc={(key) => frameSrc.current.delete(key)}
+            frameLoaded={frameLoaded}
+            markShot={markShot}
+            finishLink={finishLink}
+            pickScreen={pickScreen}
+            setSelected={setSelected}
+            onTitleDown={onTitleDown}
+            onOpen={onOpen}
+            onRename={(id, name) => change(renameScreen(doc, id, name))}
+            setRenaming={setRenaming}
+            setLinkFrom={setLinkFrom}
+            setStates={setStates}
+            toggleSettings={toggleSettings}
+            deleteScreen={deleteScreen}
+            setFocusing={setFocusing}
+            openEditor={openEditor}
+            focusAt={focusAt}
+          />
           {/* Ink v8 (B9): a screen's options, as frames above it. */}
           {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
           {/* #1375: each screen's states, in a row beside it. */}
