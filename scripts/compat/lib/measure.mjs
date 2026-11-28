@@ -240,15 +240,23 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     log(`first selectable after ${(out.firstSelectableMs / 1000).toFixed(1)}s`);
     await sleep(600); // let a last in-flight click land before counting messages
 
+    // The selected element's quick-edit bar (the overlay's element bar) floats above or below it and
+    // covers part of its neighbour: a click there lands on the bar, not on the element. Clear the
+    // selection first, as a person would with Escape, and wait for the bar to go.
+    const elementBar = app.locator('[data-testid="element-bar"]');
+    const deselect = async () => {
+      await app.locator("body").press("Escape", { timeout: 2000 }).catch(() => {});
+      await elementBar.first().waitFor({ state: "hidden", timeout: 2000 }).catch(() => {});
+    };
+
     // Click `el` and return the source of the selection it caused (null when nothing came back).
     const locate = async (el) => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (lastClicked === el) {
-          // Clicking the selected element again need not report it again: select another one first.
-          const other = rendered.find((r) => r !== el && !refuses(r));
-          if (other) await target(other).click({ timeout: 5000 }).catch(() => {});
-          await sleep(600);
-        }
+        await deselect();
+        // Two clicks on one element within ~500ms are a double-click; with nothing selected, a click
+        // on the element clicked last reports it again.
+        if (lastClicked === el) await sleep(600);
+        else await sleep(100); // the deselection's own message lands before the count
         const seen = (await selects()).length;
         await target(el).scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
         await target(el).click({ timeout: 5000 }).catch(() => {});

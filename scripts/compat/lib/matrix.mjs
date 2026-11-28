@@ -150,10 +150,10 @@ export function budgetFor(cfg, id) {
  * A change to the harness itself re-runs everything. Returns null when nothing here is affected.
  */
 export const AFFECTED_RULES = [
-  { name: "the compat harness", test: (p) => p.startsWith("product/scripts/compat/"), cell: () => true },
-  { name: "the proxy", test: (p) => p.startsWith("product/packages/cli/src/proxy/"), cell: (c) => c.via === "proxy" },
+  { name: "the compat harness", test: (p) => p.startsWith("scripts/compat/"), cell: () => true },
+  { name: "the proxy", test: (p) => p.startsWith("packages/cli/src/proxy/"), cell: (c) => c.via === "proxy" },
   { name: "the runtime source lookup", test: (p) => p.includes("/overlay/runtime-source/"), cell: (c) => c.via === "proxy" },
-  { name: "the Next package", test: (p) => p.startsWith("product/packages/next/"), cell: (c) => c.framework === "next" },
+  { name: "the Next package", test: (p) => p.startsWith("packages/next/"), cell: (c) => c.framework === "next" },
 ];
 
 export function affectedRules(paths) {
@@ -210,8 +210,9 @@ export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths =
   const checks = [];
   for (const fixture of fixtures) {
     // The standalone check starts the app's own dev server: lockfile fixtures on Next or Vite (standalone.mjs devCommand).
+    // It is given the fixture's folder, which also finds a fixture outside scripts/compat/test/fixtures/ (app-rsc).
     if (!fixture.lockfile || !fixture.manifest.modes?.plugin || !standaloneCanStart(fixture)) continue;
-    checks.push({ id: `${fixture.name}/standalone`, kind: "standalone", fixtures: [fixture.name], via: "plugin", run: ["scripts/compat/standalone.mjs", fixture.name, "--mode", "plugin"], required: true });
+    checks.push({ id: `${fixture.name}/standalone`, kind: "standalone", fixtures: [fixture.name], via: "plugin", run: ["scripts/compat/standalone.mjs", fixture.path, "--mode", "plugin"], required: true });
   }
   const byName = new Map(fixtures.map((f) => [f.name, f]));
   const unknownOverrides = [];
