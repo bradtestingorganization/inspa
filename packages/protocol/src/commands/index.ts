@@ -5,6 +5,7 @@
  */
 
 import { matchCommandPath, type Command, type HttpMethod } from "./command.js";
+import { agentEditCommands } from "./agent-edit.js";
 import { handoffApiCommands } from "./handoff.js";
 import { canvasCommands } from "./canvas.js";
 import { componentsCommands } from "./components.js";
@@ -32,6 +33,7 @@ export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
 export * from "./presence.js";
 export * from "./project.js";
+export * from "./agent-edit.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -46,6 +48,7 @@ export const COMMANDS: readonly Command[] = [
   ...inspectorWriteCommands,
   ...presenceCommands,
   ...projectCommands,
+  ...agentEditCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */
