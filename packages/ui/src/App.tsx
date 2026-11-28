@@ -46,6 +46,8 @@ import type { OmnibarIssue } from "./CommandPalette.js";
 import { frameLayout } from "./viewport.js";
 import { AgentOnlyLabel, DirectChip, useAgentOnly, useDirectPlan, writeDirect } from "./DirectChip.js";
 import type { DirectPlan } from "./directWrite.js";
+import { selectionEdited } from "./writeTarget.js";
+import { WriteFooter } from "./WriteFooter.js";
 import {
   uploadRequest,
   type DroppedAsset,
@@ -2323,6 +2325,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   // as a chip before sending. Only for a single edit on one element, at rest, written where it is.
   // Agent only (#1493): the selected element has no direct-write path; said in the composer before typing.
   const agentOnly = useAgentOnly(api, selection && !multiOn ? selection.src : null, pending);
+  // #149: the top bar's Edited badge (the Design tab's footer, `<WriteFooter>`, says where an edit on it is written).
+  const edited = !multiOn && selectionEdited(session, selection);
   const directPlan = useDirectPlan({
     text: prompt,
     on:
@@ -3394,7 +3398,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           onSessions={api.sessionCards && api.sessionAction ? () => setSessionsOpen(true) : undefined}
           componentView={!!componentView}
           route={route} canBack={canBack(nav)} canForward={canForward(nav)} onBack={goBack} onForward={goForward} onPages={() => showLeft("pages")}
-          selectionLabel={selectionLabel}
+          selectionLabel={selectionLabel} edited={edited}
           project={projectName}
           changeCount={session?.cur ?? 0}
           history={historyCtl}
@@ -3580,7 +3584,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           editState={editState} extraActions={<>{revertEl.action}{iconSwap.action}</>} stateTarget={stateTargetNow} stateScope={stateScope} onStateScope={setStateScope}
           scopeBp={scopeBp} sizeScope={sizeScope} scopeRule={scopeInfo?.rule ?? null} onSizeScope={setSizeScope}
           tidy={tidyOk} tidyIn={tidyIn} tidyToken={tidyToken} onTidyToken={(token) => setTidyPick({ sel: selectedKeys, token })} onTidy={() => void tidyUp()}
-          editResult={editResult} sessionApi={sessionApi} notesSection={notesSection} historyNote={historyNote}
+          editResult={editResult}
+          writeFooter={selection && !multiOn && (
+            <WriteFooter api={api} src={selection.src} tailwind={!!tailwind} rule={scopeInfo?.rule} agentOnly={agentOnly}
+              componentView={!!componentView} name={selectionName(selection, false)} />
+          )}
+          sessionApi={sessionApi} notesSection={notesSection} historyNote={historyNote}
           onMoveSession={(action, n, id) => void moveSession(action, n, id)} sessions={sessions} route={route} onOpenRoute={openRoute}
           onViewDiff={(n) => void viewStepDiff(n)} {...(api.sessionAction ? { onSessionAct: actOnSession } : {})}
           onStarStep={api.sessionAction ? (n, reason) => void starStep(n, reason) : undefined}
