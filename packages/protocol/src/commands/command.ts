@@ -27,6 +27,7 @@ export const CommandGroupSchema = z.enum([
   "variants",
   "handoff",
   "presence",
+  "project",
 ]);
 export type CommandGroup = z.infer<typeof CommandGroupSchema>;
 
