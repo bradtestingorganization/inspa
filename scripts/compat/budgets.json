@@ -8,20 +8,7 @@
     "slowdownFloorMs": 30000,
     "accuracy": 1
   },
-  "cells": {
-    "next-app-client/plugin": {
-      "$comment": "#1699: the harness cannot copy @inspa/next (its `files` has the exclusion `!dist/**/*.map`), so the cell fails before the app starts. Not the product. Take this entry out with #1699.",
-      "required": false
-    },
-    "next-pages-react18/plugin": {
-      "$comment": "#1699, as above.",
-      "required": false
-    },
-    "next-pages-react19/plugin": {
-      "$comment": "#1699, as above.",
-      "required": false
-    }
-  },
+  "cells": {},
   "checks": [
     {
       "$comment": "The same Next 15 fixture on Turbopack, set up only by what `inspa init` prints (#1618): the TSX 500 on Next 15.5 Turbopack was found by hand.",
@@ -30,25 +17,10 @@
       "fixtures": ["next-app-client"]
     },
     {
-      "$comment": "Real `vite build` / `next build` under each host's preview and production environment (#1666). The script arrives with PR #1672; until it is on main this check is reported as skipped.",
+      "$comment": "Real `vite build` / `next build` under each host's preview and production environment (#1666).",
       "id": "preview-builds",
       "run": ["scripts/compat/preview-builds.mjs", "vite-react19", "next-app-client"],
       "fixtures": ["vite-react19", "next-app-client"]
-    },
-    {
-      "$comment": "#1699: standalone.mjs applies the plugin mode with the same copy, so it stops in the same place. Take these three out with #1699.",
-      "id": "next-app-client/standalone",
-      "required": false
-    },
-    {
-      "$comment": "#1699, as above.",
-      "id": "next-pages-react18/standalone",
-      "required": false
-    },
-    {
-      "$comment": "#1699, as above.",
-      "id": "next-pages-react19/standalone",
-      "required": false
     }
   ]
 }
