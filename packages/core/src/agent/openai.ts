@@ -14,6 +14,14 @@
  * never asks for approval), and `read-only` for planning. On top of that every file change
  * Codex reports is checked against `cwd`, and a change outside it fails the run.
  *
+ * Guest runs (#240, guest-sandbox.ts) are refused before they start, on every platform (`SandboxUnavailable`).
+ * Codex can't be told to use no shell, and it reports a command or a file change only once it has started or
+ * applied it, so nothing can stop a guest's `cp .env src/leak.txt` before it runs, and its workspace-write
+ * sandbox reads the whole disk. The pieces for a later guest mode stay, unit-tested: `codexClientOptions(env,
+ * "guest")` (network off, `guestEnv`, commands get the core env only) and `codexGuestRefusal` (what a guest's
+ * run may not do). Turn guest runs on only once there is a gate before each call and a restore of the files
+ * when a guest's run is stopped. Claude, which refuses a call before it runs, is the agent for guest runs.
+ *
  * The SDK is loaded lazily on first use, so tests and the FakeAgent never load it. Tests
  * inject a `codex` stub instead (see `OpenAIAgentOptions.codex`).
  *
@@ -35,6 +43,7 @@ import { ProviderConfigError, providerEnv, providerFor, type AgentProviderConfig
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, type ModeAttempt } from "./mode.js";
 import { throwIfAborted } from "./types.js";
 import { codexUsage } from "./usage.js";
+import { assertKnownSandbox, guestEnv, guestWriteRefusal, isSecretPath, SandboxUnavailable, secretPathRefusal, type RunSandbox } from "./guest-sandbox.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditResult, EditTask, RunOptions } from "./types.js";
 
 export const OPENAI_SDK = "@openai/codex-sdk";
@@ -124,6 +133,15 @@ export const CODEX_CONFIG = {
   sandbox_workspace_write: { exclude_tmpdir_env_var: true, exclude_slash_tmp: true, network_access: false },
 } as const;
 
+/**
+ * Guest runs (#240): the same sandbox (network stays off), and any command Codex starts inherits only the core
+ * variables (PATH, HOME, ...), never a key. Codex itself gets `guestEnv` (`codexClientOptions`).
+ */
+export const CODEX_GUEST_CONFIG = {
+  ...CODEX_CONFIG,
+  shell_environment_policy: { inherit: "core" },
+} as const;
+
 export interface OpenAIAgentOptions {
   /** Model id. `default`/empty = the user's Codex default. With an Azure provider, the deployment runs instead. */
   model?: string;
@@ -143,10 +161,12 @@ export interface OpenAIAgentOptions {
 
 /** Options for the SDK's `new Codex(...)`. */
 export interface CodexClientOptions {
-  /** `CODEX_CONFIG`, plus the Azure `model_provider` (#241). */
-  config: typeof CODEX_CONFIG | (typeof CODEX_CONFIG & CodexProviderConfig);
+  /** `CODEX_CONFIG` (`CODEX_GUEST_CONFIG` for a guest's run, #240), plus the Azure `model_provider` (#241). */
+  config: typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG | ((typeof CODEX_CONFIG | typeof CODEX_GUEST_CONFIG) & CodexProviderConfig);
   /** API key for `codex exec`; the SDK passes it to the CLI as `CODEX_API_KEY`. */
   apiKey?: string;
+  /** Guest runs (#240): the CLI's whole environment (the SDK then does not inherit `process.env`). */
+  env?: Record<string, string>;
 }
 
 /**
@@ -155,17 +175,31 @@ export interface CodexClientOptions {
  * `apiKey` (which the SDK sets as `CODEX_API_KEY` for the CLI). `CODEX_API_KEY` wins
  * when both are set; with neither, Codex uses its own login (`codex login`).
  *
+ * A guest's run (#240) gets `CODEX_GUEST_CONFIG` and `env: guestEnv(env, "openai")`: the CLI sees PATH, HOME,
+ * the locale and Codex's own sign-in, and nothing else of the host's environment. (`OpenAIAgent` refuses guest
+ * runs for now, before this is built; see the header.)
+ *
  * With the Azure OpenAI provider (#241) the config also names Azure's `model_provider`, and no `apiKey`
  * is passed: Codex reads the Azure key from the provider's `env_key` variable itself. Throws a
  * `ProviderConfigError` when that variable is not set.
  */
-export function codexClientOptions(env: Record<string, string | undefined> = process.env, provider?: AgentProviderConfig): CodexClientOptions {
+export function codexClientOptions(
+  env: Record<string, string | undefined> = process.env,
+  provider?: AgentProviderConfig,
+  sandbox?: RunSandbox,
+): CodexClientOptions {
   const p = providerFor("openai", provider);
   if (p.kind === "azure-openai") {
     const { codex } = providerEnv(p, env);
+    if (sandbox === "guest") {
+      // The Azure key's own variable is the provider's sign-in, so the guest env keeps it (and only it).
+      const keyEnv = codex!.config.model_providers.azure.env_key;
+      return { config: { ...CODEX_GUEST_CONFIG, ...codex!.config }, env: { ...guestEnv(env, "openai"), [keyEnv]: env[keyEnv]! } };
+    }
     return { config: { ...CODEX_CONFIG, ...codex!.config } };
   }
   const apiKey = env.CODEX_API_KEY?.trim() || env.OPENAI_API_KEY?.trim();
+  if (sandbox === "guest") return { config: CODEX_GUEST_CONFIG, ...(apiKey ? { apiKey } : {}), env: guestEnv(env, "openai") };
   return { config: CODEX_CONFIG, ...(apiKey ? { apiKey } : {}) };
 }
 
@@ -195,6 +229,31 @@ export function codexThreadOptions(cwd: string, mode: "edit" | "plan", model?: s
     webSearchMode: "disabled",
   };
 }
+
+/**
+ * Why a guest's run (#240) must stop at this Codex item, or undefined. A command, an MCP tool call or a web
+ * search is never a guest's (no shell, no network); a file change must not touch a secret file or the host's
+ * settings (`isSecretPath`, `guestWriteRefusal`). Codex reports a command when it starts, inside its own sandbox
+ * (no network, writes only in `cwd`, core env only), and Inspa stops the whole run there. Pure, so it is unit-tested.
+ */
+export function codexGuestRefusal(item: CodexItem, cwd: string): string | undefined {
+  const stopped = "so Inspa stopped the run. A guest's run may only read and edit files.";
+  if (item.type === "command_execution") return `Codex tried to run \`${item.command}\` in a guest's run, ${stopped}`;
+  if (item.type === "mcp_tool_call") return `Codex tried to call ${item.server}: ${item.tool} in a guest's run, ${stopped}`;
+  if (item.type === "web_search") return `Codex tried to search the web in a guest's run, ${stopped}`;
+  if (item.type === "file_change") {
+    for (const change of item.changes) {
+      if (isSecretPath(change.path, cwd)) return `${secretPathRefusal(change.path)} Codex changed it anyway, ${stopped}`;
+      const refusal = guestWriteRefusal(change.path, cwd);
+      if (refusal) return `${refusal} Codex changed it anyway, ${stopped}`;
+    }
+  }
+  return undefined;
+}
+
+/** Why Codex refuses a guest's run (#240): what is missing before it can take one. */
+export const CODEX_GUEST_UNAVAILABLE =
+  "Codex runs a shell command or changes a file before Inspa hears of it, so a guest's run can't be stopped before a shell or file call; use Claude for guests";
 
 /** Items that count as one agent step against `maxTurns`. */
 const STEP_ITEMS = new Set(["command_execution", "file_change", "mcp_tool_call", "web_search"]);
@@ -228,6 +287,7 @@ async function runTurn(
   opts: RunOptions,
   maxTurns: number,
   what: "run" | "planning",
+  sandbox?: RunSandbox,
 ): Promise<TurnOutcome> {
   const emit: (e: AgentEvent) => void = opts.onEvent ?? (() => {});
   const cwd = opts.cwd;
@@ -258,6 +318,12 @@ async function runTurn(
       }
       if (ev.type !== "item.started" && ev.type !== "item.completed") continue;
       const item = ev.item;
+      // #240: Codex has no per-tool switch, so a guest's run is stopped at the first thing it may not do.
+      const refusal = sandbox === "guest" ? codexGuestRefusal(item, cwd) : undefined;
+      if (refusal) {
+        abortController.abort();
+        throw new Error(refusal);
+      }
       if (STEP_ITEMS.has(item.type) && !counted.has(item.id)) {
         counted.add(item.id);
         if (counted.size > maxTurns) {
@@ -348,12 +414,12 @@ export class OpenAIAgent implements AgentAdapter {
    * The Codex client for one run (#241: built on every run, so the provider and the env are read fresh).
    * Throws the saved provider's plain fix when it can't be used.
    */
-  private async client(): Promise<CodexLike> {
+  private async client(sandbox?: RunSandbox): Promise<CodexLike> {
     const bad = this.options.providerError;
     if (bad) throw new AgentError(bad.message, "auth", "openai", bad.fix, { cause: bad });
     let options: CodexClientOptions;
     try {
-      options = codexClientOptions(this.options.env ?? process.env, this.provider);
+      options = codexClientOptions(this.options.env ?? process.env, this.provider, sandbox);
     } catch (err) {
       if (err instanceof ProviderConfigError) throw new AgentError(err.message, "auth", "openai", err.fix, { cause: err });
       throw err;
@@ -374,6 +440,9 @@ export class OpenAIAgent implements AgentAdapter {
    */
   private async runEdit(task: EditTask, opts: RunOptions): Promise<EditResult> {
     throwIfAborted(opts.signal);
+    assertKnownSandbox("OpenAI Codex", task.sandbox);
+    // #240: Codex reports a command or a file change only once it has run, so a guest's run can't be held to edit tools.
+    if (task.sandbox === "guest") throw new SandboxUnavailable("OpenAI Codex", "guest", CODEX_GUEST_UNAVAILABLE);
     return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
   }
 
@@ -383,10 +452,10 @@ export class OpenAIAgent implements AgentAdapter {
     const scoped = attempt.mode === "scoped" && !!attempt.files;
     const maxTurns = scoped ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     const prompt: EditPromptOptions = { ...(scoped ? { scopedFiles: attempt.files! } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
-    const codex = await this.client();
+    const codex = await this.client(task.sandbox);
     const thread = codex.startThread(codexThreadOptions(opts.cwd, "edit", this.model));
     emit({ type: "status", message: `OpenAI Codex: working on ${formatSourceLabel(task.context.target)}` });
-    const { answer, changed, usage: raw } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run")).catch(
+    const { answer, changed, usage: raw } = await withCodexInput(task, prompt, (input) => runTurn(thread, input, opts, maxTurns, "run", task.sandbox)).catch(
       (err: unknown) => {
         if (scoped && err instanceof StepLimitError) throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} steps`, err.wrote);
         throw err;
