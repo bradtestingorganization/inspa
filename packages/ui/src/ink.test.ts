@@ -60,14 +60,16 @@ describe("Ink (#1324)", () => {
     }
   });
 
-  it("the live mark's spiral turns linearly once per 1.6 s while busy (POL-Motion, #133), the spark's comet laps in 1.5s on the prototype's curve (Ink v8)", () => {
+  it("the live mark's spiral turns linearly once per 2.4 s while busy, the spark's comet laps in 1.6 s, linear (POL-Motion › Agent working, #133, #201)", () => {
     const live = read("live-mark.css");
-    expect(live).toMatch(/\.ip-live\[data-state="busy"\]::after \{ animation: ip-wind 1\.6s linear infinite; \}/);
+    expect(live).toMatch(/\.ip-live\[data-state="busy"\]::after \{ animation: ip-wind 2\.4s linear infinite; \}/);
     expect(live).toMatch(/@keyframes ip-wind \{ to \{ transform: rotate\(360deg\); \} \}/);
     // Only the spiral moves: the frame (::before) never animates.
     expect(live).not.toMatch(/::before[^{}]*\{[^{}]*animation/);
     const css = read("spark.css");
-    expect(css).toMatch(/\.ip-spark::after[^{}]*\{ animation: ip-comet 1\.5s cubic-bezier\(0\.45, 0\.05, 0\.55, 0\.95\) infinite; \}/);
+    expect(css).toMatch(/\.ip-spark::after[^{}]*\{ animation: ip-comet 1\.6s linear infinite; \}/);
+    // The kit's comet on the held element (in the app frame) laps at the same 1.6 s.
+    expect(readFileSync(join(SRC, "../../kit/canvas.css"), "utf8")).toMatch(/\.k-agent::before \{ animation: k-comet 1\.6s linear infinite; \}/);
     // One comet: no second, older orbit left to fight it.
     for (const f of INK_AREAS) expect(read(f), f).not.toMatch(/ip-orbit|--dur-orbit/);
   });

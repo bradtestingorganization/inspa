@@ -26,7 +26,7 @@ Input is answered at once; animation explains the result. One easing family, tra
 | Wheel/pinch zoom | camera about the pointer | direct | none | follow exactly; keep trackpad momentum |
 | Frame loads | skeleton in the frame's last colour, then crossfade | 120 ms | linear | never a white flash; skeleton only after 300 ms |
 | Direct edit | value applies in the frame at once; file follows | 0 ms | none | on HMR confirm nothing moves; failed write springs back with a note |
-| Agent working | spark comet on the held element; logo spiral turns; ring on the run card | 1.6 s loop | linear | only while a run holds it; reduced motion: still ring |
+| Agent working | spark comet on the held element and ring on the run card, 1.6 s a lap; the logo spiral turns slower, 2.4 s a turn, around 47.5% 47.5% | 1.6 s / 2.4 s | linear | only while a run holds it; reduced motion: still ring |
 | Agent lands | comet collapses; blue wash settles; step slides into History | 600 ms | ease-out | once per landing, on exactly what changed |
 | Options arrive | each frame rises and fades | 220 ms, 40 ms apart | ease-out | as each finishes |
 | Pick an option | pick moves into the original's place; others fold and fade | 320 / 220 ms | spring | FLIP |

@@ -53,6 +53,8 @@ export interface ViewState {
   marquee: Bounds | null;
   /** The canvas: the box the Section tool (Shift+S) is drawing, in canvas px. Only the draft itself reads it. */
   sectionDraft: Bounds | null;
+  /** The canvas: a move in progress (screens, Scratch items or a section) by (dx, dy) canvas px. Only `CanvasDragged` reads it. */
+  drag: CanvasDrag | null;
   /** The canvas: the screen whose title is being renamed. */
   renaming: string | null;
   /** The canvas: the screen a Link (#331) starts from, while the next click picks where it goes. */
@@ -81,6 +83,7 @@ export interface ViewState {
   setHover: Setter<string | null>;
   setMarquee: Setter<Bounds | null>;
   setSectionDraft: Setter<Bounds | null>;
+  setDrag: Setter<CanvasDrag | null>;
   setRenaming: Setter<string | null>;
   setLinkFrom: Setter<string | null>;
   setPresenting: Setter<{ flow: string } | null>;
@@ -88,6 +91,15 @@ export interface ViewState {
 }
 
 export type ViewMenu = "palette" | "cheatsheet";
+
+/** A canvas move in progress: these screens and Scratch items (or a section, with the screens it holds) moved by (dx, dy). */
+export interface CanvasDrag {
+  ids: string[];
+  section?: string;
+  scratch?: string[];
+  dx: number;
+  dy: number;
+}
 
 /** A setter with `useState`'s contract: a value or an updater of the current one; the same value changes nothing. */
 export type Setter<T> = (next: SetStateAction<T>) => void;
@@ -114,6 +126,7 @@ export const VIEW_DEFAULTS: ViewData = {
   hover: null,
   marquee: null,
   sectionDraft: null,
+  drag: null,
   renaming: null,
   linkFrom: null,
   presenting: null,
@@ -124,6 +137,7 @@ export const VIEW_DEFAULTS: ViewData = {
 export const CANVAS_TRANSIENT = {
   marquee: null,
   sectionDraft: null,
+  drag: null,
   renaming: null,
   linkFrom: null,
   presenting: null,
@@ -167,6 +181,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       setHover: setter("hover"),
       setMarquee: setter("marquee"),
       setSectionDraft: setter("sectionDraft"),
+      setDrag: setter("drag"),
       setRenaming: setter("renaming"),
       setLinkFrom: setter("linkFrom"),
       setPresenting: setter("presenting"),
