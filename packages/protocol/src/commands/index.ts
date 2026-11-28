@@ -6,10 +6,13 @@
 
 import { matchCommandPath, type Command, type HttpMethod } from "./command.js";
 import { handoffApiCommands } from "./handoff.js";
+import { canvasCommands } from "./canvas.js";
+import { componentsCommands } from "./components.js";
 import { launcherCommands } from "./launcher.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
 import { tokensCommands } from "./tokens.js";
+import { variantsCommands } from "./variants.js";
 
 export * from "./command.js";
 export * from "./setup.js";
@@ -17,6 +20,10 @@ export * from "./tokens.js";
 export * from "./launcher.js";
 export * from "./session.js";
 export * from "./handoff.js";
+export * from "./shapes.js";
+export * from "./components.js";
+export * from "./canvas.js";
+export * from "./variants.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -24,6 +31,9 @@ export const COMMANDS: readonly Command[] = [
   ...launcherCommands,
   ...sessionCommands,
   ...handoffApiCommands,
+  ...componentsCommands,
+  ...canvasCommands,
+  ...variantsCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

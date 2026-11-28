@@ -9,10 +9,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProposalInfo, SessionInfo } from "./api.js";
 import { syncProposalSheets, withProposalSheet } from "./app/useCanvasProposals.js";
 import { Canvas } from "./Canvas.js";
-import type { Camera, WorkspaceDoc } from "./canvasModel.js";
+import type { WorkspaceDoc } from "./canvasModel.js";
 import { type ProposalActions, proposalPrompt, VARIANT_CHIPS } from "./CanvasProposals.js";
 import { scratchLeftOut } from "./scratchModel.js";
 import { SessionHandoffSheet } from "./SessionHandoff.js";
+import { ViewScope } from "./stores/viewStore.js";
 
 afterEach(cleanup);
 
@@ -44,9 +45,10 @@ function actions(over: Partial<ProposalActions> = {}): ProposalActions {
 
 function Harness({ acts, proposals = [P] }: { acts: ProposalActions; proposals?: ProposalInfo[] }) {
   const [doc, setDoc] = useState(() => withProposalSheet(BASE, "StatusCell"));
-  const [cam, setCam] = useState<Camera | null>({ x: 0, y: 0, zoom: 0.5 });
   return (
-    <Canvas appUrl="http://localhost:5173/" doc={doc} onChange={setDoc} camera={cam} onCamera={setCam} routes={[]} onOpen={() => undefined} proposals={proposals} proposalActions={acts} />
+    <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+      <Canvas appUrl="http://localhost:5173/" doc={doc} onChange={setDoc} routes={[]} onOpen={() => undefined} proposals={proposals} proposalActions={acts} />
+    </ViewScope>
   );
 }
 

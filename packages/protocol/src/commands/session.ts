@@ -11,18 +11,7 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
-
-/** One changed file (core `FileDiff`). The same shape as #72's `FileDiffSchema`; kept here until that lands. */
-const ChangedFileDiff = z.object({
-  file: z.string(),
-  status: z.enum(["added", "modified", "deleted"]),
-  diff: z.string(),
-  added: z.number(),
-  removed: z.number(),
-  line: z.number().optional(),
-  binary: z.boolean().optional(),
-  truncated: z.boolean().optional(),
-});
+import { FileDiffSchema } from "./shapes.js";
 
 /** An image body (`image/png`, or a thread image's own type), not JSON. */
 const ImageBytes = z.instanceof(Uint8Array);
@@ -242,7 +231,7 @@ export const sessionDiffCommand = defineCommand({
   path: "/api/session/diff",
   summary: "What step N changed, or the session start to now without the `exclude`d steps (409 conflict).",
   request: z.object({ step: z.string().regex(/^\d+$/).optional(), exclude: StepList.optional() }),
-  response: z.object({ diffs: z.array(ChangedFileDiff) }),
+  response: z.object({ diffs: z.array(FileDiffSchema) }),
 });
 
 /** One side of a step's shots: urls under `/api/session/shots/`, or why it was skipped. */

@@ -24,11 +24,13 @@
 .ip-cp-ch-head { display: flex; align-items: center; gap: var(--ip-space-6); }
 .ip-cp-ch-head > b { flex: 1 1 auto; min-width: 0; }
 .ip-cp-ch[data-undone] { opacity: 0.55; }
-/* Ink Toast: inverse, 36 tall, past tense, its action underlined. Sticks to the bottom of the list. */
-.ip-change-toast { position: sticky; bottom: var(--ip-space-8); z-index: 2; display: flex; align-items: center; gap: var(--ip-space-12); min-height: 36px; margin: var(--ip-space-8); padding: var(--ip-space-6) var(--ip-space-12); font-size: var(--ip-fs-sm); color: var(--ip-inverse-text); background: var(--ip-inverse-bg); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); animation: ip-toast-in var(--dur-base) var(--ease-spring) both; }
+/* Toast (master doc, Components › Toasts): ink, 38 tall, 8 px corners, sh-2, past tense; its action is a small button on
+   a translucent on-ink fill. Sticks to the bottom of the list. Rises 12 px and fades in (docs/polish.md: 220 ms ease-out). */
+.ip-change-toast { position: sticky; bottom: var(--space-8); z-index: 2; display: flex; align-items: center; gap: var(--space-8); min-height: var(--control-lg); margin: var(--space-8); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-12); font-size: var(--ip-fs-md); color: var(--on-ink); background: var(--ink); border-radius: var(--r-3); box-shadow: var(--sh-2); animation: ip-toast-in var(--dur-3) var(--ease-out) both; }
 .ip-change-toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.ip-change-toast > button { flex: none; padding: 0; font: inherit; font-weight: 600; color: inherit; background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.ip-change-toast > .ip-change-toast-x { display: inline-grid; place-items: center; text-decoration: none; opacity: 0.7; }
+.ip-change-toast > button { flex: none; display: inline-flex; align-items: center; height: var(--control-sm); padding: 0 var(--space-8); font: inherit; font-size: var(--ip-fs-sm); font-weight: 500; color: inherit; background: color-mix(in srgb, var(--on-ink) 12%, transparent); border: 0; border-radius: var(--r-1); cursor: pointer; }
+.ip-change-toast > button:hover:not(:disabled) { background: color-mix(in srgb, var(--on-ink) 20%, transparent); }
+.ip-change-toast > .ip-change-toast-x { display: inline-grid; place-items: center; width: var(--control-sm); padding: 0; background: none; opacity: 0.7; }
 .ip-change-toast-x svg { width: 12px; height: 12px; }
 .ip-history-group > .ip-change-group-head { flex: 1 1 auto; min-width: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) { .ip-change-toast { animation: none; } }
