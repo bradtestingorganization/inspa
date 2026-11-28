@@ -862,6 +862,7 @@ async function execute(
       ...(scopeRevert ? { outOfScope: scopeRevert } : {}),
       ...(agentResult.headline ? { headline: agentResult.headline } : {}),
       ...(agentResult.usage ? { usage: agentResult.usage } : {}),
+      author: { agent: opts.agent.name, ...(model ? { model } : {}) },
       timing,
       ...(agentResult.widened ? { widened: true } : {}),
       ...(groupsDone ? { groups: groupsDone, ...(groupsDone.some((g) => !g.ok) ? { partial: true } : {}) } : {}),

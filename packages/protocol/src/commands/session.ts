@@ -12,6 +12,7 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { FileDiffSchema } from "./shapes.js";
+import { StepAuthorSchema, StepVoteSchema } from "../history.js";
 
 /** An image body (`image/png`, or a thread image's own type), not JSON. */
 const ImageBytes = z.instanceof(Uint8Array);
@@ -69,6 +70,10 @@ export const SessionStepSchema = z.object({
   /** Starred: the designer's one-line reason. */
   star: z.string().optional(),
   model: z.string().optional(),
+  /** Who asked and which agent made it (#141); `author.model` falls back to `model` for steps saved before it. */
+  author: StepAuthorSchema.optional(),
+  /** The vote behind a picked option, when the Cloud vote attached one. */
+  vote: StepVoteSchema.optional(),
   elapsedMs: z.number().optional(),
   direct: z.literal(true).optional(),
   timing: SessionStepTimingSchema.optional(),
@@ -152,6 +157,9 @@ export const checkpointSessionCommand = sessionPost(
     prompt: z.string().nullish(),
     src: z.string().nullish(),
     route: z.string().nullish(),
+    /** The outside agent that made the edits (its MCP client), and its model when it said (#141). */
+    agent: z.string().nullish(),
+    model: z.string().nullish(),
   }),
 );
 export const discardSessionCommand = sessionPost(

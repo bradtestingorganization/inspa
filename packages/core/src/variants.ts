@@ -18,7 +18,7 @@ import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { DEFAULT_MODEL } from "./settings.js";
 import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/diff.js";
 import { PROTOTYPES_DIR, repoPaths, snapshotTree } from "./edit/git.js";
-import { applyStep, type Checkpoint, type Session } from "./session/session.js";
+import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
@@ -73,6 +73,8 @@ export interface Variant {
   seed?: { patch: Buffer; basedOn: NonNullable<EditTask["basedOn"]> };
   /** #524: the model the agent was asked to use (`default` = the provider's default), shown on the tile. */
   model?: string;
+  /** #141: the adapter that made the option (`claude`, `openai`, `fake`, …), credited on the step a pick makes. */
+  agent?: string;
   /** #524: how long the agent run took, in ms (worktree and dev server setup not included). */
   elapsedMs?: number;
   /** Changed files outside the selected component's files (#188): "also changed". */
@@ -399,6 +401,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         diffs: report.diffs,
         ...(report.findings ? { findings: report.findings } : {}),
         model: agent.model ?? DEFAULT_MODEL,
+        agent: agent.name,
         elapsedMs,
       };
     }),
@@ -620,6 +623,8 @@ export interface ContinueOptions {
   stepShots?: Omit<StepShotRunOptions, "session" | "step" | "dirty" | "baseSha">;
   /** The after shot being taken, with its step: for whoever lists the session's shots. */
   onStepShots?: (after: Promise<unknown>, step: number) => void;
+  /** #141: the vote that picked this option, when the Cloud vote attached one; kept on the step. */
+  vote?: CheckpointInput["vote"];
 }
 
 /** `Option B (Bold)`. */
@@ -648,6 +653,8 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     ...(opts.src ? { src: opts.src } : {}),
     ...(opts.component ? { component: opts.component } : {}),
     ...(variant.model ? { model: variant.model } : {}),
+    ...(variant.agent ? { author: { agent: variant.agent, ...(variant.usage?.model ? { model: variant.usage.model } : {}) } } : {}),
+    ...(opts.vote ? { vote: opts.vote } : {}),
     ...(variant.elapsedMs !== undefined ? { elapsedMs: variant.elapsedMs } : {}),
     ...(usage ? { usage } : {}),
   }).catch((e: unknown) => {
