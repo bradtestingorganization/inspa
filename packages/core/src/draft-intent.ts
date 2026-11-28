@@ -73,13 +73,15 @@ export interface IntentRecord {
 
 const TAKE_LETTER = /^[A-Z]$/;
 const PICKED = /^picked ([A-Z])$/;
+/** The status once sections of several takes were mixed into one (flow-level options, #232). */
+export const PICKED_MIX = "picked mix";
 
-/** True for a `status:` value inspa knows: a stage or `picked <A-Z>`. */
+/** True for a `status:` value inspa knows: a stage, `picked <A-Z>` or `picked mix`. */
 export function isIntentStatus(v: unknown): v is IntentStatus {
-  return typeof v === "string" && ((DRAFT_STAGES as readonly string[]).includes(v) || PICKED.test(v));
+  return typeof v === "string" && ((DRAFT_STAGES as readonly string[]).includes(v) || PICKED.test(v) || v === PICKED_MIX);
 }
 
-/** The letter of the picked take when the status is `picked <letter>`, else undefined. */
+/** The letter of the picked take when the status is `picked <letter>`, else undefined (`picked mix` too). */
 export function pickedTake(record: Pick<IntentRecord, "status">): string | undefined {
   return PICKED.exec(record.status ?? "")?.[1];
 }
@@ -122,7 +124,7 @@ export function withReference(record: IntentRecord, ref: string): IntentRecord {
 
 /** Set the status. Throws on a value that is not a stage or `picked <letter>`. */
 export function withStatus(record: IntentRecord, status: IntentStatus): IntentRecord {
-  if (!isIntentStatus(status)) throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")} or "picked <letter>")`);
+  if (!isIntentStatus(status)) throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")}, "picked <letter>" or "${PICKED_MIX}")`);
   return { ...record, status };
 }
 
