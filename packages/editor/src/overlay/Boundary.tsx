@@ -4,7 +4,7 @@
  * The overlay layer places both from the camera outside React, like the selection box (OverlayLayer.tsx's draw).
  */
 import "@inspa/kit/overlay.css";
-import type { Inside } from "./boundary.js";
+import type { Inside } from "./boundary-geometry.js";
 
 export function BoundaryMark({ inside }: { inside: Inside | null }) {
   if (!inside) return null;

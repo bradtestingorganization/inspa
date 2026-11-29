@@ -16,7 +16,7 @@ import type { Frame } from "../doc.js";
 import { linkOverlay } from "../layers/overlayLink.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
-import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary.js";
+import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";

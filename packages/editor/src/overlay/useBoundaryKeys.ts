@@ -5,7 +5,7 @@
  */
 import { useEffect } from "react";
 import { isTextField } from "../keys.js";
-import { type BoundaryStore, canEnter } from "./boundary.js";
+import { type BoundaryStore, canEnter } from "./boundary-geometry.js";
 import type { OverlayStore } from "./selection.js";
 
 /** What one key press does to the boundary: enter, leave, or nothing. Pure, so it is tested without a DOM. */

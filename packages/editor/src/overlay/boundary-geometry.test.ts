@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
-import { boundaryAnnounce, boundaryOf, confine, fileOf, insideChip } from "./boundary.js";
+import { boundaryAnnounce, boundaryOf, confine, fileOf, insideChip } from "./boundary-geometry.js";
 import { createOverlayStore, type ElementRef } from "./selection.js";
 import { boundaryKey } from "./useBoundaryKeys.js";
 
