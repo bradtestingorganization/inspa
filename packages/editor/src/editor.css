@@ -494,3 +494,39 @@
 
 /* The app stopped: the frames stay, at 60%, as the blocks or snapshots they last showed. */
 .ed-canvas[data-app="stopped"] .ed-fr { opacity: 0.6; }
+
+/* Sheets (SF-1, #586): the kit's .e-scrim and .e-sheet over the canvas, above the islands for Medium and Large.
+   Full stands under the islands, which stay. */
+.ed-sheet-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.ed-sheet-layer > * { pointer-events: auto; }
+.ed-sheet-layer[data-size="full"] { z-index: 2; }
+.ed-sheet-layer[inert] > * { pointer-events: none; }
+.ed-sheet-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
+
+/* Settings (C10): a left nav and the section beside it. */
+.e-sheet-b:has(> .ed-set) { padding: 0; display: flex; min-height: 0; }
+.ed-set { display: flex; flex: 1; min-height: 0; }
+.ed-set-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 168px; padding: 12px 8px; border-right: 1px solid var(--line); }
+.ed-set-tab { height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
+.ed-set-tab[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-set-body { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
+.ed-set-sec { display: flex; flex-direction: column; gap: 6px; }
+.ed-set-h { margin: 0 0 2px; font-size: 13px; line-height: 18px; font-weight: var(--fw-semibold); color: var(--ink); display: flex; gap: 8px; align-items: baseline; }
+.ed-set-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
+.ed-set-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: var(--r-3); background: var(--fill); text-align: left; font: inherit; color: inherit; width: 100%; box-sizing: border-box; margin: 0; }
+.ed-set-row--sub { min-height: 28px; background: transparent; font-size: var(--fs-small); }
+.ed-set-row[role="radio"][aria-checked="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-set-row[aria-disabled="true"] > * { opacity: 0.6; }
+.ed-set-n { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--ink); }
+.ed-set-n b { font-weight: var(--fw-semibold); }
+.ed-set-d { color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); margin: 0; }
+.ed-set-av { flex: none; width: 26px; height: 26px; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; font: var(--fw-semibold) 11px var(--sans); color: var(--ink-2); }
+.ed-set-tag { flex: none; font-size: 11px; font-weight: var(--fw-semibold); color: var(--muted); }
+.ed-set-tag--on { color: var(--live-text); }
+.ed-set-cap { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: var(--fs-small); }
+.ed-set-in { width: 64px; height: 28px; box-sizing: border-box; padding: 0 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: 12px var(--mono); text-align: right; }
+.ed-set-keys { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.ed-set-keys dd { margin: 0; }
+.ed-btn { flex: none; height: 28px; padding: 0 12px; border-radius: var(--r-pill); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 12px; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.ed-switch { flex: none; width: 16px; height: 16px; accent-color: var(--sel); }

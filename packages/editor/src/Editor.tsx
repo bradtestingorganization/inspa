@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "@inspa/kit/tokens.css";
 import "@inspa/kit/islands.css";
+import "@inspa/kit/surfaces.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
 import { readDepth } from "./depth.js";
@@ -23,6 +24,9 @@ import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import type { Depth, SessionStore } from "./session.js";
+import { readShipCode } from "./settings/shipCode.js";
+import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
+import { Sheets } from "./sheets/Sheets.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { createViewStore, type ViewStore } from "./view.js";
@@ -39,12 +43,14 @@ export interface EditorProps {
   depth?: Depth;
   /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
   snapshots?: SnapshotSource;
+  /** Sections the host adds to Settings after the editor's own (#278's Client). */
+  settingsSections?: ExtraSettingsSection[];
 }
 
 const NO_COMMANDS: EditorCommands = {};
 
-export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", snapshots }: EditorProps) {
-  const [ownView] = useState(() => viewProp ?? createViewStore({ depth }));
+export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", snapshots, settingsSections }: EditorProps) {
+  const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
@@ -60,6 +66,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
         <PeopleIsland />
         <Rail />
         <Popovers />
+        <Sheets settingsSections={settingsSections} />
       </div>
     </EditorContext.Provider>
   );

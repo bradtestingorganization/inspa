@@ -1,0 +1,366 @@
+/**
+ * Settings (master doc › v2 screens › C10 Settings, connections): a Medium sheet (SF-1) opened by ⌘, or the mark's
+ * menu, with a left nav: General ("I ship code"), Appearance, Agents, Connections, Keyboard shortcuts, then any
+ * section the host adds (EditorProps.settingsSections: #278's Client goes there). Connections live here (Decisions,
+ * 29 Nov): the mark menu's Connections and the composer's "Manage agents" open that section.
+ *
+ * No git words unless "I ship code" is on (Terms). Keys stay on this computer.
+ */
+import { useEffect, useState, type ReactNode } from "react";
+import { SHORTCUTS } from "../keys.js";
+import { Sheet } from "../sheets/Sheet.js";
+import { useCommands, useView, useViewApi, type ConnectionsInfo } from "../stores.js";
+import type { SettingsSection } from "../view.js";
+import { writeShipCode } from "./shipCode.js";
+
+/** A section a host adds to Settings (after the editor's own). */
+export interface ExtraSettingsSection {
+  id: string;
+  label: string;
+  render: () => ReactNode;
+}
+
+/** The command inspa's MCP server is added with, copied as is (C10). */
+export const MCP_COMMAND = "claude mcp add inspa -- inspa mcp";
+
+const NOT_YET = "Not wired in this editor yet (#586)";
+
+const NAV: Array<{ id: SettingsSection; label: string }> = [
+  { id: "general", label: "General" },
+  { id: "appearance", label: "Appearance" },
+  { id: "agents", label: "Agents" },
+  { id: "connections", label: "Connections" },
+  { id: "shortcuts", label: "Keyboard shortcuts" },
+];
+
+export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () => void; closing?: boolean; extra?: ExtraSettingsSection[] }) {
+  const section = useView((s) => s.settingsSection);
+  const view = useViewApi();
+  const nav = [...NAV, ...extra.map(({ id, label }) => ({ id, label }))];
+  const current = nav.some((n) => n.id === section) ? section : "general";
+  const own = extra.find((x) => x.id === current);
+  return (
+    <Sheet size="md" title="Settings" subtitle="Agents drive inspa; inspa pulls from your tools. Keys stay on this computer." onClose={onClose} closing={closing} testId="editor-settings">
+      <div className="ed-set">
+        <nav className="ed-set-nav" aria-label="Settings sections">
+          {nav.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              className="ed-set-tab ed-press"
+              aria-current={n.id === current ? "page" : undefined}
+              data-testid={`editor-settings-tab-${n.id}`}
+              onClick={() => view.getState().setSettingsSection(n.id)}
+            >
+              {n.label}
+            </button>
+          ))}
+        </nav>
+        <div className="ed-set-body" data-testid={`editor-settings-${current}`}>
+          {own ? own.render() : current === "connections" ? <Connections /> : current === "agents" ? <Agents /> : current === "shortcuts" ? <Shortcuts /> : current === "appearance" ? <Appearance /> : <General />}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function General() {
+  const shipCode = useView((s) => s.shipCode);
+  const view = useViewApi();
+  return (
+    <section className="ed-set-sec">
+      <h3 className="ed-set-h">General</h3>
+      <label className="ed-set-row">
+        <span className="ed-set-n">
+          <b>I ship code</b>
+          <span className="ed-set-d">Shows code words, Open pull request, Push and the terminal. For design and frontend engineers.</span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="ed-switch"
+          checked={shipCode}
+          data-testid="editor-settings-shipcode"
+          onChange={(e) => {
+            view.getState().setShipCode(e.target.checked);
+            writeShipCode(e.target.checked);
+          }}
+        />
+      </label>
+    </section>
+  );
+}
+
+function Appearance() {
+  return (
+    <section className="ed-set-sec">
+      <h3 className="ed-set-h">Appearance</h3>
+      <div className="ed-set-row" aria-disabled="true" title={NOT_YET}>
+        <span className="ed-set-n">
+          <b>Canvas</b>
+          <span className="ed-set-d">Warm or Neutral, and the light and dark themes.</span>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+function useConnections(): { info: ConnectionsInfo | null; failed: boolean; reload: () => void } {
+  const c = useCommands();
+  const [info, setInfo] = useState<ConnectionsInfo | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!c.loadConnections) return;
+    let live = true;
+    c.loadConnections().then(
+      (i) => live && setInfo(i),
+      () => live && setFailed(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [c, n]);
+  return { info, failed, reload: () => setN((x) => x + 1) };
+}
+
+function Agents() {
+  const c = useCommands();
+  const { info } = useConnections();
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const current = chosen ?? info?.defaultAgent;
+  return (
+    <section className="ed-set-sec">
+      <h3 className="ed-set-h">Agents</h3>
+      <p className="ed-set-d">Which agent runs your prompts by default. You can pick another per prompt.</p>
+      <div role="radiogroup" aria-label="Default agent" className="ed-set-list">
+        {(info?.agents ?? []).map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            role="radio"
+            aria-checked={a.id === current}
+            className="ed-set-row ed-press"
+            aria-disabled={!c.saveSettings || !a.connected || undefined}
+            title={c.saveSettings ? undefined : NOT_YET}
+            onClick={() => {
+              if (!c.saveSettings || !a.connected) return;
+              setChosen(a.id);
+              void c.saveSettings({ defaultAgent: a.id });
+            }}
+          >
+            <span className="ed-set-n">
+              <b>{a.name}</b>
+            </span>
+            {a.id === current ? <span className="ed-set-tag">Default</span> : null}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Connections() {
+  const c = useCommands();
+  const { info, failed } = useConnections();
+  return (
+    <>
+      <section className="ed-set-sec" data-testid="editor-conn-agents">
+        <h3 className="ed-set-h">
+          Agents <span className="ed-set-hd">They drive inspa and run your prompts</span>
+        </h3>
+        {failed ? <p className="ed-set-d">Couldn't read your agents. Close Settings and open it again.</p> : null}
+        {!c.loadConnections ? <p className="ed-set-d" title={NOT_YET}>Agents show here once the host lists them.</p> : null}
+        {(info?.agents ?? []).map((a) => (
+          <div key={a.id} className="ed-set-row" data-testid={`editor-conn-agent-${a.id}`}>
+            <span className="ed-set-av" aria-hidden="true">
+              {a.name.slice(0, 2)}
+            </span>
+            <span className="ed-set-n">
+              <b>{a.name}</b>
+              {a.detail ? <span className="ed-set-d">{a.detail}</span> : null}
+            </span>
+            <span className={a.connected ? "ed-set-tag ed-set-tag--on" : "ed-set-tag"}>{a.connected ? "Connected" : "Not connected"}</span>
+          </div>
+        ))}
+        <div className="ed-set-row">
+          <span className="ed-set-n">
+            <b>No CLI? Sign in to Claude</b>
+            <span className="ed-set-d">Or Bedrock, Vertex, Azure under your company's contract</span>
+          </span>
+          <button type="button" className="ed-btn ed-press" aria-disabled="true" title={NOT_YET}>
+            Sign in
+          </button>
+        </div>
+        {info ? <CostCaps info={info} /> : null}
+      </section>
+
+      <section className="ed-set-sec" data-testid="editor-conn-mcp">
+        <h3 className="ed-set-h">
+          inspa as an MCP server <span className="ed-set-hd">For agents outside inspa</span>
+        </h3>
+        <div className="ed-set-row">
+          <span className="ed-set-n">
+            <b>{info?.mcp === "running" ? "Running" : info?.mcp === "stopped" ? "Stopped" : "Status unknown"}</b>
+            <span className="ed-set-d">stdio · inspa mcp · tools from @inspa/protocol</span>
+          </span>
+        </div>
+        <CopyRow text={MCP_COMMAND} />
+      </section>
+
+      <section className="ed-set-sec">
+        <h3 className="ed-set-h">
+          Bring work in, one way <span className="ed-set-hd">In only. Nothing goes back out or syncs</span>
+        </h3>
+        <SoonRow name="Figma" detail="Frames in as explore drafts, variables in as token proposals" action="Connect" />
+        <SoonRow name="Paper" detail="Frames in as references" action="Connect" />
+      </section>
+
+      <section className="ed-set-sec">
+        <h3 className="ed-set-h">Builders, assets and data</h3>
+        <SoonRow name="v0, Lovable, Bolt, Replit, Figma Make" detail="Import an app into a real project" action="Import" />
+        <SoonRow name="Storybook" detail="Stories become frames" action="Connect" />
+        <SoonRow name="Any MCP server" detail="Your APIs, your data, your tools" action="Add server" />
+      </section>
+
+      <section className="ed-set-sec" data-testid="editor-conn-extensions">
+        <h3 className="ed-set-h">
+          Extensions <span className="ed-set-hd">{info ? `${info.extensions.length} in this project` : ""}</span>
+        </h3>
+        <div className="ed-set-row">
+          <span className="ed-set-n">
+            <b>
+              From <code>inspa/extensions/</code>
+            </b>
+            <span className="ed-set-d">Critics, checks, house rules, reviewed like code</span>
+          </span>
+          <button type="button" className="ed-btn ed-press" aria-disabled={!c.openExtensions || undefined} title={c.openExtensions ? undefined : NOT_YET} onClick={() => c.openExtensions?.()}>
+            Open folder
+          </button>
+        </div>
+        {(info?.extensions ?? []).map((x) => (
+          <div key={x.name} className="ed-set-row ed-set-row--sub">
+            <code>{x.name}</code>
+            <span className="ed-set-d">· {x.kind}</span>
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
+
+function CostCaps({ info }: { info: ConnectionsInfo }) {
+  const c = useCommands();
+  return (
+    <>
+      {info.agents
+        .filter((a) => a.connected)
+        .map((a) => (
+          <CostCap key={a.id} agent={a.id} name={a.name} spent={a.spentToday} cap={info.costCaps[a.id]} save={c.saveSettings} />
+        ))}
+    </>
+  );
+}
+
+function CostCap({ agent, name, spent, cap, save }: { agent: string; name: string; spent?: number; cap?: number; save?: (p: { costCap: { agent: string; dollars: number } }) => Promise<void> }) {
+  const [value, setValue] = useState(cap !== undefined ? cap.toFixed(2) : "");
+  const [state, setState] = useState<"idle" | "saved" | "bad">("idle");
+  const commit = () => {
+    const dollars = Number(value);
+    if (!save || value.trim() === "") return;
+    if (!Number.isFinite(dollars) || dollars < 0) {
+      setState("bad");
+      return;
+    }
+    if (dollars === cap) return;
+    save({ costCap: { agent, dollars } }).then(
+      () => setState("saved"),
+      () => setState("bad"),
+    );
+  };
+  const id = `ed-cap-${agent}`;
+  return (
+    <div className="ed-set-row">
+      <span className="ed-set-n">
+        <label htmlFor={id}>
+          <b>Daily cost cap · {name}</b>
+        </label>
+        <span className="ed-set-d">{spent !== undefined ? `$${spent.toFixed(2)} today` : "Per agent"}{state === "saved" ? " · Saved" : state === "bad" ? " · Enter an amount in dollars" : ""}</span>
+      </span>
+      <span className="ed-set-cap">
+        $
+        <input
+          id={id}
+          className="ed-set-in"
+          inputMode="decimal"
+          value={value}
+          disabled={!save}
+          title={save ? undefined : NOT_YET}
+          data-testid={`editor-conn-cap-${agent}`}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setState("idle");
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+          }}
+        />
+        / day
+      </span>
+    </div>
+  );
+}
+
+function CopyRow({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="v-copy">
+      <input className="u" readOnly value={text} aria-label="MCP command" data-testid="editor-conn-mcp-cmd" />
+      <button
+        type="button"
+        data-testid="editor-conn-mcp-copy"
+        onClick={() => {
+          void navigator.clipboard?.writeText(text).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          );
+        }}
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+function SoonRow({ name, detail, action }: { name: string; detail: string; action: string }) {
+  return (
+    <div className="ed-set-row">
+      <span className="ed-set-n">
+        <b>{name}</b>
+        <span className="ed-set-d">{detail}</span>
+      </span>
+      <button type="button" className="ed-btn ed-press" aria-disabled="true" title={NOT_YET}>
+        {action}
+      </button>
+    </div>
+  );
+}
+
+function Shortcuts() {
+  return (
+    <section className="ed-set-sec" data-testid="editor-shortcuts">
+      <h3 className="ed-set-h">Keyboard shortcuts</h3>
+      <dl className="ed-set-keys">
+        {SHORTCUTS.map((k) => (
+          <div key={k.keys} className="ed-set-row">
+            <dt className="ed-set-n">{k.label}</dt>
+            <dd>
+              <kbd className="ed-kbd">{k.keys}</kbd>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

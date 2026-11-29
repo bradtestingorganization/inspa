@@ -201,17 +201,22 @@ function Item({
 
 function MainMenu({ animate }: { animate: boolean }) {
   const c = useCommands();
+  const view = useViewApi();
+  // Connections live in Settings (Decisions, 29 Nov): the editor opens its own sheet, on the right section.
+  const sheet = (section: "general" | "connections" | "shortcuts") => () => view.getState().openSheet("settings", section);
   return (
     <Pop label="inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
       <Item cmd={c.home} kbd="⌘⇧H" testId="editor-menu-home">
         Home
       </Item>
-      <Item cmd={c.connections}>Connections</Item>
-      <Item cmd={c.settings} kbd="⌘,">
+      <Item cmd={sheet("connections")} testId="editor-menu-connections">
+        Connections
+      </Item>
+      <Item cmd={sheet("general")} kbd="⌘," testId="editor-menu-settings">
         Settings
       </Item>
       <span className="ed-sep" role="separator" />
-      <Item cmd={c.shortcuts} kbd="?">
+      <Item cmd={sheet("shortcuts")} testId="editor-menu-shortcuts">
         Keyboard shortcuts
       </Item>
       <Item cmd={c.whatsNew}>What's new</Item>
