@@ -92,7 +92,11 @@ export function guestCommandTargets(command: Pick<GuestCommand, "input">): strin
 /** A guest's name as one bounded line, or null when there is nothing usable. */
 export function cleanGuestPerson(person: unknown): string | null {
   if (typeof person !== "string") return null;
-  const one = person.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  const one = [...person]
+    .map((c) => (c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f ? " " : c))
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
   return one ? one.slice(0, MAX_GUEST_PERSON) : null;
 }
 

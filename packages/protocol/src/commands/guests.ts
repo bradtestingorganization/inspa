@@ -24,13 +24,16 @@ export const GuestRoleSchema = z.enum(["editor", "reviewer"]);
 /** At most this many characters in a guest's name (core `MAX_GUEST_PERSON`). */
 const MAX_GUEST_PERSON = 120;
 
+/** A control character (newlines included): a guest's name is one line. */
+const isControl = (c: string) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f;
+
 /** Who sent a guest command: one line of text, as Cloud's room names the person. */
 export const GuestFromSchema = z.object({
   person: z
     .string()
     .min(1)
     .max(MAX_GUEST_PERSON)
-    .refine((s) => s.trim().length > 0 && !/[\u0000-\u001f\u007f]/.test(s), "one line of text"),
+    .refine((s) => s.trim().length > 0 && ![...s].some(isControl), "one line of text"),
   role: GuestRoleSchema,
 });
 
