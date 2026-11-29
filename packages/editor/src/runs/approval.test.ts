@@ -3,8 +3,24 @@ import { allowLabel, approvalRule, approvalSummary, approvalTitle, parseApproval
 
 describe("RN-5 approval card words", () => {
   it("parses done.needsApproval and drops the ref and anything malformed", () => {
-    const a = parseApproval({ id: "j1", ref: "refs/inspa/runs/j1", reasons: ["behaviour", "nope"], maxFiles: 5, step: 3, files: ["src/a.ts", 4], summary: "Sort first.\n\nVisual only…" });
-    expect(a).toEqual({ kind: "approval", id: "j1", reasons: ["behaviour"], maxFiles: 5, step: 3, files: ["src/a.ts"], summary: "Sort first.\n\nVisual only…" });
+    const a = parseApproval({
+      id: "j1",
+      ref: "refs/inspa/runs/j1",
+      reasons: ["behaviour", "nope"],
+      maxFiles: 5,
+      step: 3,
+      files: ["src/a.ts", 4],
+      summary: "Sort first.\n\nVisual only…",
+    });
+    expect(a).toEqual({
+      kind: "approval",
+      id: "j1",
+      reasons: ["behaviour"],
+      maxFiles: 5,
+      step: 3,
+      files: ["src/a.ts"],
+      summary: "Sort first.\n\nVisual only…",
+    });
     expect(JSON.stringify(a)).not.toContain("refs/");
     expect(parseApproval({ id: "j1", reasons: [] })).toBeNull();
     expect(parseApproval({ reasons: ["files"] })).toBeNull();

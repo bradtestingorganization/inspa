@@ -335,8 +335,7 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
   hold!.release();
   await open(page);
   const sortLine = "const fakeOverdueFirst = ";
-  const held = () =>
-    page.evaluate(async () => ((await (await fetch("/api/runs/held")).json()) as { runs: Array<{ prompt: string; reasons: string[] }> }).runs);
+  const held = () => page.evaluate(async () => ((await (await fetch("/api/runs/held")).json()) as { runs: Array<{ prompt: string; reasons: string[] }> }).runs);
   const pill = page.getByTestId("runs-pill");
   const tray = page.getByTestId("runs-tray");
   const card = tray.getByTestId("run-approval");

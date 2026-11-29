@@ -71,7 +71,13 @@ describe("hostRuns approval (RN-5)", () => {
     const c = await hold(held());
     const run = c.store.getState().runs[0]!;
     expect(run.state).toBe("running");
-    expect(run.needs).toMatchObject({ kind: "approval", id: "j1", reasons: ["behaviour"], files: ["src/App.tsx"], summary: "Sort first.\n\nVisual only is on." });
+    expect(run.needs).toMatchObject({
+      kind: "approval",
+      id: "j1",
+      reasons: ["behaviour"],
+      files: ["src/App.tsx"],
+      summary: "Sort first.\n\nVisual only is on.",
+    });
     expect(c.store.getState().said.text).toBe("sort fake:sort needs you");
   });
 

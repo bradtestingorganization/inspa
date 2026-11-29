@@ -14,7 +14,17 @@
  * then needs you, and Allow or Skip it goes to `/api/runs/approve` or `/api/runs/reject`. Questions, clashes, steps and
  * cost come with the engine's run events (#443, #556); until then a card shows none of them rather than made-up data.
  */
-import { createRunsStore, parseApproval, SOLO, type Approval, type Run, type RunsCommands, type RunsHost, type RunsStore, type SessionStore } from "@inspa/editor";
+import {
+  createRunsStore,
+  parseApproval,
+  SOLO,
+  type Approval,
+  type Run,
+  type RunsCommands,
+  type RunsHost,
+  type RunsStore,
+  type SessionStore,
+} from "@inspa/editor";
 import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
