@@ -381,7 +381,8 @@ export function createEditApi(opts: EditApiOptions) {
       }
     }
     const sketchInfo = sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined;
-    const prompt = moreOf === undefined ? prototypePrompt(file, description, sketchInfo) : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
+    const prompt =
+      moreOf === undefined ? prototypePrompt(file, description, sketchInfo) : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
     const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;

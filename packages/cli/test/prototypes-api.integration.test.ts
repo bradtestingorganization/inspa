@@ -152,7 +152,10 @@ describe("more takes (#138)", () => {
   it("one ask writes only A.tsx; x3 (two more-takes runs) writes B.tsx and C.tsx in the same folder from the same ask", async () => {
     const res = await post("/api/prototypes", { prompt: "Welcome screen for new users", name: "Welcome" });
     expect(res.status).toBe(200);
-    const folder = () => readdirSync(join(dir, "inspa/drafts/welcome")).filter((f) => f.endsWith(".tsx")).sort();
+    const folder = () =>
+      readdirSync(join(dir, "inspa/drafts/welcome"))
+        .filter((f) => f.endsWith(".tsx"))
+        .sort();
     expect(folder()).toEqual(["A.tsx"]);
     for (const letter of ["B", "C"]) {
       const r = await post("/api/prototypes", { prompt: "Welcome screen for new users", name: "Welcome", slug: "welcome" });

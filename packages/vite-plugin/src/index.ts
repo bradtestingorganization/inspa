@@ -244,9 +244,7 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
   /** The component harness only exists on the dev server, and only with the plugin on. */
   const harnessOn = () => enabled && isServe && options.componentHarness !== false;
   if (options.dataStates && !parseDataStates(options.dataStates)) {
-    console.warn(
-      '[inspa] dataStates ignored: expected { query: "state", values: ["empty", "error"] } (letters, digits, _ . - only).',
-    );
+    console.warn('[inspa] dataStates ignored: expected { query: "state", values: ["empty", "error"] } (letters, digits, _ . - only).');
   }
   const filter = createFilter(options.include ?? /\.[jt]sx$/, options.exclude ?? /[\\/]node_modules[\\/]/);
 
@@ -371,14 +369,12 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
         }
         q.set("t", String(Date.now())); // a fresh module per page load, so new call sites show up
         const html = single ? singleHtml(name, q.toString()) : harnessHtml(name, q.toString());
-        server
-          .transformIndexHtml(req.url ?? HARNESS_PATH, html, req.originalUrl)
-          .then((html) => {
-            res.statusCode = 200;
-            res.setHeader("Content-Type", "text/html; charset=utf-8");
-            res.setHeader("Cache-Control", "no-store");
-            res.end(html);
-          }, next);
+        server.transformIndexHtml(req.url ?? HARNESS_PATH, html, req.originalUrl).then((html) => {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(html);
+        }, next);
       });
     },
 

@@ -75,7 +75,13 @@ describe("afterPrototypeRun (#305)", () => {
   it("a more-takes run shoots each new take from its own ?take= page (#138)", async () => {
     for (const l of ["B", "C"]) writeFileSync(path.join(root, `inspa/drafts/pricing/${l}.tsx`), "export default () => null;\n");
     const { calls, shoot } = recorder();
-    const queue = afterPrototypeRun(root, "pricing", "done", { url: "http://127.0.0.1:5173/", screenshot: shoot }, { prompt: "Pricing page", by: "T", takes: ["B", "C"] });
+    const queue = afterPrototypeRun(
+      root,
+      "pricing",
+      "done",
+      { url: "http://127.0.0.1:5173/", screenshot: shoot },
+      { prompt: "Pricing page", by: "T", takes: ["B", "C"] },
+    );
     await queue!.idle();
     expect(calls.map((c) => c.url)).toEqual(["http://127.0.0.1:5173/__inspa/proto/pricing?take=B", "http://127.0.0.1:5173/__inspa/proto/pricing?take=C"]);
     expect(existsSync(path.join(root, "inspa/drafts/pricing/shots/B.png"))).toBe(true);
