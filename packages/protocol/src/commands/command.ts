@@ -31,6 +31,7 @@ export const CommandGroupSchema = z.enum([
   "runs",
   "events",
   "frames",
+  "app",
 ]);
 export type CommandGroup = z.infer<typeof CommandGroupSchema>;
 

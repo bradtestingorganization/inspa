@@ -4,7 +4,6 @@
    just above it. In the editor the dock keeps one fixed row of the canvas column, so the app's frame never resizes;
    its contents stack upwards from the bottom of that row, over the canvas, when the composer needs more lines.
    Imported by styles.css. */
-/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
 .ip-center { position: relative; }
 
 .ip-dock {
@@ -51,7 +50,8 @@
   position: relative; flex: 1 1 0; min-width: 0; min-height: var(--ip-control-lg); display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--ip-space-6);
   padding: 0 var(--ip-space-2) 0 var(--ip-space-6); background: var(--fill); border: 0; border-radius: var(--r-2);
 }
-.ip-dock .ip-promptbar:focus-within { background: var(--paper); box-shadow: 0 0 0 1.5px var(--ip-accent); }
+/* The composer field takes the two-tone ring (#360, DS-Components) on the whole bar while its input has focus. */
+.ip-dock .ip-promptbar:focus-within { background: var(--paper); box-shadow: var(--ip-focus-ring); }
 .ip-dock .ip-promptbar > :is(.ip-composer-head, .ip-chip) { flex: 0 1 auto; max-width: 42%; min-width: 0; }
 .ip-dock .ip-promptbar .ip-chip {
   align-self: center; height: calc(var(--control-sm) - var(--ip-space-2)); min-height: 0; padding: 0 var(--space-8); font-size: var(--ip-fs-xs);

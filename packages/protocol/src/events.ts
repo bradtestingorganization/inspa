@@ -16,6 +16,8 @@
  *   /api/presence`, Inspa Cloud's room).
  * - `frames.snapshot.updated`: a frame has a newer snapshot tile (its first, or a re-shot after a hot reload; SH-3,
  *   `./frame-snapshots.ts`).
+ * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
+ *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
  *
  * ## The socket ({@link EventSocketFrameSchema}): the daemon sends, the editor only listens
  * Every event gets a `seq` (1, 2, 3, … for one daemon process, `boot`) and the time it was sent. The daemon keeps the
@@ -33,6 +35,7 @@ import { z } from "zod";
 import { PresenceMemberSchema } from "./commands/presence.js";
 import { SessionStepSchema } from "./commands/session.js";
 import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
+import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
 export const EVENT_SOCKET_PATH = "/api/events";
@@ -118,6 +121,8 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   PresenceUpdateEventSchema,
   PresenceLeaveEventSchema,
   FrameSnapshotUpdatedEventSchema,
+  FrameStatusChangedEventSchema,
+  ProjectBuildChangedEventSchema,
 ]);
 
 /** One event the daemon sends on the event socket. */
