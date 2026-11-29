@@ -123,16 +123,18 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
       if (!live) return;
       const visible = typeof document === "undefined" || document.visibilityState !== "hidden";
       const next = visible ? read() : Promise.reject(new Error("hidden"));
-      next.then(
-        (body) => {
-          if (!live) return;
-          last = readStatus(body);
-          apply();
-        },
-        () => undefined,
-      ).finally(() => {
-        if (live) timer = setTimeout(tick, every);
-      });
+      next
+        .then(
+          (body) => {
+            if (!live) return;
+            last = readStatus(body);
+            apply();
+          },
+          () => undefined,
+        )
+        .finally(() => {
+          if (live) timer = setTimeout(tick, every);
+        });
     };
     tick();
     return () => {

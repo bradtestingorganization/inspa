@@ -53,7 +53,11 @@ async function open(page: Page) {
 async function report(page: Page, frameId: string, status: Record<string, unknown>) {
   const res = await page.evaluate(
     async ([frameId, status]) => {
-      const r = await fetch("/api/frames/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ frameId, status }) });
+      const r = await fetch("/api/frames/status", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ frameId, status }),
+      });
       return { code: r.status, body: await r.json() };
     },
     [frameId, status] as const,
@@ -142,7 +146,9 @@ test("FR-8: a broken build dims every frame under exactly one banner, and clears
   let broken = true;
   await page.route("**/api/frames/status", (route) =>
     route.request().method() === "GET"
-      ? route.fulfill({ json: { frames: [], build: broken ? { ok: false, message: "Unexpected token", source: { file: "src/App.tsx", line: 3 } } : { ok: true } } })
+      ? route.fulfill({
+          json: { frames: [], build: broken ? { ok: false, message: "Unexpected token", source: { file: "src/App.tsx", line: 3 } } : { ok: true } },
+        })
       : route.continue(),
   );
   await open(page);
@@ -151,7 +157,13 @@ test("FR-8: a broken build dims every frame under exactly one banner, and clears
   await expect(page.getByTestId("editor-build-banner")).toContainText("App.tsx:3");
   for (const id of ["s1", "s2"]) {
     await expect(frame(page, id).getByTestId("editor-frame-body")).toHaveClass(/v-frame--dim/);
-    await expect.poll(() => frame(page, id).getByTestId("editor-frame-body").evaluate((el) => getComputedStyle(el).opacity)).toBe("0.4");
+    await expect
+      .poll(() =>
+        frame(page, id)
+          .getByTestId("editor-frame-body")
+          .evaluate((el) => getComputedStyle(el).opacity),
+      )
+      .toBe("0.4");
     // Frames don't repeat it.
     await expect(frame(page, id).getByTestId("editor-frame-status")).toHaveCount(0);
   }
