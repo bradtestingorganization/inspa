@@ -56,11 +56,40 @@ import {
   recordEdit,
   renameProposal,
   snapshot,
+  type DraftPickReasons,
 } from "@inspa/core";
 import type { EditApiOptions } from "./edit-api.js";
 import { parseRoute } from "./edit-routes/request.js";
 import { BadRequest, editState, readBody, sendJson } from "./edit-routes/shared.js";
-import { draftImportWarning, type DraftImportWarning } from "./prototypes.js";
+import { draftImportWarning, pickPrototypeTake, pickTakeRefusal, type DraftImportWarning } from "./prototypes.js";
+
+/**
+ * Pick a take of a screen draft (#138), served here beside proposals so it needs no new line in the
+ * engine's route registry: `POST /api/prototypes/pick { slug, take, why?, rejected?: { [letter]: reason } }`
+ * → `{ ok, slug, take, takes, files, message, step }`. intent.md gets `status: picked <take>` and the
+ * others `rejected`; every take's file stays. 422 `not-found` / `no-take`, 400 `invalid-request`, 409 busy.
+ */
+export const PICK_TAKE_PATH = "/api/prototypes/pick";
+const MAX_REASON = 300;
+
+/** `why` and `rejected` from a pick request, checked: strings only, letters only, capped. */
+export function pickReasons(o: Record<string, unknown>): DraftPickReasons {
+  const out: { why?: string; rejected?: Record<string, string> } = {};
+  if (o.why !== undefined) {
+    if (typeof o.why !== "string") throw new BadRequest("why must be a string");
+    if (o.why.trim()) out.why = o.why.trim().slice(0, MAX_REASON);
+  }
+  if (o.rejected !== undefined) {
+    if (!o.rejected || typeof o.rejected !== "object" || Array.isArray(o.rejected)) throw new BadRequest("rejected must map take letters to reasons");
+    const rejected: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o.rejected as Record<string, unknown>)) {
+      if (!/^[A-Z]$/.test(k) || typeof v !== "string") throw new BadRequest("rejected must map take letters to reasons");
+      if (v.trim()) rejected[k] = v.trim().slice(0, MAX_REASON);
+    }
+    out.rejected = rejected;
+  }
+  return out;
+}
 import { failure } from "./scope-refusal.js";
 
 const MAX_ALSO = 50;
@@ -294,9 +323,42 @@ export function createProposalsApi(opts: EditApiOptions) {
     sendJson(res, 404, { ok: false, error: `No route ${path}` });
   }
 
+  /** `POST /api/prototypes/pick { slug, take, why?, rejected? }` (#138): one session step that writes the pick to intent.md. */
+  async function handlePick(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "POST") {
+      res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Use POST" }));
+      return;
+    }
+    let o: Record<string, unknown>;
+    let reasons: DraftPickReasons;
+    try {
+      o = await body(req);
+      reasons = pickReasons(o);
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Bad request", reason: "invalid-request" });
+    }
+    // Refuse before the step, so a bad pick makes no step and writes nothing.
+    const refused = pickTakeRefusal(opts.root, o.slug, o.take);
+    if (refused) return sendJson(res, refused.reason === "invalid-request" ? 400 : 422, refused);
+    const slug = o.slug as string;
+    const take = o.take as string;
+    return step(res, { prompt: `Picked take ${take} of ${slug}`, summary: "Drafts only: the other takes are kept", component: slug }, async () => {
+      const r = pickPrototypeTake(opts.root, slug, take, reasons);
+      if (!r.ok) throw new Error(r.error);
+      return r;
+    });
+  }
+
   return function route(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (path === EXPLORE_PATH) {
       exploreRoute(opts.root, req, res);
+      return true;
+    }
+    if (path === PICK_TAKE_PATH) {
+      handlePick(req, res).catch((e: unknown) => {
+        if (!res.headersSent) sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "pick-failed" }));
+      });
       return true;
     }
     if (path !== "/api/proposals" && !path.startsWith("/api/proposals/")) return false;

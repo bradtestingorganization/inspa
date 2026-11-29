@@ -22,6 +22,10 @@
   /* Text drawn as the user's app on --white (the merge card's two versions, E11 RN-7): the app's own ink, so the same
      in both themes like --white (17.7:1 on it). Never chrome text, which is --ink. */
   --app-ink: #111827;
+  /* The canvas note (E05 FR-16): a sticky note is paper on the canvas, so the same in both themes like --white; its
+     ink is 10:1 on it. */
+  --sticky: #fff4d6;
+  --sticky-ink: #4a3a12;
   --line: #e0ddd3;
   --line-strong: #cfcbbf;
   --fill: #f0eee7;
@@ -57,6 +61,7 @@
   --note-soft: rgba(194, 65, 12, 0.1);
   /* Text or an icon on solid --note (pins, badges; #201, DS-Dark). White here; dark lifts --note, so it takes ink. */
   --on-note: #ffffff;
+  --on-danger: #ffffff;
   --component: #6d28d9;
   /* Signal colours used as text (#219): the same hue as the signal, darkened in light until it reaches 5:1 (DS-Dark's
      text rule) on its soft fill over --paper, --raised and --fill, and --live-text on those grounds. Dark keeps the
@@ -260,6 +265,7 @@
     --note-soft: rgba(251, 146, 60, 0.14);
     /* White on the lifted orange is 2.3:1, so text on solid orange goes ink. */
     --on-note: #1c1b18;
+    --on-danger: #1c1b18;
     --component: #b69cff;
     /* Signal text (#219): the lifted signals already read on their soft fills, so text takes the signal itself. */
     --ok-text: #5fcf8f;

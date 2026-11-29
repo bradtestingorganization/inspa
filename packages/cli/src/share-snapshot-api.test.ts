@@ -226,6 +226,8 @@ describe("POST /api/share/snapshot", () => {
     const body = shareSnapshotPublishCommand.response.parse(await res.json());
     expect(body).toMatchObject({ ok: true, url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/", fixturesLeftOut: 1 });
     expect(seen).toMatchObject({ root, remote: "origin", title: "Ledgerly invoices", frames, publicAcknowledged: true, support: { ok: true } });
+    // The repo goes along: a Next export needs the site's address before it builds (#445).
+    expect(seen!.repo).toEqual({ owner: "acme", repo: "ledgerly" });
     expect(seen!.fixtures!.map((f) => f.urlPattern)).toEqual(["/api/invoices"]);
     expect(seen!.gitEnv).toMatchObject({ INSPA_GIT_HOST: "github.com", INSPA_GIT_USER: "x-access-token", INSPA_GIT_TOKEN: token });
     expect(seen!.gitEnv!.GIT_ASKPASS).toBeTruthy();

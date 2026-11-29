@@ -17,6 +17,11 @@
  * (an `.html` with `<html>`; a partial has none) gets the boot script, and each frame opens its own page
  * ({@link resolvePage}: `/` → `index.html`, `/about` → `about.html` or `about/index.html`).
  *
+ * A Next app (next-export.ts `isNextApp`) is a `next` snapshot: a static export pinned to the snapshot's own
+ * `<site path>/s/<id>/app` (Next has no relative base, so the site's address is needed before the build), every
+ * exported page gets the boot script without the `<base>` pin, and each frame opens its route's folder
+ * (`/about` → `app/about/`), so Next's router sees the route it exported.
+ *
  * Data: snapshots use synthetic fixtures only (FR-17 "No secrets"). A fixture counts as synthetic only when its
  * `from` says so (`synthetic` or `synthetic:<what>`); what the recorder (P0-1) captured from a real API has its
  * origin or `har:<file>` there and is refused. The app's own seeded data (Ledgerly's `src/data/invoices.ts`,
@@ -36,8 +41,9 @@ import path from "node:path";
 import type { Fixture } from "../fixtures.js";
 import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
 import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
-import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot } from "./scan.js";
-import { PAGES_BRANCH, type PagesSupport, snapshotUrl } from "./support.js";
+import { buildNextApp, isNextApp, nextBasePath } from "./next-export.js";
+import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot, withExtraBuiltEnv } from "./scan.js";
+import { type GitHubRepoRef, PAGES_BRANCH, type PagesSupport, pagesSiteUrl, snapshotUrl } from "./support.js";
 
 export interface SnapshotFrame {
   /** What the viewer labels it: `Invoices · Empty`. */
@@ -49,7 +55,7 @@ export interface SnapshotFrame {
   /** The frame's size on the canvas; default 1280 × 800. */
   width?: number;
   height?: number;
-  /** A `pages` snapshot only: the page file under `app/` the route resolved to (set by {@link assembleSnapshot}). */
+  /** A `pages` or `next` snapshot only: the page file under `app/` the route resolved to (set by {@link assembleSnapshot}). */
   page?: string;
 }
 
@@ -60,10 +66,13 @@ export interface SnapshotRecord {
   frames: SnapshotFrame[];
   /**
    * `spa` (default): one app, every frame opens `app/index.html` on its route. `pages`: an HTML/CSS project, each
-   * frame opens its own page file (`/pricing.html` → `app/pricing.html`).
+   * frame opens its own page file (`/pricing.html` → `app/pricing.html`). `next`: a Next static export, each frame
+   * opens its route's exported folder (`/about` → `app/about/`).
    */
-  kind?: "spa" | "pages";
+  kind?: SnapshotKind;
 }
+
+export type SnapshotKind = "spa" | "pages" | "next";
 
 export class SnapshotRefusedError extends Error {}
 
@@ -94,7 +103,7 @@ export const ROUTE_PARAM = "inspa-route";
  * the page sits (a `pages` snapshot's `app/about/index.html` is 1): the app's root is that many `../` up, and only a
  * page at the root gets the pinned `<base>` (a nested page's own relative links must keep resolving from its folder).
  */
-export function bootScript(fixtures: readonly Fixture[], depth = 0): string {
+export function bootScript(fixtures: readonly Fixture[], depth = 0, pinBase = true): string {
   const table = fixtures.map((f) => ({
     k: `${f.method.toUpperCase()} ${f.urlPattern}`,
     s: f.status,
@@ -102,7 +111,7 @@ export function bootScript(fixtures: readonly Fixture[], depth = 0): string {
     b: f.body,
   }));
   return `<script data-inspa-snapshot>(function(){
-${depth > 0 ? `var base=new URL(${JSON.stringify("../".repeat(depth))},location.href);` : `var base=new URL("./",location.href);var b=document.createElement("base");b.href=base.href;document.head.prepend(b);`}
+${depth > 0 || !pinBase ? `var base=new URL(${JSON.stringify("../".repeat(depth))},location.href);` : `var base=new URL("./",location.href);var b=document.createElement("base");b.href=base.href;document.head.prepend(b);`}
 var fx=${scriptJson(table)};
 function key(m,u){var q=new URLSearchParams(u.search),p=[];q.forEach(function(v,k){p.push([k,v])});p.sort(function(a,c){return a[0]<c[0]?-1:a[0]>c[0]?1:0});var s=new URLSearchParams(p).toString();return m.toUpperCase()+" "+u.pathname+(s?"?"+s:"")}
 function find(m,u){var k=key(m,u);for(var i=0;i<fx.length;i++){if(fx[i].k===k)return fx[i]}return null}
@@ -131,8 +140,8 @@ if(r&&r.charAt(0)==="/"&&r.charAt(1)!=="/"){q.delete(${JSON.stringify(ROUTE_PARA
 }
 
 /** The app's `index.html` with the boot script first in `<head>` and a `noindex` robots tag. */
-export function withBootScript(html: string, fixtures: readonly Fixture[], depth = 0): string {
-  const inject = `${bootScript(fixtures, depth)}<meta name="robots" content="noindex">`;
+export function withBootScript(html: string, fixtures: readonly Fixture[], depth = 0, pinBase = true): string {
+  const inject = `${bootScript(fixtures, depth, pinBase)}<meta name="robots" content="noindex">`;
   const head = /<head(?:\s[^>]*)?>/i.exec(html);
   if (head) return html.slice(0, head.index + head[0].length) + inject + html.slice(head.index + head[0].length);
   const htmlTag = /<html(?:\s[^>]*)?>/i.exec(html);
@@ -141,11 +150,13 @@ export function withBootScript(html: string, fixtures: readonly Fixture[], depth
 }
 
 /** Where a frame's iframe points, relative to the viewer: `app/index.html?state=empty&inspa-route=%2Finvoices`. */
-export function frameSrc(frame: SnapshotFrame): string {
+export function frameSrc(frame: SnapshotFrame, kind: SnapshotKind = "spa"): string {
   const q = new URLSearchParams(frame.search?.replace(/^\?/, "") ?? "");
   if (frame.page) {
     const s = q.toString();
-    return `app/${frame.page.split("/").map(encodeURIComponent).join("/")}${s ? `?${s}` : ""}`;
+    // A Next export is opened at its route's folder (`about/index.html` → `about/`), the URL its router expects.
+    const page = kind === "next" ? frame.page.replace(/(^|\/)index\.html$/, "$1") : frame.page;
+    return `app/${page.split("/").map(encodeURIComponent).join("/")}${s ? `?${s}` : ""}`;
   }
   q.set(ROUTE_PARAM, frame.route);
   return `app/index.html?${q.toString()}`;
@@ -177,7 +188,7 @@ export function viewerHtml(record: SnapshotRecord): string {
     .map((f) => {
       const w = f.width ?? 1280;
       const h = f.height ?? 800;
-      return `<figure><figcaption>${escapeHtml(f.name)}</figcaption><iframe src="${escapeHtml(frameSrc(f))}" width="${w}" height="${h}" title="${escapeHtml(f.name)}" loading="lazy"></iframe></figure>`;
+      return `<figure><figcaption>${escapeHtml(f.name)}</figcaption><iframe src="${escapeHtml(frameSrc(f, record.kind))}" width="${w}" height="${h}" title="${escapeHtml(f.name)}" loading="lazy"></iframe></figure>`;
     })
     .join("\n");
   return `<!doctype html>
@@ -234,14 +245,16 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
   }
   const index = opts.app.find((f) => f.path === "index.html");
   if (!index) throw new SnapshotBuildError("The build has no index.html.");
-  if (opts.record.kind === "pages") {
+  if (opts.record.kind === "pages" || opts.record.kind === "next") {
     // Every page gets the boot script (any of them can be opened, and links move between them); partials don't.
+    // A Next export's own URLs are absolute under its basePath, so it gets no `<base>` pin.
+    const pinBase = opts.record.kind === "pages";
     const pages = opts.app.filter(isPage);
     const names = new Set(pages.map((f) => f.path));
     const record: SnapshotRecord = { ...opts.record, frames: opts.record.frames.map((f) => ({ ...f, page: resolvePage(f.route, names) })) };
     const app = opts.app.map((f) =>
       names.has(f.path)
-        ? { path: `app/${f.path}`, data: withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1) }
+        ? { path: `app/${f.path}`, data: withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1, pinBase) }
         : { path: `app/${f.path}`, data: f.data },
     );
     return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...app];
@@ -264,10 +277,15 @@ export interface PublishSnapshotOptions {
   publicAcknowledged: boolean;
   /** From {@link classifyPagesSupport}; when given and not ok, nothing is built, unless it says `canPublish` (Pages off). */
   support?: PagesSupport;
-  /** Default: the app's Vite build, or a copy of an HTML/CSS project's files. */
+  /**
+   * The GitHub repo behind `remote`: a Next export needs the site's address before it builds, and when `support`
+   * doesn't know it the address is GitHub's default for this repo (support.ts `pagesSiteUrl`).
+   */
+  repo?: GitHubRepoRef;
+  /** Default: the app's Vite build or Next static export, or a copy of an HTML/CSS project's files. */
   build?: (outDir: string) => Promise<void>;
-  /** Default: `pages` for an HTML/CSS project (build.ts `isStaticSite`), else `spa`. */
-  kind?: "spa" | "pages";
+  /** Default: `next` for a Next app (next-export.ts `isNextApp`), `pages` for an HTML/CSS project (build.ts `isStaticSite`), else `spa`. */
+  kind?: SnapshotKind;
   /** Default: the project's env files and the process env (scan.ts `readBuiltEnv`). */
   env?: ReadonlyMap<string, string | readonly string[]>;
   id?: string;
@@ -304,17 +322,31 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
   }
   if (opts.support && !opts.support.ok && !opts.support.canPublish)
     return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
-  // An HTML/CSS project is its own site: copied as it is, one page per frame.
-  const kind = opts.kind ?? (isStaticSite(opts.root) ? "pages" : "spa");
+  // A Next app is exported (checked first: one with a root index.html would otherwise pass for an HTML/CSS project);
+  // an HTML/CSS project is its own site, copied as it is, one page per frame.
+  const kind: SnapshotKind = opts.kind ?? (isNextApp(opts.root) ? "next" : isStaticSite(opts.root) ? "pages" : "spa");
+  const id = opts.id ?? newSnapshotId();
+  const siteUrl = opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
+  if (kind === "next" && !opts.build && !siteUrl)
+    throw new SnapshotRefusedError(
+      "A Next app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.",
+    );
+  // What a Next config's `env` resolved to: inlined into the bundle whatever its names, so the scan looks for it.
+  let nextEnv: Record<string, string> = {};
   const build =
     opts.build ??
     (async (outDir: string) => {
       if (kind === "pages") return copyStaticSite(opts.root, outDir);
+      if (kind === "next") {
+        nextEnv = (await buildNextApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) })).env;
+        return;
+      }
       if (!isViteApp(opts.root))
-        throw new SnapshotBuildError("Snapshots build Vite apps and HTML/CSS projects for now; this app is neither. Share a Live or Private link instead.");
+        throw new SnapshotBuildError(
+          "Snapshots build Vite and Next apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
+        );
       return buildViteApp({ root: opts.root, outDir });
     });
-  const id = opts.id ?? newSnapshotId();
   const tmp = await mkdtemp(path.join(tmpdir(), "inspa-snapshot-"));
   try {
     const outDir = path.join(tmp, "out");
@@ -324,10 +356,14 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
       title: opts.title,
       createdAt: (opts.now?.() ?? new Date()).toISOString(),
       frames: opts.frames,
-      ...(kind === "pages" ? { kind } : {}),
+      ...(kind !== "spa" ? { kind } : {}),
     };
     const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures });
-    const findings = scanSnapshot(files, opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root)));
+    const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
+    const findings = scanSnapshot(
+      files,
+      withExtraBuiltEnv(builtEnv, nextEnv, (k) => `${k} (next.config env)`),
+    );
     if (findings.length) {
       const lines = findings.slice(0, 20).map(describeScanFinding);
       const more = findings.length > lines.length ? `\n…and ${findings.length - lines.length} more` : "";

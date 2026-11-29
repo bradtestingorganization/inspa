@@ -29,6 +29,7 @@ const packagesTest = {
 const packagesInclude = [
   "e2e/*.test.mjs",
   "scripts/*.test.mjs",
+  "scripts/gate11/*.test.mjs",
   "packages/*/src/**/*.test.ts",
   "packages/*/test/**/*.test.ts",
   "apps/*/src/**/*.test.ts",

@@ -62,7 +62,6 @@ export function kitModule(canvasCss, tokensCss) {
 // run \`node packages/overlay/scripts/kit-css.mjs\` after either changes.
 
 /** The canvas kit's stylesheet and the inspa tokens it reads, scoped to the overlay's layer. */
-// biome-ignore format: generated; scripts/kit-css.mjs --check compares it byte for byte
 export const KIT_CSS = ${JSON.stringify(text)};
 `;
 }

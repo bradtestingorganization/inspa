@@ -25,6 +25,7 @@ import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
+import { Runs, type RunsHost } from "./runs/Runs.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
@@ -50,6 +51,8 @@ export interface EditorProps {
   settingsSections?: ExtraSettingsSection[];
   /** The widths the project's CSS declares (`/api/breakpoints`), for the inspector's scope chip (IN-3). */
   breakpoints?: readonly number[];
+  /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); without it no pill or tray. */
+  runs?: RunsHost;
 }
 
 const NO_COMMANDS: EditorCommands = {};
@@ -63,6 +66,7 @@ export function Editor({
   snapshots,
   settingsSections,
   breakpoints,
+  runs,
 }: EditorProps) {
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
@@ -84,6 +88,7 @@ export function Editor({
           <Popovers />
           <Sheets settingsSections={settingsSections} />
           <Surfaces />
+          {runs && <Runs host={runs} />}
         </div>
       </InspectorProvider>
     </EditorContext.Provider>
