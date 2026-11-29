@@ -460,7 +460,7 @@
  *     .v-mi          a row's 14 px line icon in ink-2 (+ menu, the @ list's file and MCP rows).
  *     .v-cmd         CM-3b a command or skill name, mono 500 11.5 in ink; .v-desc its one-line muted description
  *                    (11.5, ellipsised), also the permission rows' second line.
- *     .v-kind        CM-3c the @ list's type tag on the right (token, component, screen, file, agent, MCP): muted 11.
+ *     .v-tag        CM-3c the @ list's type tag on the right (token, component, screen, file, agent, MCP): muted 11.
  *     .v-glyph       CM-3c the ◇ component glyph, 14 px wide in --component.
  *     .v-cfilter     CM-3c the kind prefix (@file:) narrowing the list, as a chip at the top of it: the .v-mention
  *                    geometry (20 px, 4 px radius, mono 500 11.5) in --sel-text on --sel-soft with a --sel inset,
@@ -494,7 +494,7 @@
 .v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
 /* A row's muted parts (description, kind, key, detail) step up to ink-2 while it is pressed or, in dark, hovered
    while highlighted: muted on --fill-on is under 4.5:1 (4.0 dark, 4.3 Neutral light). Highlighted at rest stays muted. */
-.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-kind, .k2, .r) { color: var(--ink-2); }
+.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-tag, .k2, .r) { color: var(--ink-2); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill-hover); }
   :root:not([data-theme="light"]) .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-on); }
@@ -509,7 +509,7 @@
 .v-mi { flex: none; width: 14px; height: 14px; color: var(--ink-2); }
 .v-cmd { flex: none; color: var(--ink); font: var(--fw-medium) 11.5px / 1 var(--mono); }
 .v-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
-.v-kind { flex: none; margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); }
+.v-tag { flex: none; margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); }
 .v-glyph { flex: none; width: 14px; color: var(--component); font-size: var(--fs-small); text-align: center; }
 .v-cfilter {
   box-sizing: border-box;
