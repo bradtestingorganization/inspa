@@ -387,6 +387,8 @@ describe("POST /api/variants/continue (#208)", () => {
     expect(await changedFiles(s, 0, 1)).toEqual(
       expect.arrayContaining(["inspa/README.md", "inspa/drafts/summary/intent.md", "inspa/drafts/summary/A/src/App.tsx", "src/App.tsx"]),
     );
+    // The agent's follow-up context is the option's change only, not the kept takes.
+    expect(history.forAgent()[0]!.files).toEqual(["src/App.tsx"]);
     // So the next x3 says nothing about hand edits.
     const again = await create("Make the summary pop");
     expect(again.uncommittedNote).toBeUndefined();
