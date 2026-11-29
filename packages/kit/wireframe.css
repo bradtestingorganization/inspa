@@ -1,0 +1,329 @@
+/*
+ * The wireframe kit (#569, FR-18): inspa's built-in grey components for drafts that have no design system yet, and the
+ * look of the Lo-fi dial. Master doc › Decisions › Wireframe kit (29 Nov): "a basic grey wireframe library (boxes, text
+ * lines, buttons, inputs, nav, tables, images as crossed boxes) for drafts that have no design system yet, and for the
+ * Lo-fi dial. A draft linked to a repo swaps to that repo's components." The visual reference is E15's board-local
+ * `.wf` (the Fidelity dial card): a white ground with a hairline and a 4 px radius, grey bars with a 3 px radius, 8 px
+ * gaps. The master doc gives the kit no component IDs; the ticket names them WF-Box … WF-Image.
+ *
+ * Like fidelity.css this sheet renders INSIDE the app's own document (a draft frame), never in the editor, so it is
+ * self-contained: no inspa token (`var(--` reads only the kit's own `--wf-*`) and no editor theme. The editor's light,
+ * neutral light, OS-dark and `.e-dark` themes never reach it. The dark ground is an explicit class, `.wf-root.wf-dark`,
+ * for frames that render dark; the OS colour scheme never flips it.
+ *
+ * Colours: the only literal colours are the keywords `white` and `black`, mixed once at the top of the file into the
+ * four greys on `.wf-root` (and again for the dark ground). Everything below reads those four, or the element's
+ * currentColor mixed down (the crossed image box, the same strings as fidelity.css's Lo-fi image boxes, so a Lo-fi
+ * frame and a wireframe draft read as one family).
+ *
+ * Nothing here moves (a wireframe is still), so there is no reduced-motion variant.
+ */
+
+/* The four greys, light ground (a white frame). */
+.wf-root {
+  --wf-ground: white;
+  --wf-ink: color-mix(in srgb, black 72%, white);
+  --wf-fill: color-mix(in srgb, black 11%, white);
+  --wf-line: color-mix(in srgb, black 22%, white);
+}
+/* The same greys on a dark ground (a frame whose app renders dark). */
+.wf-root.wf-dark {
+  --wf-ground: color-mix(in srgb, black 85%, white);
+  --wf-ink: color-mix(in srgb, black 16%, white);
+  --wf-fill: color-mix(in srgb, black 70%, white);
+  --wf-line: color-mix(in srgb, black 60%, white);
+}
+
+/* The ground: system type in the kit's ink. */
+.wf-root:is(*) {
+  box-sizing: border-box;
+  background: var(--wf-ground);
+  color: var(--wf-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+}
+.wf-root *,
+.wf-root *::before,
+.wf-root *::after {
+  box-sizing: border-box;
+}
+
+/* A label: optional text on any part, in the kit's ink. */
+.wf-label {
+  overflow: hidden;
+  color: var(--wf-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A bar: the grey stand-in for a word or a line of text. */
+.wf-bar {
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--wf-fill);
+}
+
+/* WF-Box: a grey block, with an optional label in its middle. */
+.wf-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 8px;
+  border-radius: 3px;
+  background: var(--wf-fill);
+}
+
+/* WF-Card: the frame's ground, a hairline and a 4 px radius around 8 px-gapped parts. */
+.wf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--wf-line);
+  border-radius: 4px;
+  background: var(--wf-ground);
+}
+
+/* WF-Text: a heading bar and 1–n text lines; the last line stops short. */
+.wf-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wf-heading {
+  width: 40%;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--wf-line);
+}
+.wf-line {
+  width: 100%;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--wf-fill);
+}
+.wf-line:last-child {
+  width: 70%;
+}
+
+/* WF-Button: 32 px; primary is dark grey, secondary is outlined. */
+.wf-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 64px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--wf-ink);
+  border-radius: 4px;
+  background: var(--wf-ink);
+  color: var(--wf-ground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.wf-button .wf-label {
+  color: inherit;
+}
+.wf-button .wf-bar {
+  background: color-mix(in srgb, currentColor 55%, transparent);
+}
+.wf-button.wf-secondary {
+  border-color: var(--wf-line);
+  background: transparent;
+  color: var(--wf-ink);
+}
+.wf-button.wf-secondary .wf-bar {
+  background: var(--wf-fill);
+}
+
+/* WF-Input: a label line over a 32 px field with a placeholder bar; a select adds a chevron; a checkbox is a square. */
+.wf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.wf-field > .wf-bar {
+  width: 64px;
+  background: var(--wf-line);
+}
+.wf-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--wf-line);
+  border-radius: 4px;
+  background: var(--wf-ground);
+}
+.wf-input > .wf-bar {
+  width: 45%;
+}
+.wf-select::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid var(--wf-ink);
+  border-bottom: 1.5px solid var(--wf-ink);
+  transform: translateY(-2px) rotate(45deg);
+}
+.wf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.wf-check::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--wf-line);
+  border-radius: 3px;
+  background: var(--wf-ground);
+}
+.wf-check.wf-checked::before {
+  border-color: var(--wf-ink);
+  background: var(--wf-ink);
+}
+
+/* WF-Nav: a 48 px top bar and a side nav; the current item is in ink. */
+.wf-topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--wf-line);
+}
+.wf-sidenav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 200px;
+  padding: 12px 8px;
+  border-right: 1px solid var(--wf-line);
+}
+.wf-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 3px;
+}
+.wf-nav-item[aria-current] .wf-bar {
+  background: var(--wf-ink);
+}
+.wf-sidenav .wf-nav-item[aria-current] {
+  background: var(--wf-fill);
+}
+.wf-brand {
+  width: 72px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--wf-line);
+}
+.wf-spacer {
+  flex: 1;
+}
+
+/* WF-Tabs: a row of items over a hairline; the current one is underlined in ink. */
+.wf-tabs {
+  display: flex;
+  gap: 16px;
+  border-bottom: 1px solid var(--wf-line);
+}
+.wf-tab {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  border-bottom: 2px solid transparent;
+}
+.wf-tab[aria-current] {
+  border-bottom-color: var(--wf-ink);
+}
+.wf-tab[aria-current] .wf-bar {
+  background: var(--wf-ink);
+}
+
+/* WF-Table: a header row and n rows of bars, the last column a status pill. */
+.wf-table {
+  display: grid;
+  width: 100%;
+  border: 1px solid var(--wf-line);
+  border-radius: 4px;
+}
+.wf-row {
+  display: grid;
+  grid-template-columns: repeat(var(--wf-cols, 4), minmax(0, 1fr));
+  align-items: center;
+  gap: 16px;
+  height: 40px;
+  padding: 0 12px;
+  border-top: 1px solid var(--wf-line);
+}
+.wf-row:first-child {
+  border-top: 0;
+}
+.wf-row.wf-head .wf-bar {
+  background: var(--wf-line);
+}
+.wf-row .wf-bar {
+  width: 70%;
+}
+.wf-pill {
+  display: block;
+  width: 56px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--wf-fill);
+  box-shadow: inset 0 0 0 1px var(--wf-line);
+}
+
+/* WF-Avatar: a grey circle. */
+.wf-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--wf-fill);
+  box-shadow: inset 0 0 0 1px var(--wf-line);
+}
+
+/* WF-Image: a crossed box that keeps its aspect ratio. The same fill, diagonals and ring as fidelity.css's Lo-fi image
+   boxes, in the kit's ink. */
+.wf-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--wf-ratio, 4 / 3);
+  border-radius: 3px;
+  color: var(--wf-ink);
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 0.5px),
+      color-mix(in srgb, currentColor 30%, transparent) calc(50% - 0.5px) calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom right,
+      transparent calc(50% - 0.5px),
+      color-mix(in srgb, currentColor 30%, transparent) calc(50% - 0.5px) calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
+}

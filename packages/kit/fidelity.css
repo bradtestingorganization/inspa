@@ -25,9 +25,13 @@
  * keeps its ground, so its text stays readable) and the app's own filters (an icon's invert()). CSS background-image
  * photos turn grey with the rest but are not boxed: CSS can't tell a photo from a texture.
  *
- * Known limit: content in the browser's top layer (<dialog> opened with showModal(), the popover API, fullscreen) is
- * painted above every z-index, so above the veil: it keeps its colours at Lo-fi and Mid (its type and shadows still
- * follow Lo-fi).
+ * The browser's top layer (<dialog> opened with showModal(), the popover API) is painted above every z-index, so above
+ * the veil (#569): a modal dialog, an open popover and their ::backdrop carry their own grayscale filter at Lo-fi and
+ * Mid instead. A filter is safe there: the top layer is already its own containing block, and the overlay is never in
+ * it. Fullscreen content is the one part still in colour (the editor never shows a frame fullscreen).
+ *
+ * WF-Image in wireframe.css draws the same crossed box as Lo-fi's image boxes below (the same gradients, fill and ring),
+ * so a Lo-fi frame and a wireframe-kit draft read as one family.
  *
  * Nothing here moves: switching levels is instant (docs/polish.md: input is answered at once), so there is no
  * reduced-motion variant.
@@ -42,6 +46,14 @@
   pointer-events: none;
   -webkit-backdrop-filter: grayscale(1);
   backdrop-filter: grayscale(1);
+}
+
+/* Greys for the top layer, at Lo-fi and Mid: a modal dialog, an open popover and their backdrops paint above the veil,
+   so each greys itself. */
+:root:is([data-inspa-fidelity="lo-fi"], [data-inspa-fidelity="mid"]) body :is(:modal, :popover-open):not([data-inspa-overlay] *),
+:root:is([data-inspa-fidelity="lo-fi"], [data-inspa-fidelity="mid"]) body :is(:modal, :popover-open):not([data-inspa-overlay] *)::backdrop {
+  -webkit-filter: grayscale(1) !important;
+  filter: grayscale(1) !important;
 }
 
 /* Lo-fi: system type, on the app's own elements only. Not on ::before and ::after: those inherit it, unless they set
