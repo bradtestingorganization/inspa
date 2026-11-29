@@ -1,0 +1,15 @@
+/* IN-14 Token picker (#547): layout only; the look is the kit's .v-tokpick (@inspa/kit/inspector.css). */
+/* Above the islands, like the scope menu (E02 layer 7, inspector.css .ed-insp-menu). */
+.ed-tokpick { position: fixed; z-index: 4; max-height: min(420px, calc(100vh - 16px)); transform-origin: top right; }
+/* docs/polish.md, menus and popovers: scale .97 to 1 and a fade from the trigger side, 80 ms ease-out; still under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-tokpick { animation: ed-tokpick-in 80ms var(--ease-out); }
+}
+@keyframes ed-tokpick-in {
+  from { opacity: 0; transform: scale(0.97); }
+}
+.ed-tokpick-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ed-tokpick-none { margin: 0; padding: 6px 8px; color: var(--muted); font-size: var(--fs-label); }
+.ed-tokpick-foot { margin: 4px 0 0; padding: 4px 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-label); }
+/* The kit rings .q around the search (.v-tokpick .q:has(> :focus-visible)); the editor's own ring on the input would double it. */
+.ed .ed-tokpick .q > input:focus-visible { outline: none; box-shadow: none; }
