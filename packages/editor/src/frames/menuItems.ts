@@ -81,7 +81,8 @@ const ROWS: readonly Row[] = [
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
   { id: "duplicateAsDraft", label: "Duplicate as draft", simpleLabel: "Duplicate", sep: true },
-  { id: "reload", label: "Reload", keys: "⌘R", page: true },
+  // The board's ⌘R hint comes with its key binding (not bound yet: the browser's own ⌘R reloads the whole editor).
+  { id: "reload", label: "Reload", page: true },
   { id: "makeReal", label: "Make it real" },
   { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true },
   { id: "remove", label: "Remove from canvas", danger: true },
