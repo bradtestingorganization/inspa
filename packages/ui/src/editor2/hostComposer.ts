@@ -1,0 +1,194 @@
+/**
+ * The new editor's composer, from the host (#609, part 3; master doc › Canvas screens › E10 Composer, CM-8, CM-10,
+ * CM-3c, state 5 "No agent yet"). It gives the composer what only the host knows:
+ *
+ * - `prompt` (CM-10), only while an agent is connected: the fake agent, or a signed-in one (`GET /api/setup`). Left
+ *   out, the composer shows its no-agent state and commands and Go to still work.
+ * - Each target is a frame; `POST /api/edit` needs a source location, so a frame's route is resolved to the file and
+ *   line that declare it (`GET /api/routes`, exact match). A target that resolves to nothing fails visibly as its own
+ *   run card with the reason; no made-up location is ever sent.
+ * - Each prompt goes to the runs queue as `inspa:prompt` (hostRuns.ts), one per target, so the runs pill shows it at
+ *   once. Picked mentions (CM-5) travel as a context line after the prompt until the edit request has a field for
+ *   them.
+ * - `mentionables` (CM-3c): the project's tokens and components, fetched once.
+ *
+ * Not yet carried (said on the ticket): the permission mode (`.inspa/controls.json` has scope and askFirst, not
+ * ask / visual / auto, and is read when an edit starts, not when it is queued), so the server's own controls apply;
+ * ×3 (the variants route), which fails as a card saying so rather than quietly sending one result.
+ */
+import {
+  SOLO,
+  type ComposerCommands,
+  type ComposerPrompt,
+  type DocStore,
+  type Mention,
+  type RunsHost,
+} from "@inspa/editor";
+import { useEffect, useMemo, useState } from "react";
+import type { AppRoute, InspaApi } from "../api.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
+
+/** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
+export function agentConnected(
+  setup: { agent: string; signIn: { signedIn: boolean } | null } | null,
+): boolean {
+  if (!setup?.agent) return false;
+  return setup.signIn === null || setup.signIn.signedIn;
+}
+
+/** The composer's agent id for the server's agent ("openai" runs Codex); unknown agents are left to the picker. */
+export function composerAgentOf(agent: string): string | undefined {
+  if (agent === "claude") return "claude";
+  if (agent === "openai" || agent === "codex") return "codex";
+  if (agent === "cursor") return "cursor";
+  return undefined;
+}
+
+/** The source location `POST /api/edit` takes for a route: where the route is declared. Exact match only. */
+export function routeSrc(
+  routes: readonly AppRoute[],
+  route: string,
+): string | null {
+  const r = routes.find((x) => x.path === route && x.file);
+  return r ? `${r.file}:${Math.max(1, r.line || 1)}` : null;
+}
+
+/** CM-5: the picked mentions as a context line the agent reads after the prompt. */
+export function promptText(text: string, mentions: readonly Mention[]): string {
+  const ctx = mentions.filter((m) => m.kind !== "agent");
+  if (!ctx.length) return text;
+  return `${text}\n\nContext: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`;
+}
+
+let failSeq = 0;
+
+export interface ComposerHostDeps {
+  api: Pick<InspaApi, "getRoutes" | "getTokens" | "getComponents">;
+  doc: Pick<DocStore, "getState">;
+  runs: Pick<RunsHost, "store">;
+  /** Where a prompt goes; the window event hostRuns listens to unless a test says otherwise. */
+  dispatch?: (d: PromptDetail) => void;
+}
+
+/** The composer's `prompt` for a connected agent. */
+export function createPrompt({
+  api,
+  doc,
+  runs,
+  dispatch = sendEvent,
+}: ComposerHostDeps): NonNullable<ComposerCommands["prompt"]> {
+  let routes: Promise<readonly AppRoute[]> | null = null;
+  const routeList = () =>
+    (routes ??= (
+      api.getRoutes?.() ?? Promise.resolve({ routes: [] as AppRoute[] })
+    ).then(
+      (l) => l.routes,
+      () => {
+        routes = null;
+        return [];
+      },
+    ));
+  const fail = (prompt: string, error: string) =>
+    runs.store
+      .getState()
+      .add({
+        id: `run-fail-${Date.now().toString(36)}-${++failSeq}`,
+        prompt,
+        state: "failed",
+        by: SOLO,
+        at: Date.now(),
+        endedAt: Date.now(),
+        error,
+      });
+
+  return async (p: ComposerPrompt) => {
+    if (p.x3)
+      return fail(
+        p.text,
+        "Three options aren't available from the composer yet. Turn ×3 off to send one.",
+      );
+    const frame = p.target.frameId
+      ? doc.getState().frames.find((f) => f.id === p.target.frameId)
+      : undefined;
+    if (!frame) return fail(p.text, "Select a screen to change first.");
+    if (frame.draft || !frame.route)
+      return fail(
+        p.text,
+        `${frame.name} isn't in the app yet, so there's no code to change.`,
+      );
+    const src = routeSrc(await routeList(), frame.route);
+    if (!src)
+      return fail(
+        p.text,
+        `Couldn't find where ${frame.name} (${frame.route}) is written in the project.`,
+      );
+    dispatch({ prompt: promptText(p.text, p.mentions), selection: { src } });
+  };
+}
+
+function sendEvent(detail: PromptDetail): void {
+  window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
+}
+
+/** CM-3c: the project's tokens and components, for the @ list. */
+export async function hostMentionables(
+  api: ComposerHostDeps["api"],
+): Promise<Mention[]> {
+  const [tokens, components] = await Promise.all([
+    api.getTokens
+      ? api.getTokens().then(
+          (l) => l.tokens,
+          () => [],
+        )
+      : Promise.resolve([]),
+    api.getComponents
+      ? api.getComponents().catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  return [
+    ...tokens.map(
+      (t): Mention => ({ kind: "token", id: t.name, label: t.name }),
+    ),
+    ...components.map(
+      (c): Mention => ({ kind: "component", id: c.name, label: c.name }),
+    ),
+  ];
+}
+
+/** The host's composer commands, spread into `<Editor commands>`. */
+export function useHostComposer(
+  api: InspaApi,
+  doc: DocStore,
+  runs: RunsHost,
+): ComposerCommands {
+  const [setup, setSetup] = useState<{
+    agent: string;
+    signIn: { signedIn: boolean } | null;
+  } | null>(null);
+  const [mentions, setMentions] = useState<readonly Mention[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.getSetup?.().then(
+      (s) => live && setSetup({ agent: s.agent, signIn: s.signIn }),
+      () => undefined,
+    );
+    void hostMentionables(api).then((m) => live && setMentions(m));
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  const connected = agentConnected(setup);
+  const agent = setup ? composerAgentOf(setup.agent) : undefined;
+  const prompt = useMemo(
+    () => (connected ? createPrompt({ api, doc, runs }) : undefined),
+    [connected, api, doc, runs],
+  );
+  return useMemo<ComposerCommands>(
+    () => ({
+      ...(prompt ? { prompt } : {}),
+      ...(prompt && agent ? { connectedAgents: [agent] } : {}),
+      mentionables: () => mentions,
+    }),
+    [prompt, agent, mentions],
+  );
+}

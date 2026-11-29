@@ -40,8 +40,19 @@ import { useEffect, useMemo, useState } from "react";
 import { tailwindChanges } from "./designWrites.js";
 import "../tokens.css";
 import "../kit.css";
-import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
-import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
+import {
+  createApi,
+  resolveAppUrl,
+  type InspaApi,
+  type SessionInfo,
+  type WorkspacesInfo,
+} from "../api.js";
+import {
+  presenceRoom,
+  usePeople,
+  type PresenceRoom,
+  type PresenceState,
+} from "../app/usePresence.js";
 import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
@@ -50,6 +61,7 @@ import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostFrames } from "./hostFrames.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
+import { useHostComposer } from "./hostComposer.js";
 import { decisionsCommands } from "./decisionsHost.js";
 import { homeCommands } from "./homeHost.js";
 import { shareCommands } from "./shareHost.js";
@@ -86,22 +98,47 @@ function frameSrc(appUrl: string | null, route: string): string | null {
  * in turn, then the screens in no flow, then the drafts. Sections are dropped (no screen groups), and so is
  * everything else that is not a screen or a draft (notes, sketches, component nodes) until the slices that draw them.
  */
-export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "frames" | "arrows"> {
+export function docOf(
+  ws: WorkspaceDoc,
+  appUrl: string | null,
+): Pick<DocData, "frames" | "arrows"> {
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
-  for (const id of [...(ws.flows ?? []).flatMap((f) => f.screens), ...ws.screens.map((s) => s.id)]) {
+  for (const id of [
+    ...(ws.flows ?? []).flatMap((f) => f.screens),
+    ...ws.screens.map((s) => s.id),
+  ]) {
     if (seen.has(id) || !byId.has(id)) continue;
     seen.add(id);
     order.push(id);
   }
   const frames: Frame[] = order.map((id) => {
     const s = byId.get(id)!;
-    return { id: s.id, name: screenTitle(s), route: s.route, x: s.x, y: s.y, w: s.w, h: s.h, src: frameSrc(appUrl, screenRoute(s, null)) };
+    return {
+      id: s.id,
+      name: screenTitle(s),
+      route: s.route,
+      x: s.x,
+      y: s.y,
+      w: s.w,
+      h: s.h,
+      src: frameSrc(appUrl, screenRoute(s, null)),
+    };
   });
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;
-    frames.push({ id: d.id, name: d.name?.trim() || "New screen", route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
+    frames.push({
+      id: d.id,
+      name: d.name?.trim() || "New screen",
+      route: "",
+      x: d.x,
+      y: d.y,
+      w: d.w,
+      h: d.h,
+      src: null,
+      draft: true,
+    });
   }
   const arrows: Arrow[] = [];
   const pairs = new Set<string>();
@@ -122,10 +159,16 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
  * in one line. Null when the server has no workspaces (404) or the project is under none: nothing is drawn.
  */
 export function clientOf(info: WorkspacesInfo | null): ClientInfo | null {
-  const w = info?.current ? info.workspaces.find((x) => x.id === info.current) : undefined;
+  const w = info?.current
+    ? info.workspaces.find((x) => x.id === info.current)
+    : undefined;
   if (!w) return null;
   const agent = [w.provider, w.model].filter(Boolean).join(" · ");
-  return { name: w.name, ...(agent ? { agent } : {}), ...(w.rulesSummary ? { rules: w.rulesSummary } : {}) };
+  return {
+    name: w.name,
+    ...(agent ? { agent } : {}),
+    ...(w.rulesSummary ? { rules: w.rulesSummary } : {}),
+  };
 }
 
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
@@ -141,16 +184,42 @@ export function hostOf(url: string): string {
 }
 
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
-export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
-  if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
-  const steps: Step[] = session.steps.filter((s) => s.n > 0).map((s) => ({ n: s.n, label: stepTitle(s), ...(s.route ? { route: s.route } : {}) }));
-  return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
+export function stepsOf(
+  session: SessionInfo | null,
+): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
+  if (!session)
+    return {
+      steps: [],
+      cur: 0,
+      session: null,
+      handoff: { ready: 0, available: false },
+    };
+  const steps: Step[] = session.steps
+    .filter((s) => s.n > 0)
+    .map((s) => ({
+      n: s.n,
+      label: stepTitle(s),
+      ...(s.route ? { route: s.route } : {}),
+    }));
+  return {
+    steps,
+    cur: session.cur,
+    session: session.name || null,
+    handoff: { ready: session.cur, available: true },
+  };
 }
 
 /** The presence room as the editor's people: you first, then the others, in the kit's four colours by order. */
-export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
-  const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
-  return { you, people: presence.peers.map((p) => ({ id: p.id, name: p.name })) };
+export function peopleOf(
+  presence: PresenceState,
+): Pick<SessionData, "you" | "people"> {
+  const you: Person | null = presence.you
+    ? { id: presence.you.id, name: presence.you.name }
+    : null;
+  return {
+    you,
+    people: presence.peers.map((p) => ({ id: p.id, name: p.name })),
+  };
 }
 
 /**
@@ -159,10 +228,19 @@ export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "pe
  * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
  */
 export function snapshotsFor(search: string): SnapshotSource {
-  return new URLSearchParams(search).get("snapshots") === "fake" ? createFakeSnapshotSource() : NO_SNAPSHOTS;
+  return new URLSearchParams(search).get("snapshots") === "fake"
+    ? createFakeSnapshotSource()
+    : NO_SNAPSHOTS;
 }
 
-export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp, doc: docProp }: EditorHostProps) {
+export function EditorHost({
+  api: apiProp,
+  search,
+  go = (url) => window.location.assign(url),
+  room,
+  store: storeProp,
+  doc: docProp,
+}: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [own] = useState(() => storeProp ?? createSessionStore());
   const store = storeProp ?? own;
@@ -173,8 +251,20 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   // The canvas layout, once the app's URL is known (the frames load the app).
   useEffect(() => {
     let live = true;
-    void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace().then((r) => r.workspace) : Promise.resolve(null)]).then(
-      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [] }), loaded: true }),
+    void Promise.all([
+      resolveAppUrl(api, query),
+      api.getWorkspace
+        ? api.getWorkspace().then((r) => r.workspace)
+        : Promise.resolve(null),
+    ]).then(
+      ([url, ws]) =>
+        live &&
+        doc
+          .getState()
+          .mirror({
+            ...(ws ? docOf(ws, url) : { frames: [], arrows: [] }),
+            loaded: true,
+          }),
       () => live && doc.getState().mirror({ loaded: true }),
     );
     return () => {
@@ -186,11 +276,26 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     let live = true;
     const facts = () => store.getState().facts;
     api.getConfig?.().then(
-      (c) => live && store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } }),
+      (c) =>
+        live &&
+        store
+          .getState()
+          .mirror({
+            project: c.project ?? null,
+            facts: {
+              ...facts(),
+              framework: c.framework ?? null,
+              styling: c.styling ?? null,
+            },
+          }),
       () => undefined,
     );
     api.getSetup?.().then(
-      (s) => live && store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } }),
+      (s) =>
+        live &&
+        store
+          .getState()
+          .mirror({ facts: { ...facts(), agent: s.agent || null } }),
       () => undefined,
     );
     api.getWorkspaces?.().then(
@@ -202,7 +307,10 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         live &&
         store
           .getState()
-          .mirror({ app: url ? { state: "running", url } : { state: "none", url: null }, facts: { ...facts(), devServer: url ? hostOf(url) : null } }),
+          .mirror({
+            app: url ? { state: "running", url } : { state: "none", url: null },
+            facts: { ...facts(), devServer: url ? hostOf(url) : null },
+          }),
     );
     return () => {
       live = false;
@@ -214,7 +322,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<unknown>).detail;
-      if (d === "working" || d === "idle") store.getState().mirror({ agent: d });
+      if (d === "working" || d === "idle")
+        store.getState().mirror({ agent: d });
     };
     window.addEventListener(AGENT_EVENT, on);
     return () => window.removeEventListener(AGENT_EVENT, on);
@@ -243,7 +352,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   }, [api, store]);
 
   const presence = usePeople(room ?? presenceRoom());
-  useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
+  useEffect(
+    () => store.getState().mirror(peopleOf(presence)),
+    [presence, store],
+  );
+
+  const runs = useHostRuns(api, store);
+  // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
+  const composer = useHostComposer(api, doc, runs);
 
   const commands = useMemo<EditorCommands>(
     () => ({
@@ -256,7 +372,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       },
       copyPreviewUrl: () => {
         const url = store.getState().app.url;
-        if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
+        if (url)
+          void navigator.clipboard?.writeText(url).catch(() => undefined);
       },
       // Share › Snapshot link (FR-17) over /api/share/snapshot.
       ...shareCommands(),
@@ -264,6 +381,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...homeCommands(store),
       // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
       ...decisionsCommands(),
+      ...composer,
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
@@ -271,30 +389,46 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...(api.styleEdit || api.tailwindEdit
         ? {
             writeStyle: async (req: DesignWrite) => {
-              const tailwind = /tailwind/i.test(store.getState().facts.styling ?? "");
+              const tailwind = /tailwind/i.test(
+                store.getState().facts.styling ?? "",
+              );
               if (tailwind && api.tailwindEdit) {
                 await api.tailwindEdit({
                   items: [{ src: req.src, changes: tailwindChanges(req) }],
                   ...(req.route ? { route: req.route } : {}),
                 });
               } else if (api.styleEdit) {
-                await api.styleEdit({ src: req.src, changes: req.changes, ...(req.route ? { route: req.route } : {}) });
+                await api.styleEdit({
+                  src: req.src,
+                  changes: req.changes,
+                  ...(req.route ? { route: req.route } : {}),
+                });
               } else return false;
               return true;
             },
           }
         : {}),
     }),
-    [go, store, api],
+    [go, store, api, composer],
   );
 
   const frames = useHostFrames(api, doc);
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
-  const runs = useHostRuns(api, store);
   const overlay = useHostLocks(api);
 
-  return <Editor session={store} doc={doc} commands={commands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
+  return (
+    <Editor
+      session={store}
+      doc={doc}
+      commands={commands}
+      frames={frames}
+      snapshots={snapshots}
+      breakpoints={breakpoints}
+      runs={runs}
+      overlay={overlay}
+    />
+  );
 }
 
 /**
@@ -302,7 +436,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
  * Undefined until they arrive or when the API can't say: the chip then uses Tailwind's default screens.
  */
 function useBreakpoints(api: InspaApi): readonly number[] | undefined {
-  const [widths, setWidths] = useState<readonly number[] | undefined>(undefined);
+  const [widths, setWidths] = useState<readonly number[] | undefined>(
+    undefined,
+  );
   useEffect(() => {
     let live = true;
     api.getBreakpoints?.("").then(
