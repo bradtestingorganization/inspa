@@ -47,6 +47,7 @@ import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostRuns } from "./hostRuns.js";
+import { shareCommands } from "./shareHost.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -251,6 +252,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         const url = store.getState().app.url;
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
       },
+      // Share › Snapshot link (FR-17) over /api/share/snapshot.
+      ...shareCommands(),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       ...(api.styleEdit || api.tailwindEdit

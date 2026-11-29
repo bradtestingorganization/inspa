@@ -1,0 +1,208 @@
+/**
+ * Share link (master doc › E15 Trust › FR-17; E07 SH-16; Decisions › Sharing, 29 Nov): the three links in the Share
+ * popover, for the selected frames (or every screen of the app when none is selected).
+ *
+ * - **Live link** (free): the running frames through the relay while inspa is open (`commands.liveLink`).
+ * - **Snapshot link** (GitHub Pages, free): a static copy of the frames on the project's own Pages site
+ *   (`commands.shareSupport` / `publishSnapshot`, the host's `/api/share/snapshot`). A Pages site is public by URL, so
+ *   the first snapshot of a project shows the notice and asks once; the host remembers the answer per project.
+ * - **Private link** (Cloud): the same snapshot kept by inspa Cloud behind sign-in (`commands.privateLink`).
+ *
+ * Nothing is asked of the host until a link is chosen. Drafts have no route yet, so a snapshot leaves them out. No
+ * git words (Decisions › No git words): a reason from the host that has one is replaced by a plain sentence unless
+ * "I ship code" is on.
+ */
+import { useState } from "react";
+import type { Frame } from "../doc.js";
+import { useCommands, useDoc, useSession, useView, type SnapshotFrame, type SnapshotRequest } from "../stores.js";
+
+const CLOUD = "Needs inspa Cloud";
+const NO_RELAY = "Live links come with the relay; not in this editor yet";
+const GIT_WORDS = /\b(PRs?|MRs?|pull requests?|branch(es)?|commits?|push(ed|es)?|pull(ed)?|merge[sd]?|rebase|diffs?)\b/i;
+/** The snapshot route takes at most 40 screens (protocol `share.snapshot.publish`). */
+const MAX_FRAMES = 40;
+
+/** A reason to show as it is, or a plain one when it has git words and "I ship code" is off. */
+export function plainReason(message: string, shipCode: boolean, fallback = "Couldn't publish the snapshot. Try again in a moment."): string {
+  return !shipCode && GIT_WORDS.test(message) ? fallback : message;
+}
+
+/** The screens a snapshot carries: the selected ones, else every screen; drafts (no route yet) are left out. */
+export function snapshotFrames(frames: readonly Frame[], selection: readonly string[]): SnapshotFrame[] {
+  const picked = selection.length ? frames.filter((f) => selection.includes(f.id)) : frames;
+  return picked
+    .filter((f) => !f.draft && f.route.startsWith("/") && !f.route.startsWith("//"))
+    .slice(0, MAX_FRAMES)
+    .map((f) => {
+      const q = f.route.indexOf("?");
+      const size = (n: number) => Math.min(10_000, Math.max(1, Math.round(n)));
+      return {
+        name: f.name,
+        route: q < 0 ? f.route : f.route.slice(0, q),
+        ...(q >= 0 && q < f.route.length - 1 ? { search: f.route.slice(q) } : {}),
+        width: size(f.w),
+        height: size(f.h),
+      };
+    });
+}
+
+type Snap =
+  | { at: "idle" }
+  | { at: "checking" }
+  | { at: "notice"; notice: string }
+  | { at: "publishing" }
+  | { at: "done"; url: string | null; note?: string; copied?: boolean }
+  | { at: "error"; message: string };
+
+export function ShareLinks() {
+  const c = useCommands();
+  const project = useSession((s) => s.project);
+  const frames = useDoc((d) => d.frames);
+  const selection = useView((v) => v.selection);
+  const shipCode = useView((v) => v.shipCode);
+  const [snap, setSnap] = useState<Snap>({ at: "idle" });
+  const [live, setLive] = useState<string | null>(null);
+
+  const targets = snapshotFrames(frames, selection);
+  const first = targets[0];
+  const title = targets.length === 1 && first ? first.name : (project ?? "Snapshot");
+  const canSnapshot = !!c.publishSnapshot && targets.length > 0;
+  const busy = snap.at === "checking" || snap.at === "publishing";
+
+  const publish = async (acceptNotice: boolean) => {
+    if (!c.publishSnapshot) return;
+    setSnap({ at: "publishing" });
+    const req: SnapshotRequest = { title, frames: targets, ...(acceptNotice ? { acceptNotice: true } : {}) };
+    try {
+      const r = await c.publishSnapshot(req);
+      if (r.ok) setSnap({ at: "done", url: r.url, ...(r.note ? { note: plainReason(r.note, shipCode, PAGES_OFF) } : {}) });
+      else if (r.needsNotice) setSnap({ at: "notice", notice: r.notice ?? r.message });
+      else setSnap({ at: "error", message: plainReason(r.message, shipCode) });
+    } catch (e) {
+      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode) });
+    }
+  };
+
+  const startSnapshot = async () => {
+    if (!canSnapshot || busy) return;
+    if (!c.shareSupport) return publish(false);
+    setSnap({ at: "checking" });
+    try {
+      const s = await c.shareSupport();
+      if (!s.snapshot) {
+        const why = plainReason(s.reason ?? "Snapshot links can't be published for this project.", shipCode, "Snapshot links can't be published for this project.");
+        setSnap({ at: "error", message: `${why} Live and Private links still work.` });
+      } else if (!s.noticeAccepted) setSnap({ at: "notice", notice: s.notice });
+      else await publish(false);
+    } catch (e) {
+      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode) });
+    }
+  };
+
+  const copy = (url: string) => {
+    void navigator.clipboard?.writeText(url).then(
+      () => setSnap((s) => (s.at === "done" ? { ...s, copied: true } : s)),
+      () => undefined,
+    );
+  };
+
+  const snapshotTitle = !c.publishSnapshot
+    ? "Not wired in this editor yet (#312)"
+    : targets.length === 0
+      ? "Drafts have no route yet; select a screen of the app"
+      : `A static copy of ${targets.length === 1 ? title : `${targets.length} screens`} on your GitHub Pages`;
+
+  return (
+    <div className="ed-col" data-testid="editor-share-links" aria-label="Share a link">
+      <button
+        type="button"
+        className="ed-li ed-press"
+        aria-disabled={!c.liveLink || undefined}
+        title={c.liveLink ? "The running screens, from this computer while inspa is open" : NO_RELAY}
+        data-testid="editor-share-live"
+        onClick={() => {
+          if (!c.liveLink) return;
+          void c.liveLink().then(
+            (url) => {
+              setLive(url);
+              void navigator.clipboard?.writeText(url).catch(() => undefined);
+            },
+            () => undefined,
+          );
+        }}
+      >
+        <span className="ed-li-t">{live ? "Live link copied" : "Live link"}</span>
+        <span className="ed-li-r">free</span>
+      </button>
+      <button
+        type="button"
+        className="ed-li ed-press"
+        aria-disabled={!canSnapshot || busy || undefined}
+        aria-busy={busy || undefined}
+        title={snapshotTitle}
+        data-testid="editor-share-snapshot"
+        onClick={() => void startSnapshot()}
+      >
+        <span className="ed-li-t">{snap.at === "publishing" ? "Publishing snapshot…" : snap.at === "checking" ? "Snapshot link…" : "Snapshot link"}</span>
+        <span className="ed-li-r">GitHub Pages · free</span>
+      </button>
+      {snap.at === "notice" && (
+        <div className="ed-share-notice" role="alertdialog" aria-label="Snapshot links are public" data-testid="editor-share-notice" style={BOX}>
+          <span>{snap.notice}</span>
+          <span className="ed-row">
+            <button type="button" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary" data-testid="editor-share-notice-ok" onClick={() => void publish(true)}>
+              Publish snapshot
+            </button>
+            <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-share-notice-cancel" onClick={() => setSnap({ at: "idle" })}>
+              Cancel
+            </button>
+          </span>
+        </div>
+      )}
+      {snap.at === "done" && (
+        <div className="ed-share-done" data-testid="editor-share-result" style={BOX}>
+          {snap.url ? (
+            <span className="ed-row">
+              <input
+                className="ip-kit-input ip-kit-input--sm ed-grow"
+                readOnly
+                value={snap.url}
+                aria-label="Snapshot link"
+                data-testid="editor-share-link"
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-share-link-copy" onClick={() => copy(snap.url!)}>
+                {snap.copied ? "Copied" : "Copy"}
+              </button>
+            </span>
+          ) : null}
+          {snap.note ? <span data-testid="editor-share-note">{snap.note}</span> : null}
+        </div>
+      )}
+      {snap.at === "error" && (
+        <span role="alert" data-testid="editor-share-error" style={BOX}>
+          {snap.message}
+        </span>
+      )}
+      <button
+        type="button"
+        className="ed-li ed-press"
+        aria-disabled={!c.privateLink || undefined}
+        title={CLOUD}
+        data-testid="editor-share-private"
+        onClick={() => c.privateLink?.()}
+      >
+        <span className="ed-li-t">Private link</span>
+        <span className="ed-li-r">
+          <span className="ed-cloud">Cloud</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/** What a snapshot published while Pages is off says, in plain words. */
+const PAGES_OFF = "The link works once GitHub Pages is turned on for this project.";
+
+/** The notice, link and reason sit inside the list, aligned with its rows (no stylesheet of its own: CSS is kit's). */
+const BOX = { display: "flex", flexDirection: "column", gap: 8, padding: "6px 8px 8px" } as const;

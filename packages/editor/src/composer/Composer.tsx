@@ -233,6 +233,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const open = s.open;
   const hasText = s.text.trim().length > 0;
   const agent = commands.agentName ?? "Claude Code";
+  // The agent chip's "Manage agents" (C10, Decisions › Settings and agents): Settings opens on Connections, the same
+  // place the mark menu's Connections goes; a host with its own surface for it (`commands.connections`) wins.
+  const manageAgents = () => (commands.connections ? commands.connections() : view.getState().openSheet("settings", "connections"));
 
   return (
     <div className="ed-compwrap" ref={wrapRef} style={{ left }} data-testid="composer-wrap" onBlur={onBlur}>
@@ -291,11 +294,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
             <div className="v-cctl ed-noagent" data-testid="composer-noagent">
               <span className="v-chint">Commands and search work. To prompt, connect an agent.</span>
               <span className="v-csp" />
-              {commands.connections && (
-                <button type="button" className="v-mod v-mod--agent" onClick={() => commands.connections!()}>
-                  <b>Sign in to Claude</b>
-                </button>
-              )}
+              <button type="button" className="v-mod v-mod--agent" data-testid="composer-connect" onClick={manageAgents}>
+                <b>Sign in to Claude</b>
+              </button>
             </div>
           )}
           {open && canPrompt && (
@@ -310,9 +311,16 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               >
                 {PERMISSION_LABEL[s.mode]}
               </button>
-              <span className="v-mod v-mod--agent" data-testid="composer-agent">
+              <button
+                type="button"
+                className="v-mod v-mod--agent"
+                data-testid="composer-agent"
+                title="Manage agents (Settings › Connections)"
+                aria-label={`${agent}: manage agents`}
+                onClick={manageAgents}
+              >
                 <b>{agent}</b>
-              </span>
+              </button>
               <button
                 type="button"
                 className={`v-mod${s.x3 ? " v-mod--on" : ""}`}
