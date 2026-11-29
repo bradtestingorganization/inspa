@@ -80,4 +80,9 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(stubborn.check!.result.findings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "off-token", value: RED })]));
   expect(stubborn.message).toContain("Landed marked: needs a look.");
   expect(read()).toContain(RED);
+
+  // History: each step carries what it landed with.
+  const { session } = (await (await request.get(url("/api/session"))).json()) as { session: { steps: Array<{ kind: string; check?: Reply["check"] }> } };
+  const prompts = session.steps.filter((s) => s.kind === "prompt");
+  expect(prompts.map((s) => s.check?.marked)).toEqual([false, true]);
 });

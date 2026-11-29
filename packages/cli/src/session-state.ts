@@ -359,6 +359,7 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
       ...(c.direct ? { direct: true } : {}),
       ...(c.behaviourChange?.reasons.length ? { behaviourChange: { reasons: [...c.behaviourChange.reasons] } } : {}),
       ...(c.timing ? { timing: { ...c.timing } } : {}),
+      ...(c.check ? { check: c.check } : {}),
       ...(files?.[n] ? { files: files[n] } : {}),
       at: c.at,
     })),

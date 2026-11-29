@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { FAKE_STUBBORN_HINT, FakeAgent, type EditResult, type EditTask, type RunOptions } from "@inspa/core";
-import { EditReplySchema, EditStreamLineSchema, RunEventSchema, type DaemonEvent } from "@inspa/protocol";
+import { EditReplySchema, EditStreamLineSchema, RunEventSchema, SessionSnapshotSchema, type DaemonEvent } from "@inspa/protocol";
 import { createEditApi, type EditApiOptions } from "./edit-api.js";
 import { createEventBus } from "./event-bus.js";
 import { createSessionState, type SessionState } from "./session-state.js";
@@ -67,12 +67,17 @@ async function start(extra: Partial<EditApiOptions>) {
     fetch(`${base}/api/edit`, { method: "POST", headers: { "content-type": "application/json", ...(accept ? { accept } : {}) }, body: JSON.stringify(body) });
   const runChecks = (runId: string) => seen.filter((e) => e.type === "run.check" && (e as { runId: string }).runId === runId);
   const app = () => readFile(path.join(dir!, "src/App.tsx"), "utf8");
-  return { agent, post, runChecks, app, seen };
+  /** The design session's steps, as `GET /api/session` answers them (History reads these). */
+  const steps = async () => {
+    const res = await fetch(`${base}/api/session`);
+    return SessionSnapshotSchema.parse(((await res.json()) as { session: unknown }).session).steps;
+  };
+  return { agent, post, runChecks, app, seen, steps };
 }
 
 describe("the edit route with the check pass (#444)", () => {
   it("checks a raw hex, sends the agent back once with the finding, lands on-system, and says so in the reply and run events", async () => {
-    const { agent, post, runChecks, app } = await start({ checkPass: true });
+    const { agent, post, runChecks, app, steps } = await start({ checkPass: true });
     const res = await post({ selection: SELECTION, prompt: `make the title red\n- color: ${hex("4f46e6")}` });
     expect(res.status).toBe(200);
     const body = EditReplySchema.parse(await res.json());
@@ -102,10 +107,14 @@ describe("the edit route with the check pass (#444)", () => {
     expect(checks[0]).toMatchObject({ type: "run.check", retrying: true, check: { attempt: 1, passed: false } });
     expect(checks[1]).toMatchObject({ type: "run.check", check: { attempt: 2, passed: true, score: { share: 1 } } });
     expect(checks[1]).not.toHaveProperty("marked");
+
+    // History: the step it landed as carries the check too.
+    const step = (await steps()).find((x) => x.kind === "prompt");
+    expect(step?.check).toMatchObject({ retried: true, marked: false, result: { passed: true, score: { share: 1 } } });
   });
 
   it("lands a step that still fails marked, after exactly one retry", async () => {
-    const { agent, post, runChecks, app } = await start({ checkPass: true });
+    const { agent, post, runChecks, app, steps } = await start({ checkPass: true });
     const res = await post({ selection: SELECTION, prompt: `make the title red ${FAKE_STUBBORN_HINT}\n- color: ${hex("4f46e6")}` });
     expect(res.status).toBe(200);
     const body = EditReplySchema.parse(await res.json());
@@ -114,6 +123,7 @@ describe("the edit route with the check pass (#444)", () => {
     expect(body.check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { raw: 1, share: 0 } } });
     expect(body.message).toContain("Landed marked: needs a look.");
     expect(runChecks(body.jobId).at(-1)).toMatchObject({ type: "run.check", marked: true, check: { passed: false } });
+    expect((await steps()).find((x) => x.kind === "prompt")?.check).toMatchObject({ marked: true });
   });
 
   it("carries the check on the streamed done line too", async () => {
@@ -138,11 +148,12 @@ describe("the edit route with the check pass (#444)", () => {
   });
 
   it("is off unless asked for: one agent call, no check in the reply or the run events", async () => {
-    const { agent, post, runChecks } = await start({});
+    const { agent, post, runChecks, steps } = await start({});
     const res = await post({ selection: SELECTION, prompt: `make the title red\n- color: ${hex("4f46e6")}` });
     const body = EditReplySchema.parse(await res.json());
     expect(agent.tasks).toHaveLength(1);
     expect(body.check).toBeUndefined();
     expect(runChecks(body.jobId)).toHaveLength(0);
+    expect((await steps()).find((x) => x.kind === "prompt")).not.toHaveProperty("check");
   });
 });

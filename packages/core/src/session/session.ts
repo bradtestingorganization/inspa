@@ -27,6 +27,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import type { StepCheck } from "@inspa/protocol";
 import { buildFileDiff, MAX_DIFF_FILE_BYTES, MAX_DIFF_FILES, type FileDiff } from "../edit/diff.js";
 import { writeFileAtomic } from "../atomic-write.js";
 import { ensureScratchDir } from "../scratch.js";
@@ -115,6 +116,11 @@ export interface CheckpointInput {
    * as `guardrails/visual-only.ts` read it when the step was made. The hand-off PR flags it "Behaviour change".
    */
   behaviourChange?: BehaviourChange;
+  /**
+   * The check pass (#444, RN-11/RN-12): what the step landed with, when it ran: the last look (findings, on-system
+   * score), the failed first one when the agent was sent back once, and `marked` when it still fails. History shows it.
+   */
+  check?: StepCheck;
   /**
    * Where the edit's time went (#1372): queued, agent started, first tool call, first write,
    * agent finished, step recorded, hot reload seen, and the model and mode. See ../edit/timing.ts.

@@ -708,6 +708,8 @@ export function createEditApi(opts: EditApiOptions) {
           ...(last.timing ? { timing: last.timing } : {}),
           // #239: the change touches logic; the hand-off flags the step "Behaviour change".
           ...(last.behaviourChange ? { behaviourChange: last.behaviourChange } : {}),
+          // #444: the check pass's look at the step (and the on-system score), for History.
+          ...(last.check ? { check: last.check } : {}),
         }).then(
           async (cp) => {
             thread.setStep(threadId, cp.at);

@@ -13,6 +13,7 @@ import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { FileDiffSchema } from "./shapes.js";
 import { BehaviourChangeSchema, StepAuthorSchema, StepVoteSchema } from "../history.js";
+import { StepCheckSchema } from "../check.js";
 
 /** An image body (`image/png`, or a thread image's own type), not JSON. */
 const ImageBytes = z.instanceof(Uint8Array);
@@ -79,6 +80,8 @@ export const SessionStepSchema = z.object({
   /** Visual only (#239): the step changed logic; the hand-off flags it "Behaviour change". */
   behaviourChange: BehaviourChangeSchema.optional(),
   timing: SessionStepTimingSchema.optional(),
+  /** The check pass (#444, RN-11/RN-12): what the step landed with (findings, on-system score, retried, marked). */
+  check: StepCheckSchema.optional(),
   /** What the step changed on disk, when it could be read. */
   files: z.array(z.string()).optional(),
   /** ISO time. */
