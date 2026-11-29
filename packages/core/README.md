@@ -192,6 +192,12 @@ appended under a `/* <value>: added by Add variant, from <from> */` comment (`co
 No union → the edit fails with `FakeAgent: no string union for <prop> in <file>`.
 The summary reads `FakeAgent added variant="ghost" to <Button> in src/components/Button.tsx and copied the secondary styles in src/components/Button.css` and the headline `New ghost variant of Button`.
 
+**Check pass retry (#444).**
+When `runEdit` runs with `checkPass` and the step fails the check, the FakeAgent is called once more with `task.check` (the blocking findings; the prompt also gets them as numbered prose lines).
+That retry writes the same style entries (or the background colour) with every value a finding names replaced by `var(<suggestion>)`, the token the finding suggests (`fakeCheckFix`); a finding with no suggestion is left as it is.
+With `fake:stubborn` in the prompt it ignores the findings and writes the same values again, so the step lands marked.
+The summary adds ` (after the check, N findings)` (`, ignored` with `fake:stubborn`).
+
 Notes: apart from those style lines the prompt text is ignored.
 Attributes go right after the tag name, so a later `{...spread}` containing `style` wins over the fake style.
 `new FakeAgent({ delayMs })` adds an artificial delay for demos; with `getAgent()`, set `INSPA_FAKE_DELAY_MS=<ms>` (#256).

@@ -41,6 +41,7 @@ export * from "./draft-blank.js";
 export * from "./draft-location.js";
 export * from "./draft-shots.js";
 export * from "./edit-plan.js";
+export * from "./edit/check-pass.js";
 export * from "./edit/detach.js";
 export * from "./edit/diff.js";
 export * from "./edit/direct-support.js";

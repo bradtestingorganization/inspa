@@ -7,7 +7,7 @@
  * Maya's run holds StatusPill"; a run over several targets "3 landed · 1 needs you". The inspector adds the plan (done,
  * now, next) and "This run $0.04 · Today $1.12 of $5.00 cap".
  *
- * Four events, each about one run (`runId`), each with its time and, for a follow-up, `parentRunId` (#197):
+ * Five events, each about one run (`runId`), each with its time and, for a follow-up, `parentRunId` (#197):
  * - `run.created`: a run exists: its prompt, author (person, agent, model), targets and plan, and where it starts
  *   (`queued` behind a lease, `waiting`, or `running`).
  * - `run.state`: it moved to another run state (`docs/architecture.md`, run record). `needsApproval` marks a run held
@@ -16,6 +16,8 @@
  *   is in now and what it is doing ("Editing InvoiceTable.tsx").
  * - `run.cost`: what it has cost so far (`usage`, the whole run's total up to now, not a delta) and, when the daemon
  *   keeps a daily total, today's spend against the cap. A cost the provider did not report stays absent, never 0.
+ * - `run.check` (#444, master doc › E15 › RN-11, RN-12): the check pass looked at a step (`check`, with its on-system
+ *   score). `retrying` when it failed and the agent is sent back once; `marked` when the step lands still failing.
  *
  * {@link RunCardSchema} is one run as its card shows it: the fold of its events. Only the shapes live here; how the
  * events are made and folded is the engine's (`@inspa/core` `editRunEvents` and `applyRunEvent`).
@@ -25,6 +27,7 @@ import { z } from "zod";
 import { AgentUsageSchema } from "./commands/agent-edit.js";
 import { NeedsApprovalSchema, RunIdSchema } from "./commands/runs.js";
 import { RunAuthorSchema, RunStateSchema } from "./run.js";
+import { CheckResultSchema, MAX_CHECK_ATTEMPTS, OnSystemScoreSchema } from "./check.js";
 
 /** The most plan steps a run shows (core's planner keeps at most 12). */
 export const MAX_RUN_PLAN_STEPS = 12;
@@ -135,12 +138,41 @@ export const RunCostEventSchema = z.object({
   today: RunSpendSchema.optional(),
 });
 
+export const RunCheckEventSchema = z
+  .object({
+    type: z.literal("run.check"),
+    ...RunEventBase,
+    check: CheckResultSchema,
+    /** The look failed and the agent is sent back once with the findings (attempt 1 only). */
+    retrying: z.literal(true).optional(),
+    /** The step lands still failing. */
+    marked: z.literal(true).optional(),
+  })
+  .refine((e) => !e.retrying || (e.check.attempt === 1 && !e.check.passed), "retrying after a failed first look")
+  .refine((e) => !e.marked || !e.check.passed, "marked only when it fails");
+
 /** One run event, as the daemon sends it on the event socket. */
-export const RunEventSchema = z.discriminatedUnion("type", [RunCreatedEventSchema, RunStateEventSchema, RunProgressEventSchema, RunCostEventSchema]);
+export const RunEventSchema = z.discriminatedUnion("type", [
+  RunCreatedEventSchema,
+  RunStateEventSchema,
+  RunProgressEventSchema,
+  RunCostEventSchema,
+  RunCheckEventSchema,
+]);
 export type RunEvent = z.infer<typeof RunEventSchema>;
 
 /** The run event types, in the order a run sends them first. */
-export const RUN_EVENT_TYPES = ["run.created", "run.state", "run.progress", "run.cost"] as const satisfies readonly RunEvent["type"][];
+export const RUN_EVENT_TYPES = ["run.created", "run.state", "run.progress", "run.cost", "run.check"] as const satisfies readonly RunEvent["type"][];
+
+/** The last check of a run, as its card shows it: "Checked" or "Needs a look", and the retry. */
+export const RunCardCheckSchema = z.object({
+  attempt: z.number().int().min(1).max(MAX_CHECK_ATTEMPTS),
+  passed: z.boolean(),
+  /** How many blocking findings it had. */
+  blocking: z.number().int().nonnegative(),
+  retrying: z.literal(true).optional(),
+  marked: z.literal(true).optional(),
+});
 
 /** One run as its card and the inspector show it: the fold of its events. */
 export const RunCardSchema = z.object({
@@ -160,6 +192,10 @@ export const RunCardSchema = z.object({
   needsApproval: NeedsApprovalSchema.optional(),
   usage: AgentUsageSchema.optional(),
   today: RunSpendSchema.optional(),
+  /** The check pass's last look (#444). */
+  check: RunCardCheckSchema.optional(),
+  /** RN-12: the run's on-system score so far, summed over its checked steps. */
+  score: OnSystemScoreSchema.optional(),
   message: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

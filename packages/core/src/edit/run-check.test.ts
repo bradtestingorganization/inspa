@@ -1,0 +1,133 @@
+// The check pass in runEdit (#444, master doc › E15 › RN-11, RN-12), with the FakeAgent on a real git repo: a step
+// that writes a raw hex is checked, sent back once with the finding, and lands on-system; a step that still fails
+// lands marked; never more than one retry; the score reaches the run events.
+import { execFileSync } from "node:child_process";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type RunCard, RunEventSchema, StepCheckSchema } from "@inspa/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FAKE_STUBBORN_HINT, FakeAgent } from "../agent/fake.js";
+import type { EditResult, EditTask, RunOptions } from "../agent/types.js";
+import type { EditEvent } from "./events.js";
+import { runEdit, type RunEditOptions } from "./run.js";
+import { applyRunEvent, editRunEvents } from "./run-events.js";
+
+const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
+const hex = (s: string) => `#${s}`;
+
+let dir: string;
+const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString();
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "inspa-check-"));
+  await cp(FIXTURE, dir, { recursive: true });
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** A FakeAgent that keeps every task it was given. */
+class CountingAgent extends FakeAgent {
+  readonly tasks: EditTask[] = [];
+  override run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+    this.tasks.push(task);
+    return super.run(task, opts);
+  }
+}
+
+const selection = { src: "src/App.tsx:6:7", component: "App" }; // <h1>Invoices</h1>
+
+async function edit(prompt: string, extra: Partial<RunEditOptions> = {}) {
+  const agent = new CountingAgent();
+  const splits: unknown[] = [];
+  const job = runEdit({ root: dir, selection, prompt, agent, checkPass: true, onSplit: (s) => splits.push(s), ...extra });
+  const events: EditEvent[] = [];
+  for await (const e of job) events.push(e);
+  const done = events.filter((e) => e.type === "done");
+  expect(done, JSON.stringify(events.at(-1))).toHaveLength(1);
+  if (done[0]!.type !== "done") throw new Error("no done");
+  return { agent, events, done: done[0]!, splits, app: await readFile(join(dir, "src/App.tsx"), "utf8") };
+}
+
+describe("runEdit with the check pass", () => {
+  it("checks a step that writes a raw hex, sends it back once with the finding, and lands it on-system", async () => {
+    const { agent, events, done, splits, app } = await edit(`make the title red\n- color: ${hex("4f46e6")}`);
+    expect(agent.tasks).toHaveLength(2);
+    expect(agent.tasks[0]!.check).toBeUndefined();
+    const retry = agent.tasks[1]!;
+    expect(retry.check).toMatchObject({ attempt: 2, findings: [{ kind: "off-token", value: hex("4f46e6"), suggestion: "--color-accent", blocking: true }] });
+    expect(retry.prompt).toContain(`1. src/App.tsx line 6: ${hex("4f46e6")} is not a token; use var(--color-accent)`);
+    expect(retry.attempt).toBeUndefined(); // a variant's regenerate is something else
+    expect(app).toContain('color: "var(--color-accent)"');
+    expect(app).not.toContain(hex("4f46e6"));
+    // One step: no split, one done, the two calls' usage added up.
+    expect(splits).toEqual([]);
+    expect(done.files).toEqual(["src/App.tsx"]);
+    expect(done.usage).toMatchObject({ provider: "fake", inputTokens: 200, outputTokens: 40 });
+    expect(done.findings).toEqual([]);
+    const check = StepCheckSchema.parse(done.check);
+    expect(check).toMatchObject({
+      retried: true,
+      marked: false,
+      first: { attempt: 1, passed: false },
+      result: { attempt: 2, passed: true, score: { tokens: 1, raw: 0, share: 1 } },
+    });
+    expect(check.first!.score).toEqual({ tokens: 0, components: 0, raw: 1, share: 0 });
+    expect(done.summary).toContain("After the check: FakeAgent set");
+    expect(done.summary).toContain("Check: Checked · on-system 100%.");
+    const status = events.filter((e) => e.type === "agent-output" && e.event.type === "status").map((e) => (e.type === "agent-output" ? e.event.message : ""));
+    expect(status).toContain("Check: 1 value off-token · on-system 0%. Sending it back once with the findings.");
+    // Undo puts back what was there before the whole step.
+    expect(done.diffs?.[0]?.diff).toContain('+      <h1 data-inspa-edit="a" style={{ color: "var(--color-accent)" }}>Invoices</h1>');
+  });
+
+  it("lands the second result marked when it still fails, and never retries twice", async () => {
+    const { agent, done, app } = await edit(`make the title red ${FAKE_STUBBORN_HINT}\n- color: ${hex("4f46e6")}`);
+    expect(agent.tasks).toHaveLength(2);
+    expect(app).toContain(`color: "${hex("4f46e6")}"`);
+    const check = StepCheckSchema.parse(done.check);
+    expect(check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { raw: 1, share: 0 } } });
+    expect(done.findings).toHaveLength(1);
+    expect(done.summary).toContain("Check: 1 value off-token · on-system 0%. Landed marked: needs a look.");
+  });
+
+  it("lands an on-system step after one look, with no retry", async () => {
+    const { agent, done } = await edit("tighter\n- padding: var(--space-2)");
+    expect(agent.tasks).toHaveLength(1);
+    expect(done.check).toMatchObject({ retried: false, marked: false, result: { attempt: 1, passed: true, score: { tokens: 1, raw: 0, share: 1 } } });
+    expect(done.summary).not.toContain("Check:");
+  });
+
+  it("with retry off, looks and scores but never sends the agent back", async () => {
+    const { agent, done } = await edit(`red\n- color: ${hex("4f46e6")}`, { checkPass: { retry: false } });
+    expect(agent.tasks).toHaveLength(1);
+    expect(done.check).toMatchObject({ retried: false, marked: true, result: { attempt: 1, passed: false } });
+  });
+
+  it("is off unless asked for", async () => {
+    const { agent, done } = await edit(`red\n- color: ${hex("4f46e6")}`, { checkPass: undefined });
+    expect(agent.tasks).toHaveLength(1);
+    expect(done.check).toBeUndefined();
+  });
+
+  it("puts both looks and the score into the run events, and the card keeps the one the step landed with", async () => {
+    const { events } = await edit(`make the title red\n- color: ${hex("4f46e6")}`);
+    const toRun = editRunEvents({ person: "Maya" });
+    const runEvents = events.flatMap((e, i) => toRun(e, `t${i}`));
+    for (const e of runEvents) RunEventSchema.parse(e);
+    const checks = runEvents.filter((e) => e.type === "run.check");
+    expect(checks.map((e) => e.type === "run.check" && [e.check.attempt, e.check.passed, e.retrying ?? false, e.marked ?? false])).toEqual([
+      [1, false, true, false],
+      [2, true, false, false],
+    ]);
+    const types = runEvents.map((e) => e.type);
+    expect(types.indexOf("run.check")).toBeLessThan(types.indexOf("run.state"));
+    const [card] = runEvents.reduce(applyRunEvent, [] as readonly RunCard[]);
+    expect(card).toMatchObject({ state: "landed", check: { attempt: 2, passed: true, blocking: 0 }, score: { tokens: 1, components: 0, raw: 0, share: 1 } });
+  });
+});

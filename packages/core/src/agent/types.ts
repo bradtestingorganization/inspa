@@ -2,6 +2,7 @@
  * The agent adapter interface. Every agent Inspa can drive (Claude Agent SDK,
  * the deterministic FakeAgent, later Codex/Cursor) implements `AgentAdapter`.
  */
+import type { CheckFinding, CheckShot } from "@inspa/protocol";
 import type { SourceLocation } from "../index.js";
 import type { FigmaReference } from "../figma.js";
 import type { PlanRequest, VariantDirection } from "../plan.js";
@@ -138,6 +139,12 @@ export interface EditTask {
    * the same direction again and is asked for a fresh take on it. Omitted for a first run.
    */
   attempt?: number;
+  /**
+   * The check pass (#444, master doc › E15 › RN-11): this call is the one retry of a step inspa checked and found
+   * wanting. `findings` are the blocking ones, also written into the prompt; `shots` are the frames it rendered. Not
+   * `attempt`, which is a variant's regenerate.
+   */
+  check?: { attempt: 2; findings: CheckFinding[]; shots?: CheckShot[] };
   /**
    * More like this (#444): the option this run starts from. Its changes are already in the
    * files; the run explores a close variation of it.
