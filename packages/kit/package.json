@@ -4,6 +4,9 @@
   "private": true,
   "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim) today; the Base UI components follow (docs/architecture.md).",
   "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "test": "vitest run --root ../.. packages/kit"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.19.0"
