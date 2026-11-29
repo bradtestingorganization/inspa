@@ -533,8 +533,8 @@ test("the camera is this person's: it survives a reload, and the shared canvas d
 test.describe("the ground follows Settings › Appearance", () => {
   const cases = [
     { name: "Warm", tone: null, theme: "light", bg: "rgb(233, 231, 224)" },
-    // Neutral is the kit's token, #e7e7e7 today; E03 draws #e6e6e4 (a kit-lane token change, noted on #405).
-    { name: "Neutral", tone: "neutral", theme: "light", bg: "rgb(231, 231, 231)" },
+    // Neutral is the kit's token, E14 SY-4's canvas #e6e6e4 as drawn (#532).
+    { name: "Neutral", tone: "neutral", theme: "light", bg: "rgb(230, 230, 228)" },
     { name: "Dark", tone: null, theme: "dark", bg: "rgb(20, 19, 17)" },
   ] as const;
   for (const c of cases) {

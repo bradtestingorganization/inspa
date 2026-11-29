@@ -1,0 +1,638 @@
+/**
+ * The inspector (master doc › E09 Inspector; #545, #312 slice 3 part 1): a kit panel (@inspa/kit/inspector.css,
+ * `.v-insp`) on the right of the canvas that opens when something is selected and closes when nothing is.
+ *
+ * - IN-1 frame: 296 px (280 to 420 by dragging its left edge), 12 px from the right and 64 px from the top and the
+ *   bottom. It slides in over 220 ms and leaves in 140 ms (the kit's [data-hidden] pose). It opens from the selection
+ *   and binds no key of its own: Esc and a press on the empty canvas clear the selection, which closes it. A pin keeps
+ *   it open; pinned with nothing selected it says "Select anything in your app" and nothing else. When it opens over
+ *   the selection, the camera eases the selection clear by the overlap plus 24 px (E02 Geometry; glide.ts).
+ * - IN-2 header: the kind icon (◇ a component, □ an element, a frame), the name as the code has it, the scope chip,
+ *   then the source path and line in mono, which opens it in the editor app (`openSource`; disabled when the host
+ *   has none). Simple: a plain name ("Status pill") and no path.
+ * - IN-3 scope chip (scope.ts): "md · light", the size and theme the edit writes to; its menu records the choice in
+ *   the inspector store. Hidden in Simple.
+ * - IN-12 tabs: Design and Code. The Code tab is a placeholder in Pro until its slice; Simple has no tabs.
+ * - IN-11 Used on, for a component instance: the screens it is on, six thumbnails and "+n"; the ones a Component
+ *   edit changes are outlined; a click flies there and selects the frame. Simple: "Changes 11 pages".
+ * - IN-15 contexts (context.ts): nothing, an element, a component instance, several things, a frame.
+ * - SY-2: a labelled region, "Inspector". Focus never moves into it when the selection changes.
+ *
+ * Layout only in ./inspector.css; every part's look is the kit's.
+ */
+import "@inspa/kit/inspector.css";
+import "@inspa/kit/menu.css";
+import "./inspector.css";
+import "./commands.js";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import type { Frame } from "../doc.js";
+import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type OpenResult } from "../frames/checkInChrome.js";
+import { useOverlay, type ElementRef } from "../overlay/selection.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
+import { parseSrcLocation, usedOn } from "../usedOn.js";
+import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
+import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
+import {
+  defaultScope,
+  isTailwind,
+  namedBreakpoints,
+  scopeText,
+  sizeAt,
+  sizeOptions,
+  themeOptions,
+  validScope,
+  type Scope,
+  type SizeAt,
+  type Theme,
+} from "./scope.js";
+import { chosenScope, INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
+
+export interface InspectorProps {
+  /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
+  breakpoints?: readonly number[];
+}
+
+/** IN-11: six thumbnails, then "+n". */
+const THUMBS = 6;
+/** A keyboard step of the width handle, in px. */
+const WIDTH_STEP = 8;
+
+/** The canvas under the chrome, to size camera moves. */
+function canvasOf(el: Element | null): HTMLElement | null {
+  return el?.closest(".ed")?.querySelector<HTMLElement>(".ed-canvas") ?? null;
+}
+
+/** The frame's theme: light until the theme chip (FR-6, #489) puts one on the frame. */
+function themeOf(_frame: Frame | null): Theme {
+  return "light";
+}
+
+/** Where the selection is on screen, for the camera's ease (the first element of several). */
+function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: number }) {
+  if (what.kind === "frame") return frameRect(what.frame, cam);
+  if (what.kind === "none" || !what.frame) return null;
+  const el = what.kind === "multi" ? what.els[0] : what.el;
+  return el ? elementRect(what.frame, el.box, cam) : null;
+}
+
+export function Inspector({ breakpoints }: InspectorProps) {
+  const view = useViewApi();
+  const store = useInspectorApi();
+  const selection = useOverlay((s) => s.selection);
+  const selected = useView((s) => s.selected);
+  const chromeHidden = useView((s) => s.chromeHidden);
+  const frames = useDoc((s) => s.frames);
+  const pinned = useInspector((s) => s.pinned);
+  const width = useInspector((s) => s.width);
+  const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
+  const open = isOpen(what, pinned) && !chromeHidden;
+  const root = useRef<HTMLElement>(null);
+
+  // What it shows: the selection, or the pinned placeholder; while it leaves, what it showed last (no blank slide-out).
+  const shown = useRef<Inspected | "empty">({ kind: "none" });
+  if (open) shown.current = what.kind === "none" ? "empty" : what;
+  const content = shown.current;
+
+  // E02 Geometry: opening over the selection eases the camera so the selection clears the panel by 24 px.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!opening) return;
+    const canvas = canvasOf(root.current);
+    const vw = canvas?.clientWidth ?? 0;
+    const vh = canvas?.clientHeight ?? 0;
+    if (!vw || !vh) return;
+    const cam = view.getState().camera;
+    const r = selectionRect(what, cam);
+    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width)) : 0;
+    if (dx) glide(view, { ...cam, x: cam.x + dx });
+  }, [open, what, view, store]);
+
+  return (
+    <section
+      ref={root}
+      className="v-insp ed-insp"
+      aria-label="Inspector"
+      data-testid="editor-inspector"
+      data-context={content === "empty" ? "empty" : content.kind}
+      data-hidden={open ? undefined : ""}
+      aria-hidden={open ? undefined : true}
+      inert={!open}
+      style={{ width }}
+    >
+      <WidthGrip />
+      {content === "empty" ? (
+        <Empty />
+      ) : content.kind === "none" ? null : (
+        <Body what={content} breakpoints={breakpoints} canvas={() => canvasOf(root.current)} />
+      )}
+    </section>
+  );
+}
+
+/** IN-1: drag the left edge to 280 to 420 px; ← and → step it. The width follows the pointer directly. */
+function WidthGrip() {
+  const store = useInspectorApi();
+  const width = useInspector((s) => s.width);
+  const drag = useRef<{ id: number; x: number; w: number } | null>(null);
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    // jsdom sends pointer events without a button; a browser always says which.
+    if ((e.button ?? 0) !== 0) return;
+    e.preventDefault();
+    drag.current = { id: e.pointerId, x: e.clientX, w: store.getState().width };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // A synthetic pointer: moves over the handle still resize.
+    }
+  };
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    store.getState().setWidth(d.w + (d.x - e.clientX));
+  };
+  const onUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = null;
+  };
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    store.getState().setWidth(store.getState().width + (e.key === "ArrowLeft" ? WIDTH_STEP : -WIDTH_STEP));
+  };
+  return (
+    <div
+      className="ed-insp-grip"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Inspector width"
+      aria-valuemin={INSPECTOR_MIN}
+      aria-valuemax={INSPECTOR_MAX}
+      aria-valuenow={width}
+      tabIndex={0}
+      data-testid="editor-inspector-grip"
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onKeyDown={onKey}
+    />
+  );
+}
+
+function PinButton() {
+  const store = useInspectorApi();
+  const pinned = useInspector((s) => s.pinned);
+  return (
+    <button
+      type="button"
+      className="ed-insp-pin"
+      aria-pressed={pinned}
+      aria-label={pinned ? "Unpin the inspector" : "Pin the inspector open"}
+      title={pinned ? "Unpin: close when nothing is selected" : "Pin: keep open when nothing is selected"}
+      data-testid="editor-inspector-pin"
+      onClick={() => store.getState().setPinned(!pinned)}
+    >
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 2.5h4l-.5 4 2 2v1h-7v-1l2-2z" />
+        <path d="M8 9.5v4" />
+      </svg>
+    </button>
+  );
+}
+
+/** IN-15 Nothing, pinned: one line, and the pin to let it close. */
+function Empty() {
+  return (
+    <div className="ed-insp-empty" data-testid="editor-inspector-empty">
+      <p>Select anything in your app</p>
+      <PinButton />
+    </div>
+  );
+}
+
+/** IN-2: the kind icon. */
+function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
+  const common = { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, "aria-hidden": true } as const;
+  return (
+    <span className="ed-insp-kind" data-kind={kind} data-testid="editor-inspector-kind">
+      {kind === "component" ? (
+        <svg {...common} strokeLinejoin="round">
+          <path d="M8 2.5L13.5 8 8 13.5 2.5 8z" />
+        </svg>
+      ) : kind === "element" ? (
+        <svg {...common}>
+          <rect x="3" y="3" width="10" height="10" rx="1" />
+        </svg>
+      ) : (
+        <svg {...common}>
+          <rect x="2" y="3" width="12" height="10" rx="1.5" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function Body({
+  what,
+  breakpoints,
+  canvas,
+}: {
+  what: Exclude<Inspected, { kind: "none" }>;
+  breakpoints: readonly number[] | undefined;
+  canvas: () => HTMLElement | null;
+}) {
+  const simple = useView((s) => s.depth === "simple");
+  if (what.kind === "frame") return <FrameContext frame={what.frame} simple={simple} />;
+  return <SelectionContext what={what} simple={simple} breakpoints={breakpoints} canvas={canvas} />;
+}
+
+function SelectionContext({
+  what,
+  simple,
+  breakpoints,
+  canvas,
+}: {
+  what: Exclude<Inspected, { kind: "none" | "frame" }>;
+  simple: boolean;
+  breakpoints: readonly number[] | undefined;
+  canvas: () => HTMLElement | null;
+}) {
+  const commands = useCommands();
+  const tab = useInspector((s) => s.tab);
+  const store = useInspectorApi();
+  const ids = useId();
+  const frame = frameOf(what);
+  const multi = what.kind === "multi";
+  const el = multi ? what.els[0]! : what.el;
+  const name = multi ? multiTitle(what.els.length) : simple ? plainName(el.name, el.isComponent) : el.name;
+  const kind = multi ? null : what.kind === "component" ? "component" : "element";
+  const current = simple ? "design" : tab;
+  const tabs: Array<{ id: "design" | "code"; label: string }> = [
+    { id: "design", label: "Design" },
+    { id: "code", label: "Code" },
+  ];
+  const onTabKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = current === "design" ? "code" : "design";
+    store.getState().setTab(next);
+    e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+  };
+  return (
+    <>
+      <div className="v-ih" data-testid="editor-inspector-header">
+        <div className="t">
+          {kind && <KindIcon kind={kind} />}
+          <span className="n" data-testid="editor-inspector-name">
+            {name}
+          </span>
+          {!simple && frame && <ScopeChip frame={frame} breakpoints={breakpoints} />}
+          <PinButton />
+        </div>
+        {multi ? (
+          <span className="src" data-testid="editor-inspector-src">
+            {multiSummary(what.els, simple)}
+          </span>
+        ) : (
+          !simple && <SourceLine src={el.src} frame={frame} open={commands.openSource} />
+        )}
+      </div>
+      {!simple && (
+        <div className="v-tabs" role="tablist" aria-label="Inspector tabs" onKeyDown={onTabKey}>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              id={`${ids}-${t.id}`}
+              aria-selected={current === t.id}
+              aria-controls={`${ids}-panel`}
+              tabIndex={current === t.id ? 0 : -1}
+              data-tab={t.id}
+              data-testid={`editor-inspector-tab-${t.id}`}
+              onClick={() => store.getState().setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="ed-insp-body" role={simple ? undefined : "tabpanel"} id={`${ids}-panel`} aria-labelledby={simple ? undefined : `${ids}-${current}`}>
+        {current === "code" ? (
+          <p className="ed-insp-note" data-testid="editor-inspector-code">
+            Coming in the new editor
+          </p>
+        ) : (
+          // The Design sections (Applies to, Props, Layout, Spacing, Type, Colour, Border) are the next slice (#312).
+          what.kind === "component" && <UsedOnSection el={what.el} simple={simple} canvas={canvas} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** IN-2: the source path and line in mono; a click opens it in the editor app. */
+function SourceLine({ src, frame, open }: { src: string; frame: Frame | null; open: ((src: string) => void) | undefined }) {
+  const label = sourceLabel(src);
+  return (
+    <button
+      type="button"
+      className="src"
+      data-testid="editor-inspector-src"
+      // Like every command the host doesn't have yet: in place, aria-disabled, with a tooltip that says so.
+      aria-disabled={open ? undefined : true}
+      title={open ? `Open ${label} in your editor` : "Opening the source isn't wired in this editor yet (#312)"}
+      onClick={open ? () => open(src) : undefined}
+    >
+      {label}
+      {frame ? ` · on ${frame.name}` : ""}
+    </button>
+  );
+}
+
+/** IN-3: the scope chip and its menu. */
+function ScopeChip({ frame, breakpoints }: { frame: Frame; breakpoints: readonly number[] | undefined }) {
+  const store = useInspectorApi();
+  const styling = useSession((s) => s.facts.styling);
+  const chosen = useInspector((s) => chosenScope(s, frame.id));
+  const [menu, setMenu] = useState(false);
+  const chip = useRef<HTMLButtonElement>(null);
+  const tailwind = isTailwind(styling);
+  const size = useMemo(() => sizeAt(frame.w, namedBreakpoints(breakpoints)), [frame.w, breakpoints]);
+  const theme = themeOf(frame);
+  const scope = validScope(chosen ?? defaultScope(size), size, tailwind);
+  return (
+    <>
+      <button
+        ref={chip}
+        type="button"
+        className="v-scope"
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        aria-label={`Writes to ${scopeText(size, theme, scope)}. Change where this edit writes`}
+        title="Which sizes and themes this edit writes to"
+        data-testid="editor-inspector-scope"
+        onClick={() => setMenu((m) => !m)}
+      >
+        {scopeText(size, theme, scope)}
+      </button>
+      {menu && (
+        <ScopeMenu
+          anchor={chip}
+          size={size}
+          theme={theme}
+          scope={scope}
+          tailwind={tailwind}
+          onPick={(next) => {
+            store.getState().setScope(frame.id, next);
+            setMenu(false);
+            chip.current?.focus();
+          }}
+          onClose={(refocus) => {
+            setMenu(false);
+            if (refocus) chip.current?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function ScopeMenu({
+  anchor,
+  size,
+  theme,
+  scope,
+  tailwind,
+  onPick,
+  onClose,
+}: {
+  anchor: React.RefObject<HTMLButtonElement | null>;
+  size: SizeAt;
+  theme: Theme;
+  scope: Scope;
+  tailwind: boolean;
+  onPick: (s: Scope) => void;
+  onClose: (refocus: boolean) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  // Under the chip, inside the window (the inspector clips what overflows it, so the menu sits outside it).
+  useLayoutEffect(() => {
+    const a = anchor.current?.getBoundingClientRect();
+    if (!a) return;
+    const w = ref.current?.offsetWidth || 248;
+    setAt({ left: Math.max(12, Math.min(a.left, window.innerWidth - 12 - w)), top: a.bottom + 4 });
+  }, [anchor]);
+  // docs/polish.md, Menus: scale .97 to 1 and fade, from the kit's start pose.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.setAttribute("data-starting-style", "");
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, []);
+  // Focus goes to the current size; Esc and a press outside close it at once (before the canvas sees that Esc).
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      close.current(true);
+    };
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node | null;
+      if (t && (ref.current?.contains(t) || anchor.current?.contains(t))) return;
+      close.current(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [anchor]);
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  };
+  const row = (on: boolean, label: string, prefix: string, pick: () => void, testId: string) => (
+    <button key={testId} type="button" role="menuitemradio" aria-checked={on} className={`v-li${on ? " v-li--on" : ""}`} data-testid={testId} onClick={pick}>
+      {label}
+      {prefix && <span className="k2">{prefix}</span>}
+    </button>
+  );
+  return (
+    <div
+      ref={ref}
+      className="v-menu ed-insp-menu"
+      role="menu"
+      aria-label="Write this edit to"
+      data-testid="editor-inspector-scope-menu"
+      style={at ? { left: at.left, top: at.top } : { visibility: "hidden" }}
+      onKeyDown={onKey}
+    >
+      <div role="group" aria-label="Sizes">
+        <span className="v-gh">Write this edit to</span>
+        {sizeOptions(size, tailwind).map((o) =>
+          row(scope.size === o.id, o.label, o.prefix, () => onPick({ ...scope, size: o.id }), `editor-scope-size-${o.id}`),
+        )}
+      </div>
+      <div className="v-sep" role="separator" />
+      <div role="group" aria-label="Themes">
+        {themeOptions(theme, tailwind).map((o) =>
+          row(scope.theme === o.id, o.label, o.prefix, () => onPick({ ...scope, theme: o.id }), `editor-scope-theme-${o.id}`),
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** IN-11 Used on: the blast radius of a Component edit, before it lands (P0-8). */
+function UsedOnSection({ el, simple, canvas }: { el: ElementRef; simple: boolean; canvas: () => HTMLElement | null }) {
+  const view = useViewApi();
+  const store = useInspectorApi();
+  const frames = useDoc((s) => s.frames);
+  const srcs = useOverlay((s) => s.srcs);
+  const used = useMemo(() => {
+    const loc = parseSrcLocation(el.src);
+    return loc ? { file: loc.file } : null;
+  }, [el.src]);
+  // A Component edit writes the component's file, so what it changes is every screen that renders it.
+  const u = useMemo(() => usedOn(frames, srcs, used, used, el.frameId), [frames, srcs, used, el.frameId]);
+  if (!u.screens.length) return null;
+  const go = (f: Frame) => {
+    const c = canvas();
+    if (c?.clientWidth && c.clientHeight) flyTo(view, f, c.clientWidth, c.clientHeight, store.getState().width);
+    view.getState().select(f.id);
+  };
+  const shown = u.screens.slice(0, THUMBS);
+  const more = u.screens.length - shown.length;
+  return (
+    <div className="v-sec" data-testid="editor-inspector-usedon">
+      <span className="v-sh">
+        Used on
+        {!simple && <span className="n">{u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}</span>}
+      </span>
+      {simple ? (
+        <p className="ed-insp-note">{u.changes.length === 1 ? "Changes 1 page" : `Changes ${u.changes.length} pages`}</p>
+      ) : (
+        <div className="v-blast">
+          {shown.map((f) => {
+            const hit = u.changes.includes(f.id);
+            return (
+              <button
+                key={f.id}
+                type="button"
+                className={hit ? "hit" : undefined}
+                aria-label={hit ? `${f.name}, changes with this edit` : f.name}
+                title={f.name}
+                data-testid="editor-usedon-screen"
+                data-frame-id={f.id}
+                onClick={() => go(f)}
+              />
+            );
+          })}
+          {more > 0 && (
+            <span className="more" aria-label={`and ${more} more`}>
+              +{more}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** IN-15 Frame: its name, route and source; Check in Chrome; Compare with main (not yet). */
+function FrameContext({ frame, simple }: { frame: Frame; simple: boolean }) {
+  const appUrl = useSession((s) => s.app.url);
+  const [failed, setFailed] = useState<OpenResult | null>(null);
+  useEffect(() => setFailed(null), [frame.id]);
+  const targets = chromeTargets([frame], [frame.id], appUrl);
+  // In the click's own task: an await before it loses the gesture and the pop-up blocker stops the window.
+  const check = () => void checkInChrome(targets).then((r) => setFailed(r === "opened" ? null : r));
+  const fallback = () => void openInDefaultBrowser(targets).then((r) => setFailed(r === "opened" ? null : r));
+  const note = failed ? openFailureText(failed) : null;
+  return (
+    <>
+      <div className="v-ih" data-testid="editor-inspector-header">
+        <div className="t">
+          <KindIcon kind="frame" />
+          <span className="n" data-testid="editor-inspector-name">
+            {frame.name}
+          </span>
+          <PinButton />
+        </div>
+        {/* The frame's source file joins the route when the doc store carries it (#486); Simple shows no paths. */}
+        {(frame.route || frame.draft) && (
+          <span className="src" data-testid="editor-inspector-src">
+            {frame.draft ? "Draft" : frame.route}
+          </span>
+        )}
+      </div>
+      <div className="ed-insp-body">
+        {/* TODO(#486, #488, #489): the State, Size, Theme and Height rows, from the doc store's frame facts. */}
+        <div className="v-sec ed-insp-actions">
+          <button
+            type="button"
+            className="ip-kit-btn ip-kit-btn--sm"
+            aria-disabled={targets.length ? undefined : true}
+            title={targets.length ? "Open this screen in Chrome at its size" : "Nothing to open: no app is running for this screen"}
+            data-testid="editor-inspector-chrome"
+            onClick={targets.length ? check : undefined}
+          >
+            Check in Chrome
+          </button>
+          {!simple && (
+            <button
+              type="button"
+              className="ip-kit-btn ip-kit-btn--sm"
+              aria-disabled
+              title="Compare with main comes with its slice (#312)"
+              data-testid="editor-inspector-compare"
+            >
+              Compare with main
+            </button>
+          )}
+          {note && (
+            <p className="ed-insp-note" role="status" data-testid="editor-inspector-chrome-note">
+              {note}
+              {failed === "chrome-failed" && (
+                <>
+                  {" "}
+                  <button type="button" className="ed-insp-link" onClick={fallback}>
+                    Open in default browser
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
