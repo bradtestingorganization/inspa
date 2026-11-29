@@ -125,7 +125,11 @@ describe("@inspa/kit connectors and flows (#313, E05)", () => {
     expect(decl(rule(".v-kv .code"), "font-family")).toBe("var(--mono)");
     expect(decl(rule(".v-acts"), "gap")).toBe("6px");
     for (const [name, theme] of Object.entries(THEMES))
-      expect(contrast(colour(theme, "--muted"), colour(theme, "--paper")), `key ${name}`).toBeGreaterThanOrEqual(4.5);
+      for (const ground of ["--paper", "--float"]) {
+        // A .v-pop sits on --float (surfaces.css): keys and values read there too.
+        expect(contrast(colour(theme, "--muted"), colour(theme, ground)), `key on ${ground} ${name}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(colour(theme, "--ink-2"), colour(theme, ground)), `value on ${ground} ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
   });
 
   it("flows (FR-14): ink step numbers, 20 px, tabular; frames out of the flow at 30%, easing only with motion on", () => {
