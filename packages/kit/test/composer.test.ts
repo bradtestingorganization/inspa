@@ -238,6 +238,30 @@ describe("@inspa/kit composer (#420)", () => {
     expect(css.indexOf(".v-sugg .v-li:is(.v-li--on")).toBeGreaterThan(css.indexOf(".v-sugg .v-li:hover"));
   });
 
+  it("dark: the highlighted suggestion row steps up to --fill-hover (--fill-on hovered) in OS dark, [data-theme=dark] and .e-dark", () => {
+    // --fill on --float is a 1.05:1 step in dark (invisible); --fill-hover is the kit menu's dark highlight (#297).
+    const on = '.v-sugg .v-li:is(.v-li--on, [aria-selected="true"])';
+    const os = rules(block(css, "@media (prefers-color-scheme: dark) {"));
+    const contexts = {
+      "dark (OS)": [os, ':root:not([data-theme="light"]) '],
+      "[data-theme=dark]": [top, ':root[data-theme="dark"] '],
+      ".e-dark": [top, ".e-dark "],
+    } as const;
+    for (const [name, [sheet, scope]] of Object.entries(contexts)) {
+      expect(decl(sheet.get(scope + on) ?? "", "background"), name).toBe("var(--fill-hover)");
+      expect(decl(sheet.get(scope + on + ":hover") ?? "", "background"), name).toBe("var(--fill-on)");
+    }
+    // And the step it buys is real in both dark sheets: --fill-hover and --fill-on both differ from --float and --fill.
+    for (const sheet of [darkMedia, eDark]) {
+      const fill = value(sheet, "--fill");
+      const hover = value(sheet, "--fill-hover");
+      const press = value(sheet, "--fill-on");
+      expect(new Set([value(sheet, "--float"), fill, hover, press]).size).toBe(4);
+    }
+    // Light keeps the doc's --fill.
+    expect(decl(rule(on), "background")).toBe("var(--fill)");
+  });
+
   it("uses only the inspa tokens: no literal colour anywhere", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/\b(?:rgba?|hsla?)\(\s*\d/);

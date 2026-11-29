@@ -32,7 +32,8 @@
  * States: hover and press change the fill in the same frame (never animated); keyboard focus on send and on chips is
  * the kit focus ring (--focus-ring, #359); nothing here moves, so there is nothing for reduced motion to stop.
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light, dark (the OS or
- * [data-theme=dark]) and .e-dark (@inspa/kit/tokens-dark.css) follow the tokens, with no dark rules here.
+ * [data-theme=dark]) and .e-dark (@inspa/kit/tokens-dark.css) follow the tokens; the one dark rule is the highlighted
+ * suggestion row, which steps up to --fill-hover / --fill-on there because --fill barely shows on --float.
  */
 
 /* CM-1 The composer frame */
@@ -185,5 +186,15 @@
 }
 .v-sugg .v-li:hover { background: var(--fill-hover); }
 .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill); font-weight: var(--fw-semibold); }
+/* Dark (#297, as packages/ui/src/kit.css's menu highlight): --fill is only half a step above --float (1.05:1), so
+   the highlighted row takes --fill-hover (1.18:1) and, hovered, --fill-on. OS dark, [data-theme=dark] and .e-dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+}
+:root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+:root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+.e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+.e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
 .v-sugg .v-li .k2 { margin-left: auto; display: inline-flex; gap: 3px; }
 .v-sugg .v-li .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }
