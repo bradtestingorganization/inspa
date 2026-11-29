@@ -385,7 +385,7 @@ group("e2e/affected.mjs", () => {
 // #674: the PR tier's perf job and check's vitest run only for what a change affects; main runs both in full.
 group("perf and unit plans (#674)", () => {
   it("a tools/-only PR runs neither perf nor product vitest", () => {
-    for (const files of [["tools/board.py"], ["tools/board.py", "tools/test_board.py", ".claude/skills/x/SKILL.md", "CLAUDE.md"]]) {
+    for (const files of [["tools/board.py"], ["tools/board.py", "tools/test_board.py", ".claude/skills/x/SKILL.md"]]) {
       expect(perfPlan(files)).toEqual({ run: false, summary: "perf skipped: no product file changed" });
       expect(unitPlan(files)).toMatchObject({ run: false, all: false, dirs: [] });
     }
@@ -450,6 +450,8 @@ group("perf and unit plans (#674)", () => {
       "e2e/projects.mjs",
       "eslint.config.js",
       "docs/architecture.md",
+      // scripts/compat-real-world-readme.test.mjs reads it, so a root *.md is not "no product file" here.
+      "README.md",
     ])
       expect(unitPlan([f]), f).toMatchObject({ run: true, all: true, dirs: [] });
   });
@@ -472,7 +474,14 @@ group("perf and unit plans (#674)", () => {
   });
 
   it("an e2e spec runs only the tree-wide tests (e2e/, scripts/); an apps/desktop file plans without a package.json", () => {
-    expect(unitPlan(["e2e/canvas.spec.ts"])).toMatchObject({ run: true, all: false, dirs: UNIT_ALWAYS });
+    // packages/cli's tests read e2e/perf-budgets.json, e2e/perf.spec.ts and e2e/fixtures/: e2e/ is in the graph, and
+    // any e2e/ change runs the tree-wide tests plus the workspaces that read e2e/ files (and their importers).
+    const readers = unitGraph().e2e;
+    expect(readers).toContain("packages/cli");
+    const spec = unitPlan(["e2e/canvas.spec.ts"]);
+    if (!spec.all) expect(spec.dirs).toEqual([...readers.map((d) => `${d}/`), ...UNIT_ALWAYS]);
+    const budgets = unitPlan(["e2e/perf-budgets.json"]);
+    if (!budgets.all) expect(budgets.dirs).toContain("packages/cli/");
     expect(unitDirs()).toContain("apps/desktop");
     const plan = unitPlan(["apps/desktop/src-tauri/src/main.rs"]);
     expect(plan.run).toBe(true);
@@ -494,8 +503,9 @@ group("perf and unit plans (#674)", () => {
       pkg("packages/s", "@inspa/s", {}, { "s.ts": "import { r } from '@inspa/r';\n" });
       pkg("packages/q", "@inspa/q", {}, { "q.ts": "// see packages/a and @inspa/a\n/* packages/b */\nexport const q = 1;\n" });
       pkg("apps/desk", "", {}, { "d.test.ts": 'const t = fileURLToPath(new URL("../../../packages/b/src/", import.meta.url));\n' });
+      pkg("packages/f", "@inspa/f", {}, { "f.test.ts": 'const fx = new URL("../../../e2e/fixtures/x/", import.meta.url);\n' });
       const dirs = unitDirs(root);
-      expect(dirs).toEqual(["apps/desk", "packages/a", "packages/b", "packages/c", "packages/q", "packages/r", "packages/s"]);
+      expect(dirs).toEqual(["apps/desk", "packages/a", "packages/b", "packages/c", "packages/f", "packages/q", "packages/r", "packages/s"]);
       const deps = unitDeps(root, dirs);
       expect([...deps["packages/b"].imports]).toEqual(["packages/a"]);
       expect([...deps["packages/c"].imports]).toEqual(["packages/b"]);
@@ -509,6 +519,8 @@ group("perf and unit plans (#674)", () => {
       // c: r reads it, and s imports r (r's own code may read c at run time).
       expect(g["packages/c"]).toEqual(["packages/r", "packages/s"]);
       expect(g["packages/b"]).toEqual(["apps/desk", "packages/c"]);
+      expect(g.e2e).toEqual(["packages/f"]);
+      expect(unitPlan(["e2e/fixtures/x/a.css"], { graph: g, dirs }).dirs).toEqual(["packages/f/", ...UNIT_ALWAYS]);
       const plan = unitPlan(["packages/a/src/i.ts"], { graph: g, dirs });
       expect(plan.dirs).toEqual(["packages/a/", "packages/b/", "packages/c/", ...UNIT_ALWAYS]);
     } finally {

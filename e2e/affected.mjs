@@ -500,9 +500,13 @@ export function unitDeps(root = product, dirs = unitDirs(root)) {
       return [v, new RegExp(`(?:@inspa/${base}\\b|\\b${escapeRe(v)}\\b|["']\\.\\.["']\\s*,\\s*["']${base}["']${name})`)];
     }),
   );
+  // e2e/ is a target too (not a workspace of its own: its tests always run): workspace tests read its fixtures, the
+  // perf budgets and specs (packages/cli/test/edit-timing.integration.test.ts).
+  const targets = [...dirs, "e2e"];
+  refs.e2e = /\be2e\/[\w.-]/;
   const ownerOf = (abs) => {
     const rel = relative(root, abs).split(sep).join("/");
-    return dirs.find((d) => rel === d || rel.startsWith(`${d}/`));
+    return targets.find((d) => rel === d || rel.startsWith(`${d}/`));
   };
   const out = {};
   for (const w of dirs) {
@@ -523,7 +527,7 @@ export function unitDeps(root = product, dirs = unitDirs(root)) {
         const d = ownerOf(join(dirname(f), r[0]));
         if (d && d !== w && !imports.has(d)) reads.add(d);
       }
-      for (const v of dirs) if (v !== w && !imports.has(v) && refs[v].test(t)) reads.add(v);
+      for (const v of targets) if (v !== w && !imports.has(v) && refs[v].test(t)) reads.add(v);
     }
     for (const d of imports) reads.delete(d);
     out[w] = { imports, reads };
@@ -534,12 +538,13 @@ export function unitDeps(root = product, dirs = unitDirs(root)) {
 /**
  * {workspace V: the workspaces whose tests a change to V can break} (#674), from `unitDeps`: the workspaces that read
  * V's files, then everything that imports V or one of those, transitively. A reader's importers are included too (a
- * reader's source may read V at run time, like the CLI serving the UI's files).
+ * reader's source may read V at run time, like the CLI serving the UI's files). It has an `e2e` key too: the
+ * workspaces whose tests read e2e/ files (fixtures, the perf budgets).
  */
 export function unitGraph(root = product, dirs = unitDirs(root)) {
   const deps = unitDeps(root, dirs);
   const out = {};
-  for (const v of dirs) {
+  for (const v of [...dirs, "e2e"]) {
     const seen = new Set();
     const todo = dirs.filter((w) => deps[w].imports.has(v) || deps[w].reads.has(v));
     while (todo.length) {
@@ -556,9 +561,9 @@ export function unitGraph(root = product, dirs = unitDirs(root)) {
 /**
  * Which unit tests check runs on a pull request (#674). `files` are the changed paths (as for ciPlan). Returns
  * { run, all, dirs, summary }:
- *   run false  no product file changed (only tools/, .claude/, a root *.md): no vitest (the board tool's own
+ *   run false  no product file changed (only tools/, .claude/): no vitest (the board tool's own
  *              Python tests are a step of their own and always run).
- *   all        the whole suite: a .github/ file, a UNIT_ALL path, or a path in no workspace (root configs, docs/)
+ *   all        the whole suite: a .github/ file, a UNIT_ALL path, or a path in no workspace (root configs, docs/, README.md)
  *              changed, or the selection is every workspace.
  *   dirs       otherwise the workspaces touched, the ones that depend on them (unitGraph), and UNIT_ALWAYS, each
  *              with a trailing slash (vitest's file filters match substrings of the path).
@@ -570,12 +575,14 @@ export function unitPlan(files, { graph, dirs } = {}) {
   const all = (why) => ({ run: true, all: true, dirs: [], summary: `vitest: the whole suite (${why})` });
   const ci = changed.filter((f) => f.startsWith(".github/"));
   if (ci.length) return all(`CI changed: ${list(ci)}`);
-  const { productFiles } = select(changed, { always: [], shared: [], unitAll: [], manual: {}, projects: {} });
+  // Only tools/ and .claude/ are outside the product's tests. Unlike `select`, a root *.md stays: a scripts/ test reads
+  // README.md (scripts/compat-real-world-readme.test.mjs), so it runs the whole suite below.
+  const productFiles = changed.map((f) => f.replace(/^product\//, "")).filter((f) => !/^(tools|\.claude)\//.test(f));
   if (!productFiles.length) return { run: false, all: false, dirs: [], summary: "vitest: none (no product file changed)" };
   const forced = productFiles.filter((f) => matches(UNIT_ALL, f));
   if (forced.length) return all(`it covers every workspace: ${list(forced)}`);
   dirs ??= unitDirs();
-  const owner = (f) => dirs.find((d) => f.startsWith(`${d}/`));
+  const owner = (f) => (f.startsWith("e2e/") ? "e2e" : dirs.find((d) => f.startsWith(`${d}/`)));
   const outside = productFiles.filter((f) => !owner(f) && !UNIT_ALWAYS.some((d) => f.startsWith(d)));
   if (outside.length) return all(`in no workspace: ${list(outside)}`);
   graph ??= unitGraph(product, dirs);
@@ -583,12 +590,12 @@ export function unitPlan(files, { graph, dirs } = {}) {
   const picked = new Set(touched);
   for (const d of touched) for (const x of graph[d] ?? []) picked.add(x);
   if (dirs.every((d) => picked.has(d))) return all(`every workspace is affected by ${list(touched)}`);
-  const selected = [...picked].sort();
+  const selected = [...picked].filter((d) => d !== "e2e").sort();
   return {
     run: true,
     all: false,
     dirs: [...selected.map((d) => `${d}/`), ...UNIT_ALWAYS],
-    summary: `vitest: ${[...selected, ...UNIT_ALWAYS.map((d) => d.slice(0, -1))].join(", ")} (changed: ${touched.length ? list(touched) : "e2e/ or scripts/ only"})`,
+    summary: `vitest: ${[...selected, ...UNIT_ALWAYS.map((d) => d.slice(0, -1))].join(", ")} (changed: ${list(touched.length ? touched : ["scripts"])})`,
   };
 }
 
