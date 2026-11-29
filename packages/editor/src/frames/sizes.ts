@@ -1,0 +1,84 @@
+/**
+ * The size and theme chips' rules (FR-5, FR-6; master doc › E04 Frames, anatomy callouts 3 and 4 and the "Every part,
+ * specified" rows), pure so they test without a DOM.
+ *
+ * FR-5: the chip reads "md · 1280" (the breakpoint the width is in, then the width), or a device name for a preset
+ * ("Tablet"). Its menu lists the app's breakpoints (read from Tailwind or its CSS, `app.viewports`), then Phone 390,
+ * Tablet 834, Desktop 1440 and Custom. A breakpoint with no name is labelled by its width. Simple: Phone, Tablet and
+ * Desktop only.
+ *
+ * FR-6: the theme chip is a sun or moon and the word, with Light, Dark and System; it shows only when the app has a
+ * dark mode. The frame's theme is the app's, never inspa's own (SY-4).
+ */
+import type { AppViewports, FrameTheme } from "./facts.js";
+import { snapStops, stopNaming } from "./header.js";
+
+export interface SizeRow {
+  id: string;
+  /** "sm", "Phone", or the width for a breakpoint with no name. */
+  label: string;
+  /** The width in mono on the right, or null when the label already is the width. */
+  hint: string | null;
+  width: number;
+  group: "breakpoints" | "presets";
+}
+
+/** The size menu's rows: the app's breakpoints (Pro only), then the presets. Custom is drawn after them. */
+export function sizeRows(v: AppViewports, simple: boolean): SizeRow[] {
+  const rows: SizeRow[] = [];
+  if (!simple) {
+    for (const b of [...v.breakpoints].sort((a, c) => a.width - c.width)) {
+      rows.push({ id: `bp:${b.name ?? b.width}`, label: b.name ?? String(b.width), hint: b.name ? String(b.width) : null, width: b.width, group: "breakpoints" });
+    }
+  }
+  for (const p of v.presets) rows.push({ id: `preset:${p.name}`, label: p.name, hint: String(p.width), width: p.width, group: "presets" });
+  return rows;
+}
+
+/** The device name Simple uses for any width. */
+export const deviceName = (w: number) => (w < 600 ? "Phone" : w < 1100 ? "Tablet" : "Desktop");
+
+/**
+ * The size chip's words for a frame `width` px wide: a preset's name at exactly its width ("Tablet"), else the
+ * breakpoint the width is in and the width ("md · 1280"), else the width alone. Simple: the device name only.
+ */
+export function sizeLabel(width: number, v: AppViewports, simple: boolean): string {
+  if (simple) return deviceName(width);
+  const preset = v.presets.find((p) => p.width === width);
+  if (preset) return preset.name;
+  const at = stopNaming(width, snapStops(v, false).filter((s) => !s.preset));
+  return at?.name ? `${at.name} · ${width}` : String(width);
+}
+
+/** The row a frame of `width` is on now, to mark it in the menu. */
+export function currentRow(rows: readonly SizeRow[], width: number): string | null {
+  return rows.find((r) => r.width === width)?.id ?? null;
+}
+
+/** The narrowest and widest a Custom width may be, in CSS px. */
+export const CUSTOM_MIN = 240;
+export const CUSTOM_MAX = 3840;
+
+/** A typed Custom width, or null when it isn't a whole number of px in range. */
+export function parseCustomWidth(text: string): number | null {
+  const m = /^\s*(\d{2,4})\s*(px)?\s*$/i.exec(text);
+  if (!m) return null;
+  const w = Number(m[1]);
+  return w >= CUSTOM_MIN && w <= CUSTOM_MAX ? w : null;
+}
+
+// ---- FR-6 ----
+
+export const THEMES: readonly { id: FrameTheme; label: string }[] = [
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+  { id: "system", label: "System" },
+];
+
+export const themeLabel = (t: FrameTheme) => THEMES.find((x) => x.id === t)?.label ?? "System";
+
+/** Whether the theme chip shows: only when the app has a dark mode. */
+export const hasThemeChip = (v: AppViewports) => v.darkMode.has === true;
+
+/** What the host sends the frame's overlay (`inspa:force-theme`): a theme name, or null for the system's. */
+export const forcedTheme = (t: FrameTheme): string | null => (t === "system" ? null : t);
