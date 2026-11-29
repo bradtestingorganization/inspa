@@ -116,7 +116,7 @@ test("gate 6, drafts half: make this, x3, pick with a reason, Make it real, Undo
 
   let sessionRef = "";
   await test.step("nothing in the working tree or on the design's history", async () => {
-    expect(git("status", "--porcelain", "--untracked-files=all", "--", ".", ":!inspa/canvas.json")).toBe("");
+    expect(git("status", "--porcelain", "--untracked-files=all")).toBe("");
     expect(git("rev-parse", "HEAD")).toBe(head);
     const refs = git("for-each-ref", "--format=%(refname)", "refs/inspa/explore/").split("\n").filter(Boolean);
     expect(refs).toHaveLength(1);
