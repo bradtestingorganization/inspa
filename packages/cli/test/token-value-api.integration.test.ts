@@ -1,6 +1,6 @@
 /**
  * Integration tests for Edit a token's value (#423): `POST /api/tokens/value` on the
- * real Inspa server with a design session, on a temp git copy of examples/invoices. No agent runs.
+ * real Inspa server with a design session, on a temp git copy of examples/ledgerly. No agent runs.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentAdapter } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const TOKENS = "src/tokens.css";
@@ -27,8 +27,8 @@ const agent: AgentAdapter = {
 
 const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "pipe" }).toString();
 const read = (f: string) => readFileSync(join(dir, f), "utf8");
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-token-value-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-token-value-api-");
 
 beforeEach(async () => {
   dir = invoicesRepo();

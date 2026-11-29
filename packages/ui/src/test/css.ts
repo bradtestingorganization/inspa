@@ -2,6 +2,7 @@
 // The guards used to list file names by hand, so every new stylesheet meant editing each guard's list. Now they ask
 // for every `packages/ui/src/*.css`: a new file is covered the day it is added, and no shared list is edited.
 import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,9 +33,56 @@ export function cssFiles(): string[] {
     .sort();
 }
 
-/** The text of one stylesheet in packages/ui/src. */
+/** tokens.css's first rule: the inspa tokens (design system and motion, light and dark) live in @inspa/kit (#220). */
+export const KIT_TOKENS_IMPORT = '@import "@inspa/kit/tokens.css";';
+
+/**
+ * The text of one stylesheet in packages/ui/src. tokens.css comes with @inspa/kit/tokens.css in place of its import,
+ * so a guard reads the inspa tokens and the Ink names as the one sheet the browser sees.
+ */
 export function readCss(file: string): string {
-  return readFileSync(join(SRC, file), "utf8");
+  const text = readFileSync(join(SRC, file), "utf8");
+  if (!text.includes(KIT_TOKENS_IMPORT)) return text;
+  const kit = readFileSync(createRequire(join(SRC, "..", "package.json")).resolve("@inspa/kit/tokens.css"), "utf8");
+  return text.replace(KIT_TOKENS_IMPORT, () => kit);
+}
+
+/**
+ * The custom properties tokens.css (with the kit's tokens, `readCss`) sets on `:root`: every top-level `:root` block
+ * in light, every `:root` under `@media (prefers-color-scheme: dark)` (the dark overrides alone) or under
+ * `@media (prefers-reduced-motion: reduce)`. Later blocks win, as in the cascade.
+ */
+export function rootTokens(scope: "light" | "dark" | "reduce"): Map<string, string> {
+  const media = { light: "", dark: "@media (prefers-color-scheme: dark)", reduce: "@media (prefers-reduced-motion: reduce)" }[scope];
+  const out = new Map<string, string>();
+  const take = (body: string) => {
+    for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+  };
+  for (const [prelude, body] of topBlocks(readCss("tokens.css").replace(/\/\*[\s\S]*?\*\//g, ""))) {
+    if (!media && prelude === ":root") take(body);
+    if (media && prelude === media) for (const [inner, innerBody] of topBlocks(body)) if (inner === ":root") take(innerBody);
+  }
+  return out;
+}
+
+/** The top-level blocks of `css` (no comments), in order, as `[prelude, body]`. */
+function topBlocks(css: string): [string, string][] {
+  const out: [string, string][] = [];
+  let start = 0;
+  for (let i = 0; i < css.length; i++) {
+    if (css[i] === ";") start = i + 1;
+    if (css[i] !== "{") continue;
+    let depth = 1;
+    let j = i + 1;
+    for (; j < css.length && depth; j++) {
+      if (css[j] === "{") depth++;
+      else if (css[j] === "}") depth--;
+    }
+    out.push([css.slice(start, i).trim(), css.slice(i + 1, j - 1)]);
+    start = j;
+    i = j - 1;
+  }
+  return out;
 }
 
 /**

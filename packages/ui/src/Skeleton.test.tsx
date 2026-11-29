@@ -5,13 +5,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { cssFiles } from "./test/css.js";
+import { cssFiles, readCss } from "./test/css.js";
 import { SKELETON_ROW_HEIGHT, Skeleton, SkeletonRows } from "./Skeleton";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(here, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const skeletonCss = read("skeleton.css");
-const tokens = read("tokens.css");
+const tokens = readCss("tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
 afterEach(cleanup);
 

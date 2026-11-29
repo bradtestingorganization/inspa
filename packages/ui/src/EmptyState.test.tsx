@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmptyState, InlineError } from "./EmptyState.js";
+import { rootTokens } from "./test/css.js";
 
 afterEach(cleanup);
 
@@ -131,20 +132,8 @@ describe("states.css (#1153)", () => {
   });
 
   // AA (4.5:1) for every text colour the states use, on the panel grounds, light and dark.
-  const tokens = read("tokens.css");
-  function block(from: number): string {
-    const open = tokens.indexOf("{", from);
-    let depth = 0;
-    for (let i = open; i < tokens.length; i++) {
-      if (tokens[i] === "{") depth++;
-      else if (tokens[i] === "}" && --depth === 0) return tokens.slice(open + 1, i);
-    }
-    throw new Error("unbalanced braces in tokens.css");
-  }
-  const decls = (body: string) => new Map([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
-  const light = decls(block(tokens.search(/^:root\s*\{/m)));
-  const media = block(tokens.indexOf("@media (prefers-color-scheme: dark)"));
-  const dark = new Map([...light, ...decls(media.slice(media.indexOf(":root")))]);
+  const light = rootTokens("light");
+  const dark = new Map([...light, ...rootTokens("dark")]);
   function hex(name: string, vars: Map<string, string>): string {
     let v = vars.get(name)!;
     for (let i = 0; i < 10 && /^var\(/.test(v); i++) v = vars.get(/^var\((--[\w-]+)\)$/.exec(v)![1]!)!;

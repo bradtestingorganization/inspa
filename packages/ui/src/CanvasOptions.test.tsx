@@ -1,7 +1,7 @@
 /** Options are frames (Ink v8, B9): a screen's options above it, generating or live, with Pick. */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CanvasOptions, diffSummary, optionLayout } from "./CanvasOptions.js";
+import { boardFrames, CanvasOptions, diffSummary, optionLayout, PHONE_WIDTH } from "./CanvasOptions.js";
 import type { Screen } from "./canvasModel.js";
 
 afterEach(cleanup);
@@ -101,5 +101,49 @@ describe("CanvasOptions", () => {
   it("opens each option on the route it is given (the screen's page with its data state)", () => {
     render(<CanvasOptions screen={S} route="/invoices?state=empty" options={[{ letter: "A", name: "Denser", url: "http://localhost:5180/" }]} live chrome={1} onPick={() => {}} />);
     expect(screen.getByTitle("Option A").getAttribute("src")).toBe("http://localhost:5180/invoices?state=empty");
+  });
+});
+
+describe("the Options tab's Phone view (#148)", () => {
+  it("draws each option's page at the phone width, at the row's scale", () => {
+    const opts = [
+      { letter: "A", name: "Warm", url: "http://localhost:5180/" },
+      { letter: "B", name: "Cool", url: "http://localhost:5181/" },
+    ];
+    const { rerender } = render(<CanvasOptions screen={S} options={opts} live chrome={1} onPick={() => {}} />);
+    const side = optionLayout(S, 2);
+    expect(screen.getByTitle("Option A").style.width).toBe("1280px");
+    expect(screen.getAllByTestId("canvas-option")[0]!.dataset.view).toBe("side");
+    rerender(<CanvasOptions screen={S} options={opts} live chrome={1} phone onPick={() => {}} />);
+    const [a, b] = screen.getAllByTestId("canvas-option");
+    expect(a!.dataset.view).toBe("phone");
+    expect(screen.getByTitle("Option A").style.width).toBe(`${PHONE_WIDTH}px`);
+    expect(screen.getByTitle("Option A").style.transform).toBe(`scale(${side.scale})`);
+    expect(a!.style.width).toBe(`${PHONE_WIDTH * side.scale}px`);
+    // Narrower frames, side by side from the same left edge.
+    expect(parseFloat(b!.style.left)).toBeLessThan(side.x + side.w + 48);
+  });
+});
+
+describe("boardFrames", () => {
+  it("is the frames of a pending or ready board, and none for a plan or no options", () => {
+    expect(boardFrames({ kind: "none" })).toBeNull();
+    expect(boardFrames({ kind: "pending", branches: ["inspa/x-a", "inspa/x-b"], names: ["Warm"] })).toEqual([
+      { letter: "A", name: "Warm", url: null },
+      { letter: "B", name: "inspa/x-b", url: null },
+    ]);
+    const ready = boardFrames({
+      kind: "ready",
+      prompt: "x",
+      highlight: null,
+      variants: [
+        { id: "x-a", letter: "a", branch: "inspa/x-a", url: "http://localhost:5180/", headline: "Denser", diffs: [], changedFiles: ["a.tsx"] },
+        { id: "x-b", branch: "inspa/x-b", url: "http://localhost:5181/", state: "failed" },
+      ],
+    });
+    expect(ready).toEqual([
+      { letter: "A", name: "Denser", url: "http://localhost:5180/", summary: "+0 −0 · 1 file" },
+      { letter: "B", name: "inspa/x-b", url: "http://localhost:5181/", summary: "+0 −0 · 0 files", error: "This option failed to start." },
+    ]);
   });
 });

@@ -1,0 +1,34 @@
+{
+  "name": "ledgerly",
+  "version": "0.0.0",
+  "description": "Inspa demo app: a small React + Vite invoices app.",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/build-plugin.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/build-plugin.mjs",
+    "build": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/ledgerly.tsbuildinfo && vite build",
+    "pretypecheck": "node scripts/build-plugin.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/ledgerly.tsbuildinfo",
+    "test": "vitest run",
+    "tokens": "node scripts/tokens-json.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@inspa/vite-plugin": "*",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "jsdom": "^26.1.0",
+    "vite": "^8.0.0",
+    "vitest": "^4.1.12"
+  }
+}

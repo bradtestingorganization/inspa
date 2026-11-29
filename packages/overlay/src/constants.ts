@@ -78,8 +78,6 @@ export const SELCHIP_HEIGHT = 20;
 export const SELCHIP_ABOVE = 24;
 /** Marks the selected element while Selection colours (#515) previews a swap inside it. */
 export const COLOUR_SCOPE_ATTRIBUTE = "data-inspa-colour-scope";
-/** Colour of the designer-note markers (#299). */
-export const NOTE_ACCENT = "#D97706";
 /** Locked from the agent (Ink v8): the warn amber of the dashed outline and its tag. */
 export const LOCK_ACCENT = "#9A5B00";
 /** Quiet period after DOM changes before re-placing note markers and re-sending the page's srcs (#299). */

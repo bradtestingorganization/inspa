@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCommand, StepAuthorSchema, StepVoteSchema } from "./index.js";
+import { BehaviourChangeSchema, EditEventSchema, findCommand, StepAuthorSchema, StepVoteSchema } from "./index.js";
 
 describe("step credit (#141)", () => {
   it("checks the author: person, agent and model, each optional", () => {
@@ -31,5 +31,22 @@ describe("step credit (#141)", () => {
     expect(post.request.safeParse({ summary: "Denser rows", agent: "claude", model: "claude-sonnet-4-5" }).success).toBe(true);
     expect(post.request.safeParse({ summary: "Denser rows", agent: null }).success).toBe(true);
     expect(post.request.safeParse({ summary: "Denser rows", agent: 1 }).success).toBe(false);
+  });
+});
+
+describe("behaviour change (#239)", () => {
+  it("is carried by a step and by the edit's done event, and a visual step has none", () => {
+    const flag = { reasons: ['src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"'] };
+    expect(BehaviourChangeSchema.safeParse(flag).success).toBe(true);
+    expect(BehaviourChangeSchema.safeParse({ reasons: "sorting" }).success).toBe(false);
+    const get = findCommand("GET", "/api/session")!;
+    const step = { n: 1, kind: "prompt", prompt: "overdue first", at: "2026-11-28T10:01:04.000Z" };
+    const session = (s: unknown) => ({ session: { id: "s1", name: "S", cur: 1, steps: [{ n: 0, kind: "manual", at: step.at }, s] } });
+    expect(get.response.safeParse(session({ ...step, behaviourChange: flag })).success).toBe(true);
+    expect(get.response.safeParse(session(step)).success).toBe(true);
+    expect(get.response.safeParse(session({ ...step, behaviourChange: { reasons: [1] } })).success).toBe(false);
+    const done = { type: "done", jobId: "j1", files: ["src/InvoiceTable.tsx"], summary: "ok", durationMs: 5 };
+    expect(EditEventSchema.safeParse({ ...done, behaviourChange: flag }).success).toBe(true);
+    expect(EditEventSchema.safeParse(done).success).toBe(true);
   });
 });

@@ -151,7 +151,8 @@ describe("the plan", () => {
 
   it("adds the standalone check for lockfile fixtures with a plugin mode on Next or Vite, and no other", () => {
     const plan = planMatrix({ fixtures, root: PRODUCT });
-    expect(plan.checks.map((c) => c.id)).toEqual(["next-app/standalone", "vite-app/standalone"]);
+    // And the render-diff check (#225) for the fixture that lists WebKit.
+    expect(plan.checks.map((c) => c.id)).toEqual(["next-app/standalone", "vite-app/standalone", "vite-app/render-diff"]);
     expect(plan.checks[0].run).toEqual(["scripts/compat/standalone.mjs", "scripts/compat/test/fixtures/next-app", "--mode", "plugin"]);
     // A monorepo fixture: the workspace root names neither, but standalone.mjs starts the app the manifest names (#1720).
     const monorepo = fixture("mono", { rootDeps: { typescript: "5.0.0" } });
@@ -168,6 +169,7 @@ describe("the plan", () => {
     expect(plan.checks.map((c) => [c.id, c.required])).toEqual([
       ["next-app/standalone", false],
       ["vite-app/standalone", true],
+      ["vite-app/render-diff", true],
     ]);
     expect(plan.unknownOverrides).toEqual(["webpack-app/standalone", "typo"]);
     expect(planMatrix({ fixtures, root: PRODUCT }).unknownOverrides).toEqual([]);
@@ -194,7 +196,7 @@ describe("the plan", () => {
   it("keeps only the named fixtures, with * for anything, and refuses a name that matches nothing", () => {
     const plan = planMatrix({ fixtures, only: ["vite-*"], root: PRODUCT });
     expect(new Set(plan.cells.map((c) => c.fixture))).toEqual(new Set(["vite-app"]));
-    expect(plan.checks.map((c) => c.id)).toEqual(["vite-app/standalone"]);
+    expect(plan.checks.map((c) => c.id)).toEqual(["vite-app/standalone", "vite-app/render-diff"]);
     expect(plan.full).toBe(false);
     expect(() => planMatrix({ fixtures, only: ["vite-app", "typo"], root: PRODUCT })).toThrow(/no fixture matches "typo"/);
   });
@@ -204,7 +206,8 @@ describe("the plan", () => {
     const proxy = ids(["packages/cli/src/proxy/inject.ts", "README.md"]);
     expect(proxy.cells.every((c) => c.via === "proxy")).toBe(true);
     expect(proxy.cells.length).toBe(5);
-    expect(proxy.checks).toEqual([]);
+    // The render-diff check shoots the app through the proxy: a proxy change re-runs it.
+    expect(proxy.checks.map((c) => c.id)).toEqual(["vite-app/render-diff"]);
     const lookup = ids(["packages/vite-plugin/src/overlay/runtime-source/react19/stack.ts"]);
     expect(lookup.cells.map((c) => c.id)).toEqual(proxy.cells.map((c) => c.id));
     const next = ids(["packages/next/src/index.ts"]);
@@ -224,7 +227,7 @@ describe("the plan", () => {
     expect(text).toMatch(/\| next-app\/plugin\/chromium +\| 19 +\| pass +\| yes +\| 45s/);
     expect(text).toMatch(/\| webpack-app\/zero-config\/chromium +\| 18 +\| fail \(#1530\) +\| yes +\| -/);
     expect(text).toContain("- check vite-app/standalone: node scripts/compat/standalone.mjs scripts/compat/test/fixtures/vite-app --mode plugin");
-    expect(text).toMatch(/9 cell\(s\), 2 check\(s\), the full matrix/);
+    expect(text).toMatch(/9 cell\(s\), 3 check\(s\), the full matrix/);
   });
 });
 
@@ -457,9 +460,10 @@ describe("report.mjs --trend", () => {
   it("is asked for by its own flags; without them report.mjs is the table it always was", () => {
     expect(isTrendRun(["some/dir"])).toBe(false);
     expect(isTrendRun([])).toBe(false);
-    for (const flag of ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate"]) expect(isTrendRun(["dir", flag]), flag).toBe(true);
-    expect(parseTrendArgs(["d", "--trend", "--previous", "p", "--budgets", "b", "--summary", "s", "--regressions", "r", "--flips", "f"])).toEqual({ dir: "d", previous: "p", budgets: "b", summary: "s", regressions: "r", flips: "f", issues: null, gate: null, dryRun: false });
+    for (const flag of ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate", "--history"]) expect(isTrendRun(["dir", flag]), flag).toBe(true);
+    expect(parseTrendArgs(["d", "--trend", "--previous", "p", "--budgets", "b", "--summary", "s", "--regressions", "r", "--flips", "f"])).toEqual({ dir: "d", previous: "p", budgets: "b", summary: "s", regressions: "r", flips: "f", issues: null, gate: null, history: null, dryRun: false });
     expect(parseTrendArgs(["d", "--issues", "i.json", "--gate", "g.md"])).toMatchObject({ issues: "i.json", gate: "g.md" });
+    expect(parseTrendArgs(["d", "--history", "h.json"])).toMatchObject({ history: "h.json" });
     expect(() => parseTrendArgs(["--previous"])).toThrow(/--previous needs a value/);
     expect(() => parseTrendArgs(["--nope"])).toThrow(/unknown option --nope/);
     expect(() => parseTrendArgs(["a", "b"])).toThrow(/one results folder/);
@@ -558,7 +562,7 @@ describe("report.mjs --trend", () => {
 
 describe("matrix.mjs", () => {
   it("parses its options and refuses anything else", () => {
-    expect(parseArgs([])).toEqual({ out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false });
+    expect(parseArgs([])).toEqual({ out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false, realWorld: null, start: true });
     expect(parseArgs(["--out", "o", "--fixtures", "vite-*,next-app-client", "--changed-file", "c", "--browsers", "firefox,webkit", "--cell-timeout", "30", "--budget-min", "2", "--no-checks", "--dry-run", "--list-browsers"])).toEqual({
       out: "o",
       fixtures: ["vite-*", "next-app-client"],
@@ -569,6 +573,8 @@ describe("matrix.mjs", () => {
       checks: false,
       dryRun: true,
       listBrowsers: true,
+      realWorld: null,
+      start: true,
     });
     for (const bad of [["--fixtures", "a b"], ["--fixtures", "../x"], ["--fixtures", "a;rm"], ["--fixtures"], ["--browsers", "opera"], ["--cell-timeout", "0"], ["--budget-min", "soon"], ["--wat"], ["stray"]]) expect(() => parseArgs(bad), bad.join(" ")).toThrow(UsageError);
   });
@@ -1172,7 +1178,7 @@ describe("the workflow", () => {
     expect(job("matrix")).toMatch(/ref: main\n\s+path: \.compat-judge\n\s+sparse-checkout: scripts\/compat\n\s+persist-credentials: false/);
     const table = stepScript("the table, against the budgets and the last run");
     expect(table).toContain('JUDGE="$GITHUB_WORKSPACE/.compat-judge/scripts/compat"');
-    expect(table).toMatch(/node "\$JUDGE\/report\.mjs" "\$OUT" --trend --budgets "\$JUDGE\/budgets\.json" --previous "\$PREV" \\\n\s+--summary "\$GITHUB_STEP_SUMMARY" --regressions "\$OUT\/regressions\.md" --flips "\$OUT\/flips\.md" \\\n\s+--issues "\$ISSUES" --gate "\$OUT\/electron-gate\.md"/);
+    expect(table).toMatch(/node "\$JUDGE\/report\.mjs" "\$OUT" --trend --budgets "\$JUDGE\/budgets\.json" --previous "\$PREV" \\\n\s+--summary "\$GITHUB_STEP_SUMMARY" --regressions "\$OUT\/regressions\.md" --flips "\$OUT\/flips\.md" \\\n\s+--issues "\$ISSUES" --gate "\$OUT\/webkit-only-stale\.md" --history "\$OUT\/not-passing-since\.json"/);
     expect(job("matrix")).toMatch(/- name: the table, against the budgets and the last run\n\s+if: always\(\) && steps\.plan\.outcome == 'success'\n/);
     for (const flag of ["--summary", "--regressions", "--flips"]) expect(parseTrendArgs(["d", flag, "x"])).toBeTruthy();
     expect(parseArgs(["--out", "o", "--budget-min", "140", "--changed-file", "c", "--dry-run"]).budgetMs).toBe(140 * 60_000);

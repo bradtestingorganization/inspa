@@ -17,7 +17,7 @@
 // benchmark in a Node worker, read outside the page before, between and after the rounds); on a busy
 // machine the run says "perf not measured: machine busy" and the test is skipped, not passed.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

@@ -81,6 +81,10 @@
  *   each policy allows the injected script alone (a fresh per-response nonce, or the `/__inspa/` URL).
  *   `keepHeaders` turns this off; `onHeadersAdjusted` hears what was changed, once.
  *
+ * - Fixtures (#242, ./fixtures.ts): with `fixtures`, API responses can be recorded into `inspa/fixtures/<name>.json`
+ *   (`record`), answered from it without the target (`replay`), or answered from it when the target is down or
+ *   answers 5xx (`fallback`). `handle.fixtures.setMode()` switches between them while the proxy runs.
+ *
  * ## Not here yet
  * - Only `http:` targets.
  */
@@ -104,9 +108,11 @@ import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
+import { createFixtureStore, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
+export { FIXTURE_HEADER, fixturesFilePath, importHarFile, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
 
 /** Everything under this path is served by the proxy itself. */
 export const RESERVED_PREFIX = "/__inspa/";
@@ -122,7 +128,7 @@ export const JSX_USES_PATH = "/__inspa/jsx-uses";
 const MAX_REV_FILES = 200;
 /** URL prefix of the built overlay modules. */
 export const OVERLAY_PREFIX = "/__inspa/overlay/";
-/** The overlay bundled into one module, served for `client.js` when the overlay dir has it (vite-plugin OVERLAY_BUNDLE). */
+/** The overlay bundled into one module, always served for `client.js` (a 500 when the overlay dir lacks it, #51). */
 export const OVERLAY_BUNDLE_FILE = "client.bundle.js";
 
 const HOST = "127.0.0.1";
@@ -144,7 +150,7 @@ export interface ProxyOptions {
   root: string;
   /** Port to listen on (127.0.0.1). Default: a free port picked by the OS. */
   port?: number;
-  /** Directory of the built overlay modules (holds `client.js`). Default: `defaultOverlayDir()`. */
+  /** Directory of the built overlay modules (holds `client.js` and `client.bundle.js`). Default: `defaultOverlayDir()`. */
   overlayDir?: string;
   /** Pass `X-Frame-Options` and `Content-Security-Policy` through unchanged (`--keep-headers`, #1448). */
   keepHeaders?: boolean;
@@ -168,6 +174,8 @@ export interface ProxyOptions {
   onRequestError?: (line: string) => void;
   /** How long one request may take to arrive, body included (#1743). Default `REQUEST_TIMEOUT_MS`; for tests. */
   requestTimeoutMs?: number;
+  /** Record, replay or fall back to fixtures (#242, ./fixtures.ts). Default: none, the plain proxy. */
+  fixtures?: ProxyFixturesOptions;
 }
 
 export interface ProxyHandle {
@@ -181,6 +189,8 @@ export interface ProxyHandle {
   server: Server;
   /** Whether framing headers are changed on the app's pages (#1448): loopback target and no `keepHeaders`. */
   adjustsHeaders: boolean;
+  /** The fixtures mode and file (#242); null without `fixtures`. */
+  fixtures: FixtureControl | null;
   /** Stop listening and drop every open connection (browser side and dev-server side). */
   close(): Promise<void>;
 }
@@ -427,11 +437,15 @@ function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, 
     return;
   }
   if (pathname.startsWith(OVERLAY_PREFIX) && pathname.endsWith(".js") && !pathname.includes("\0")) {
-    const asked = path.resolve(overlayDir, pathname.slice(OVERLAY_PREFIX.length));
-    // The overlay bundled into one module (vite-plugin scripts/build-dist.mjs) answers for `client.js` when it is
-    // there: one request per page for the overlay instead of one per overlay module.
-    const bundle = pathname === `${OVERLAY_PREFIX}client.js` ? path.join(overlayDir, OVERLAY_BUNDLE_FILE) : null;
-    const file = bundle && statSync(bundle, { throwIfNoEntry: false })?.isFile() ? bundle : asked;
+    // `client.js` is always answered by the overlay bundled into one module (overlay scripts/build-dist.mjs): the
+    // raw modules import `@inspa/protocol/overlay/constants` (#51), which a browser cannot resolve, so serving the
+    // raw `client.js` would fail in the page with no overlay and no word why. A missing bundle is a 500 that says so.
+    const isClient = pathname === `${OVERLAY_PREFIX}client.js`;
+    const file = isClient ? path.join(overlayDir, OVERLAY_BUNDLE_FILE) : path.resolve(overlayDir, pathname.slice(OVERLAY_PREFIX.length));
+    if (isClient && !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      sendText(res, 500, `Inspa proxy: the overlay bundle ${OVERLAY_BUNDLE_FILE} is missing. Rebuild @inspa/overlay (npm run build).\n`);
+      return;
+    }
     const inside = file.startsWith(path.resolve(overlayDir) + path.sep);
     const stat = inside ? statSync(file, { throwIfNoEntry: false }) : undefined;
     if (stat?.isFile()) {
@@ -492,6 +506,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
   setImmediate(warmUpRuntimeParser);
   const log = options.onRequestError ?? ((line: string) => console.error(line));
+  const fixtures = options.fixtures ? createFixtureStore(options.fixtures, log) : null;
 
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(
@@ -556,6 +571,18 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     }
     if (runtime?.kind === "raw") url = runtime.forward;
 
+    // Fixtures (#242): in replay, a request a fixture matches never reaches the target.
+    const fixtureMode = fixtures?.mode() ?? "off";
+    const fixtureFor = () => fixtures?.match(req.method ?? "GET", url);
+    if (fixtureMode === "replay") {
+      const hit = fixtureFor();
+      if (hit) {
+        req.resume();
+        sendFixture(req, res, hit, fixtures!.file);
+        return;
+      }
+    }
+
     const headers = headerMap(req.rawHeaders, () => false);
     const acceptEncoding = req.headers["accept-encoding"];
     if (acceptEncoding !== undefined) setHeader(headers, "accept-encoding", narrowAcceptEncoding(first(acceptEncoding)));
@@ -595,6 +622,18 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       }
       answered = true;
       const why = err.code ?? err.message;
+      if (fixtureMode === "fallback") {
+        const hit = fixtureFor();
+        if (hit) {
+          sendFixture(req, res, hit, fixtures!.file);
+          return;
+        }
+      }
+      if (fixtureMode === "replay" || fixtureMode === "fallback") {
+        const asked = `${req.method ?? "GET"} ${url.split("#")[0]}`;
+        sendText(res, 502, `Inspa proxy: no fixture matched ${asked}, and the dev server at ${target} could not be reached (${why}).\n`);
+        return;
+      }
       sendText(res, 502, `Inspa proxy: could not reach the dev server at ${target} (${why}). Is it still running?\n`);
     });
     // The browser went away: stop the upstream request too.
@@ -608,6 +647,16 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         return;
       }
       answered = true;
+      // Fixtures (#242): in fallback, a 5xx from the target is answered from a fixture when one matches.
+      if (fixtureMode === "fallback" && (up.statusCode ?? 0) >= 500) {
+        const hit = fixtureFor();
+        if (hit) {
+          up.resume();
+          sendFixture(req, res, hit, fixtures!.file);
+          return;
+        }
+      }
+      if (fixtureMode === "record") recordResponse(req, url, up, fixtures!, target, log);
       try {
         const port = (server.address() as AddressInfo).port;
         // One check of `Host` for both sign-in rules (./session.ts): a `Host` that fails it never reaches a
@@ -647,7 +696,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       server.listen(options.port ?? 0, HOST, () => {
         server.off("error", reject);
         const port = (server.address() as AddressInfo).port;
-        resolve({ port, url: `http://${HOST}:${port}`, target, server, adjustsHeaders, close });
+        resolve({ port, url: `http://${HOST}:${port}`, target, server, adjustsHeaders, fixtures, close });
       });
     });
   });

@@ -1,6 +1,6 @@
 /**
  * Integration tests for Unwrap (#491): `POST /api/unwrap` (after `POST /api/wrap`) on the real Inspa server with a
- * design session, on a temp git copy of examples/invoices. No agent runs.
+ * design session, on a temp git copy of examples/ledgerly. No agent runs.
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -12,7 +12,7 @@ import type { AgentAdapter } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
-const invoices = fileURLToPath(new URL("../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 const PAGE = "src/billing/InvoicesPage.tsx";
 
 let dir: string;

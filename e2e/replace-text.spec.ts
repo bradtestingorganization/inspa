@@ -5,7 +5,7 @@
 // (Sidebar.tsx) → Replace N → both files change with no agent call → the canvas hot-reloads with
 // both → one History step → one Undo restores both files.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

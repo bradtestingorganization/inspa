@@ -234,5 +234,5 @@ test("Describe a new screen at session level replaces the + New screen form", as
   await expect(page.getByTestId("omnibar-rest-text")).toHaveText(`Made a new screen · ${route}`);
   await expect(page.locator(`[data-testid="canvas-screen"][data-route="${route}"]`)).toHaveCount(1);
   await expect(page.getByTestId("canvas-screen")).toHaveCount(3);
-  expect(readText(join(app, ".inspa", "prototypes", `${slug}.tsx`))).toContain("export default function Prototype()");
+  expect(readText(join(app, "inspa", "drafts", slug, "A.tsx"))).toContain("export default function Prototype()");
 });

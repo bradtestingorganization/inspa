@@ -1,6 +1,6 @@
 /**
  * Component proposals on the canvas (Ink's Scratch rule; core's proposals.ts): Make component puts a
- * proposal in `.inspa/proposals/<Name>.tsx`, and its sheet sits in Scratch as a `proposal` item.
+ * proposal in `inspa/drafts/<kebab>/<Name>.tsx` (#28), and its sheet sits in Scratch as a `proposal` item.
  *
  * - `CanvasProposals`: each sheet, drawn in canvas coordinates: a 2px component-colour ring
  *   (`.ip-proposal`), a dither "Proposal" badge, and a live render of its variants (the app's dev

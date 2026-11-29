@@ -5,7 +5,7 @@
 // double-click it → the editor opens on /settings → change the sidebar brand inline with the
 // fake agent → Esc → the canvas is back and the /settings screen shows the change.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

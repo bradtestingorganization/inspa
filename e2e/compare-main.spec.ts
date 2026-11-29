@@ -5,7 +5,7 @@
 // session: the session frame has "Client", main's frame still has "Customer". Then overlay, a
 // route switch from the Pages tab that moves both frames, and turning it off removes the worktree.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
