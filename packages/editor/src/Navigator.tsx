@@ -14,7 +14,7 @@
  * comes back with the chrome.
  */
 import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-import { stepZoom } from "./camera.js";
+import { readoutStep } from "./camera.js";
 import { fitCamera, zoomAt } from "./doc.js";
 import { Minimap } from "./Minimap.js";
 import { isMinimapKey } from "./map-geometry.js";
@@ -26,11 +26,9 @@ export const MENU_ZOOMS: readonly { zoom: number; keys?: string; aria?: string }
 
 /**
  * − and + from the zoom the readout shows (rounded to 1%), so a step always changes the readout: a fit that lands at
- * 99.99% reads 100%, and + goes to 150%, not to exactly 100%.
+ * 99.99% reads 100%, and + goes to 150%, not to exactly 100%. The same rule as ⌘+ / ⌘− (camera.ts readoutStep).
  */
-export function navigatorStep(zoom: number, dir: 1 | -1): number {
-  return stepZoom(Math.round(zoom * 100) / 100, dir);
-}
+export const navigatorStep: (zoom: number, dir: 1 | -1) => number = readoutStep;
 
 const noInput = () => {};
 
@@ -57,10 +55,21 @@ export function useMinimapKey(view: ViewStore) {
 /**
  * `onInput` hears the person move the camera from here (−, +, the zoom menu, the minimap), before the camera moves: the
  * canvas stops a flight or an ease where it is (SH-2, "Any input stops the flight") and no longer restores a saved
- * camera over it. `onFit` is the person's fit, so it does the same. Keep `onInput` stable (useCallback): the zoom
- * handlers depend on it.
+ * camera over it. `onFit` is the person's fit, so it does the same. `onSettle` hears a zoom from here land (−, +, the
+ * menu's 50/100/200%): the canvas eases the camera back inside the soft bounds, as after ⌘+ / ⌘− (SH-2). Keep
+ * `onInput` and `onSettle` stable (useCallback): the zoom handlers depend on them.
  */
-export function Navigator({ onFit, onInput = noInput, canvas }: { onFit: () => void; onInput?: () => void; canvas: RefObject<HTMLDivElement | null> }) {
+export function Navigator({
+  onFit,
+  onInput = noInput,
+  onSettle = noInput,
+  canvas,
+}: {
+  onFit: () => void;
+  onInput?: () => void;
+  onSettle?: () => void;
+  canvas: RefObject<HTMLDivElement | null>;
+}) {
   const view = useViewApi();
   const pct = useView((s) => Math.round(s.camera.zoom * 100));
   const minimap = useView((s) => s.minimap);
@@ -75,8 +84,9 @@ export function Navigator({ onFit, onInput = noInput, canvas }: { onFit: () => v
       if (!el) return;
       onInput();
       view.getState().setCamera(zoomAt(c, zoom / c.zoom, el.clientWidth / 2, el.clientHeight / 2));
+      onSettle();
     },
-    [canvas, view, onInput],
+    [canvas, view, onInput, onSettle],
   );
   const step = (dir: 1 | -1) => zoomTo(navigatorStep(view.getState().camera.zoom, dir));
   useMinimapKey(view);

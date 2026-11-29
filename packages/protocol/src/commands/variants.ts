@@ -14,6 +14,7 @@ import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteS
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
 import { NeedsApprovalSchema } from "./runs.js";
+import { OptionMetricsSchema } from "../explore.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
 export const OptionDirectionSchema = z.object({
@@ -53,6 +54,8 @@ export const OptionSchema = z.object({
   model: z.string().optional(),
   /** How long its agent run took. */
   elapsedMs: z.number().optional(),
+  /** E15 › RN-13: the numbers to choose by, from the check pass on the option's diff. Absent when it couldn't run. */
+  metrics: OptionMetricsSchema.optional(),
 });
 
 /** Whether the agent planned the set (false: the generic fallback, and `note` says why). Absent with no set. */
@@ -67,8 +70,10 @@ export const ApprovedEditPlanSchema = z.object({
   answers: z.array(z.object({ question: z.string(), answer: z.string() })).optional(),
 });
 
-/** What a pick is judged on (E15 › RN-13): at most 12 words or phrases. */
-const PickCriteriaSchema = z.array(z.string()).max(12);
+/** What a pick is judged on (E15 › RN-13 Option criteria): at most 12 words or phrases. */
+export const OptionCriteriaSchema = z.array(z.string()).max(12);
+export type OptionCriteria = z.infer<typeof OptionCriteriaSchema>;
+const PickCriteriaSchema = OptionCriteriaSchema;
 
 /** The element the options change: a `selection` (the overlay's), or a ready-made `context`. */
 const TargetShape = {

@@ -52,6 +52,11 @@ export interface ReadBodyOptions {
  * of the body is drained (not buffered) so the route can still send its 413 response.
  */
 export function readBody(req: IncomingMessage, { maxBytes }: ReadBodyOptions): Promise<string> {
+  const stashed = takeStashedBody(req);
+  if (stashed) {
+    if (stashed.over || stashed.bytes.length > maxBytes) return Promise.reject(new BodyTooLargeError(maxBytes));
+    return Promise.resolve(stashed.bytes.toString("utf8"));
+  }
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -75,6 +80,27 @@ export function readBody(req: IncomingMessage, { maxBytes }: ReadBodyOptions): P
       if (!over) reject(e);
     });
   });
+}
+
+/**
+ * A body the router's command check (command-check.ts) has already read off the stream, so the handler's
+ * {@link readBody} gets these bytes instead of a drained stream. `over` means it was over the check's cap, which is
+ * at least the route's own limit, so the handler answers its usual 413.
+ */
+export type StashedBody = { over: false; bytes: Buffer } | { over: true };
+
+const stashedBodies = new WeakMap<IncomingMessage, StashedBody>();
+
+/** Hand a body read by the router to the request's handler; its next {@link readBody} takes it (once). */
+export function stashBody(req: IncomingMessage, body: StashedBody): void {
+  stashedBodies.set(req, body);
+}
+
+/** The stashed body, removed so it is read once; undefined when the router read none. */
+export function takeStashedBody(req: IncomingMessage): StashedBody | undefined {
+  const body = stashedBodies.get(req);
+  if (body) stashedBodies.delete(req);
+  return body;
 }
 
 export interface ReadJsonBodyOptions extends ReadBodyOptions {

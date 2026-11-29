@@ -37,7 +37,8 @@
  *   .v-tray         RN-2 the runs tray: a 380 px popover above the pill, 10 px padding, 8 px gaps, 12 px radius, sh-3
  *                   on the floating ground; up to 60% of the window tall (50% under 760 px, E14 SY-5), and it scrolls.
  *     .hd             its head row: b "Runs", then the Everyone / Mine filter, a .v-seg (@inspa/kit/shell.css) drawn
- *                     150 px wide with 24 px items here
+ *                     150 px wide with 24 px items here; in dark its on segment is --fill-on, a step lighter than
+ *                     the tray (DS-Dark "lighter is closer", #748), where shell.css's --paper would be a step darker
  *     .ctl            the queue controls row (Pause queue, Stop mine ⌘.), .v-act buttons
  *     .v-gh           a group header (@inspa/kit/menu.css) at 6/2/0: Needs you · 1, Running · 2, Queued · 1, Landed
  *                     today. A <button class="v-gh"> folds its group (aria-expanded; the editor hides the cards), 24 px
@@ -264,6 +265,13 @@
 .v-tray .hd b { flex: 1; min-width: 0; color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
 .v-tray .hd .v-seg { width: 150px; border-radius: 6px; }
 .v-tray .hd .v-seg > * { flex: 1; justify-content: center; height: 24px; padding: 0 8px; border-radius: 4px; font-size: 11.5px; }
+/* DS-Dark "lighter is closer" (#748): the tray floats on --float, so its on segment steps up to --fill-on, not shell.css's
+   --paper (one step darker than the tray in dark). Light keeps --paper (--float is --paper there). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v-tray .hd .v-seg > :is(.on, [aria-pressed="true"], [aria-checked="true"]) { background: var(--fill-on); }
+}
+:root[data-theme="dark"] .v-tray .hd .v-seg > :is(.on, [aria-pressed="true"], [aria-checked="true"]),
+.e-dark .v-tray .hd .v-seg > :is(.on, [aria-pressed="true"], [aria-checked="true"]) { background: var(--fill-on); }
 .v-tray .ctl { display: flex; flex-wrap: wrap; gap: 6px; }
 .v-tray .v-gh { padding: 6px 2px 0; }
 /* A group that folds (Landed today): a 24 px target, its caret and count on the right. */

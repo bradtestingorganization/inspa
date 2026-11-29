@@ -36,7 +36,20 @@ import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AgentUsage } from "../agent/types.js";
 import type { EditTiming } from "../edit/timing.js";
 
-export type CheckpointKind = "prompt" | "inspector" | "variant" | "manual" | "text" | "move" | "tokens" | "insert" | "swap" | "duplicate" | "delete" | "component" | "revert";
+export type CheckpointKind =
+  | "prompt"
+  | "inspector"
+  | "variant"
+  | "manual"
+  | "text"
+  | "move"
+  | "tokens"
+  | "insert"
+  | "swap"
+  | "duplicate"
+  | "delete"
+  | "component"
+  | "revert";
 
 /**
  * Who made a step (#141): `@inspa/protocol`'s `StepAuthor` (history.ts), the run record's `author`. Written out here
@@ -180,11 +193,7 @@ export const MAX_UNCHANGED_EDITS = 20;
 export class SessionConflictError extends Error {
   readonly files: string[];
   constructor(files: string[], message?: string) {
-    super(
-      message ??
-        `${files.join(", ")} changed by hand since the current checkpoint. ` +
-          `Checkpoint or revert them first; nothing was changed.`,
-    );
+    super(message ?? `${files.join(", ")} changed by hand since the current checkpoint. ` + `Checkpoint or revert them first; nothing was changed.`);
     this.name = "SessionConflictError";
     this.files = files;
   }
@@ -309,10 +318,7 @@ async function worktreeTree(root: string, parent: string): Promise<string> {
     // still describe exactly that tree, so no `write-tree` is needed (no hand edits, the common case).
     if (cached && after?.equals(cached.bytes)) return parentTree!;
     const tree = await gitText(root, ["write-tree"], { env });
-    const [bytes, info] = await Promise.all([
-      readFile(env.GIT_INDEX_FILE!).catch(() => undefined),
-      stat(env.GIT_INDEX_FILE!).catch(() => undefined),
-    ]);
+    const [bytes, info] = await Promise.all([readFile(env.GIT_INDEX_FILE!).catch(() => undefined), stat(env.GIT_INDEX_FILE!).catch(() => undefined)]);
     if (bytes && info) remember(indexByTree, `${top}\0${tree}`, { bytes, mtime: Math.floor(info.mtimeMs / 1000) }, INDEX_CACHE_MAX);
     return tree;
   });
@@ -422,7 +428,7 @@ function sessionsDir(root: string): string {
 
 /**
  * Step listeners (#12): told after a step is added to a session and saved (`checkpoint`, `checkpointAs`, `applyStep`,
- * `revertSteps`, and the `manual` step those two record first), with the session and the new step's number. The
+ * `revertSteps`, and the `manual` step those two record first, and `recordCheckpoint`: a run landing on the session), with the session and the new step's number. The
  * daemon publishes `step.added` from here. Moves through History (`goTo`, `dropStep`, `switchSession`) are not
  * reported: their caller knows which files they changed. A listener that throws never fails the step.
  */
@@ -715,6 +721,7 @@ export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: s
   s.cur = n;
   await git(s.root, ["update-ref", s.ref, full]);
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -744,8 +751,7 @@ export async function recordUnchangedEdit(s: Session, input: Omit<UnchangedEdit,
 }
 
 function checkIndex(s: Session, n: number, min = 0): void {
-  if (!Number.isInteger(n) || n < min || n >= s.checkpoints.length)
-    throw new RangeError(`No checkpoint ${n} (session has 0..${s.checkpoints.length - 1})`);
+  if (!Number.isInteger(n) || n < min || n >= s.checkpoints.length) throw new RangeError(`No checkpoint ${n} (session has 0..${s.checkpoints.length - 1})`);
 }
 
 /** Commit id of checkpoint `n` (callers check the range first). */
@@ -839,9 +845,7 @@ export async function dropStep(s: Session, n: number): Promise<void> {
  * Throws {@link SessionConflictError} when a later step depends on step `n`.
  */
 async function rebuildWithout(repo: Repo, old: Checkpoint[], n: number): Promise<Checkpoint[]> {
-  const patch = (
-    await git(repo.top, ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", shaOf(old, n - 1), shaOf(old, n)])
-  ).out;
+  const patch = (await git(repo.top, ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", shaOf(old, n - 1), shaOf(old, n)])).out;
 
   const rebuilt: Checkpoint[] = old.slice(0, n);
   let prev = shaOf(old, n - 1);
@@ -859,10 +863,7 @@ async function rebuildWithout(repo: Repo, old: Checkpoint[], n: number): Promise
           const files = [...new Set(unmerged.length ? unmerged : (await changes(repo, shaOf(old, n - 1), shaOf(old, n))).map((c) => c.path))]
             .map((p) => rel(repo, p))
             .sort();
-          throw new SessionConflictError(
-            files,
-            `Can't drop step ${n}: step ${k} also changed ${files.join(", ")}. Nothing was changed.`,
-          );
+          throw new SessionConflictError(files, `Can't drop step ${n}: step ${k} also changed ${files.join(", ")}. Nothing was changed.`);
         }
       }
       return gitText(repo.top, ["write-tree"], { env });
@@ -883,8 +884,7 @@ async function rebuildWithout(repo: Repo, old: Checkpoint[], n: number): Promise
 export async function withoutSteps(s: Session, steps: number[]): Promise<Session> {
   const drop = [...new Set(steps)].sort((a, b) => b - a); // highest first keeps indices valid
   for (const n of drop) {
-    if (!Number.isInteger(n) || n < 1 || n > s.cur)
-      throw new RangeError(`No step ${n} to leave out (session steps are 1..${s.cur})`);
+    if (!Number.isInteger(n) || n < 1 || n > s.cur) throw new RangeError(`No step ${n} to leave out (session steps are 1..${s.cur})`);
   }
   const repo = await repoOf(s.root);
   let list = s.checkpoints.slice(0, s.cur + 1);
@@ -928,7 +928,14 @@ export async function handEditedFiles(s: Session): Promise<string[]> {
 /** Top-relative paths with unmerged entries in a temporary index, after a failed `apply --3way`. */
 async function unmergedPaths(top: string, env: Record<string, string>): Promise<string[]> {
   const raw = (await git(top, ["ls-files", "-u", "-z"], { env })).out.toString();
-  return [...new Set(raw.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1)))];
+  return [
+    ...new Set(
+      raw
+        .split("\0")
+        .filter(Boolean)
+        .map((l) => l.slice(l.indexOf("\t") + 1)),
+    ),
+  ];
 }
 
 /** Top-relative paths a `git diff` patch touches (`diff --git a/x b/x` headers). */
@@ -1119,8 +1126,14 @@ export async function filesBetween(from: Session, to: Session): Promise<{ restor
   const repo = await repoOf(from.root);
   const todo = await changes(repo, shaOf(from.checkpoints, from.cur), shaOf(to.checkpoints, to.cur));
   return {
-    restored: todo.filter((c) => c.status !== "D").map((c) => rel(repo, c.path)).sort(),
-    removed: todo.filter((c) => c.status === "D").map((c) => rel(repo, c.path)).sort(),
+    restored: todo
+      .filter((c) => c.status !== "D")
+      .map((c) => rel(repo, c.path))
+      .sort(),
+    removed: todo
+      .filter((c) => c.status === "D")
+      .map((c) => rel(repo, c.path))
+      .sort(),
   };
 }
 

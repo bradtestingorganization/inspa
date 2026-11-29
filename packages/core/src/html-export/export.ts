@@ -7,10 +7,17 @@
  * registered by the engine lane (packages/cli is theirs); nothing here touches HTTP.
  */
 import path from "node:path";
+import { exportShopifyZip } from "./shopify.js";
 import { collectSite, type SiteFile } from "./site.js";
+import { readPartials, webComponents } from "./web-components.js";
 import { writeZip } from "./zip.js";
 
-export const EXPORT_TARGETS = ["zip"] as const;
+/**
+ * The targets `POST /api/static/export` serves; the Export menu offers only these. `zip`: the site; `web-components`:
+ * the site plus its shared sections as web components (`components/`); `shopify`: theme sections (`sections/`,
+ * `snippets/`, `assets/`).
+ */
+export const EXPORT_TARGETS = ["zip", "web-components", "shopify"] as const;
 export type ExportTarget = (typeof EXPORT_TARGETS)[number];
 
 export interface SiteExport {
@@ -20,21 +27,30 @@ export interface SiteExport {
   warnings: string[];
 }
 
+export interface ExportOptions {
+  /** Add the shared sections as web components: `components/<tag>.js`, `index.js`, `README.md` (#566). */
+  webComponents?: boolean;
+}
+
 /** The site in project folder `dir`, zipped (byte-identical for the same tree). */
-export function exportSiteZip(dir: string): SiteExport {
+export function exportSiteZip(dir: string, opts: ExportOptions = {}): SiteExport {
   const warnings: string[] = [];
-  const files = collectSite(dir, { warnings });
+  let files = collectSite(dir, { warnings });
+  if (opts.webComponents) {
+    const sheets = files.filter((f) => /\.css$/i.test(f.path));
+    files = [...files, ...webComponents(readPartials(dir), sheets).files].sort((a, b) => (a.path < b.path ? -1 : 1));
+  }
   return { zip: writeZip(files), files, warnings };
 }
 
 /** A download name for the project's zip: its folder name as a slug, `site.zip` when that is empty. */
-export function exportFileName(dir: string): string {
+export function exportFileName(dir: string, target: ExportTarget = "zip"): string {
   const slug = path
     .basename(path.resolve(dir))
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "");
-  return `${slug || "site"}.zip`;
+  return `${slug || "site"}${target === "shopify" ? "-shopify" : ""}.zip`;
 }
 
 export interface ExportResponse {
@@ -61,7 +77,7 @@ export function staticExportResponse(root: string, body: unknown): ExportRespons
   }
   let out: SiteExport;
   try {
-    out = exportSiteZip(root);
+    out = target === "shopify" ? exportShopifyZip(root) : exportSiteZip(root, { webComponents: target === "web-components" });
   } catch (e) {
     return json(500, { error: `Could not export the site: ${(e as Error).message}` });
   }
@@ -69,7 +85,7 @@ export function staticExportResponse(root: string, body: unknown): ExportRespons
     status: 200,
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${exportFileName(root)}"`,
+      "Content-Disposition": `attachment; filename="${exportFileName(root, target as ExportTarget)}"`,
       "Content-Length": String(out.zip.length),
       "Cache-Control": "no-store",
       "X-Inspa-Export-Warnings": encodeURIComponent(JSON.stringify(out.warnings)),

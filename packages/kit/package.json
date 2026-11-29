@@ -43,6 +43,7 @@
     },
     "./fidelity.css": "./fidelity.css",
     "./options.css": "./options.css",
+    "./flow-options.css": "./flow-options.css",
     "./fidelity": {
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
@@ -59,7 +60,12 @@
     "./people.css": "./people.css",
     "./drag.css": "./drag.css",
     "./handoff.css": "./handoff.css",
-    "./import.css": "./import.css"
+    "./import.css": "./import.css",
+    "./surface.css": "./surface.css",
+    "./surface": {
+      "types": "./surface.d.ts",
+      "default": "./surface.js"
+    }
   },
   "files": [
     "bar.css",
@@ -88,6 +94,7 @@
     "reorder.d.ts",
     "fidelity.css",
     "options.css",
+    "flow-options.css",
     "fidelity.js",
     "fidelity.d.ts",
     "follow.js",
@@ -98,7 +105,10 @@
     "people.css",
     "drag.css",
     "handoff.css",
-    "import.css"
+    "import.css",
+    "surface.css",
+    "surface.js",
+    "surface.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

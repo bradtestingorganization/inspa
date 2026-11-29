@@ -78,10 +78,14 @@ export const DEFAULT_VIEWPORTS: AppViewports = {
   darkMode: { has: false },
 };
 
+/** The project's build (FR-8, `@inspa/protocol` `ProjectBuildStatus`): broken dims every frame under one banner. */
+export type BuildFact = { ok: true } | { ok: false; message: string; source?: { file: string; line: number; column?: number } };
+
 export interface FramesData {
   /** Per frame, by the frame's id. */
   frames: Readonly<Record<string, FrameFacts>>;
   viewports: AppViewports;
+  build: BuildFact;
 }
 
 export interface FramesState extends FramesData {
@@ -91,7 +95,7 @@ export interface FramesState extends FramesData {
 
 export type FramesStore = StoreApi<FramesState>;
 
-export const FRAMES_EMPTY: FramesData = { frames: {}, viewports: DEFAULT_VIEWPORTS };
+export const FRAMES_EMPTY: FramesData = { frames: {}, viewports: DEFAULT_VIEWPORTS, build: { ok: true } };
 
 export function createFramesStore(init: Partial<FramesData> = {}): FramesStore {
   return createStore<FramesState>((set) => ({
@@ -101,6 +105,7 @@ export function createFramesStore(init: Partial<FramesData> = {}): FramesStore {
       set((s) => {
         const changed: Partial<FramesData> = {};
         if (next.viewports !== undefined && !same(next.viewports, s.viewports)) changed.viewports = next.viewports;
+        if (next.build !== undefined && !same(next.build, s.build)) changed.build = next.build;
         if (next.frames !== undefined && !same(next.frames, s.frames)) {
           // Keep each unchanged frame's object, so that frame's selector sees no change.
           const frames: Record<string, FrameFacts> = {};
@@ -144,6 +149,10 @@ export function useFrameFacts(id: string): FrameFacts | null {
 
 export function useAppViewports(): AppViewports {
   return useStore(useContext(FramesContext).store, (s) => s.viewports);
+}
+
+export function useBuildFact(): BuildFact {
+  return useStore(useContext(FramesContext).store, (s) => s.build);
 }
 
 export function useFrameCommands(): FrameCommands {

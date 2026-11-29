@@ -511,6 +511,48 @@ test.describe("with motion", () => {
     const customers = frame(page, "Customers");
     await expect.poll(async () => Math.abs((await box(customers)).x + (await box(customers)).width), { timeout: 3_000 }).toBeLessThan(1.5);
   });
+
+  test("a navigator zoom that leaves the camera past the bounds eases it back too", async ({ page }) => {
+    await open(page);
+    // The same walk as the key zoom above, but the last zoom is the navigator's +, then its zoom menu's 100%.
+    await page.keyboard.press("Control+0");
+    for (let n = 0; n < 6; n++) await page.keyboard.press("Control+-");
+    await expect(pct(page)).toHaveText("4%");
+    await page.mouse.move(emptyAt.x, emptyAt.y);
+    for (let n = 0; n < 12; n++) await page.mouse.wheel(1200, 0);
+    await page.waitForTimeout(800);
+    const customers = frame(page, "Customers");
+    const edge = async () => (await box(customers)).x + (await box(customers)).width;
+    // + to 10% about the window's centre: past the bound at 10%, so it eases back to the content's right edge.
+    await page.getByTestId("editor-zoom-in").click();
+    await expect(pct(page)).toHaveText("10%");
+    await expect.poll(async () => Math.abs(await edge()), { timeout: 3_000 }).toBeLessThan(1.5);
+    // Back out to 4% and away again, then the menu's 100%: the same ease back.
+    await page.getByTestId("editor-zoom-out").click();
+    await expect(pct(page)).toHaveText("4%");
+    await page.mouse.move(emptyAt.x, emptyAt.y);
+    for (let n = 0; n < 12; n++) await page.mouse.wheel(1200, 0);
+    await page.waitForTimeout(800);
+    await page.getByTestId("editor-zoom-pct").click();
+    await page.getByTestId("editor-zoom-menu").getByRole("menuitemradio", { name: "100%" }).click();
+    await expect(pct(page)).toHaveText("100%");
+    await expect.poll(async () => Math.abs(await edge()), { timeout: 3_000 }).toBeLessThan(1.5);
+  });
+});
+
+test("⌘+ and ⌘− step from the readout, the same as the navigator's − and +", async ({ page }) => {
+  await open(page);
+  // A zoom a hair under 100% that still reads 100%: a tiny ⌘-wheel from 100% (×e^-0.004, about 99.6%).
+  await page.keyboard.press("Control+0");
+  await page.mouse.move(emptyAt.x, emptyAt.y);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 0.4);
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(50);
+  await expect(pct(page)).toHaveText("100%");
+  // ⌘+ changes the readout: on to 150%, never to exactly 100% (which would read 100% again).
+  await page.keyboard.press("Control+=");
+  await expect(pct(page)).toHaveText("150%");
 });
 
 test("the camera is this person's: it survives a reload, and the shared canvas document never holds it", async ({ page }) => {
