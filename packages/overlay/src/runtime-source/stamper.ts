@@ -26,7 +26,15 @@
  * is never touched, and an element that has a `data-inspa-src` from elsewhere is left alone
  * entirely. Nothing inside `[data-inspa-overlay]` is stamped.
  */
-import { COMPONENT_ATTRIBUTE, NO_SOURCE_ATTRIBUTE, OVERLAY_ATTRIBUTE, SRC_ATTRIBUTE, STALE_ATTRIBUTE, USAGE_ATTRIBUTE, USAGE_OF_ATTRIBUTE } from "../constants.js";
+import {
+  COMPONENT_ATTRIBUTE,
+  NO_SOURCE_ATTRIBUTE,
+  OVERLAY_ATTRIBUTE,
+  SRC_ATTRIBUTE,
+  STALE_ATTRIBUTE,
+  USAGE_ATTRIBUTE,
+  USAGE_OF_ATTRIBUTE,
+} from "../constants.js";
 import type { FiberLike, ReadHints } from "./fibers.js";
 import { noteMarks } from "./marks.js";
 import { notePlacement, placementOf, type Placement } from "./placed.js";
@@ -34,7 +42,17 @@ import { isOutsideStamp } from "./plugin-usage.js";
 import { hostBetween, sameInstance } from "./usage.js";
 import { react18Reader } from "./react18.js";
 import { react19Reader } from "./react19/reader.js";
-import { formatLocation, MISS_REASONS, type NoUsage, type RuntimeSource, type SourceReader, type StaleSource, type UnstampedCounts, type UsageMemo, type UsageSource } from "./types.js";
+import {
+  formatLocation,
+  MISS_REASONS,
+  type NoUsage,
+  type RuntimeSource,
+  type SourceReader,
+  type StaleSource,
+  type UnstampedCounts,
+  type UsageMemo,
+  type UsageSource,
+} from "./types.js";
 import { sourceVersionsOf } from "./versions.js";
 
 /** Tried in order for each element; the first reader that knows the source wins. */
@@ -224,11 +242,17 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
         const above = hostBetween(fiber as FiberLike, usage.instance as FiberLike, hints);
         const known = above ? placementOf(above) : undefined;
         const rootEl =
-          known && "usageOf" in known && sameInstance(known.usageOf.instance, usage.instance) ? above : known && "root" in known && sameInstance(known.instance, usage.instance) ? known.root : null;
+          known && "usageOf" in known && sameInstance(known.usageOf.instance, usage.instance)
+            ? above
+            : known && "root" in known && sameInstance(known.instance, usage.instance)
+              ? known.root
+              : null;
         if (rootEl) placement = { root: rootEl, instance: usage.instance };
         else {
           used = usage;
-          placement = { usageOf: { component: usage.component, defined: usage.defined, instance: usage.instance, ...(usage.ownMiss ? { reason: usage.ownMiss } : {}) } };
+          placement = {
+            usageOf: { component: usage.component, defined: usage.defined, instance: usage.instance, ...(usage.ownMiss ? { reason: usage.ownMiss } : {}) },
+          };
         }
       } else placement = { none: usage };
     }
@@ -239,7 +263,14 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
     const b = put(el, COMPONENT_ATTRIBUTE, "component", source ? source.component : used ? used.component : undefined, mine, foreign);
     const c = put(el, USAGE_ATTRIBUTE, "usage", source?.usage ? formatLocation(source.usage) : undefined, mine, foreign);
     const d = put(el, USAGE_OF_ATTRIBUTE, "usageOf", used ? used.component : undefined, mine);
-    noteMarks(el, source ? { ...(source.mark ? { mark: source.mark } : {}), ...(source.usage && source.usageMark ? { usageMark: source.usageMark } : {}) } : used?.mark ? { mark: used.mark } : null);
+    noteMarks(
+      el,
+      source
+        ? { ...(source.mark ? { mark: source.mark } : {}), ...(source.usage && source.usageMark ? { usageMark: source.usageMark } : {}) }
+        : used?.mark
+          ? { mark: used.mark }
+          : null,
+    );
     const stale = answer === "stale" || usage === "stale" ? "src" : source?.usageStale ? "usage" : undefined;
     if (stale !== undefined || mine.stale !== undefined) put(el, STALE_ATTRIBUTE, "stale", stale, mine);
     if (never !== undefined || mine.noSource !== undefined) put(el, NO_SOURCE_ATTRIBUTE, "noSource", never, mine);

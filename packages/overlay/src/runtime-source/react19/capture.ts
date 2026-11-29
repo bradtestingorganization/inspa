@@ -106,23 +106,25 @@ export function installCapture(win: Window): Capture {
    * React 19.3's jsxDEV declares four parameters, so the source argument is read from `arguments`.
    */
   const make = (original: (...args: unknown[]) => unknown, module: CapturedModule) => {
-    const wrapped = { __inspaJsxDEV: function (this: unknown) {
-      // eslint-disable-next-line prefer-rest-params
-      const args = arguments;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const element = original.apply(this, args as any) as any;
-      try {
-        if (element !== null && typeof element === "object") {
-          const props = element.props;
-          if (props !== null && typeof props === "object") calls.set(props, { source: args[4], element, epoch: api.refreshes, module });
-          const source = args[4];
-          if (source !== null && typeof source === "object" && "_source" in element) sourceModules.set(source, module);
+    const wrapped = {
+      __inspaJsxDEV: function (this: unknown) {
+        // eslint-disable-next-line prefer-rest-params
+        const args = arguments;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const element = original.apply(this, args as any) as any;
+        try {
+          if (element !== null && typeof element === "object") {
+            const props = element.props;
+            if (props !== null && typeof props === "object") calls.set(props, { source: args[4], element, epoch: api.refreshes, module });
+            const source = args[4];
+            if (source !== null && typeof source === "object" && "_source" in element) sourceModules.set(source, module);
+          }
+        } catch {
+          // an element of an unknown shape is just not captured
         }
-      } catch {
-        // an element of an unknown shape is just not captured
-      }
-      return element;
-    } }.__inspaJsxDEV;
+        return element;
+      },
+    }.__inspaJsxDEV;
     (wrapped as unknown as { __inspa: boolean; __inspaOriginal: unknown }).__inspa = true;
     (wrapped as unknown as { __inspaOriginal: unknown }).__inspaOriginal = original;
     return wrapped;
@@ -499,7 +501,11 @@ export function installCapture(win: Window): Capture {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const id = (ctx as any).m ? (ctx as any).m.id : undefined;
       const text = turboText.get(id);
-      module = { url: id === undefined ? null : String(id), ...(text && text.chunk ? { chunk: text.chunk } : {}), ...(text && "map" in text ? { map: text.map } : {}) };
+      module = {
+        url: id === undefined ? null : String(id),
+        ...(text && text.chunk ? { chunk: text.chunk } : {}),
+        ...(text && "map" in text ? { map: text.map } : {}),
+      };
       turboModules.set(ctx, module);
     }
     return module;

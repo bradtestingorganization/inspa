@@ -11,7 +11,14 @@ import { installCapture, type Capture } from "./capture.js";
 import { frameOfStack } from "./stack.js";
 
 type Props = Record<string, unknown>;
-type JsxDEV = (type: unknown, props: Props, key?: string, isStatic?: boolean, source?: unknown, self?: unknown) => { props: Props; _debugStack?: { stack: string } };
+type JsxDEV = (
+  type: unknown,
+  props: Props,
+  key?: string,
+  isStatic?: boolean,
+  source?: unknown,
+  self?: unknown,
+) => { props: Props; _debugStack?: { stack: string } };
 interface FakeWindow {
   __INSPA_R19__?: Capture;
   __REACT_DEVTOOLS_GLOBAL_HOOK__?: { renderers: Map<number, unknown>; inject(renderer: unknown): number };
@@ -75,7 +82,12 @@ describe("installCapture", () => {
 
   it("installs once per window, wraps a runtime once, and leaves an existing hook in place", () => {
     const seen: unknown[] = [];
-    const theirs = { renderers: new Map<number, unknown>(), supportsFiber: true, inject: (renderer: unknown) => (seen.push(renderer), 7), onCommitFiberRoot() {} };
+    const theirs = {
+      renderers: new Map<number, unknown>(),
+      supportsFiber: true,
+      inject: (renderer: unknown) => (seen.push(renderer), 7),
+      onCommitFiberRoot() {},
+    };
     const win = { [HOOK]: theirs } as unknown as FakeWindow;
     const api = installCapture(win as unknown as Window);
     expect(installCapture(win as unknown as Window)).toBe(api);
@@ -211,8 +223,14 @@ describe("with the real React 19 development build", () => {
   };
   const stacksOf = (capture: Capture, container: Element) => {
     const rows = Array.from(container.querySelectorAll("[data-row]"));
-    const frames = rows.map((row) => frameOfStack((capture.lookup(propsOf(row))?.element as { _debugStack?: { stack: string } } | undefined)?._debugStack?.stack));
-    return { rows: rows.length, real: frames.filter((f) => f !== null && typeof f === "object").length, placeholder: frames.filter((f) => f === "placeholder").length };
+    const frames = rows.map((row) =>
+      frameOfStack((capture.lookup(propsOf(row))?.element as { _debugStack?: { stack: string } } | undefined)?._debugStack?.stack),
+    );
+    return {
+      rows: rows.length,
+      real: frames.filter((f) => f !== null && typeof f === "object").length,
+      placeholder: frames.filter((f) => f === "placeholder").length,
+    };
   };
 
   it("12,000 elements under StrictMode in one render all have real stacks", () => {
