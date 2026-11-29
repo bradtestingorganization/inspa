@@ -61,7 +61,10 @@ PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes 
 FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
 LOCK_MINUTES = 75
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MAX_CHECKS = 1  # pr-merge runs merge-check.yml on main plus a PR at most this many times since its last send-back (#402)
+# pr-merge runs merge-check.yml on main plus a PR's head at most this many times per head since the PR's last send-back
+# (#402). Per head (#516): a push is a new head that no earlier run checked. Two, not one: a recheck is one job, and a
+# second run closes most of the window where two PRs green on the same main merge one after the other untested together.
+MAX_CHECKS = 2
 COMPARE_FILE_CAP = 300  # GitHub's compare reply lists at most this many files; a full list may be cut, so it overlaps
 LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
 
@@ -454,19 +457,20 @@ def cmd_pr_merge(a):
     # merge-check.yml, not the PR's whole CI, on the PR's head as it is (no update-branch, so no new push and no second
     # 7-job run). pr-merge dispatches it and returns at once; a later pr-merge judges that run and merges the same head
     # when it is green and nothing overlapping has landed on main since the main it ran on. At most MAX_CHECKS such
-    # runs per PR since its last send-back; once they are used, the green head merges anyway and the comment says so.
+    # runs per head since the PR's last send-back; once a head has used them, it merges green anyway and the comment
+    # says so. Runs of an earlier head never count for this one (#516): that head is not what merges.
     off = overlap_check_off()
     if off:
         path, note = "merged as is", f"Merged as is: the overlap check (#402) is off ({off})."
     else:
         hist = check_history(a.number)
         mine = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
-        run = merge_check_run(a.number, mine) if mine else None
+        run = merge_check_run(a.number, mine, base) if mine else None
         if mine and judge_check_run(a.number, sha, base, mine, run, hist) != "GREEN":
             return
         # After a green run, only what landed on main since the main it ran on can still overlap.
         behind, hits = overlap_with_base(a.number, mine["base"] if mine else sha, base)
-        used = [k for k in hist["checks"] if (k["head"], k["base"]) not in hist["main_red"]]
+        used = [k for k in hist["checks"] if k["head"] == sha and (k["head"], k["base"]) not in hist["main_red"]]
         since = f"the {base} that check ran on" if mine else "this PR's base"
         why = f"{base} moved {behind} commit{'s' * (behind != 1)} since {since}, overlapping it in {', '.join(sorted(hits))}"
         if hits and len(used) < MAX_CHECKS:
@@ -474,8 +478,8 @@ def cmd_pr_merge(a):
             return
         if hits:
             path = "check budget used, merged without another run"
-            note = (f"check ran on {base} plus this PR {len(used)} time{'s' * (len(used) != 1)} already (at most "
-                    f"{MAX_CHECKS} per PR), so merged without another run although {why}. Those commits were not "
+            note = (f"check ran on {base} plus `{sha[:7]}` {len(used)} time{'s' * (len(used) != 1)} already (at most "
+                    f"{MAX_CHECKS} per head), so merged without another run although {why}. Those commits were not "
                     "checked with it.")
         elif mine:
             path = f"checked on {base} plus this PR"
@@ -560,14 +564,16 @@ def dispatch_check(n: int, sha: str, base: str, why: str) -> None:
     print(f"PENDING: check runs on {base} {tip[:7]} plus {sha[:7]} ({MERGE_CHECK}); run pr-merge again once it is done")
 
 
-def merge_check_run(n: int, k: dict) -> dict | None:
-    """The newest merge-check run for PR n's head and main sha in `k`, found by its run-name, or None."""
+def merge_check_run(n: int, k: dict, base: str = "main") -> dict | None:
+    """The newest merge-check run for PR n's head and main sha in `k`, found by its run-name on `base` (the branch
+    pr-merge dispatched it on; a run of the same name dispatched on another branch is not it, #516), or None."""
     want = check_title(n, k["head"], k["base"])
     try:
         runs = gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {}
     except RuntimeError:
         return None
-    return next((r for r in runs.get("workflow_runs") or [] if r.get("display_title") == want), None)
+    return next((r for r in runs.get("workflow_runs") or []
+                 if r.get("display_title") == want and r.get("head_branch") == base), None)
 
 
 def judge_check_run(n: int, sha: str, base: str, k: dict, run: dict | None, hist: dict) -> str:
@@ -895,8 +901,10 @@ def job_log(job_id: int) -> str:
 
 
 def failed_logs(sha: str, lines: int) -> str:
-    """Every workflow run on `sha`, and the last `lines` log lines of each failed job."""
-    runs = gh("GET", R(f"actions/runs?head_sha={sha}&per_page=20")).get("workflow_runs", [])
+    """Every workflow run on `sha`, and the last `lines` log lines of each failed job. merge-check runs are left out:
+    they carry main's tip sha but check main plus a PR, so on main they are not main's own (#516)."""
+    runs = [r for r in gh("GET", R(f"actions/runs?head_sha={sha}&per_page=20")).get("workflow_runs", [])
+            if not (r.get("path") or "").endswith(MERGE_CHECK) and r.get("name") != "merge-check"]
     if not runs:
         return f"no runs for {sha}"
     return "\n".join(run_failed_logs(run, lines) for run in runs)
