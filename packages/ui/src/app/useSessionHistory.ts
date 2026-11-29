@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type FileDiff, type InspaApi, type SessionAction, type SessionActionResult, type SessionInfo, type SessionSummary } from "../api.js";
+import { ApiError, type FileDiff, type InspaApi, type SessionAction, type SessionActionResult, type SessionInfo } from "../api.js";
 import type { OmnibarIssue } from "../CommandPalette.js";
 import type { HistoryNote } from "../History.js";
 import type { AppCommandContext } from "../palette/index.js";
 import { useReloadSeen } from "../reload-seen.js";
 import type { SessionsChange } from "../SessionsView.js";
+import { useSession } from "../stores/session.js";
+import type { SessionCommands } from "../stores/sessionCommands.js";
 import type { Tickets } from "../TicketDraft.js";
 import type { CompareView } from "../VisualCompare.js";
 
@@ -13,14 +15,19 @@ import type { CompareView } from "../VisualCompare.js";
  * without the session API), the chain of prompts the next edit builds on (#207), and the review
  * surfaces opened from History (a step's diff, before / after, the handoff sheet), the Sessions
  * view and starred changes (#1378), and starting a session from an issue (#1357).
+ *
+ * The session and the repo's sessions live in the session store (#16): read here, changed only through `commands`.
  */
 export function useSessionHistory({
   api,
+  commands: session$,
   pending,
   setEdit,
   tickets,
 }: {
   api: InspaApi;
+  /** The session store's commands (`stores/sessionCommands.ts`): every session call goes through them. */
+  commands: SessionCommands;
   /** An edit is running: History doesn't move the files meanwhile. */
   pending: boolean;
   /** A History move clears the last edit's result. */
@@ -41,25 +48,20 @@ export function useSessionHistory({
    * History (#205): the design session's steps, when the server has the session API. Then
    * Undo / Redo (and ⌘/Ctrl+Z) move through every step; without it, Undo reverts the last edit once.
    */
-  const sessionApi = !!(api.getSession && api.sessionAction);
-  const [session, setSession] = useState<SessionInfo | null>(null);
+  const sessionApi = session$.available;
+  const session = useSession((s) => s.session);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyNote, setHistoryNote] = useState<HistoryNote | null>(null);
   /** Fork session (#493): the repo's sessions, for the History panel's switcher. */
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const sessions = useSession((s) => s.sessions);
   /** Re-read the session; `withChain` also resets the chain-editing prompts to its steps. */
   const refreshSession = useCallback(
     async (withChain = false) => {
-      if (!api.getSession) return;
-      try {
-        const s = await api.getSession();
-        setSession(s);
-        if (withChain) setChain(chainOf(s));
-      } catch {
-        /* the panel keeps what it had */
-      }
+      // A failure (undefined) keeps what the panel had.
+      const s = await session$.refreshSession();
+      if (withChain && s !== undefined) setChain(chainOf(s));
     },
-    [api],
+    [session$],
   );
   useReloadSeen(() => void refreshSession()); // timing (#1372): "hot reload seen" lands on the change's row
   // The session survives restarts (#205): pick up its steps, and keep refining from them.
@@ -69,16 +71,13 @@ export function useSessionHistory({
   // Fork session (#493): re-read the session list when the session or its step count changes.
   const sessionKey = session ? `${session.id}:${session.steps.length}:${session.name}` : "";
   useEffect(() => {
-    if (!api.listSessions || !sessionKey) return;
+    if (!sessionKey) return;
     let live = true;
-    api.listSessions().then(
-      (list) => live && setSessions(list),
-      () => undefined,
-    );
+    void session$.refreshSessions(() => live);
     return () => {
       live = false;
     };
-  }, [api, sessionKey]);
+  }, [session$, sessionKey]);
   // Visual compare (#214): the open before/after view, if any.
   const [compare, setCompare] = useState<CompareView | null>(null);
   // Session handoff (#221): the review sheet is open.
@@ -101,8 +100,7 @@ export function useSessionHistory({
     setHistoryBusy(true);
     try {
       const before = session;
-      const res = await api.sessionAction(action, { ...(n === undefined ? {} : { n }), ...(id === undefined ? {} : { id }) });
-      setSession(res.session);
+      const res = await session$.act(action, { ...(n === undefined ? {} : { n }), ...(id === undefined ? {} : { id }) });
       setChain(chainOf(res.session));
       setEdit({ kind: "idle" });
       setUndoable(false);
@@ -144,8 +142,7 @@ export function useSessionHistory({
     if (historyBusy || pending) throw new Error("An edit is still running. Wait for it to finish, then try again.");
     setHistoryBusy(true);
     try {
-      const res = await api.sessionAction(action, body);
-      setSession(res.session);
+      const res = await session$.act(action, body);
       setChain(chainOf(res.session));
       setEdit({ kind: "idle" });
       setUndoable(false);
@@ -163,7 +160,7 @@ export function useSessionHistory({
   const starStep = async (n: number, reason: string | null) => {
     if (!api.sessionAction) return;
     try {
-      setSession((await api.sessionAction("star", { n, reason })).session);
+      await session$.act("star", { n, reason });
     } catch (err) {
       setHistoryNote({ kind: "error", text: `Couldn't ${reason === null ? "remove the star" : "star the change"}: ${err instanceof Error ? err.message : String(err)}` });
     }
@@ -172,7 +169,7 @@ export function useSessionHistory({
   /** Sessions view (#1378): an action on a card went through; follow the session that is on the canvas now. */
   const sessionsChanged = ({ what, result }: SessionsChange) => {
     const moved = (result.session?.id ?? null) !== (session?.id ?? null);
-    setSession(result.session);
+    session$.mirror(result.session);
     if (moved || result.files.length) {
       setChain(chainOf(result.session));
       setEdit({ kind: "idle" });
@@ -194,21 +191,20 @@ export function useSessionHistory({
     const text = result.files.length ? `${said} — ${result.files.join(", ")} changed.` : `${said}.`;
     setHistoryNote({ kind: "info", text });
     if (what !== "rename") setUndoNote(text);
-    api.listSessions?.().then(setSessions, () => undefined);
+    void session$.refreshSessions();
   };
 
   /** `#` in the omnibar: start a session named for the issue; its handoff PR will say `Closes #n`. */
   const startFromIssue = async (issue: OmnibarIssue) => {
     if (!api.sessionAction) return;
     try {
-      const res = await api.sessionAction("new", { name: issue.title ? `#${issue.number} ${issue.title}` : `#${issue.number}` });
-      setSession(res.session);
+      const res = await session$.act("new", { name: issue.title ? `#${issue.number} ${issue.title}` : `#${issue.number}` });
       setChain(chainOf(res.session));
       setEdit({ kind: "idle" });
       setUndoable(false);
       if (res.session && api.startFromIssue) tickets.set(await api.startFromIssue({ ...issue, session: res.session.id }));
       setHistoryNote({ kind: "info", text: `Started “${res.session?.name ?? `#${issue.number}`}”. Its handoff will close #${issue.number}.` });
-      api.listSessions?.().then(setSessions, () => undefined);
+      void session$.refreshSessions();
     } catch (err) {
       setHistoryNote({ kind: "error", text: `Couldn't start a session from #${issue.number}: ${err instanceof Error ? err.message : String(err)}` });
     }
@@ -231,7 +227,7 @@ export function useSessionHistory({
     if (!api.undo || undoing) return;
     setUndoing(true);
     try {
-      const { files } = await api.undo();
+      const { files } = await session$.undo();
       setUndoable(false);
       setChain((c) => c.slice(0, -1)); // the server forgets the undone step too
       setEdit({ kind: "idle" });
@@ -256,7 +252,7 @@ export function useSessionHistory({
     gotoStep: (n) => void moveSession("goto", n),
   } satisfies Partial<AppCommandContext>;
   return {
-    chain, setChain, sessionApi, session, setSession, historyBusy, setHistoryBusy, historyNote, setHistoryNote, sessions,
+    chain, setChain, sessionApi, session, historyBusy, setHistoryBusy, historyNote, setHistoryNote, sessions,
     undoable, setUndoable, undoing, undoNote, setUndoNote, refreshSession, compare, setCompare, handoffOpen, setHandoffOpen,
     stepDiff, setStepDiff, viewStepDiff, moveSession, undoEdit, canHandoffSession, canUndo, canRedo, undoAny, redoAny, tryUndo, tryRedo,
     sessionsOpen, setSessionsOpen, starStep, sessionsChanged, startFromIssue, actOnSession,
