@@ -108,6 +108,9 @@ test("connectors: hover, live re-route on drag, select with its popover, Hide an
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
   const line = page.getByTestId("editor-flow");
+  // The pointer rests away from the frames first: Dashboard sat under (0, 0) before the camera fitted them, and
+  // Chromium sends no pointerleave when a frame moves out from under a still pointer.
+  await page.mouse.move(700, 880);
   await expect(line).toHaveAttribute("data-strength", "0.35");
 
   // Hovering its source frame: full strength; off it, 35% again.
