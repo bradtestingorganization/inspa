@@ -47,7 +47,15 @@ export function Select<V extends string>({ value, onValueChange, options, disabl
                 <BaseSelect.Item key={o.value} value={o.value} className="ip-kit-menu-item" {...(o.disabled ? { disabled: true } : {})}>
                   <BaseSelect.ItemText className="ip-kit-menu-label">{o.label}</BaseSelect.ItemText>
                   <BaseSelect.ItemIndicator className="ip-kit-select-check" aria-hidden="true">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
                       <path d="M4 8.5l2.5 2.5L12 5.5" />
                     </svg>
                   </BaseSelect.ItemIndicator>

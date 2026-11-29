@@ -16,8 +16,7 @@ const sheet = (path: string) => strip(readFileSync(path, "utf8"));
 /** The declarations of every rule whose selector list names `selector` exactly (at any depth). */
 function rulesFor(css: string, selector: string): string[] {
   const out: string[] = [];
-  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
-    if ((m[1] ?? "").split(",").some((s) => s.trim() === selector)) out.push(m[2] ?? "");
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if ((m[1] ?? "").split(",").some((s) => s.trim() === selector)) out.push(m[2] ?? "");
   return out;
 }
 const has = (css: string, selector: string, decl: RegExp) => rulesFor(css, selector).some((d) => decl.test(d));
@@ -28,9 +27,8 @@ describe("tabular numbers (POL-Feel)", () => {
   const TABULAR = /font-variant-numeric:\s*tabular-nums/;
   const kitCss = sheet(join(src, "kit.css"));
 
-  it.each([".ip-kit-field", ".ip-kit-input", ".ip-kit-kbd", ".ip-kit-progress-caption", ".ip-kit-badge"])(
-    "kit.css sets tabular figures on %s",
-    (selector) => expect(has(kitCss, selector, TABULAR)).toBe(true),
+  it.each([".ip-kit-field", ".ip-kit-input", ".ip-kit-kbd", ".ip-kit-progress-caption", ".ip-kit-badge"])("kit.css sets tabular figures on %s", (selector) =>
+    expect(has(kitCss, selector, TABULAR)).toBe(true),
   );
 
   it("the inspector's value field (.v-f, @inspa/kit/inspector.css) sets tabular figures", () => {
