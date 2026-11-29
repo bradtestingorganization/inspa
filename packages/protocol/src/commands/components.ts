@@ -417,8 +417,9 @@ export const keepComponentPreviewCommand = defineCommand({
   method: "POST",
   path: "/api/component-preview/keep",
   summary:
-    "Apply the live preview as one session step. With Visual only on, an edit that changes behaviour is held for approval instead (`needsApproval`). 404 with no preview; 409 conflict (`files`), the preview stays.",
-  request: NoRequestSchema,
+    "Apply the live preview as one session step. With Visual only on and `holdForApproval`, an edit that changes behaviour is held for approval instead (`needsApproval`); without it, it is kept flagged. 404 with no preview; 409 conflict (`files`), the preview stays.",
+  /** Visual only (#239): `holdForApproval` says the client can show a held answer (`needsApproval`, no `step`). */
+  request: z.object({ holdForApproval: z.boolean().optional() }),
   response: z.union([
     z.object({ ok: z.literal(true), step: AddedStepSchema, session: SessionSnapshotSchema }),
     /** Visual only (#239): held for approval (reason `behaviour`), no step yet; the preview is removed. `runs.approve` lands it. */

@@ -212,12 +212,33 @@ describe("/api/component-preview (#260)", () => {
 
 describe("Keep with Visual only on (#239)", () => {
   const SORT = /^src\/Button\.tsx: sorting\/logic: "const fakeOverdueFirst = /;
+  /** A client that can show the held answer (`needsApproval`, no `step`) says so. */
+  const HOLD = { holdForApproval: true };
+
+  it("without holdForApproval (a client that reads only `step`), a behaviour change is kept flagged, not held", async () => {
+    expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
+    const res = await post("/api/component-preview/keep");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { step: { n: number; kind: string }; needsApproval?: unknown };
+    expect(body.step).toMatchObject({ n: 1, kind: "prompt" });
+    expect(body.needsApproval).toBeUndefined();
+    expect(await readFile(path.join(repo, "src/Button.tsx"), "utf8")).toContain("const fakeOverdueFirst = ");
+    expect(session.current()!.checkpoints[1]!.behaviourChange!.reasons).toEqual([expect.stringMatching(SORT)]);
+    expect(api.preview()).toBeUndefined();
+    expect(await listHeldRuns(repo)).toEqual([]);
+  });
+
+  it("refuses a holdForApproval that is not a boolean (400), keeping the preview", async () => {
+    expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
+    expect((await post("/api/component-preview/keep", { holdForApproval: "yes" })).status).toBe(400);
+    expect(api.preview()).toBeDefined();
+  });
 
   it("holds a preview whose edit changes behaviour for approval: no step, the files untouched, the preview removed", async () => {
     const file = path.join(repo, "src/Button.tsx");
     const original = await readFile(file, "utf8");
     expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
-    const res = await post("/api/component-preview/keep");
+    const res = await post("/api/component-preview/keep", HOLD);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok: true; step?: unknown; needsApproval: { id: string; ref: string; reasons: string[] } };
     expect(body.step).toBeUndefined();
@@ -252,18 +273,18 @@ describe("Keep with Visual only on (#239)", () => {
     const lines = (await readFile(file, "utf8")).split("\n");
     lines[1] = `${lines[1]} // hand edit`;
     await writeFile(file, lines.join("\n"));
-    const res = await post("/api/component-preview/keep");
+    const res = await post("/api/component-preview/keep", HOLD);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ reason: "conflict", files: ["src/Button.tsx"] });
     expect(api.preview()).toBeDefined();
     expect(await listHeldRuns(repo)).toEqual([]);
   });
 
-  it("keeps it at once, still flagged, with visualOnly: false", async () => {
+  it("keeps it at once, still flagged, with visualOnly: false (even when the client can show a hold)", async () => {
     await mkdir(path.join(repo, ".inspa"), { recursive: true });
     await writeFile(path.join(repo, ".inspa", "controls.json"), JSON.stringify({ visualOnly: false }));
     expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
-    const res = await post("/api/component-preview/keep");
+    const res = await post("/api/component-preview/keep", HOLD);
     expect(res.status).toBe(200);
     expect(((await res.json()) as { step: { n: number } }).step.n).toBe(1);
     expect(await readFile(path.join(repo, "src/Button.tsx"), "utf8")).toContain("const fakeOverdueFirst = ");

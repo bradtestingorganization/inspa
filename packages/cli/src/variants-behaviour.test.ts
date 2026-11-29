@@ -136,7 +136,7 @@ describe("Visual only: options carry the Behaviour change flag to their hand-off
     const made = await post("/api/variants", { selection: ROW, prompt: "overdue rows first fake:sort", n: 2 });
     expect(made.status).toBe(200);
     const picked = (made.body["variants"] as Option[])[0]!;
-    const cont = await post("/api/variants/continue", { id: picked.id, notes: "A reads best" });
+    const cont = await post("/api/variants/continue", { id: picked.id, notes: "A reads best", holdForApproval: true });
     expect(cont.status).toBe(200);
     // Visual only is on by default: no step yet, the file as it was, every option removed; the note is kept.
     expect(cont.body).toMatchObject({
@@ -172,12 +172,32 @@ describe("Visual only: options carry the Behaviour change flag to their hand-off
     expect(body).toMatch(/1\. overdue rows first fake:sort[^\n]*\n {3}- \*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: /);
   });
 
+  it("without holdForApproval (a client that reads only `step`), the fake:sort pick lands at once, still flagged", async () => {
+    const made = await post("/api/variants", { selection: ROW, prompt: "overdue rows first fake:sort", n: 2 });
+    expect(made.status).toBe(200);
+    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[0]!.id });
+    expect(cont).toMatchObject({ status: 200, body: { ok: true, step: { n: 1, kind: "variant" } } });
+    expect(cont.body["needsApproval"]).toBeUndefined();
+    expect(await readFile(path.join(repo, REL), "utf8")).toContain("const fakeOverdueFirst = ");
+    expect((await steps()).at(-1)!.behaviourChange!.reasons).toEqual([expect.stringMatching(SORT_REASON)]);
+    expect(((await (await fetch(`${base}/api/runs/held`)).json()) as { runs: unknown[] }).runs).toEqual([]);
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+  });
+
+  it("refuses a holdForApproval that is not a boolean (400), keeping the options", async () => {
+    const made = await post("/api/variants", { selection: ROW, prompt: "overdue rows first fake:sort", n: 1 });
+    expect(made.status).toBe(200);
+    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[0]!.id, holdForApproval: "yes" });
+    expect(cont.status).toBe(400);
+    expect(((await (await fetch(`${base}/api/variants`)).json()) as { variants: unknown[] }).variants).toHaveLength(1);
+  });
+
   it("with visualOnly: false, the fake:sort pick lands at once, still flagged", async () => {
     await mkdir(path.join(repo, ".inspa"), { recursive: true });
     await writeFile(path.join(repo, ".inspa", "controls.json"), JSON.stringify({ visualOnly: false }));
     const made = await post("/api/variants", { selection: ROW, prompt: "overdue rows first fake:sort", n: 2 });
     expect(made.status).toBe(200);
-    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[1]!.id });
+    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[1]!.id, holdForApproval: true });
     expect(cont).toMatchObject({ status: 200, body: { ok: true, step: { n: 1, kind: "variant" } } });
     expect(cont.body["needsApproval"]).toBeUndefined();
     expect(await readFile(path.join(repo, REL), "utf8")).toContain("const fakeOverdueFirst = ");
@@ -188,7 +208,7 @@ describe("Visual only: options carry the Behaviour change flag to their hand-off
   it("a visual pick is not held", async () => {
     const made = await post("/api/variants", { selection: TABLE_EL, prompt: "tint the table", n: 1 });
     expect(made.status).toBe(200);
-    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[0]!.id });
+    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[0]!.id, holdForApproval: true });
     expect(cont).toMatchObject({ status: 200, body: { ok: true, step: { n: 1, kind: "variant" } } });
     expect(cont.body["needsApproval"]).toBeUndefined();
     expect((await steps()).at(-1)!.behaviourChange).toBeUndefined();
@@ -199,7 +219,7 @@ describe("Visual only: options carry the Behaviour change flag to their hand-off
     expect(made.status).toBe(200);
     // The option changes the <tr> line and adds a line at the end; a hand edit of the same <tr> line clashes.
     await writeFile(path.join(repo, REL), TABLE.replace('className="row"', 'className="row hand"'));
-    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[0]!.id });
+    const cont = await post("/api/variants/continue", { id: (made.body["variants"] as Option[])[0]!.id, holdForApproval: true });
     expect(cont).toMatchObject({ status: 409, body: { reason: "conflict", files: [REL] } });
     expect(((await (await fetch(`${base}/api/runs/held`)).json()) as { runs: unknown[] }).runs).toEqual([]);
     expect(((await (await fetch(`${base}/api/variants`)).json()) as { variants: unknown[] }).variants).toHaveLength(1);

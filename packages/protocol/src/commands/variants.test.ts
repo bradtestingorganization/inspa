@@ -70,7 +70,9 @@ describe("variants commands", () => {
     expect(pick.response.safeParse({ ok: true, step: { n: 1, kind: "variant", prompt: "bolder" }, session }).success).toBe(true);
     expect(pick.response.safeParse({ ok: true, step: { n: 1, kind: "variant" }, session, note }).success).toBe(true);
     expect(pick.response.safeParse({ ok: true, step: 1, session }).success).toBe(false);
-    // Visual only (#239): a pick that changes behaviour is held for approval, with no step yet.
+    // Visual only (#239): a client that can show the held answer asks for it; a pick that changes behaviour is then held.
+    expect(pick.request.safeParse({ id: "bolder-a", holdForApproval: true }).success).toBe(true);
+    expect(pick.request.safeParse({ id: "bolder-a", holdForApproval: "yes" }).success).toBe(false);
     const needsApproval = { id: "pick-1", ref: "refs/inspa/runs/pick-1", reasons: ["behaviour"], maxFiles: 5 };
     expect(pick.response.safeParse({ ok: true, needsApproval, session, note }).success).toBe(true);
     expect(pick.response.safeParse({ ok: true, needsApproval: { ...needsApproval, reasons: [] }, session }).success).toBe(false);

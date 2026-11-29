@@ -122,7 +122,10 @@ describe("components commands", () => {
     expect(
       keep.response.safeParse({ ok: true, step: { n: 1, kind: "component" }, session: { ...session, steps: [{ n: 0, kind: "base", at: "x" }] } }).success,
     ).toBe(false);
-    // Visual only (#239): an edit that changes behaviour is held for approval, with no step yet.
+    // Visual only (#239): a client that can show the held answer asks for it; an edit that changes behaviour is then held.
+    expect(keep.request.safeParse({}).success).toBe(true);
+    expect(keep.request.safeParse({ holdForApproval: true }).success).toBe(true);
+    expect(keep.request.safeParse({ holdForApproval: 1 }).success).toBe(false);
     const needsApproval = { id: "preview-1", ref: "refs/inspa/runs/preview-1", reasons: ["behaviour"], maxFiles: 5 };
     expect(keep.response.safeParse({ ok: true, needsApproval, session }).success).toBe(true);
     expect(keep.response.safeParse({ ok: true, needsApproval: { ...needsApproval, id: "../x" }, session }).success).toBe(false);

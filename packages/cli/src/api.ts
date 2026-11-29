@@ -15,8 +15,10 @@
  * then runs each variant with its own direction. With `directions` (the designer
  * reviewed and edited the plan), it runs those as given and `n` is their count.
  *   POST /api/handoff   { id, notes?, prompt?, selector?, beforeUrl? } → { handoff, kept }
- *   POST /api/variants/continue { id, notes? } → { ok: true, step, session, note? }  (#208, #335)
- *     With Visual only on, an option that changes behaviour is held instead (#239): { ok: true, needsApproval, session, note? }
+ *   POST /api/variants/continue { id, notes?, holdForApproval? } → { ok: true, step, session, note? }  (#208, #335)
+ *     With Visual only on and `holdForApproval: true`, an option that changes behaviour is held instead (#239):
+ *     { ok: true, needsApproval, session, note? }. Without the field it lands as a flagged step (#415), so a client
+ *     that only reads `step` keeps working; a client opts in once it can show the held answer.
  *   POST /api/variants/regenerate { id, mode: "retry" | "more" } → { variants, replaced, failures, plan }  (#444)
  *   POST /api/variants/combine { picks: [{ id, hunks }], note? } → { variants, combined, plan }  (#472)
  *
@@ -47,7 +49,7 @@
  *   POST /api/component-preview { prompt, selection | context, pagePath? } → { preview }
  *   GET  /api/component-preview                              → { preview | null }
  *   GET  /api/component-preview/shot/<i>/<before|after>      → image/png (usage close-up)
- *   POST /api/component-preview/keep                         → { ok: true, step, session } (held: { ok: true, needsApproval, session }, #239)
+ *   POST /api/component-preview/keep { holdForApproval? }    → { ok: true, step, session } (held, with the field: { ok: true, needsApproval, session }, #239)
  *   POST /api/component-preview/discard                      → { ok: true }
  * Keep applies the preview as one session step (409 conflict like continue, preview stays);
  * Discard removes the worktree, branch and server and never touches the working tree.
@@ -215,6 +217,16 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   } catch {
     throw new HttpError(400, "Body must be a JSON object");
   }
+}
+
+/**
+ * Visual only (#239): the client can show a held answer (`needsApproval`, no `step`) for a pick or a kept preview.
+ * A client that only reads `step` leaves it out, and a behaviour change then lands flagged instead of being held.
+ */
+function holdRequested(body: Record<string, unknown>): boolean {
+  const v = body["holdForApproval"];
+  if (v !== undefined && typeof v !== "boolean") throw new HttpError(400, `"holdForApproval" must be a boolean`);
+  return v === true;
 }
 
 function str(body: Record<string, unknown>, key: string, required = false): string | undefined {
@@ -628,6 +640,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
 
   async function postContinue(body: Record<string, unknown>) {
     const id = str(body, "id", true)!;
+    const hold = holdRequested(body);
     const picked = variants.find((v) => v.id === id);
     if (!picked) throw new HttpError(404, `No live variant "${id}". Create variants first.`);
     if (!opts.session) throw new HttpError(501, "Design sessions aren't available on this server");
@@ -643,8 +656,9 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const pickConditions = shotConditions(parseShotView(body.view), pickRoute);
     try {
       // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
+      // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
       const controls = core.readAgentControls(opts.root);
-      if (core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange)) {
+      if (hold && core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange)) {
         const needsApproval = await core.holdOption({
           session,
           variant: picked,
@@ -1011,7 +1025,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     return { preview: publicPreview(preview) };
   }
 
-  async function postPreviewKeep() {
+  async function postPreviewKeep(body: Record<string, unknown>) {
+    const hold = holdRequested(body);
     const p = preview;
     if (!p) throw new HttpError(404, "No component preview to keep. Preview an edit first.");
     if (!opts.session) throw new HttpError(501, "Design sessions aren't available on this server");
@@ -1024,8 +1039,9 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     }
     try {
       // Visual only (#239): a preview whose edit changes behaviour is held for approval, not kept (approve lands it).
+      // Only when the client says it can show the held answer: otherwise it is kept flagged, as before.
       const controls = core.readAgentControls(opts.root);
-      if (core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange)) {
+      if (hold && core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange)) {
         const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval });
         preview = undefined;
         return { ok: true, needsApproval, session: publicSession(session) };

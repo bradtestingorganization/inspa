@@ -158,7 +158,7 @@ export const continueWithOptionCommand = defineCommand({
   method: "POST",
   path: "/api/variants/continue",
   summary:
-    "Continue with this option: apply its diff as a `variant` session step and remove every option. Nothing is pushed. With Visual only on, an option that changes behaviour is held for approval instead (`needsApproval`). 404 no such option, 501 no sessions.",
+    "Continue with this option: apply its diff as a `variant` session step and remove every option. Nothing is pushed. With Visual only on and `holdForApproval`, an option that changes behaviour is held for approval instead (`needsApproval`); without it, it lands flagged. 404 no such option, 501 no sessions.",
   request: z.object({
     id: z.string().min(1),
     /** Typed on the picked tile: kept as a session note on the selected element. */
@@ -166,6 +166,11 @@ export const continueWithOptionCommand = defineCommand({
     /** Where the designer is, for the step's before/after shots. */
     route: PageRouteSchema.optional(),
     view: z.object({ width: z.number(), height: z.number(), theme: z.string().optional() }).optional(),
+    /**
+     * Visual only (#239): the client can show a held answer (`needsApproval`, no `step`). Without it, an option that
+     * changes behaviour lands as a flagged step, so a client that reads only `step` keeps working.
+     */
+    holdForApproval: z.boolean().optional(),
   }),
   response: z.union([
     z.object({
