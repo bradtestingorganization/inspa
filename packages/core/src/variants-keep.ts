@@ -1,7 +1,9 @@
 /**
  * Flow-level options, engine half (#258, the master doc's P1-2 and C06): after "Continue with this
  * option" lands one option, or a combined option (a mix of sections from several), the options that
- * lost stay as takes of one draft, marked rejected in its intent.md. The keeping itself is drafts'
+ * lost stay as explore drafts on `refs/inspa/explore/<session>`, marked Rejected, and the pick's intent
+ * record on the same ref lists every take and why it lost (master doc › Decisions › "Losing options").
+ * They never enter the working tree, the session branch or a hand-off. The keeping itself is drafts'
  * `keepRejectedOptions` (`draft-options.ts`); this module turns the live set of options into its
  * input, so it must run before `cleanupVariants` removes their branches.
  */
@@ -26,6 +28,14 @@ export interface KeepableVariant {
   summary?: string;
   headline?: string;
   combinedFrom?: string[];
+}
+
+/** A keep's own inputs: the session (whose explore ref the losers go on), the pick's name, the ask and why it won. */
+export interface KeepInput {
+  session: string;
+  name: string;
+  prompt: string;
+  why?: string;
 }
 
 /** One `combineInstruction` change line: `B: src/flow/Header.tsx: lines 3–5`. */
@@ -79,7 +89,7 @@ function flowOption(v: KeepableVariant): FlowOption | undefined {
 export function rejectedOptionsInput(
   picked: KeepableVariant,
   variants: KeepableVariant[],
-  input: { name: string; prompt: string; why?: string },
+  input: KeepInput,
 ): KeepRejectedOptionsInput | undefined {
   const mixed = picked.combinedFrom?.length ? mixParts(picked) : [];
   const listed = mixed.length ? variants.filter((v) => v.id !== picked.id) : variants;
@@ -101,18 +111,26 @@ export function rejectedOptionsInput(
     typeof pick === "string" ? o.letter.toLowerCase() !== pick.toLowerCase() : !pick.mixed.some((p) => p.letter === o.letter.toLowerCase()),
   );
   if (lost.length === 0) return undefined;
-  return { name: input.name, prompt: input.prompt, options, picked: pick, ...(input.why?.trim() ? { why: input.why.trim() } : {}) };
+  return {
+    session: input.session,
+    name: input.name,
+    prompt: input.prompt,
+    options,
+    picked: pick,
+    ...(input.why?.trim() ? { why: input.why.trim() } : {}),
+  };
 }
 
 /**
- * Keep the options that lost as draft takes (`inspa/drafts/<name>/<letter>/`). Reads the option
- * branches only; call it before they are cleaned up. Undefined when there was nothing to keep.
+ * Keep the options that lost as Rejected explore drafts on `refs/inspa/explore/<session>`. Reads the
+ * option branches only and writes nothing to the working tree; call it before they are cleaned up.
+ * Undefined when there was nothing to keep.
  */
 export async function keepRejectedVariants(
   root: string,
   picked: KeepableVariant,
   variants: KeepableVariant[],
-  input: { name: string; prompt: string; why?: string },
+  input: KeepInput,
 ): Promise<KeepRejectedOptionsResult | undefined> {
   const keep = rejectedOptionsInput(picked, variants, input);
   return keep ? keepRejectedOptions(root, keep) : undefined;

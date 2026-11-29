@@ -1,8 +1,9 @@
-// Flow-level options, engine half (#258): a pick or a mix keeps the options that lost as draft takes
-// (`keepRejectedOptions`, #232) before their branches are cleaned up.
+// Flow-level options, engine half (#258): a pick or a mix keeps the options that lost as Rejected explore drafts on
+// `refs/inspa/explore/<session>` (`keepRejectedOptions`, #594; master doc › Decisions › "Losing options") before their
+// branches are cleaned up. Nothing reaches the working tree or the session branch.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,8 @@ import { FakeAgent } from "./agent/fake.js";
 import type { EditTask } from "./agent/types.js";
 import type { DevServerStarter } from "./devserver.js";
 import type { KeepRejectedOptionsResult } from "./draft-options.js";
-import { createSession, type Session } from "./session/session.js";
+import { readPickIntent, rejectedOf } from "./explore-drafts.js";
+import { changedFiles, createSession, handEditedFiles, type Session } from "./session/session.js";
 import { cleanupVariants, continueWithVariant, createVariants, liveVariantIds, type Variant } from "./variants.js";
 import { mixParts, rejectedOptionsInput, type KeepableVariant } from "./variants-keep.js";
 
@@ -53,13 +55,14 @@ describe("mixParts (#258)", () => {
 });
 
 describe("rejectedOptionsInput (#258)", () => {
-  const input = { name: "onboarding", prompt: "Make onboarding calmer" };
+  const input = { session: "s-flow", name: "onboarding", prompt: "Make onboarding calmer" };
 
   it("a single pick lists every option with its direction and picks its letter", () => {
     const a = opt("a", { direction: { name: "Stat-first", changes: ["two cards"] } });
     const b = opt("b", { summary: "Big preview\nmore text" });
     const c = opt("c");
     expect(rejectedOptionsInput(b, [a, b, c], { ...input, why: " 3 votes to 1 " })).toEqual({
+      session: "s-flow",
       name: "onboarding",
       prompt: "Make onboarding calmer",
       options: [
@@ -138,27 +141,50 @@ describe("continueWithVariant keepRejected (#258)", () => {
 
   const make = () => createVariants({ root: repo, n: 3, slug: "summary", task, agent: new FakeAgent(), startDevServer: starter });
   const branches = () => git(repo, "branch", "--list", "inspa/*");
+  /** Nothing of the losers reaches the project: a clean status, no `inspa/`, and the pick's step is the option's own file. */
+  const nothingInTheProject = async () => {
+    expect(git(repo, "status", "--porcelain")).toBe("");
+    expect(existsSync(path.join(repo, "inspa"))).toBe(false);
+    expect(await handEditedFiles(s)).toEqual([]);
+    expect(await changedFiles(s, 0, s.cur)).toEqual(["src/App.tsx"]);
+  };
 
-  it("a single pick keeps the other options as rejected takes, then removes every branch", async () => {
+  it("a single pick keeps the other options as Rejected explore drafts on the session's ref, then removes every branch", async () => {
     const variants = await make();
     let kept: KeepRejectedOptionsResult | undefined;
-    await continueWithVariant({ session: s, variant: variants[1]!, variants, prompt: task.prompt, keepRejected: { name: "summary", done: (k) => (kept = k) } });
-    expect(kept!.takes.map((t) => [t.letter, t.verdict])).toEqual([
-      ["A", "rejected"],
-      ["B", "picked"],
-      ["C", "rejected"],
+    await continueWithVariant({
+      session: s,
+      variant: variants[1]!,
+      variants,
+      prompt: task.prompt,
+      keepRejected: { name: "summary", why: "reads best", done: (k) => (kept = k) },
+    });
+    expect(kept!.ref).toBe(`refs/inspa/explore/${s.id}`);
+    expect(git(repo, "for-each-ref", "--format=%(refname)", "refs/inspa/explore/")).toBe(`refs/inspa/explore/${s.id}`);
+    expect(kept!.takes.map((t) => [t.letter, t.verdict, t.explore])).toEqual([
+      ["A", "rejected", "summary-a"],
+      ["B", "picked", undefined],
+      ["C", "rejected", "summary-c"],
     ]);
-    expect(existsSync(path.join(repo, "inspa/drafts/summary/A/src/App.tsx"))).toBe(true);
-    expect(existsSync(path.join(repo, "inspa/drafts/summary/C/src/App.tsx"))).toBe(true);
-    expect(existsSync(path.join(repo, "inspa/drafts/summary/B"))).toBe(false);
-    const intent = await readFile(path.join(repo, "inspa/drafts/summary/intent.md"), "utf8");
-    expect(intent).toContain(task.prompt);
-    expect(intent).toMatch(/status: picked b/i);
-    expect(intent).toMatch(/A .*rejected/);
+    const losers = await rejectedOf(repo, s.id, "summary");
+    expect(losers.map((r) => [r.id, r.status, r.rejected?.option])).toEqual([
+      ["summary-a", "rejected", "A"],
+      ["summary-c", "rejected", "C"],
+    ]);
+    // The pick's intent record lists every take and why it lost.
+    const intent = (await readPickIntent(repo, s.id, "summary"))!;
+    expect(intent.asked).toBe(task.prompt);
+    expect(intent.status).toMatch(/picked b/i);
+    expect(intent.takes.map((t) => [t.letter, t.note])).toEqual([
+      ["A", "rejected · explore/summary-a"],
+      ["B", "picked, reads best"],
+      ["C", "rejected · explore/summary-c"],
+    ]);
+    await nothingInTheProject();
     expect(branches()).toBe("");
   });
 
-  it("a mix keeps only the option none of whose sections it used", async () => {
+  it("a mix records the sections it took and keeps the option it did not use on the explore ref", async () => {
     const variants = await make();
     const [a, b, c] = variants as [Variant, Variant, Variant];
     // A combined option D, built from A and C (its code is A's here: only its record matters).
@@ -177,16 +203,13 @@ describe("continueWithVariant keepRejected (#258)", () => {
       prompt: task.prompt,
       keepRejected: { name: "summary", done: (k) => (kept = k) },
     });
-    expect(kept!.takes.map((t) => [t.letter, t.verdict])).toEqual([
-      ["A", "picked"],
-      ["B", "rejected"],
-      ["C", "picked"],
-    ]);
-    expect(existsSync(path.join(repo, "inspa/drafts/summary/B/src/App.tsx"))).toBe(true);
-    expect(existsSync(path.join(repo, "inspa/drafts/summary/A"))).toBe(false);
-    const intent = await readFile(path.join(repo, "inspa/drafts/summary/intent.md"), "utf8");
-    expect(intent).toMatch(/status: picked mix/i);
-    expect(intent).toContain("App from A, Summary from C");
+    expect(kept!.takes.find((t) => t.letter === "B")).toMatchObject({ verdict: "rejected", explore: "summary-b" });
+    expect((await rejectedOf(repo, s.id, "summary")).map((r) => r.id)).toContain("summary-b");
+    const intent = (await readPickIntent(repo, s.id, "summary"))!;
+    expect(intent.status).toMatch(/picked mix/i);
+    expect(intent.takes.map((t) => t.letter)).toEqual(["A", "B", "C"]);
+    expect(intent.takes.map((t) => t.note).join("\n")).toContain("App from A, Summary from C");
+    await nothingInTheProject();
     expect(branches()).toBe("");
   });
 
@@ -202,7 +225,8 @@ describe("continueWithVariant keepRejected (#258)", () => {
     });
     expect(cp.kind).toBe("variant");
     expect(String(error)).toMatch(/Not a draft name/);
-    expect(existsSync(path.join(repo, "inspa/drafts"))).toBe(false);
+    expect(git(repo, "for-each-ref", "refs/inspa/explore/")).toBe("");
+    expect(existsSync(path.join(repo, "inspa"))).toBe(false);
     expect(branches()).toBe("");
   });
 });

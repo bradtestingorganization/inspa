@@ -5,13 +5,11 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  amendStep,
   checkpoint,
   createSession,
   diff,
   dropStep,
   goTo,
-  handEditedFiles,
   listSessions,
   loadSession,
   redo,
@@ -22,7 +20,8 @@ import {
   type Session,
 } from "./session.js";
 
-const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 // Paths with spaces and CRLF content throughout (Windows-safe, no shell).
 const CRLF = "src/my file.txt";
@@ -122,31 +121,10 @@ describe("sessions", () => {
     expect(git(repo, "rev-parse", s.ref).trim()).toBe(s.checkpoints[3].sha);
     expect(git(repo, "rev-parse", `${s.checkpoints[0].sha}^`).trim()).toBe(s.base);
     expect(s.base).toBe(before.head.trim());
-    for (let i = 1; i < 4; i++) expect(git(repo, "rev-parse", `${s.checkpoints[i].sha}^`).trim()).toBe(s.checkpoints[i - 1].sha);
+    for (let i = 1; i < 4; i++)
+      expect(git(repo, "rev-parse", `${s.checkpoints[i].sha}^`).trim()).toBe(s.checkpoints[i - 1].sha);
     expect(git(repo, "status", "--porcelain")).not.toMatch(/\.inspa/);
     expect(existsSync(join(root, ".inspa", "sessions", `${s.id}.json`))).toBe(true);
-  });
-
-  it("amendStep folds only the named paths into the current step (#258), and undo takes them away with it", async () => {
-    write(CRLF, "line one\r\nline TWO\r\nline three\r\n");
-    const cp = await checkpoint(s, { kind: "variant", summary: "Continued with option B" });
-    mkdirSync(join(root, "inspa", "drafts", "kept"), { recursive: true });
-    write("inspa/drafts/kept/intent.md", "# kept\n");
-    const original = read(SP);
-    write(SP, "a hand edit\n");
-    const amended = await amendStep(s, ["inspa/drafts/kept"]);
-    expect(amended).toMatchObject({ kind: "variant", summary: "Continued with option B" });
-    expect(amended!.sha).not.toBe(cp.sha);
-    expect(s.cur).toBe(1);
-    expect(s.checkpoints[1]!.sha).toBe(amended!.sha);
-    expect(git(repo, "rev-parse", s.ref).trim()).toBe(amended!.sha);
-    expect(git(repo, "rev-parse", `${amended!.sha}^`).trim()).toBe(s.checkpoints[0]!.sha);
-    expect((await loadSession(root, s.id)).checkpoints[1]!.sha).toBe(amended!.sha);
-    expect(await handEditedFiles(s)).toEqual([SP]);
-    expect(await amendStep(s, ["inspa/drafts/kept"])).toBeUndefined(); // nothing new
-    write(SP, original); // drop the hand edit so undo can move
-    expect(await undo(s)).toBe(true);
-    expect(existsSync(join(root, "inspa/drafts/kept"))).toBe(false);
   });
 
   it("persists a step's agent usage and loads it back; steps without one have none (#995)", async () => {

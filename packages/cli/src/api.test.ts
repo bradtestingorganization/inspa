@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { changedFiles, EditHistory, FakeAgent, handEditedFiles, undo, type DevServerStarter, type EditTask } from "@inspa/core";
+import { changedFiles, EditHistory, FakeAgent, handEditedFiles, readPickIntent, rejectedOf, type DevServerStarter, type EditTask } from "@inspa/core";
 import { createVariantsApi, type HandoffRequest, type VariantsApi } from "./api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -368,40 +368,43 @@ describe("POST /api/variants/continue (#208)", () => {
     expect(session.current()!.checkpoints).toHaveLength(1);
   }, 30_000);
 
-  it("keepRejected (#258): the options that lost stay as rejected takes of a draft, and the reply lists them", async () => {
+  it("keepRejected (#258): the options that lost stay as Rejected explore drafts, off the branch, and the reply lists them", async () => {
     await start();
     const { variants } = await create("Make the summary pop");
     const res = await post("/api/variants/continue", { id: variants[1]!.id, keepRejected: "summary", why: "reads best" });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { kept?: { dir: string; takes: { letter: string; verdict: string }[] }; keptError?: string };
+    const body = (await res.json()) as {
+      kept?: { ref: string; takes: { letter: string; verdict: string; explore?: string }[] };
+      keptError?: string;
+      draftImports?: unknown;
+    };
     expect(body.keptError).toBeUndefined();
-    expect(body.kept!.dir).toBe("inspa/drafts/summary");
-    expect(body.kept!.takes.map((t) => `${t.letter} ${t.verdict}`)).toEqual(["A rejected", "B picked", "C rejected"]);
-    expect(existsSync(path.join(repo, "inspa/drafts/summary/A/src/App.tsx"))).toBe(true);
-    expect(await readFile(path.join(repo, "inspa/drafts/summary/intent.md"), "utf8")).toContain("reads best");
-    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
-    // The takes are recorded in the pick's own step, not left as hand edits.
     const s = session.current()!;
+    expect(body.kept!.ref).toBe(`refs/inspa/explore/${s.id}`);
+    expect(body.kept!.takes.map((t) => `${t.letter} ${t.verdict}`)).toEqual(["A rejected", "B picked", "C rejected"]);
+    expect(body.draftImports).toBeUndefined();
+    expect((await rejectedOf(repo, s.id, "summary")).map((r) => [r.id, r.status])).toEqual([
+      ["summary-a", "rejected"],
+      ["summary-c", "rejected"],
+    ]);
+    const intent = (await readPickIntent(repo, s.id, "summary"))!;
+    expect(intent.takes.map((t) => `${t.letter} ${t.note}`)).toEqual([
+      "A rejected · explore/summary-a",
+      "B picked, reads best",
+      "C rejected · explore/summary-c",
+    ]);
+    // Never in the working tree, the pick's step or the session branch (master doc › Decisions › "Losing options").
+    expect(git(repo, "status", "--porcelain")).toBe("");
+    expect(existsSync(path.join(repo, "inspa"))).toBe(false);
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
     expect(s.checkpoints.map((c) => c.kind)).toEqual(["manual", "variant"]);
+    expect(await changedFiles(s, 0, 1)).toEqual(["src/App.tsx"]);
     expect(await handEditedFiles(s)).toEqual([]);
-    expect(await changedFiles(s, 0, 1)).toEqual(
-      expect.arrayContaining(["inspa/README.md", "inspa/drafts/summary/intent.md", "inspa/drafts/summary/A/src/App.tsx", "src/App.tsx"]),
-    );
-    // The agent's follow-up context is the option's change only, not the kept takes.
+    // The agent's follow-up context is the option's change only.
     expect(history.forAgent()[0]!.files).toEqual(["src/App.tsx"]);
     // So the next x3 says nothing about hand edits.
     const again = await create("Make the summary pop");
     expect(again.uncommittedNote).toBeUndefined();
-  }, 30_000);
-
-  it("keepRejected (#258): undoing the pick removes its kept takes with it", async () => {
-    await start();
-    const { variants } = await create("Make the summary pop");
-    expect((await post("/api/variants/continue", { id: variants[1]!.id, keepRejected: "summary" })).status).toBe(200);
-    const s = session.current()!;
-    expect(await undo(s)).toBe(true);
-    expect(existsSync(path.join(repo, "inspa/drafts/summary"))).toBe(false);
-    expect(await handEditedFiles(s)).toEqual([]);
   }, 30_000);
 
   it("without keepRejected a pick keeps no draft (#258)", async () => {
@@ -409,7 +412,7 @@ describe("POST /api/variants/continue (#208)", () => {
     const { variants } = await create("Make the summary pop");
     const body = (await (await post("/api/variants/continue", { id: variants[0]!.id })).json()) as Record<string, unknown>;
     expect(body["kept"]).toBeUndefined();
-    expect(existsSync(path.join(repo, "inspa/drafts"))).toBe(false);
+    expect(git(repo, "for-each-ref", "refs/inspa/explore/")).toBe("");
   }, 30_000);
 
   it("records the continued option in the chain-editing history (#207), so follow-ups carry it", async () => {

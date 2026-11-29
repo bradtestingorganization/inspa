@@ -99,7 +99,6 @@ import { frameworkDevServer } from "./devserver.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
 import { publicSession, type SessionState } from "./session-state.js";
-import { draftImportWarning, type DraftImportWarning } from "./prototypes.js";
 import { inEditRequest } from "./source-rev.js";
 
 /** What POST /api/session/handoff passes to `handoffSession()` (tests pass a mock). */
@@ -655,11 +654,11 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     // Before / after (#1369): where the designer is, when the request says (`route`, `view`).
     const pickRoute = parseRoute(body.route);
     const pickConditions = shotConditions(parseShotView(body.view), pickRoute);
-    // Flow-level options (#258): `keepRejected: true` (the session's name as the draft) or a draft name
-    // keeps the options that lost as takes of `inspa/drafts/<name>/` before they are cleaned up.
+    // Flow-level options (#258): `keepRejected: true` (the session's name as the pick's name) or a name keeps
+    // the options that lost as Rejected explore drafts on `refs/inspa/explore/<session>`, never in the tree.
     const keepName = keepRejectedName(body["keepRejected"], session.name);
     const why = str(body, "why");
-    let kept: { dir: string; takes: core.KeptTake[] } | undefined;
+    let kept: { ref: string; takes: core.KeptTake[] } | undefined;
     let keptError: string | undefined;
     try {
       // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
@@ -691,7 +690,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
                 name: keepName,
                 ...(why ? { why } : {}),
                 done: (k: core.KeepRejectedOptionsResult | undefined, e?: unknown) => {
-                  if (k) kept = { dir: k.dir, takes: k.takes };
+                  if (k) kept = { ref: k.ref, takes: k.takes };
                   if (e !== undefined) keptError = e instanceof Error ? e.message : String(e);
                 },
               },
@@ -727,17 +726,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       variants = [];
       lastPlan = undefined;
       const note = await keepPickNote(session, picked, str(body, "notes"));
-      // #392: a kept draft whose imports reach outside it, or that the app imports, is named once.
-      const draftImports: DraftImportWarning | undefined = kept && keepName ? draftImportWarning(opts.root, keepName) : undefined;
-      const summary = draftImports ? `${step.summary ?? ""}. ${draftImports.sentence}` : step.summary;
       return {
         ok: true,
-        step: { n: session.cur, kind: step.kind, prompt: step.prompt, summary },
+        step: { n: session.cur, kind: step.kind, prompt: step.prompt, summary: step.summary },
         session: publicSession(session),
         ...(note ? { note } : {}),
         ...(kept ? { kept } : {}),
         ...(keptError ? { keptError } : {}),
-        ...(draftImports ? { draftImports } : {}),
       };
     } catch (e) {
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
@@ -745,7 +740,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     }
   }
 
-  /** #258: the draft a pick keeps its losing options in: a draft name as given, or the session's name for `true`. */
+  /** #258: the pick's name its losing options are kept under: a name as given, or the session's name for `true`. */
   function keepRejectedName(raw: unknown, sessionName: string): string | undefined {
     if (typeof raw === "string" && raw.trim()) return raw.trim();
     if (raw !== true) return undefined;
