@@ -36,7 +36,16 @@ import { editRequests, hashSource, newEditRequest, splitSelectionToken, tokensAf
 import { MAX_CHECKED_BODY } from "./command-check.js";
 import { BodyTooLargeError, takeStashedBody } from "./http.js";
 
-export { hashSource, isRuntimeSession, makeSelectionToken, noteRuntimeSession, sourceMark, splitSelectionToken, STALE_SOURCE_ERROR, NO_TOKEN_ERROR } from "@inspa/core";
+export {
+  hashSource,
+  isRuntimeSession,
+  makeSelectionToken,
+  noteRuntimeSession,
+  sourceMark,
+  splitSelectionToken,
+  STALE_SOURCE_ERROR,
+  NO_TOKEN_ERROR,
+} from "@inspa/core";
 
 /** Largest file hashed. A source file a designer edits is far below it. */
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -144,7 +153,7 @@ function standIn(req: IncomingMessage, url: string): IncomingMessage & Readable 
 /** The request's URL with the tokens taken out of its query values. */
 function urlWithoutTokens(url: string, tokens: Map<string, string>, clashes: Set<string>): string {
   const at = url.indexOf("?");
-  if (at < 0 || !url.includes("#") && !url.includes("%23")) return url;
+  if (at < 0 || (!url.includes("#") && !url.includes("%23"))) return url;
   try {
     const params = new URLSearchParams(url.slice(at + 1));
     const next = new URLSearchParams();
@@ -302,7 +311,9 @@ export function guardEditRoutes(routes: readonly Route[]): Route {
  * locations in a selection it is sent come with their tokens, are resolved by the one resolver, and
  * are answered 409 the same way when they do not hold.
  */
-export function inEditRequest(handler: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>): (req: IncomingMessage, res: ServerResponse) => Promise<boolean> {
+export function inEditRequest(
+  handler: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>,
+): (req: IncomingMessage, res: ServerResponse) => Promise<boolean> {
   return (req, res) => {
     const prepared = prepare(req, res);
     const done = editRequests.run(prepared.context, () => handler(prepared.request, res));

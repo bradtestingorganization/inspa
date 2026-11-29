@@ -77,9 +77,7 @@ function decodedPath(url: URL): string | undefined {
 
 /** One line naming what the schema refused, `"name": Too small: …`. */
 export function describeIssues(error: { issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string }> }): string {
-  return error.issues
-    .map((issue) => (issue.path.length ? `"${issue.path.map(String).join(".")}": ${issue.message}` : issue.message))
-    .join("; ");
+  return error.issues.map((issue) => (issue.path.length ? `"${issue.path.map(String).join(".")}": ${issue.message}` : issue.message)).join("; ");
 }
 
 /**
