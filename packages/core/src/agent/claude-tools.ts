@@ -8,6 +8,7 @@
  */
 import { resolve } from "node:path";
 import { isFigmaReadTool } from "../figma.js";
+import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "./guest-sandbox.js";
 import { WIDER_MARKER } from "./mode.js";
 import { isInside, resolveInside } from "./paths.js";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
@@ -25,6 +26,12 @@ export const DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", 
  * read and edit tools (`SCOPED_TOOLS` in mode.ts): no new files, no project search.
  */
 export const SCOPED_DISALLOWED_TOOLS = [...DISALLOWED_TOOLS, "Write", "Glob", "Grep", "LS"];
+
+/** The `disallowedTools` of an edit run: the scoped list for a scoped run, plus the guest list for a guest's run (#240). */
+export function disallowedToolsFor(scoped: boolean, sandbox?: RunSandbox): string[] {
+  const base = scoped ? SCOPED_DISALLOWED_TOOLS : DISALLOWED_TOOLS;
+  return sandbox === "guest" ? [...new Set([...base, ...GUEST_DISALLOWED_TOOLS])] : base;
+}
 /** Tool input keys that carry a filesystem path. */
 const PATH_KEYS = ["file_path", "path", "notebook_path"] as const;
 
@@ -40,8 +47,9 @@ export interface ToolScope {
 
 /**
  * Decide whether the agent may run `toolName` with `input` inside `cwd`.
- * With `scope` (a scoped run), only its tools on its files. Pure, so it is unit-tested
- * without calling any AI.
+ * With `scope` (a scoped run), only its tools on its files. With `sandbox: "guest"` (#240), also only the
+ * guest tools, never a secret file (`guestToolRefusal`), and no Figma MCP server (it reaches the network).
+ * Pure apart from following symlinks, so it is unit-tested without calling any AI.
  */
 export function checkToolUse(
   toolName: string,
@@ -49,9 +57,15 @@ export function checkToolUse(
   cwd: string,
   figmaServer?: string,
   scope?: ToolScope,
+  sandbox?: RunSandbox,
 ): ToolDecision {
+  if (sandbox === "guest") {
+    const refusal = guestToolRefusal(toolName, input, cwd);
+    if (refusal) return { behavior: "deny", message: refusal };
+    if (toolName.startsWith("mcp__")) return { behavior: "allow", updatedInput: input }; // inspa's own read tools
+  }
   // Build from a Figma frame (#738): the project's Figma MCP server, read-only tools only.
-  if (figmaServer && isFigmaReadTool(toolName, figmaServer)) return { behavior: "allow", updatedInput: input };
+  if (figmaServer && sandbox !== "guest" && isFigmaReadTool(toolName, figmaServer)) return { behavior: "allow", updatedInput: input };
   if (scope && !scope.tools.includes(toolName)) {
     return {
       behavior: "deny",
@@ -99,6 +113,8 @@ export class EditGuard {
       stopped: () => boolean;
       figmaServer?: string | undefined;
       scope?: ToolScope | undefined;
+      /** Guest runs (#240): every tool call, also the ones that never ask for permission, goes through the guest checks. */
+      sandbox?: RunSandbox | undefined;
       /** `RunOptions.beforeWrite` (#1592): told the file of every write the guard allows, before the tool runs, and what it will leave there (#1780). */
       beforeWrite?: ((file: string, expect?: WriteExpectation) => void) | undefined;
       /** `RunOptions.afterWrite` (#1780): told when a write tool call has finished, its hooks included (its `tool_result` came back). */
@@ -110,7 +126,7 @@ export class EditGuard {
   permit(toolName: string, input: Record<string, unknown>): ToolDecision {
     // Stop (#1177): a tool call still in flight when the designer pressed Stop must not edit.
     if (this.o.stopped()) return { behavior: "deny", message: "The designer stopped this run; do not change anything." };
-    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.figmaServer, this.o.scope);
+    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.figmaServer, this.o.scope, this.o.sandbox);
     if (decision.behavior === "deny") {
       if (this.o.scope) this.refused.push(this.describe(toolName, input));
       return decision;
@@ -126,24 +142,25 @@ export class EditGuard {
 
   /**
    * The SDK's `PreToolUse` hook, which runs before every tool call (also the ones that never
-   * ask for permission, like a read inside the project). It only enforces Stop and the scoped
-   * limits; an open run is left to `permit`, exactly as before the hook existed.
+   * ask for permission, like a read inside the project). It only enforces Stop, the scoped
+   * limits and a guest's sandbox (#240: a read of `.env` inside the project never asks); an open
+   * host run is left to `permit`, exactly as before the hook existed.
    * Returns the refusal, or undefined to let the call go on to the normal permission flow.
    */
   preToolUse(toolName: string, input: Record<string, unknown>): string | undefined {
     if (this.o.stopped()) return "The designer stopped this run; do not change anything.";
-    if (!this.o.scope) {
+    if (!this.o.scope && !this.o.sandbox) {
       // #1592: also a write that never asks for permission (`permit` is then never called).
       if (WRITE_TOOLS.has(toolName) && typeof input.file_path === "string") this.announce(toolName, input, input.file_path);
       return undefined;
     }
-    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.figmaServer, this.o.scope);
+    const decision = checkToolUse(toolName, input, this.o.cwd, this.o.figmaServer, this.o.scope, this.o.sandbox);
     if (decision.behavior !== "deny") {
       // #1592: also a write the project's own settings allow without asking (`permit` is then never called).
       if (WRITE_TOOLS.has(toolName) && typeof input.file_path === "string") this.announce(toolName, input, input.file_path);
       return undefined;
     }
-    this.refused.push(this.describe(toolName, input));
+    if (this.o.scope) this.refused.push(this.describe(toolName, input));
     return decision.message;
   }
 

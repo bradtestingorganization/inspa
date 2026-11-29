@@ -75,7 +75,8 @@ export function historyStep(input: {
   component?: string;
   files: readonly string[];
   summary?: string;
-  diffs?: readonly FileDiff[];
+  /** Only `file` and `diff` are read. */
+  diffs?: readonly Pick<FileDiff, "file" | "diff">[];
 }): EditHistoryStep {
   const step: EditHistoryStep = { prompt: clip(input.prompt.trim(), MAX_TEXT), files: [...input.files] };
   if (input.src) step.src = input.src;

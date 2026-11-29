@@ -41,7 +41,7 @@ const MAX_EDIT_IMAGE_BYTES = 4 * 1024 * 1024;
 /** A dropped asset's size, decoded (core `MAX_ASSET_BYTES`). */
 const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 /** Drawn marks per edit (cli `MAX_DRAWN_MARKS`) and numbered boxes per sketch (cli `MAX_SKETCH_BLOCKS`). */
-const MAX_DRAWN_MARKS = 20;
+export const MAX_DRAWN_MARKS = 20;
 const MAX_SKETCH_BLOCKS = 200;
 
 /** How many bytes a base64 string decodes to, as the routes count them. */
