@@ -10,7 +10,7 @@
  * whose chosen app is on the recent projects list.
  */
 import "./change-app.css";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLauncher } from "../../context.js";
 import { askAgain } from "../../steps/choose-app/index.js";
 import type { LauncherScreen } from "../index.js";
@@ -36,12 +36,17 @@ const listOf = (answer: unknown): RememberedWorkspace[] => {
 function ChangeApp() {
   const { api, open, opening } = useLauncher();
   const [workspaces, setWorkspaces] = useState<RememberedWorkspace[]>([]);
+  // Whether a line is shown, set together with the list: the press listener reads it, so it is right from the
+  // moment a line is drawn, not only once an effect has run after that (#684).
+  const shown = useRef(false);
 
   // A list that cannot be read leaves the home as it is: this is a shortcut, never in the way.
   const load = useCallback(() => {
     void (async () => {
       try {
-        setWorkspaces(listOf(await api.get(ROUTE)));
+        const found = listOf(await api.get(ROUTE));
+        shown.current = found.length > 0;
+        setWorkspaces(found);
       } catch {
         /* keep what is shown */
       }
@@ -60,10 +65,12 @@ function ChangeApp() {
   }, [load, opening]);
 
   // The recent projects list is another screen's: after anything is pressed on the home (Remove from list), look again.
+  // The listener is there from arrival, before any line is drawn, so a press as a line appears is not missed (#684).
   useEffect(() => {
-    if (opening || workspaces.length === 0) return;
+    if (opening) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const pressed = () => {
+      if (!shown.current) return;
       clearTimeout(timer);
       timer = setTimeout(load, 300);
     };
@@ -72,7 +79,7 @@ function ChangeApp() {
       clearTimeout(timer);
       document.removeEventListener("click", pressed);
     };
-  }, [load, opening, workspaces.length]);
+  }, [load, opening]);
 
   // Opening the workspace's folder shows the list; `askAgain` makes that so even when that folder is itself the app in use.
   const change = (workspace: string) => {
