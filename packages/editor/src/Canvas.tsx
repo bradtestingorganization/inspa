@@ -28,6 +28,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { arrowBetween, chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
+import { BuildBanner } from "./frames/BuildBanner.js";
 import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled } from "./overlay/selection.js";
@@ -148,6 +149,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         </LodProvider>
       </div>
       <OverlayLayer />
+      <BuildBanner />
       <EmptyCanvas />
       <Navigator onFit={personFit} onInput={personInput} canvas={root} />
     </div>

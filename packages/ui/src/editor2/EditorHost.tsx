@@ -48,6 +48,7 @@ import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostFrames } from "./hostFrames.js";
+import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
 import { homeCommands } from "./homeHost.js";
@@ -283,6 +284,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   );
 
   const frames = useHostFrames(api, doc);
+  useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
   const runs = useHostRuns(api, store);
