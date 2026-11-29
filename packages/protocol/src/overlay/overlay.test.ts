@@ -30,6 +30,8 @@ import {
   RoutesToUiMessageSchema,
   SelectionToOverlayMessageSchema,
   SelectionToUiMessageSchema,
+  StateRecipeToOverlayMessageSchema,
+  StateRecipeToUiMessageSchema,
   StatesToOverlayMessageSchema,
   StylesToOverlayMessageSchema,
   StylesToUiMessageSchema,
@@ -88,7 +90,7 @@ interface Family {
   invalid: object;
 }
 
-/** One valid and one invalid example per message family and direction (17 families). */
+/** One valid and one invalid example per message family and direction (18 families). */
 const toUi: Family[] = [
   {
     name: "core",
@@ -262,6 +264,23 @@ const toUi: Family[] = [
     valid: { type: "inspa:frame-error", version, message: "TypeError: items is undefined", stack: "", source: { file: "src/A.tsx", line: 3 } },
     invalid: { type: "inspa:frame-error", version, stack: "" },
   },
+  {
+    name: "state-recipe",
+    schema: StateRecipeToUiMessageSchema,
+    valid: {
+      type: "inspa:state-captured",
+      version,
+      id: "c1",
+      ok: true,
+      recipe: {
+        route: "/invoices",
+        state: "default",
+        steps: [{ action: "click", target: { selector: "[data-testid=new-invoice]", src: "src/Invoices.tsx:12:5" } }],
+      },
+      title: "New invoice",
+    },
+    invalid: { type: "inspa:state-captured", version, id: "c1", ok: true },
+  },
 ];
 
 const toOverlay: Family[] = [
@@ -384,6 +403,21 @@ const toOverlay: Family[] = [
     schema: DrawToOverlayMessageSchema,
     valid: { type: "inspa:get-boxes", version, requestId: "r1" },
     invalid: { type: "inspa:get-boxes", version, requestId: 1 },
+  },
+  {
+    name: "state-recipe",
+    schema: StateRecipeToOverlayMessageSchema,
+    valid: {
+      type: "inspa:restore-state",
+      version,
+      id: "r1",
+      recipe: {
+        route: "/invoices",
+        state: "default",
+        steps: [{ action: "click", target: { selector: "[data-testid=new-invoice]", src: "src/Invoices.tsx:12:5" } }],
+      },
+    },
+    invalid: { type: "inspa:restore-state", version, id: "r1", recipe: { route: "invoices", state: null, steps: [] } },
   },
 ];
 
