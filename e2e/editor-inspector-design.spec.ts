@@ -166,6 +166,25 @@ test("IN-8, IN-10: Type shows the size, line height, weight and case; Border, ra
   await expect(page.getByTestId("editor-field-radius")).toBeHidden();
 });
 
+test("IN-13, IN-14: the token is a pill; a click on it opens the picker, Esc closes it and the field keeps its focus", async ({ page }) => {
+  await open(page);
+  await clickPill(page, "s1", 0);
+  const fill = page.getByTestId("editor-field-fill").getByRole("textbox", { name: "Fill" });
+  await expect(fill).toHaveValue(/^--color-/, { timeout: 15_000 });
+  const value = await fill.inputValue();
+  await fill.click();
+  const picker = page.getByTestId("editor-tokpick");
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("combobox", { name: "Search tokens" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(fill).toBeFocused();
+  await expect(fill).toHaveValue(value);
+  // Once the field has focus, a click edits the text in place.
+  await fill.click();
+  await expect(picker).toBeHidden();
+});
+
 test("IN-14: ⌥-click Fill opens the token picker; 'dang' lists the danger tokens with uses; ↓ previews; ↵ writes the token", async ({ page }) => {
   await open(page);
   await clickPill(page, "s1", 0);
