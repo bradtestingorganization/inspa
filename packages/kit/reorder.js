@@ -96,6 +96,8 @@ export function createReorder(list, options) {
    */
   function settle(before, moved, done) {
     raf(() => {
+      // A new drag lifted before this frame: it owns every item's transform now (lift() cleared the old state).
+      if (drag?.lifted) return;
       const ms = duration();
       let last = /** @type {Animation | null} */ (null);
       for (const el of before.keys()) {
@@ -132,6 +134,8 @@ export function createReorder(list, options) {
 
   function lift() {
     const d = /** @type {NonNullable<typeof drag>} */ (drag);
+    // A drop or Esc may still be settling: drop its lift so only this item is lifted.
+    for (const it of d.all) it.removeAttribute("data-lifted");
     for (const it of d.all) {
       running.get(it)?.cancel();
       running.delete(it);
@@ -213,6 +217,8 @@ export function createReorder(list, options) {
       say(announce(d.to, d.all.length, d.el));
     }
     settle(before, d.el, () => {
+      // Lifting again cancels this settle (its `finished` rejects): leave the new lift's attributes alone.
+      if (drag?.lifted) return;
       d.el.removeAttribute("data-lifted");
       list.removeAttribute("data-reordering");
       list.style.removeProperty("--reorder-gap");

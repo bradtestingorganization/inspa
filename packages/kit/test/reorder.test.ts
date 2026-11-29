@@ -136,6 +136,22 @@ describe("createReorder (#298)", () => {
     expect(one.hasAttribute("data-lifted")).toBe(false);
   });
 
+  it("a second drag started while the drop still settles keeps its lift", async () => {
+    const { list, items, destroy } = setup();
+    cleanup = destroy;
+    const [one] = items as [HTMLElement];
+    pointer(one, "pointerdown", 15);
+    pointer(window, "pointermove", 50);
+    pointer(window, "pointerup", 50);
+    pointer(one, "pointerdown", 15);
+    pointer(window, "pointermove", 25);
+    await frame();
+    await frame();
+    expect(one.hasAttribute("data-lifted")).toBe(true);
+    expect(list.hasAttribute("data-reordering")).toBe(true);
+    expect(one.style.transform).toBe("translate(0px, 10px)");
+  });
+
   it("a press that does not travel is a click, not a drag", () => {
     const { items, moves, destroy } = setup();
     cleanup = destroy;
