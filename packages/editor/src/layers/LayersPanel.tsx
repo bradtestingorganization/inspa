@@ -32,10 +32,7 @@ import { flatten, markParts, nodeOfRef, pathTo, refOfNode, rowName, rowText, sea
 export const TREE_TIMEOUT_MS = 4000;
 const SKELETON = ["52%", "40%", "60%", "46%", "36%"];
 
-type TreeState =
-  | { status: "loading" }
-  | { status: "error" }
-  | { status: "ready"; nodes: LayerNode[]; truncated: boolean };
+type TreeState = { status: "loading" } | { status: "error" } | { status: "ready"; nodes: LayerNode[]; truncated: boolean };
 
 /** The overlay store's link for this window, kept current. */
 function useOverlayLink(): OverlayLink | null {

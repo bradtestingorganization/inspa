@@ -64,11 +64,7 @@ export function pathTo(nodes: readonly LayerNode[], id: string): string[] | null
 }
 
 /** The rows to draw: open nodes show their children. With `keep`, only those ids show (a search) and all are open. */
-export function flatten(
-  nodes: readonly LayerNode[],
-  open: ReadonlySet<string>,
-  search?: { keep: ReadonlySet<string>; hits: ReadonlySet<string> },
-): LayerRow[] {
+export function flatten(nodes: readonly LayerNode[], open: ReadonlySet<string>, search?: { keep: ReadonlySet<string>; hits: ReadonlySet<string> }): LayerRow[] {
   const rows: LayerRow[] = [];
   const go = (list: readonly LayerNode[], depth: number, parentId: string | null) => {
     for (const n of list) {
