@@ -13,6 +13,8 @@
  *   keeps the preview live), then removes the worktree, branch and server.
  * - {@link discardComponentPreview} removes the worktree, branch and server. The main
  *   working tree is never touched.
+ * - {@link holdComponentPreview} (Visual only, #239): a preview that changes behaviour is held for
+ *   approval instead of kept, then removed.
  */
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
@@ -21,7 +23,10 @@ import type { DevServerStarter } from "./devserver.js";
 import { playwrightScreenshotter, type Screenshotter, type ScreenshotRequest } from "./handoff.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { shortError } from "./screenshot-browser.js";
-import { applyStep, type Checkpoint, type Session } from "./session/session.js";
+import type { AskFirstRules } from "./controls.js";
+import type { NeedsApproval } from "./edit/events.js";
+import { holdBehaviourStep } from "./edit/hold-step.js";
+import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { cleanupVariants, createVariants, variantPatch, type Variant } from "./variants.js";
 
 /** How many usages get before/after close-ups by default. */
@@ -220,7 +225,14 @@ export function previewSummary(p: Pick<ComponentPreview, "component" | "usages">
 export async function keepComponentPreview(opts: KeepPreviewOptions): Promise<Checkpoint> {
   const { session, preview } = opts;
   const patch = await variantPatch(session.root, preview.variant);
-  const cp = await applyStep(session, patch, {
+  const cp = await applyStep(session, patch, previewStep(preview));
+  await discardComponentPreview({ root: session.root, preview });
+  return cp;
+}
+
+/** The `prompt` step a kept preview becomes, for {@link keepComponentPreview} and {@link holdComponentPreview}. */
+function previewStep(preview: ComponentPreview): CheckpointInput & { kind: "prompt" } {
+  return {
     kind: "prompt",
     prompt: preview.prompt,
     summary: previewSummary(preview),
@@ -229,9 +241,30 @@ export async function keepComponentPreview(opts: KeepPreviewOptions): Promise<Ch
     ...(preview.variant.agent ? { author: { agent: preview.variant.agent, ...(preview.variant.model ? { model: preview.variant.model } : {}) } } : {}),
     // Visual only (#239): a kept component edit that changes logic keeps its flag on the step, for the hand-off.
     ...(preview.variant.behaviourChange ? { behaviourChange: { reasons: [...preview.variant.behaviourChange.reasons] } } : {}),
+  };
+}
+
+/**
+ * Visual only (#239): with it on, keeping a preview whose edit changes behaviour holds it for approval (reason
+ * `"behaviour"`, `edit/hold-step.ts`) instead of applying it. The files and the session are not touched; approved
+ * (`POST /api/runs/approve`), it lands as the step {@link keepComponentPreview} would have made, with its flag. The
+ * preview is then removed. On conflict it throws `SessionConflictError`, holds nothing and keeps the preview live.
+ */
+export async function holdComponentPreview(opts: KeepPreviewOptions & { rules: AskFirstRules }): Promise<NeedsApproval> {
+  const { session, preview } = opts;
+  const behaviourChange = preview.variant.behaviourChange;
+  if (!behaviourChange) throw new Error("Only a preview that changes behaviour is held.");
+  const held = await holdBehaviourStep({
+    root: session.root,
+    patch: await variantPatch(session.root, preview.variant),
+    files: preview.variant.changedFiles,
+    step: previewStep(preview),
+    behaviourChange,
+    rules: opts.rules,
+    idPrefix: "preview",
   });
   await discardComponentPreview({ root: session.root, preview });
-  return cp;
+  return held;
 }
 
 /** Discard: stop the preview's server, remove its worktree, branch and close-ups. Never throws. */

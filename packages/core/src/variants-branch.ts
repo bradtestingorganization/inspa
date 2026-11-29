@@ -8,6 +8,8 @@
  */
 import { execFile } from "node:child_process";
 import path from "node:path";
+import { MAX_DIFF_FILE_BYTES } from "./edit/diff.js";
+import { classifyChanges, type BehaviourChange, type FileChange } from "./guardrails/visual-only.js";
 import { SCRATCH_DIR } from "./scratch.js";
 import { VariantError, type Variant } from "./variants.js";
 
@@ -52,6 +54,9 @@ async function describeBranch(root: string, top: string, branch: string, worktre
   const baseCommit = made ? await git(root, ["rev-parse", `${tip}^`]) : tip;
   const names = await git(root, ["diff", "--name-only", "--no-renames", "--relative", baseCommit, tip, "--", "."]);
   const appDir = path.join(worktree, path.relative(top, root));
+  const changedFiles = names ? names.split("\n") : [];
+  // Visual only (#239): flagged like an option the board made, so a pick of it is held and its step flagged.
+  const behaviourChange = await branchBehaviour(root, baseCommit, tip, changedFiles).catch(() => undefined);
   return {
     id: `${m[1]}-${letter}`,
     letter,
@@ -61,11 +66,36 @@ async function describeBranch(root: string, top: string, branch: string, worktre
     appDir,
     baseRef: baseCommit,
     baseCommit,
-    changedFiles: names ? names.split("\n") : [],
+    changedFiles,
     summary: made ? subject.replace(/\s*\(Inspa option [A-Z]\)$/, "") : "",
     outsideScope: [],
     diffs: [],
+    ...(behaviourChange ? { behaviourChange } : {}),
   };
+}
+
+/** A file (root-relative) at `rev`: its text, null when it is not there, `too-big` past the diff limit. */
+async function blobAt(root: string, rev: string, file: string): Promise<string | null | "too-big"> {
+  const spec = `${rev}:./${file}`;
+  const size = await git(root, ["cat-file", "-s", spec]).catch(() => undefined);
+  if (size === undefined) return null;
+  if (Number(size) > MAX_DIFF_FILE_BYTES) return "too-big";
+  return git(root, ["cat-file", "blob", spec]).then(
+    (t) => t,
+    () => null,
+  );
+}
+
+/** The option's change from `base` to `tip`, read by the Visual only check; undefined when it is visual. */
+async function branchBehaviour(root: string, base: string, tip: string, files: string[]): Promise<BehaviourChange | undefined> {
+  const changes: FileChange[] = [];
+  for (const file of files) {
+    const before = await blobAt(root, base, file);
+    const after = await blobAt(root, tip, file);
+    changes.push(before === "too-big" || after === "too-big" ? { file, before: null, after: null, unread: true } : { file, before, after });
+  }
+  const verdict = classifyChanges(changes);
+  return verdict.kind === "behaviour" ? { reasons: verdict.reasons } : undefined;
 }
 
 /**
@@ -76,9 +106,7 @@ export async function variantSetFromBranch(root: string, branch: string): Promis
   const abs = path.resolve(root);
   const m = OPTION_BRANCH_RE.exec(branch);
   if (!m) throw new VariantError(`"${branch}" isn't an Inspa option branch (inspa/<slug>-<letter>).`);
-  const local = (await git(abs, ["for-each-ref", "--format=%(refname:short)", `refs/heads/inspa/${m[1]}-*`]))
-    .split("\n")
-    .filter(Boolean);
+  const local = (await git(abs, ["for-each-ref", "--format=%(refname:short)", `refs/heads/inspa/${m[1]}-*`])).split("\n").filter(Boolean);
   if (!local.includes(branch)) throw new VariantError(`No local branch "${branch}".`);
   const siblings = local.filter((b) => OPTION_BRANCH_RE.exec(b)?.[1] === m[1]).sort();
   const top = await git(abs, ["rev-parse", "--show-toplevel"]);

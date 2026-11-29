@@ -114,4 +114,15 @@ describe("pushSnapshot (local bare remote)", () => {
     await expect(pushSnapshot({ repoDir: project, remote, id: "abcd2345", files: [{ path: "../x", data: "" }] })).rejects.toThrow(/Not a snapshot file path/);
     expect(git(remote, "branch", "--list")).not.toContain("inspa-pages");
   });
+
+  it("a push the remote refuses (a hook, a protected branch) says so instead of retrying as if the branch moved", async () => {
+    const hook = path.join(remote, "hooks", "pre-receive");
+    writeFileSync(hook, "#!/bin/sh\necho 'inspa-pages is protected' >&2\nexit 1\n", { mode: 0o755 });
+    const err = await pushSnapshot({ repoDir: project, remote: "origin", id: "abcd2345", files: files("abcd2345", "2026-11-29T00:00:00.000Z") }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(PagesPushError);
+    expect((err as Error).message).toMatch(/^Couldn't push to inspa-pages: .*inspa-pages is protected/s);
+    expect((err as Error).message).not.toContain("kept moving");
+  });
 });
