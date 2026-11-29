@@ -10,8 +10,8 @@
  */
 import "@inspa/kit/canvas.css";
 import "./overlay.css";
-import type { MarkBox } from "@inspa/protocol";
-import { useEffect, useRef, useState } from "react";
+import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
@@ -49,9 +49,15 @@ function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
   return null;
 }
 
-export function OverlayLayer() {
+/**
+ * The layer, on the editor's overlay store: `store`, else the one the editor provides above the canvas (so the chrome,
+ * the inspector, reads the same selection), else its own (a canvas mounted alone, in tests).
+ */
+export function OverlayLayer({ store: storeProp }: { store?: OverlayStore } = {}) {
   const view = useViewApi();
-  const [store] = useState(() => createOverlayStore(view));
+  const provided = useContext(OverlayContext);
+  const [own] = useState(() => ((storeProp ?? provided) ? null : createOverlayStore(view)));
+  const store = (storeProp ?? provided ?? own)!;
   return (
     <OverlayContext.Provider value={store}>
       <OverlayDraw store={store} />
@@ -205,11 +211,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const origin = frameOrigin(f.src, location.href);
       if (!origin) continue;
       const bridge = createBridge(window, () => iframeOf(f.id)?.contentWindow, origin);
+      // Used on (IN-11): the page's srcs, which the overlay posts from an `inspa:note-markers` on (none to draw here).
+      const askSrcs = () => bridge.post({ type: "inspa:note-markers", version: PROTOCOL_VERSION, notes: [] });
       bridge.onMessage((m) => {
+        if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
+        if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
       });
       bridges.current.set(f.id, { src: f.src, bridge });
       trees.current.delete(f.id);
+      askSrcs();
       refresh(f.id);
     }
     for (const [id, b] of bridges.current) {
@@ -217,6 +228,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       b.bridge.close();
       bridges.current.delete(id);
       trees.current.delete(id);
+      if (!frames.some((f) => f.id === id)) store.setState((s) => ({ srcs: Object.fromEntries(Object.entries(s.srcs).filter(([k]) => k !== id)) }));
     }
     // A frame's load (capture: load does not bubble) means a new page: ask for its boxes.
     const onLoad = (e: Event) => {

@@ -94,11 +94,7 @@ export function sizeOptions(size: SizeAt, tailwind = true): ScopeOption<SizeScop
   if (size.next) {
     const base = size.name === BASE;
     const below = size.next.width - 1;
-    const prefix = tailwind
-      ? `${base ? "" : `${size.name}:`}max-${size.next.name}:`
-      : base
-        ? `max-width: ${below}px`
-        : `${size.width} to ${below}px`;
+    const prefix = tailwind ? `${base ? "" : `${size.name}:`}max-${size.next.name}:` : base ? `max-width: ${below}px` : `${size.width} to ${below}px`;
     out.push({ id: "only", label: `${size.name} only`, prefix });
   }
   return out;
