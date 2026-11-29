@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkDraftImports } from "./draft-imports.js";
 import { readIntent } from "./draft-intent.js";
 import { keepRejectedOptions, type FlowOption } from "./draft-options.js";
+import { draftTakes, nextTakeLetter } from "./draft-takes.js";
 import * as core from "./index.js";
 
 let root: string;
@@ -175,6 +176,17 @@ describe("keepRejectedOptions", () => {
       ["E", "rejected"],
       ["F", "picked, airy wins on phone"],
     ]);
+  });
+
+  it("shares draft-takes.ts's take letters: screen takes on disk are taken even with no intent line (#138)", async () => {
+    // A screen draft with takes A.tsx B.tsx C.tsx and an intent.md that lists only B.
+    for (const l of ["A", "B", "C"]) write(`inspa/drafts/onboarding/${l}.tsx`, `export default function Take${l}() { return null; }\n`);
+    write("inspa/drafts/onboarding/intent.md", "---\ndraft: onboarding\n---\n## Takes\nB  big preview\n");
+    const res = await keepRejectedOptions(root, { name: "onboarding", prompt: "Make onboarding calmer", options: opts(), picked: "b" });
+    expect(res.takes.map((t) => [t.option, t.letter])).toEqual([["a", "D"], ["b", "E"], ["c", "F"]]);
+    expect(readdirSync(path.join(root, "inspa/drafts/onboarding")).sort()).toEqual(["A.tsx", "B.tsx", "C.tsx", "D", "F", "intent.md"]);
+    expect(draftTakes(root, "onboarding")).toEqual(["A", "B", "C", "D", "E", "F"]);
+    expect(nextTakeLetter(root, "onboarding")).toBe("G");
   });
 
   it("kept files' imports resolve from their new folder and pass checkDraftImports", async () => {

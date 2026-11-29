@@ -659,6 +659,39 @@ export async function checkpointAs(s: Session, step: CheckpointInput, files: Rea
   return cp;
 }
 
+/** The session's current checkpoint is no longer the one a caller built on (#13): someone recorded a step meanwhile. */
+export class SessionMovedError extends Error {
+  constructor(
+    readonly expected: string,
+    readonly actual: string,
+  ) {
+    super(`The session moved from ${expected} to ${actual} meanwhile.`);
+    this.name = "SessionMovedError";
+  }
+}
+
+/**
+ * Record `sha`, a commit made elsewhere, as the next checkpoint after the current one (#13: a run landing on the
+ * session, fast-forwarded to its head or merged with `git merge-tree`). Nothing on disk changes: the run wrote its
+ * files in place. `parent` is the checkpoint the caller built `sha` on; when the current checkpoint is another one
+ * (a step was recorded meanwhile) it throws {@link SessionMovedError} and records nothing, so the caller can build
+ * again. Like {@link checkpoint}, after an undo this drops the redo tail.
+ */
+export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: string, parent: string): Promise<Checkpoint> {
+  const input = await credited(s.root, step);
+  const cur = shaOf(s.checkpoints, s.cur);
+  if (cur !== parent) throw new SessionMovedError(parent, cur);
+  const full = await gitText(s.root, ["rev-parse", "--verify", `${sha}^{commit}`]);
+  if (shaOf(s.checkpoints, s.cur) !== parent) throw new SessionMovedError(parent, shaOf(s.checkpoints, s.cur));
+  const n = s.cur + 1;
+  const cp: Checkpoint = { ...input, sha: full, at: new Date().toISOString() };
+  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.cur = n;
+  await git(s.root, ["update-ref", s.ref, full]);
+  await save(s);
+  return cp;
+}
+
 /**
  * Add to the timing of the step checkpointed at `at` (#1372): what is only known after the
  * step exists, i.e. when Inspa finished and when the app's hot reload was seen. The step is

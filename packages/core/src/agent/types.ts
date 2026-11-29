@@ -147,6 +147,12 @@ export interface EditTask {
    */
   history?: EditHistoryStep[];
   /**
+   * Follow up on a run (#197): the run this one follows (its parent's id, the parent edit's `jobId`). `history` then
+   * holds the parent as `followUpHistory` builds it. A warm Claude session that ran the parent itself already has it
+   * in its conversation, so it leaves `history` out; every other adapter (and a fresh warm session) sends it.
+   */
+  followsRun?: string;
+  /**
    * Reference images (#269): screenshots or mocks the designer attached to this prompt,
    * as visual context for this one edit. Never written to the project.
    */
@@ -309,6 +315,11 @@ export interface RunOptions {
    * text after the expected one is that tool call's (its hooks rewriting the file), not someone else's.
    */
   afterWrite?: (file: string) => void;
+  /**
+   * Follow up on a run (#197): this run's id (the edit's `jobId`), so a warm Claude session can tell which runs it
+   * served and a later follow-up to one of them (`EditTask.followsRun`) continues the same conversation.
+   */
+  runId?: string;
 }
 
 /**

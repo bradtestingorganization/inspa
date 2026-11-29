@@ -8,7 +8,7 @@
  *   the common pick) and one for "Review directions first" (planning). Each is a list with a one-line
  *   hint plus a free-text custom id; options and planning can follow the single-edit model.
  *   `INSPA_MODEL` / `INSPA_OPTIONS_MODEL` / `INSPA_PLAN_MODEL` override them.
- *
+ * - **Editor** (#312): New editor, the E00 shell (@inspa/editor), kept in this browser (editor2/flag.ts).
  * - **Appearance** (#249): Canvas Warm / Neutral (appearance/CanvasToneControl.tsx, kit/appearance.ts). It needs no
  *   server, so it shows while the agent settings load; it is saved per viewer in the browser, not in settings.json.
  *
@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AgentSettingsInfo, AgentSettingsPatch, InspaApi } from "./api.js";
 import type { Command } from "./commands.js";
 import { CanvasToneControl } from "./appearance/CanvasToneControl.js";
+import { NewEditorSetting } from "./editor2/NewEditorSetting.js";
 
 /** `48s`, `2m 05s`; under a second rounds up to `1s` (0 = `0s`). */
 export function formatElapsed(ms: number): string {
@@ -230,6 +231,7 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
             </p>
           </>
         )}
+        <NewEditorSetting />
         {error && (
           <p className="ip-tile-error" role="alert" data-testid="settings-error">
             {error}

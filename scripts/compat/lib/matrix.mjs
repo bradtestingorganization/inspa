@@ -169,7 +169,8 @@ export function budgetFor(cfg, id) {
 export const AFFECTED_RULES = [
   { name: "the compat harness", test: (p) => p.startsWith("scripts/compat/"), cell: () => true },
   { name: "the proxy", test: (p) => p.startsWith("packages/cli/src/proxy/"), cell: (c) => c.via === "proxy" },
-  { name: "the runtime source lookup", test: (p) => p.includes("/overlay/runtime-source/"), cell: (c) => c.via === "proxy" },
+  // packages/overlay/src/runtime-source/ since #140; the old packages/vite-plugin/src/overlay/runtime-source/ still matches.
+  { name: "the runtime source lookup", test: (p) => p.includes("/overlay/runtime-source/") || p.startsWith("packages/overlay/src/runtime-source/"), cell: (c) => c.via === "proxy" },
   { name: "the Next package", test: (p) => p.startsWith("packages/next/"), cell: (c) => c.framework === "next" },
 ];
 

@@ -380,7 +380,7 @@ export function SessionHandoffSheet({
                   <label key={s.n} className="ip-sheet-step" data-testid={`handoff-step-${s.n}`}>
                     <input type="checkbox" checked={!unticked.has(s.n)} onChange={() => toggle(s.n)} />
                     <span>
-                      <span className="ip-sheet-step-n">{s.n}.</span> {stepTitle(s)}
+                      <span className="ip-sheet-step-n">{s.n}.</span> {stepTitle(s, { filePaths })}
                       {chip && <code className="ip-chip ip-sheet-chip">{chip}</code>}
                     </span>
                   </label>

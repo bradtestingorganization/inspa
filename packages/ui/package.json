@@ -30,6 +30,7 @@
   "devDependencies": {
     "@base-ui/react": "1.9.0",
     "@fontsource/geist-pixel": "^5.3.0",
+    "@inspa/editor": "0.2.0",
     "@inspa/kit": "0.2.0",
     "@inspa/protocol": "0.2.0",
     "@inspa/vite-plugin": "0.2.0",
