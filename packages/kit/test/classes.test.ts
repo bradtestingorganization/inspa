@@ -1,7 +1,8 @@
 // One kit class, one sheet (#563): a `.v-` class's base rule (the bare `.v-name { ... }` selector) is defined in one kit
 // stylesheet only. The editor loads every kit sheet at once, so a name two sheets both define gets both looks: rail.css's
 // 9 px Layers glyph box (.v-kind) clipped composer.css's @ list tag, which had the same name (#717, #313). The @ list's
-// tag is now .v-tag and the share popover's link rows are .v-link-kind; .v-kind is the Layers glyph only.
+// tag is now .v-tag and the share popover's link rows are .v-link-kind; .v-kind is the Layers glyph only. The
+// inspector's empty line is .v-insp-empty, so .v-empty is FR-3's no-data card in options.css only.
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { kit, read } from "./css";
@@ -15,7 +16,6 @@ const SHARED: Record<string, string> = {
   ".v-stepn": "pre-existing: connectors.css and rail.css, to check on #563",
   ".v-acts": "pre-existing: connectors.css and inspector.css (same flex row of actions), to check on #563",
   ".v-note": "pre-existing: connectors.css (canvas sticky note) and inspector.css (muted note), to check on #563",
-  ".v-empty": "pre-existing: inspector.css and options.css, to check on #563",
   ".v-av": "pre-existing: rail.css and shell.css (avatar), to check on #563",
 };
 
@@ -54,5 +54,10 @@ describe("kit class names (#563)", () => {
     expect(owners.get(".v-kind")).toEqual(["rail.css"]);
     expect(owners.get(".v-tag")).toEqual(["composer.css"]);
     expect(owners.get(".v-link-kind")).toEqual(["surfaces.css"]);
+  });
+
+  it(".v-empty is the frame's no-data card only (options.css); the inspector's pinned-open line is .v-insp-empty", () => {
+    expect(owners.get(".v-empty")).toEqual(["options.css"]);
+    expect(owners.get(".v-insp-empty")).toEqual(["inspector.css"]);
   });
 });
