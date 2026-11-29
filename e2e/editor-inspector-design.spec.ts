@@ -44,6 +44,9 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+// Polish evidence (INSPA_POLISH_DIR): a video of every test, the token picker's among them.
+if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
+
 const inspector = (page: Page) => page.getByTestId("editor-inspector");
 
 async function open(page: Page) {
