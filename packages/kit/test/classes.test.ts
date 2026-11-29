@@ -37,7 +37,7 @@ describe("kit class names (#563)", () => {
 
   it("reads the kit's sheets", () => {
     expect(sheets).toEqual(expect.arrayContaining(["rail.css", "composer.css", "surfaces.css"]));
-    expect(owners.get(".v-kind")).toBeDefined();
+    expect(owners.get(".v-tag")).toBeDefined();
   });
 
   it("defines each .v- class's base rule in one sheet, outside the allow-list", () => {
@@ -50,8 +50,9 @@ describe("kit class names (#563)", () => {
     expect(stale).toEqual([]);
   });
 
-  it(".v-kind is the Layers glyph only (rail.css); the @ list tag is .v-tag, the share link rows .v-link-kind", () => {
-    expect(owners.get(".v-kind")).toEqual(["rail.css"]);
+  it(".v-kind is the Layers glyph only (rail.css, scoped to its panel, #748); the @ list tag is .v-tag, the share link rows .v-link-kind", () => {
+    expect(owners.get(".v-kind")).toBeUndefined();
+    expect(sheets.filter((f) => /\.v-kind\s*\{/.test(read(f)))).toEqual(["rail.css"]);
     expect(owners.get(".v-tag")).toEqual(["composer.css"]);
     expect(owners.get(".v-link-kind")).toEqual(["surfaces.css"]);
   });
