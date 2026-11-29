@@ -1,0 +1,56 @@
+/**
+ * The frame menu's host half (FR-11, #560): the `FrameCommands` slots the v2 editor's frame menu calls, added on top
+ * of `useHostFrames`'s.
+ *
+ * - `copyUrl`: the frame's page URL (the `src` the host built for its route) on the clipboard.
+ * - `reload`: this frame only. The app is on its own origin, so the host never reaches into the frame's window: it
+ *   sets the iframe's `src` again, which loads the page afresh in that one frame.
+ *
+ * The other rows (Open in Chrome, Compare with main, Duplicate as draft, Lock from agents, Remove from canvas, Make it
+ * real) have no host path here yet, so the menu shows them disabled with the "Coming in the new editor" tooltip.
+ */
+import type { DocStore, FrameCommands, FramesProp } from "@inspa/editor";
+import { useMemo } from "react";
+
+/** The live page of frame `id` in `root`, if it has one now. */
+export function frameIframe(root: ParentNode, id: string): HTMLIFrameElement | null {
+  return root.querySelector<HTMLIFrameElement>(`[data-frame="${CSS.escape(id)}"] iframe`);
+}
+
+/** Load frame `id`'s page again in its own iframe; false when it has none. */
+export function reloadFrame(root: ParentNode, id: string): boolean {
+  const el = frameIframe(root, id);
+  if (!el) return false;
+  const src = el.getAttribute("src");
+  if (!src) return false;
+  el.setAttribute("src", src);
+  return true;
+}
+
+export function frameMenuCommands(doc: DocStore, clipboard: Pick<Clipboard, "writeText"> | undefined, root: ParentNode): FrameCommands {
+  return {
+    ...(clipboard
+      ? {
+          copyUrl: (id: string) => {
+            const src = doc.getState().frames.find((f) => f.id === id)?.src;
+            if (src) void clipboard.writeText(src).catch(() => undefined);
+          },
+        }
+      : {}),
+    reload: (id: string) => void reloadFrame(root, id),
+  };
+}
+
+/** `frames` with the frame menu's slots merged into its commands. */
+export function useHostFrameMenu(frames: FramesProp, doc: DocStore): FramesProp {
+  return useMemo(
+    () => ({
+      ...frames,
+      commands: {
+        ...frames.commands,
+        ...frameMenuCommands(doc, typeof navigator !== "undefined" ? navigator.clipboard : undefined, document),
+      },
+    }),
+    [frames, doc],
+  );
+}
