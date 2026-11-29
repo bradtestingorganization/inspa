@@ -41,6 +41,7 @@
       "default": "./reorder.js"
     },
     "./fidelity.css": "./fidelity.css",
+    "./options.css": "./options.css",
     "./fidelity": {
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
@@ -80,6 +81,7 @@
     "reorder.js",
     "reorder.d.ts",
     "fidelity.css",
+    "options.css",
     "fidelity.js",
     "fidelity.d.ts",
     "follow.js",
