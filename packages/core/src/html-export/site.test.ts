@@ -115,19 +115,73 @@ describe("collectSite on the HTML/CSS template", () => {
     expect(css).toContain('url("data:image/png;base64,AA")');
   });
 
-  it("leaves out dotted files, partials, inspa folders and anything outside the site folders", () => {
+  it("leaves out dotted files, partials, inspa folders, project metadata and links out of the project", () => {
     const dir = templateProject(tmp);
     writeFileSync(path.join(dir, "notes.txt"), "x");
     symlinkSync(tmpdir(), path.join(dir, "assets-out"));
     mkdirSync(path.join(dir, "assets"));
     symlinkSync(path.join(tmp), path.join(dir, "assets", "up"));
     const paths = collectSite(dir).map((f) => f.path);
+    expect(paths).toContain("notes.txt"); // a file outside the template's folders still ships
     for (const p of paths) {
       expect(p).not.toMatch(/(^|\/)\./);
       expect(p).not.toMatch(/^(inspa|handoffs|components|node_modules)\//);
-      expect(p).not.toMatch(/^(inspa-handoff\.json|README\.md|package\.json|notes\.txt)$/);
-      expect(p).not.toMatch(/^assets\/up/);
+      expect(p).not.toMatch(/^(inspa-handoff\.json|README\.md|package\.json)$/);
+      expect(p).not.toMatch(/^assets\/up|^assets-out/);
     }
+  });
+
+  it("ships every file a page needs wherever it sits: a root styles.css, a sections/ partial, an img/ asset (C07)", () => {
+    const dir = path.join(tmp, "c07");
+    const put = (rel: string, data: string | Buffer) => {
+      mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      writeFileSync(path.join(dir, rel), data);
+    };
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3]);
+    put(
+      "index.html",
+      '<!doctype html><html><head><link rel="stylesheet" href="styles.css"><script src="js/app.js"></script></head>' +
+        '<body><html-include src="sections/site-header.html" data-title="Juniper"></html-include><img src="img/hero.png" alt=""></body></html>',
+    );
+    put("styles.css", "body { background: url(img/hero.png) #fafafa; }");
+    put("sections/site-header.html", '<header class="site-header"><img src="/img/logo.png" alt="">{{title}}</header>');
+    put("img/hero.png", png);
+    put("img/logo.png", png);
+    put("js/app.js", "document.body.dataset.app = 'ok';");
+    put("hero.png", png);
+    const warnings: string[] = [];
+    const files = collectSite(dir, { warnings });
+    expect(files.map((f) => f.path)).toEqual(["hero.png", "img/hero.png", "img/logo.png", "index.html", "js/app.js", "styles.css"]);
+    expect(warnings).toEqual([]);
+    expect(files.find((f) => f.path === "img/hero.png")!.data.equals(png)).toBe(true);
+    const index = text(files, "index.html");
+    expect(index).toContain('<header class="site-header"><img src="img/logo.png" alt="">Juniper</header>');
+    expect(index).not.toContain("html-include");
+    // Every reference the page and its stylesheet make resolves to a shipped file.
+    const shipped = new Set(files.map((f) => f.path));
+    for (const ref of [...index.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]!)) expect(shipped).toContain(resolveRef("index.html", ref));
+    expect(shipped).toContain(resolveRef("styles.css", "img/hero.png"));
+  });
+
+  it("warns about every reference to a file it leaves out on purpose", () => {
+    const dir = templateProject(tmp);
+    writeFileSync(
+      path.join(dir, "about.html"),
+      '<!doctype html><html><body><a href="README.md">readme</a> <a href="components/button.html">btn</a>' +
+        '<img src="inspa/shot.png"><script src="scripts/include.js"></script><a href="nope.html">gone</a></body></html>',
+    );
+    writeFileSync(path.join(dir, "inspa", "shot.png"), "x");
+    writeFileSync(path.join(dir, "styles", "extra.css"), "a { background: url(../.secret/bg.png) }");
+    mkdirSync(path.join(dir, ".secret"));
+    writeFileSync(path.join(dir, ".secret", "bg.png"), "x");
+    const warnings: string[] = [];
+    collectSite(dir, { warnings });
+    expect(warnings).toEqual([
+      "about.html: README.md is left out of the export (project metadata)",
+      "about.html: components/button.html is left out of the export (a partial)",
+      "about.html: inspa/shot.png is left out of the export (inspa's own files)",
+      "styles/extra.css: ../.secret/bg.png is left out of the export (a dotted name)",
+    ]);
   });
 
   it("ships user scripts but not the include runtime", () => {

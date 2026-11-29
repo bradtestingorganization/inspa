@@ -1,4 +1,5 @@
-// Playwright project `html-export` (derived from this file, see e2e/projects.mjs): Export → Zip of an HTML/CSS project
+// Playwright project `html-export` with `--project html-export`, else part of the shared `e2e` project (see
+// e2e/projects.mjs): Export → Zip of an HTML/CSS project
 // (#301, P2-5): a project made from templates/html-css is exported, the zip is unzipped, and every page opens from
 // file:// with no failed request, its styles applied, every partial in place and no include runtime left; the zip
 // holds nothing from .inspa/, inspa/, handoffs/ or components/. Starts no inspa and no server; exports with the built

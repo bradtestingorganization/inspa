@@ -9,9 +9,15 @@
  *   no value becomes empty; partials may include partials; `src` resolves against the page). The include runtime's
  *   `<script>` is dropped from the page, since nothing is left for it to do (and a module script never runs from
  *   `file://`);
- * - everything under `styles/`, `assets/` and `scripts/` (but the include runtime itself);
- * - nothing else: no partials, no `.inspa/`, `inspa/`, `handoffs/`, `node_modules/`, `inspa-handoff.json`, README,
- *   `package.json`, and no dotted file or folder anywhere (`.git`, `.env`, `.DS_Store`).
+ * - every other file, wherever it sits (`styles/`, `assets/`, a root `styles.css` and `hero.png`, `css/`, `img/`,
+ *   `js/`, ...), as it is but for stylesheets, whose links are rewritten;
+ * - except what never ships: partials, the include runtime (any script that defines `<html-include>`), the
+ *   top-level `.inspa/`, `inspa/`, `handoffs/`, `inspa-handoff.json`, README and `package.json`/`package-lock.json`,
+ *   any `node_modules/`, and any dotted file or folder (`.git`, `.env`, `.DS_Store`).
+ *
+ * When a shipped page or stylesheet references a project file that is left out on purpose (a link to a partial, to
+ * `README.md`, to something under `inspa/` or a dotted folder), the reference is listed in `warnings`, since it will
+ * not resolve in the export.
  *
  * Links are made relative: a root-absolute reference (`/styles/base.css`, `/assets/logo.svg`, `/pricing.html`, `/`)
  * in a page's `href`/`src`/`srcset`/`poster`/`action`, or in a `url(...)`/`@import` of a stylesheet or a page's own
@@ -30,14 +36,17 @@ export interface SiteFile {
 }
 
 export interface CollectSiteOptions {
-  /** Gets one line per problem the browser would also show (a missing partial, an include loop). */
+  /**
+   * Gets one line per problem: what the browser would also show (a missing partial, an include loop), and every
+   * reference from a shipped file to a project file the export leaves out.
+   */
   warnings?: string[];
 }
 
-/** Folders whose files ship as they are (stylesheets get their links rewritten). */
-export const SITE_DIRS = ["styles", "assets", "scripts"] as const;
-/** Top-level names that never ship, besides any dotted name and partials. */
+/** Top-level names that never ship (inspa's own files), besides any dotted name, `node_modules` and partials. */
 export const NEVER_SHIPPED = ["inspa", "handoffs", "node_modules", "inspa-handoff.json"] as const;
+/** Top-level project metadata that never ships. */
+const PROJECT_METADATA = /^(readme(\.[^/]*)?|package\.json|package-lock\.json)$/i;
 
 const PAGE_EXT = /\.html?$/i;
 const MAX_INCLUDE_DEPTH = 16;
@@ -196,7 +205,7 @@ interface Found {
   abs: string;
 }
 
-/** Every regular file under `root` that may ship (dotted names and {@link NEVER_SHIPPED} skipped), in path order. */
+/** Every regular file under `root` but dotted names, `node_modules` and {@link NEVER_SHIPPED}, in path order. */
 function walk(root: string): Found[] {
   const out: Found[] = [];
   const visit = (dir: string, rel: string) => {
@@ -239,22 +248,83 @@ export function collectSite(dir: string, opts: CollectSiteOptions = {}): SiteFil
     }
     return t;
   };
-  const inSiteDir = (rel: string) => (SITE_DIRS as readonly string[]).includes(rel.split("/")[0]!) && rel.includes("/");
-
-  const runtimes = new Set(found.filter((f) => inSiteDir(f.rel) && /\.m?js$/i.test(f.rel) && isIncludeRuntime(readText(f.rel)!)).map((f) => f.rel));
+  const runtimes = new Set(found.filter((f) => /\.m?js$/i.test(f.rel) && isIncludeRuntime(readText(f.rel)!)).map((f) => f.rel));
+  const partials = new Set<string>();
 
   const files: SiteFile[] = [];
   for (const { rel, abs } of found) {
     if (PAGE_EXT.test(rel)) {
       const html = readText(rel)!;
-      if (!isPage(html)) continue; // a partial: inlined into the pages that use it
+      if (!isPage(html)) {
+        partials.add(rel); // inlined into the pages that use it
+        continue;
+      }
       const inlined = inlineIncludes(html, rel, readText, warnings);
       files.push({ path: rel, data: Buffer.from(relativizeHtml(dropScripts(inlined, rel, runtimes), rel), "utf8") });
       continue;
     }
-    if (!inSiteDir(rel) || runtimes.has(rel)) continue;
+    if (runtimes.has(rel) || excludedByName(rel)) continue;
     if (/\.css$/i.test(rel)) files.push({ path: rel, data: Buffer.from(relativizeCss(readText(rel)!, rel), "utf8") });
     else files.push({ path: rel, data: readFileSync(abs) });
   }
+
+  // A shipped page or stylesheet that points at a project file the export leaves out: that link breaks in the export.
+  const shipped = new Set(files.map((f) => f.path));
+  const leftOut = (rel: string): string | null => {
+    if (partials.has(rel)) return "a partial";
+    if (runtimes.has(rel)) return "the include runtime";
+    const why = excludedByName(rel);
+    if (!why) return null; // shipped, or no such file
+    try {
+      const real = realpathSync(path.join(root, ...rel.split("/")));
+      return real.startsWith(root + path.sep) && statSync(real).isFile() ? why : null;
+    } catch {
+      return null;
+    }
+  };
+  for (const f of files) {
+    const isHtml = PAGE_EXT.test(f.path);
+    if (!isHtml && !/\.css$/i.test(f.path)) continue;
+    const content = f.data.toString("utf8");
+    const seen = new Set<string>();
+    for (const ref of isHtml ? htmlRefs(content) : cssRefs(content)) {
+      const target = resolveRef(f.path, ref);
+      if (!target || shipped.has(target) || seen.has(target)) continue;
+      seen.add(target);
+      const why = leftOut(target);
+      if (why) warnings.push(`${f.path}: ${ref.trim()} is left out of the export (${why})`);
+    }
+  }
   return files;
+}
+
+/** Why the file at project path `rel` never ships, judged by its name alone, or null. */
+function excludedByName(rel: string): string | null {
+  const parts = rel.split("/");
+  if (parts.some((p) => p.startsWith("."))) return "a dotted name";
+  if (parts.includes("node_modules")) return "dependencies";
+  if ((NEVER_SHIPPED as readonly string[]).includes(parts[0]!)) return "inspa's own files";
+  if (parts.length === 1 && PROJECT_METADATA.test(rel)) return "project metadata";
+  return null;
+}
+
+/** Every `url(...)` and `@import "..."` reference in CSS. */
+function cssRefs(css: string): string[] {
+  const refs: string[] = [];
+  for (const m of css.matchAll(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi)) refs.push(m[2]!);
+  for (const m of css.matchAll(/@import\s+(["'])([^"']*)\1/gi)) refs.push(m[2]!);
+  return refs;
+}
+
+/** Every reference in a page's URL attributes, its `srcset`s and its CSS. */
+function htmlRefs(html: string): string[] {
+  const refs = cssRefs(html);
+  for (const m of html.matchAll(URL_ATTRS)) refs.push(m[2] ?? m[3] ?? "");
+  for (const m of html.matchAll(SRCSET_ATTR)) {
+    for (const part of (m[2] ?? m[3] ?? "").split(",")) {
+      const url = part.trim().split(/\s+/)[0];
+      if (url) refs.push(url);
+    }
+  }
+  return refs;
 }
