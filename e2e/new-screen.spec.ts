@@ -13,7 +13,7 @@
 //
 // Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { expectInApp, git, killTree, makeDemoCopy, menuClick, openPanel, readText, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -158,4 +158,61 @@ test("link a prototype to another screen → hand off → promoted page files in
   // The prototype stays in its draft folder, unchanged; the app's working tree is clean.
   expect(readText(secondFile)).toContain(`/__inspa/proto/${first}`);
   expect(git(tmp, "status", "--porcelain")).toBe("?? inspa/");
+});
+
+test("one take by default, x3 adds B and C in the same draft folder, each renders at ?take=, and picking B writes status: picked B (#138)", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const slug = "welcome-screen";
+  const folder = join(tmp, "inspa", "drafts", slug);
+  const tsx = () =>
+    readdirSync(folder)
+      .filter((f) => f.endsWith(".tsx"))
+      .sort();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(inspaUrl);
+  await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+
+  // One ask: one take, A.tsx, and one screen on the canvas.
+  await newScreen(page, "Welcome screen");
+  const route = `/__inspa/proto/${slug}`;
+  await expect(page.locator(`[data-testid="canvas-screen"][data-route="${route}"]`)).toHaveCount(1, { timeout: 60_000 });
+  await expect.poll(() => existsSync(join(folder, "A.tsx")), { timeout: 30_000 }).toBe(true);
+  expect(tsx()).toEqual(["A.tsx"]);
+
+  // x3: two more-takes runs of the same ask on that draft write B.tsx and C.tsx beside A (the composer's chip is E10).
+  const api = inspaUrl.replace(/\/$/, "");
+  const headers = { "content-type": "application/json", accept: "application/json", origin: new URL(inspaUrl).origin };
+  for (const letter of ["B", "C"]) {
+    const res = await page.request.post(`${api}/api/prototypes`, { headers, data: { prompt: "Welcome screen", name: "Welcome screen", slug } });
+    const body = (await res.json()) as { prototype?: { file: string; route: string } };
+    expect(res.status(), JSON.stringify(body)).toBe(200);
+    expect(body.prototype).toMatchObject({ file: `inspa/drafts/${slug}/${letter}.tsx`, route: `${route}?take=${letter}` });
+  }
+  expect(tsx()).toEqual(["A.tsx", "B.tsx", "C.tsx"]);
+
+  // Each take renders from its own hidden page on the app's dev server.
+  const src = await page.locator(`iframe[title="Screen ${route}"]`).getAttribute("src");
+  const appPage = await page.context().newPage();
+  for (const letter of ["B", "C"]) {
+    await appPage.goto(new URL(`${route}?take=${letter}`, src!).toString());
+    await expect(appPage.getByRole("heading", { level: 1, name: "Welcome screen" })).toBeVisible({ timeout: 30_000 });
+    await expect(appPage.locator("h1")).toHaveAttribute("data-inspa-src", new RegExp(`inspa/drafts/${slug}/${letter}\\.tsx:`)); // served from this take's own file
+    expect(readText(join(folder, `${letter}.tsx`))).toContain('data-inspa-edit="a"'); // the fake agent built it
+  }
+  await appPage.close();
+
+  // Pick B: intent.md says status: picked B, the others are rejected, and every take is kept.
+  const picked = await page.request.post(`${api}/api/prototypes/pick`, { headers, data: { slug, take: "B" } });
+  expect(picked.status(), await picked.text()).toBe(200);
+  const intent = readText(join(folder, "intent.md"));
+  expect(intent).toMatch(/status: picked B/);
+  expect(intent).toMatch(/^A\b.*# rejected$/m);
+  expect(intent).toMatch(/^C\b.*# rejected$/m);
+  expect(
+    readdirSync(folder)
+      .filter((f) => /^[A-Z]\.tsx$/.test(f) || f === "intent.md")
+      .sort(),
+  ).toEqual(["A.tsx", "B.tsx", "C.tsx", "intent.md"]);
 });

@@ -41,10 +41,14 @@ beforeEach(() => {
   });
 });
 
+// In the reverse order of beforeEach (#322). The stubs were made over the fake timers, so unstubbing puts the fake
+// requestAnimationFrame back; useRealTimers must come after it to put the real one back. The other way round, the
+// window kept a dead clock's requestAnimationFrame that never calls back, and the next jsdom file in the worker
+// (`isolate: false`) hung on its frames: kit reorder.test.ts failed, overlay hot-update tests timed out.
 afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function setup(reducedMotion = false) {

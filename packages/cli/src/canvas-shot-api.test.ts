@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { ScreenshotsUnavailableError } from "@inspa/core";
-import type { CanvasShotRequest } from "./canvas-shot-api.js";
+import type { CanvasShotRequest, ShotOption } from "./canvas-shot-api.js";
 import { parseShotQuery, prune, SHOT_CACHE_DIR, sourceFingerprint } from "./canvas-shot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
@@ -30,7 +30,13 @@ function project(): string {
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
 async function start(shoot: (r: CanvasShotRequest) => Promise<Buffer>, mainUrl?: string) {
-  server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:5173/", port: 0, canvasShooter: shoot, mainUrl: () => mainUrl });
+  server = await startInspaServer({
+    uiDir: fakeUi,
+    appUrl: "http://127.0.0.1:5173/",
+    port: 0,
+    canvasShooter: shoot,
+    mainUrl: () => mainUrl,
+  });
   return server;
 }
 
@@ -50,6 +56,7 @@ describe("parseShotQuery (#415)", () => {
       theme: "dark",
       scheme: null,
       branch: "main",
+      option: null,
       v: "a-1",
     });
   });
@@ -61,6 +68,8 @@ describe("parseShotQuery (#415)", () => {
     ["route=/&w=1.5&h=100", "w"],
     ["route=/&w=100&h=100&theme=<x>", "theme"],
     ["route=/&w=100&h=100&branch=dev", "branch"],
+    ["route=/&w=100&h=100&option=../b", "option"],
+    ["route=/&w=100&h=100&option=late-b&branch=main", "option"],
   ])("rejects %s", (qs, word) => {
     const r = parseShotQuery(new URLSearchParams(qs));
     expect("error" in r && r.error).toContain(word);
@@ -78,7 +87,15 @@ describe("GET /api/canvas/shot (#415)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
-    expect(calls).toEqual([{ url: "http://127.0.0.1:5173/invoices", width: 390, height: 844, theme: "dark", scheme: null }]);
+    expect(calls).toEqual([
+      {
+        url: "http://127.0.0.1:5173/invoices",
+        width: 390,
+        height: 844,
+        theme: "dark",
+        scheme: null,
+      },
+    ]);
     await (await get(s, "route=/invoices&w=390&h=844&theme=dark&v=1")).arrayBuffer();
     expect(calls).toHaveLength(1);
     // A new reload key (an edit) shoots again.
@@ -119,6 +136,62 @@ describe("GET /api/canvas/shot (#415)", () => {
     expect(((await res.json()) as { error: string }).error).toMatch(/main app/);
   });
 
+  it("shoots an option's own dev server for option=<id>, not the main app (#331)", async () => {
+    const calls: string[] = [];
+    const options: Record<string, ShotOption> = {
+      "late-b": { url: "http://127.0.0.1:6101/" },
+    };
+    server = await startInspaServer({
+      uiDir: fakeUi,
+      appUrl: "http://127.0.0.1:5173/",
+      port: 0,
+      canvasShooter: async (r) => (calls.push(r.url), PNG),
+      mainUrl: () => "http://127.0.0.1:6000/",
+      shotOption: (id) => options[id],
+    });
+    const res = await get(server, "route=/invoices&w=200&h=200&option=late-b&v=1");
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
+    expect(calls).toEqual(["http://127.0.0.1:6101/invoices"]);
+    // The same route of the project's app is another shot, of another server.
+    await (await get(server, "route=/invoices&w=200&h=200&v=1")).arrayBuffer();
+    expect(calls).toEqual(["http://127.0.0.1:6101/invoices", "http://127.0.0.1:5173/invoices"]);
+    // An option not in the current set is a 404; with branch=main, a 400.
+    const missing = await get(server, "route=/&w=200&h=200&option=late-z");
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { error: string }).error).toMatch(/option/);
+    expect((await get(server, "route=/&w=200&h=200&option=late-b&branch=main")).status).toBe(400);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("keys an option's shot by its own folder, so a rewritten option shoots again (#331)", async () => {
+    const optionDir = project();
+    let shots = 0;
+    server = await startInspaServer({
+      uiDir: fakeUi,
+      appUrl: "http://127.0.0.1:5173/",
+      port: 0,
+      projectRoot: project(),
+      canvasShooter: async () => (shots++, PNG),
+      shotOption: (id) => (id === "late-a" ? { url: "http://127.0.0.1:6102/", root: optionDir } : undefined),
+    });
+    const url = `${server.url}api/canvas/shot?route=/&w=200&h=200&option=late-a&v=0`;
+    const first = await fetch(url);
+    const etag = first.headers.get("etag")!;
+    expect(first.status).toBe(200);
+    expect((await fetch(url, { headers: { "if-none-match": etag } })).status).toBe(304);
+    expect(shots).toBe(1);
+    // A Retry rewrites the option's files: after the 1 s fingerprint memo, it is a new shot with a new ETag.
+    writeFileSync(path.join(optionDir, "src", "App.tsx"), "export const App = () => 'late';\n");
+    await new Promise((r) => setTimeout(r, 1100));
+    const changed = await fetch(url, { headers: { "if-none-match": etag } });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("etag")).not.toBe(etag);
+    expect(shots).toBe(2);
+    // Frame status (FR-8) is about the project's app only.
+    expect(server.shotTakenAt("/")).toBeUndefined();
+  });
+
   it("answers 503 when no screenshot browser can be had, and 400 for a bad query", async () => {
     const s = await start(async () => {
       throw new ScreenshotsUnavailableError("no browser");
@@ -132,7 +205,13 @@ describe("GET /api/canvas/shot (#415)", () => {
 
 describe("the shot cache on disk and in the browser (load perf)", () => {
   const startIn = async (root: string, shoot: (r: CanvasShotRequest) => Promise<Buffer>) => {
-    server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:5173/", port: 0, canvasShooter: shoot, projectRoot: root });
+    server = await startInspaServer({
+      uiDir: fakeUi,
+      appUrl: "http://127.0.0.1:5173/",
+      port: 0,
+      canvasShooter: shoot,
+      projectRoot: root,
+    });
     return server;
   };
 

@@ -4,7 +4,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { appEnv, devEnv, freePort, INSTALL_STAMP, installApp, installKey, probeRoutes, renderRealWorldReport, runCommand, startDev, stopDev, withPort } from "./compat/lib/real-world-run.mjs";
+import {
+  appEnv,
+  devEnv,
+  freePort,
+  INSTALL_STAMP,
+  installApp,
+  installKey,
+  probeRoutes,
+  renderRealWorldReport,
+  runCommand,
+  startDev,
+  stopDev,
+  withPort,
+} from "./compat/lib/real-world-run.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "compat-real-world-run-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -42,7 +55,12 @@ const alive = (pid) => {
 describe("env and port", () => {
   it("fills {port} into the dev command and env, and sets PORT", () => {
     expect(withPort("--port={port}", 4000)).toBe("--port=4000");
-    expect(devEnv(app({ env: { VITE_APP_PORT: "{port}", MOCKS: "true" } }), 4000)).toEqual({ PORT: "4000", BROWSER: "none", VITE_APP_PORT: "4000", MOCKS: "true" });
+    expect(devEnv(app({ env: { VITE_APP_PORT: "{port}", MOCKS: "true" } }), 4000)).toEqual({
+      PORT: "4000",
+      BROWSER: "none",
+      VITE_APP_PORT: "4000",
+      MOCKS: "true",
+    });
   });
 
   it("drops a coding agent's markers and the harness's NODE_ENV, unless the app sets one", () => {
@@ -73,7 +91,10 @@ describe("installApp", () => {
     });
     const first = installApp(pinned, { repoDir, appDir, run, env: { PATH: process.env.PATH } });
     expect(first).toMatchObject({ ok: true, cached: false, error: null });
-    expect(run.mock.calls.map((c) => c[0])).toEqual([["npm", "ci"], ["cp", ".env.example", ".env"]]);
+    expect(run.mock.calls.map((c) => c[0])).toEqual([
+      ["npm", "ci"],
+      ["cp", ".env.example", ".env"],
+    ]);
     expect(JSON.parse(readFileSync(join(repoDir, INSTALL_STAMP), "utf8")).key).toBe(installKey(pinned, appDir));
 
     expect(installApp(pinned, { repoDir, appDir, run }).cached).toBe(true);
@@ -177,14 +198,31 @@ describe("renderRealWorldReport", () => {
   it("has one row per app and says which frameworks have no app", () => {
     const text = renderRealWorldReport(
       [
-        { name: "ok-app", framework: "astro-react", sha: "b".repeat(40), ok: true, install: { ok: true, cached: true }, dev: { ok: true, readyMs: 2400 }, routes: [{ route: "/", ok: true }] },
-        { name: "bad-app", framework: "next-app", sha: "c".repeat(40), ok: false, error: "dev: a | b\nmore", install: { ok: true, cached: false, ms: 65_000 }, dev: { ok: false }, routes: [] },
+        {
+          name: "ok-app",
+          framework: "astro-react",
+          sha: "b".repeat(40),
+          ok: true,
+          install: { ok: true, cached: true },
+          dev: { ok: true, readyMs: 2400 },
+          routes: [{ route: "/", ok: true }],
+        },
+        {
+          name: "bad-app",
+          framework: "next-app",
+          sha: "c".repeat(40),
+          ok: false,
+          error: "dev: a | b\nmore",
+          install: { ok: true, cached: false, ms: 65_000 },
+          dev: { ok: false },
+          routes: [],
+        },
       ],
       { missing: ["next-pages"] },
     );
-    expect(text).toContain("Real-world apps: 1/2 started and rendered every route");
-    expect(text).toContain("| ok-app | astro-react | `bbbbbbbbbbbb` | cached | 2.4s | / ok | pass |");
-    expect(text).toContain("| bad-app | next-app | `cccccccccccc` | 65s | failed | - | **fail**: dev: a \\| b |");
+    expect(text).toContain("Real-world apps: 1/2 passed");
+    expect(text).toContain("| ok-app | astro-react | `bbbbbbbbbbbb` | cached | 2.4s | / ok | - | pass |");
+    expect(text).toContain("| bad-app | next-app | `cccccccccccc` | 65s | failed | - | - | **fail**: dev: a \\| b |");
     expect(text).toContain("No app yet for: next-pages");
   });
 });
