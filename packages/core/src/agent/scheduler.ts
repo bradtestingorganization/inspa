@@ -9,7 +9,7 @@
  * `refs/inspa/runs/<id>`, from the session checkpoint the run started on: that base's tree with the run's leased
  * files as they are on disk) → **land** (`landing`, one run at a time: fast-forward the session to the run's head
  * when the session has not moved since the run's base, else a three-way merge ({@link threeWay}: `git merge-tree`, or `read-tree -m` on older git); a conflict
- * leaves the session as it was and the run `conflict`) → `landed`, the lease released and the next queued run
+ * leaves the session as it was and the run `conflict`, with both versions on its `merge` card, RN-7) → `landed`, the lease released and the next queued run
  * started.
  *
  * States: `queued` waits for a lease or a slot; `waiting` is kept for a run waiting on a person (approval, a
@@ -47,9 +47,11 @@ import { RUN_REF_PREFIX } from "../edit/held-runs.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
 import { ACTIVE_RUN_STATES, type RunState } from "./follow-up.js";
 import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "./leases.js";
+import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
 import type { AgentUsage, DrawnMark, MentionRefs } from "./types.js";
 
 export type { RunState } from "./follow-up.js";
+export type { RunMerge, RunMergeVersion } from "./merge-card.js";
 
 /** Runs at once on the main tree (master doc › AG-Runtime › Lease rules › Limits). */
 export const DEFAULT_MAX_RUNS = 3;
@@ -99,6 +101,8 @@ export interface RunRecord {
   error?: string;
   /** Why it was `stopped`: `budget` when it reached its ceiling; absent when a person (or the scheduler closing) stopped it. */
   stopReason?: "budget";
+  /** For `conflict`: both versions of the element the run and the session clashed on (RN-7); absent when they could not be read. */
+  merge?: RunMerge;
   /** Scheduler only: ISO times. */
   queuedAt: string;
   startedAt?: string;
@@ -624,7 +628,9 @@ export class RunScheduler {
         const m = await threeWay(top, run.base!, tip, run.head);
         if ("conflict" in m) {
           const files = [...new Set(m.conflict)].map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p)).sort();
-          this.end(e, "conflict", { conflict: { files } });
+          // The card is a courtesy: when it cannot be built, the run still ends in conflict, never failed.
+          const merge = await this.mergeCard(e, s, top, prefix, tip, files).catch(() => undefined);
+          this.end(e, "conflict", { conflict: { files }, ...(merge ? { merge } : {}) });
           return;
         }
         sha = await text(top, ["commit-tree", m.tree, "-p", tip, "-p", run.head], { env: IDENTITY, input: `inspa run ${run.id}: land\n` });
@@ -641,6 +647,41 @@ export class RunScheduler {
       return;
     }
     throw new Error(`The session kept moving while the run landed; its steps are on ${runRef(run.id)}.`);
+  }
+
+  /**
+   * The merge card of a run that ended in conflict (RN-7): the element in the run's target file (else the first
+   * file that clashed), as the run has it (`ours`) and as the session has it (`theirs`), with whose change each is.
+   */
+  private async mergeCard(e: Entry, s: Session, top: string, prefix: string, tip: string, files: string[]): Promise<RunMerge | undefined> {
+    const { run } = e;
+    const target = run.targets[0];
+    const file = files.find((f) => target?.startsWith(`${f}:`)) ?? files[0];
+    if (!file || !run.base || !run.head) return undefined;
+    const path = prefix + file;
+    const read = async (sha: string) => {
+      const r = await git(top, ["cat-file", "blob", `${sha}:${path}`], { ok: [0, 128] });
+      return r.code === 0 ? r.out : undefined;
+    };
+    const texts = { base: await read(run.base), ours: await read(run.head), theirs: await read(tip) };
+    const { element, ours, theirs } = mergeSnippets(file, texts, target);
+    // Whose the session's version is: the latest step since the run's base that changed the file. Leases keep other
+    // runs of this scheduler off the run's files, so it is a hand edit, a direct write or an edit made outside it.
+    let by: CheckpointInput["author"];
+    let after = texts.theirs;
+    for (let k = s.cur; k > 0 && s.checkpoints[k]!.sha !== run.base; k--) {
+      const before = await read(s.checkpoints[k - 1]!.sha);
+      if (before !== after) {
+        by = s.checkpoints[k]!.author;
+        break;
+      }
+      after = before;
+    }
+    return {
+      element,
+      ours: { who: whose(run.author.person, "This run's"), runId: run.id, ...ours },
+      theirs: { who: whose(by?.person, by?.agent ? "Another agent's" : "The session's"), ...theirs },
+    };
   }
 }
 
