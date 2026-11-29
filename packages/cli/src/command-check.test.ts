@@ -187,6 +187,21 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
     expect(checkedWrite("POST", url("/api/tickets"), new Set(["handoff.fileTicket"]))?.name).toBe("handoff.fileTicket");
   });
 
+  it("never quotes a sent key or value back, for every checked write (#1572)", () => {
+    const key = ["sentinel", "key", "q7"].join("-");
+    const value = ["sentinel", "value", "q7"].join("-");
+    for (const name of CHECKED_WRITES) {
+      const command = COMMANDS.find((c) => c.name === name)!;
+      // Every field the wrong type, plus an unknown key: whatever the schema refuses, the reply names no sent text.
+      const shape = (command.request as unknown as { shape?: Record<string, unknown> }).shape ?? {};
+      const body: Record<string, unknown> = { [key]: value };
+      for (const field of Object.keys(shape)) body[field] = { [key]: [value] };
+      const error = checkBody(command, bytes(JSON.stringify(body))) ?? "";
+      expect(error, name).not.toContain(key);
+      expect(error, name).not.toContain(value);
+    }
+  });
+
   it("lists only described write commands", () => {
     const writes = new Set(COMMANDS.filter((c) => c.method !== "GET").map((c) => c.name));
     expect([...CHECKED_WRITES].filter((n) => !writes.has(n))).toEqual([]);
