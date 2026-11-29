@@ -426,6 +426,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     session,
     history,
     optionShots: {},
+    events,
     ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}),
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).

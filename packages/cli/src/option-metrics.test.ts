@@ -12,8 +12,16 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import * as core from "@inspa/core";
 import type { DevServerStarter } from "@inspa/core";
-import { createOptionsCommand, listOptionsCommand, OptionMetricsSchema } from "@inspa/protocol";
+import {
+  createOptionsCommand,
+  DaemonEventSchema,
+  listOptionsCommand,
+  OptionMetricsSchema,
+  type EventFrame,
+  type OptionsMeasuredEvent,
+} from "@inspa/protocol";
 import { createVariantsApi, type VariantsApi } from "./api.js";
+import { createEventBus, type EventBus } from "./event-bus.js";
 
 const FIXTURE = fileURLToPath(new URL("../../core/test/fixtures/basic", import.meta.url));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -25,7 +33,7 @@ let server: Server | undefined;
 let base: string;
 let api: VariantsApi | undefined;
 
-async function start(measureBundle: core.BundleMeasurer | false) {
+async function start(measureBundle: core.BundleMeasurer | false, events?: EventBus) {
   const startDevServer: DevServerStarter = async ({ port }) => ({ url: `http://localhost:${port}/`, stop: async () => undefined });
   api = createVariantsApi({
     root: repo,
@@ -35,6 +43,7 @@ async function start(measureBundle: core.BundleMeasurer | false) {
     },
     startDevServer,
     measureBundle,
+    ...(events ? { events } : {}),
   });
   const handler = api;
   server = createServer((req, res) => {
@@ -130,3 +139,32 @@ it("measureBundle false: nothing is built, and the other metrics are still there
     expect("bundleDeltaBytes" in v.metrics!).toBe(false);
   }
 });
+
+it("the event socket: options.measured carries every option's metrics after ×3 and after a retry, as the route serves them", async () => {
+  const events = createEventBus();
+  const frames: EventFrame[] = [];
+  events.subscribe((f) => frames.push(f));
+  await start(false, events);
+  const made = await post("/api/variants", { prompt: "Make the summary pop", context, n: 3 });
+  expect(made.status).toBe(200);
+  const body = createOptionsCommand.response.parse(await made.json());
+
+  const measured = () => frames.map((f) => f.event).filter((e): e is OptionsMeasuredEvent => e.type === "options.measured");
+  expect(measured()).toHaveLength(1);
+  const first = measured()[0]!;
+  expect(first.reason).toBe("made");
+  expect(first.options).toEqual(body.variants.map((v) => ({ id: v.id, letter: v.letter, metrics: v.metrics })));
+  for (const o of first.options) expect(typeof o.metrics?.onSystem).toBe("number");
+
+  const target = body.variants[1]!;
+  const retried = await post("/api/variants/regenerate", { id: target.id, mode: "retry" });
+  expect(retried.status).toBe(200);
+  const after = listOptionsCommand.response.parse(await (await fetch(`${base}/api/variants`)).json());
+  expect(measured()).toHaveLength(2);
+  const second = measured()[1]!;
+  expect(second.reason).toBe("retried");
+  expect(second.options).toEqual(after.variants.map((v) => ({ id: v.id, letter: v.letter, metrics: v.metrics })));
+  // Every frame went through the bus's schema check (publish throws on a refused event).
+  expect(frames.every((f) => DaemonEventSchema.safeParse(f.event).success)).toBe(true);
+});
+
