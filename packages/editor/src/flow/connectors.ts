@@ -142,7 +142,11 @@ function facing(side: Side, src: Box, t: Point): number {
  * stopping above the header (HEADER_ROOM) so a line never runs through the header.
  */
 export function targetEntry(target: Box, from: Point, headerRoom: number = HEADER_ROOM): { p: Point; side: "left" | "top" } {
-  if (from.x < target.x) return { p: { x: target.x, y: target.y + Math.min(target.h / 2, 48) }, side: "left" };
+  if (from.x < target.x) {
+    // Level with the source when the source end faces the edge, so frames in a row join with a straight line.
+    const y = from.y >= target.y + CORNER && from.y <= target.y + target.h - CORNER ? from.y : target.y + Math.min(target.h / 2, 48);
+    return { p: { x: target.x, y }, side: "left" };
+  }
   return { p: { x: target.x + Math.min(target.w / 2, 48), y: target.y - headerRoom }, side: "top" };
 }
 

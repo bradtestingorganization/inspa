@@ -57,6 +57,14 @@ describe("layoutConnectors (FR-12)", () => {
   });
 });
 
+describe("frames in a row", () => {
+  it("join with a straight line, no bends", () => {
+    const [c] = layoutConnectors([frame("a", 0, 0), frame("b", 400, 0)], [{ from: "a", to: "b" }]);
+    expect(c!.points).toHaveLength(2);
+    expect(c!.points[0]!.y).toBe(c!.points[1]!.y);
+  });
+});
+
 describe("⇧C (view store)", () => {
   it("toggles every connector at full strength", () => {
     const v = createViewStore();
