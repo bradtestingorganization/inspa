@@ -108,8 +108,8 @@ describe("@inspa/kit frames (#313)", () => {
     expect(decl(rule('.v-chip:is(:disabled, [aria-disabled="true"])'), "opacity")).toBe("0.45");
   });
 
-  it("status chips: draft hatched from fill and paper, pinned in note, crashed in danger, both on the chip's ground", () => {
-    expect(decl(rule(".v-chip--draft"), "background")).toBe("repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px)");
+  it("status chips: draft hatched from --hatch and paper, pinned in note, crashed in danger, both on the chip's ground", () => {
+    expect(decl(rule(".v-chip--draft"), "background")).toBe("repeating-linear-gradient(135deg, var(--hatch) 0 4px, var(--paper) 4px 8px)");
     const pin = rule(".v-chip--pin");
     expect(decl(pin, "background")).toBe("linear-gradient(var(--note-soft), var(--note-soft)), color-mix(in srgb, var(--paper) 78%, transparent)");
     expect(decl(pin, "box-shadow")).toBe("none");
@@ -122,13 +122,24 @@ describe("@inspa/kit frames (#313)", () => {
     expect(decl(err, "font-weight")).toBe("var(--fw-semibold)");
   });
 
+  it("draft hatch (#518): the doc's --fill in light; in the dark block and .e-dark --fill-on, which reads at 1.3:1 on paper", () => {
+    expect(light).toMatch(/--hatch:\s*var\(--fill\);/);
+    expect(dark).toMatch(/--hatch:\s*var\(--fill-on\);/);
+    expect(eDark).toMatch(/--hatch:\s*var\(--fill-on\);/);
+    for (const [name, theme] of Object.entries({ dark, ".e-dark": eDark })) {
+      expect(contrast(colour(theme, "--hatch"), colour(theme, "--paper")), `${name} stripes`).toBeGreaterThanOrEqual(1.3);
+      // What #313 (04:15) saw: --fill on dark paper, where the stripes all but vanish.
+      expect(contrast(colour(theme, "--fill"), colour(theme, "--paper")), `${name} old stripes`).toBeLessThan(1.3);
+    }
+  });
+
   it("chip text reads at 4.5:1 in light, the dark block and .e-dark, on the ground each chip draws over the canvas", () => {
     for (const [name, theme] of Object.entries(THEMES)) {
       const ground = chipGround(theme);
       const ratios = {
         label: contrast(colour(theme, "--ink-2"), ground),
         count: contrast(colour(theme, "--muted"), ground),
-        draftOnFill: contrast(colour(theme, "--ink-2"), colour(theme, "--fill")),
+        draftOnHatch: contrast(colour(theme, "--ink-2"), colour(theme, "--hatch")),
         draftOnPaper: contrast(colour(theme, "--ink-2"), colour(theme, "--paper")),
         pinned: contrast(colour(theme, "--note-text"), over(colour(theme, "--note-soft"), ground)),
         crashed: contrast(colour(theme, "--danger"), over(colour(theme, "--danger-soft"), ground)),

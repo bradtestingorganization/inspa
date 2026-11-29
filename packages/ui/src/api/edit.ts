@@ -2,7 +2,7 @@
 import type { RequestImage } from "../images.js";
 import type { AssetUploadRequest } from "../assets.js";
 import type { MultiEditSelection } from "../protocol.js";
-import type { DrawnMark } from "../drawModel.js";
+import type { DrawnMark } from "@inspa/editor";
 import { ApiError, readJson, STALE_SOURCE, type Http } from "./http.js";
 import { noteOwnEdit } from "./source-rev.js";
 
@@ -115,20 +115,22 @@ export interface Finding {
  */
 export function parseFindings(v: unknown): Finding[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  return v.filter(
-    (f): f is Finding =>
-      !!f &&
-      typeof f === "object" &&
-      typeof (f as Finding).file === "string" &&
-      typeof (f as Finding).line === "number" &&
-      typeof (f as Finding).kind === "string" &&
-      typeof (f as Finding).value === "string" &&
-      ((f as Finding).suggestion === undefined || typeof (f as Finding).suggestion === "string"),
-  ).map((f) => {
-    // Keep `message` only when it is a string; drop anything else the server sent.
-    const { message, ...rest } = f;
-    return typeof message === "string" ? { ...rest, message } : rest;
-  });
+  return v
+    .filter(
+      (f): f is Finding =>
+        !!f &&
+        typeof f === "object" &&
+        typeof (f as Finding).file === "string" &&
+        typeof (f as Finding).line === "number" &&
+        typeof (f as Finding).kind === "string" &&
+        typeof (f as Finding).value === "string" &&
+        ((f as Finding).suggestion === undefined || typeof (f as Finding).suggestion === "string"),
+    )
+    .map((f) => {
+      // Keep `message` only when it is a string; drop anything else the server sent.
+      const { message, ...rest } = f;
+      return typeof message === "string" ? { ...rest, message } : rest;
+    });
 }
 
 /** Keep only well-formed diffs from untrusted JSON. */

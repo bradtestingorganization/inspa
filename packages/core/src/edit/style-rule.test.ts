@@ -188,7 +188,11 @@ describe("editStyleRule (#1373)", () => {
 
   it("writes a background colour into the background shorthand that sets it", async () => {
     const root = await project();
-    const res = await editStyleRule(root, { src: CARD, changes: [{ prop: "background-color", value: "var(--color-danger)", from: "rgb(255, 255, 255)" }] }, TOKENS);
+    const res = await editStyleRule(
+      root,
+      { src: CARD, changes: [{ prop: "background-color", value: "var(--color-danger)", from: "rgb(255, 255, 255)" }] },
+      TOKENS,
+    );
     expect(res.changes[0]).toMatchObject({ prop: "background", before: "#ffffff" });
     expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  background: var(--color-danger);\n}");
   });
@@ -203,8 +207,12 @@ describe("editStyleRule (#1373)", () => {
 
   it("adds a property still at its initial value, but not one another rule sets", async () => {
     const root = await project();
-    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "4px" }] }, TOKENS))).toBe("no-rule");
-    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "0px" }] }, TOKENS))).toBe("written");
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "4px" }] }, TOKENS))).toBe(
+      "no-rule",
+    );
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [{ prop: "border-radius", value: "var(--radius-md)", from: "0px" }] }, TOKENS))).toBe(
+      "written",
+    );
     expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain("  border-radius: var(--radius-md);\n}\n\n.card-body");
   });
 
@@ -230,11 +238,31 @@ describe("editStyleRule (#1373)", () => {
 
   it("refuses when no rule, several rules, or a nested rule could be the one", async () => {
     const change = { prop: "padding", value: "var(--space-3)", from: "8px" };
-    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card .card-title { padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("no-rule");
-    expect(await reason(editStyleRule(await project({ "src/Extra.css": ".card-title { padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("ambiguous");
-    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card-title { padding: 8px; &:hover { padding: 12px; } }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("ambiguous");
-    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card-title { padding: 8px; padding-left: 4px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("mismatch");
-    expect(await reason(editStyleRule(await project({ "src/Card.css": ".card-title { padding: 4px; padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe("ambiguous");
+    expect(
+      await reason(editStyleRule(await project({ "src/Card.css": ".card .card-title { padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS)),
+    ).toBe("no-rule");
+    expect(await reason(editStyleRule(await project({ "src/Extra.css": ".card-title { padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS))).toBe(
+      "ambiguous",
+    );
+    expect(
+      await reason(
+        editStyleRule(
+          await project({ "src/Card.css": ".card-title { padding: 8px; &:hover { padding: 12px; } }\n" }),
+          { src: TITLE, changes: [change] },
+          TOKENS,
+        ),
+      ),
+    ).toBe("ambiguous");
+    expect(
+      await reason(
+        editStyleRule(await project({ "src/Card.css": ".card-title { padding: 8px; padding-left: 4px; }\n" }), { src: TITLE, changes: [change] }, TOKENS),
+      ),
+    ).toBe("mismatch");
+    expect(
+      await reason(
+        editStyleRule(await project({ "src/Card.css": ".card-title { padding: 4px; padding: 8px; }\n" }), { src: TITLE, changes: [change] }, TOKENS),
+      ),
+    ).toBe("ambiguous");
     // Nothing sets font-size, and the element's class is also in a selector list: which rule gets it isn't certain.
     const lists = await project({ "src/Card.css": ".card-title { padding: 8px; }\n.card-title, .card-sub { margin: 0; }\n" });
     expect(await reason(editStyleRule(lists, { src: TITLE, changes: [{ prop: "font-size", value: "var(--x)", from: "14px" }] }, TOKENS))).toBe("ambiguous");
@@ -255,5 +283,151 @@ describe("editStyleRule (#1373)", () => {
     const root = await project();
     await editStyleRule(root, { src: BODY, changes: [{ prop: "margin", value: "var(--space-3)", from: "8px" }] }, TOKENS);
     expect(await readFile(join(root, "src/Card.css"), "utf8")).toContain(".card-body { margin: var(--space-3); }");
+  });
+});
+
+describe("editStyleRule at the scope chip's size and theme (IN-3, #703)", () => {
+  const pad = { prop: "padding", value: "var(--space-3)", from: "8px 16px" };
+  const red = { prop: "color", value: "var(--color-danger)", from: "rgb(14, 15, 18)" };
+  const css = (root: string) => readFile(join(root, "src/Card.css"), "utf8");
+
+  it("a media condition goes into a new @media block right after the element's rule", async () => {
+    const root = await project();
+    const res = await editStyleRule(root, { src: CARD, changes: [pad], media: "(min-width: 768px)" }, TOKENS);
+    expect(res.changes).toEqual([
+      { prop: "padding", file: "src/Card.css", selector: ".card", media: "(min-width: 768px)", before: null, after: "var(--space-3)" },
+    ]);
+    expect(await css(root)).toBe(
+      CARD_CSS.replace(
+        "  background: #ffffff;\n}\n",
+        "  background: #ffffff;\n}\n\n@media (min-width: 768px) {\n  .card {\n    padding: var(--space-3);\n  }\n}\n",
+      ),
+    );
+    expect(styleRuleEditSummary(res)).toBe("@media (min-width: 768px) .card padding: var(--space-3) (Card.css)");
+  });
+
+  it("an existing rule for the class in that @media is changed in place, checked against the page at that size", async () => {
+    const md = "\n@media (min-width:768px) and (max-width: 1023px) {\n  .card { padding: var(--space-4); }\n}\n";
+    const root = await project({ "src/Card.css": CARD_CSS + md });
+    const media = "(min-width: 768px) and (max-width: 1023px)";
+    // The page at this size shows the @media rule's value, not the element's own rule's.
+    expect(await reason(editStyleRule(root, { src: CARD, changes: [pad], media }, TOKENS))).toBe("mismatch");
+    const res = await editStyleRule(root, { src: CARD, changes: [{ ...pad, from: "16px" }], media }, TOKENS);
+    expect(res.changes[0]).toMatchObject({ selector: ".card", media: "(min-width:768px) and (max-width: 1023px)", before: "var(--space-4)" });
+    expect(await css(root)).toBe(CARD_CSS + md.replace("padding: var(--space-4)", "padding: var(--space-3)"));
+  });
+
+  it("a later block of the same @media without the class gets the rule at its end", async () => {
+    const md = "\n@media (min-width: 768px) {\n  .card-foot { margin: 0; }\n}\n";
+    const root = await project({ "src/Card.css": CARD_CSS + md });
+    await editStyleRule(
+      root,
+      { src: CARD, changes: [pad, { prop: "border-radius", value: "var(--space-2)", from: "8px" }], media: "(min-width: 768px)" },
+      TOKENS,
+    );
+    expect(await css(root)).toBe(
+      CARD_CSS +
+        "\n@media (min-width: 768px) {\n  .card-foot { margin: 0; }\n  .card {\n    padding: var(--space-3);\n    border-radius: var(--space-2);\n  }\n}\n",
+    );
+  });
+
+  it("refuses when another size's rule sets the property, a media rule comes first, or size and dark come together", async () => {
+    const root = await project();
+    // .card-title's padding is also set under @media (max-width: 600px).
+    expect(
+      await reason(
+        editStyleRule(root, { src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }], media: "(min-width: 768px)" }, TOKENS),
+      ),
+    ).toBe("ambiguous");
+    expect(await reason(editStyleRule(root, { src: CARD, changes: [pad], media: "(min-width: 768px)", themes: ["dark"] }, TOKENS))).toBe("ambiguous");
+    const early = await project({ "src/Card.css": "@media (min-width: 768px) {\n  .card { margin: 0; }\n}\n" + CARD_CSS });
+    expect(await reason(editStyleRule(early, { src: CARD, changes: [pad], media: "(min-width: 768px)" }, TOKENS))).toBe("ambiguous");
+    expect(await css(root)).toBe(CARD_CSS);
+  });
+
+  it("refuses a media condition that isn't one", async () => {
+    const root = await project();
+    expect(await reason(editStyleRule(root, { src: CARD, changes: [pad], media: "(min-width: 1px) { } body {" }, TOKENS))).toBe("invalid");
+    expect(() => parseStyleRuleEdit({ src: CARD, changes: [pad], media: "screen; @import url(x)" })).toThrow(/media/);
+    expect(() => parseStyleRuleEdit({ src: CARD, changes: [pad], themes: ["sepia"] })).toThrow(/themes/);
+    expect(parseStyleRuleEdit({ src: CARD, changes: [pad], media: "(min-width: 768px)", themes: ["dark"] })).toMatchObject({
+      media: "(min-width: 768px)",
+      themes: ["dark"],
+    });
+  });
+
+  it("dark only: a new `.dark .class` rule when the project themes with a .dark class, checked with the tokens' dark values", async () => {
+    const root = await project({ "src/tokens.css": ":root { --color-ink: #0e0f12; }\n.dark { --color-ink: #f4f4f5; }\n" });
+    // On a dark frame `.card-title { color: var(--color-ink) }` computes to the token's dark value.
+    const themed = TOKENS.map((t) => (t.name === "--color-ink" ? { ...t, themes: { dark: "#f4f4f5" } } : t));
+    const onDark = { ...red, from: "rgb(244, 244, 245)" };
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [onDark], themes: ["dark"] }, TOKENS))).toBe("mismatch");
+    // Light only still checks with the light values.
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [onDark], themes: ["light"] }, themed))).toBe("mismatch");
+    const res = await editStyleRule(root, { src: TITLE, changes: [onDark], themes: ["dark"] }, themed);
+    expect(res.changes[0]).toMatchObject({ selector: ".dark .card-title", before: null, after: "var(--color-danger)" });
+    expect(await css(root)).toBe(
+      CARD_CSS.replace(
+        "  font-weight: var(--font-weight-medium);\n}\n",
+        "  font-weight: var(--font-weight-medium);\n}\n\n.dark .card-title {\n  color: var(--color-danger);\n}\n",
+      ),
+    );
+  });
+
+  it('dark only: an existing [data-theme="dark"] rule is changed in place', async () => {
+    const dark = '\n[data-theme="dark"] .card-title {\n  color: #f4f4f5;\n}\n';
+    const root = await project({ "src/Card.css": CARD_CSS + dark });
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [red], themes: ["dark"] }, TOKENS))).toBe("mismatch");
+    const res = await editStyleRule(root, { src: TITLE, changes: [{ ...red, from: "rgb(244, 244, 245)" }], themes: ["dark"] }, TOKENS);
+    expect(res.changes[0]).toMatchObject({ selector: '[data-theme="dark"] .card-title', before: "#f4f4f5" });
+    expect(await css(root)).toBe(CARD_CSS + dark.replace("#f4f4f5", "var(--color-danger)"));
+  });
+
+  it("dark only: a prefers-color-scheme project gets a new @media block after the rule", async () => {
+    const root = await project({
+      "src/tokens.css": ":root { --color-ink: #0e0f12; }\n@media (prefers-color-scheme: dark) {\n  :root { --color-ink: #f4f4f5; }\n}\n",
+    });
+    const res = await editStyleRule(root, { src: TITLE, changes: [red], themes: ["dark"] }, TOKENS);
+    expect(res.changes[0]).toMatchObject({ selector: ".card-title", media: "(prefers-color-scheme: dark)" });
+    expect(await css(root)).toContain(
+      "  font-weight: var(--font-weight-medium);\n}\n\n@media (prefers-color-scheme: dark) {\n  .card-title {\n    color: var(--color-danger);\n  }\n}\n\n.card-body",
+    );
+  });
+
+  it("dark only: refuses with a reason when the project has no dark rule, or several kinds", async () => {
+    expect(await reason(editStyleRule(await project(), { src: TITLE, changes: [red], themes: ["dark"] }, TOKENS))).toBe("no-dark");
+    const both = await project({
+      "src/tokens.css": ".dark { --color-ink: #fff; }\n@media (prefers-color-scheme: dark) {\n  :root { --color-ink: #fff; }\n}\n",
+    });
+    expect(await reason(editStyleRule(both, { src: TITLE, changes: [red], themes: ["dark"] }, TOKENS))).toBe("ambiguous");
+  });
+
+  it("both themes: the element's rule and a dark rule that sets the property take the value; light alone is the plain write", async () => {
+    const dark = "\n.dark .card-title {\n  color: #f4f4f5;\n}\n";
+    const root = await project({ "src/Card.css": CARD_CSS + dark });
+    // The frame may show either theme: its `from` is checked against both.
+    const themed = TOKENS.map((t) => (t.name === "--color-ink" ? { ...t, themes: { dark: "#f4f4f5" } } : t));
+    expect(
+      await reason(
+        editStyleRule(
+          await project({ "src/Card.css": CARD_CSS + dark }),
+          { src: TITLE, changes: [{ ...red, from: "rgb(244, 244, 245)" }], themes: ["light", "dark"] },
+          themed,
+        ),
+      ),
+    ).toBe("written");
+    const res = await editStyleRule(root, { src: TITLE, changes: [red], themes: ["light", "dark"] }, TOKENS);
+    expect(res.changes.map((c) => [c.selector, c.before])).toEqual([
+      [".card-title", "var(--color-ink)"],
+      [".dark .card-title", "#f4f4f5"],
+    ]);
+    expect(await css(root)).toBe(
+      (CARD_CSS + dark).replace("  color: var(--color-ink);", "  color: var(--color-danger);").replace("#f4f4f5", "var(--color-danger)"),
+    );
+
+    const light = await project({ "src/Card.css": CARD_CSS + dark });
+    const one = await editStyleRule(light, { src: TITLE, changes: [red], themes: ["light"] }, TOKENS);
+    expect(one.changes.map((c) => c.selector)).toEqual([".card-title"]);
+    expect(await css(light)).toBe((CARD_CSS + dark).replace("  color: var(--color-ink);", "  color: var(--color-danger);"));
   });
 });

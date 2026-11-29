@@ -1,0 +1,278 @@
+// Playwright project `editor-frames` (derived from this file, see e2e/projects.mjs): the v2 frame on the new canvas
+// (#486, master doc › E04 Frames, FR-1, FR-2, FR-9) on examples/ledgerly, behind ?editor=2:
+//   1. the header is 22 px tall and sits 6 px above its frame at 25%, 100% and 200%; under 15% the block carries the name;
+//   2. dragging a header moves the frame, and the move is saved (still there after a reload);
+//   3. dragging the right edge snaps to one of the app's stops, says which in words while dragging, and is saved;
+//   4. double-click renames the canvas label; a draft shows the hatched Draft chip; hover and selected rings show.
+import type { ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+  ],
+  scratch: [{ id: "d1", kind: "draft", name: "Empty state idea", x: 0, y: 1000, w: 1280, h: 800 }],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+let gitBefore = "";
+
+const git = (args: string[]) => {
+  try {
+    return execFileSync("git", args, { cwd: app, encoding: "utf8" });
+  } catch {
+    return "";
+  }
+};
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-frames-");
+  seedWorkspace(app, WORKSPACE);
+  gitBefore = git(["status", "--porcelain"]);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+async function box(target: Locator) {
+  const b = await target.boundingBox();
+  if (!b) throw new Error("no box");
+  return b;
+}
+
+const savedScreen = (id: string) => {
+  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+    screens: Array<{ id: string; x: number; y: number; w: number; label?: string }>;
+  };
+  return doc.screens.find((s) => s.id === id)!;
+};
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+}
+
+/**
+ * Waits for the camera to land: SH-2's flights (#458) animate fit and zoom, so a box read mid-flight is wrong. No
+ * data-flying on the canvas, and a frame's box the same on two reads in a row.
+ */
+async function settle(page: Page) {
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  let prev = "";
+  await expect
+    .poll(
+      async () => {
+        const b = JSON.stringify(await page.locator("[data-frame] .ed-frame").first().boundingBox());
+        const same = b === prev;
+        prev = b;
+        return same;
+      },
+      { intervals: [80] },
+    )
+    .toBe(true);
+}
+
+/**
+ * Zooms to the ⌘= / ⌘− step nearest `want` percent, from ⌘0 (100%), and returns the readout it lands on. It reads
+ * the steps instead of counting them, so it holds for the 1.25× steps (26%, 195%) and for SH-2's presets (#458:
+ * 4, 10, 25, 50, 75, 100, 150, 200, 400%, which land exactly).
+ */
+async function zoomTo(page: Page, want: number): Promise<number> {
+  const pct = page.getByTestId("editor-zoom-pct");
+  const read = async () => Number((await pct.textContent())?.replace("%", ""));
+  await page.getByTestId("editor-canvas").click({ position: { x: 1400, y: 880 } });
+  await page.keyboard.press("Control+0");
+  await expect(pct).toHaveText("100%");
+  const [toward, back] = want > 100 ? ["Control+=", "Control+-"] : ["Control+-", "Control+="];
+  let at = 100;
+  for (let i = 0; i < 30 && at !== want; i++) {
+    await page.keyboard.press(toward);
+    await expect(pct).not.toHaveText(`${at}%`);
+    const next = await read();
+    if (want > 100 ? next < want : next > want) {
+      at = next;
+      continue;
+    }
+    // Reached or passed it: keep whichever step is nearer.
+    if (Math.abs(next - want) <= Math.abs(at - want)) return next;
+    await page.keyboard.press(back);
+    await expect(pct).toHaveText(`${at}%`);
+    return at;
+  }
+  return at;
+}
+
+const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
+
+test("the header is 22 px tall, 6 px above its frame, at 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
+  await open(page);
+  for (const want of [100, 200, 25]) {
+    const at = await zoomTo(page, want);
+    await settle(page);
+    // On the step nearest the zoom asked for, and never under 25%, where the chrome stops keeping its size (doc.ts).
+    expect(Math.abs(at - want) / want).toBeLessThan(0.1);
+    expect(at).toBeGreaterThanOrEqual(25);
+    const f = await box(frame(page, "s1").locator(".ed-frame"));
+    const h = await box(frame(page, "s1").getByTestId("editor-frame-header"));
+    expect(Math.abs(h.height - 22), `header height at ${at}%`).toBeLessThan(0.6);
+    expect(Math.abs(f.y - (h.y + h.height) - 6), `header gap at ${at}%`).toBeLessThan(0.6);
+  }
+  // Under 15% only the name shows: in the frame's block at screen size (SH-3, #454), in place of the header.
+  const at = await zoomTo(page, 10);
+  await settle(page);
+  expect(at).toBeLessThan(15);
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeHidden();
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "-none");
+  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toBeVisible();
+  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toHaveText("Dashboard");
+});
+
+test("dragging a header moves the frame, and it is saved", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  const head = frame(page, "s2").getByTestId("editor-frame-header");
+  const h = await box(head);
+  // Measured against s1, which stays put: selecting a frame may pan the camera to keep it clear of the inspector (#545).
+  const rel = async () => {
+    const [a, b] = [await box(frame(page, "s2").locator(".ed-frame")), await box(frame(page, "s1").locator(".ed-frame"))];
+    return { x: a.x - b.x, y: a.y - b.y };
+  };
+  const f0 = await rel();
+  await page.mouse.move(h.x + 20, h.y + 11);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 60, h.y + 51, { steps: 6 });
+  await page.mouse.up();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  await settle(page);
+  const f1 = await rel();
+  expect(Math.abs(f1.x - f0.x - 40)).toBeLessThan(2);
+  expect(Math.abs(f1.y - f0.y - 40)).toBeLessThan(2);
+  await expect.poll(() => savedScreen("s2").x).not.toBe(1440);
+  const saved = savedScreen("s2");
+  await page.reload();
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+  const style = await frame(page, "s2").evaluate((el) => ({ left: el.style.left, top: el.style.top }));
+  expect(style).toEqual({ left: `${saved.x}px`, top: `${saved.y}px` });
+});
+
+test("a one-step flick out of the header still moves the frame, and a later hover or click moves nothing", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  const el = frame(page, "s2");
+  const head = el.getByTestId("editor-frame-header");
+  const place = () => el.evaluate((n) => ({ left: n.style.left, top: n.style.top, moving: "moving" in n.dataset }));
+  const zoom = (await box(el.locator(".ed-frame"))).width / 1280;
+  const before = savedScreen("s2");
+  // The first move lands 60 px below, over the frame's body: the header has the pointer from the press on.
+  let h = await box(head);
+  await page.mouse.move(h.x + 20, h.y + 11);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 20, h.y + 71);
+  await page.mouse.up();
+  const dy = Math.round(60 / zoom);
+  await expect.poll(() => savedScreen("s2").y).not.toBe(before.y);
+  expect(Math.abs(savedScreen("s2").y - (before.y + dy))).toBeLessThan(2);
+  expect(savedScreen("s2").x).toBe(before.x);
+  const flicked = savedScreen("s2");
+  const moved = await place();
+  expect(moved).toEqual({ left: `${flicked.x}px`, top: `${flicked.y}px`, moving: false });
+
+  // No listener is left behind: a hover with no button held, then a click, move nothing and save nothing.
+  h = await box(head);
+  await page.mouse.move(h.x + 20, h.y + 11);
+  await page.mouse.move(h.x + h.width - 10, h.y + 14, { steps: 6 });
+  expect(await place()).toEqual(moved);
+  await page.mouse.click(h.x + h.width - 10, h.y + 11);
+  expect(await place()).toEqual(moved);
+  await page.waitForTimeout(300);
+  expect(savedScreen("s2")).toMatchObject({ x: flicked.x, y: flicked.y });
+
+  // A press near the header's top edge, then a drag up and out of it, moves the frame up.
+  const y0 = flicked.y;
+  h = await box(head);
+  await page.mouse.move(h.x + 20, h.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 20, h.y - 57, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => savedScreen("s2").y).not.toBe(y0);
+  expect(Math.abs(savedScreen("s2").y - (y0 - dy))).toBeLessThan(2);
+  expect(await place()).toEqual({ left: `${before.x}px`, top: `${savedScreen("s2").y}px`, moving: false });
+});
+
+test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  type Stop = { name?: string; width: number };
+  const v = await page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as { breakpoints: Stop[]; presets: Stop[] });
+  const presets = !v.breakpoints.length;
+  const stops = [...(presets ? v.presets : v.breakpoints)].sort((a, b) => a.width - b.width);
+  const zoom = (await box(frame(page, "s1").locator(".ed-frame"))).width / 1280;
+  const edge = await box(frame(page, "s1").getByTestId("editor-frame-edge-right"));
+  // Aim 20 canvas px past the widest stop under 1280: inside SNAP_PX, so it snaps back to that stop.
+  const target = stops.filter((s) => s.width < 1260).at(-1)!;
+  // The words: a breakpoint names the widths from it up to the next ("md · 768 → lg 1024"); a device preset names
+  // only its own width, so a 1280 frame is no Tablet on an app with no breakpoints ("1280 → Tablet 834").
+  const named = (w: number) => (presets ? stops.find((s) => s.width === w) : stops.filter((s) => s.width <= w).at(-1));
+  const from = named(1280)?.name;
+  const label = `${from ? `${from} · ` : ""}1280 → ${target.name ? `${target.name} ` : ""}${target.width}`;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + edge.width / 2 - (1280 - target.width - 20) * zoom, edge.y + 100, { steps: 8 });
+  await expect(page.getByTestId("editor-frame-measure")).toHaveText(label);
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-frame-measure")).toHaveCount(0);
+  await expect.poll(() => savedScreen("s1").w).toBe(target.width);
+  expect(await frame(page, "s1").evaluate((el) => el.style.width)).toBe(`${target.width}px`);
+});
+
+test("double-click renames the canvas label; the draft has its chip; hover and selected rings; only canvas.json changes", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  const name = frame(page, "s1").getByTestId("editor-frame-header").locator("b");
+  await name.dblclick();
+  const field = page.getByTestId("editor-frame-rename");
+  await field.fill("Overview");
+  await field.press("Enter");
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toContainText("Overview");
+  await expect.poll(() => savedScreen("s1").label).toBe("Overview");
+  expect(savedScreen("s1")).toMatchObject({ id: "s1" });
+
+  const draft = frame(page, "d1");
+  await expect(draft.getByTestId("editor-frame-draft")).toHaveText("Draft");
+  await expect(draft.getByTestId("editor-frame-draft")).toHaveClass(/v-chip--draft/);
+  await expect(draft.getByTestId("editor-frame-draft-empty")).toHaveText("Drag components here, or describe it");
+
+  const ring = (id: string) =>
+    frame(page, id)
+      .locator(".ed-frame")
+      .evaluate((el) => getComputedStyle(el).boxShadow);
+  const rest = await ring("s2");
+  await frame(page, "s2").locator(".ed-frame").hover();
+  await expect.poll(() => ring("s2")).not.toBe(rest);
+  await frame(page, "s2").locator(".ed-frame").click();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+
+  const after = git(["status", "--porcelain"]).split("\n").filter(Boolean);
+  const before = gitBefore.split("\n").filter(Boolean);
+  expect(after.filter((l) => !before.includes(l) && !l.includes("inspa/"))).toEqual([]);
+});

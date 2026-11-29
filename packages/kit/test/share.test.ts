@@ -30,7 +30,7 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(decl(av, "width")).toBe("22px");
     expect(decl(av, "height")).toBe("22px");
     // A link kind with no description is a 28 px row.
-    expect(decl(rule(".v-kind:not(:has(> .d))"), "height")).toBe("var(--row)");
+    expect(decl(rule(".v-link-kind:not(:has(> .d))"), "height")).toBe("var(--row)");
     // The invite field is the 30 px control.
     expect(decl(rule(".v-invite .v-f"), "height")).toBe("var(--control)");
     expect(tokens).toMatch(/--control:\s*30px;/);
@@ -96,8 +96,8 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(decl(tag, "color")).toBe("var(--ink-2)");
     expect(decl(rule('.v-pop--share:not([data-cloud="free"]) .v-free'), "display")).toBe("none");
     expect(decl(rule('.v-pop--share:not([data-cloud="none"]) .v-upsell'), "display")).toBe("none");
-    expect(decl(rule('.v-pop--share[data-cloud="none"] .v-kind--cloud .n'), "color")).toBe("var(--muted)");
-    expect(decl(rule('.v-pop--share[data-cloud="none"] .v-kind--cloud'), "pointer-events")).toBe("none");
+    expect(decl(rule('.v-pop--share[data-cloud="none"] .v-link-kind--cloud .n'), "color")).toBe("var(--muted)");
+    expect(decl(rule('.v-pop--share[data-cloud="none"] .v-link-kind--cloud'), "pointer-events")).toBe("none");
     // Inviting is Cloud: with no Cloud the invite is disabled and tagged, and only the host is listed.
     const none = fixture.match(/<div class="v-pop v-pop--share"[^>]*data-cloud="none"[^]*?Session rules/)![0];
     expect(none).toMatch(/<input type="email"[^>]*disabled><span class="u"><span class="v-cloud">Cloud<\/span>/);

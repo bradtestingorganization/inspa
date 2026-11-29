@@ -47,6 +47,8 @@ export * from "./draft-takes.js";
 export * from "./draft-options.js";
 export * from "./decisions.js";
 export * from "./draft-layout.js";
+// Proposed tokens (#137): the same arrangement, until engine adds `draft-tokens.ts` to index.ts.
+export * from "./draft-tokens.js";
 
 /** The hidden dev route the Vite plugin renders a proposal's sheet at: `/__inspa/proposal/<Name>`. */
 export const PROPOSAL_ROUTE = "/__inspa/proposal";

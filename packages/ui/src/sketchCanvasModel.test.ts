@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Mark } from "./drawModel.js";
+import type { Mark } from "@inspa/editor";
 import { DRAFT_SIZE, type ScratchItem } from "./scratchModel.js";
 import {
   addSketchMark,
@@ -17,7 +17,16 @@ import {
   undoSketchMark,
 } from "./sketchCanvasModel.js";
 
-const sketch = (over: Partial<ScratchItem> = {}): ScratchItem => ({ id: "k1", kind: "sketch", x: 0, y: 0, ...SKETCH_SIZE, name: "Settings", marks: [], ...over });
+const sketch = (over: Partial<ScratchItem> = {}): ScratchItem => ({
+  id: "k1",
+  kind: "sketch",
+  x: 0,
+  y: 0,
+  ...SKETCH_SIZE,
+  name: "Settings",
+  marks: [],
+  ...over,
+});
 const box = (x: number, y: number, w: number, h: number): Mark => ({ kind: "box", x, y, w, h });
 const circle = (cx: number, cy: number, r: number): Mark => ({
   kind: "pen",
@@ -27,11 +36,25 @@ const circle = (cx: number, cy: number, r: number): Mark => ({
 describe("sketches on the empty canvas (H3)", () => {
   it("a stroke on empty canvas makes a 1200 × 760 sketch around where it started, keeping the mark in the sketch's coordinates", () => {
     const note: ScratchItem = { id: "n1", kind: "note", x: 0, y: 0, w: 320, h: 220, text: "" };
-    const r = addSketchMark([note], null, { kind: "pen", points: [{ x: 1000, y: 600 }, { x: 1100, y: 640 }] });
+    const r = addSketchMark([note], null, {
+      kind: "pen",
+      points: [
+        { x: 1000, y: 600 },
+        { x: 1100, y: 640 },
+      ],
+    });
     expect(r.items).toHaveLength(2);
     const s = r.items.find((i) => i.id === r.id)!;
     expect(s).toMatchObject({ kind: "sketch", name: "Sketch 1", x: 1000 - SKETCH_START.x, y: 600 - SKETCH_START.y, ...SKETCH_SIZE });
-    expect(s.marks).toEqual([{ kind: "pen", points: [{ x: SKETCH_START.x, y: SKETCH_START.y }, { x: SKETCH_START.x + 100, y: SKETCH_START.y + 40 }] }]);
+    expect(s.marks).toEqual([
+      {
+        kind: "pen",
+        points: [
+          { x: SKETCH_START.x, y: SKETCH_START.y },
+          { x: SKETCH_START.x + 100, y: SKETCH_START.y + 40 },
+        ],
+      },
+    ]);
   });
 
   it("later marks in (or next to) a sketch belong to it, and the sketch grows to hold them", () => {
@@ -78,9 +101,29 @@ describe("sketches on the empty canvas (H3)", () => {
     expect(isClosedShape(box(0, 0, 200, 100))).toBe(true);
     expect(isClosedShape(box(0, 0, 4, 100))).toBe(false);
     expect(isClosedShape(circle(300, 300, 80))).toBe(true);
-    expect(isClosedShape({ kind: "pen", points: [{ x: 0, y: 0 }, { x: 200, y: 4 }, { x: 400, y: 0 }] })).toBe(false);
+    expect(
+      isClosedShape({
+        kind: "pen",
+        points: [
+          { x: 0, y: 0 },
+          { x: 200, y: 4 },
+          { x: 400, y: 0 },
+        ],
+      }),
+    ).toBe(false);
     expect(isClosedShape({ kind: "arrow", from: { x: 0, y: 0 }, to: { x: 100, y: 100 } })).toBe(false);
-    expect(sketchSummary(sketch({ marks: [box(0, 0, 200, 100), circle(300, 300, 80), { kind: "note", at: { x: 10, y: 10 }, text: "hi" }, { kind: "arrow", from: { x: 0, y: 0 }, to: { x: 9, y: 9 } }] }))).toEqual({
+    expect(
+      sketchSummary(
+        sketch({
+          marks: [
+            box(0, 0, 200, 100),
+            circle(300, 300, 80),
+            { kind: "note", at: { x: 10, y: 10 }, text: "hi" },
+            { kind: "arrow", from: { x: 0, y: 0 }, to: { x: 9, y: 9 } },
+          ],
+        }),
+      ),
+    ).toEqual({
       marks: 4,
       boxes: 2,
       notes: 1,
@@ -105,7 +148,14 @@ describe("sketches on the empty canvas (H3)", () => {
     const k = DRAFT_SIZE.w / SKETCH_SIZE.w;
     expect(blocks).toEqual([
       { id: "b1", label: "header", x: 0, y: 0, w: DRAFT_SIZE.w, h: Math.round(76 * (DRAFT_SIZE.h / SKETCH_SIZE.h)) },
-      { id: "b2", label: "chart", x: Math.round(600 * k), y: Math.round(380 * (DRAFT_SIZE.h / SKETCH_SIZE.h)), w: DRAFT_SIZE.w - Math.round(600 * k), h: DRAFT_SIZE.h - Math.round(380 * (DRAFT_SIZE.h / SKETCH_SIZE.h)) },
+      {
+        id: "b2",
+        label: "chart",
+        x: Math.round(600 * k),
+        y: Math.round(380 * (DRAFT_SIZE.h / SKETCH_SIZE.h)),
+        w: DRAFT_SIZE.w - Math.round(600 * k),
+        h: DRAFT_SIZE.h - Math.round(380 * (DRAFT_SIZE.h / SKETCH_SIZE.h)),
+      },
     ]);
     const d = sketchToDraft(s);
     expect(d).toMatchObject({ kind: "draft", x: 300, y: 400, ...DRAFT_SIZE, name: "Invoices", blocks });
@@ -120,7 +170,13 @@ describe("sketches on the empty canvas (H3)", () => {
         box(0, 380, 600, 380),
         { kind: "note", at: { x: 900, y: 500 }, text: "a chart here" },
         { kind: "arrow", from: { x: 300, y: 500 }, to: { x: 300, y: 40 } },
-        { kind: "pen", points: [{ x: 0, y: 300 }, { x: 600, y: 310 }] },
+        {
+          kind: "pen",
+          points: [
+            { x: 0, y: 300 },
+            { x: 600, y: 310 },
+          ],
+        },
       ],
     });
     expect(sketchPrompt(s)).toBe(

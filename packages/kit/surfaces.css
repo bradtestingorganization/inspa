@@ -9,9 +9,9 @@
  *                    outside click or when its anchor scrolls away.
  *     .t               its title: 13 px semibold ink
  *   .v-pop--share    the share-link popover (FR-17), 340 px: the title, the three link kinds, the Pages notice, the copy row
- *     .v-kinds         the kinds, a radio group; each .v-kind is a row (a <button role="radio">): .n the name (Live,
+ *     .v-kinds         the kinds, a radio group; each .v-link-kind is a row (a <button role="radio">): .n the name (Live,
  *                      Snapshot, Private), .c its cost on the right (Free, Cloud) and .d what it is, under them.
- *                      [aria-checked="true"] (or .v-kind--on) is the chosen one: sel-soft with a sel hairline.
+ *                      [aria-checked="true"] (or .v-link-kind--on) is the chosen one: sel-soft with a sel hairline.
  *     .v-notice        the one-time notice (a Pages site is public): warn text on the warn soft fill
  *     .v-copy          the link in mono (.u, an <input readonly> or a span) and the Copy button (ink, the primary)
  *   Share (SH-16, #676), the whole popover E07 draws, on the same .v-pop--share (no second popover). In order:
@@ -26,9 +26,9 @@
  *                      (aria-haspopup="menu", aria-expanded). .v-person--host: the host's own row, .r a plain
  *                      <span> "Host" in muted: it can't be changed.
  *     .v-sep           (@inspa/kit/menu.css) between groups
- *     .v-kinds         the three links, the FR-17 kind rows above: a .v-kind with no .d is a 28 px row (Live link
+ *     .v-kinds         the three links, the FR-17 kind rows above: a .v-link-kind with no .d is a 28 px row (Live link
  *                      .c free; Snapshot link .c GitHub Pages · free; Private link .c the .v-cloud tag and
- *                      .v-free "2 of 3 free"). .v-kind--cloud marks a Cloud-only row.
+ *                      .v-free "2 of 3 free"). .v-link-kind--cloud marks a Cloud-only row.
  *     .v-li rows       Session rules (.r "approve guest runs"), Export (.r "zip · Shopify · Webflow"; HTML/CSS
  *                      projects only, the editor leaves it out otherwise).
  *     .v-upsell        "Private links are Cloud. Sign in or upgrade": shown only with no Cloud.
@@ -87,7 +87,7 @@
  *     main?</b><p>12 steps ... stay in History for 30 days.</p><div class="a"><button type="button">Cancel</button>
  *     <button type="button" class="danger">Reset</button></div></div>
  *   <div class="v-pop v-pop--share" role="dialog"><b class="t">Share Invoices</b><div class="v-kinds" role="radiogroup">
- *     <button class="v-kind" role="radio" aria-checked="true"><span class="n">Live</span><span class="c">Free</span>
+ *     <button class="v-link-kind" role="radio" aria-checked="true"><span class="n">Live</span><span class="c">Free</span>
  *     <span class="d">The running frame ...</span></button> ...</div><p class="v-notice">...</p>
  *     <div class="v-copy"><input class="u" readonly value="..."><button type="button">Copy link</button></div></div>
  *
@@ -149,7 +149,7 @@
 /* Share link (FR-17), on the popover */
 .v-pop--share { width: 340px; }
 .v-kinds { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; }
-.v-kind {
+.v-link-kind {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -167,14 +167,14 @@
   cursor: default;
   outline: none;
 }
-.v-kind .n { color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
-.v-kind .c { display: inline-flex; align-items: center; gap: 6px; font: var(--fw-medium) var(--fs-label) / var(--lh-label) var(--mono); }
-.v-kind .d { grid-column: 1 / -1; }
-.v-kind:hover { background: var(--fill-hover); }
-.v-kind:active { background: var(--fill-on); }
-.v-kind:is([aria-checked="true"], .v-kind--on) { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
-.v-kind:focus-visible { box-shadow: var(--focus-ring-inset); }
-.v-kind:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+.v-link-kind .n { color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.v-link-kind .c { display: inline-flex; align-items: center; gap: 6px; font: var(--fw-medium) var(--fs-label) / var(--lh-label) var(--mono); }
+.v-link-kind .d { grid-column: 1 / -1; }
+.v-link-kind:hover { background: var(--fill-hover); }
+.v-link-kind:active { background: var(--fill-on); }
+.v-link-kind:is([aria-checked="true"], .v-link-kind--on) { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.v-link-kind:focus-visible { box-shadow: var(--focus-ring-inset); }
+.v-link-kind:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 .v-notice {
   margin: 0;
   padding: 8px 10px;
@@ -258,8 +258,8 @@
 /* The host's own row: Host, not a button, never changed. */
 .v-pop--share .v-person--host > .r { color: var(--muted); }
 /* A link kind with no description is a 28 px row: Live link, Snapshot link, Private link in the main view. */
-.v-kind:not(:has(> .d)) { align-items: center; height: var(--row); padding: 0 8px; row-gap: 0; }
-.v-kind:not(:has(> .d)) .n { font-size: var(--fs-small); font-weight: var(--fw-regular); }
+.v-link-kind:not(:has(> .d)) { align-items: center; height: var(--row); padding: 0 8px; row-gap: 0; }
+.v-link-kind:not(:has(> .d)) .n { font-size: var(--fs-small); font-weight: var(--fw-regular); }
 /* The Cloud tag: on every Cloud-only row. Fill and ink-2, not the doc's blue: blue only ever means selected. */
 .v-cloud {
   display: inline-flex;
@@ -273,7 +273,7 @@
   font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
   white-space: nowrap;
 }
-.v-kind:is([aria-checked="true"], .v-kind--on) .v-cloud { background: var(--paper); }
+.v-link-kind:is([aria-checked="true"], .v-link-kind--on) .v-cloud { background: var(--paper); }
 /* The three Cloud states, set by the editor on the popover: data-cloud="none" | "free" | "paid".
    .v-free the Free counts ("2 of 3 free"): only on Free. .v-upsell the "Sign in or upgrade" line: only with no Cloud. */
 .v-pop--share:not([data-cloud="free"]) .v-free { display: none; }
@@ -281,8 +281,8 @@
 .v-upsell { margin: 0; color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); }
 .v-upsell :is(a, button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
 /* With no Cloud, a Cloud row is there but not live: muted name, no press; it keeps its tag. */
-.v-pop--share[data-cloud="none"] .v-kind--cloud { pointer-events: none; }
-.v-pop--share[data-cloud="none"] .v-kind--cloud .n { color: var(--muted); }
+.v-pop--share[data-cloud="none"] .v-link-kind--cloud { pointer-events: none; }
+.v-pop--share[data-cloud="none"] .v-link-kind--cloud .n { color: var(--muted); }
 /* Session rules view: a back header, the Approve switch (a .v-f--toggle with the kit Switch, .v-tg), the fixed note. */
 .v-back {
   display: inline-flex;

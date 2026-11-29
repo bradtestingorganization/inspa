@@ -34,6 +34,7 @@
   --fill: #eeeeee;
   --fill-hover: #e5e5e5;
   --fill-on: #dadada;
+  --hatch: var(--fill);
   /* Ink: the light theme's. */
   --ink: #1c1b18;
   --ink-2: #4a4740;
@@ -68,6 +69,8 @@
   --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
   --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
+  --sh-frame: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent), 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
+  --sh-frame-drop: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
   /* Code blocks (#543): the dark well greyed like the other grounds (light's #1c1b18 at the same lightness), its
      ink and syntax colours the light theme's. */
   --code-bg: #1b1b1b;
