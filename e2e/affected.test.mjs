@@ -219,7 +219,7 @@ group("e2e/affected.mjs", () => {
       .map((p) => p.name)
       .filter((n) => n.startsWith("editor-"));
     expect(editorSpecs).toEqual(expect.arrayContaining(["editor-shell", "editor-islands", "editor-lod", "editor-navigator", "editor-theme"]));
-    for (const f of ["packages/kit/runs.css", "packages/kit/shell.css", "packages/kit/motion.js", "packages/kit/reorder.d.ts"]) {
+    for (const f of ["packages/kit/runs.css", "packages/kit/bar.css", "packages/kit/motion.js", "packages/kit/reorder.d.ts"]) {
       const sel = select([f]);
       expect(sel.all, f).toBe(false);
       expect(sel.unmapped, f).toEqual([]);
@@ -234,9 +234,19 @@ group("e2e/affected.mjs", () => {
       expect(select([f]).projects, f).toEqual(expect.arrayContaining(["fidelity", ...editorSpecs]));
     }
     // The old shell and the overlay import these (packages/ui/src/tokens.css, canvas-kit.css, overlay/src/kit-css.ts),
-    // islands.css reaches the old shell's built CSS through the @inspa/editor root (BlastRadiusStrip.tsx imports it),
+    // islands, surfaces, shell, menu and rail.css reach the old shell's built CSS through the @inspa/editor root (BlastRadiusStrip.tsx imports it),
     // and kit's exports resolve them all: every spec.
-    for (const f of ["packages/kit/tokens.css", "packages/kit/fonts.css", "packages/kit/canvas.css", "packages/kit/islands.css", "packages/kit/package.json"]) {
+    for (const f of [
+      "packages/kit/tokens.css",
+      "packages/kit/fonts.css",
+      "packages/kit/canvas.css",
+      "packages/kit/islands.css",
+      "packages/kit/surfaces.css",
+      "packages/kit/shell.css",
+      "packages/kit/menu.css",
+      "packages/kit/rail.css",
+      "packages/kit/package.json",
+    ]) {
       expect(select([f]).all, f).toBe(true);
       expect(ciPlan([f]).all, f).toBe(true);
     }
