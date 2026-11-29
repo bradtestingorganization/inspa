@@ -436,18 +436,19 @@ const settle = (doc: Doc) => doc.evaluate(() => new Promise<void>((r) => request
  * `click` (#416, SY-6 "any click to a visible change 100 ms"): arm the next click in the page. `sel` matching
  * (`present`) or not is the visible change the click makes; it must not hold yet. The start is the pointerdown's
  * event time (some clicks act on pointerdown: a screen selects on it), the end is the next animation frame after the
- * change is in the DOM (the frame that paints it, like perfMarkNextFrame). Both in the page's own clock.
+ * change is in the DOM (the frame that paints it, like perfMarkNextFrame). Both in the page's own clock. `on` is the
+ * event that starts it: `composerSuggest` arms a key the same way (`keydown`).
  */
-const armVisibleClick = (page: Page, sel: string, present: boolean) =>
+const armVisibleClick = (page: Page, sel: string, present: boolean, on: "pointerdown" | "keydown" = "pointerdown") =>
   page.evaluate(
-    ({ sel, present }) => {
+    ({ sel, present, on }) => {
       const w = window as unknown as { __click?: { down?: number; shown?: number }; __clickObs?: MutationObserver };
       w.__clickObs?.disconnect();
       const done = () => (document.querySelector(sel) !== null) === present;
       if (done()) throw new Error(`before the click, ${sel} is already ${present ? "there" : "gone"}`);
       const c: { down?: number; shown?: number } = {};
       w.__click = c;
-      window.addEventListener("pointerdown", (e) => (c.down = e.timeStamp), { capture: true, once: true });
+      window.addEventListener(on, (e) => (c.down = e.timeStamp), { capture: true, once: true });
       const obs = new MutationObserver(() => {
         if (c.down === undefined || c.shown !== undefined || !done()) return;
         obs.disconnect();
@@ -457,9 +458,9 @@ const armVisibleClick = (page: Page, sel: string, present: boolean) =>
       w.__clickObs = obs;
       obs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     },
-    { sel, present },
+    { sel, present, on },
   );
-/** pointerdown → painted, ms, of the click `armVisibleClick` armed. */
+/** pointerdown (or the armed key) → painted, ms, of the click `armVisibleClick` armed. */
 async function visibleClickMs(page: Page, what: string): Promise<number> {
   let ms = 0;
   let seen = "";
@@ -765,7 +766,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // screen), opened with `?editor=2` in a tab of its own, so the steps after keep the old shell's page as it was. The
   // camera is at 75% (⌘0 then ⌘−: the frame's top-left at 40, 60), the frame live and loaded, its box tree in the
   // overlay layer. Reported only until main's perf runs give them a baseline.
-  await test.step("new editor: hover, click and long tasks during hover and drag", async () => {
+  await test.step("new editor: hover, click, long tasks during hover and drag, composer suggestions", async () => {
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
       await tab.goto(new URL("/?editor=2", baseUrl).toString());
@@ -921,6 +922,28 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
         },
         longestOf,
       );
+
+      // Composer suggestions after a key (SY-6 "composer suggestions after a key < 50 ms"; E10 CM-11): the new
+      // editor's composer, focused and empty, then "/" typed with the real keyboard; keydown → the frame that paints
+      // the suggestion list with its rows (the list is not in the DOM while the input is empty). Backspace empties it
+      // again between samples, unmeasured.
+      const input = tab.getByTestId("composer-input");
+      const rows = '[data-testid="composer-sugg"] [role="option"]';
+      await input.click();
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("");
+      await metric("composerSuggest", async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) {
+          await armVisibleClick(tab, rows, true, "keydown");
+          await tab.keyboard.press("/");
+          out.push(await visibleClickMs(tab, `"/" in the composer → its suggestions`));
+          await tab.keyboard.press("Backspace");
+          await expect(tab.locator(rows)).toHaveCount(0);
+          await expect(input).toHaveValue("");
+        }
+        return out.slice(-SAMPLES);
+      });
     } finally {
       await tab.close();
     }
