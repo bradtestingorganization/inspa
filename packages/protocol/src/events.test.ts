@@ -24,6 +24,14 @@ describe("daemon events (#12)", () => {
     { type: "presence.join", member },
     { type: "presence.update", member: { ...member, focus: { src: "src/App.tsx:4", label: "<Card>" } } },
     { type: "presence.leave", id: "m1", reason: "timeout" },
+    {
+      type: "options.measured",
+      reason: "made",
+      options: [
+        { id: "louder-a", letter: "a", metrics: { onSystem: 1, contrastIssues: 0, a11yFindings: 0, bundleDeltaBytes: 77 } },
+        { id: "louder-b", letter: "b" },
+      ],
+    },
     // #314's RunEventSchema.
     { type: "run.created", runId: "r1", at: "2026-11-29T00:00:00.000Z", prompt: "louder", author: { person: "Maya", agent: "fake" }, state: "running" },
     { type: "run.state", runId: "r1", at: "2026-11-29T00:00:01.000Z", state: "landed" },
@@ -50,6 +58,8 @@ describe("daemon events (#12)", () => {
     ["a step move to a negative step", { type: "step.moved", sessionId: "s1", cur: -1, files: [] }],
     ["a step without its time", { type: "step.added", sessionId: "s1", step: { n: 1, kind: "prompt" } }],
     ["a presence leave for another reason", { type: "presence.leave", id: "m1", reason: "kicked" }],
+    ["options measured for no reason", { type: "options.measured", options: [] }],
+    ["an on-system share above 1", { type: "options.measured", reason: "made", options: [{ id: "a", letter: "a", metrics: { onSystem: 2 } }] }],
   ])("refuses %s", (_what, event) => {
     expect(DaemonEventSchema.safeParse(event).success).toBe(false);
   });

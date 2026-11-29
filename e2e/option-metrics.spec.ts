@@ -1,4 +1,4 @@
-// Playwright project `option-metrics` (derived from this file, see e2e/projects.mjs): option metrics (#456; master doc › E15 › RN-13 Option criteria, Build order P0-11): on Ledgerly with the fake agent, ×3 returns three options, each with the check pass's on-system score, contrast and accessibility findings and the bundle size change (Ledgerly is a Vite app, so it is built and measured), stored with the option and served again by the options list; starts `inspa` itself
+// Playwright project `option-metrics` (derived from this file, see e2e/projects.mjs): option metrics (#456; master doc › E15 › RN-13 Option criteria, Build order P0-11): on Ledgerly with the fake agent, ×3 returns three options, each with the check pass's on-system score, contrast and accessibility findings and the bundle size change (Ledgerly is a Vite app, so it is built and measured), stored with the option, served again by the options list and sent on the event socket as `options.measured`; starts `inspa` itself
 //
 // The editor shows these numbers on every option and in the vote; this spec reads them from the daemon's options
 // route, from the editor's own page, as the editor will.
@@ -54,6 +54,14 @@ interface Option {
 test("×3 on Ledgerly: every option carries onSystem, contrastIssues, a11yFindings and bundleDeltaBytes, on create and on list", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto(inspaUrl);
+  // The event socket (#12), opened before ×3 runs, as the editor keeps it open.
+  await page.evaluate(async () => {
+    const w = window as unknown as { __frames: unknown[] };
+    w.__frames = [];
+    const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/events`);
+    ws.onmessage = (m) => w.__frames.push(JSON.parse(String(m.data)));
+    await new Promise((r) => (ws.onopen = r));
+  });
   const context = { target: { file: "src/billing/InvoiceTable.tsx", line: 14, component: "InvoiceTable" } };
 
   const made = await test.step("×3 on the Customer header", async () => {
@@ -81,5 +89,19 @@ test("×3 on Ledgerly: every option carries onSystem, contrastIssues, a11yFindin
     expect(r.status).toBe(200);
     const listed = (r.body as { variants: Option[] }).variants;
     expect(listed.map((v) => v.metrics)).toEqual(made.variants.map((v) => v.metrics));
+  });
+
+  await test.step("the event socket sent the same numbers as options.measured", async () => {
+    type Frame = { kind: string; event?: { type: string; reason?: string; options?: Option[] } };
+    await expect
+      .poll(
+        async () =>
+          (await page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames)).filter((f) => f.event?.type === "options.measured").length,
+      )
+      .toBe(1);
+    const frames = await page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames);
+    const measured = frames.find((f) => f.event?.type === "options.measured")!.event!;
+    expect(measured.reason).toBe("made");
+    expect(measured.options).toEqual(made.variants.map((v) => ({ id: v.id, letter: v.letter, metrics: v.metrics })));
   });
 });
