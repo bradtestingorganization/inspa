@@ -21,6 +21,7 @@ import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
+import { createFixturesApi } from "./fixtures-api.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
@@ -202,6 +203,12 @@ Options:
       --no-proxy     Open your app directly (the default when the config has the Inspa plugin)
       --keep-headers Through the proxy, pass your app's X-Frame-Options and Content-Security-Policy
                      unchanged (by default the proxy relaxes them just enough for the canvas)
+      --fixtures <off|record|replay|fallback>
+                     Through the proxy, record your app's API answers into inspa/fixtures/, answer
+                     from them with no backend (replay), or only when the backend is down (fallback).
+                     Default off; recorded data stays on this machine unless you commit it
+      --fixtures-name <name>
+                     The fixtures file to use, inspa/fixtures/<name>.json (default: default)
   -v, --version      Print the Inspa version
   -h, --help         Show this help
 `;
@@ -398,6 +405,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       devUrl: appUrl,
       proxy: opts.proxy,
       keepHeaders: opts.keepHeaders,
+      fixtures: { mode: opts.fixtures, name: opts.fixturesName },
       out: io.out,
       onAppSignal: frameStatus.signal,
     });
@@ -434,6 +442,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
+  // Fixtures (#242): record, replay or fall back to inspa/fixtures/ through the app's proxy (./fixtures-api.ts).
+  const fixturesApi = createFixturesApi({ root: opts.cwd, control: () => app.fixtures });
   // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
   // Options (#633): a picture of each option of the open set, from the option shot endpoint below (current set only).
   const shareSnapshotApi = createShareSnapshotApi({
@@ -466,7 +476,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         ...(process.env.INSPA_CHECK_PASS === "1" ? { checkPass: true as const } : {}),
         ...opts.edit,
       },
-      api: async (req, res) => (await frameStatusApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
+      api: async (req, res) =>
+        (await frameStatusApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.

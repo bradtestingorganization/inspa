@@ -21,12 +21,27 @@
  * component previews (`startDevServer`, handed to the variants API). Each gets its own proxy in
  * front of its own URL, with its own worktree as the overlay's `root`, and callers only ever see
  * the proxy's URL. Stopping a server closes its proxy; `close()` closes whatever is left.
+ *
+ * ## Fixtures (#242, ./proxy/fixtures.ts)
+ * The app's own proxy always has a fixtures store on `inspa/fixtures/<name>.json` (`--fixtures-name`, default
+ * `default`), in the mode `--fixtures` gave (default `off`: recording is opt-in). `OpenedApp.fixtures` is that store,
+ * for the fixtures routes (./fixtures-api.ts) to switch while Inspa runs; null when the app is opened directly.
+ * The option and preview dev servers' proxies never record or replay.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DevServerStarter } from "@inspa/core";
 import { findNextConfig, findViteConfig, frameworkDevServer } from "./devserver.js";
-import { type AppSignalListener, defaultOverlayDir, OVERLAY_BUNDLE_FILE, startProxy, type ProxyHandle } from "./proxy/index.js";
+import type { FixtureMode } from "@inspa/core";
+import {
+  type AppSignalListener,
+  defaultOverlayDir,
+  type FixtureControl,
+  fixturesFilePath,
+  OVERLAY_BUNDLE_FILE,
+  startProxy,
+  type ProxyHandle,
+} from "./proxy/index.js";
 import { noteRuntimeSession } from "@inspa/core";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
@@ -104,6 +119,8 @@ export interface OpenAppOptions {
    * reports; the option and Compare with main dev servers' proxies do not, so stopping one never touches the frames.
    */
   onAppSignal?: AppSignalListener;
+  /** `--fixtures <mode>` and `--fixtures-name <name>` (#242): how the app's proxy uses `inspa/fixtures/<name>.json`. */
+  fixtures?: { mode?: FixtureMode | undefined; name?: string | undefined } | undefined;
 }
 
 export interface OpenedApp {
@@ -119,13 +136,15 @@ export interface OpenedApp {
    * framed by that exact origin only. Until then they may be framed by any page on this machine.
    */
   frameUi: (port: number) => void;
+  /** The app proxy's fixtures store (#242): its file, mode and fixtures. Null when the app is opened directly. */
+  fixtures: FixtureControl | null;
 }
 
 /** Decide how the app is opened and, when it goes through the proxy, start that proxy. */
 export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
   const { cwd, devUrl, out } = options;
   const choice = chooseAppProxy(cwd, options.proxy);
-  const direct: OpenedApp = { url: devUrl, proxied: false, close: async () => undefined, frameUi: () => undefined };
+  const direct: OpenedApp = { url: devUrl, proxied: false, close: async () => undefined, frameUi: () => undefined, fixtures: null };
   if (!choice.proxy) return direct;
 
   const overlayDir = options.overlayDir ?? defaultOverlayDir();
@@ -154,7 +173,9 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
   const open = new Set<ProxyHandle>();
   /** Per proxy: takes back what `noteRuntimeSession` said about its root. */
   const sessions = new Map<ProxyHandle, () => void>();
-  const front = async (target: string, root: string, onAppSignal?: AppSignalListener): Promise<ProxyHandle> => {
+  // Only the app's own proxy gets the fixtures store.
+  const fixtures = { file: fixturesFilePath(cwd, options.fixtures?.name ?? "default"), mode: options.fixtures?.mode ?? "off" };
+  const front = async (target: string, root: string, onAppSignal?: AppSignalListener, main = false): Promise<ProxyHandle> => {
     const proxy = await startProxy({
       target,
       root,
@@ -164,6 +185,7 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
       onRuntimeEditsOff,
       uiPort: () => uiPort,
       ...(onAppSignal ? { onAppSignal } : {}),
+      ...(main ? { fixtures } : {}),
     });
     open.add(proxy);
     // No plugin in this project's config: the page's source locations are read at run time, and the
@@ -178,7 +200,7 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
     return open.delete(proxy) ? proxy.close() : Promise.resolve();
   };
 
-  const main = await front(devUrl, cwd, options.onAppSignal);
+  const main = await front(devUrl, cwd, options.onAppSignal, true);
   // The path and query of the dev server's URL (`--url http://localhost:5173/app`) stay as given.
   const given = new URL(devUrl);
   const url = `${main.url}${given.pathname}${given.search}`;
@@ -214,5 +236,6 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
     frameUi: (port) => {
       uiPort = port;
     },
+    fixtures: main.fixtures,
   };
 }
