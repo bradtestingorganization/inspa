@@ -26,7 +26,7 @@ import { createLiveLeaseTable, type LiveLeaseRecord, type LiveLeaseTable } from 
 import {
   FRAME_SNAPSHOT_MAX_SIDE,
   FRAME_SNAPSHOT_MIN_SIDE,
-  FrameIdSchema,
+  FrameSegmentIdSchema,
   LiveAcquireRequestSchema,
   LiveLeaseIdRequestSchema,
   type DaemonEventType,
@@ -311,7 +311,7 @@ export function createFrameSnapshots(opts: FrameSnapshotsOptions): FrameSnapshot
         sendJson(res, 405, { error: "Use GET" });
         return true;
       }
-      const id = FrameIdSchema.safeParse(m[1]);
+      const id = FrameSegmentIdSchema.safeParse(m[1]);
       if (!id.success) {
         sendJson(res, 400, { ok: false, error: "frames.snapshot.get: not a frame id", reason: "invalid-request" });
         return true;

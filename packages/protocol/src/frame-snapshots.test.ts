@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findCommand } from "./commands/index.js";
 import { DaemonEventSchema, KnownDaemonEventSchema } from "./events.js";
 import {
-  FrameIdSchema,
+  FrameSegmentIdSchema,
   FrameSnapshotSchema,
   FrameSnapshotUpdatedEventSchema,
   LiveAcquireRequestSchema,
@@ -48,8 +48,8 @@ describe("FrameSnapshotSchema (#439)", () => {
   });
 
   it("keeps frame ids to one URL path segment", () => {
-    for (const id of ["f1", "frame_2", "a.b:c~d@e-f"]) expect(FrameIdSchema.safeParse(id).success, id).toBe(true);
-    for (const id of ["", "a/b", "/invoices", "a b", "x".repeat(129), "..%2f"]) expect(FrameIdSchema.safeParse(id).success, id).toBe(false);
+    for (const id of ["f1", "frame_2", "a.b:c~d@e-f"]) expect(FrameSegmentIdSchema.safeParse(id).success, id).toBe(true);
+    for (const id of ["", "a/b", "/invoices", "a b", "x".repeat(129), "..%2f"]) expect(FrameSegmentIdSchema.safeParse(id).success, id).toBe(false);
   });
 });
 

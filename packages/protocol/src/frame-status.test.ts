@@ -86,7 +86,7 @@ describe("frame status events on the event socket (FR-8, #442)", () => {
   it.each([
     ["a status change for no frame", { type: "frames.status.changed", status: { kind: "live" } }],
     ["a status change with a bad status", { type: "frames.status.changed", frameId: "f1", status: { kind: "crashed" } }],
-    ["a status change for an id the snapshot route refuses", { type: "frames.status.changed", frameId: "a/b", status: { kind: "live" } }],
+    ["a status change for an empty frame id", { type: "frames.status.changed", frameId: "", status: { kind: "live" } }],
     ["a broken build with no message", { type: "project.build.changed", ok: false }],
   ])("refuses %s", (_what, event) => {
     expect(DaemonEventSchema.safeParse(event).success).toBe(false);

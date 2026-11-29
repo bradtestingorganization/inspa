@@ -17,13 +17,15 @@
  */
 
 import { z } from "zod";
+import { FrameIdSchema } from "./frame-states.js";
 
 /**
- * A frame's id in the canvas document. It is one path segment of the snapshot URL, so it holds no `/`: letters,
- * digits and `_ . : ~ @ -`, at most 128.
+ * A frame id that snapshots and leases take: a canvas doc frame id (./frame-states.ts's `FrameIdSchema`, the one
+ * canonical set) that is also one path segment of the snapshot URL. The daemon decodes the path before routing, so
+ * the id holds no `/`: letters, digits and `_ . : ~ @ -`, at most 128.
  */
-export const FrameIdSchema = z.string().regex(/^[A-Za-z0-9_.:~@-]{1,128}$/, "a frame id: letters, digits and _ . : ~ @ -, at most 128");
-export type FrameId = z.infer<typeof FrameIdSchema>;
+export const FrameSegmentIdSchema = FrameIdSchema.regex(/^[A-Za-z0-9_.:~@-]{1,128}$/, "a frame id: letters, digits and _ . : ~ @ -, at most 128");
+export type FrameSegmentId = z.infer<typeof FrameSegmentIdSchema>;
 
 /** An app route, `/invoices` (never another origin). */
 const RouteSchema = z
@@ -38,7 +40,7 @@ const Side = z.number().int().min(FRAME_SNAPSHOT_MIN_SIDE).max(FRAME_SNAPSHOT_MA
 
 /** One frame's snapshot: what it shows, where to get it, and when it was taken. */
 export const FrameSnapshotSchema = z.object({
-  frameId: FrameIdSchema,
+  frameId: FrameSegmentIdSchema,
   route: RouteSchema,
   width: Side,
   height: Side,
@@ -63,7 +65,7 @@ export type FrameSnapshot = z.infer<typeof FrameSnapshotSchema>;
 /** The event socket's `frames.snapshot.updated`: a frame has a newer snapshot (its first, or a re-shot after a reload). */
 export const FrameSnapshotUpdatedEventSchema = z.object({
   type: z.literal("frames.snapshot.updated"),
-  frameId: FrameIdSchema,
+  frameId: FrameSegmentIdSchema,
   route: RouteSchema,
   url: FrameSnapshotSchema.shape.url,
   version: FrameSnapshotSchema.shape.version,
@@ -78,7 +80,7 @@ export const LiveHolderSchema = z.string().regex(/^[A-Za-z0-9_.:~@-]{1,128}$/);
 
 /** A live frame's lease. It ends at `expiresAt` unless renewed before. */
 export const LiveLeaseSchema = z.object({
-  frameId: FrameIdSchema,
+  frameId: FrameSegmentIdSchema,
   leaseId: z.string().min(1).max(128),
   /** ISO time it ends unless renewed (the keep-alive after the last acquire or renew). */
   expiresAt: z.iso.datetime(),
@@ -95,12 +97,12 @@ export type LiveLeaseGrant = z.infer<typeof LiveLeaseGrantSchema>;
  * (or never was); acquire again.
  */
 export const LiveRefusalSchema = z.discriminatedUnion("reason", [
-  z.object({ ok: z.literal(false), reason: z.literal("budget"), live: z.array(FrameIdSchema).max(64), error: z.string().optional() }),
+  z.object({ ok: z.literal(false), reason: z.literal("budget"), live: z.array(FrameSegmentIdSchema).max(64), error: z.string().optional() }),
   z.object({ ok: z.literal(false), reason: z.literal("expired"), leaseId: z.string().min(1).max(128), error: z.string().optional() }),
 ]);
 export type LiveRefusal = z.infer<typeof LiveRefusalSchema>;
 
-export const LiveAcquireRequestSchema = z.object({ frameId: FrameIdSchema, holder: LiveHolderSchema.optional() });
+export const LiveAcquireRequestSchema = z.object({ frameId: FrameSegmentIdSchema, holder: LiveHolderSchema.optional() });
 export type LiveAcquireRequest = z.infer<typeof LiveAcquireRequestSchema>;
 export const LiveLeaseIdRequestSchema = z.object({ leaseId: LiveLeaseSchema.shape.leaseId });
 export type LiveLeaseIdRequest = z.infer<typeof LiveLeaseIdRequestSchema>;
