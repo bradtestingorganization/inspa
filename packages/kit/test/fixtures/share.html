@@ -1,0 +1,211 @@
+<!doctype html>
+<!-- The kit's Share popover, role picker, session rules and presence hover with a role (#676) as E07 (SH-14, SH-16)
+     and E13 (PP-8, PP-10) draw them, on @inspa/kit/surfaces.css and the parts it builds on. Open it from disk; ?dark
+     adds .e-dark, ?neutral .e-neutral. A polish fixture, not product code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit share fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-neutral.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../menu.css">
+<link rel="stylesheet" href="../../inspector.css">
+<link rel="stylesheet" href="../../surfaces.css">
+<link rel="stylesheet" href="../../shell.css">
+<style>
+  body { margin: 0; padding: 12px; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  h2 { margin: 16px 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .col { display: flex; flex-direction: column; gap: 8px; }
+  .lab { color: var(--muted); font-size: 11px; }
+  .stage { position: relative; height: 470px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+  .stage .v-isl { position: absolute; right: 12px; top: 12px; }
+  .stage .v-pop { position: absolute; right: 12px; top: 60px; --transform-origin: top right; }
+  .stage .v-menu { position: absolute; right: 60px; top: 196px; --transform-origin: top right; }
+  [hidden] { display: none !important; }
+  .reply { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--ink-2); }
+  .reply b { color: var(--ink); }
+  .reply .v-av { width: 22px; height: 22px; padding: 0; font-size: 9px; box-shadow: none; }
+</style>
+<script>
+  if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");
+  if (location.search.includes("neutral")) document.documentElement.classList.add("e-neutral");
+</script>
+</head>
+<body>
+<h2>Live: click Share, then a role; Session rules swaps the view; hover Maya</h2>
+<div class="stage" id="stage">
+  <div class="v-isl">
+    <span class="v-avs"><span class="v-av" data-person="1" id="maya" tabindex="0" aria-describedby="card">MC</span><span class="v-av v-av--follow" data-person="2">DP</span><span class="v-av v-av--idle" data-person="3">JO</span></span>
+    <button class="v-tb" type="button" id="share" aria-expanded="false">Share</button>
+  </div>
+  <div class="v-avcard" id="card" role="tooltip" hidden style="position: absolute; right: 120px; top: 58px"><b>Maya Chen</b><span class="m"><span class="v-role">Editor</span> on Invoices</span></div>
+  <div class="v-pop v-pop--share" role="dialog" aria-labelledby="live-t" data-cloud="free" id="live" hidden>
+    <b class="t" id="live-t">Share Ledgerly</b>
+    <div class="v-invite">
+      <label class="v-f"><input type="email" placeholder="Add people by email" aria-label="Add people by email"><button class="u" type="button">Invite</button></label>
+      <p class="v-invite-msg" role="alert">Enter an email address, like maya@ledgerly.app</p>
+    </div>
+    <div class="v-people">
+      <div class="v-li v-person v-person--host"><span class="v-av" data-person="4">BH</span><span class="n">Bea Hart (you)</span><span class="r">Host</span></div>
+      <div class="v-li v-person"><span class="v-av" data-person="1">MC</span><span class="n">Maya Chen</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Editor</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+      <div class="v-li v-person"><span class="v-av" data-person="2">DP</span><span class="n">Dev Patel</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Reviewer</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+    </div>
+    <div class="v-sep" role="separator"></div>
+    <div class="v-kinds" role="radiogroup" aria-label="Link">
+      <button class="v-kind" type="button" role="radio" aria-checked="true"><span class="n">Live link</span><span class="c">free</span></button>
+      <button class="v-kind" type="button" role="radio" aria-checked="false"><span class="n">Snapshot link</span><span class="c">GitHub Pages · free</span></button>
+      <button class="v-kind v-kind--cloud" type="button" role="radio" aria-checked="false"><span class="n">Private link</span><span class="c"><span class="v-free">2 of 3 free</span><span class="v-cloud">Cloud</span></span></button>
+    </div>
+    <p class="v-upsell">Private links and inviting people are Cloud. <a href="#">Sign in or upgrade</a></p>
+    <div class="v-sep" role="separator"></div>
+    <button class="v-li" type="button" data-rules-btn>Session rules<span class="r">approve guest runs</span></button>
+    <button class="v-li" type="button">Export<span class="r">zip · Shopify · Webflow</span></button>
+  </div>
+  <div class="v-menu v-menu--roles" role="menu" aria-label="Role for Maya Chen" id="roles" hidden>
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="true"><span class="n">Editor</span><span class="r">$16 seat</span><span class="d">edits and prompts, sandboxed on the host</span></button>
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="false"><span class="n">Contributor</span><span class="r">$5 seat</span><span class="d">prompts, the host approves each run</span></button>
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="false"><span class="n">Reviewer</span><span class="r">free</span><span class="d">comments and @agent proposals</span></button>
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="false"><span class="n">Viewer</span><span class="r">free</span><span class="d">sees and follows</span></button>
+    <div class="v-sep" role="separator"></div>
+    <button class="v-li v-li--danger" type="button" role="menuitem">Remove</button>
+  </div>
+  <div class="v-pop v-pop--share" role="dialog" aria-label="Session rules" data-cloud="paid" id="rules-live" hidden>
+    <button class="v-back" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>Session rules</button>
+    <div class="v-rules">
+      <label class="v-f v-f--toggle"><span>Approve each guest run</span><button class="v-tg" type="button" role="switch" aria-checked="true" aria-label="Approve each guest run"></button></label>
+      <p class="v-rules-note">Guest runs always run in a sandbox: edit tools only</p>
+    </div>
+  </div>
+</div>
+
+<h2>The three Cloud states (data-cloud)</h2>
+<div class="grid">
+  <div class="col"><span class="lab">No Cloud: the tag, a muted Cloud row, Sign in or upgrade</span><div class="v-pop v-pop--share" role="dialog" aria-labelledby="s-none-t" data-cloud="none" id="s-none">
+    <b class="t" id="s-none-t">Share Ledgerly</b>
+    <div class="v-invite">
+      <label class="v-f"><input type="email" placeholder="Add people by email" aria-label="Add people by email"><button class="u" type="button">Invite</button></label>
+      <p class="v-invite-msg" role="alert">Enter an email address, like maya@ledgerly.app</p>
+    </div>
+    <div class="v-people">
+      <div class="v-li v-person v-person--host"><span class="v-av" data-person="4">BH</span><span class="n">Bea Hart (you)</span><span class="r">Host</span></div>
+      <div class="v-li v-person"><span class="v-av" data-person="1">MC</span><span class="n">Maya Chen</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Editor</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+      <div class="v-li v-person"><span class="v-av" data-person="2">DP</span><span class="n">Dev Patel</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Reviewer</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+    </div>
+    <div class="v-sep" role="separator"></div>
+    <div class="v-kinds" role="radiogroup" aria-label="Link">
+      <button class="v-kind" type="button" role="radio" aria-checked="true"><span class="n">Live link</span><span class="c">free</span></button>
+      <button class="v-kind" type="button" role="radio" aria-checked="false"><span class="n">Snapshot link</span><span class="c">GitHub Pages · free</span></button>
+      <button class="v-kind v-kind--cloud" type="button" role="radio" aria-checked="false"><span class="n">Private link</span><span class="c"><span class="v-free">2 of 3 free</span><span class="v-cloud">Cloud</span></span></button>
+    </div>
+    <p class="v-upsell">Private links and inviting people are Cloud. <a href="#">Sign in or upgrade</a></p>
+    <div class="v-sep" role="separator"></div>
+    <button class="v-li" type="button" data-rules-btn>Session rules<span class="r">approve guest runs</span></button>
+    <button class="v-li" type="button">Export<span class="r">zip · Shopify · Webflow</span></button>
+  </div></div>
+  <div class="col"><span class="lab">Free: counts shown; invite invalid</span><div class="v-pop v-pop--share" role="dialog" aria-labelledby="s-free-t" data-cloud="free" id="s-free">
+    <b class="t" id="s-free-t">Share Ledgerly</b>
+    <div class="v-invite" data-invalid>
+      <label class="v-f"><input type="email" placeholder="Add people by email" aria-label="Add people by email" value="maya@"><button class="u" type="button">Invite</button></label>
+      <p class="v-invite-msg" role="alert">Enter an email address, like maya@ledgerly.app</p>
+    </div>
+    <div class="v-people">
+      <div class="v-li v-person v-person--host"><span class="v-av" data-person="4">BH</span><span class="n">Bea Hart (you)</span><span class="r">Host</span></div>
+      <div class="v-li v-person"><span class="v-av" data-person="1">MC</span><span class="n">Maya Chen</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Editor</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+      <div class="v-li v-person"><span class="v-av" data-person="2">DP</span><span class="n">Dev Patel</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Reviewer</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+    </div>
+    <div class="v-sep" role="separator"></div>
+    <div class="v-kinds" role="radiogroup" aria-label="Link">
+      <button class="v-kind" type="button" role="radio" aria-checked="true"><span class="n">Live link</span><span class="c">free</span></button>
+      <button class="v-kind" type="button" role="radio" aria-checked="false"><span class="n">Snapshot link</span><span class="c">GitHub Pages · free</span></button>
+      <button class="v-kind v-kind--cloud" type="button" role="radio" aria-checked="false"><span class="n">Private link</span><span class="c"><span class="v-free">2 of 3 free</span><span class="v-cloud">Cloud</span></span></button>
+    </div>
+    <p class="v-upsell">Private links and inviting people are Cloud. <a href="#">Sign in or upgrade</a></p>
+    <div class="v-sep" role="separator"></div>
+    <button class="v-li" type="button" data-rules-btn>Session rules<span class="r">approve guest runs</span></button>
+    <button class="v-li" type="button">Export<span class="r">zip · Shopify · Webflow</span></button>
+  </div></div>
+  <div class="col"><span class="lab">Paid: no counts; invite sending; no Export (a repo project)</span><div class="v-pop v-pop--share" role="dialog" aria-labelledby="s-paid-t" data-cloud="paid" id="s-paid">
+    <b class="t" id="s-paid-t">Share Ledgerly</b>
+    <div class="v-invite" data-sending aria-busy="true">
+      <label class="v-f"><input type="email" placeholder="Add people by email" aria-label="Add people by email" value="ana@ledgerly.app" readonly><button class="u" type="button">Sending…</button></label>
+      <p class="v-invite-msg" role="alert">Enter an email address, like maya@ledgerly.app</p>
+    </div>
+    <div class="v-people">
+      <div class="v-li v-person v-person--host"><span class="v-av" data-person="4">BH</span><span class="n">Bea Hart (you)</span><span class="r">Host</span></div>
+      <div class="v-li v-person"><span class="v-av" data-person="1">MC</span><span class="n">Maya Chen</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Editor</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+      <div class="v-li v-person"><span class="v-av" data-person="2">DP</span><span class="n">Dev Patel</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Reviewer</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
+    </div>
+    <div class="v-sep" role="separator"></div>
+    <div class="v-kinds" role="radiogroup" aria-label="Link">
+      <button class="v-kind" type="button" role="radio" aria-checked="true"><span class="n">Live link</span><span class="c">free</span></button>
+      <button class="v-kind" type="button" role="radio" aria-checked="false"><span class="n">Snapshot link</span><span class="c">GitHub Pages · free</span></button>
+      <button class="v-kind v-kind--cloud" type="button" role="radio" aria-checked="false"><span class="n">Private link</span><span class="c"><span class="v-free">2 of 3 free</span><span class="v-cloud">Cloud</span></span></button>
+    </div>
+    <p class="v-upsell">Private links and inviting people are Cloud. <a href="#">Sign in or upgrade</a></p>
+    <div class="v-sep" role="separator"></div>
+    <button class="v-li" type="button" data-rules-btn>Session rules<span class="r">approve guest runs</span></button>
+  </div></div>
+</div>
+
+<h2>Role picker, session rules, presence hover, role chips</h2>
+<div class="grid">
+  <div class="col"><span class="lab">Role picker (from Maya's role)</span><div class="v-menu v-menu--roles" role="menu" aria-label="Role for Maya Chen" id="roles-static">
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="true"><span class="n">Editor</span><span class="r">$16 seat</span><span class="d">edits and prompts, sandboxed on the host</span></button>
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="false"><span class="n">Contributor</span><span class="r">$5 seat</span><span class="d">prompts, the host approves each run</span></button>
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="false"><span class="n">Reviewer</span><span class="r">free</span><span class="d">comments and @agent proposals</span></button>
+    <button class="v-li" type="button" role="menuitemradio" aria-checked="false"><span class="n">Viewer</span><span class="r">free</span><span class="d">sees and follows</span></button>
+    <div class="v-sep" role="separator"></div>
+    <button class="v-li v-li--danger" type="button" role="menuitem">Remove</button>
+  </div></div>
+  <div class="col"><span class="lab">Session rules</span><div class="v-pop v-pop--share" role="dialog" aria-label="Session rules" data-cloud="paid" id="rules-static">
+    <button class="v-back" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>Session rules</button>
+    <div class="v-rules">
+      <label class="v-f v-f--toggle"><span>Approve each guest run</span><button class="v-tg" type="button" role="switch" aria-checked="true" aria-label="Approve each guest run"></button></label>
+      <p class="v-rules-note">Guest runs always run in a sandbox: edit tools only</p>
+    </div>
+  </div></div>
+  <div class="col"><span class="lab">Presence hover (SH-14)</span>
+    <div class="v-avcard" id="card-static"><b>Maya Chen</b><span class="m"><span class="v-role">Editor</span> on Invoices</span></div>
+    <span class="lab">Role chips in thread replies (PP-6)</span>
+    <div class="reply"><span class="v-av" data-person="2">DP</span><b>Dev</b><span class="v-role">Reviewer</span>Overdue should read first.</div>
+    <div class="reply"><span class="v-av" data-person="3">AN</span><b>Ana</b><span class="v-role">Contributor</span>Tried a tinted row.</div>
+    <span class="lab">A control a role can't use: aria-disabled, the tooltip says why</span>
+    <div class="grid" style="gap: 8px; align-items: center"><button class="v-tb v-tb--primary" type="button" aria-disabled="true">Send to dev</button><div class="v-tip" role="tooltip">Only the host and editors send to dev</div></div>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  // Open and close with the start and end poses, as Base UI does.
+  function show(el) { el.hidden = false; el.setAttribute("data-starting-style", ""); requestAnimationFrame(() => requestAnimationFrame(() => el.removeAttribute("data-starting-style"))); }
+  function hide(el) { el.setAttribute("data-ending-style", ""); setTimeout(() => { el.hidden = true; el.removeAttribute("data-ending-style"); }, 90); }
+  $("share").addEventListener("click", () => {
+    const open = $("live").hidden && $("rules-live").hidden;
+    if (open) show($("live"));
+    else { hide($("live")); $("rules-live").hidden = true; $("roles").hidden = true; }
+    $("share").setAttribute("aria-expanded", String(open));
+  });
+  $("live").querySelectorAll("[data-role-btn]").forEach((b) => b.addEventListener("click", () => {
+    const m = $("roles");
+    $("live").querySelectorAll("[data-role-btn]").forEach((x) => x.setAttribute("aria-expanded", "false"));
+    if (m.hidden) { m.style.top = (b.getBoundingClientRect().bottom - $("stage").getBoundingClientRect().top + 4) + "px"; show(m); b.setAttribute("aria-expanded", "true"); }
+    else hide(m);
+  }));
+  $("roles").querySelectorAll("[role=menuitemradio]").forEach((r) => r.addEventListener("click", () => {
+    $("roles").querySelectorAll("[role=menuitemradio]").forEach((x) => x.setAttribute("aria-checked", String(x === r)));
+    const b = $("live").querySelector("[data-role-btn][aria-expanded=true]");
+    if (b) { b.firstElementChild.textContent = r.querySelector(".n").textContent; b.setAttribute("aria-expanded", "false"); }
+    hide($("roles"));
+  }));
+  $("live").querySelector("[data-rules-btn]").addEventListener("click", () => { $("roles").hidden = true; $("live").hidden = true; $("rules-live").hidden = false; });
+  $("rules-live").querySelector(".v-back").addEventListener("click", () => { $("rules-live").hidden = true; $("live").hidden = false; });
+  document.querySelectorAll(".v-tg").forEach((s) => s.addEventListener("click", (e) => { e.preventDefault(); s.setAttribute("aria-checked", String(s.getAttribute("aria-checked") !== "true")); }));
+  $("maya").addEventListener("mouseenter", () => { $("card").hidden = false; });
+  $("maya").addEventListener("mouseleave", () => { $("card").hidden = true; });
+</script>
+</body>
+</html>
