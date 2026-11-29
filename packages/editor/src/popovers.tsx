@@ -4,7 +4,8 @@
  *
  * - **inspa menu** (the mark, SH-8): Home, Connections, Settings, Keyboard shortcuts, What's new, Send feedback, the
  *   classic editor while the new one is behind its switch, Quit.
- * - **Project** (the name, SH-9): the project's facts (Pro), then Switch to and Open a folder.
+ * - **Project** (the name, SH-9): the client it runs under, if any (#278), the project's facts (Pro), then Switch to
+ *   and Open a folder.
  * - **App status** (SH-10): the dev server, Start when stopped, Restart and Open in terminal (Pro).
  * - **Session** (the chip, SH-11): where it started, steps, ready, behind main; Catch up, Fork, Rename, Switch, and
  *   Reset to main, which asks first.
@@ -240,11 +241,36 @@ function ProjectPop({ animate }: { animate: boolean }) {
   const project = useSession((s) => s.project);
   const facts = useSession((s) => s.facts);
   const recent = useSession((s) => s.recent);
+  const client = useSession((s) => s.client);
   const simple = useView((s) => s.depth === "simple");
   const { switchProject, openFolder } = useCommands();
   const view = useViewApi();
   return (
     <Pop label={project ?? "This project"} role="dialog" animate={animate} testId="editor-project-pop" className="ed-pop-w">
+      {client && (
+        <>
+          <div className="ed-kv" data-testid="editor-project-client">
+            <span className="ed-kv-row">
+              <span className="k">Client</span>
+              <span>{client.name}</span>
+            </span>
+            {client.agent ? (
+              <span className="ed-kv-row">
+                <span className="k">Agent</span>
+                <span>{client.agent}</span>
+              </span>
+            ) : null}
+            {client.rules ? (
+              <span className="ed-kv-row">
+                <span className="k">House rules</span>
+                <span>{client.rules}</span>
+              </span>
+            ) : null}
+          </div>
+          <span className="ed-quiet">Runs here use {client.name}'s agent and house rules.</span>
+          <span className="ed-hr" />
+        </>
+      )}
       {!simple && (
         <>
           <div className="ed-kv" data-testid="editor-facts">
