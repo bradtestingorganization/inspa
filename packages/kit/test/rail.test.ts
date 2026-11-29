@@ -292,6 +292,7 @@ describe("@inspa/kit panel bodies (#522)", () => {
     expect(decl(n, "pointer-events")).toBe("none");
     // "+ New" on a group head is a real button with a ring.
     expect(decl(rule(".v-gh :is(button, a).r:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+    expect(decl(rule(".v-gh :is(button, a).r::before"), "inset")).toBe("-5px 0");
   });
 
   it("PN-4 Layers: conditional parts in muted italics, glyph at half; a lock glyph shown on hover, focus or when on", () => {

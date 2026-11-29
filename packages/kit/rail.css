@@ -331,7 +331,9 @@ button.v-tw::before { content: ""; position: absolute; inset: 0 -7px; }
 .v-pan .v-tb:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* PN-3: Screens with Flows (FR-14) */
-.v-gh :is(button, a).r { appearance: none; margin-left: auto; padding: 0 4px; border: 0; border-radius: var(--r-1); background: none; color: var(--ink-2); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
+.v-gh :is(button, a).r { appearance: none; position: relative; margin-left: auto; padding: 0 4px; border: 0; border-radius: var(--r-1); background: none; color: var(--ink-2); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
+/* 14 px drawn, 24 px to hit. */
+.v-gh :is(button, a).r::before { content: ""; position: absolute; inset: -5px 0; }
 .v-gh :is(button, a).r:hover { background: var(--fill-hover); color: var(--ink); }
 .v-gh :is(button, a).r:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .v-flow { display: flex; flex: none; flex-direction: column; }
