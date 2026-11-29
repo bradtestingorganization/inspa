@@ -12,6 +12,7 @@ import { compareMainCommands } from "./compare-main.js";
 import { componentsCommands } from "./components.js";
 import { directEditCommands } from "./direct-edits.js";
 import { eventsCommands } from "./events.js";
+import { framesCommands, frameStatusCommands } from "./frames.js";
 import { inspectorWriteCommands } from "./inspector-writes.js";
 import { inspectorAssetCommands } from "./inspector-assets.js";
 import { intentionalCommands } from "./intentional.js";
@@ -29,7 +30,6 @@ import { ticketsCommands } from "./tickets.js";
 import { tokensCommands } from "./tokens.js";
 import { variantsCommands } from "./variants.js";
 import { appViewportsCommands } from "./app.js";
-import { frameStatusCommands } from "./frames.js";
 import { shareCommands } from "./share.js";
 import { sketchDraftsCommands } from "./sketch-drafts.js";
 
@@ -62,8 +62,8 @@ export * from "./proposals.js";
 export * from "./explore.js";
 export * from "./scratch-images.js";
 export * from "./events.js";
-export * from "./app.js";
 export * from "./frames.js";
+export * from "./app.js";
 export * from "./share.js";
 export * from "./sketch-drafts.js";
 
@@ -91,6 +91,7 @@ export const COMMANDS: readonly Command[] = [
   ...exploreCommands,
   ...scratchImageCommands,
   ...eventsCommands,
+  ...framesCommands,
   ...appViewportsCommands,
   ...frameStatusCommands,
   ...shareCommands,

@@ -66,6 +66,18 @@ export interface Branch {
   conflict: boolean;
 }
 
+/**
+ * The client this project runs under (#278, master doc › PANEL-Actions P2-4): a freelancer's or agency's client whose
+ * agent settings and house rules take the place of the project's own. Never a key: keys stay with the daemon.
+ */
+export interface ClientInfo {
+  name: string;
+  /** The agent its runs use ("claude · opus"), when the client sets one. */
+  agent?: string;
+  /** One line about its house rules, when it has any. */
+  rules?: string;
+}
+
 /** A project the project popover can switch to. */
 export interface RecentProject {
   id: string;
@@ -82,6 +94,8 @@ export interface SessionData {
   /** The app, and since when it is in that state (ms since the epoch), for "Starting · 4 s" and Reloading's 400 ms. */
   app: { state: AppState; url: string | null; since?: number; preview?: string };
   facts: ProjectFacts;
+  /** The client this project runs under, in front of its name on the island and in its popover; null when none. */
+  client: ClientInfo | null;
   branch: Branch;
   recent: readonly RecentProject[];
   /** The session's steps, oldest first. */
@@ -111,6 +125,7 @@ export const SESSION_EMPTY: SessionData = {
   session: null,
   app: { state: "starting", url: null },
   facts: { framework: null, styling: null, tokens: null, agent: null, devServer: null, screens: null },
+  client: null,
   branch: { from: null, behind: 0, conflict: false },
   recent: [],
   steps: [],

@@ -167,7 +167,20 @@ Helpers the callers use: `draftBy({ person, agent })` (`Maya, with Claude Code`)
 
 The calls throw on bad input (a bad draft name or take letter). A caller recording beside real work catches and logs, so a broken `intent.md` never fails + New screen or Promote.
 
-Where this stands: the recorder and its tests are in (#29 part 2). Wiring it into + New screen (`packages/cli/src/prototypes.ts`), Make component and Promote (`packages/core/src/proposals.ts`), takes and picks (#138) and the hand-off (engine) waits for the move to `inspa/drafts/` (#28, PR #118): until then a draft's code is still in `.inspa/`, and the hand-off on `main` does not yet leave `inspa/drafts/` out, so an `intent.md` written now would travel into hand-off branches.
+Who calls it (#564):
+
+| Action | Caller | Records |
+| --- | --- | --- |
+| + New screen | `recordPrototypeAsk(root, slug, { prompt, agent?, sketch?, by? })` in `packages/cli/src/prototypes.ts`, also run by `afterPrototypeRun(..., ask)` when the draft folder exists. The one-line call from `POST /api/prototypes` (`handleNewPrototype` in engine's `edit-api.ts`) is engine's to add. | `recordDraftAsked`: `## Asked` = the typed description, `by` = git's `user.name` with the agent, take A, the kept sketch (`.inspa/sketches/<slug>.png`) in `references`. |
+| Make component | `recordProposalAsk(root, name, src)` in `packages/cli/src/proposals-api.ts`, after `createProposal` on `POST /api/proposals` | `recordDraftAsked`: `## Asked` = `Make component <Name> from <src>`, `by`. No take: a proposal has no `A.tsx`. |
+| Rename a proposal | `renameProposal` (`packages/core/src/proposals.ts`) | The record moves to the new folder with `draft:` renamed. |
+| Discard a proposal | `discardProposal` | The record is removed with the draft, so the folder (and the name) is free again. |
+| Promote a component | `promoteProposal` | `recordDraftStage(..., "proposal")` when the draft has a record; the proposal's files go and the folder stays, holding only `intent.md` (marked, not deleted). |
+| Promote a screen in a hand-off | `promotePrototypesInTree` (`packages/core/src/prototypes.ts`) | `recordDraftStage(..., "proposal")` in the working tree for each screen it promoted. |
+| Takes and a pick | `pickTake` and friends (`draft-takes.ts`, #138) | `recordDraftTakes`, `recordDraftPick`. |
+| A hand-off carries it | engine's `handoff.ts` (#564's hand-off part) | `recordDraftStage(..., "handed-off")`, not wired yet. |
+
+Every caller catches and logs (`inspa: could not write …/intent.md`): the action's files and answer are the same when the record can't be written.
 
 ### Takes (#138)
 

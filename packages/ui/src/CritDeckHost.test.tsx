@@ -4,6 +4,7 @@
  * as a designer note on an element of its screen's page, and keeps the ones it can't place.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardState } from "./App.js";
 import type { WorkspaceDoc } from "./canvasModel.js";
@@ -28,18 +29,53 @@ const BOARDS: Record<string, BoardState> = {
     kind: "ready",
     prompt: "make late invoices obvious",
     highlight: null,
-    variants: ["a", "b", "c"].map((l) => ({ id: `late-${l}`, letter: l, branch: `inspa/late-${l}`, url: `http://localhost:5200/${l}`, diffs: [], changedFiles: [] })),
+    variants: ["a", "b", "c"].map((l) => ({
+      id: `late-${l}`,
+      letter: l,
+      branch: `inspa/late-${l}`,
+      url: `http://localhost:5200/${l}`,
+      diffs: [],
+      changedFiles: [],
+    })),
   } as unknown as BoardState,
 };
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
-function Host({ api, fetchImpl, open }: { api: Parameters<typeof useCritDeck>[0]["api"]; fetchImpl: (u: string) => Promise<Response>; open: { ids: string[] } }) {
+function Host({
+  api,
+  fetchImpl,
+  open,
+}: {
+  api: Parameters<typeof useCritDeck>[0]["api"];
+  fetchImpl: (u: string) => Promise<Response>;
+  open: { ids: string[] };
+}) {
   const crit = useCritDeck({ api, doc: DOC, boards: BOARDS, fetchImpl });
+  // A stand-in for the ⌘K palette: its field has focus when the command runs, and on close it hands focus back to
+  // where it came from (the canvas), as CommandPalette does.
+  const [palette, setPalette] = useState(false);
   return (
     <>
       <button type="button" onClick={() => void crit.open(open.ids)}>
         open
       </button>
+      <div tabIndex={0} data-testid="canvas-space" />
+      <button type="button" onClick={() => setPalette(true)}>
+        palette
+      </button>
+      {palette && (
+        <section data-testid="command-palette" role="dialog" aria-modal="true">
+          <input
+            aria-label="palette field"
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              void crit.open(open.ids);
+              setPalette(false);
+              document.querySelector<HTMLElement>("[data-testid=canvas-space]")?.focus();
+            }}
+          />
+        </section>
+      )}
       {crit.sheet}
     </>
   );
@@ -56,7 +92,9 @@ function setup({ srcs = {} as Record<string, string[]>, addNote = vi.fn(async (_
   const exportImage = vi.fn(async (_r: ExportImageRequest) => new Blob([PNG_BYTES], { type: "image/png" }));
   const listNotes = vi.fn(async () => [{ id: "n1", n: 1, src: "src/Table.tsx:4:5", route: "/invoices", text: "kept 16px" }] as DesignerNoteInfo[]);
   // The shot of /customers fails (no browser for it): that slide falls back to a fresh export.
-  const fetchImpl = vi.fn(async (u: string) => (u.includes("customers") ? new Response("", { status: 503 }) : new Response(new Blob([PNG_BYTES]), { status: 200 })));
+  const fetchImpl = vi.fn(async (u: string) =>
+    u.includes("customers") ? new Response("", { status: 503 }) : new Response(new Blob([PNG_BYTES]), { status: 200 }),
+  );
   const api = { listNotes, addNote, exportImage };
   render(
     <ScreenSrcsScope store={store}>
@@ -115,6 +153,20 @@ describe("useCritDeck (P1-6)", () => {
     }
   });
 
+  it("from ⌘K, Esc gives focus back to where the palette came from, not to its field that is gone", async () => {
+    setup();
+    fireEvent.click(screen.getByText("palette"));
+    const field = screen.getByLabelText("palette field");
+    field.focus();
+    await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+    await screen.findByTestId("crit-deck");
+    expect(screen.queryByTestId("command-palette")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("crit-title"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("crit-deck")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("canvas-space"));
+  });
+
   it("pastes comments back as notes on an element of each screen's own page; keeps the ones with no page yet", async () => {
     const layout = ["src/App.tsx:10:3"];
     const addNote = vi.fn(async (_r: NoteRequest) => [] as DesignerNoteInfo[]);
@@ -134,7 +186,9 @@ describe("useCritDeck (P1-6)", () => {
       { src: "src/InvoicesPage.tsx:8:5", text: "B, but calmer.", route: "/invoices" },
       { src: "src/Dashboard.tsx:5:5", text: "Totals first.", route: "/dashboard" },
     ]);
-    expect(screen.getByTestId("crit-paste-result").textContent).toBe("Added 2 notes; 1 couldn't be placed (their screen hasn't loaded on the canvas yet) and is still below.");
+    expect(screen.getByTestId("crit-paste-result").textContent).toBe(
+      "Added 2 notes; 1 couldn't be placed (their screen hasn't loaded on the canvas yet) and is still below.",
+    );
     // Only the one left is still in the box: adding again never adds the others twice.
     const left = (screen.getByTestId("crit-paste") as HTMLTextAreaElement).value;
     expect(left).toContain("## Customers");

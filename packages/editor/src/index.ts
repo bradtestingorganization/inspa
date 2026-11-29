@@ -17,6 +17,7 @@ export {
   type AppState,
   type AppStatus,
   type Branch,
+  type ClientInfo,
   type Depth,
   type Person,
   type ProjectFacts,
