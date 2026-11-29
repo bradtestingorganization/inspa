@@ -93,7 +93,7 @@ test("IN-5: a prop computed in code is read-only and says so; + variant is disab
   await expect(page.getByTestId("editor-props-variant")).toBeDisabled();
   // Props come before the Design sections.
   const order = await inspector(page).evaluate((el) =>
-    [...el.querySelectorAll("[data-testid=editor-props], [data-testid=editor-design-layout]")].map((n) => n.getAttribute("data-testid")),
+    Array.from(el.querySelectorAll("[data-testid=editor-props], [data-testid=editor-design-layout]")).map((n) => n.getAttribute("data-testid")),
   );
   expect(order).toEqual(["editor-props", "editor-design-layout"]);
 });

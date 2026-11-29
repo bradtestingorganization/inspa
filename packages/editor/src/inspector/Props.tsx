@@ -74,12 +74,10 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
     if (!site || !setProp) return;
     setNote(null);
     setPending((p) => ({ ...p, [row.name]: applied(row, input) }));
-    let ok = false;
-    try {
-      ok = (await setProp({ site, row, input, ...(route ? { route } : {}) })) !== false;
-    } catch {
-      ok = false;
-    }
+    const ok = await Promise.resolve(setProp({ site, row, input, ...(route ? { route } : {}) })).then(
+      (r) => r !== false,
+      () => false,
+    );
     if (!ok) {
       setPending((p) => {
         const { [row.name]: _gone, ...rest } = p;

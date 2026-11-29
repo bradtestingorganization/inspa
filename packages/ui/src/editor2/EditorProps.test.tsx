@@ -4,10 +4,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PropsPanel } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CallSiteProps, CatalogDetail, InstanceSlots } from "../api.js";
+import type { CallSiteProps, InstanceSlots, PropEditRequest, TextEditResponse } from "../api.js";
+import type { CatalogDetail } from "../components.js";
 import { propsCommands, propValueOf, readInstanceProps } from "./hostProps.js";
 
-const DETAIL = {
+const DETAIL: CatalogDetail = {
   name: "Badge",
   file: "src/Badge.tsx",
   line: 1,
@@ -23,8 +24,8 @@ const DETAIL = {
     { name: "status", type: "string", optional: false },
     { name: "icon", type: "ReactNode", optional: true, slot: "node" as const },
   ],
-  callSites: [{ tag: "Badge", file: "src/App.tsx", line: 9, column: 7, src: "src/App.tsx:9:7", props: [] }],
-} satisfies CatalogDetail;
+  callSites: [{ tag: "Badge", file: "src/App.tsx", line: 9, column: 7, src: "src/App.tsx:9:7", props: [], spreads: [], text: "" }],
+};
 
 const SITE: CallSiteProps = {
   tag: "Badge",
@@ -57,11 +58,13 @@ const SLOTS: InstanceSlots = {
   ],
 };
 
-function fakeApi(editProp = vi.fn(async () => ({ file: "src/App.tsx", src: "src/App.tsx:9:7", files: [], message: "Set" }))) {
+type EditProp = (req: PropEditRequest) => Promise<TextEditResponse>;
+
+function fakeApi(editProp = vi.fn<EditProp>(async () => ({ file: "src/App.tsx", src: "src/App.tsx:9:7", files: [], message: "Set" }))) {
   return {
-    getComponent: vi.fn(async () => DETAIL),
-    readProps: vi.fn(async () => SITE),
-    readSlots: vi.fn(async () => SLOTS),
+    getComponent: vi.fn(async (_id: string): Promise<CatalogDetail> => DETAIL),
+    readProps: vi.fn(async (_src: string) => SITE),
+    readSlots: vi.fn(async (_src: string) => SLOTS),
     editProp,
   };
 }
@@ -136,7 +139,7 @@ describe("IN-5 Props", () => {
   });
 
   it("a failed write springs back with a note", async () => {
-    const api = fakeApi(vi.fn(async () => Promise.reject(new Error("stale"))));
+    const api = fakeApi(vi.fn<EditProp>(async () => Promise.reject(new Error("stale"))));
     await mount(api);
     const tone = screen.getByRole("combobox", { name: "tone" }) as HTMLSelectElement;
     await act(async () => {
