@@ -137,14 +137,19 @@ test("polish: Props in light and dark", async ({ page }) => {
   test.skip(!out, "set INSPA_POLISH_DIR to save the screenshots");
   for (const theme of ["light", "dark"]) {
     await page.addInitScript((t) => localStorage.setItem("inspa:chrome-theme", t), theme);
+    // Each from a fresh load: once the inspector is open it covers the right of the frame, where the pills are.
+    await open(page);
+    await pick(page, "s1", ".pill", "StatusPill");
+    await expect(row(page, "status")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("editor-design-layout")).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(300);
+    await inspector(page).screenshot({ path: `${out}/inspector-props-pill-${theme}.png` });
     await open(page);
     await pick(page, "s1", ".btn", "Button");
     await expect(row(page, "variant")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("editor-design-layout")).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(300);
     await inspector(page).screenshot({ path: `${out}/inspector-props-button-${theme}.png` });
-    await pick(page, "s1", ".pill", "StatusPill");
-    await expect(row(page, "status")).toBeVisible({ timeout: 15_000 });
-    await page.waitForTimeout(300);
-    await inspector(page).screenshot({ path: `${out}/inspector-props-pill-${theme}.png` });
+    await page.screenshot({ path: `${out}/editor-props-button-${theme}.png` });
   }
 });
