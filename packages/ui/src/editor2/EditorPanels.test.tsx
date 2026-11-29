@@ -121,7 +121,11 @@ describe("the Screens panel (PN-3)", () => {
     expect(screen.getByTestId("editor-panel-count").textContent).toBe("4");
     expect(screen.getByRole("button", { name: "Drafts 1" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Problems 1" }));
-    expect(within(screen.getByRole("listbox")).getAllByRole("option").map((r) => r.getAttribute("data-frame-id"))).toEqual(["s3"]);
+    expect(
+      within(screen.getByRole("listbox"))
+        .getAllByRole("option")
+        .map((r) => r.getAttribute("data-frame-id")),
+    ).toEqual(["s3"]);
   });
 
   it("a click selects the frame and moves the camera to it (instant with reduced motion)", () => {

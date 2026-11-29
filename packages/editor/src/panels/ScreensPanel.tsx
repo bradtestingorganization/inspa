@@ -160,7 +160,7 @@ export function ScreensPanel({
             <span>Point inspa at your running app and its {what}s show here.</span>
             <button
               type="button"
-              className="v-tb"
+              className="v-tb v-tb--fill"
               aria-disabled={addPreviewUrl ? undefined : "true"}
               title={addPreviewUrl ? undefined : "Coming in the new editor"}
               onClick={() => addPreviewUrl?.()}
@@ -214,11 +214,7 @@ function NoRows({ filter, query, simple }: { filter: ScreenFilter; query: string
 }
 
 function Marked({ text, query }: { text: string; query: string }) {
-  return (
-    <>
-      {markSegments(text, query).map((s, i) => (s.hit ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
-    </>
-  );
+  return <>{markSegments(text, query).map((s, i) => (s.hit ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}</>;
 }
 
 function ScreenOption({

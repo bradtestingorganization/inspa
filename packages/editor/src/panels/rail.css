@@ -24,6 +24,17 @@
   .ed-rail[data-hidden] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1); }
 }
 
+/* The host still loads the classic sheet, whose :where(button) gives every button a fill, padding, a border and a
+   minimum height (packages/ui/src/kit.css). The kit's buttons set none of those at rest, so they are undone here, one
+   class up, and only at rest: the kit's hover, press and open rules (two classes) still win. */
+.ed-rail :is(.v-ib, .v-filter, .v-tb) { border: 0; min-height: 0; }
+.ed-rail .v-ib { padding: 0; }
+.ed-rail .v-ib:not(:hover, :active, [aria-expanded="true"], [aria-pressed="true"], .v-ib--on),
+.ed-rail .v-tb:not(:hover, :active, [aria-expanded="true"], .v-tb--fill, .v-tb--primary) { background: transparent; }
+
+/* The search field draws its focus inside (.v-search:focus-within); its input doesn't add the editor's ring too. */
+.ed-rail .v-search input:focus-visible { box-shadow: none; }
+
 /* The Screens list's groups wrap their rows for screen readers only: the rows lay out as the list's own, and keep
    the kit's inset from the drag edge (rail.css drops a direct row's right margin; these rows are one level down). */
 .ed-pan-group { display: contents; }

@@ -17,7 +17,18 @@
  * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
  * of the chrome.
  */
-import { Component, useContext, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import {
+  Component,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/shell.css";
 import "@inspa/kit/menu.css";
@@ -227,7 +238,7 @@ class PanelBoundary extends Component<{ title: string; onClose: () => void; chil
         <div className="v-pstate v-pstate--err" role="alert" data-testid="editor-panel-error">
           <b>{this.props.title} didn't load</b>
           <code>{error.message || "Something went wrong"}</code>
-          <button type="button" className="v-tb" onClick={() => this.setState({ error: null })}>
+          <button type="button" className="v-tb v-tb--fill" onClick={() => this.setState({ error: null })}>
             Try again
           </button>
         </div>
@@ -264,8 +275,7 @@ function PanelEdge({ store, width }: { store: PanelStore; width: number }) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? EDGE_STEP * 4 : EDGE_STEP;
     const w = store.getState().width;
-    const next =
-      e.key === "ArrowLeft" ? w - step : e.key === "ArrowRight" ? w + step : e.key === "Home" ? PANEL_MIN : e.key === "End" ? PANEL_MAX : null;
+    const next = e.key === "ArrowLeft" ? w - step : e.key === "ArrowRight" ? w + step : e.key === "Home" ? PANEL_MIN : e.key === "End" ? PANEL_MAX : null;
     if (next === null) return;
     e.preventDefault();
     store.getState().setWidth(next);

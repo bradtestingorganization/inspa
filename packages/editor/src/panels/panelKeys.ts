@@ -16,7 +16,20 @@ export type PanelKeyAction = { toggle: PanelId } | { close: true } | null;
 
 type KeyLike = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "target">;
 
-const DIGITS: Record<string, number> = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5, Digit6: 6, Numpad1: 1, Numpad2: 2, Numpad3: 3, Numpad4: 4, Numpad5: 5, Numpad6: 6 };
+const DIGITS: Record<string, number> = {
+  Digit1: 1,
+  Digit2: 2,
+  Digit3: 3,
+  Digit4: 4,
+  Digit5: 5,
+  Digit6: 6,
+  Numpad1: 1,
+  Numpad2: 2,
+  Numpad3: 3,
+  Numpad4: 4,
+  Numpad5: 5,
+  Numpad6: 6,
+};
 
 /** What a key does to the rail, at `depth` with `open` the panel open now. */
 export function panelKeyAction(e: KeyLike, depth: Depth, open: PanelId | null): PanelKeyAction {

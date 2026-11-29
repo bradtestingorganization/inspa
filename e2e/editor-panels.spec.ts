@@ -1,0 +1,174 @@
+// Playwright project `editor-panels` (derived from this file, see e2e/projects.mjs): the new editor's rail and the
+// Screens panel (#546; master doc › E08 Panels, PN-1 to PN-3; E14 SY-1) on examples/ledgerly, behind `?editor=2`:
+//   1. The rail shows six buttons 12 px from the left and 64 px from the top. ⌘1 opens Screens and lists every frame
+//      (screens in flow order, then the draft); ⌘1 again closes it, and so does `\` (but not while typing in the
+//      search, where `\` and M are just typing).
+//   2. A click on a row flies the camera to that frame and selects it; Find a screen filters the rows and marks the
+//      hit.
+//   3. Dragging the panel's edge stops at 400 px, and a reload keeps the width.
+// Screenshots of the open panel in light and dark go to the test's output folder (the polish pass); INSPA_E2E_VIDEO=1
+// also records a video of the run.
+import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+// Three screens listed out of flow order, a flow through them, and one draft.
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s3", route: "/customers", label: "Customers", viewport: "desktop", x: 2880, y: 0, w: 1280, h: 800 },
+  ],
+  flows: [{ id: "flow1", name: "Get paid", screens: ["s1", "s2", "s3"] }],
+  scratch: [{ id: "d1", kind: "draft", name: "Empty state idea", x: 0, y: 1000, w: 640, h: 400, blocks: [] }],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.use({ video: process.env.INSPA_E2E_VIDEO ? { mode: "on", size: { width: 1440, height: 900 } } : "off" });
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-panels-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+async function box(target: Locator) {
+  const b = await target.boundingBox();
+  if (!b) throw new Error("no box");
+  return b;
+}
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
+  return page.getByRole("navigation", { name: "Panels" });
+}
+
+const panel = (page: Page) => page.getByTestId("editor-panel");
+const rows = (page: Page) => page.getByRole("listbox", { name: "Screens" }).getByRole("option");
+
+test("the rail: six buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
+  const rail = await open(page);
+  const r = await box(rail);
+  expect(r.x).toBe(12);
+  expect(r.y).toBe(64);
+  expect(r.width).toBe(40);
+  const buttons = rail.locator(".v-railcol").getByRole("button");
+  await expect(buttons).toHaveCount(6);
+  for (const [i, name] of ["Screens", "Layers", "Library", "Checks", "Comments", "Decisions"].entries()) {
+    await expect(buttons.nth(i)).toHaveAttribute("aria-label", name);
+    expect((await box(buttons.nth(i))).height).toBe(32);
+  }
+
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(panel(page)).toBeVisible();
+  // Screens in flow order (the flow's arrows, not the order the layout lists them), then the draft.
+  await expect(rows(page)).toHaveCount(4);
+  expect(await rows(page).evaluateAll((els) => els.map((e) => e.getAttribute("data-frame-id")))).toEqual(["s1", "s2", "s3", "d1"]);
+  await expect(page.getByTestId("editor-panel-count")).toHaveText("4");
+  const p = await box(panel(page));
+  expect(p.width).toBe(264);
+  expect(p.x).toBe(12 + 40);
+
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "false");
+  await expect(panel(page)).toHaveCount(0);
+
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(panel(page)).toBeVisible();
+  // In the search, \ and M are typing: the panel stays and the minimap doesn't open.
+  const search = page.getByRole("textbox", { name: "Find a screen" });
+  await search.click();
+  await page.keyboard.type("\\m");
+  await expect(search).toHaveValue("\\m");
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByTestId("editor-minimap")).toHaveCount(0);
+  await search.fill("");
+  await search.blur();
+  await page.keyboard.press("Backslash");
+  await expect(panel(page)).toHaveCount(0);
+
+  // ⌘3: Library has no body yet.
+  await page.keyboard.press("ControlOrMeta+3");
+  await expect(panel(page).getByText("Coming in the new editor")).toBeVisible();
+});
+
+test("a row's click flies to its frame and selects it; Find a screen filters and marks the hit", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+1");
+  const customers = page.getByRole("group", { name: "Customers, /customers" });
+  const before = await box(customers);
+  await rows(page).filter({ hasText: "Customers" }).click();
+  await expect(customers).toHaveAttribute("data-selected", "");
+  await expect(rows(page).filter({ hasText: "Customers" })).toHaveAttribute("aria-selected", "true");
+  // The flight ends with the frame centred in the canvas right of the panel.
+  const free = { left: 12 + 40 + 264 + 24, right: 1440 - 48 };
+  await expect
+    .poll(async () => {
+      const b = await box(customers);
+      return Math.round(b.x + b.width / 2 - (free.left + free.right) / 2);
+    })
+    .toBe(0);
+  expect((await box(customers)).x).not.toBe(before.x);
+  expect((await box(customers)).x).toBeGreaterThan(12 + 40 + 264);
+
+  const search = page.getByRole("textbox", { name: "Find a screen" });
+  await search.fill("invo");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first().locator("mark")).toHaveText(["Invo", "invo"]);
+  await search.fill("nothing like it");
+  await expect(panel(page).getByText("No screens match “nothing like it”")).toBeVisible();
+});
+
+test("the edge drags the panel to 400 at most, and a reload keeps the width", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+1");
+  const edge = page.getByRole("separator", { name: "Panel width" });
+  const e = await box(edge);
+  await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(e.x + 100, e.y + 200, { steps: 4 });
+  await page.mouse.move(e.x + 300, e.y + 200, { steps: 4 });
+  await page.mouse.up();
+  await expect(edge).toHaveAttribute("aria-valuenow", "400");
+  expect((await box(panel(page))).width).toBe(400);
+
+  await page.reload();
+  await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(edge).toHaveAttribute("aria-valuenow", "400");
+  expect((await box(panel(page))).width).toBe(400);
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`polish: the open Screens panel, ${scheme}`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page);
+    await page.screenshot({ path: info.outputPath(`rail-closed-${scheme}.png`) });
+    await page.keyboard.press("ControlOrMeta+1");
+    await rows(page).filter({ hasText: "Invoices" }).click();
+    await page.getByRole("textbox", { name: "Find a screen" }).fill("in");
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: info.outputPath(`screens-panel-${scheme}.png`) });
+    await page.getByRole("textbox", { name: "Find a screen" }).fill("");
+    await page.keyboard.press("ControlOrMeta+3");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: info.outputPath(`library-coming-${scheme}.png`) });
+  });
+}
