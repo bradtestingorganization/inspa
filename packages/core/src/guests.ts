@@ -14,9 +14,12 @@
  *  - A locked element is never leased: a command whose targets include one is refused, naming the lock.
  *  - `guests.approveEachRun` (default true) admits a run as waiting for the host (`needsApproval: "host"`): it does
  *    not start until the host approves it.
+ *  - A guest run is sandboxed (`sandbox: "guest"` on the edit task, #240 `agent/guest-sandbox.ts`): edit tools only,
+ *    no shell, network or env. An adapter that can't sandbox it throws `SandboxUnavailable`; show that to the guest.
  *  - Credit: `author.person` is the guest and `author.agent` the guest's chosen agent; the host's git identity is
  *    never used for a guest step (the session fills `person` from the host only when it is missing).
  */
+import type { RunSandbox } from "./agent/guest-sandbox.js";
 import { lockedAmong, type AgentControls } from "./controls.js";
 
 export type GuestRole = "editor" | "reviewer";
@@ -57,6 +60,8 @@ export type GuestAdmission =
       author: GuestAuthor;
       /** `"host"`: the run waits for the host's `runs.approve` before it starts. Absent: it may start now. */
       needsApproval?: "host";
+      /** `runs.enqueue`: always `"guest"`, for the edit task's `sandbox`. Absent for a direct edit (no agent runs). */
+      sandbox?: RunSandbox;
     }
   | {
       ok: false;
@@ -123,5 +128,6 @@ export function admitGuestCommand(controls: Pick<AgentControls, "locks" | "guest
   const lock = lockedAmong(controls, guestCommandTargets(command));
   if (lock) return { ok: false, code: "locked", lock, reason: `${lock} is locked by the host. Ask the host to unlock it to change it.` };
   const author = guestAuthor(from, run ? command.agent : undefined);
-  return run && controls.guests.approveEachRun ? { ok: true, author, needsApproval: "host" } : { ok: true, author };
+  if (!run) return { ok: true, author };
+  return controls.guests.approveEachRun ? { ok: true, author, sandbox: "guest", needsApproval: "host" } : { ok: true, author, sandbox: "guest" };
 }

@@ -59,11 +59,11 @@ describe("guest settings in the controls (#198)", () => {
 
 describe("admitGuestCommand (#198)", () => {
   it("admits an editor's run on an unlocked element, waiting for the host by default, credited to the guest", () => {
-    expect(admitGuestCommand(controls(), enqueue("editor"))).toEqual({ ok: true, author: { person: "Maya Guest", agent: "fake" }, needsApproval: "host" });
+    expect(admitGuestCommand(controls(), enqueue("editor"))).toEqual({ ok: true, author: { person: "Maya Guest", agent: "fake" }, sandbox: "guest", needsApproval: "host" });
   });
 
   it("lets the run start at once when the host turned approval per run off", () => {
-    expect(admitGuestCommand(controls({ guests: { allowRuns: true, approveEachRun: false } }), enqueue("editor"))).toEqual({ ok: true, author: { person: "Maya Guest", agent: "fake" } });
+    expect(admitGuestCommand(controls({ guests: { allowRuns: true, approveEachRun: false } }), enqueue("editor"))).toEqual({ ok: true, author: { person: "Maya Guest", agent: "fake" }, sandbox: "guest" });
   });
 
   it("refuses a run on a locked element and names the lock", () => {
