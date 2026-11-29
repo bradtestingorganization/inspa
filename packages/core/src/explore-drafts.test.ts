@@ -446,9 +446,11 @@ describe("rendering explore drafts from the ref (#721, FR-19, FR-18)", () => {
     });
     expect(clean()).toBe("");
     const copy = await materializeExploreDraft(root, s.id, made.id);
-    expect(copy).toMatchObject({ dir: `.inspa/explore/${s.id}--plans`, files: ["A.tsx", "parts/card.css"], takes: ["A"], refreshed: true });
+    expect(copy).toMatchObject({ files: ["A.tsx", "parts/card.css"], takes: ["A"], refreshed: true });
+    expect(copy!.tree).toBe(sh(root, "rev-parse", `${exploreRef(s.id)}:plans`));
+    expect(copy!.dir).toBe(`.inspa/explore/${s.id}--plans--${copy!.tree.slice(0, 12)}`);
     expect(copy!.record.fidelity).toBe("lo-fi");
-    expect(copy!.dir).toBe(exploreCopyDir(s.id, made.id));
+    expect(copy!.dir).toBe(exploreCopyDir(s.id, made.id, copy!.tree));
     const abs = path.join(root, copy!.dir);
     expect(readFileSync(path.join(abs, "A.tsx"), "utf8")).toBe(welcome("Plans"));
     expect(readFileSync(path.join(abs, "parts/card.css"), "utf8")).toBe(".card {}\n");
@@ -478,12 +480,15 @@ describe("rendering explore drafts from the ref (#721, FR-19, FR-18)", () => {
     const abs = path.join(root, second!.dir);
     expect(readFileSync(path.join(abs, "A.tsx"), "utf8")).toBe(welcome("A2"));
     expect(readFileSync(path.join(abs, "B.tsx"), "utf8")).toBe(welcome("B"));
-    expect(readdirSync(path.dirname(abs)).filter((n) => n.includes(".next-"))).toEqual([]);
+    // A new folder for the new version; the old copy is gone, nothing half-written is left.
+    expect(second!.dir).not.toBe(first!.dir);
+    expect(existsSync(path.join(root, first!.dir))).toBe(false);
+    expect(readdirSync(path.dirname(abs)).filter((n) => n.startsWith(`${s.id}--plans--`))).toEqual([path.basename(abs)]);
     expect(clean()).toBe("");
 
     expect(await deleteExploreDraft(root, s.id, made.id)).toBe(true);
     expect(existsSync(abs)).toBe(false);
-    expect(existsSync(`${abs}.tree`)).toBe(false);
+    expect(readdirSync(path.dirname(abs)).filter((n) => n.startsWith(`${s.id}--plans`))).toEqual([]);
     expect(await materializeExploreDraft(root, s.id, made.id)).toBeUndefined();
     expect(clean()).toBe("");
   });
@@ -512,8 +517,10 @@ describe("rendering explore drafts from the ref (#721, FR-19, FR-18)", () => {
     sh(root, "update-ref", exploreRef(s.id), sh(root, "commit-tree", empty, "-m", "x"));
     expect(await materializeExploreDraft(root, s.id, made.id)).toBeUndefined();
     expect(existsSync(path.join(root, copy!.dir))).toBe(false);
-    expect(() => exploreCopyDir(s.id, "../x")).toThrow(ExploreDraftError);
-    expect(() => exploreCopyDir("bad/session", "plans")).toThrow(ExploreDraftError);
+    const tree = "0123456789abcdef0123";
+    expect(() => exploreCopyDir(s.id, "../x", tree)).toThrow(ExploreDraftError);
+    expect(() => exploreCopyDir("bad/session", "plans", tree)).toThrow(ExploreDraftError);
+    expect(() => exploreCopyDir(s.id, "plans", "../..")).toThrow(ExploreDraftError);
     expect(await writeExploreDraftFiles(root, s.id, "nope", { "B.tsx": "x" })).toBeUndefined();
     await expect(writeExploreDraftFiles(root, s.id, made.id, { "../B.tsx": "x" })).rejects.toThrow(ExploreDraftError);
     expect(clean()).toBe("");

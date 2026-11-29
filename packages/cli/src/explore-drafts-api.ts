@@ -8,8 +8,8 @@
  *   POST   /api/explore-drafts { prompt, takes?, ... } → { ok, explore: ExploreDraftRecord[] }
  *                                                      (the agent makes it in a scratch copy, P0-12, #721)
  *   GET    /api/explore-drafts/<id>                  → { draft, files: { "A.tsx": "..." } }
- *   GET    /api/explore-drafts/<id>/render           → { ok, draft, fidelity, takes, files, folder, changed, check }
- *                                                      (copies it out to `.inspa/explore/<session>--<id>/`, #721)
+ *   GET    /api/explore-drafts/<id>/render           → { ok, draft, fidelity, takes, pages, files, folder, changed, check }
+ *                                                      (copies it out to `.inspa/explore/<session>--<id>--<version>/`, #721)
  *   DELETE /api/explore-drafts/<id>                  → { ok, id }
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
@@ -25,7 +25,9 @@
  * else (a raw `git ... failed`) becomes one fixed sentence. 400 `invalid-request`, 404 `not-found`, 409 `taken` or
  * `busy`, 422 `no-history` (no session, or a folder with no history yet), 500 `explore-failed`.
  */
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
 import {
   createExploreDraft,
   deleteExploreDraft,
@@ -219,19 +221,35 @@ async function body(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+/** The app's isolated component page (the Vite plugin's harness, #211), which renders a take from its copy. */
+const COMPONENT_HARNESS = "/__inspa/component";
+
+/** The name of a module's `export default function Name`, which the component page renders by. */
+export function defaultExportName(source: string): string | undefined {
+  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1];
+}
+
 /**
  * The reply of `GET /api/explore-drafts/<id>/render` (FR-19, FR-18): the draft's record with its fidelity (lo-fi by
  * default, so the kit's wireframe layer can draw it), its takes, and the git-ignored folder its files were copied
- * to (`.inspa/explore/<session>--<id>/`), which the drafts harness renders from. `changed` is true when the draft
+ * to (`.inspa/explore/<session>--<id>--<version>/`); `pages` is the app page each take renders at (the component page,
+ * from that copy). `changed` is true when the draft
  * moved on since the last render. `check` is the check pass on it (RN-11): off-token values are proposals in a draft,
  * never errors, so the reply is 200 whatever it found.
  */
-export function renderReply(copy: ExploreCopy, check: ExploreCheck) {
+export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck) {
+  const pages: Record<string, string> = {};
+  for (const take of copy.takes) {
+    const file = `${copy.dir}/${take}.tsx`;
+    const name = defaultExportName(readFileSync(path.join(root, file), "utf8"));
+    if (name) pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams({ name, file, single: "1" })}`;
+  }
   return {
     ok: true as const,
     draft: copy.record,
     fidelity: copy.record.fidelity,
     takes: copy.takes,
+    pages,
     files: copy.files,
     folder: copy.dir,
     changed: copy.refreshed,
@@ -292,7 +310,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       const copy = await materializeExploreDraft(opts.root, sid, id);
       const check = copy && (await checkExploreDraft(opts.root, sid, id));
       if (!copy || !check) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
-      return sendJson(res, 200, renderReply(copy, check));
+      return sendJson(res, 200, renderReply(opts.root, copy, check));
     }
     if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
     if (action === "restore") {

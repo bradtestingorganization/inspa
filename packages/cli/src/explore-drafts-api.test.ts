@@ -1,6 +1,6 @@
 /** Explore drafts over the local API (#656): "make this" keeps its takes, and the explore-draft routes over the ref. */
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -200,7 +200,12 @@ describe("explore-draft routes (FR-19)", () => {
     const r = await call("GET", "/api/explore-drafts/plans/render");
     expect(r.status).toBe(200);
     const s = session.current()!;
-    expect(r.body).toMatchObject({ ok: true, fidelity: "lo-fi", takes: ["A"], folder: `.inspa/explore/${s.id}--plans`, changed: true });
+    expect(r.body).toMatchObject({ ok: true, fidelity: "lo-fi", takes: ["A"], changed: true });
+    expect(r.body.folder).toMatch(new RegExp(`^\\.inspa/explore/${s.id}--plans--[0-9a-f]{12}$`));
+    const page = new URL((r.body.pages as Record<string, string>).A!, "http://x");
+    expect(page.pathname).toBe("/__inspa/component");
+    expect(page.searchParams.get("file")).toBe(`${r.body.folder}/A.tsx`);
+    expect(readFileSync(path.join(dir, page.searchParams.get("file")!), "utf8")).toContain(`export default function ${page.searchParams.get("name")}`);
     expect(r.body.files).toEqual(expect.arrayContaining(["A.tsx", "kit/Button.tsx", "kit/tokens.css"]));
     for (const f of r.body.files as string[]) expect(existsSync(path.join(dir, r.body.folder as string, f)), f).toBe(true);
     // RN-11: the check pass on the fake agent's starter-kit draft finds 0 off-token values.

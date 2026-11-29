@@ -19,7 +19,7 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -414,26 +414,43 @@ export async function readExploreDraft(root: string, sessionId: string, id: stri
 
 /**
  * Where rendered explore drafts are copied, root-relative: `.inspa/explore/`, git-ignored with the rest of `.inspa/`
- * (scratch.ts). Each copy is one folder, `.inspa/explore/<session>--<id>/`: three folders deep like
+ * (scratch.ts). Each copy is one folder, `.inspa/explore/<session>--<id>--<version>/`: three folders deep like
  * `inspa/drafts/<id>/`, so a take's relative imports (`../../../src/Button`) resolve to the same files from the copy
- * as they will once the draft is made real.
+ * as they will once the draft is made real. `<version>` is the start of the draft's tree on the ref, so a changed
+ * draft is a new folder: the dev server (which doesn't watch `.inspa/`) never serves an old copy's module.
  */
 export const EXPLORE_COPIES_DIR = `${SCRATCH_DIR}/explore`;
-/** The stamp beside each copy (`<session>--<id>.tree`): the ref's tree of that draft when it was copied. */
-const COPY_STAMP = ".tree";
+/** Hex digits of the draft's tree in its copy's folder name. */
+const COPY_VERSION = 12;
 /** The folder a starter-kit draft carries its kit in (`kit/Button.tsx`, `kit/tokens.css`). */
 const KIT_DIR = "kit";
 
-/** Root-relative folder of an explore draft's rendered copy, `.inspa/explore/<session>--<id>`. Throws on a bad session or id. */
-export function exploreCopyDir(sessionId: string, id: string): string {
+/**
+ * Root-relative folder of an explore draft's rendered copy at `tree` (its tree on the ref),
+ * `.inspa/explore/<session>--<id>--<version>`. Throws on a bad session, id or tree.
+ */
+export function exploreCopyDir(sessionId: string, id: string, tree: string): string {
   exploreRef(sessionId);
   if (!isDraftName(id)) throw new ExploreDraftError("bad-input", `Not an explore draft: ${JSON.stringify(id)}`);
-  return `${EXPLORE_COPIES_DIR}/${sessionId}--${id}`;
+  if (!/^[0-9a-f]{12,64}$/.test(tree)) throw new ExploreDraftError("bad-input", "Not a version of an explore draft");
+  return `${EXPLORE_COPIES_DIR}/${sessionId}--${id}--${tree.slice(0, COPY_VERSION)}`;
+}
+
+/** Every copy folder of one draft now on disk (absolute), any version. */
+function copiesOf(root: string, sessionId: string, id: string): string[] {
+  exploreRef(sessionId);
+  const dir = path.join(path.resolve(root), EXPLORE_COPIES_DIR);
+  if (!isDraftName(id) || !existsSync(dir)) return [];
+  const prefix = `${sessionId}--${id}--`;
+  const own = new RegExp(`^[0-9a-f]{${COPY_VERSION}}(?:\\.next-.*)?$`);
+  return readdirSync(dir)
+    .filter((n) => n.startsWith(prefix) && own.test(n.slice(prefix.length)))
+    .map((n) => path.join(dir, n));
 }
 
 export interface ExploreCopy {
   record: ExploreDraftRecord;
-  /** Root-relative folder of the copy (`.inspa/explore/<session>--<id>`). */
+  /** Root-relative folder of the copy (`.inspa/explore/<session>--<id>--<version>`). */
   dir: string;
   /** Its files, draft-relative, sorted (the record left out). */
   files: string[];
@@ -446,13 +463,13 @@ export interface ExploreCopy {
 }
 
 /**
- * Copy one explore draft out of the explore ref into `.inspa/explore/<session>--<id>/` so the drafts harness can
- * render it. Nothing outside `.inspa/` changes, so `git status` stays clean. The copy is rewritten whole (into a side
- * folder, then swapped in) only when the draft's tree on the ref moved, so a file dropped on the ref doesn't linger.
- * Undefined, with any stale copy removed, when the session has no explore draft by that id.
+ * Copy one explore draft out of the explore ref into `.inspa/explore/<session>--<id>--<version>/` so the drafts
+ * harness can render it. Nothing outside `.inspa/` changes, so `git status` stays clean. A copy is written (into a
+ * side folder, then renamed) only when the draft's tree on the ref moved, and the older copies are removed then, so
+ * a file dropped on the ref doesn't linger. Undefined, with any stale copy removed, when the session has no explore
+ * draft by that id.
  */
 export async function materializeExploreDraft(root: string, sessionId: string, id: string): Promise<ExploreCopy | undefined> {
-  const rel = exploreCopyDir(sessionId, id);
   const found = await readExploreDraft(root, sessionId, id);
   if (!found) {
     await removeExploreCopy(root, sessionId, id);
@@ -461,12 +478,15 @@ export async function materializeExploreDraft(root: string, sessionId: string, i
   const top = await topOf(root);
   const tip = await tipOf(top, exploreRef(sessionId));
   const tree = tip ? ((await gitOk(top, ["rev-parse", "--verify", "--quiet", `${tip}:${id}`])) ?? "") : "";
+  const rel = exploreCopyDir(sessionId, id, tree);
   const abs = path.join(path.resolve(root), rel);
-  const stamp = `${abs}${COPY_STAMP}`;
   const files = [...found.files.keys()].sort();
   const takes = files.map((f) => TAKE_FILE.exec(f)?.[1]).filter((t): t is string => !!t);
-  const current = existsSync(abs) && existsSync(stamp) ? (await readFile(stamp, "utf8")).trim() : undefined;
-  if (tree && current === tree) return { record: found.record, dir: rel, files, takes, tree, refreshed: false };
+  const stale = () => Promise.all(copiesOf(root, sessionId, id).filter((d) => d !== abs).map((d) => rm(d, { recursive: true, force: true })));
+  if (existsSync(abs)) {
+    await stale();
+    return { record: found.record, dir: rel, files, takes, tree, refreshed: false };
+  }
   await ensureScratchDir(root);
   await mkdir(path.dirname(abs), { recursive: true });
   const side = `${abs}.next-${process.pid}-${Date.now().toString(36)}`;
@@ -476,12 +496,14 @@ export async function materializeExploreDraft(root: string, sessionId: string, i
       await mkdir(path.dirname(to), { recursive: true });
       await writeFile(to, data);
     }
-    await rm(abs, { recursive: true, force: true });
-    await rename(side, abs);
+    // Two renders at once write the same files: whichever renames second finds the copy there and drops its own.
+    await rename(side, abs).catch((e: NodeJS.ErrnoException) => {
+      if (!existsSync(abs)) throw e;
+    });
   } finally {
     await rm(side, { recursive: true, force: true });
   }
-  await writeFile(stamp, `${tree}\n`, "utf8");
+  await stale();
   return { record: found.record, dir: rel, files, takes, tree, refreshed: true };
 }
 
@@ -514,13 +536,11 @@ export async function checkExploreDraft(root: string, sessionId: string, id: str
   return { proposals, offToken: proposals.length };
 }
 
-/** Remove an explore draft's rendered copy and its stamp. False when there was none. */
+/** Remove an explore draft's rendered copies, every version. False when there was none. */
 export async function removeExploreCopy(root: string, sessionId: string, id: string): Promise<boolean> {
-  const abs = path.join(path.resolve(root), exploreCopyDir(sessionId, id));
-  const had = existsSync(abs) || existsSync(`${abs}${COPY_STAMP}`);
-  await rm(abs, { recursive: true, force: true });
-  await rm(`${abs}${COPY_STAMP}`, { force: true });
-  return had;
+  const copies = copiesOf(root, sessionId, id);
+  await Promise.all(copies.map((d) => rm(d, { recursive: true, force: true })));
+  return copies.length > 0;
 }
 
 // ---- throwing away, and undoing it ----------------------------------------
