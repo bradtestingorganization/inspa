@@ -222,7 +222,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
       w.__washes = [];
       new MutationObserver((list) => {
         for (const m of list)
-          for (const n of m.addedNodes) {
+          for (const n of Array.from(m.addedNodes)) {
             if (!(n instanceof HTMLElement) || n.dataset.testid !== "runs-wash") continue;
             requestAnimationFrame(() =>
               w.__washes.push({
