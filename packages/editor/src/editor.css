@@ -218,6 +218,8 @@
   flex-direction: column;
   transform-origin: 100% 100%;
 }
+/* With the minimap open, the menu opens above it rather than over it. */
+.ed-zoom-menu[data-over-map] { bottom: calc(60px + 168px + 8px); }
 .ed-li {
   appearance: none;
   border: 0;
@@ -232,6 +234,7 @@
   color: var(--ink);
   font: inherit;
   font-size: 12.5px;
+  justify-content: flex-start;
   text-align: left;
   cursor: pointer;
 }
@@ -252,6 +255,7 @@
   padding: 10px;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   border-radius: 12px;
   background: var(--paper);

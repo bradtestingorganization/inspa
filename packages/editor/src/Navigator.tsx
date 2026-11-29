@@ -43,7 +43,7 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
   return (
     <>
       {minimap && <Minimap canvas={canvas} />}
-      {menu && !hidden && <ZoomMenu pct={pct} onFit={onFit} zoomTo={zoomTo} canvas={canvas} />}
+      {menu && !hidden && <ZoomMenu pct={pct} onFit={onFit} zoomTo={zoomTo} canvas={canvas} overMap={minimap} />}
       <div
         className="e-isl ed-br ed-isl ed-nav"
         role="group"
@@ -101,7 +101,19 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
 }
 
 /** The zoom menu above the navigator: arrow keys walk it, a pick closes it and gives focus back to the percentage. */
-function ZoomMenu({ pct, onFit, zoomTo, canvas }: { pct: number; onFit: () => void; zoomTo: (z: number) => void; canvas: RefObject<HTMLDivElement | null> }) {
+function ZoomMenu({
+  pct,
+  onFit,
+  zoomTo,
+  canvas,
+  overMap,
+}: {
+  pct: number;
+  onFit: () => void;
+  zoomTo: (z: number) => void;
+  canvas: RefObject<HTMLDivElement | null>;
+  overMap: boolean;
+}) {
   const view = useViewApi();
   const selected = useView((s) => s.selected);
   const frame = useDoc((s) => (selected ? (s.frames.find((f) => f.id === selected) ?? null) : null));
@@ -130,7 +142,7 @@ function ZoomMenu({ pct, onFit, zoomTo, canvas }: { pct: number; onFit: () => vo
   };
 
   return (
-    <div ref={root} className="ed-pop ed-zoom-menu" role="menu" aria-label="Zoom" data-testid="editor-zoom-menu" onKeyDown={onKey}>
+    <div ref={root} className="ed-pop ed-zoom-menu" role="menu" aria-label="Zoom" data-testid="editor-zoom-menu" data-over-map={overMap ? "" : undefined} onKeyDown={onKey}>
       <button type="button" role="menuitem" className="ed-li" aria-keyshortcuts="Shift+1" onClick={() => pick(onFit)}>
         Zoom to fit<kbd className="ed-kbd">⇧1</kbd>
       </button>
