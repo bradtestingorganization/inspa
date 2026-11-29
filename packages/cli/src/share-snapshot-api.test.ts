@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   type Fixture,
   type GitHubGet,
+  type GitHubPost,
   publishSnapshot,
   type PublishSnapshotOptions,
   type PublishSnapshotResult,
@@ -19,7 +20,7 @@ import {
 import { shareSnapshotPublishCommand, shareSnapshotSupportCommand } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startInspaServer, type InspaServer } from "./server.js";
-import { createShareSnapshotApi, SHARE_STATE_FILE, type ShareSnapshotApiOptions, snapshotGitEnv } from "./share-snapshot-api.js";
+import { createGithubPost, createShareSnapshotApi, SHARE_STATE_FILE, type ShareSnapshotApiOptions, snapshotGitEnv } from "./share-snapshot-api.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
 const GITHUB_REMOTE = "https://github.com/acme/ledgerly.git";
@@ -301,6 +302,105 @@ describe("POST /api/share/snapshot", () => {
     );
     expect(git(root, "status", "--porcelain")).toBe("");
     expect(git(root, "branch", "--list")).toBe("* main");
+  });
+});
+
+describe("turning Pages on after the first snapshot (#445)", () => {
+  const token = ["test", "token", "value"].join("-");
+  /** What core answers when Pages was off: pushed to inspa-pages, no link yet, the admin's steps. */
+  const pushedWithPagesOff = async (o: PublishSnapshotOptions): Promise<PublishSnapshotResult> => ({
+    ok: true,
+    id: "abcdabcdabcdabcdabcd",
+    url: null,
+    files: 4,
+    bytes: 10,
+    ms: 5,
+    commit: "c0ffee",
+    branch: "inspa-pages",
+    pruned: [],
+    siteBytes: 10,
+    ...(o.support && !o.support.ok
+      ? { pagesSetup: { message: "turn it on", steps: o.support.steps ?? [], url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/" } }
+      : {}),
+  });
+
+  it("signed in: inspa turns Pages on for inspa-pages and the reply has the link", async () => {
+    acknowledge();
+    const posts: [string, unknown][] = [];
+    const post: GitHubPost = async (p, b) => (posts.push([p, b]), { status: 201, body: { html_url: "https://acme.github.io/ledgerly/" } });
+    await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null), post, token: () => token, publish: pushedWithPagesOff });
+    const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    if (!body.ok) throw new Error(body.message);
+    expect(body.url).toBe("https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/");
+    expect(body.pagesSetup).toBeUndefined();
+    expect(posts).toEqual([["/repos/acme/ledgerly/pages", { build_type: "legacy", source: { branch: "inspa-pages", path: "/" } }]]);
+  });
+
+  it("GitHub says no (not an admin, a plan that can't serve it): the reply keeps the admin's steps", async () => {
+    acknowledge();
+    for (const status of [403, 422]) {
+      const post: GitHubPost = async () => ({ status, body: { message: "Resource not accessible by integration" } });
+      await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null), post, token: () => token, publish: pushedWithPagesOff });
+      const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+      if (!body.ok) throw new Error(body.message);
+      expect(body.url).toBeNull();
+      expect(body.pagesSetup?.steps[1]).toContain("https://github.com/acme/ledgerly/settings/pages");
+      await server?.close();
+      server = undefined;
+    }
+  });
+
+  it("never asks without a sign-in, when Pages is already on, or when nothing was pushed", async () => {
+    acknowledge();
+    const posts: string[] = [];
+    const post: GitHubPost = async (p) => (posts.push(p), { status: 201, body: {} });
+    // No sign-in: the steps, nothing posted.
+    await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null), post, publish: pushedWithPagesOff });
+    let body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    expect(body).toMatchObject({ ok: true, url: null, pagesSetup: { message: "turn it on" } });
+    await server?.close();
+    // Pages already serves inspa-pages: nothing to turn on.
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      post,
+      token: () => token,
+      publish: async (o) => ({ ...(await pushedWithPagesOff(o)), url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/" }),
+    });
+    body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    expect(body).toMatchObject({ ok: true, url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/" });
+    await server?.close();
+    // The scan blocked it: nothing was pushed, so Pages is left alone.
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(null),
+      post,
+      token: () => token,
+      publish: async () => ({ ok: false, reason: "scan", findings: [], message: "blocked" }),
+    });
+    body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    expect(body).toMatchObject({ ok: false, reason: "scan" });
+    expect(posts).toEqual([]);
+  });
+});
+
+describe("createGithubPost", () => {
+  it("posts JSON with the token, never follows a redirect, and sends nothing without a token", async () => {
+    const env = { INSPA_CONFIG_DIR: tmp("inspa-share-config-") };
+    const token = ["test", "token", "value"].join("-");
+    const seen: [string, RequestInit][] = [];
+    const doFetch = (async (u: string, init: RequestInit) => (
+      seen.push([u, init]), new Response(JSON.stringify({ html_url: "x" }), { status: 201 })
+    )) as unknown as typeof fetch;
+    const res = await createGithubPost(() => token, env, doFetch)("/repos/acme/ledgerly/pages", { a: 1 });
+    expect(res).toEqual({ status: 201, body: { html_url: "x" } });
+    expect(seen).toHaveLength(1);
+    const [u, init] = seen[0]!;
+    expect(u).toMatch(/\/repos\/acme\/ledgerly\/pages$/);
+    expect(init).toMatchObject({ method: "POST", redirect: "error", body: '{"a":1}' });
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${token}`);
+    expect(await createGithubPost(() => null, env, doFetch)("/x", {})).toEqual({ status: 401, body: null });
+    expect(seen).toHaveLength(1);
   });
 });
 
