@@ -461,17 +461,35 @@ def cmd_pr_merge(a):
         path, note = "merged as is", f"Merged as is: the overlap check (#402) is off ({off})."
     else:
         hist = check_history(a.number)
-        mine = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
+        # A red batch is not this PR's verdict (#655): skip it, and judge the run before it, as today's per-PR path.
+        mine = latest_check(hist, sha)
         run = merge_check_run(a.number, mine, base) if mine else None
+        if mine and mine.get("batch") and run and run.get("status") == "completed" \
+                and run.get("conclusion") not in PASSED and run.get("conclusion") != "cancelled":
+            if not red_batch(a.number, sha, mine, run, hist):
+                return
+            mine = latest_check(hist, sha)
+            run = merge_check_run(a.number, mine, base) if mine else None
         if mine and judge_check_run(a.number, sha, base, mine, run, hist) != "GREEN":
             return
-        # After a green run, only what landed on main since the main it ran on can still overlap.
-        behind, hits = overlap_with_base(a.number, mine["base"] if mine else sha, base)
+        stopped = merge_batch(a.number, base, mine, run) if mine and mine.get("batch") else None
+        if mine and mine.get("batch") and not stopped:
+            return  # merged with its batch
+        if stopped:  # the batch could not land in full up to this PR: judged afresh, like any other overlap
+            hits, why = stopped
+        else:
+            # After a green run, only what landed on main since the main it ran on can still overlap.
+            behind, hits = overlap_with_base(a.number, mine["base"] if mine else sha, base)
+            since = f"the {base} that check ran on" if mine else "this PR's base"
+            why = (f"{base} moved {behind} commit{'s' * (behind != 1)} since {since}, overlapping it in "
+                   f"{', '.join(sorted(hits))}")
         used = [k for k in hist["checks"] if k["head"] == sha and (k["head"], k["base"]) not in hist["main_red"]]
-        since = f"the {base} that check ran on" if mine else "this PR's base"
-        why = f"{base} moved {behind} commit{'s' * (behind != 1)} since {since}, overlapping it in {', '.join(sorted(hits))}"
-        if hits and len(used) < MAX_CHECKS:
-            dispatch_check(a.number, sha, base, why)
+        # #655: a batch run counts once per member. A head whose newest run is a red batch never merges on the budget,
+        # though: that red may be its own, so it runs once more by itself first.
+        last = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
+        red_last = bool(last and last.get("batch") and (last["head"], last["base"]) in hist["batch_red"])
+        if hits and (len(used) < MAX_CHECKS or red_last):
+            dispatch_check(a.number, sha, base, why, alone=sha in hist["batch_red_heads"])
             return
         if hits:
             path = "check budget used, merged without another run"
@@ -503,8 +521,11 @@ CONFLICT = "The PR conflicts with main. Merge origin/main into the branch, keep 
 OVERLAP_SWITCH = "INSPA_MERGE_OVERLAP"  # env var, else repo variable: off / 0 / false / no turns the #402 check off
 SWITCH_OFF = {"off", "0", "false", "no"}
 MERGE_CHECK = "merge-check.yml"  # the one-job `check` of main plus a PR's head (#402)
-CHECK_MARK = re.compile(r"<!-- merge-check head=(\w+) base=(\w+) -->")
+CHECK_MARK = re.compile(r"<!-- merge-check head=(\w+) base=(\w+)(?: batch=([\w:,]+))? -->")
 MAIN_RED_MARK = re.compile(r"<!-- merge-main-red head=(\w+) base=(\w+) -->")
+BATCH_RED_MARK = re.compile(r"<!-- merge-batch-red head=(\w+) base=(\w+) -->")
+CONFLICT_LINE = re.compile(r"#(\d+) conflicts with main at ")
+MAX_BATCH = 4  # PRs in one batch run (#655): more members, more PRs a red run sends back to the per-PR path
 LOST_MINUTES = 20  # a dispatched merge-check that has no run after this long is dispatched again
 
 
@@ -527,44 +548,131 @@ def check_history(n: int) -> dict:
     """The merge-check runs pr-merge dispatched for PR n since its last send-back ({head, base, at}, oldest first: the
     PR's head, the main sha it was merged onto, when), and the (head, base) pairs whose red was main's own failure
     (those do not use up the PR's runs)."""
-    out = {"checks": [], "main_red": set()}
+    def fresh():
+        return {"checks": [], "main_red": set(), "batch_red": set(), "batch_red_heads": set()}
+    out = fresh()
     for c in comments(n) or []:
         body = c.get("body") or ""
         if "<!-- sent-back -->" in body:
-            out = {"checks": [], "main_red": set()}
-        out["checks"] += [{"head": h, "base": b, "at": c.get("created_at")} for h, b in CHECK_MARK.findall(body)]
+            out = fresh()
+        out["checks"] += [{"head": h, "base": b, "at": c.get("created_at"), "batch": parse_batch(m)}
+                          for h, b, m in CHECK_MARK.findall(body)]
         out["main_red"] |= set(MAIN_RED_MARK.findall(body))
+        out["batch_red"] |= set(BATCH_RED_MARK.findall(body))
+    out["batch_red_heads"] = {h for h, _ in out["batch_red"]}
     return out
 
 
-def check_title(n: int, head: str, base: str) -> str:
-    """merge-check.yml's run-name for these inputs, which is how pr-merge finds the run it dispatched."""
-    return f"merge-check #{n} {head} onto {base}"
+def parse_batch(text: str) -> list[tuple[int, str]] | None:
+    """A batch marker's members, [(pr, head), ...] in merge order (#655), or None for a run of one PR."""
+    pairs = [x.split(":", 1) for x in (text or "").split(",") if ":" in x]
+    return [(int(n), h) for n, h in pairs if n.isdigit()] or None
 
 
-def dispatch_check(n: int, sha: str, base: str, why: str) -> None:
+def latest_check(hist: dict, sha: str) -> dict | None:
+    """The newest merge-check pr-merge dispatched for head `sha`, leaving out batches that went red (#655): a red
+    batch is not this PR's verdict, so the PR goes back to the run it had before, on today's per-PR path."""
+    return next((k for k in reversed(hist["checks"])
+                 if k["head"] == sha and not (k.get("batch") and (k["head"], k["base"]) in hist["batch_red"])), None)
+
+
+def check_title(n: int, head: str, base: str, batch: list[tuple[int, str]] | None = None) -> str:
+    """merge-check.yml's run-name for these inputs, which is how pr-merge finds the run it dispatched. A batch's
+    run-name is its first member's, plus every member's number (#655)."""
+    return f"merge-check #{n} {head} onto {base}" + (f" batch {','.join(str(m) for m, _ in batch)}" if batch else "")
+
+
+def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -> None:
     """Start merge-check.yml on `base`'s tip merged with the PR's head `sha`, and return (#402): one job, no push to the
     PR. A later pr-merge judges that run. A dispatch that fails (no permission, no such workflow on `base`) prints
-    DISPATCH_FAILED and stops: no send-back, no marker."""
+    DISPATCH_FAILED and stops: no send-back, no marker.
+
+    #655: when other green PRs are waiting on a check too (batch_mates), it is one run for all of them: `base`'s tip
+    plus every member's head, merged in PR order. Each member gets the batch's marker, so its own pr-merge joins that
+    run instead of dispatching one of its own. `alone` (a head whose batch went red) runs by itself."""
     print(f"path: {why}; running check on {base} plus this PR")
     try:
         tip = gh("GET", R(f"commits/{base}"))["sha"]
-        gh("POST", R(f"actions/workflows/{MERGE_CHECK}/dispatches"),
-           {"ref": base, "inputs": {"pr": str(n), "head": sha, "base": tip}})
+        mates = [] if alone else batch_mates(n, base, tip)
+        batch = sorted([(n, sha)] + mates) if mates else None
+        inputs = {"pr": str(n), "head": sha, "base": tip}
+        if batch:
+            inputs = {"pr": str(batch[0][0]), "head": batch[0][1], "base": tip,
+                      "batch": " ".join(f"{m}:{h}" for m, h in batch), "batch_prs": ",".join(str(m) for m, _ in batch)}
+        gh("POST", R(f"actions/workflows/{MERGE_CHECK}/dispatches"), {"ref": base, "inputs": inputs})
     except (RuntimeError, KeyError, TypeError) as e:
         print(f"DISPATCH_FAILED: #{n} was not checked or sent back: {str(e)[:300]}")
         return
-    comment(n, f"<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because {why}: "
-               f"{MERGE_CHECK} merges `{sha[:7]}` onto {base} `{tip[:7]}` and runs ci.yml's `check` steps, one job and "
-               f"no push to this branch. A later pr-merge merges `{sha[:7]}` when that run is green and nothing "
-               f"overlapping has landed on {base} since (#402).")
-    print(f"PENDING: check runs on {base} {tip[:7]} plus {sha[:7]} ({MERGE_CHECK}); run pr-merge again once it is done")
+    if not batch:
+        comment(n, f"<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because {why}: "
+                   f"{MERGE_CHECK} merges `{sha[:7]}` onto {base} `{tip[:7]}` and runs ci.yml's `check` steps, one job "
+                   f"and no push to this branch. A later pr-merge merges `{sha[:7]}` when that run is green and nothing "
+                   f"overlapping has landed on {base} since (#402).")
+        print(f"PENDING: check runs on {base} {tip[:7]} plus {sha[:7]} ({MERGE_CHECK}); run pr-merge again once it is "
+              "done")
+        return
+    mark = ",".join(f"{m}:{h}" for m, h in batch)
+    names = ", ".join(f"#{m}" for m, _ in batch)
+    for m, h in batch:
+        others = ", ".join(f"#{o}" for o, _ in batch if o != m)
+        because = why if m == n else f"it waits on a check too, and #{n} needed one ({why})"
+        comment(m, f"<!-- merge-check head={h} base={tip} batch={mark} -->\nRunning check on {base} plus this PR in a "
+                   f"batch with {others} because {because}: {MERGE_CHECK} merges {names} onto {base} `{tip[:7]}` in "
+                   f"that order and runs ci.yml's `check` steps once (#655). When it is green, pr-merge merges them all "
+                   f"in order, each pinned to its head; when it is red, each goes back to its own check.")
+    print(f"PENDING: check runs on {base} {tip[:7]} plus {names} in one batch ({MERGE_CHECK}); run pr-merge again "
+          "once it is done")
+
+
+def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
+    """The other open PRs that wait on a check now (#655), [(pr, head)], at most MAX_BATCH - 1, lowest numbers first:
+    green on their own CI, their head's latest merge-check green but on an older main than `tip`, something
+    overlapping has landed since, budget left, and no red batch for that head. Those would each dispatch a run of
+    their own on their next pr-merge; one batch run covers them all. Anything unreadable leaves that PR out."""
+    out = []
+    try:
+        open_prs = sorted(prs(), key=lambda p: p["number"])
+        runs = (gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {})
+    except RuntimeError:
+        return []
+    for p in open_prs:
+        if len(out) >= MAX_BATCH - 1:
+            break
+        m, head = p["number"], (p.get("head") or {}).get("sha")
+        if m == n or not head or p.get("draft") or (p.get("base") or {}).get("ref") != base \
+                or "changes-requested" in labels_of(p) \
+                or ((p.get("head") or {}).get("repo") or {}).get("full_name", repo()) != repo():
+            continue
+        try:
+            hist = check_history(m)
+            k = latest_check(hist, head)
+            if not k or k["base"] == tip or head in hist["batch_red_heads"]:
+                continue
+            used = [c for c in hist["checks"] if c["head"] == head and (c["head"], c["base"]) not in hist["main_red"]]
+            if len(used) >= MAX_CHECKS:
+                continue
+            want = check_title(m, k["head"], k["base"], k.get("batch")) if not k.get("batch") else \
+                check_title(k["batch"][0][0], k["batch"][0][1], k["base"], k["batch"])
+            run = next((r for r in runs.get("workflow_runs") or []
+                        if r.get("display_title") == want and r.get("head_branch") == base), None)
+            if not run or run.get("status") != "completed" or run.get("conclusion") not in PASSED:
+                continue
+            note_flake(m, run)  # #675: a green rerun joining a batch before its own pr-merge judged it is still noted
+            if verdict(checks_of(head))[0] != "GREEN":
+                continue
+            if not overlap_with_base(m, k["base"], base)[1]:
+                continue  # its own pr-merge merges it as is: no run needed
+        except RuntimeError:
+            continue
+        out.append((m, head))
+    return out
 
 
 def merge_check_run(n: int, k: dict, base: str = "main") -> dict | None:
     """The newest merge-check run for PR n's head and main sha in `k`, found by its run-name on `base` (the branch
     pr-merge dispatched it on; a run of the same name dispatched on another branch is not it, #516), or None."""
-    want = check_title(n, k["head"], k["base"])
+    b = k.get("batch")
+    want = check_title(b[0][0], b[0][1], k["base"], b) if b else check_title(n, k["head"], k["base"])
     try:
         runs = gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {}
     except RuntimeError:
@@ -645,6 +753,106 @@ def red_after_check(n: int, sha: str, base: str, k: dict, run: dict, hist: dict)
               f"\n\n```\n{logs or 'no failed job log found'}\n```")
     print(f"SENT_BACK: check on {base} plus this PR failed ({run.get('conclusion')})")
     return False
+
+
+def red_batch(n: int, sha: str, k: dict, run: dict, hist: dict) -> bool:
+    """The batch run of `k` went red (#655). If its log shows this PR's own failure (the batch's merge of this PR's
+    head conflicted), send this PR back and return False. Otherwise the red is not shown to be this PR's: mark the
+    batch red for this head (the head then runs alone; the batch run still counted against MAX_CHECKS) and return
+    True, so pr-merge carries on with the run before it, on the per-PR path."""
+    logs = run_failed_logs(run, 40)
+    shown = {int(m) for m in CONFLICT_LINE.findall(logs)}
+    others = ", ".join(f"#{m}" for m, _ in k["batch"] if m != n)
+    if n in shown:
+        reject(n, f"check on main plus a batch ({others} and this PR) found that this PR conflicts with main "
+                  f"`{k['base'][:7]}` plus the batch's PRs before it ({run.get('html_url')}): merge origin/main into "
+                  f"the branch, keep both sides' intent, rerun the tests.\n\n```\n{logs[-4000:]}\n```")
+        print(f"SENT_BACK: #{n} conflicts in the batch with {others}")
+        return False
+    culprit = f"#{min(shown)} conflicted" if shown else "the log does not show which PR broke it"
+    comment(n, f"<!-- merge-batch-red head={sha} base={k['base']} -->\nThe batch run with {others} was red "
+               f"({run.get('conclusion')}, {run.get('html_url')}) and {culprit}, so this PR is not sent back: it goes "
+               f"back to its own check (#655). That batch run still counts as one of its {MAX_CHECKS} checks.")
+    hist["batch_red"].add((sha, k["base"]))
+    hist["batch_red_heads"].add(sha)
+    print(f"BATCH_RED: the batch with {others} was red ({culprit}); #{n} goes back to its own check")
+    return True
+
+
+def merged_shas(members: list[int]) -> dict[int, str]:
+    """{pr: its merge commit on main} for the members that have merged."""
+    out = {}
+    for m in members:
+        p = gh("GET", R(f"pulls/{m}"))
+        if p.get("merged_at") or p.get("merged"):
+            out[m] = p.get("merge_commit_sha") or ""
+    return out
+
+
+BATCH_COMMIT_CAP = 20  # other commits on main since a green batch looked at one by one; more counts as overlap
+
+
+def batch_overlap(m: int, k: dict, base: str, mates: dict[int, str]) -> tuple[int, set[str]]:
+    """(commits on `base` since the main a green batch ran on, other than batch-mates' merges, where those overlap
+    PR m) (#655). The batch-mates' merge commits were checked with m, so they never overlap it; anything else that
+    landed meanwhile is judged by the normal rule, from its own files."""
+    cmp = gh("GET", R(f"compare/{k['base']}...{base}")) or {}
+    shas = {s for s in mates.values() if s}
+    other = [c.get("sha") for c in cmp.get("commits") or [] if c.get("sha") not in shas]
+    if not other:
+        return 0, set()
+    if len(other) > BATCH_COMMIT_CAP or len(cmp.get("commits") or []) < cmp.get("ahead_by", 0):
+        return len(other), {f"{len(other)}+ commits (too many to look at one by one)"}
+    files = [f for c in other for f in (gh("GET", R(f"commits/{c}")) or {}).get("files") or []]
+    if len(files) >= COMPARE_FILE_CAP:
+        return len(other), {f"{len(files)}+ files (the commit list may be cut)"}
+    return len(other), overlap(pr_paths(m), changed_paths(files), workspace_graph())
+
+
+def merge_batch(n: int, base: str, k: dict, run: dict) -> tuple[set[str], str] | None:
+    """A green batch (#655): merge every member in its order, each pinned to the head the batch checked. Members that
+    merged already are skipped; the batch counts as their check for the rest. It stops at the first member that
+    cannot merge (closed, a new head, its own CI not green, a refused merge, or main since then overlaps it): that
+    one, and the ones after it, go through their own pr-merge. None when PR n merged (here or earlier); else (where
+    it overlaps, why) for pr-merge to judge PR n afresh, as any other overlap."""
+    members = [m for m, _ in k["batch"]]
+    done = merged_shas(members)
+    names = ", ".join(f"#{m}" for m in members)
+    for m, head in k["batch"]:
+        if m in done:
+            continue
+        pr = gh("GET", R(f"pulls/{m}"))
+        if pr.get("state") != "open" or pr["head"]["sha"] != head or verdict(checks_of(head))[0] != "GREEN":
+            print(f"BATCH_STOPPED: #{m} is not open on `{head[:7]}` with green CI any more; it and the PRs after it "
+                  "go through their own pr-merge")
+            return None if n in done else ({f"#{m}"}, f"#{m}, checked with it in a batch, can't land as checked")
+        behind, hits = batch_overlap(m, k, base, done)
+        if hits:
+            print(f"BATCH_STOPPED: {base} moved {behind} other commit{'s' * (behind != 1)} since the batch's main, "
+                  f"overlapping #{m} in {', '.join(sorted(hits))}; it and the PRs after it go through their own "
+                  "pr-merge")
+            if m == n:
+                return hits, (f"{base} moved {behind} commit{'s' * (behind != 1)} besides its batch since the {base} "
+                              f"its batch ran on, overlapping it in {', '.join(sorted(hits))}")
+            return None if n in done else ({f"#{m}"},
+                                           f"#{m}, checked with it in a batch, overlaps what landed on {base} since")
+        others = ", ".join(f"#{o}" for o in members if o != m)
+        try:
+            res = gh("PUT", R(f"pulls/{m}/merge"), {"merge_method": "squash", "sha": head}) or {}
+        except RuntimeError as e:
+            print(f"MERGE_REFUSED: #{m}: {e}")
+            return None if n in done else ({f"#{m}"},
+                                           f"#{m}, checked with it in a batch, was not merged ({str(e)[:200]})")
+        done[m] = res.get("sha") or ""
+        print(f"path: direct merge on {base} (checked in batch with {others})")
+        comment(m, f"<!-- merge-path -->\nChecked in batch with {others}: check on `{k['base'][:7]}` ({base}) plus "
+                   f"{names}, merged in that order, was green ({run.get('html_url')}), and nothing else on {base} "
+                   "since overlaps it, so it merged.")
+        t = ticket_of_pr(pr)
+        if t:
+            comment(t, f"PR #{m} merged.")
+        print(f"MERGED #{m}")
+    return None
 
 
 FLAKE_TICKET = 322  # the flaky-tests area: a merge-check red that a rerun turned green is noted there (#675)
