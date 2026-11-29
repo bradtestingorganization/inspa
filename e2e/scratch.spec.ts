@@ -83,7 +83,13 @@ test("a note stays on the canvas; a draft with blocks builds into a real screen"
       };
     });
     // Chromium snaps a 1.5 px border's computed width to whole device pixels (1px at DPR 1, 1.5px at DPR 2).
-    expect(look).toEqual({ bg: "rgb(255, 255, 255)", radius: "4px", line: expect.stringMatching(/^dashed 1(\.5)?px --line-strong$/), inset: "20px", before: "none" });
+    expect(look).toEqual({
+      bg: "rgb(255, 255, 255)",
+      radius: "4px",
+      line: expect.stringMatching(/^dashed 1(\.5)?px --line-strong$/),
+      inset: "20px",
+      before: "none",
+    });
     await draft.getByLabel("Draft name").fill("Team settings");
     await draft.getByLabel("Draft name").blur();
     await draft.getByRole("button", { name: "Block" }).click();

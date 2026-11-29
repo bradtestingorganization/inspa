@@ -67,96 +67,123 @@ export function CanvasScratch({ items, zoom, onChange, onBuild, onDrag, onDragEn
   return (
     <>
       {/* Sketches (H3) are drawn by ./CanvasSketch.tsx. */}
-      {items.filter((i) => i.kind !== "sketch" && i.kind !== "proposal").map((i) =>
-        i.kind === "image" ? (
-          <div
-            key={i.id}
-            className="ip-scratch-image"
-            data-testid="scratch-image"
-            style={{ ...at(i), width: i.w, height: i.h }}
-            onPointerDown={down(i.id)}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={up}
-          >
-            <img src={`/api/scratch/images/${encodeURIComponent(i.image ?? "")}`} alt={i.text || "Reference image"} draggable={false} />
-            <span className="ip-scratch-by">Reference</span>
-            <button type="button" className="ip-scratch-x" aria-label="Delete the image" onPointerDown={stop} onClick={() => onChange(removeItem(items, i.id))}>
-              <Icon name="close" />
-            </button>
-          </div>
-        ) : i.kind === "note" ? (
-          <div
-            key={i.id}
-            className="ip-scratch-note"
-            data-testid="scratch-note"
-            style={{ ...at(i), width: i.w, height: i.h }}
-            onPointerDown={down(i.id)}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={up}
-          >
-            <textarea
-              className="ip-scratch-note-text"
-              aria-label="Note for the team"
-              placeholder="Write a note for the team"
-              defaultValue={i.text ?? ""}
-              onPointerDown={stop}
-              onBlur={(e) => e.target.value !== (i.text ?? "") && onChange(updateItem(items, i.id, { text: e.target.value }))}
-            />
-            <button type="button" className="ip-scratch-x" aria-label="Delete the note" onPointerDown={stop} onClick={() => onChange(removeItem(items, i.id))}>
-              <Icon name="close" />
-            </button>
-          </div>
-        ) : (
-          <div key={i.id} className="ip-scratch-draft" data-testid="scratch-draft" data-scratch={i.id} style={{ ...at(i), width: i.w, height: i.h }}>
-            <div className="ip-scratch-head" style={{ transform: `scale(${1 / Math.max(zoom, 0.25)})` }} onPointerDown={down(i.id)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-              <input
-                className="ip-scratch-name"
-                aria-label="Draft name"
-                defaultValue={i.name ?? ""}
+      {items
+        .filter((i) => i.kind !== "sketch" && i.kind !== "proposal")
+        .map((i) =>
+          i.kind === "image" ? (
+            <div
+              key={i.id}
+              className="ip-scratch-image"
+              data-testid="scratch-image"
+              style={{ ...at(i), width: i.w, height: i.h }}
+              onPointerDown={down(i.id)}
+              onPointerMove={move}
+              onPointerUp={up}
+              onPointerCancel={up}
+            >
+              <img src={`/api/scratch/images/${encodeURIComponent(i.image ?? "")}`} alt={i.text || "Reference image"} draggable={false} />
+              <span className="ip-scratch-by">Reference</span>
+              <button
+                type="button"
+                className="ip-scratch-x"
+                aria-label="Delete the image"
                 onPointerDown={stop}
-                onBlur={(e) => e.target.value !== (i.name ?? "") && onChange(updateItem(items, i.id, { name: e.target.value }))}
-              />
-              <span className="ip-scratch-meta">Draft · {(i.blocks ?? []).length} blocks · not code yet</span>
-              <button type="button" className="ip-toggle" onPointerDown={stop} onClick={() => onChange(addBlock(items, i.id))}>
-                <Icon name="plus" />
-                Block
-              </button>
-              {onBuild && (
-                <button type="button" className="ip-submit" data-testid="scratch-build" onPointerDown={stop} onClick={() => onBuild(i)}>
-                  Build
-                </button>
-              )}
-              <button type="button" className="ip-icon-btn" aria-label="Delete the draft" onPointerDown={stop} onClick={() => onChange(removeItem(items, i.id))}>
+                onClick={() => onChange(removeItem(items, i.id))}
+              >
                 <Icon name="close" />
               </button>
             </div>
-            <div className={draftSheetClass(!!writing?.includes(i.id))} data-testid="scratch-sheet" style={DRAFT_SHEET_STYLE} onPointerDown={stop}>
-              {!(i.blocks ?? []).length && (
-                <div className="ip-scratch-hint">
-                  <strong>A new screen</strong>
-                  <span>Add blocks and name them (a table, a form, a chart), then Build: your agent writes the route with your components.</span>
-                </div>
-              )}
-              {(i.blocks ?? []).map((b) => (
-                <div key={b.id} className="ip-scratch-block" data-testid="scratch-block" style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
-                  <input
-                    className="ip-scratch-block-label"
-                    aria-label="Block"
-                    placeholder="Name it: table, form, chart…"
-                    defaultValue={b.label}
-                    onBlur={(e) => e.target.value !== b.label && onChange(updateBlock(items, i.id, b.id, e.target.value))}
-                  />
-                  <button type="button" className="ip-scratch-x" aria-label="Remove the block" onClick={() => onChange(removeBlock(items, i.id, b.id))}>
-                    <Icon name="close" />
-                  </button>
-                </div>
-              ))}
+          ) : i.kind === "note" ? (
+            <div
+              key={i.id}
+              className="ip-scratch-note"
+              data-testid="scratch-note"
+              style={{ ...at(i), width: i.w, height: i.h }}
+              onPointerDown={down(i.id)}
+              onPointerMove={move}
+              onPointerUp={up}
+              onPointerCancel={up}
+            >
+              <textarea
+                className="ip-scratch-note-text"
+                aria-label="Note for the team"
+                placeholder="Write a note for the team"
+                defaultValue={i.text ?? ""}
+                onPointerDown={stop}
+                onBlur={(e) => e.target.value !== (i.text ?? "") && onChange(updateItem(items, i.id, { text: e.target.value }))}
+              />
+              <button
+                type="button"
+                className="ip-scratch-x"
+                aria-label="Delete the note"
+                onPointerDown={stop}
+                onClick={() => onChange(removeItem(items, i.id))}
+              >
+                <Icon name="close" />
+              </button>
             </div>
-          </div>
-        ),
-      )}
+          ) : (
+            <div key={i.id} className="ip-scratch-draft" data-testid="scratch-draft" data-scratch={i.id} style={{ ...at(i), width: i.w, height: i.h }}>
+              <div
+                className="ip-scratch-head"
+                style={{ transform: `scale(${1 / Math.max(zoom, 0.25)})` }}
+                onPointerDown={down(i.id)}
+                onPointerMove={move}
+                onPointerUp={up}
+                onPointerCancel={up}
+              >
+                <input
+                  className="ip-scratch-name"
+                  aria-label="Draft name"
+                  defaultValue={i.name ?? ""}
+                  onPointerDown={stop}
+                  onBlur={(e) => e.target.value !== (i.name ?? "") && onChange(updateItem(items, i.id, { name: e.target.value }))}
+                />
+                <span className="ip-scratch-meta">Draft · {(i.blocks ?? []).length} blocks · not code yet</span>
+                <button type="button" className="ip-toggle" onPointerDown={stop} onClick={() => onChange(addBlock(items, i.id))}>
+                  <Icon name="plus" />
+                  Block
+                </button>
+                {onBuild && (
+                  <button type="button" className="ip-submit" data-testid="scratch-build" onPointerDown={stop} onClick={() => onBuild(i)}>
+                    Build
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ip-icon-btn"
+                  aria-label="Delete the draft"
+                  onPointerDown={stop}
+                  onClick={() => onChange(removeItem(items, i.id))}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+              <div className={draftSheetClass(!!writing?.includes(i.id))} data-testid="scratch-sheet" style={DRAFT_SHEET_STYLE} onPointerDown={stop}>
+                {!(i.blocks ?? []).length && (
+                  <div className="ip-scratch-hint">
+                    <strong>A new screen</strong>
+                    <span>Add blocks and name them (a table, a form, a chart), then Build: your agent writes the route with your components.</span>
+                  </div>
+                )}
+                {(i.blocks ?? []).map((b) => (
+                  <div key={b.id} className="ip-scratch-block" data-testid="scratch-block" style={{ left: b.x, top: b.y, width: b.w, height: b.h }}>
+                    <input
+                      className="ip-scratch-block-label"
+                      aria-label="Block"
+                      placeholder="Name it: table, form, chart…"
+                      defaultValue={b.label}
+                      onBlur={(e) => e.target.value !== b.label && onChange(updateBlock(items, i.id, b.id, e.target.value))}
+                    />
+                    <button type="button" className="ip-scratch-x" aria-label="Remove the block" onClick={() => onChange(removeBlock(items, i.id, b.id))}>
+                      <Icon name="close" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ),
+        )}
     </>
   );
 }
