@@ -10,8 +10,8 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Camera } from "./doc.js";
 import type { Depth } from "./session.js";
 
-/** A popover hung off an island (master doc › E07 Islands). One at a time. */
-export type Popover = "menu" | "project" | "status" | "session" | "history" | "share";
+/** A popover hung off an island (master doc › E07 Islands), or the navigator's zoom menu (E03 SH-4). One at a time. */
+export type Popover = "menu" | "project" | "status" | "session" | "history" | "share" | "zoom";
 
 export interface ViewData {
   popover: Popover | null;
@@ -28,6 +28,8 @@ export interface ViewData {
   selected: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
   reducedMotion: boolean;
+  /** The minimap above the navigator (SH-5): M or the map button opens it, and it stays open until closed. */
+  minimap: boolean;
   /** ⌘\ hid all chrome (master doc › E14 System, SY-1): the islands, the navigator and the minimap read it. */
   chromeHidden: boolean;
   /** Simple or Pro (SY-3, SH-15): per person, remembered per project (depth.ts). Switching never moves the canvas. */
@@ -45,6 +47,8 @@ export interface ViewState extends ViewData {
   selectMany: (ids: readonly string[]) => void;
   /** Selects a frame, or nothing with null. */
   select: (id: string | null) => void;
+  /** Opens or closes the minimap. */
+  toggleMinimap: () => void;
   /** ⌘\: hides all chrome, or brings it back. Hiding closes any open popover. */
   toggleChrome: () => void;
   setDepth: (d: Depth) => void;
@@ -68,6 +72,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selection: [],
     selected: null,
     reducedMotion: readReducedMotion(),
+    minimap: false,
     chromeHidden: false,
     depth: "pro",
     ...init,
@@ -77,6 +82,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selectMany: (ids) =>
       set((s) => (s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) ? s : { selection: [...ids], selected: ids[0] ?? null })),
     select: (id) => set((s) => (s.selected === id && s.selection.length === (id ? 1 : 0) ? s : { selected: id, selection: id ? [id] : [] })),
+    toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
   }));

@@ -347,9 +347,9 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   await expect(menu).toHaveCount(0);
   await expect(pct(page)).toHaveText(fitted!);
 
-  // Opened left of the zoom island (still room to its right), near the bottom, it flips up and draws over the
+  // Opened left of the navigator (still room to its right), near the bottom, it flips up and draws over the
   // island's top edge.
-  const zoom = await box(page.getByTestId("editor-zoom"));
+  const zoom = await box(page.getByTestId("editor-navigator"));
   await page.mouse.click(Math.min(1440 - 248 - 8 - 4, zoom.x - 20), zoom.y + 12, { button: "right" });
   await expect(menu).toBeVisible();
   const flipped = await box(menu);
@@ -358,7 +358,7 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   const overIsland = { x: Math.max(flipped.x, zoom.x) + 4, y: Math.max(flipped.y, zoom.y) + 4 };
   expect(overIsland.x < flipped.x + flipped.width && overIsland.y < flipped.y + flipped.height, "the menu covers the island's corner").toBe(true);
   const top = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid="editor-canvas-menu"]'), overIsland);
-  expect(top, "the canvas menu is drawn above the zoom island").toBe(true);
+  expect(top, "the canvas menu is drawn above the navigator").toBe(true);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
 });

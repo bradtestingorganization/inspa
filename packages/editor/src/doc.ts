@@ -30,6 +30,8 @@ export interface Frame {
   src: string | null;
   /** A draft (a screen that is not in the app yet): no live frame, a Draft badge in its header. */
   draft?: boolean;
+  /** The screen crashed on its last load (the minimap outlines it in danger; the frame status is FR-8). */
+  crashed?: boolean;
 }
 
 /** A flow arrow: `to` comes after `from` when a person goes through the app. */
