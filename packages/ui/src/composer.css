@@ -17,7 +17,7 @@
 .ip-composer-card .ip-promptrow { gap: var(--ip-space-2); flex-wrap: nowrap; }
 .ip-composer-card .ip-attach-btn { min-width: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-4); color: var(--ink-2); background: none; }
 .ip-composer-card .ip-attach-btn:not(:disabled):hover { color: var(--ink); background-color: var(--fill-hover); }
-.ip-composer-card .ip-options { min-height: var(--control-sm); margin-left: var(--space-4); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); background-color: var(--ip-raise); box-shadow: var(--sh-1); }
+.ip-composer-card .ip-options { min-height: var(--control-sm); margin-left: var(--space-4); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); background-color: var(--paper); box-shadow: var(--sh-1); }
 .ip-composer-card .ip-review { font-size: var(--ip-fs-xs); color: var(--ink-2); white-space: nowrap; }
 .ip-composer-card .ip-preview-btn { min-height: var(--control-sm); padding: 0 var(--ip-space-6); font-size: var(--ip-fs-xs); }
 .ip-send.ip-send { flex: none; width: var(--ip-control-md); min-width: 0; height: var(--ip-control-md); min-height: 0; padding: 0; margin-left: auto; border-radius: var(--r-pill); }
@@ -43,7 +43,7 @@
 .ip-promptbar .ip-scope-legend, .ip-promptbar .ip-scope-where, .ip-promptbar .ip-scope-uses { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ip-promptbar .ip-scope-option { position: relative; min-height: calc(var(--control-sm) - 2px); padding: 0 var(--space-8); color: var(--ink-2); border-radius: var(--r-1); white-space: nowrap; }
 .ip-promptbar .ip-scope-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.ip-promptbar .ip-scope-option:has(input:checked) { font-weight: 500; color: var(--ink); background: var(--ip-raise); box-shadow: var(--sh-1); }
+.ip-promptbar .ip-scope-option:has(input:checked) { font-weight: 500; color: var(--ink); background: var(--paper); box-shadow: var(--sh-1); }
 .ip-promptbar .ip-scope-option:has(input:focus-visible) { box-shadow: var(--ip-focus-ring); }
 /* The composer never scrolls sideways: its bar wraps before it overflows. */
 .ip-panel--right .ip-promptbar { overflow-x: hidden; }
@@ -52,7 +52,7 @@
 .ip-composer-card .ip-input { width: 100%; min-width: 0; }
 .ip-promptbar .ip-scope-option { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* ---------- Direct write (#1373): the preview chip in the composer, before sending ---------- */
-.ip-direct-chip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ip-space-2) var(--ip-space-6); min-width: 0; margin: 0 var(--space-4); padding: var(--space-4) var(--space-8); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-md); color: var(--ink-2); background: var(--ip-raise); border-radius: var(--r-2); box-shadow: var(--sh-1); }
+.ip-direct-chip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ip-space-2) var(--ip-space-6); min-width: 0; margin: 0 var(--space-4); padding: var(--space-4) var(--space-8); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-md); color: var(--ink-2); background: var(--paper); border-radius: var(--r-2); box-shadow: var(--sh-1); }
 .ip-direct-chip-label { flex: none; font-weight: 600; color: var(--ink); }
 /* The change is the point: it takes its own line in a narrow panel and wraps instead of being cut. */
 .ip-direct-chip-change { order: 1; flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ink); background: none; }
