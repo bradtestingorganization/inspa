@@ -170,7 +170,7 @@ test("over the frames: the keys work with a frame selected, a space stays in the
 
   const onTop = await pop.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const under = [...document.querySelectorAll("[data-testid=editor-frame]")].some((f) => {
+    const under = Array.from(document.querySelectorAll("[data-testid=editor-frame]")).some((f) => {
       const b = f.getBoundingClientRect();
       return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
     });
