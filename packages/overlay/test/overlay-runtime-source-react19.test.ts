@@ -45,7 +45,16 @@ const lineOf = (text: string) => APP.split("\n").findIndex((line) => line.includ
 /** `src/App.tsx:<line>:1`: where the map sends the JSX call written as `text`. */
 const mapped = (text: string) => `src/App.tsx:${lineOf(text) + SHIFT}:1`;
 /** One segment per generated line: column 0 → the same line plus SHIFT, column 0, of sources[0]. */
-const MAP = JSON.stringify({ version: 3, sources: ["App.tsx"], mappings: ["AAoGA", ...APP.split("\n").slice(1).map(() => "AACA")].join(";") });
+const MAP = JSON.stringify({
+  version: 3,
+  sources: ["App.tsx"],
+  mappings: [
+    "AAoGA",
+    ...APP.split("\n")
+      .slice(1)
+      .map(() => "AACA"),
+  ].join(";"),
+});
 const moduleText = (withMap: boolean) => (withMap ? `${APP}\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(MAP).toString("base64")}` : APP);
 
 let overlay: OverlayHandle | undefined;

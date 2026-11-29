@@ -157,8 +157,7 @@ describe("overlay request states (#307)", () => {
   let original: typeof window.fetch;
   /** The page's URL before this block: its tests leave `?__inspa_requests=` in it, and the next file's overlay would read it (`isolate: false`). */
   let href: string;
-  const fromParent = (data: object) =>
-    window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...data }, source: window.parent }));
+  const fromParent = (data: object) => window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...data }, source: window.parent }));
   const last = () => sent.filter((m): m is RequestsMessage => m.type === "inspa:requests").at(-1);
   const install = () => {
     overlay = installOverlay({ post: (m) => sent.push(m), storage: null, reload: reload as unknown as () => void });
@@ -218,9 +217,12 @@ describe("overlay request states (#307)", () => {
     install();
     window.history.pushState(null, "", "/customers");
     // Poll for the parameter instead of sleeping a fixed time (#539).
-    await vi.waitFor(() => {
-      expect(window.location.pathname).toBe("/customers");
-      expect(window.location.search).toBe("?__inspa_requests=loading");
-    }, { timeout: 5000, interval: 10 });
+    await vi.waitFor(
+      () => {
+        expect(window.location.pathname).toBe("/customers");
+        expect(window.location.search).toBe("?__inspa_requests=loading");
+      },
+      { timeout: 5000, interval: 10 },
+    );
   });
 });
