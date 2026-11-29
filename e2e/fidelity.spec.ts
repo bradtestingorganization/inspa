@@ -10,9 +10,11 @@
 //      the same in the app's dark theme; back at Real the frame's document is as it was, and `git status` of the
 //      project is the same before and after (zero file changes).
 //   2. Boxes for images: an <img> keeps its size and place and shows a grey crossed box; a <canvas> flattens to grey.
-//   3. The dial (frames.css .v-dial in a frame header, shell.css .v-seg for the canvas) in light, `.e-dark` and a dark
+//   3. The top layer (#569): a <dialog> opened with showModal(), an open popover and the ::backdrop read grey in pixels
+//      at Lo-fi and Mid and in colour at Real, as ⇧F cycles the levels with the dialog open.
+//   4. The dial (frames.css .v-dial in a frame header, shell.css .v-seg for the canvas) in light, `.e-dark` and a dark
 //      OS, attached as screenshots (the PR's polish evidence), and still: nothing in it transitions.
-// INSPA_E2E_VIDEO=1 records a video of test 1 (for the polish evidence on the PR).
+// INSPA_E2E_VIDEO=1 records a video of every test, paced in the top-layer one (for the polish evidence on the PR).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -225,6 +227,58 @@ test("Lo-fi draws boxes for images, same size and place; a canvas flattens to gr
 
   await draw(frame, "real");
   expect(await chroma(scratch, await img.screenshot())).toBeGreaterThan(200);
+  await scratch.close();
+});
+
+test("the top layer greys too (#569): a showModal() dialog, an open popover and the backdrop, as ⇧F cycles Lo-fi → Mid → Real", async ({ page, context }) => {
+  const scratch = await context.newPage();
+  await page.setViewportSize({ width: 800, height: 500 });
+  await page.setContent(
+    `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:24px;font-family:Georgia,serif}` +
+      `dialog{border:0;border-radius:12px;padding:24px;background:#fde68a;color:#7c2d12;box-shadow:0 12px 32px rgb(0 0 0 / .4)}dialog::backdrop{background:rgb(37 99 235 / .45)}` +
+      `dialog button{background:#dc2626;color:white;border:0;border-radius:6px;padding:8px 14px}[popover]{background:#16a34a;color:white;border:0;padding:8px;inset:auto;top:16px;right:16px;margin:0}</style></head>` +
+      `<body><h1>Invoices</h1><p>Overdue: Globex Corporation</p><dialog id="dlg"><h2>Delete invoice?</h2><p>This cannot be undone.</p><button>Delete</button></dialog><div id="pop" popover="manual">Saved</div></body></html>`,
+  );
+  await page.addScriptTag({ content: FIDELITY_JS });
+  // ⇧F as the editor wires it (#490): isFidelityShortcut, then nextFidelity, drawn with applyFidelity.
+  await page.evaluate((css) => {
+    const k = (window as unknown as { __inspaFidelity: Record<string, (...a: unknown[]) => string | boolean> }).__inspaFidelity;
+    let level = "real";
+    document.addEventListener("keydown", (e) => {
+      if (!k.isFidelityShortcut!(e)) return;
+      level = k.nextFidelity!(level) as string;
+      k.applyFidelity!(document, level, css);
+      document.documentElement.dataset.level = level;
+    });
+    (document.getElementById("dlg") as HTMLDialogElement).showModal();
+    document.getElementById("pop")!.showPopover();
+  }, LAYER_CSS);
+  const dialog = page.locator("#dlg");
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => document.querySelectorAll(":modal, :popover-open").length)).toBe(2);
+  const pace = () => (process.env.INSPA_E2E_VIDEO ? page.waitForTimeout(900) : Promise.resolve());
+  const box = await dialog.boundingBox();
+
+  // Real: in colour (the dialog, its red button, the blue backdrop, the green popover).
+  await pace();
+  expect(await chroma(scratch, await page.screenshot()), "Real is in colour").toBeGreaterThan(150);
+  for (const level of ["lo-fi", "mid", "real"] as const) {
+    await page.keyboard.press("Shift+F");
+    await expect(page.locator("html")).toHaveAttribute("data-level", level);
+    await pace();
+    const shot = await page.screenshot();
+    if (level === "real") expect(await chroma(scratch, shot), "back at Real, in colour").toBeGreaterThan(150);
+    else {
+      expect(await chroma(scratch, shot), `${level}: the dialog, its backdrop and the popover are grey`).toBeLessThanOrEqual(GREY);
+      expect(await chroma(scratch, await dialog.screenshot()), `${level}: the dialog`).toBeLessThanOrEqual(GREY);
+      const path = test.info().outputPath(`dialog-${level}.png`);
+      await page.screenshot({ path });
+      await test.info().attach(`dialog-${level}`, { path, contentType: "image/png" });
+    }
+    // A view only: the dialog stays open; Mid and Real keep its box (Lo-fi's system type may resize it).
+    expect(await page.evaluate(() => (document.getElementById("dlg") as HTMLDialogElement).open)).toBe(true);
+    if (level !== "lo-fi") expect(await dialog.boundingBox()).toEqual(box);
+  }
   await scratch.close();
 });
 

@@ -2,19 +2,13 @@
  * Motion moments that the Ink sheets still animate their own way (#25, docs/polish.md "Every moment"). This file loads
  * after the area files ink.css and ink-v8.css were split into, so where a selector here ties with theirs it wins. The same two rules as motion.css:
  * only transform and opacity animate, on the motion tokens, and only under `prefers-reduced-motion: no-preference`.
- * When #26 retires the Ink sheets, their versions of these rules (ip-omni-reveal, ip-land-sweep) go with them and the
- * rules here stay.
+ * When #26 retires the Ink sheets, their version of this rule (ip-omni-reveal) goes with them and the rule here stays.
+ * The agent-landed sweep (.ip-land-sweep, ip-land-pass) is gone: nothing rendered it after CanvasArea moved to the kit's
+ * .k-landed / .k-undone (#509), so #562 deleted it here and in spark.css.
  */
 
 @media (prefers-reduced-motion: no-preference) {
   /* The ⌘K omnibar and the editor's Ask tray (DockAsk.tsx) are dialogs: they rise 8 px and fade in 220 ms, ease-out,
      from the dock they sit above (canvas-motion.css and dock-open.css give them transform-origin 50% 100%). No clip-path reveal. */
   .ip-palette.ip-omni, .ip-dock-ask:not([hidden]) { animation: ip-dialog-in var(--dur-3) var(--ease-out) both; }
-
-  /* Agent lands (CanvasArea's .ip-land-sweep): the foil band crosses the frame once in 600 ms, ease-out. It starts at
-     left -40% with a width of 40% (ink.css) and travels 150% of the frame, which is 375% of its own width, so it ends
-     where Ink's left: 110% did, without animating left. */
-  .ip-land-sweep::after { animation: ip-land-pass var(--dur-settle) var(--ease-out) forwards; }
 }
-
-@keyframes ip-land-pass { from { transform: none; } to { transform: translateX(375%); } }

@@ -26,11 +26,16 @@
  * rule as the plugin's `listPrototypes`.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  assertInDesignerScope,
   blankDraftStyling,
   checkDraftImports,
+  checkpoint,
+  componentCatalog,
+  DRAFT_ARRANGEMENT_FILE,
   DRAFT_FIRST_TAKE,
   draftDir,
   DraftShotQueue,
@@ -38,16 +43,25 @@ import {
   draftBy,
   formatDraftImportFinding,
   gitUserName,
+  handEditedFiles,
+  historyStep,
   isDraftName,
+  isEditRunning,
+  OutOfScopeError,
   playwrightScreenshotter,
+  prototypeHref,
+  readBlankArrangement,
   recordDraftAsked,
   screenDraftFile,
   screenDraftSlugs,
   sketchDraft,
   SketchDraftError,
+  writeBlankDraft,
   type BlankDraftStyling,
   type DraftImportFinding,
+  type DraftLayout,
   type DraftLayoutNode,
+  type DraftOffToken,
   type DraftPlacement,
   type IntentRecord,
   type Screenshotter,
@@ -55,6 +69,8 @@ import {
   type SketchLibraryComponent,
   type SketchMark,
 } from "@inspa/core";
+import type { EditApiOptions } from "./edit-api.js";
+import { editState, readBody, sendJson } from "./edit-routes/shared.js";
 import { starterFiles } from "./launcher/starter.js";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
@@ -434,4 +450,290 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+// ---- Blank-canvas drafts: the local API (#227, master doc › PANEL-Actions P0-7) ----
+
+/**
+ * Blank-canvas drafts, part 3 (#227): the editor makes an empty draft and sends it placements; core's
+ * `writeBlankDraft` (#222) writes the code, and the draft is a screen draft like any other (an `A.tsx`, no
+ * proposal sidecar), so `GET /api/prototypes` lists it and the Vite plugin serves it at its hidden route.
+ *
+ *   POST /api/drafts/blank { name? }                → { ok, name, href, file, files, step? }
+ *   PUT  /api/drafts/<name>/arrangement { placements } (or the editor's `{ draft, items }`)
+ *                                                    → { ok, name, file, files, layout, offToken, step? }
+ *   GET  /api/drafts/<name>/arrangement             → { name, placements }
+ *
+ * A placement is core's `DraftPlacement` (`{ id, component, importPath, x, y, width, height, props? }`) or the
+ * editor's item (`{ component, import, props, x, y, w, h }`, `draftLayout` in packages/ui/src/blankDraftModel.ts);
+ * {@link parseBlankPlacements} is the one place that maps them. Each must name a component of the project's
+ * library (core's `componentCatalog`: its name and its file), with finite numbers; at most {@link MAX_BLANK_PLACEMENTS}.
+ *
+ * Each write is one session step, like + New screen's (the session tracks `inspa/drafts/`; the designer scope
+ * applies), so Undo takes back the last arrangement change; with no session there is no undo point. Bad input is
+ * a 400 with a plain sentence, a name that is not a draft name a 400, an unknown blank draft a 404, a taken name or
+ * a busy server a 409. No reply quotes the request body: messages name a placement by its number, never by its content.
+ */
+/** The prefix of the blank-draft routes, with its slash: nothing is served at `/api/drafts` itself. */
+export const BLANK_DRAFTS_PATH = "/api/drafts/";
+export const MAX_BLANK_PLACEMENTS = 200;
+/** The name a blank draft gets when none is given (`blank`, `blank-2`, ...). */
+export const BLANK_DRAFT_NAME = "blank";
+const MAX_PROP_TEXT = 2000;
+const MAX_PROPS = 50;
+const PROP_NAME = /^[A-Za-z_$][\w$-]{0,63}$/;
+const BAD_NAME = "A draft name uses lower-case letters, digits and hyphens.";
+
+/** A refusal with a status and a sentence that holds nothing from the request body. */
+export class BlankDraftError extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BlankDraftError";
+  }
+}
+
+/** A component a blank draft may place: its name and its file (root-relative, POSIX). */
+export interface BlankLibraryEntry {
+  name: string;
+  file: string;
+}
+
+/** The project's library, as core's `componentCatalog` finds it; empty when it can't be read. */
+export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
+  try {
+    return componentCatalog(root).map((c) => ({ name: c.name, file: c.file }));
+  } catch {
+    return [];
+  }
+}
+
+const noExt = (f: string) =>
+  f
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/\.[cm]?[jt]sx?$/, "");
+
+/** True when `component` from `importPath` is in the library: its file, with or without the extension. */
+export function isLibraryComponent(library: readonly BlankLibraryEntry[], component: string, importPath: string): boolean {
+  const want = noExt(importPath);
+  return library.some((c) => c.name === component && noExt(c.file) === want);
+}
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const invalid = (message: string) => new BlankDraftError(400, "invalid-placement", message);
+
+function parseProps(v: unknown, n: number): Record<string, string | number | boolean> | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw invalid(`Placement ${n}'s props must be an object.`);
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length > MAX_PROPS) throw invalid(`Placement ${n} has more than ${MAX_PROPS} props.`);
+  const out: Record<string, string | number | boolean> = {};
+  for (const [k, x] of entries) {
+    if (!PROP_NAME.test(k)) throw invalid(`Placement ${n} has a prop name that can't be written as code.`);
+    if (typeof x === "string") {
+      if (x.length > MAX_PROP_TEXT) throw invalid(`Placement ${n} has a prop longer than ${MAX_PROP_TEXT} characters.`);
+      out[k] = x;
+    } else if (typeof x === "boolean" || finite(x)) out[k] = x;
+    else throw invalid(`Placement ${n}'s props may only be text, numbers or true/false.`);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * The placements of a `PUT .../arrangement` body: `{ placements: [...] }`, or the editor's layout `{ items: [...] }`.
+ * Each is checked (a library component, finite numbers, no negative size) and turned into core's `DraftPlacement`;
+ * one without an id gets `p<n>`. Throws {@link BlankDraftError} (400) with a sentence that names placements by number.
+ */
+export function parseBlankPlacements(body: unknown, library: readonly BlankLibraryEntry[]): DraftPlacement[] {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
+  const o = body as Record<string, unknown>;
+  const list = o.placements ?? o.items;
+  if (!Array.isArray(list)) throw new BlankDraftError(400, "invalid-request", "The placements must be a list.");
+  if (list.length > MAX_BLANK_PLACEMENTS) throw new BlankDraftError(400, "too-many", `A blank draft holds at most ${MAX_BLANK_PLACEMENTS} components.`);
+  const ids = new Set<string>();
+  return list.map((raw: unknown, i) => {
+    const n = i + 1;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalid(`Placement ${n} is not an object.`);
+    const p = raw as Record<string, unknown>;
+    const component = p.component;
+    const importPath = p.importPath ?? p.import;
+    if (typeof component !== "string" || !component || typeof importPath !== "string" || !importPath)
+      throw invalid(`Placement ${n} needs a component and the file it comes from.`);
+    const width = p.width ?? p.w;
+    const height = p.height ?? p.h;
+    if (!finite(p.x) || !finite(p.y) || !finite(width) || !finite(height)) throw invalid(`Placement ${n} needs a finite x, y, width and height.`);
+    if (width < 0 || height < 0) throw invalid(`Placement ${n} can't have a negative size.`);
+    if (!isLibraryComponent(library, component, importPath))
+      throw new BlankDraftError(400, "unknown-component", `Placement ${n} is not a component in this project's library.`);
+    const given = typeof p.id === "string" && p.id ? p.id.slice(0, 100) : undefined;
+    if (given && ids.has(given)) throw invalid(`Placement ${n} has the same id as an earlier one.`);
+    let id = given ?? `p${n}`;
+    for (let k = 2; ids.has(id); k++) id = `p${n}-${k}`;
+    ids.add(id);
+    const props = parseProps(p.props, n);
+    const out: DraftPlacement = { id, component, importPath, x: p.x, y: p.y, width, height };
+    if (props) out.props = props;
+    return out;
+  });
+}
+
+/** `blank`, `blank-2`, ...: the first draft name whose folder doesn't exist yet. */
+export function freeBlankDraftName(root: string, base = BLANK_DRAFT_NAME): string {
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? base : `${base}-${i}`;
+    if (!existsSync(path.join(root, DRAFTS_PATH, name))) return name;
+  }
+}
+
+/** True when `inspa/drafts/<name>/` is a blank draft: it has an `arrangement.json`. */
+export function isBlankDraft(root: string, name: string): boolean {
+  return isDraftName(name) && existsSync(path.join(draftDir(root, name), DRAFT_ARRANGEMENT_FILE));
+}
+
+/** The files a blank-draft write may touch, for the designer scope check: `A.tsx`, its stylesheet, `arrangement.json`, `intent.md`. */
+function blankDraftFiles(root: string, name: string): string[] {
+  const styling = blankDraftStyling(root);
+  const css = styling === "css-modules" ? ["A.module.css"] : styling === "css" ? ["A.css"] : [];
+  return [DRAFT_FIRST_TAKE, ...css, DRAFT_ARRANGEMENT_FILE, "intent.md"].map((f) => `${DRAFTS_PATH}/${name}/${f}`);
+}
+
+export interface BlankArrangementReply {
+  ok: true;
+  name: string;
+  /** The draft's take, root-relative: `inspa/drafts/<name>/A.tsx`. */
+  file: string;
+  files: string[];
+  layout: DraftLayout;
+  offToken: DraftOffToken[];
+  draftImports?: DraftImportWarning;
+}
+
+function methodNotAllowed(res: ServerResponse, allow: string): void {
+  res.writeHead(405, { allow, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify({ ok: false, error: `Use ${allow.replace(", ", " or ")}`, reason: "method" }));
+}
+
+/** The routes under {@link BLANK_DRAFTS_PATH}. Registered in edit-routes.ts, so they exist only when editing is on. */
+export function createBlankDraftApi(opts: EditApiOptions) {
+  const st = editState(opts);
+
+  /** Runs `write` as one session step: busy check, hand edits first, then a checkpoint. */
+  async function step<T extends { files: string[] }>(res: ServerResponse, meta: { prompt: string; summary: string }, write: () => Promise<T>): Promise<void> {
+    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
+    }
+    st.busy = true;
+    try {
+      const session = await opts.session?.ensure().catch(() => undefined);
+      if (session) {
+        try {
+          if ((await handEditedFiles(session)).length) await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+        } catch {
+          /* best effort */
+        }
+      }
+      const result = await write();
+      st.history.add(historyStep({ prompt: meta.prompt, files: result.files, diffs: [] }));
+      let n: number | undefined;
+      if (session) {
+        try {
+          await checkpoint(session, { kind: "manual", prompt: meta.prompt, summary: meta.summary });
+          n = session.cur;
+        } catch {
+          /* written; just not a step */
+        }
+      } else {
+        // Undo is the session's (a draft lives in `inspa/drafts/`, which only a session tracks). Without one, the
+        // older undo point is dropped, so Undo never skips over this write to take back an earlier edit.
+        st.lastEdit = undefined;
+      }
+      return sendJson(res, 200, { ...result, ...(n !== undefined ? { step: n } : {}) });
+    } finally {
+      st.busy = false;
+    }
+  }
+
+  async function body(req: IncomingMessage, empty: unknown): Promise<unknown> {
+    let raw: string;
+    try {
+      raw = await readBody(req);
+    } catch {
+      throw new BlankDraftError(400, "invalid-request", "The request body is too large.");
+    }
+    if (!raw.trim()) return empty;
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      // Never V8's message: it quotes the body (#1572).
+      throw new BlankDraftError(400, "invalid-request", "The request body is not valid JSON");
+    }
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse, p: string): Promise<void> {
+    if (p === `${BLANK_DRAFTS_PATH}blank`) {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const o = await body(req, {});
+      if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
+      const given = (o as Record<string, unknown>).name;
+      if (given !== undefined && given !== null && given !== "" && !isDraftName(given)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+      const name = typeof given === "string" && given ? given : freeBlankDraftName(opts.root);
+      if (existsSync(draftDir(opts.root, name))) throw new BlankDraftError(409, "exists", "A draft with that name already exists.");
+      assertInDesignerScope(opts.root, blankDraftFiles(opts.root, name));
+      return step(res, { prompt: `New blank draft ${name}`, summary: "Drafts only; the app is unchanged" }, async () => {
+        const w = await writeBlankDraft(opts.root, name, []);
+        return { ok: true, name, href: prototypeHref(name), file: screenDraftFile(name), files: w.files };
+      });
+    }
+    const m = /^\/api\/drafts\/([^/]+)\/arrangement$/.exec(p);
+    if (!m) throw new BlankDraftError(404, "not-found", "No such route.");
+    let name: string;
+    try {
+      name = decodeURIComponent(m[1]!);
+    } catch {
+      throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+    }
+    if (!isDraftName(name)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+    if (!isBlankDraft(opts.root, name)) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
+    if (req.method === "GET") return sendJson(res, 200, { name, placements: readBlankArrangement(opts.root, name) ?? [] });
+    if (req.method !== "PUT") return methodNotAllowed(res, "GET, PUT");
+    const placements = parseBlankPlacements(await body(req, undefined), blankDraftLibrary(opts.root));
+    assertInDesignerScope(opts.root, blankDraftFiles(opts.root, name));
+    const count = placements.length;
+    const meta = { prompt: `Arranged ${count} component${count === 1 ? "" : "s"} in draft ${name}`, summary: "Drafts only; the app is unchanged" };
+    return step(res, meta, async (): Promise<BlankArrangementReply> => {
+      let w: Awaited<ReturnType<typeof writeBlankDraft>>;
+      try {
+        w = await writeBlankDraft(opts.root, name, placements);
+      } catch {
+        // core's message can quote a placement; this one doesn't.
+        throw new BlankDraftError(400, "unwritable", "These components can't be written as code: check their files and props.");
+      }
+      const warning = draftImportWarning(opts.root, name);
+      if (warning) meta.summary = `${meta.summary}. ${warning.sentence}`;
+      return {
+        ok: true,
+        name,
+        file: screenDraftFile(name),
+        files: w.files,
+        layout: w.layout,
+        offToken: w.offToken,
+        ...(warning ? { draftImports: warning } : {}),
+      };
+    });
+  }
+
+  return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
+    if (p !== `${BLANK_DRAFTS_PATH}blank` && !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))) return false;
+    handle(req, res, p).catch((e: unknown) => {
+      if (res.headersSent) return;
+      if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });
+      if (e instanceof OutOfScopeError) return sendJson(res, 403, { ok: false, error: e.message, reason: e.reason, files: e.files });
+      sendJson(res, 500, { ok: false, error: "The blank draft couldn't be saved.", reason: "blank-draft-failed" });
+    });
+    return true;
+  };
 }

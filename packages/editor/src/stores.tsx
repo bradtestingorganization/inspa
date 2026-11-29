@@ -53,6 +53,40 @@ export interface EditorCommands {
   addPreviewUrl?: () => void;
   startDraft?: () => void;
   pointAtRoute?: () => void;
+  /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
+  loadConnections?: () => Promise<ConnectionsInfo>;
+  /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
+  saveSettings?: (patch: SettingsPatch) => Promise<void>;
+  /** Settings › Connections › Extensions: open inspa/extensions/ in the file browser. */
+  openExtensions?: () => void;
+}
+
+/** One agent inspa can drive (C10): Claude Code, Codex, Cursor. */
+export interface AgentConnection {
+  id: string;
+  name: string;
+  connected: boolean;
+  /** What it does, one line ("Over MCP · runs your prompts by default"). */
+  detail?: string;
+  /** Today's spend in dollars, when known. */
+  spentToday?: number;
+}
+
+export interface ConnectionsInfo {
+  agents: AgentConnection[];
+  /** The agent that runs prompts by default. */
+  defaultAgent?: string;
+  /** The daily cost cap per agent, in dollars. */
+  costCaps: Record<string, number>;
+  /** inspa as an MCP server: running, or not known yet (the engine gap on #314). */
+  mcp: "running" | "stopped" | "unknown";
+  /** From inspa/extensions/: critics, checks, house rules. */
+  extensions: Array<{ name: string; kind: string }>;
+}
+
+export interface SettingsPatch {
+  costCap?: { agent: string; dollars: number };
+  defaultAgent?: string;
 }
 
 interface EditorContextValue {
