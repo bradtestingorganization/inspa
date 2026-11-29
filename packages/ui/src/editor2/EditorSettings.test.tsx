@@ -5,10 +5,12 @@
 import { Editor, MCP_COMMAND, createSessionStore, createViewStore, type ConnectionsInfo, type EditorCommands } from "@inspa/editor";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { COST_CAP_NOT_STORED, connectionsCommands } from "./connectionsHost.js";
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
 });
 
 const INFO: ConnectionsInfo = {
@@ -121,5 +123,61 @@ describe("Settings sheet (SF-1, C10)", () => {
     });
     fireEvent.click(screen.getByTestId("editor-settings-tab-client"));
     expect(screen.getByTestId("editor-settings-client").textContent).toBe("Acme");
+  });
+
+  it("Appearance: System, Light or Dark on the editor's <html>, remembered on this computer", () => {
+    mount();
+    act(() => {
+      fireEvent.keyDown(document.body, { code: "Comma", key: ",", metaKey: true, bubbles: true });
+    });
+    fireEvent.click(screen.getByTestId("editor-settings-tab-appearance"));
+    const system = screen.getByTestId("editor-settings-theme-system");
+    expect(system.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("editor-settings-appearance").textContent).not.toMatch(/Warm/);
+    fireEvent.click(screen.getByTestId("editor-settings-theme-dark"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(localStorage.getItem("inspa:chrome-theme")).toBe("dark");
+    expect(screen.getByTestId("editor-settings-theme-dark").getAttribute("aria-checked")).toBe("true");
+    // Arrow keys move the choice, as in any radio group.
+    fireEvent.keyDown(screen.getByTestId("editor-settings-theme-dark"), { key: "ArrowLeft" });
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(document.activeElement).toBe(screen.getByTestId("editor-settings-theme-light"));
+    fireEvent.click(system);
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(localStorage.getItem("inspa:chrome-theme")).toBeNull();
+  });
+
+  it("the host's connections: /api/settings' provider shows connected and default; a cap it can't store says why", async () => {
+    const settings = {
+      settings: {},
+      resolved: { provider: "fake", edit: "default", options: "default", plan: "default", env: { provider: "fake" } },
+      providers: [
+        { id: "claude", label: "Claude Code (your login)", available: true, models: [] },
+        { id: "fake", label: "Fake agent (tests)", available: true, models: [] },
+      ],
+    };
+    const save = vi.fn(async () => settings);
+    mount(connectionsCommands({ getSettings: async () => settings, saveSettings: save }));
+    fireEvent.click(screen.getByTestId("editor-mark"));
+    fireEvent.click(screen.getByTestId("editor-menu-connections"));
+    const fake = await screen.findByTestId("editor-conn-agent-fake");
+    expect(fake.textContent).toContain("Fake agent");
+    expect(fake.textContent).toContain("Connected");
+    const cap = screen.getByTestId("editor-conn-cap-fake") as HTMLInputElement;
+    fireEvent.change(cap, { target: { value: "5" } });
+    await act(async () => {
+      fireEvent.blur(cap);
+    });
+    const state = screen.getByTestId("editor-conn-cap-state-fake");
+    expect(state.textContent).toContain(COST_CAP_NOT_STORED);
+    expect(state.getAttribute("role")).toBe("alert");
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("editor-settings-tab-agents"));
+    const claude = await screen.findByRole("radio", { name: /Claude Code/ });
+    await act(async () => {
+      fireEvent.click(claude);
+    });
+    expect(save).toHaveBeenCalledWith({ provider: "claude" });
   });
 });
