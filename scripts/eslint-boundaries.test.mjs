@@ -45,7 +45,7 @@ describe("package boundaries lint (#5)", () => {
   });
 
   it("spots bare imports into a package's source", () => {
-    const names = new Set(["@inspa/core", "inspa", "invoices"]);
+    const names = new Set(["@inspa/core", "inspa", "ledgerly"]);
     expect(deepSourceImport("@inspa/core/src/edit/index.js", names)).toBe("@inspa/core");
     expect(deepSourceImport("@inspa/protocol/src", names)).toBe("@inspa/protocol");
     expect(deepSourceImport("inspa/src/proxy/index.js", names)).toBe("inspa");

@@ -9,7 +9,7 @@ import { createMcpServer } from "./server.js";
 import { ALL_TOOLS } from "./tools/index.js";
 import type { McpTool } from "./types.js";
 
-const invoices = fileURLToPath(new URL("../../../../examples/invoices", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../../examples/ledgerly", import.meta.url));
 const TABLE = "src/billing/InvoiceTable.tsx";
 
 /** A real data-inspa-src value: stamp InvoiceTable.tsx and take the stamp of its <table>. */
@@ -72,7 +72,7 @@ describe("inspa mcp server", () => {
     expect(text(r).length).toBeGreaterThan(0);
   });
 
-  it("resolves a real data-inspa-src from examples/invoices", async () => {
+  it("resolves a real data-inspa-src from examples/ledgerly", async () => {
     const src = realSrc();
     expect(src).toMatch(/^src\/billing\/InvoiceTable\.tsx:\d+:\d+$/);
     const line = Number(src.split(":")[1]);

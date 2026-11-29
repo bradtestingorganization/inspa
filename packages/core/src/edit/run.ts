@@ -7,8 +7,10 @@
  * server can start it and stream it later. Only one job runs per root.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { type SourceLocation } from "../index.js";
 import { resolveInside } from "../agent/paths.js";
 import { AgentError, type AgentErrorKind } from "../agent/errors.js";
@@ -18,17 +20,20 @@ import type { ApprovedPlan } from "../edit-plan.js";
 import { designReference } from "../figma.js";
 import { tokenAgentNote, writeToken, type NewToken } from "../tokens-write.js";
 import { buildContext as buildElementContext, loadConfig, toEditContext } from "../context.js";
-import { captureBaseline, fileContents, fileDiffs, headBaseline, type DiffBaseline, type FileDiff } from "./diff.js";
+import { buildFileDiff, captureBaseline, fileContents, fileDiffs, headBaseline, type DiffBaseline, type FileDiff } from "./diff.js";
+import { addedDependencies, askFirst, askFirstNote, touchedLocks, type ChangedFile, type StepChangeSet } from "../guardrails/ask-first.js";
+import { holdRun, type HeldRunInfo } from "./held-runs.js";
 import { checkNextClientBoundary } from "../guardrails/nextClientBoundary.js";
 import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSystem.js";
 import { checkRebuilt, componentsWithSource, sortFindings } from "../guardrails/rebuilt.js";
 import { applyHouseRules, readHouseRules } from "../rules.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
+import { classifyChanges, type BehaviourChange, type FileChange } from "../guardrails/visual-only.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
 import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit } from "./landing.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
-import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type Selection } from "./events.js";
+import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
 import { confineParts, elementScope, groupResults, groupsSummary, MAX_PARALLEL_GROUPS, partPrompt, planGroups, runParts, timingGroups, type EditGroup, type PartOutcome, type PartRun } from "./groups.js";
 import { sumUsage } from "../agent/usage.js";
 import type { EditTiming, StartDetail } from "./timing.js";
@@ -73,6 +78,11 @@ export interface RunEditOptions {
   variantCount?: number;
   /** Chain editing (#207): the session's earlier steps, newest first and already capped. */
   history?: EditHistoryStep[];
+  /**
+   * Follow up on a run (#197): the run this edit follows (`planFollowUp`'s `parentRunId`); `history` is then the
+   * plan's. A warm Claude session that ran the parent continues its conversation instead of resending it.
+   */
+  followsRun?: string;
   /** Reference images (#269), passed to the agent with the prompt. */
   images?: EditImage[];
   /** Plan first (#736): the plan the designer approved, carried out by this one edit. */
@@ -115,6 +125,13 @@ export interface RunEditOptions {
    * step made from the tree holds both.
    */
   onSplit?: (split: EditSplit) => void;
+  /**
+   * Ask first (#142): check the finished step against the designer's ask-first rules (`approval` in
+   * `.inspa/controls.json`) before it lands. A step that needs approval is held on `refs/inspa/runs/<jobId>`, its
+   * files go back to how they were, and `done` carries `needsApproval`. `step` is kept with it, for the caller to
+   * record as the session step once it is approved (`landHeldRun`). Unset: no check, the step lands as before.
+   */
+  askFirst?: { step?: Record<string, unknown> };
 }
 
 /**
@@ -637,6 +654,7 @@ async function execute(
             prompt: scope ? `${own}\n\n${scopeInstructions(scope)}` : own,
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
+            visualOnly: controls.visualOnly,
             ...(opts.history?.length ? { history: opts.history } : {}),
             part: { index, of: parts.length, otherFiles: otherFiles(part.group) },
           };
@@ -710,9 +728,11 @@ async function execute(
           prompt: agentPrompt,
           context,
           ...(rulesText ? { rules: rulesText } : {}),
+          visualOnly: controls.visualOnly,
           ...(opts.variant === undefined ? {} : { variant: opts.variant }),
           ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
           ...(opts.history?.length ? { history: opts.history } : {}),
+          ...(opts.followsRun ? { followsRun: opts.followsRun } : {}),
           ...(opts.images?.length ? { images: opts.images } : {}),
           ...(opts.plan ? { plan: opts.plan } : {}),
           ...(opts.asset ? { asset: { path: opts.asset.path, importHint: opts.asset.importHint } } : {}),
@@ -723,6 +743,7 @@ async function execute(
         {
           cwd: root,
           signal,
+          runId: jobId,
           beforeWrite: guards[0]!.beforeWrite,
           afterWrite: guards[0]!.afterWrite,
           onMark,
@@ -847,17 +868,73 @@ async function execute(
       // Next App Router: a Server Component given a hook/handler/browser global (#1174).
       if (findings) findings.push(...(await checkNextClientBoundary({ root, files }).catch(() => [])));
     }
+    // Visual only (#239): a change to logic is flagged on the step and in the hand-off, whether or not the rule is on.
+    // Advice like the check above: never fails the edit.
+    let behaviourChange: BehaviourChange | undefined;
+    if (baseline && files.length) {
+      try {
+        behaviourChange = await behaviourOf(root, files, baseline);
+      } catch {
+        behaviourChange = undefined;
+      }
+    }
     // #1592: said only of files that are in the edit.
     const also = [...new Set(alsoChanged)].filter((f) => files.includes(f)).sort();
     // What each call landed, once nothing more is put back (the designer scope above included).
     const groupsDone: EditGroupResult[] | undefined = outcomes ? groupResults(outcomes, files) : undefined;
+    const said = [agentResult.summary, ...(scopeRevert ? [scopeRevertNote(scopeRevert)] : []), ...(also.length ? [alsoChangedNote(also)] : [])];
+    // Ask first (#142): a step over the designer's limits is held off the session until it is approved.
+    let needsApproval: NeedsApproval | undefined;
+    if (opts.askFirst && files.length && before) {
+      const change = await stepChangeSet(root, files, baseline, controls.locks).catch(
+        // Unreadable: the files rule still holds, and a lock in a changed file counts as changed.
+        (): StepChangeSet => ({ files, locked: controls.locks.filter((l) => files.includes(l.replace(/:\d+$/, ""))) }),
+      );
+      const verdict = askFirst(controls.approval, change);
+      if (verdict.needsApproval) {
+        const note = askFirstNote(verdict, change, controls.approval);
+        const summary = [...said, note].join("\n\n");
+        const extra = { ...(change.locked?.length ? { locked: [...change.locked] } : {}), ...(change.dependencies?.length ? { dependencies: [...change.dependencies] } : {}) };
+        const info: HeldRunInfo = {
+          id: jobId,
+          at: new Date().toISOString(),
+          prompt: opts.prompt,
+          reasons: verdict.reasons,
+          files,
+          ...extra,
+          summary,
+          step: {
+            ...opts.askFirst.step,
+            summary,
+            author: { agent: opts.agent.name, ...(model ? { model } : {}) },
+            ...(agentResult.usage ? { usage: agentResult.usage } : {}),
+            // Visual only (#239): a held step keeps its Behaviour change flag when it is approved.
+            ...(behaviourChange ? { behaviourChange } : {}),
+            timing,
+          },
+        };
+        const snap = before;
+        try {
+          // A file Inspa could not keep as it was (too big) cannot be put back: such a step is not held.
+          const unknown = files.filter((f) => snap.has(f) && (baseline?.get(f) === undefined || baseline.get(f) === "too-big"));
+          if (unknown.length) throw new Error(`${unknown.join(", ")} could not be kept as ${unknown.length === 1 ? "it was" : "they were"}`);
+          const ref = await holdRun(root, info, async () => (await revertOutOfScope(root, files, snap, baseline)).kept);
+          needsApproval = { id: jobId, ref, reasons: verdict.reasons, maxFiles: controls.approval.maxFiles, ...extra };
+          said.push(note);
+        } catch (err) {
+          said.push(`This change needed your approval (${verdict.reasons.join(", ")}) but Inspa could not hold it: ${errMessage(err)}. It has landed; review it in History.`);
+        }
+      }
+    }
     emit({
       type: "done",
       jobId,
       files,
       ...(diffs ? { diffs } : {}),
       ...(findings ? { findings } : {}),
-      summary: [agentResult.summary, ...(scopeRevert ? [scopeRevertNote(scopeRevert)] : []), ...(also.length ? [alsoChangedNote(also)] : [])].join("\n\n"),
+      ...(behaviourChange ? { behaviourChange } : {}),
+      ...(needsApproval ? { needsApproval } : {}),
+      summary: said.join("\n\n"),
       ...(also.length ? { alsoChanged: also } : {}),
       ...(scopeRevert ? { outOfScope: scopeRevert } : {}),
       ...(agentResult.headline ? { headline: agentResult.headline } : {}),
@@ -876,6 +953,62 @@ async function execute(
     if (timer) clearTimeout(timer);
     opts.signal?.removeEventListener("abort", onUserAbort);
   }
+}
+
+/**
+ * Visual only (#239): the edit's files as they were before it and are now, classified. Undefined when the change
+ * is visual. A file that is gone was deleted; one that is there but was not read is too large to read.
+ */
+async function behaviourOf(root: string, files: string[], baseline: DiffBaseline): Promise<BehaviourChange | undefined> {
+  const { before, after } = await fileContents(root, files, baseline);
+  const changes: FileChange[] = files.map((file) =>
+    file in after
+      ? { file, before: before[file] ?? null, after: after[file]! }
+      : existsSync(resolve(root, file))
+        ? { file, before: null, after: null, unread: true }
+        : { file, before: "", after: null },
+  );
+  const verdict = classifyChanges(changes);
+  return verdict.kind === "behaviour" ? { reasons: verdict.reasons } : undefined;
+}
+
+/**
+ * Ask first (#142): what a finished step changed, for the rules: its files, the packages it added to a
+ * `package.json`, and the locked elements it changed. Reads the files before (`baseline`, else HEAD) and now.
+ */
+export async function stepChangeSet(root: string, files: string[], baseline: DiffBaseline | undefined, locks: readonly string[]): Promise<StepChangeSet> {
+  const pkgs = files.filter((f) => f === "package.json" || f.endsWith("/package.json"));
+  const lockFiles = [...new Set(locks.map((l) => l.replace(/:\d+$/, "")))].filter((f) => files.includes(f));
+  const want = [...new Set([...pkgs, ...lockFiles])];
+  if (!want.length) return { files };
+  const head = await headBaseline(root, want.filter((f) => !baseline?.has(f)));
+  const wasOf = (f: string) => (baseline?.has(f) ? baseline.get(f) : head.get(f)) ?? null;
+  const nowOf = (f: string) => readFile(resolve(root, f)).catch(() => null);
+  const dependencies: string[] = [];
+  for (const f of pkgs) {
+    const was = wasOf(f);
+    const now = await nowOf(f);
+    dependencies.push(...addedDependencies(was === null || was === "too-big" ? null : was.toString("utf8"), now?.toString("utf8") ?? null));
+  }
+  const changed = new Map<string, ChangedFile>();
+  if (lockFiles.length) {
+    const dir = await mkdtemp(join(tmpdir(), "inspa-ask-first-"));
+    try {
+      for (const f of lockFiles) {
+        const was = wasOf(f);
+        if (was === "too-big") {
+          changed.set(f, { before: "", hunks: null });
+          continue;
+        }
+        const d = await buildFileDiff(dir, f, was, await nowOf(f));
+        changed.set(f, { before: was === null ? null : was.toString("utf8"), hunks: d.binary || d.truncated ? null : d.diff });
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  const locked = touchedLocks(locks, changed);
+  return { files, ...(dependencies.length ? { dependencies: [...new Set(dependencies)].sort() } : {}), ...(locked.length ? { locked } : {}) };
 }
 
 /** The line added to the step's summary when out-of-scope changes were put back (#737). */

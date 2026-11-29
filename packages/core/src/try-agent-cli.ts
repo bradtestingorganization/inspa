@@ -9,7 +9,7 @@ import { claudeHint, tryAgent, type TryAgentOptions } from "./try-agent.js";
 
 export const USAGE = `Usage: npm run try-agent -w packages/core -- --prompt "<change>" [--file <path>] [--line <n>] [--keep] [--agent claude|fake]
 
-Copies examples/invoices to a temp dir, runs the agent on one element, prints its
+Copies examples/ledgerly to a temp dir, runs the agent on one element, prints its
 events and the git diff, then deletes the copy. The real demo is never edited.
 
   --prompt   what to change (required)

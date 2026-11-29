@@ -6,6 +6,7 @@ import type { SourceLocation } from "../index.js";
 import type { FigmaReference } from "../figma.js";
 import type { PlanRequest, VariantDirection } from "../plan.js";
 import type { ApprovedPlan, EditPlanRequest } from "../edit-plan.js";
+import type { RunSandbox } from "./guest-sandbox.js";
 
 /** A design token from the project (e.g. a CSS custom property). */
 /** What `@name` mentions in a prompt resolved to (#424). */
@@ -146,6 +147,12 @@ export interface EditTask {
    */
   history?: EditHistoryStep[];
   /**
+   * Follow up on a run (#197): the run this one follows (its parent's id, the parent edit's `jobId`). `history` then
+   * holds the parent as `followUpHistory` builds it. A warm Claude session that ran the parent itself already has it
+   * in its conversation, so it leaves `history` out; every other adapter (and a fresh warm session) sends it.
+   */
+  followsRun?: string;
+  /**
    * Reference images (#269): screenshots or mocks the designer attached to this prompt,
    * as visual context for this one edit. Never written to the project.
    */
@@ -178,6 +185,11 @@ export interface EditTask {
    */
   rules?: string;
   /**
+   * Visual only (#239): false leaves inspa's built-in Visual only rule out of the prompt (the project turned it off
+   * in `.inspa/controls.json`). Omitted or true: every edit prompt carries it (`describeHouseRules`).
+   */
+  visualOnly?: boolean;
+  /**
    * Scoped mode (#1370): `open` forces the open task (the agent may search and write anywhere in
    * the project) for an edit Inspa knows is broad, e.g. a new screen. Omitted: the adapter
    * picks `scoped` when the task targets one element or one file's elements (see `mode.ts`).
@@ -189,6 +201,12 @@ export interface EditTask {
    * never retried as the open task (the other calls are editing the rest): it fails instead.
    */
   part?: EditPart;
+  /**
+   * Guest runs (#240, guest-sandbox.ts): `guest` when a guest of a shared session asked for this run. It then runs
+   * on the host's machine with edit tools only (no shell, network or env), never touching secret files. An adapter
+   * that can't sandbox it refuses the run instead of running it unsandboxed. Omitted: the host's own run.
+   */
+  sandbox?: RunSandbox;
 }
 
 /** One of the agent calls a multi-select change runs as at once (#1367). */
@@ -297,6 +315,11 @@ export interface RunOptions {
    * text after the expected one is that tool call's (its hooks rewriting the file), not someone else's.
    */
   afterWrite?: (file: string) => void;
+  /**
+   * Follow up on a run (#197): this run's id (the edit's `jobId`), so a warm Claude session can tell which runs it
+   * served and a later follow-up to one of them (`EditTask.followsRun`) continues the same conversation.
+   */
+  runId?: string;
 }
 
 /**

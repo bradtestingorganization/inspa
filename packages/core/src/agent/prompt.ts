@@ -280,8 +280,8 @@ export function buildEditPrompt(task: EditTask, opts: EditPromptOptions = {}): s
     );
   }
   parts.push(...describeDesignReference(task));
-  // House rules (#1380): the team's `.inspa/rules.md`, in every edit prompt.
-  parts.push(...describeHouseRules(task.rules));
+  // House rules (#1380): the Visual only rule (#239, unless the project turned it off), then the team's `.inspa/rules.md`.
+  parts.push(...describeHouseRules(task.rules, task.visualOnly !== false));
   if (task.asset) {
     parts.push(
       "",

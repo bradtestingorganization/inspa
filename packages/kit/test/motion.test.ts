@@ -1,16 +1,16 @@
 // Motion tokens (#139): @inspa/kit/motion is the JS spelling of the --dur-* and --ease-* tokens in
-// packages/ui/src/tokens.css, plus the Motion springs (master doc › Polish › POL-Motion "Motion tokens, in @inspa/kit").
+// @inspa/kit/tokens.css (#220), plus the Motion springs (master doc › Polish › POL-Motion "Motion tokens, in @inspa/kit").
 // One source of truth, two spellings: this test parses tokens.css and fails when either side drifts.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { dur, ease, prefersReducedMotion, spring } from "../motion.js";
+import { dur, ease, flipTo, prefersReducedMotion, sampleSpring, spring, stagger } from "../motion.js";
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), "..");
-const tokensCss = readFileSync(join(kit, "..", "ui", "src", "tokens.css"), "utf8");
-// The motion section of tokens.css (section 2), without comments.
-const section = tokensCss.slice(tokensCss.indexOf("---- 2. Motion"), tokensCss.indexOf("---- 3. Ink scales"));
+const tokensCss = readFileSync(join(kit, "tokens.css"), "utf8");
+// The motion section of tokens.css (section 2, the end of its :root block), without comments.
+const section = tokensCss.slice(tokensCss.indexOf("---- 2. Motion"), tokensCss.indexOf("\n}", tokensCss.indexOf("---- 2. Motion")));
 const motionCss = section.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[\s\S]*?\*\//, "");
 
 /** Literal (non-var()) --dur-* and --ease-* declarations of the motion section, by name. */
@@ -87,6 +87,111 @@ describe("@inspa/kit/motion (#139)", () => {
   it("cannot be changed at run time", () => {
     expect(Object.isFrozen(dur) && Object.isFrozen(ease) && Object.isFrozen(spring)).toBe(true);
     expect(Object.isFrozen(spring.camera)).toBe(true);
+  });
+
+  it("has the options stagger of tokens.css (#269): 40 ms, zeroed by reduced motion", () => {
+    expect(stagger).toBe(40);
+    expect(ms(/--stagger\s*:\s*([^;]+);/.exec(motionCss)![1]!)).toBe(stagger);
+    const reduce = tokensCss.slice(tokensCss.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduce.slice(0, reduce.indexOf("}"))).toMatch(/--stagger: 0ms;/);
+  });
+
+  describe("sampleSpring and spring.pick (#269, POL-Feel › no bounce or overshoot)", () => {
+    it("spring.pick settles on its target without ever passing it, in about POL-Motion's 320 ms", () => {
+      const p = sampleSpring(spring.pick);
+      expect(p[0]).toBe(0);
+      expect(p.at(-1)).toBe(1);
+      for (let i = 1; i < p.length; i++) {
+        expect(p[i]!, `frame ${i}`).toBeLessThanOrEqual(1);
+        expect(p[i]!, `frame ${i} goes back`).toBeGreaterThanOrEqual(p[i - 1]!);
+      }
+      const ms = ((p.length - 1) * 1000) / 60;
+      expect(ms).toBeGreaterThan(200);
+      expect(ms).toBeLessThanOrEqual(320);
+      // The last step is a short one: no visible snap onto the target.
+      expect(1 - p.at(-2)!).toBeLessThan(0.01);
+    });
+
+    it("the raw pick spring is just under critical damping at mass 1, so its overshoot is under 1% before the clamp", () => {
+      const zeta = spring.pick.damping / (2 * Math.sqrt(spring.pick.stiffness));
+      expect(zeta).toBeGreaterThan(0.8);
+      expect(Math.exp((-zeta * Math.PI) / Math.sqrt(1 - zeta * zeta))).toBeLessThan(0.01);
+    });
+
+    it("never overshoots for critically damped, overdamped or springy springs either", () => {
+      for (const s of [{ stiffness: 100, damping: 20 }, { stiffness: 100, damping: 60 }, { stiffness: 500, damping: 5 }, { stiffness: 320, damping: 30, mass: 2 }]) {
+        const p = sampleSpring(s);
+        expect(Math.max(...p), JSON.stringify(s)).toBe(1);
+        expect(p.every((v, i) => i === 0 || v >= p[i - 1]!), JSON.stringify(s)).toBe(true);
+      }
+    });
+  });
+
+  describe("flipTo (#269, POL-Motion › Pick an option)", () => {
+    type Call = { keyframes: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean };
+    function fakeEl(to: { left: number; top: number; width: number; height: number }, opts: { reduce?: boolean; offsetWidth?: number } = {}) {
+      const calls: Call[] = [];
+      const el = {
+        ownerDocument: { defaultView: { matchMedia: () => ({ matches: opts.reduce === true }) } },
+        offsetWidth: opts.offsetWidth ?? to.width,
+        getBoundingClientRect: () => to,
+        animate(keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+          const call = { keyframes, options, cancelled: false };
+          calls.push(call);
+          return { cancel: () => void (call.cancelled = true) };
+        },
+      };
+      return { el: el as unknown as Element, calls };
+    }
+    const parse = (t: unknown) => {
+      const m = /^translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\((-?[\d.]+), (-?[\d.]+)\)$/.exec(String(t));
+      if (!m) throw new Error(`not a FLIP transform: ${String(t)}`);
+      return m.slice(1).map(Number) as [number, number, number, number];
+    };
+
+    it("animates only transform, from the old place to the new on the sampled spring, never past it", () => {
+      const { el, calls } = fakeEl({ left: 400, top: 100, width: 200, height: 120 });
+      expect(flipTo(el, { left: 100, top: 300, width: 200, height: 120 })).not.toBeNull();
+      expect(calls).toHaveLength(1);
+      const { keyframes, options } = calls[0]!;
+      for (const k of keyframes) expect(Object.keys(k)).toEqual(["transform"]);
+      expect(options.easing).toBe("linear");
+      expect(options.duration).toBeCloseTo(((sampleSpring(spring.pick).length - 1) * 1000) / 60);
+      const xs = keyframes.map((k) => parse(k.transform));
+      expect(xs[0]).toEqual([-300, 200, 1, 1]);
+      expect(xs.at(-1)).toEqual([0, 0, 1, 1]);
+      for (let i = 1; i < xs.length; i++) {
+        // Moving right and up: x rises to 0 and y falls to 0, never passing it.
+        expect(xs[i]![0]).toBeGreaterThanOrEqual(xs[i - 1]![0]);
+        expect(xs[i]![0]).toBeLessThanOrEqual(0);
+        expect(xs[i]![1]).toBeLessThanOrEqual(xs[i - 1]![1]);
+        expect(xs[i]![1]).toBeGreaterThanOrEqual(0);
+      }
+    });
+
+    it("scales from the old size, and divides the move by the canvas zoom", () => {
+      const { el, calls } = fakeEl({ left: 0, top: 0, width: 200, height: 100 }, { offsetWidth: 400 });
+      flipTo(el, { left: 100, top: 50, width: 100, height: 50 });
+      const first = parse(calls[0]!.keyframes[0]!.transform);
+      // The centres differ by (50, 25) screen px at zoom 0.5: (100, 50) in the frame's own px.
+      expect(first).toEqual([100, 50, 0.5, 0.5]);
+    });
+
+    it("is a no-op under prefers-reduced-motion: reduce, and when nothing moved", () => {
+      const reduced = fakeEl({ left: 400, top: 100, width: 200, height: 120 }, { reduce: true });
+      expect(flipTo(reduced.el, { left: 100, top: 300, width: 200, height: 120 })).toBeNull();
+      expect(reduced.calls).toHaveLength(0);
+      const still = fakeEl({ left: 400, top: 100, width: 200, height: 120 });
+      expect(flipTo(still.el, { left: 400, top: 100, width: 200, height: 120 })).toBeNull();
+      expect(still.calls).toHaveLength(0);
+    });
+
+    it("a second flip of the same element interrupts the first", () => {
+      const { el, calls } = fakeEl({ left: 400, top: 100, width: 200, height: 120 });
+      flipTo(el, { left: 100, top: 300, width: 200, height: 120 });
+      flipTo(el, { left: 200, top: 200, width: 200, height: 120 });
+      expect(calls.map((c) => c.cancelled)).toEqual([true, false]);
+    });
   });
 
   describe("prefersReducedMotion", () => {

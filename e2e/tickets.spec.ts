@@ -68,6 +68,11 @@ interface GhState {
 const gh = () => JSON.parse(readFileSync(stateFile, "utf8")) as GhState;
 const setGh = (patch: GhState) => writeFileSync(stateFile, JSON.stringify({ ...gh(), ...patch }));
 const ghCalls = () => (existsSync(`${stateFile}.log`) ? readFileSync(`${stateFile}.log`, "utf8").split("\n").filter(Boolean) : []);
+/** The tickets Inspa remembers for the demo copy (`.inspa/tickets.json`); none until the first one is written. */
+const storedTickets = (): Array<Record<string, unknown>> => {
+  const file = join(app, ".inspa", "tickets.json");
+  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { tickets: Array<Record<string, unknown>> }).tickets : [];
+};
 
 test.skip(isWindows, "the mocked gh is a shebang script");
 test.describe.configure({ mode: "serial" });
@@ -223,8 +228,9 @@ test("# lists the open issues; Enter starts a session named for the issue, and i
     await page.keyboard.press("Enter");
     await expect(omnibar).toBeHidden();
     await expect(page.getByTestId("session-name")).toHaveText("#7 Empty state for invoices", { timeout: 30_000 });
-    const stored = JSON.parse(readFileSync(join(app, ".inspa", "tickets.json"), "utf8")) as { tickets: Array<Record<string, unknown>> };
-    expect(stored.tickets.at(-1)).toMatchObject({ number: 7, title: "Empty state for invoices", started: true });
+    // The session is named as soon as it is created; the issue it was started from is recorded by a
+    // second request after that (#329), so wait for that write rather than reading the file once.
+    await expect.poll(() => storedTickets().at(-1), { timeout: 15_000 }).toMatchObject({ number: 7, title: "Empty state for invoices", started: true });
   });
 
   await test.step("an edit, then Hand off: the PR body says Closes #7", async () => {

@@ -327,6 +327,7 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
       ...(c.vote ? { vote: { ...c.vote } } : {}),
       ...(typeof c.elapsedMs === "number" ? { elapsedMs: c.elapsedMs } : {}),
       ...(c.direct ? { direct: true } : {}),
+      ...(c.behaviourChange?.reasons.length ? { behaviourChange: { reasons: [...c.behaviourChange.reasons] } } : {}),
       ...(c.timing ? { timing: { ...c.timing } } : {}),
       ...(files?.[n] ? { files: files[n] } : {}),
       at: c.at,

@@ -7,6 +7,16 @@
  *  - `locks`: elements the agent must leave exactly as they are, by source location (`file:line`). An edit whose
  *    selection is locked is refused before the agent starts; every other edit is told to leave them alone.
  *  - `askFirst`: the editor holds each landed change for Keep or Discard (the UI's part; stored here so it sticks).
+ *    `true` holds everything, as before; old files with only this boolean keep working.
+ *  - `visualOnly` (#239, default true): every edit prompt carries the Visual only rule (`describeHouseRules` in
+ *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`). False turns the rule off.
+ *  - `approval` (#142, master doc › Ask first): which agent runs stop for approval before they land: more than
+ *    `maxFiles` files changed, a new dependency in `package.json`, or a change to a locked element. Such a run is
+ *    kept on its own ref until it is approved or rejected (`guardrails/ask-first.ts`, `session/held-runs.ts`).
+ *    Kept apart from `askFirst` so the editor, which reads `askFirst` as a flag, keeps working unchanged.
+ *  - `guests` (#198, master doc › Guest runs on host files; Decisions › Guest agents): whether editors in a shared
+ *    session may prompt their own agents on these files (`allowRuns`, default true), and whether each guest run
+ *    waits for the host's approval before it starts (`approveEachRun`, default true). See `guests.ts`.
  *
  * Reading never throws: a missing or broken file means the defaults. Writing validates every field.
  */
@@ -23,9 +33,47 @@ export interface AgentControls {
   /** Locked elements, as `file:line` (root-relative, forward slashes). */
   locks: string[];
   askFirst: boolean;
+  /** Visual only (#239): agent changes are kept to classNames, styles, tokens and JSX structure. Default true. */
+  visualOnly: boolean;
+  /** Ask first (#142): when a run stops for approval instead of landing. */
+  approval: AskFirstRules;
+  /** Guests in a shared session (#198). */
+  guests: GuestSettings;
 }
 
-export const DEFAULT_CONTROLS: AgentControls = { scope: "component", locks: [], askFirst: false };
+/** The host's settings for guests in a shared session (#198, protocol `GuestSettingsSchema`). */
+export interface GuestSettings {
+  /** Editors may prompt their own agents on the host's files. */
+  allowRuns: boolean;
+  /** Each guest run waits for the host's approval before it starts ("Approval per guest run is on by default"). */
+  approveEachRun: boolean;
+}
+
+export const DEFAULT_GUEST_SETTINGS: GuestSettings = { allowRuns: true, approveEachRun: true };
+
+/** Ask first (#142): the rules that stop a run for approval. */
+export interface AskFirstRules {
+  /** A run that changes more files than this asks first. `0`: every run that changes a file asks. */
+  maxFiles: number;
+  /** A run that adds an entry to `package.json`'s dependencies asks first. */
+  newDependencies: boolean;
+  /** A run that changes a locked element asks first (and reports which). */
+  lockedElements: boolean;
+}
+
+export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 5, newDependencies: true, lockedElements: true };
+
+/** The highest `maxFiles` a write takes. */
+export const MAX_ASK_FIRST_FILES = 1000;
+
+export const DEFAULT_CONTROLS: AgentControls = {
+  scope: "component",
+  locks: [],
+  askFirst: false,
+  visualOnly: true,
+  approval: { ...DEFAULT_ASK_FIRST },
+  guests: { ...DEFAULT_GUEST_SETTINGS },
+};
 
 /** At most this many locks are kept: the prompt names each one. */
 export const MAX_LOCKS = 200;
@@ -41,7 +89,29 @@ function clean(raw: unknown): AgentControls {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const scope = AGENT_SCOPES.includes(o.scope as AgentScope) ? (o.scope as AgentScope) : DEFAULT_CONTROLS.scope;
   const locks = Array.isArray(o.locks) ? [...new Set(o.locks.map((l) => (typeof l === "string" ? lockKey(l) : null)).filter((l): l is string => !!l))].slice(0, MAX_LOCKS) : [];
-  return { scope, locks, askFirst: o.askFirst === true };
+  return { scope, locks, askFirst: o.askFirst === true, visualOnly: o.visualOnly !== false, approval: cleanApproval(o.approval), guests: cleanGuests(o.guests) };
+}
+
+const GUEST_KEYS = ["allowRuns", "approveEachRun"] as const;
+
+/** The saved guest settings, a field at a time: a missing or broken one is its default. */
+function cleanGuests(raw: unknown): GuestSettings {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out = { ...DEFAULT_GUEST_SETTINGS };
+  for (const key of GUEST_KEYS) if (typeof o[key] === "boolean") out[key] = o[key];
+  return out;
+}
+
+const isMaxFiles = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_ASK_FIRST_FILES;
+
+/** The saved rules, a field at a time: a missing or broken one is its default. */
+function cleanApproval(raw: unknown): AskFirstRules {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    maxFiles: isMaxFiles(o.maxFiles) ? o.maxFiles : DEFAULT_ASK_FIRST.maxFiles,
+    newDependencies: typeof o.newDependencies === "boolean" ? o.newDependencies : DEFAULT_ASK_FIRST.newDependencies,
+    lockedElements: typeof o.lockedElements === "boolean" ? o.lockedElements : DEFAULT_ASK_FIRST.lockedElements,
+  };
 }
 
 /** The controls for `root`, or the defaults. */
@@ -49,7 +119,7 @@ export function readAgentControls(root: string): AgentControls {
   try {
     return clean(JSON.parse(readFileSync(path.join(root, CONTROLS_FILE), "utf8")));
   } catch {
-    return { ...DEFAULT_CONTROLS, locks: [] };
+    return { ...DEFAULT_CONTROLS, locks: [], approval: { ...DEFAULT_ASK_FIRST }, guests: { ...DEFAULT_GUEST_SETTINGS } };
   }
 }
 
@@ -61,7 +131,7 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("Controls must be a JSON object");
   const p = patch as Record<string, unknown>;
   const cur = readAgentControls(root);
-  const next: AgentControls = { ...cur, locks: [...cur.locks] };
+  const next: AgentControls = { ...cur, locks: [...cur.locks], approval: { ...cur.approval }, guests: { ...cur.guests } };
   if ("scope" in p) {
     if (!AGENT_SCOPES.includes(p.scope as AgentScope)) throw new Error(`scope must be one of ${AGENT_SCOPES.join(", ")}`);
     next.scope = p.scope as AgentScope;
@@ -69,6 +139,34 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   if ("askFirst" in p) {
     if (typeof p.askFirst !== "boolean") throw new Error("askFirst must be true or false");
     next.askFirst = p.askFirst;
+  }
+  if ("visualOnly" in p) {
+    if (typeof p.visualOnly !== "boolean") throw new Error("visualOnly must be true or false");
+    next.visualOnly = p.visualOnly;
+  }
+  if ("approval" in p) {
+    const a = p.approval;
+    if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error("approval must be an object: { maxFiles?, newDependencies?, lockedElements? }");
+    const r = a as Record<string, unknown>;
+    if ("maxFiles" in r) {
+      if (!isMaxFiles(r.maxFiles)) throw new Error(`approval.maxFiles must be a whole number from 0 to ${MAX_ASK_FIRST_FILES}`);
+      next.approval.maxFiles = r.maxFiles;
+    }
+    for (const key of ["newDependencies", "lockedElements"] as const) {
+      if (!(key in r)) continue;
+      if (typeof r[key] !== "boolean") throw new Error(`approval.${key} must be true or false`);
+      next.approval[key] = r[key];
+    }
+  }
+  if ("guests" in p) {
+    const g = p.guests;
+    if (!g || typeof g !== "object" || Array.isArray(g)) throw new Error("guests must be an object: { allowRuns?, approveEachRun? }");
+    const r = g as Record<string, unknown>;
+    for (const key of GUEST_KEYS) {
+      if (!(key in r)) continue;
+      if (typeof r[key] !== "boolean") throw new Error(`guests.${key} must be true or false`);
+      next.guests[key] = r[key];
+    }
   }
   if ("locks" in p) {
     if (!Array.isArray(p.locks) || p.locks.some((l) => typeof l !== "string")) throw new Error("locks must be a list of source locations");

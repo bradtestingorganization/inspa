@@ -46,6 +46,10 @@
  */
 import type { SessionStep } from "./api/session.js";
 import { CanvasScratch } from "./CanvasScratch.js";
+import { CanvasBlankDrafts } from "./CanvasBlankDraft.js"; // #236
+import { addBlankDraft, BLANK_DRAFT_SIZE, blankDraftsOf, withBlankDrafts } from "./blankDraftModel.js";
+import { type DraftCodegen, fakeDraftCodegen } from "./draftCodegen.js";
+import { initialProps } from "./library.js";
 import { addDraft, addImage, addNote as addScratchNote, DRAFT_SIZE, draftPrompt, NOTE_SIZE, removeItem, type ScratchItem, scratchLabel, withScratch } from "./scratchModel.js";
 import { useCanvasSketch } from "./CanvasSketch.js"; // Ink v8 H3: drawing on the empty canvas
 import type { SketchAttachment } from "./sketchImage.js";
@@ -66,15 +70,21 @@ import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentD
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
 import { CanvasStates } from "./CanvasStates.js"; // #1375
+import { CanvasPinned } from "./CanvasPinned.js"; // #234
+import { PinStateDialog, type PinStateRequest } from "./PinStateDialog.js"; // #234
+import { routeOf } from "./stateRecipe.js"; // #234
 import { type BeforeShot, CanvasPeek } from "./CanvasChanged.js"; // #1369
 import { FlowReportSheet, type ReportChecks } from "./FlowReport.js"; // #1379
 import { CanvasFlows } from "./CanvasFlows.js";
 import { CanvasScreens, samePage } from "./CanvasScreens.js"; // #145: the screens layer
+import { useCanvasScreenSrcs } from "./canvasScreenSrcs.js"; // #233: the blast radius
+import { critCommandTitle, critScreensOf } from "./critDeckInputs.js"; // P1-6: crit deck
 import { SystemCanvas, type SystemRun, type SystemTokensApi } from "./SystemCanvas.js"; // the Design system page
 import { type CanvasPage, pageOf, type SystemTarget, targetDetail, targetLabel, withPage } from "./systemCanvasModel.js";
 import { type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
 import { readAppTheme, saveAppTheme, shotTheme } from "./appTheme.js";
 import { CanvasOptions, type OptionFrame, optionLayout } from "./CanvasOptions.js";
+import type { OptionsView } from "./OptionsTab.js";
 import { CanvasLoading, CanvasLoadingCard, LOADING_FADE_MS } from "./CanvasLoading.js";
 import { canvasUseful, loadConcurrency, nextFrames } from "./canvasLoad.js";
 import { CanvasPanel, type CanvasPanelProps } from "./CanvasPanel.js";
@@ -117,6 +127,9 @@ import {
   setScreenStates,
   stateRoute,
   statesFor,
+  pinState,
+  renamePinnedState,
+  removePinnedState,
   connectScreens,
   createFlow,
   flowScreens,
@@ -242,6 +255,13 @@ export interface CanvasProps {
   onPickOption?: (s: Screen, letter: string) => void;
   /** Drop a screen's options (none kept). */
   onDiscardOptions?: (s: Screen) => void;
+  /**
+   * Crit deck (P1-6): make a review deck of these screens, in this order (the selection in canvas order, or a flow in
+   * flow order); `title` names the deck (a flow's name). Omitted = no Crit deck on the canvas.
+   */
+  onCritDeck?: (screenIds: string[], title?: string) => void;
+  /** The Options tab's View (#148): Phone draws the focused screen's option frames at the phone width. */
+  optionsView?: OptionsView;
   /** Select this screen and bring it into view; a new object = a new request. */
   focus?: { id: string } | null;
   /** The base branch's app (#386 → #303), once it serves; screens on `main` load it. */
@@ -294,6 +314,8 @@ export interface CanvasProps {
     blocked: (level: OmnibarLevel, options: number) => string | null;
     ticket?: (ticket: OmnibarTicket) => void;
   }) => ReactNode;
+  /** Blank drafts' Make code (#236): the drafts lane's codegen; omitted = the fake, which writes nothing and says so. */
+  draftCodegen?: DraftCodegen;
   /** Build a Scratch draft or sketch (Ink v8): the agent writes a new route from this prompt (a sketch also sends its image). Omitted = no Build. */
   onBuild?: (prompt: string, name?: string, sketch?: SketchAttachment) => void;
   /** Store a reference image for Scratch (Ink v8): base64 bytes in, its stored name out; omitted = no images. */
@@ -363,7 +385,7 @@ export interface HostedFrame {
  * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
  * survives a trip to the editor.
  */
-export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
+export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, onCritDeck, optionsView = "side", warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -869,6 +891,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (at) openEditor(s, at);
     else openEditor(s);
   };
+  // Blast radius (#233): what each screen's page renders, its name and thumbnail, for the focused editor's Design panel.
+  useCanvasScreenSrcs({
+    screens: doc.screens,
+    frames,
+    hostedId: hosting?.id ?? null,
+    title: screenTitle,
+    shot: (s) =>
+      shotUrl && appUrl && s.branch !== "main"
+        ? shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: null, v: `${SHOT_BOOT}-${reloadKey}` })
+        : null,
+    // Focused already (the strip is in the focused editor): switch the editor to that screen; the camera flies there.
+    focus: (s) => (hosting ? openEditor(s) : onOpen(s)),
+  });
   /** Focus starts: remember where the camera was (Esc flies back there) and quiet the rest of the canvas. */
   const beginFocus = (s: Screen) => {
     flewFrom.current = flying.current ?? camRef.current;
@@ -1314,6 +1349,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (action.kind === "draft") addScratch(addDraft(doc.scratch ?? [], besideContent(DRAFT_SIZE.w, DRAFT_SIZE.h)).items);
     else addScratch(addScratchNote(doc.scratch ?? [], besideContent(NOTE_SIZE.w, NOTE_SIZE.h)).items);
   }, [action?.n]);
+  /** #236: a new blank draft beside everything, shown with the rest of the canvas. */
+  const fakeCodegen = useMemo(() => fakeDraftCodegen(), []);
+  const addBlank = () => {
+    const r = addBlankDraft(blankDraftsOf(doc), besideContent(BLANK_DRAFT_SIZE.w, BLANK_DRAFT_SIZE.h));
+    const next = withBlankDrafts(doc, r.drafts);
+    change(next);
+    fitTo(next);
+  };
   /** Add a Scratch item and show the whole canvas with it. */
   const addScratch = (items: ScratchItem[]) => {
     const added = items.find((i) => !(doc.scratch ?? []).some((x) => x.id === i.id));
@@ -1675,7 +1718,25 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   };
   const linkScreen = linkFrom ? doc.screens.find((s) => s.id === linkFrom) : undefined;
   const presentFlow = presenting ? flowsOf(doc).find((f) => f.id === presenting.flow) : undefined;
+  const pinTarget = hostId ?? (sel.length === 1 && doc.screens.some((s) => s.id === sel[0]) ? sel[0]! : null);
+  // P1-6: a crit deck of the selected screens (canvas order); from a screen's ⋯ menu, the selection when it is in it.
+  const selScreens = critScreensOf(doc, sel);
+  const critDeck = (ids: string[], title?: string) => {
+    if (!onCritDeck || !ids.length) return;
+    setPalette(false);
+    onCritDeck(ids, title);
+  };
+  const critFromMenu = (id: string) => critDeck(sel.includes(id) && selScreens.length > 1 ? selScreens.map((s) => s.id) : [id]);
   const paletteCommands: Command[] = [
+    ...(onCritDeck && selScreens.length
+      ? [{ id: "crit-deck", title: critCommandTitle(selScreens.length), group: "Canvas", keywords: "crit review deck feedback comments share present slides", run: () => critDeck(selScreens.map((s) => s.id)) }]
+      : []),
+    // With nothing selected: one per flow, its screens in flow order.
+    ...(onCritDeck && !sel.length
+      ? flowsOf(doc)
+          .filter((f) => flowScreens(doc, f).length)
+          .map((f) => ({ id: `crit-deck-${f.id}`, title: `Make a crit deck from ${f.name}`, group: "Flows", keywords: "crit review deck feedback comments share flow", run: () => critDeck(flowScreens(doc, f).map((s) => s.id), f.name) }))
+      : []),
     ...flowsOf(doc).map((f) => ({
       id: `present-${f.id}`,
       title: `Present flow… ${f.name}`,
@@ -1692,12 +1753,15 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     ...(sel.length === 1 && doc.screens.some((s) => s.id === sel[0])
       ? [{ id: "screen-states", title: doc.screens.find((s) => s.id === sel[0])?.states?.length ? "Hide this screen's states" : "Show this screen's states", group: "Canvas", keywords: "states empty loading error missing", run: () => toggleStates(sel[0]!) }]
       : []),
+    // #234: pin what is open in the selected (or focused) screen as a named frame.
+    ...(pinTarget ? [{ id: "pin-state", title: "Pin this state", group: "Canvas", keywords: "pin modal drawer dialog wizard step open state frame", run: () => startPin(pinTarget) }] : []),
     // #1377: put a library component on the canvas.
     ...(library && library.harness
       ? library.list
           .filter((c) => c.shared || c.uses >= 2)
           .map((c) => ({ id: `component-${c.file}#${c.name}`, title: `Add component to canvas… ${c.name}`, group: "Components", keywords: "component library system variants grid", run: () => addNode(c) }))
       : []),
+    { id: "blank-draft-new", title: "New blank draft", group: "Canvas", keywords: "empty draft frame drag components library arrange layout make code", run: addBlank },
     { id: "zoom-fit", title: "Zoom to fit", group: "Canvas", run: () => zoomToFit() },
     { id: "group-by-kind", title: "Group by kind", group: "Canvas", keywords: "groups sections route areas system scratch arrange tidy", run: () => groupKinds() },
     // The wheel's Open, for the keyboard (#1360): into the selected screen, or up to every session.
@@ -1784,6 +1848,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const toggleStates = (id: string) => {
     const s = doc.screens.find((x) => x.id === id);
     if (s) setStates(id, s.states?.length ? null : statesFor(s, dataStates));
+  };
+  // #234: pin what is open in a screen's live frame (a modal, a drawer, a wizard step) as a named frame in its state row.
+  const [pinning, setPinning] = useState<PinStateRequest | null>(null);
+  const startPin = (id: string) => {
+    const s = doc.screens.find((x) => x.id === id);
+    if (!s) return;
+    setPalette(false);
+    setPinning({ kind: "pin", screen: s, frame: () => frames.current.get(id)?.contentWindow ?? null, route: routeOf(frameHref.current.get(id)) ?? s.route });
   };
   /** Open the editor on a screen with a state forced (a state frame, or a cell of the flow report). */
   const openState = (s: Screen, state: string | null) => (state ? onOpen(s, { route: stateRoute(s, state, dataStates) }) : onOpen(s));
@@ -2320,6 +2392,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                     setRenaming={setRenaming}
                     setLinkFrom={setLinkFrom}
                     setStates={setStates}
+                    onPinState={startPin}
+                    {...(onCritDeck ? { onCritDeck: critFromMenu } : {})}
                     toggleSettings={toggleSettings}
                     deleteScreen={deleteScreen}
                     setFocusing={setFocusing}
@@ -2327,9 +2401,28 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                     focusAt={focusAt}
                   />
                   {/* Ink v8 (B9): a screen's options, as frames above it. */}
-                  {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
+                  {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} phone={optionsView === "phone" && s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
                   {/* #1375: each screen's states, in a row beside it. */}
                   <CanvasStates screens={drawn} appUrl={appUrl} mainUrl={mainUrl} dataStates={dataStates} cam={cam} size={size} chrome={chrome} reloadKey={reloadKey} shotUrl={shotUrl} ready={(id) => !booting || isLoaded(id)} onOpen={openState} onSetStates={(x, states) => setStates(x.id, states)} onSelect={() => { setSel([]); setSelSection(null); }} />
+                  {/* #234: each screen's pinned states, after its states in the row. */}
+                  <CanvasPinned
+                    screens={drawn}
+                    appUrl={appUrl}
+                    mainUrl={mainUrl}
+                    cam={cam}
+                    size={size}
+                    chrome={chrome}
+                    reloadKey={reloadKey}
+                    shotUrl={shotUrl}
+                    ready={(id) => !booting || isLoaded(id)}
+                    onOpen={(x, pin) => onOpen(x, { route: pin.route })}
+                    onRename={(x, pin) => setPinning({ kind: "rename", screen: x, pinId: pin.id, name: pin.name })}
+                    onRemove={(x, pin) => change(removePinnedState(doc, x.id, pin.id))}
+                    onSelect={() => {
+                      setSel([]);
+                      setSelSection(null);
+                    }}
+                  />
                   {/* #1369: hold \ over a changed screen for its before shot. */}
                   {beforeShots && <CanvasPeek screens={drawn} changed={changed} before={beforeShots} selected={selected} chrome={chrome} />}
                   {/* #1377: component nodes, and the outlines of the selected one's instances on the live screens. */}
@@ -2380,6 +2473,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                           },
                         }
                       : {})}
+                  />
+                  {/* #236: blank drafts, library components arranged freely, then Make code. Inside the zoomed layer, but drawn
+                      from `doc`: a canvas move never carries them, so they don't need `shown`/`drag`/`dropOn`. */}
+                  <CanvasBlankDrafts
+                    drafts={blankDraftsOf(doc)}
+                    zoom={cam.zoom}
+                    appUrl={appUrl}
+                    resolve={(c) => {
+                      const e = library?.harness ? library.list.find((x) => x.name === c.name && x.file === c.file) : undefined;
+                      return e ? { component: e.name, import: e.file, props: initialProps(e) } : null;
+                    }}
+                    onChange={(drafts) => change(withBlankDrafts(doc, drafts))}
+                    codegen={draftCodegen ?? fakeCodegen}
                   />
                   {/* Component proposals: a sheet of each one's variants, in Scratch (never in the repo until Promote). */}
                   {proposals && (
@@ -2569,6 +2675,10 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                   <Icon name="section" />
                   <span>+ Section</span>
                 </button>
+                <button type="button" className="ip-live-pop-item" data-menu-close="" data-testid="canvas-add-blank-draft" title="An empty draft: drag components into it, arrange them, then Make code" onClick={addBlank}>
+                  <Icon name="frame" />
+                  <span>+ Blank draft</span>
+                </button>
                 {onUploadImage && (
                   <button type="button" className="ip-live-pop-item" data-menu-close="" data-testid="scratch-add-image" title="A reference picture beside the screens (or paste one)" onClick={() => imageInput.current?.click()}>
                     <Icon name="image" />
@@ -2676,6 +2786,17 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           {...(onAsk ? { onAsk: (ask: OmnibarAsk) => onAsk(ask, ask.level === "screen" ? (chipScreen ?? null) : null) } : {})}
           askBlocked={(level, options) => (askBlocked ? askBlocked(level, options) : onAsk ? null : "Open a screen to ask for a change")}
           {...(onCreateTicket ? { onCreateTicket: (ticket: OmnibarTicket) => onCreateTicket(ticket, ticket.level === "screen" ? (chipScreen ?? null) : null) } : {})}
+        />
+      )}
+      {pinning && (
+        <PinStateDialog
+          request={pinning}
+          onPin={(x, pin) => {
+            const r = pinState(docRef.current, x.id, pin);
+            if (r) change(r.doc);
+          }}
+          onRename={(x, pinId, name) => change(renamePinnedState(docRef.current, x.id, pinId, name))}
+          onClose={() => setPinning(null)}
         />
       )}
       {/* #1379: a flow's report. */}

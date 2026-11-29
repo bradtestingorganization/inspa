@@ -12,6 +12,7 @@ import {
   PROTO_PATH,
   isPrototypeSlug,
   listPrototypes,
+  prototypeFile,
   prototypeModuleSource,
   prototypeSlug,
   prototypeSlugFromPath,
@@ -22,7 +23,7 @@ let root: string;
 beforeAll(() => {
   root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "inspa-proto-")));
   mkdirSync(path.join(root, "src", "components"), { recursive: true });
-  mkdirSync(path.join(root, ".inspa", "prototypes"), { recursive: true });
+  mkdirSync(path.join(root, "inspa", "drafts", "invoice-onboarding"), { recursive: true });
   writeFileSync(
     path.join(root, "index.html"),
     `<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
@@ -35,10 +36,22 @@ beforeAll(() => {
     `import { h } from "../main";\nexport function Button() {\n  return <button>x</button>;\n}\n`,
   );
   writeFileSync(
-    path.join(root, ".inspa", "prototypes", "invoice-onboarding.tsx"),
-    `import { h } from "../../src/main";\nimport { Button } from "../../src/components/Button";\nexport default function InvoiceOnboarding() {\n  return <main><h1>No invoices yet</h1><Button /></main>;\n}\n`,
+    path.join(root, "inspa", "drafts", "invoice-onboarding", "A.tsx"),
+    `import { h } from "../../../src/main";\nimport { Button } from "../../../src/components/Button";\nexport default function InvoiceOnboarding() {\n  return <main><h1>No invoices yet</h1><Button /></main>;\n}\n`,
   );
-  writeFileSync(path.join(root, ".inspa", "prototypes", "Not A Slug.tsx"), `export default () => null;\n`);
+  // Not screens: a folder that isn't a draft name, a draft with no A.tsx, a component proposal (its sidecar says so),
+  // and the pre-#28 flat folder.
+  for (const [dir, file] of [
+    ["Not A Slug", "A.tsx"],
+    ["notes-only", "intent.md"],
+    ["status-cell", "StatusCell.json"],
+  ]) {
+    mkdirSync(path.join(root, "inspa", "drafts", dir!), { recursive: true });
+    writeFileSync(path.join(root, "inspa", "drafts", dir!, file!), file!.endsWith(".json") ? "{}\n" : `export default () => null;\n`);
+  }
+  writeFileSync(path.join(root, "inspa", "drafts", "status-cell", "A.tsx"), `export default () => null;\n`);
+  mkdirSync(path.join(root, ".inspa", "prototypes"), { recursive: true });
+  writeFileSync(path.join(root, ".inspa", "prototypes", "old-flat.tsx"), `export default () => null;\n`);
 });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -66,7 +79,11 @@ describe("prototype helpers", () => {
     expect(prototypeSlugFromPath("/__inspa/component")).toBeNull();
   });
 
-  it("lists only well-named prototypes", () => {
+  it("puts a prototype at inspa/drafts/<slug>/A.tsx", () => {
+    expect(prototypeFile("invoice-onboarding")).toBe("inspa/drafts/invoice-onboarding/A.tsx");
+  });
+
+  it("lists only well-named screen drafts", () => {
     expect(listPrototypes(root)).toEqual(["invoice-onboarding"]);
     expect(listPrototypes(path.join(root, "src"))).toEqual([]);
   });
@@ -74,7 +91,7 @@ describe("prototype helpers", () => {
   it("generates a module that mounts the default export inside the wrapper", () => {
     const code = prototypeModuleSource({
       slug: "x",
-      file: ".inspa/prototypes/x.tsx",
+      file: "inspa/drafts/x/A.tsx",
       styles: ["src/tokens.css"],
       wrapper: "src/Providers.tsx",
     });
@@ -82,7 +99,7 @@ describe("prototype helpers", () => {
       { from: "react", names: ["* as React"] },
       { from: "react-dom/client", names: ["createRoot"] },
       { from: "/src/tokens.css", names: [] },
-      { from: "/.inspa/prototypes/x.tsx", names: ["* as Mod"] },
+      { from: "/inspa/drafts/x/A.tsx", names: ["* as Mod"] },
       { from: "/src/Providers.tsx", names: ["default as Wrapper"] },
     ]);
     expect(prototypeModuleSource({ slug: "gone", styles: [] })).toContain(`No prototype named \\"gone\\"`);
@@ -107,13 +124,15 @@ describe("prototype route (dev server)", () => {
       const id = (await server.pluginContainer.resolveId(script))!.id;
       const out = await server.pluginContainer.load(id);
       const code = typeof out === "string" ? out : (out?.code ?? "");
-      expect(code).toContain(`/.inspa/prototypes/invoice-onboarding.tsx`);
+      expect(code).toContain(`/inspa/drafts/invoice-onboarding/A.tsx`);
       expect(code).toContain(`/src/tokens.css`);
       expect(code).toContain(`/src/Providers.tsx`);
       // The prototype goes through the same stamping as app code, so it can be selected and edited.
-      const mod = await server.transformRequest("/.inspa/prototypes/invoice-onboarding.tsx");
-      expect(mod?.code).toContain(".inspa/prototypes/invoice-onboarding.tsx:4");
+      const mod = await server.transformRequest("/inspa/drafts/invoice-onboarding/A.tsx");
+      expect(mod?.code).toContain("inspa/drafts/invoice-onboarding/A.tsx:4");
       expect((await fetch(`${url}${PROTO_PATH}/missing`)).status).toBe(404);
+      // The pre-#28 flat file is not served.
+      expect((await fetch(`${url}${PROTO_PATH}/old-flat`)).status).toBe(404);
       expect((await fetch(`${url}${PROTO_PATH}/..%2F..%2Fetc`)).status).toBe(404);
       // A bad slug in the module query loads nothing.
       expect(await server.pluginContainer.load(id.replace("invoice-onboarding", "..%2Fx"))).toBeNull();
@@ -159,6 +178,6 @@ describe("prototypes in production builds", () => {
     expect(js).toContain("data-inspa-overlay");
     expect(js).not.toContain(PROTO_PATH);
     expect(js).not.toContain("No invoices yet");
-    expect(js).not.toContain(".inspa/prototypes");
+    expect(js).not.toContain("inspa/drafts");
   });
 });

@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_VIA, MODES } from "./manifest.mjs";
+import { DEFAULT_VIA, MODES, screensOf } from "./manifest.mjs";
 
 export const PRODUCT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const BUDGETS_FILE = join(PRODUCT, "scripts", "compat", "budgets.json");
@@ -20,6 +20,11 @@ export const BROWSERS = ["chromium", "firefox", "webkit"];
 export const CHECK_SCRIPT_RE = /^scripts\/compat\/[a-z0-9-]+\.mjs$/;
 const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "coverage", "test-results", "playwright-report"]);
+
+/** The kinds of check the harness adds by itself, which a `checks` entry of only `id` and `required` overrides. */
+const HARNESS_CHECK_KINDS = ["standalone", "render-diff"];
+/** The render-diff check compares this engine to Chromium. */
+export const RENDER_DIFF_BROWSER = "webkit";
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const posix = (p) => p.split("\\").join("/");
@@ -77,7 +82,7 @@ const reactOf = (fixture) => fixture.manifest.labels?.react ?? String(deps(fixtu
 export function validateBudgets(cfg) {
   const errors = [];
   if (!isObject(cfg)) return ["budgets.json must be a JSON object"];
-  for (const key of Object.keys(cfg)) if (!["$comment", "schemaVersion", "defaults", "cells", "checks"].includes(key)) errors.push(`budgets.json: unknown key "${key}"`);
+  for (const key of Object.keys(cfg)) if (!["$comment", "schemaVersion", "defaults", "cells", "checks", "renderDiff"].includes(key)) errors.push(`budgets.json: unknown key "${key}"`);
   if (cfg.schemaVersion !== BUDGETS_SCHEMA_VERSION) errors.push(`schemaVersion must be ${BUDGETS_SCHEMA_VERSION}`);
   const budget = (b, where) => {
     if (!isObject(b)) return void errors.push(`${where} must be an object`);
@@ -89,6 +94,14 @@ export function validateBudgets(cfg) {
     if (b.required !== undefined && typeof b.required !== "boolean") errors.push(`${where}.required must be true or false`);
   };
   if (cfg.defaults !== undefined) budget(cfg.defaults, "defaults");
+  if (cfg.renderDiff !== undefined) {
+    if (!isObject(cfg.renderDiff)) errors.push("renderDiff must be an object");
+    else {
+      for (const key of Object.keys(cfg.renderDiff)) if (!["$comment", "tolerance"].includes(key)) errors.push(`renderDiff: unknown key "${key}"`);
+      const t = cfg.renderDiff.tolerance;
+      if (t !== undefined && !(Number.isFinite(t) && t >= 0 && t < 1)) errors.push("renderDiff.tolerance must be a share of pixels, 0 or more and under 1 (0.005 = 0.5%)");
+    }
+  }
   if (cfg.cells !== undefined) {
     if (!isObject(cfg.cells)) errors.push("cells must map a cell (fixture/mode or fixture/mode/browser) to its budget");
     else
@@ -111,7 +124,7 @@ export function validateBudgets(cfg) {
         else if (ids.has(c.id)) errors.push(`${where}.id "${c.id}" is used twice`);
         else ids.add(c.id);
         if (c.required !== undefined && typeof c.required !== "boolean") errors.push(`${where}.required must be true or false`);
-        // With only `id` and `required` an entry is not a new check: it says whether a check the harness adds by itself (`<fixture>/standalone`) is required.
+        // With only `id` and `required` an entry is not a new check: it says whether a check the harness adds by itself (`<fixture>/standalone`, `<fixture>/render-diff`) is required.
         if (c.run === undefined && c.fixtures === undefined && typeof c.required === "boolean") return;
         if (!Array.isArray(c.run) || c.run.length === 0 || !c.run.every((a) => typeof a === "string")) errors.push(`${where}.run must be a list: a script under scripts/compat/ and its arguments`);
         else if (!CHECK_SCRIPT_RE.test(c.run[0])) errors.push(`${where}.run must start with a script of the harness (scripts/compat/<name>.mjs), got "${c.run[0]}"`);
@@ -122,6 +135,10 @@ export function validateBudgets(cfg) {
   }
   return errors;
 }
+
+/** The share of pixels a screen may differ by between Chromium and WebKit (budgets.json `renderDiff.tolerance`). */
+export const renderDiffTolerance = (cfg) => cfg?.renderDiff?.tolerance ?? DEFAULT_RENDER_DIFF_TOLERANCE;
+export const DEFAULT_RENDER_DIFF_TOLERANCE = 0.005;
 
 /** Read and validate `budgets.json`. A missing file is an empty config: every cell judged by its outcome alone. */
 export function loadBudgets(file = BUDGETS_FILE) {
@@ -152,7 +169,8 @@ export function budgetFor(cfg, id) {
 export const AFFECTED_RULES = [
   { name: "the compat harness", test: (p) => p.startsWith("scripts/compat/"), cell: () => true },
   { name: "the proxy", test: (p) => p.startsWith("packages/cli/src/proxy/"), cell: (c) => c.via === "proxy" },
-  { name: "the runtime source lookup", test: (p) => p.includes("/overlay/runtime-source/"), cell: (c) => c.via === "proxy" },
+  // packages/overlay/src/runtime-source/ since #140; the old packages/vite-plugin/src/overlay/runtime-source/ still matches.
+  { name: "the runtime source lookup", test: (p) => p.includes("/overlay/runtime-source/") || p.startsWith("packages/overlay/src/runtime-source/"), cell: (c) => c.via === "proxy" },
   { name: "the Next package", test: (p) => p.startsWith("packages/next/"), cell: (c) => c.framework === "next" },
 ];
 
@@ -178,11 +196,14 @@ const wildcard = (pattern) => new RegExp(`^${pattern.split("*").map((s) => s.rep
 export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths = null, browsers = null, root = PRODUCT }) {
   const notes = [];
   const cells = [];
+  /** The fixtures that run in WebKit, and whether they list it: what the render-diff check follows. */
+  const inWebkit = new Map();
   for (const fixture of fixtures) {
     const listed = Array.isArray(fixture.manifest.browsers) && fixture.manifest.browsers.length ? fixture.manifest.browsers : [DEFAULT_BROWSER];
     const unknown = listed.filter((b) => !BROWSERS.includes(b));
     if (unknown.length) throw new Error(`${fixture.path}/compat.json: browsers lists ${unknown.map((b) => JSON.stringify(b)).join(", ")}, not one of ${BROWSERS.join(", ")}`);
     const all = [...new Set([...listed, ...(browsers ?? [])])];
+    if (all.includes(RENDER_DIFF_BROWSER)) inWebkit.set(fixture.name, listed.includes(RENDER_DIFF_BROWSER));
     for (const mode of MODES) {
       const spec = fixture.manifest.modes?.[mode];
       if (!spec) continue;
@@ -214,11 +235,27 @@ export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths =
     if (!fixture.lockfile || !fixture.manifest.modes?.plugin || !standaloneCanStart(fixture)) continue;
     checks.push({ id: `${fixture.name}/standalone`, kind: "standalone", fixtures: [fixture.name], via: "plugin", run: ["scripts/compat/standalone.mjs", fixture.path, "--mode", "plugin"], required: true });
   }
+  const tolerance = renderDiffTolerance(budgets);
+  for (const fixture of fixtures) {
+    // The render-diff check (#225) shoots the app through the proxy, so it needs a mode that goes through it.
+    if (!inWebkit.has(fixture.name) || !Object.entries(fixture.manifest.modes ?? {}).some(([mode, spec]) => (spec?.via ?? DEFAULT_VIA[mode]) === "proxy")) continue;
+    checks.push({
+      id: `${fixture.name}/render-diff`,
+      kind: "render-diff",
+      fixtures: [fixture.name],
+      via: "proxy",
+      run: ["scripts/compat/render-diff.mjs", fixture.path, "--tolerance", String(tolerance)],
+      // What it shoots (compat.json `screens`, else its `route`): shown in the plan, read again by render-diff.mjs.
+      screens: screensOf(fixture.manifest).map((screen) => screen.route),
+      // Like a cell: required only where the fixture lists WebKit, not where --browsers added it.
+      required: inWebkit.get(fixture.name),
+    });
+  }
   const byName = new Map(fixtures.map((f) => [f.name, f]));
   const unknownOverrides = [];
   for (const c of budgets.checks ?? []) {
     if (c.run === undefined) {
-      const own = checks.find((check) => check.id === c.id && check.kind === "standalone");
+      const own = checks.find((check) => check.id === c.id && HARNESS_CHECK_KINDS.includes(check.kind));
       if (own) own.required = c.required;
       else unknownOverrides.push(c.id);
       continue;
@@ -259,7 +296,7 @@ export function renderPlan(plan, budgets = {}) {
   const widths = head.map((_, i) => Math.max(head[i].length, ...rows.map((r) => String(r[i]).length)));
   const line = (row) => `| ${row.map((cell, i) => String(cell).padEnd(widths[i])).join(" | ")} |`;
   const out = [line(head), `| ${widths.map((w) => "-".repeat(w)).join(" | ")} |`, ...rows.map(line), ""];
-  for (const c of plan.checks) out.push(`- check ${c.id}: node ${c.run.join(" ")}${c.skip ? ` (skipped: ${c.skip})` : ""}${c.required ? "" : " (not required)"}`);
+  for (const c of plan.checks) out.push(`- check ${c.id}: node ${c.run.join(" ")}${c.screens ? ` (screens: ${c.screens.join(", ")})` : ""}${c.skip ? ` (skipped: ${c.skip})` : ""}${c.required ? "" : " (not required)"}`);
   for (const note of plan.notes) out.push(`- ${note}`);
   out.push(`- ${plan.cells.length} cell(s), ${plan.checks.filter((c) => !c.skip).length} check(s)${plan.full ? ", the full matrix" : ", a part of the matrix"}`);
   return out.join("\n");

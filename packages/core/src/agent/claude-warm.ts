@@ -30,6 +30,7 @@
 import { resolve } from "node:path";
 import { formatSourceLabel } from "../source.js";
 import { StartMarks } from "./claude-marks.js";
+import { followUpContext } from "./follow-up.js";
 import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, type SdkMessage, type SdkUserMessage, type ToolDecision } from "./claude-tools.js";
 import { splitHeadline } from "./headline.js";
 import { SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
@@ -114,6 +115,10 @@ class PushStream<T> implements AsyncIterable<T> {
 export interface WarmSessionOptions {
   cwd: string;
   model?: string | undefined;
+  /** The Claude Code process's env (#241, a Bedrock or Vertex provider); undefined inherits inspa's own. */
+  env?: Record<string, string | undefined> | undefined;
+  /** Which provider `env` is for (provider.ts `providerKey`); a session is only reused for the same one. */
+  provider?: string | undefined;
   startup: StartupFn;
   /** Called once, when the session starts, for the shared components it is primed with. */
   primer?: (() => SessionPrimer) | undefined;
@@ -129,6 +134,7 @@ type State = "starting" | "ready" | "busy" | "closed";
 export class WarmClaudeSession {
   readonly cwd: string;
   readonly model: string | undefined;
+  readonly provider: string | undefined;
   /** Settles when the process is up (or failed to start); never rejects. */
   readonly started: Promise<void>;
   private state: State = "starting";
@@ -143,6 +149,8 @@ export class WarmClaudeSession {
   /** The design tokens the first message listed, as a comparison key. */
   private primedTokens: string | undefined;
   private primer: SessionPrimer = {};
+  /** Follow up on a run (#197): the runs (`RunOptions.runId`) this conversation carried out, so it holds them. */
+  private readonly runIds = new Set<string>();
   /** `total_cost_usd` is cumulative over a streaming-input query; this is the last total seen. */
   private costSoFar = 0;
   private markClosed!: () => void;
@@ -151,6 +159,7 @@ export class WarmClaudeSession {
   constructor(private readonly o: WarmSessionOptions) {
     this.cwd = resolve(o.cwd);
     this.model = o.model;
+    this.provider = o.provider;
     const options: Record<string, unknown> = {
       cwd: o.cwd,
       permissionMode: "default",
@@ -160,6 +169,7 @@ export class WarmClaudeSession {
       hooks: preToolUseHooks((toolName, input) => this.preToolUse(toolName, input)),
     };
     if (o.model) options.model = o.model;
+    if (o.env) options.env = o.env;
     let starting: Promise<WarmQueryLike>;
     try {
       starting = o.startup({ options });
@@ -207,6 +217,11 @@ export class WarmClaudeSession {
   /** How many edits it has served. */
   get served(): number {
     return this.edits;
+  }
+
+  /** Follow up on a run (#197): this conversation carried out run `runId`, so a follow-up to it can continue here. */
+  ran(runId: string): boolean {
+    return this.runIds.has(runId);
   }
 
   /** The designer is still here (a new selection): push the idle shutdown back. */
@@ -295,9 +310,13 @@ export class WarmClaudeSession {
         ...(attempt.retry ? { retry: attempt.retry } : {}),
         ...(first ? { primer: this.primer } : { followUp: { tokensChanged: tokensKey !== this.primedTokens } }),
       };
+      // #197: a follow-up to a run this conversation carried out: the parent is already in it, so its history
+      // (`followUpHistory`) is not sent again. A follow-up to any other run gets it as usual.
+      const context = followUpContext("claude", { alive: !!task.followsRun && this.ran(task.followsRun), tokensChanged: tokensKey !== this.primedTokens });
+      const sent: EditTask = context.kind === "warm" && task.history ? { ...task, history: undefined } : task;
       if (first || tokensKey !== this.primedTokens) this.primedTokens = tokensKey;
       this.edits++;
-      const message = claudeUserMessage(task, prompt);
+      const message = claudeUserMessage(sent, prompt);
       // #1701: where the start of the run goes. `turn` is this edit's number in the kept-alive session.
       const marks = new StartMarks({ onMark: opts.onMark, turn: this.edits, warm: true });
       if (opts.onMark) {
@@ -344,6 +363,7 @@ export class WarmClaudeSession {
         throw new ScopedRunIncomplete(`it was refused ${guard.refused[0]}`, [], usage);
       }
       const reply = splitHeadline(summary);
+      if (opts.runId) this.runIds.add(opts.runId);
       return {
         changedFiles: [...guard.changed].sort(),
         announced: true, // every write goes through the guard first (#1592)
@@ -422,7 +442,7 @@ export class WarmPool {
     const existing = this.sessions.get(key);
     // Never touch a session an edit is running on (the designer selected something else meanwhile).
     if (existing?.busy) return existing;
-    if (existing?.usable && existing.model === o.model) {
+    if (existing?.usable && existing.model === o.model && existing.provider === o.provider) {
       existing.touch();
       return existing;
     }
@@ -443,16 +463,28 @@ export class WarmPool {
     return session;
   }
 
-  /** The session that can serve an edit in `cwd` on `model`, if any. One on another model is closed. */
-  take(cwd: string, model: string | undefined): WarmClaudeSession | undefined {
+  /**
+   * The session that can serve an edit in `cwd` on `model` through `provider` (#241), if any. One on
+   * another model or provider is closed.
+   */
+  take(cwd: string, model: string | undefined, provider?: string): WarmClaudeSession | undefined {
     const session = this.sessions.get(resolve(cwd));
     if (!session || session.busy) return undefined;
-    if (!session.usable || session.model !== model) {
+    if (!session.usable || session.model !== model || session.provider !== provider) {
       session.close();
       return undefined;
     }
     this.startFailures.delete(resolve(cwd)); // an older failure is not why this edit ran as it did
     return session;
+  }
+
+  /**
+   * Follow up on a run (#197): the warm session of `cwd` that carried out run `runId` is still alive, so a follow-up
+   * to it continues that conversation (`followUpContext`'s `warm`) rather than resending the run as history.
+   */
+  ran(cwd: string, runId: string): boolean {
+    const session = this.sessions.get(resolve(cwd));
+    return !!session && !session.closed && session.ran(runId);
   }
 
   /**

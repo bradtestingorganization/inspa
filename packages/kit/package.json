@@ -2,7 +2,7 @@
   "name": "@inspa/kit",
   "version": "0.2.0",
   "private": true,
-  "description": "inspa design-system kit: the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) today; the tokens and Base UI components follow (docs/architecture.md).",
+  "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim) today; the Base UI components follow (docs/architecture.md).",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "engines": {
@@ -10,18 +10,36 @@
   },
   "exports": {
     "./package.json": "./package.json",
+    "./bar.css": "./bar.css",
+    "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
+    "./frames.css": "./frames.css",
     "./canvas.css": "./canvas.css",
+    "./islands.css": "./islands.css",
+    "./runs.css": "./runs.css",
     "./motion": {
       "types": "./motion.d.ts",
       "default": "./motion.js"
+    },
+    "./reorder.css": "./reorder.css",
+    "./reorder": {
+      "types": "./reorder.d.ts",
+      "default": "./reorder.js"
     }
   },
   "files": [
+    "bar.css",
+    "tokens.css",
     "fonts.css",
+    "frames.css",
     "canvas.css",
+    "islands.css",
+    "runs.css",
     "motion.js",
-    "motion.d.ts"
+    "motion.d.ts",
+    "reorder.css",
+    "reorder.js",
+    "reorder.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

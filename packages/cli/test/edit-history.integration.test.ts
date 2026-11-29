@@ -1,7 +1,7 @@
 /**
  * Chain editing (#207): the real server remembers completed edits and hands them to the
  * agent with the next prompt (newest first, capped), forgets them on `fresh: true`, and
- * forgets an undone step. FakeAgent on a temp git copy of examples/invoices.
+ * forgets an undone step. FakeAgent on a temp git copy of examples/ledgerly.
  */
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, firstJsxLine, MAX_HISTORY_BYTES, historyStepSize, type EditTask, type RunOptions } from "@inspa/core";
 import { NDJSON, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -27,8 +27,8 @@ class RecordingAgent extends FakeAgent {
   }
 }
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-history-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-history-api-");
 
 beforeEach(() => {
   pad = 0;

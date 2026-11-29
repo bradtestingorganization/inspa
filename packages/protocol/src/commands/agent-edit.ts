@@ -25,7 +25,9 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
+import { BehaviourChangeSchema } from "../history.js";
 import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema, SourceLocationSchema } from "./shapes.js";
+import { NeedsApprovalSchema } from "./runs.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
 
@@ -39,7 +41,7 @@ const MAX_EDIT_IMAGE_BYTES = 4 * 1024 * 1024;
 /** A dropped asset's size, decoded (core `MAX_ASSET_BYTES`). */
 const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 /** Drawn marks per edit (cli `MAX_DRAWN_MARKS`) and numbered boxes per sketch (cli `MAX_SKETCH_BLOCKS`). */
-const MAX_DRAWN_MARKS = 20;
+export const MAX_DRAWN_MARKS = 20;
 const MAX_SKETCH_BLOCKS = 200;
 
 /** How many bytes a base64 string decodes to, as the routes count them. */
@@ -167,6 +169,8 @@ const DoneEventShape = {
   diffs: z.array(FileDiffSchema).optional(),
   /** Off-system values the edit added: `[]` is on-system, absent when the check couldn't run. */
   findings: z.array(DesignFindingSchema).optional(),
+  /** Visual only (#239): the change touches logic; absent for a visual one. */
+  behaviourChange: BehaviourChangeSchema.optional(),
   summary: z.string(),
   /** Files an agent that can't announce its writes also changed outside the selected element. */
   alsoChanged: z.array(z.string()).optional(),
@@ -179,6 +183,8 @@ const DoneEventShape = {
   groups: z.array(EditGroupResultSchema).optional(),
   /** With `groups`: at least one call failed. */
   partial: z.boolean().optional(),
+  /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
+  needsApproval: NeedsApprovalSchema.optional(),
   durationMs: z.number(),
 };
 
@@ -250,6 +256,9 @@ export const EditStreamLineSchema = z.discriminatedUnion("type", [
   ErrorEventSchema,
 ]);
 
+/** One item of an edit's stream: an event as core `runEdit` yields it, or a line of the NDJSON answer. */
+export type EditStreamItem = z.infer<typeof EditEventSchema> | z.infer<typeof EditStreamLineSchema>;
+
 /** The JSON answer of an edit that ran to the end. */
 export const EditReplySchema = z.object({
   ok: z.literal(true),
@@ -263,6 +272,8 @@ export const EditReplySchema = z.object({
   outOfScope: OutOfScopeSchema.optional(),
   groups: z.array(EditGroupResultSchema).optional(),
   partial: z.literal(true).optional(),
+  /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
+  needsApproval: NeedsApprovalSchema.optional(),
   durationMs: z.number(),
   /** How many earlier steps the agent was given. */
   history: z.number(),

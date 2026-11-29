@@ -1,0 +1,87 @@
+/*
+ * The new editor's own layout (master doc › E00 Editor overhaul, project/editor.css). The surfaces themselves (island,
+ * floating panel, sheet) are the kit's (@inspa/kit/islands.css) and the controls are the kit's buttons and avatars;
+ * this sheet only lays the shell out: the canvas fills the window, and the islands' buttons and popovers sit on it.
+ * Colours come only from the inspa tokens. Prefix ed-.
+ */
+
+/* The window: nothing but the canvas, with the islands over it. */
+.ed {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+}
+.ed-canvas {
+  position: absolute;
+  inset: 0;
+  background-color: var(--canvas);
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Island buttons: no chrome of their own; hover and press fill in the same frame (never animated). */
+.ed-press {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ed-press.e-mark { padding: 0; }
+.ed-press.e-name { height: 28px; border-radius: var(--r-3); }
+.ed-press:hover { background: var(--fill-hover); }
+.ed-press:active, .ed-press[aria-expanded="true"] { background: var(--fill-on); }
+.ed-steps { font-family: var(--mono); font-size: var(--fs-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The running state when the app is not running: the same pill, quiet. */
+.e-live.ed-app-off { background: var(--fill); color: var(--muted); }
+.e-live.ed-app-off[data-state="starting"] > .ip-kit-dot { background: var(--warn); }
+.e-live.ed-app-off[data-state="stopped"] > .ip-kit-dot,
+.e-live.ed-app-off[data-state="none"] > .ip-kit-dot { background: var(--muted); }
+.e-live > .ip-kit-dot { width: 7px; height: 7px; }
+
+.ed-count { font-variant-numeric: tabular-nums; }
+
+/* The mark: the small cut of brand/inspa-mark-small.svg in the tokens. */
+.ed-mark { width: 22px; height: 22px; display: block; }
+.ed-mark-back, .ed-mark-spiral { stroke: var(--ink); }
+.ed-mark-sel, .ed-mark-handle { stroke: var(--sel); }
+.ed-mark-handle { fill: var(--white); }
+.ed-mark-stop1 { stop-color: var(--spark-1); }
+.ed-mark-stop2 { stop-color: var(--spark-2); }
+.ed-mark-stop3 { stop-color: var(--spark-3); }
+.ed-mark[data-working] .ed-mark-spiral { stroke: url(#ed-mark-spark); transform-box: view-box; transform-origin: 47.5% 47.5%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-mark[data-working] .ed-mark-spiral { animation: ed-turn 2.4s linear infinite; }
+}
+@keyframes ed-turn { to { transform: rotate(360deg); } }
+
+/* Popovers under the project island (the kit panel's left placement), over the canvas. */
+.ed-pop { z-index: 2; max-height: calc(100% - 64px - 12px); }
+.ed-menu { width: 220px; padding: 6px 0; }
+.ed-menu-items { display: flex; flex-direction: column; }
+.ed-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-small);
+  justify-content: flex-start;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-item:not(:disabled):hover { background: var(--fill-hover); }
+.ed-item:disabled { color: var(--muted); cursor: default; }
+.ed-history { width: 288px; }
+.ed-small { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-steps-list { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; min-height: 0; }
+.ed-step { min-width: 0; }
+.ed-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-step[data-undone] { color: var(--muted); }
+.ed-step[data-undone] .ed-step-label { text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.ed-empty { margin: 0; padding: 4px 14px 14px; font-size: var(--fs-small); color: var(--muted); white-space: normal; }

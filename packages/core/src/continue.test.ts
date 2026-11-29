@@ -196,10 +196,10 @@ describe("continueWithVariant (#208)", () => {
     expect(m!.options!.every((o) => !o.page && o.skipped?.includes("no browser"))).toBe(true);
   });
 
-  it("options on a prototype screen (#436): each worktree serves the git-ignored prototype, and Continue applies its edit", async () => {
-    const proto = ".inspa/prototypes/settings.tsx";
+  it("options on a prototype screen (#436): each worktree serves the uncommitted draft (#28), and Continue applies its edit", async () => {
+    const proto = "inspa/drafts/settings/A.tsx";
     const page = "export default function Prototype() {\n  return (\n    <main>\n      <h1>Settings</h1>\n    </main>\n  );\n}\n";
-    await mkdir(path.join(repo, ".inspa/prototypes"), { recursive: true });
+    await mkdir(path.join(repo, "inspa/drafts/settings"), { recursive: true });
     await writeFile(path.join(repo, proto), page);
     await checkpoint(s, { kind: "prompt", prompt: "New screen: Settings" });
     const protoTask: EditTask = { prompt: "make it pop", context: { target: { file: proto, line: 3, component: "Prototype" } } };
@@ -215,7 +215,8 @@ describe("continueWithVariant (#208)", () => {
     const b = variants[1]!;
     await continueWithVariant({ session: s, variant: b, variants, prompt: protoTask.prompt, src: `${proto}:3` });
     expect(await read(repo, proto)).toContain('data-inspa-edit="b"');
-    expect(git(repo, "status", "--porcelain")).toBe("");
+    // Only the draft itself, still uncommitted: nothing else is left behind.
+    expect(git(repo, "status", "--porcelain")).toBe("?? inspa/");
     await undo(s);
     expect(await read(repo, proto)).toBe(page);
   });

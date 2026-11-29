@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import io
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -92,6 +93,191 @@ class PrMergeQueue(unittest.TestCase):
         self.assertIn("QUEUE_UNAVAILABLE", out)
         self.assertIn("path: direct merge on main", out)
         self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
+
+
+def run(id_, name, status, conclusion=None):
+    return {"id": id_, "name": name, "status": status, "conclusion": conclusion}
+
+
+def all_green_runs():
+    names = ["check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)", "desktop"]
+    return [run(100 + i, n, "completed", "success") for i, n in enumerate(names)]
+
+
+def with_run(runs, name, status, conclusion=None):
+    """The runs with `name` replaced by a newer run (a higher id, as a rerun or a later workflow run gets)."""
+    return [r for r in runs if r["name"] != name] + [run(900, name, status, conclusion)]
+
+
+class CheckVerdict(unittest.TestCase):
+    """#265: pr-wait, pr-approve and pr-merge judge every check run on the head, from a fake check-runs reply."""
+
+    def board_with(self, runs):
+        def gh(method, path, body=None, ok404=False):
+            if method == "GET" and path.endswith("/pulls/40"):
+                return {**fake_pr(), "head": {"sha": "abc123", "ref": "agent/40-x"}}
+            if method == "GET" and path.endswith("/commits/abc123/check-runs?per_page=100"):
+                return {"check_runs": runs}
+            raise AssertionError(f"unexpected gh {method} {path}")
+        return gh
+
+    def pr_wait(self, runs):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", self.board_with(runs)), \
+                mock.patch.object(board.time, "sleep", lambda s: None), contextlib.redirect_stdout(out):
+            board.cmd_pr_wait(argparse.Namespace(number=40, minutes=0))
+        return out.getvalue().splitlines()
+
+    def pr_merge(self, runs):
+        merged = []
+        gh = self.board_with(runs)
+
+        def gh_or_merge(method, path, body=None, ok404=False):
+            if method == "PUT":
+                merged.append(path)
+                return {"merged": True}
+            if "/rules/branches/" in path:
+                return []
+            return gh(method, path, body, ok404)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh_or_merge), \
+                mock.patch.object(board, "comment", lambda n, text: None), \
+                mock.patch.object(board.time, "sleep", lambda s: None), contextlib.redirect_stdout(out):
+            board.cmd_pr_merge(argparse.Namespace(number=40, minutes=0))
+        return out.getvalue(), merged
+
+    def test_all_green(self):
+        lines = self.pr_wait(all_green_runs())
+        self.assertEqual(lines[-1], "GREEN")
+        self.assertIn("e2e (4): success", lines)
+        out, merged = self.pr_merge(all_green_runs())
+        self.assertIn("MERGED #40", out)
+        self.assertEqual(merged, ["repos/o/r/pulls/40/merge"])
+
+    def test_one_failed_e2e_shard_is_red(self):
+        runs = with_run(all_green_runs(), "e2e (4)", "completed", "failure")
+        lines = self.pr_wait(runs)
+        self.assertEqual(lines[-1], "RED")
+        self.assertIn("e2e (4): failure", lines)
+        out, merged = self.pr_merge(runs)
+        self.assertIn("RED: {'e2e (4)': 'failure'}", out)
+        self.assertEqual(merged, [])
+
+    def test_one_queued_e2e_shard_is_pending(self):
+        runs = with_run(all_green_runs(), "e2e (2)", "queued")
+        lines = self.pr_wait(runs)
+        self.assertEqual(lines[-1], "PENDING")
+        self.assertIn("e2e (2): queued", lines)
+        out, merged = self.pr_merge(runs)
+        self.assertIn("PENDING: {'e2e (2)': 'queued'}", out)
+        self.assertEqual(merged, [])
+
+    def test_failed_and_queued_together_is_red(self):
+        # PR #118 head 424ffda: e2e (4) failed while e2e (2) was still queued, and pr-wait said GREEN.
+        runs = with_run(with_run(all_green_runs(), "e2e (4)", "completed", "failure"), "e2e (2)", "queued")
+        self.assertEqual(self.pr_wait(runs)[-1], "RED")
+        out, merged = self.pr_merge(runs)
+        self.assertIn("RED: {'e2e (2)': 'queued', 'e2e (4)': 'failure'}", out)
+        self.assertEqual(merged, [])
+
+    def test_a_check_outside_the_required_list_counts_when_present(self):
+        self.assertEqual(self.pr_wait(with_run(all_green_runs(), "desktop", "completed", "failure"))[-1], "RED")
+        self.assertEqual(self.pr_wait(with_run(all_green_runs(), "desktop", "in_progress"))[-1], "PENDING")
+        # Skipped (desktop on a merge group) or absent is fine for a run nobody requires.
+        self.assertEqual(self.pr_wait(with_run(all_green_runs(), "desktop", "completed", "skipped"))[-1], "GREEN")
+        self.assertEqual(self.pr_wait([r for r in all_green_runs() if r["name"] != "desktop"])[-1], "GREEN")
+
+    def test_a_missing_required_check_is_pending_and_a_skipped_one_is_red(self):
+        lines = self.pr_wait([r for r in all_green_runs() if r["name"] != "e2e (3)"])
+        self.assertEqual(lines[-1], "PENDING")
+        self.assertIn("e2e (3): missing", lines)
+        self.assertEqual(self.pr_wait([])[-1], "PENDING")
+        self.assertEqual(self.pr_wait(with_run(all_green_runs(), "perf", "completed", "skipped"))[-1], "RED")
+
+    def test_the_newest_run_of_a_name_wins(self):
+        # A rerun of a failed shard is a newer run: queued until it finishes, then its own conclusion.
+        failed = with_run(all_green_runs(), "e2e (4)", "completed", "failure")
+        rerun = failed + [run(901, "e2e (4)", "queued")]
+        self.assertEqual(self.pr_wait(rerun)[-1], "PENDING")
+        self.assertEqual(self.pr_wait(failed + [run(901, "e2e (4)", "completed", "success")])[-1], "GREEN")
+
+
+def issue(n, labels=("todo", "lane:platform"), body=""):
+    return {"number": n, "state": "open", "title": f"t{n}", "body": body, "labels": [{"name": l} for l in labels]}
+
+
+class ClaimDependencies(unittest.TestCase):
+    """#308: a ticket whose `Depends on #N` is still open is not claimable, even when #N is past the first page."""
+
+    def board_with(self, pages, todo, single=None):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if method == "GET" and "issues?state=open&per_page=100&labels=todo" in path:
+                return todo if path.endswith("&page=1") else []
+            if method == "GET" and "issues?state=open&per_page=100&labels=company-status" in path:
+                return []
+            if method == "GET" and "issues?state=open&per_page=100&page=" in path:
+                page = int(path.rsplit("=", 1)[1])
+                return pages[page - 1] if page <= len(pages) else []
+            m = re.search(r"/issues/(\d+)$", path)
+            if method == "GET" and m:
+                return (single or {}).get(int(m.group(1)))
+            raise AssertionError(f"unexpected gh {method} {path}")
+        return gh, calls
+
+    def claim(self, gh, number=None, lane=None):
+        tried = []
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "try_claim", lambda i: tried.append(i["number"]) or True), \
+                mock.patch.object(board, "show_ticket", lambda i: print(f"#{i['number']}")), \
+                contextlib.redirect_stdout(out):
+            board.cmd_claim(argparse.Namespace(number=number, lane=lane))
+        return out.getvalue(), tried
+
+    def test_lane_claim_skips_a_ticket_whose_dependency_is_open_on_page_two(self):
+        # The #197 case: 100 raw items on page 1 (PRs among them), the open dependency #13 on page 2.
+        blocked = issue(197, labels=("todo", "P1", "lane:platform"), body="Do it.\n\nDepends on #13\n")
+        free = issue(200, labels=("todo", "P2", "lane:platform"))
+        page1 = [{"number": 300 + k, "pull_request": {}} for k in range(30)]
+        page1 += [issue(400 + k, labels=("in-progress",)) for k in range(68)] + [blocked, free]
+        page2 = [issue(13, labels=("todo", "lane:engine"))]
+        gh, calls = self.board_with([page1, page2], todo=[blocked, free], single={200: free})
+        out, tried = self.claim(gh, lane="platform")
+        self.assertEqual(tried, [200])
+        self.assertIn(("GET", "repos/o/r/issues?state=open&per_page=100&page=2"), calls)
+
+    def test_lane_claim_takes_the_ticket_once_its_dependency_is_closed(self):
+        ticket = issue(197, body="Depends on #13")
+        gh, _ = self.board_with([[ticket]], todo=[ticket], single={197: ticket})
+        out, tried = self.claim(gh, lane="platform")
+        self.assertEqual(tried, [197])
+
+    def test_claim_by_number_refuses_and_names_the_open_dependency(self):
+        ticket = issue(197, body="Depends on #13 and #14 (see PR #307)")
+        closed = {**issue(14), "state": "closed"}
+        gh, _ = self.board_with([], todo=[], single={197: ticket, 13: issue(13), 14: closed, 307: issue(307)})
+        out, tried = self.claim(gh, number=197)
+        self.assertEqual(tried, [])
+        self.assertIn("BLOCKED: #197 depends on #13 (open)", out)
+        self.assertEqual(out.strip().splitlines()[-1], "NOTHING_TO_CLAIM")
+
+    def test_claim_by_number_goes_ahead_when_dependencies_are_closed_missing_or_prs(self):
+        ticket = issue(197, body="Depends on #13, #99 and #50")
+        single = {197: ticket, 13: {**issue(13), "state": "closed"}, 50: {**issue(50), "pull_request": {}}}
+        gh, _ = self.board_with([], todo=[], single=single)
+        out, tried = self.claim(gh, number=197)
+        self.assertEqual(tried, [197])
+
+    def test_dependency_parse(self):
+        self.assertEqual(board.deps_of("Depends on #13, #14"), [13, 14])
+        self.assertEqual(board.deps_of("depends on #13 and #14 & #15"), [13, 14, 15])
+        self.assertEqual(board.deps_of("Depends on #13 (see PR #307)"), [13])
+        self.assertEqual(board.deps_of("Part of #5. Depends on #13.\nDepends on #13"), [13])
+        self.assertEqual(board.deps_of(None), [])
 
 
 if __name__ == "__main__":

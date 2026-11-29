@@ -4,7 +4,7 @@
 //   cache, outside the repo, in a folder named after the fixture and a hash of its lockfile. `npm ci`
 //   runs there once; later runs replace the sources and keep node_modules. Outside the repo because
 //   bundlers look upwards: inside it a fixture would find the monorepo's node_modules and lockfile.
-// - `install: "workspace"` (examples/invoices): a copy next to the app, like the e2e specs make, so
+// - `install: "workspace"` (examples/ledgerly): a copy next to the app, like the e2e specs make, so
 //   it resolves the workspace's node_modules. Nothing is installed.
 //
 // One run at a time per cache folder (`acquireLock`): a dev server plus a browser per fixture is what

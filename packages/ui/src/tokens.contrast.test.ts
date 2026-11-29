@@ -2,15 +2,11 @@
 // alias the inspa tokens (#21) or sit on steps. Parses tokens.css itself, so a low-contrast step fails here before any
 // component uses it.
 // (The Y2K accent checks live in tokens.accents.test.ts, #908.)
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCss, rootTokens } from "./test/css.js";
 
-// Read from disk: vitest stubs CSS imports (even ?raw) to an empty string. Not `new URL(...)`: in jsdom that is
-// jsdom's URL class, which node's fileURLToPath rejects.
-const tokensPath = join(dirname(fileURLToPath(import.meta.url)), "tokens.css");
-const css = readFileSync(tokensPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+// Read from disk: vitest stubs CSS imports (even ?raw) to an empty string.
+const css = readCss("tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The body of the first `{...}` block after `from`, with nested braces balanced. */
 function blockAfter(src: string, from: number): string {
@@ -29,9 +25,8 @@ function declarations(body: string): Map<string, string> {
   return out;
 }
 
-const light = declarations(blockAfter(css, css.search(/^:root\s*\{/m)));
-const darkMedia = blockAfter(css, css.indexOf("@media (prefers-color-scheme: dark)"));
-const darkOnly = declarations(blockAfter(darkMedia, darkMedia.indexOf(":root")));
+const light = rootTokens("light");
+const darkOnly = rootTokens("dark");
 const dark = new Map([...light, ...darkOnly]);
 const themes = { light, dark } as const;
 const presentAt = css.search(/^\.ip-present\s*\{/m);

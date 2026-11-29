@@ -33,6 +33,7 @@ function overlayDir(): string {
   const dir = project({});
   mkdirSync(join(dir, "overlay"));
   writeFileSync(join(dir, "overlay", "client.js"), "export function installOverlay() {}\n");
+  writeFileSync(join(dir, "overlay", "client.bundle.js"), "export function installOverlay() {}\n");
   return join(dir, "overlay");
 }
 
@@ -191,5 +192,9 @@ describe("openApp", () => {
     expect(unbuilt.proxied).toBe(false);
     await expect(openApp({ cwd, devUrl: "https://localhost:5173", proxy: true, out: () => {}, overlayDir: overlayDir() })).rejects.toThrow(/--proxy/);
     expect(proxyObstacle(dev.url, overlayDir())).toBeUndefined();
+    // #51: an overlay build without client.bundle.js is not built (the browser runs only the bundle).
+    const unbundled = overlayDir();
+    rmSync(join(unbundled, "client.bundle.js"));
+    expect(proxyObstacle(dev.url, unbundled)).toContain("client.bundle.js");
   });
 });
