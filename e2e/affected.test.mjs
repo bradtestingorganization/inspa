@@ -79,7 +79,11 @@ group("e2e/affected.mjs", () => {
     expect(Object.keys(map.projects)).toEqual(configProjects().map((p) => p.name));
     for (const p of [...map.always, ...Object.keys(map.manual)]) {
       // A glob key (`editor-*`, #514) names at least one project; a plain key is one.
-      if (/[*?]/.test(p)) expect(Object.keys(map.projects).some((n) => globToRegExp(p).test(n)), p).toBe(true);
+      if (/[*?]/.test(p))
+        expect(
+          Object.keys(map.projects).some((n) => globToRegExp(p).test(n)),
+          p,
+        ).toBe(true);
       else expect(Object.keys(map.projects)).toContain(p);
     }
     for (const globs of Object.values(map.manual)) for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
