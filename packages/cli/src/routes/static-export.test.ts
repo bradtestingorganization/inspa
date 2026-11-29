@@ -29,7 +29,8 @@ async function serve(projectRoot: string | undefined): Promise<string> {
   return `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}${STATIC_EXPORT_PATH}`;
 }
 
-const post = (url: string, body?: string) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, ...(body !== undefined ? { body } : {}) });
+const post = (url: string, body?: string) =>
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, ...(body !== undefined ? { body } : {}) });
 
 describe(STATIC_EXPORT_PATH, () => {
   it("lists the served targets for an HTML/CSS project, and none for a React one", async () => {
