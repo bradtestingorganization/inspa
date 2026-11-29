@@ -240,8 +240,9 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(decl(rule(":is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral", noPref), "animation")).toBe("v-wind 2.4s ease-in-out infinite");
     const wind = block(css, "@keyframes v-wind {");
     expect([...wind.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1])).toEqual(["stroke-dashoffset", "stroke-dashoffset"]);
-    // No mark or spiral is ever transformed or rotated.
-    expect(css).not.toMatch(/rotate\(|transform-origin|transform-box/);
+    // No mark or spiral is ever transformed or rotated (the zoom menu and minimap scale from their corner, #604).
+    expect(css).not.toMatch(/rotate\(/);
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/v-mark/.test(m[1])) expect(m[2]).not.toMatch(/transform/);
     for (const [sel, body] of [...noPref].map(([s, b]) => [s, b] as const)) if (/v-mark/.test(sel)) expect(body).not.toMatch(/transform/);
     // Outside no-preference nothing animates or transitions, so under reduce the spark spiral stands still.
     const outside = noPrefBodies.reduce((s, b) => s.replace(b, ""), css);
