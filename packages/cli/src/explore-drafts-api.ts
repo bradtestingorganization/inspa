@@ -5,7 +5,15 @@
  *
  *   GET    /api/explore-drafts                       → { drafts: ExploreDraftRecord[] }
  *   POST   /api/explore-drafts { intent, files, ... } → { ok, draft }
+ *   POST   /api/explore-drafts { prompt, takes?, ... } → { ok, explore: ExploreDraftRecord[] }
+ *                                                      (the agent makes it in a scratch copy, P0-12, #721)
  *   GET    /api/explore-drafts/<id>                  → { draft, files: { "A.tsx": "..." } }
+ *   GET    /api/explore-drafts/<id>/render           → { ok, draft, fidelity, takes, pages, files, folder, changed, check }
+ *                                                      (copies it out to `.inspa/explore/<session>--<id>--<version>/`, #721)
+ *   POST   /api/explore-drafts/<id>/files { files }  → { ok, draft }   (adds or replaces files: a new take, #721)
+ *   POST   /api/explore-drafts/<id>/prompt { prompt, takes?, name? } → { ok, explore: ExploreDraftRecord[] }
+ *                                                      (a prompt on an explore draft: the agent starts from it and
+ *                                                      keeps new explore drafts beside it; it never changes, #721)
  *   DELETE /api/explore-drafts/<id>                  → { ok, id }
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
@@ -22,25 +30,34 @@
  * else (a raw `git ... failed`) becomes one fixed sentence. 400 `invalid-request`, 404 `not-found`, 409 `taken` or
  * `busy`, 422 `no-history` (no session, or a folder with no history yet), 500 `explore-failed`.
  */
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
 import {
   createExploreDraft,
   deleteExploreDraft,
+  checkExploreDraft,
+  type ExploreCheck,
+  type ExploreCopy,
   ExploreDraftError,
+  getAgentFor,
   isDraftName,
   listExploreDrafts,
   makeExploreDraftReal,
+  materializeExploreDraft,
   pickExploreDraft,
   type ExplorePickInput,
   readExploreDraft,
   reconcileMadeReal,
   restoreExploreDraft,
+  writeExploreDraftFiles,
   type ExploreDraftInput,
   type MakeItRealTarget,
   type Session,
 } from "@inspa/core";
 import { FIDELITIES, type Fidelity } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
+import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
 
 export const EXPLORE_DRAFTS_PATH = "/api/explore-drafts";
@@ -124,6 +141,34 @@ export function parseExploreDraftRequest(raw: unknown): ExploreDraftInput {
   return out;
 }
 
+/** The body of `POST /api/explore-drafts { prompt, takes?, name?, fidelity? }` (P0-12: the agent makes it), checked. */
+export function parseExplorePromptRequest(raw: Record<string, unknown>): ExplorePromptInput {
+  const prompt = text(raw.prompt, "prompt", MAX_ASKED).trim();
+  if (!prompt) throw new BadRequest("Say what to make: prompt can't be empty");
+  const out: ExplorePromptInput = { prompt };
+  if (raw.takes !== undefined) {
+    if (!Number.isInteger(raw.takes) || (raw.takes as number) < 1 || (raw.takes as number) > MAX_EXPLORE_PROMPT_TAKES)
+      throw new BadRequest(`takes must be 1 to ${MAX_EXPLORE_PROMPT_TAKES}`);
+    out.takes = raw.takes as number;
+  }
+  if (raw.name !== undefined) {
+    if (!isDraftName(raw.name)) throw new BadRequest("name must be lower-case letters, digits and hyphens");
+    out.name = raw.name;
+  }
+  if (raw.fidelity !== undefined) {
+    if (!(FIDELITIES as readonly unknown[]).includes(raw.fidelity)) throw new BadRequest(`fidelity must be ${FIDELITIES.join(", ")}`);
+    out.fidelity = raw.fidelity as Fidelity;
+  }
+  if (raw.by !== undefined) out.by = text(raw.by, "by", 200);
+  if (raw.parent !== undefined && raw.parent !== null) {
+    const p = raw.parent as Record<string, unknown>;
+    if (!p || typeof p !== "object" || Array.isArray(p) || typeof p.route !== "string" || !p.route.startsWith("/"))
+      throw new BadRequest("parent must be a screen { route } or null");
+    out.parent = { route: text(p.route, "parent.route", 500), ...(p.file !== undefined ? { file: text(p.file, "parent.file", 500) } : {}) };
+  }
+  return out;
+}
+
 /** The body of `POST /api/explore-drafts/<id>/make-real`, checked. An empty body is `{ to: "draft" }`. */
 export function parseMakeRealRequest(raw: unknown): MakeItRealTarget {
   if (raw === undefined || raw === null) return { to: "draft" };
@@ -183,6 +228,42 @@ async function body(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+/** The app's isolated component page (the Vite plugin's harness, #211), which renders a take from its copy. */
+const COMPONENT_HARNESS = "/__inspa/component";
+
+/** The name of a module's `export default function Name`, which the component page renders by. */
+export function defaultExportName(source: string): string | undefined {
+  return /export\s+default\s+function\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1];
+}
+
+/**
+ * The reply of `GET /api/explore-drafts/<id>/render` (FR-19, FR-18): the draft's record with its fidelity (lo-fi by
+ * default, so the kit's wireframe layer can draw it), its takes, and the git-ignored folder its files were copied
+ * to (`.inspa/explore/<session>--<id>--<version>/`); `pages` is the app page each take renders at (the component page,
+ * from that copy). `changed` is true when the draft
+ * moved on since the last render. `check` is the check pass on it (RN-11): off-token values are proposals in a draft,
+ * never errors, so the reply is 200 whatever it found.
+ */
+export function renderReply(root: string, copy: ExploreCopy, check: ExploreCheck) {
+  const pages: Record<string, string> = {};
+  for (const take of copy.takes) {
+    const file = `${copy.dir}/${take}.tsx`;
+    const name = defaultExportName(readFileSync(path.join(root, file), "utf8"));
+    if (name) pages[take] = `${COMPONENT_HARNESS}?${new URLSearchParams({ name, file, single: "1" })}`;
+  }
+  return {
+    ok: true as const,
+    draft: copy.record,
+    fidelity: copy.record.fidelity,
+    takes: copy.takes,
+    pages,
+    files: copy.files,
+    folder: copy.dir,
+    changed: copy.refreshed,
+    check: { offToken: check.offToken, proposals: check.proposals },
+  };
+}
+
 const NO_SESSION = new ExploreDraftError("no-history", "Explore drafts need a design open on this project");
 
 export function createExploreDraftsApi(opts: EditApiOptions) {
@@ -203,13 +284,29 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
     const [id, action, ...extra] = rest ? rest.split("/") : [];
     const method = req.method ?? "GET";
-    if (extra.length || (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick"))
+    if (
+      extra.length ||
+      (action !== undefined &&
+        action !== "restore" &&
+        action !== "make-real" &&
+        action !== "pick" &&
+        action !== "render" &&
+        action !== "files" &&
+        action !== "prompt")
+    )
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 
     if (id === undefined) {
       if (method === "GET") return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, (await session()).id) });
       if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET or POST", reason: "invalid-request" });
-      const input = parseExploreDraftRequest(await body(req));
+      const raw = await body(req);
+      if (raw && typeof raw === "object" && !Array.isArray(raw) && "prompt" in raw) {
+        const ask = parseExplorePromptRequest(raw);
+        const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
+        const explore = await exploreFromPrompt(opts.root, (await session()).id, ask, agent);
+        return sendJson(res, 200, { ok: true, explore });
+      }
+      const input = parseExploreDraftRequest(raw);
       const draft = await createExploreDraft(opts.root, (await session()).id, input);
       return sendJson(res, 200, { ok: true, draft });
     }
@@ -227,7 +324,30 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 200, { ok: true, id });
     }
 
+    if (action === "render") {
+      if (method !== "GET") return sendJson(res, 405, { ok: false, error: "Use GET", reason: "invalid-request" });
+      const sid = (await session()).id;
+      const copy = await materializeExploreDraft(opts.root, sid, id);
+      const check = copy && (await checkExploreDraft(opts.root, sid, id));
+      if (!copy || !check) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
+      return sendJson(res, 200, renderReply(opts.root, copy, check));
+    }
     if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
+    if (action === "files") {
+      const raw = await body(req);
+      const { files } = parseExploreDraftRequest({ intent: { asked: id }, ...(raw && typeof raw === "object" ? raw : {}) });
+      const draft = await writeExploreDraftFiles(opts.root, (await session()).id, id, files);
+      if (!draft) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
+      return sendJson(res, 200, { ok: true, draft });
+    }
+    if (action === "prompt") {
+      const raw = await body(req);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+      const ask = { ...parseExplorePromptRequest(raw as Record<string, unknown>), from: id };
+      const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
+      const explore = await exploreFromPrompt(opts.root, (await session()).id, ask, agent);
+      return sendJson(res, 200, { ok: true, explore });
+    }
     if (action === "restore") {
       const draft = await restoreExploreDraft(opts.root, (await session()).id, id);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });

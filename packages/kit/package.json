@@ -20,6 +20,7 @@
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
     "./frames.css": "./frames.css",
+    "./frame.css": "./frame.css",
     "./menu.css": "./menu.css",
     "./rail.css": "./rail.css",
     "./canvas.css": "./canvas.css",
@@ -42,6 +43,7 @@
     },
     "./fidelity.css": "./fidelity.css",
     "./options.css": "./options.css",
+    "./flow-options.css": "./flow-options.css",
     "./fidelity": {
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
@@ -56,8 +58,15 @@
       "default": "./wireframe.js"
     },
     "./people.css": "./people.css",
+    "./drag.css": "./drag.css",
+    "./handoff.css": "./handoff.css",
     "./import.css": "./import.css",
-    "./motion-assets.css": "./motion-assets.css"
+    "./motion-assets.css": "./motion-assets.css",
+    "./surface.css": "./surface.css",
+    "./surface": {
+      "types": "./surface.d.ts",
+      "default": "./surface.js"
+    }
   },
   "files": [
     "bar.css",
@@ -67,6 +76,7 @@
     "tokens.css",
     "fonts.css",
     "frames.css",
+    "frame.css",
     "menu.css",
     "rail.css",
     "canvas.css",
@@ -85,6 +95,7 @@
     "reorder.d.ts",
     "fidelity.css",
     "options.css",
+    "flow-options.css",
     "fidelity.js",
     "fidelity.d.ts",
     "follow.js",
@@ -93,8 +104,13 @@
     "wireframe.js",
     "wireframe.d.ts",
     "people.css",
+    "drag.css",
+    "handoff.css",
     "import.css",
-    "motion-assets.css"
+    "motion-assets.css",
+    "surface.css",
+    "surface.js",
+    "surface.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

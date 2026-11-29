@@ -6,10 +6,7 @@
  *
  * Not in the map, on purpose:
  * - no exact counterpart: the type scale (--ip-fs-*, --ip-lh-*), --ip-space-2 / -6, --ip-control-md / -lg,
- *   --ip-panel-*, --ip-hover, the Ink scales;
- * - exact now, not yet in the map: --ip-raise (--paper) and --ip-accent-soft (--sel-soft). Dark pointed them at Ink
- *   scale steps until DS-Dark (#130); they join the map when composer.css, which uses --ip-raise, moves over.
- *   --ip-inverse-* (Present mode sets --ink and --on-ink without them);
+ *   --ip-panel-*, --ip-hover, the Ink scales, --ip-inverse-* (Present mode sets --ink and --on-ink without them);
  * - a guard reads the Ink name: --ip-accent (ink.test.ts counts it: blue is for selection only), --ip-mono
  *   (mono.test.ts wants a reason for it), --ip-focus-ring* (styles.tokens.test.ts), --ip-z-* and --ip-fs-*
  *   (styles.tokens.test.ts). They move when those guards learn the inspa names (editor lane).
@@ -34,6 +31,9 @@ export const INSPA_NAME: Readonly<Record<string, string>> = {
   "--ip-primary": "--ink",
   "--ip-on-primary": "--on-ink",
   "--ip-selected": "--sel-soft",
+  // Dark pointed these two at Ink scale steps until DS-Dark (#130); exact since then.
+  "--ip-raise": "--paper",
+  "--ip-accent-soft": "--sel-soft",
   "--ip-accent-text": "--sel-text",
   "--ip-agent": "--agent",
   "--ip-spark-1": "--spark-1",
@@ -118,6 +118,10 @@ export const ON_INSPA_NAMES = [
   "dock-narrow.css",
   "focus.css",
   "frame-heads.css",
+  "ink-fit.css",
+  "ink-field.css",
+  "pending.css",
+  "y2k.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */
@@ -191,11 +195,6 @@ describe("the Ink names move to the inspa names (#26)", () => {
       [":root", [["--ip-raise", "var(--ip-gray-6)"]]],
     ]);
     expect(splits("--ip-inverse-bg", "--ink")).toContain("tokens.css .ip-present sets --ink without --ip-inverse-bg");
-  });
-
-  it("--ip-raise and --ip-accent-soft no longer split from --paper and --sel-soft (#130, DS-Dark)", () => {
-    expect(splits("--ip-raise", "--paper")).toEqual([]);
-    expect(splits("--ip-accent-soft", "--sel-soft")).toEqual([]);
   });
 
   it.each(ON_INSPA_NAMES)("%s uses the inspa names", (file) => {

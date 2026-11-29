@@ -47,9 +47,14 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostFrames } from "./hostFrames.js";
+import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
+import { decisionsCommands } from "./decisionsHost.js";
 import { homeCommands } from "./homeHost.js";
+import { shareCommands } from "./shareHost.js";
+import { propsCommands } from "./hostProps.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -254,10 +259,16 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         const url = store.getState().app.url;
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
       },
-      // Home (C02, #586): folders and context over #595's routes.
+      // Share › Snapshot link (FR-17) over /api/share/snapshot.
+      ...shareCommands(),
+      // Home (C02): folders and context over #595's routes.
       ...homeCommands(store),
+      // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
+      ...decisionsCommands(),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
+      // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
+      ...propsCommands(api),
       ...(api.styleEdit || api.tailwindEdit
         ? {
             writeStyle: async (req: DesignWrite) => {
@@ -278,12 +289,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     [go, store, api],
   );
 
+  const frames = useHostFrames(api, doc);
+  useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
   const runs = useHostRuns(api, store);
   const overlay = useHostLocks(api);
 
-  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
+  return <Editor session={store} doc={doc} commands={commands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
 }
 
 /**

@@ -105,7 +105,7 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
     pending.set(id, { selection });
-    store.getState().add({ id, prompt, state: "queued", by: me?.id ?? SOLO, ...(me?.name ? { byName: me.name } : {}), at: Date.now() });
+    store.getState().add({ id, prompt, state: "queued", by: me?.id ?? SOLO, ...(me?.name ? { byName: me.name } : {}), src: selection.src, at: Date.now() });
     pump();
     return id;
   };

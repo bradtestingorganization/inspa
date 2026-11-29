@@ -8,7 +8,9 @@
 // an agent is working (prompt sent → run strip on screen). And (#416, master doc › E14-System › SY-6, E03-Canvas › Done
 // when) any click to a visible change, the longest main-thread task during hover, drag and camera moves (E03's
 // frame-timing check), and the daemon's start; and the same pan/zoom and long tasks on the new editor's canvas of 40
-// frames with 8 live (SY-6, SH-3 level of detail), and the first frame after opening Ledgerly there (SY-6, SH-6). Each metric gets warm-up runs that are thrown away, then `samples`
+// frames with 8 live (SY-6, SH-3 level of detail), and the first frame after opening Ledgerly there (SY-6, SH-6). And
+// (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
+// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network. Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -27,6 +29,8 @@ import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
 import { APP_FRAME, expectInApp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
+import { startFakePresenceRoom } from "./fake-presence-room";
+import { attributed, attributionLine, type LongTaskEntry } from "./long-task-attribution.mjs";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -237,6 +241,8 @@ function firstFrameProbe() {
 const SKELETON_MS = 300;
 const SKELETON_MARGIN = 200;
 
+/** Per document and gesture, the longest entries over 50 ms `longTasksStart`'s observer keeps as records. */
+const LONG_TASKS_KEPT = 6;
 /**
  * `longTask` (#416, SY-6 "no main-thread task during hover, drag or camera < 50 ms"): start a `longtask`
  * PerformanceObserver in `doc`. The browser reports only tasks over 50 ms, so what it collects is the long tasks.
@@ -244,33 +250,77 @@ const SKELETON_MARGIN = 200;
  * the style, layout and paint a `longtask` leaves out; QA's note on #437), and the reading is the longest of both.
  */
 const longTasksStart = (doc: Doc) =>
-  doc.evaluate(() => {
-    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number } };
+  doc.evaluate((keep) => {
+    type Rec = Record<string, unknown> & { duration: number };
+    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number; take: (e: PerformanceEntry) => void; kept: Rec[] } };
     w.__lt?.obs.disconnect();
+    // Each entry over 50 ms is also kept as a plain record (the `keep` longest), so the reading can name its script
+    // (#416): a live PerformanceEntry does not come back through evaluate with its fields.
+    const rec = (e: PerformanceEntry): Rec => {
+      const x = e as PerformanceEntry & Record<string, unknown>;
+      const base = { entryType: e.entryType, href: location.href, startTime: e.startTime, duration: e.duration };
+      if (e.entryType === "long-animation-frame") {
+        const scripts = ((x.scripts as Array<Record<string, unknown>> | undefined) ?? []).map((s) => ({
+          invoker: String(s.invoker ?? ""),
+          invokerType: String(s.invokerType ?? ""),
+          sourceURL: String(s.sourceURL ?? ""),
+          sourceFunctionName: String(s.sourceFunctionName ?? ""),
+          sourceCharPosition: Number(s.sourceCharPosition ?? -1),
+          duration: Number(s.duration ?? 0),
+          forcedStyleAndLayoutDuration: Number(s.forcedStyleAndLayoutDuration ?? 0),
+        }));
+        return {
+          ...base,
+          blockingDuration: Number(x.blockingDuration ?? 0),
+          renderStart: Number(x.renderStart ?? 0),
+          styleAndLayoutStart: Number(x.styleAndLayoutStart ?? 0),
+          scripts,
+        };
+      }
+      const a = (x.attribution as Array<Record<string, unknown>> | undefined)?.[0];
+      return a ? { ...base, container: { type: String(a.containerType ?? ""), src: String(a.containerSrc ?? ""), name: String(a.containerName ?? "") } } : base;
+    };
     const state = {
       max: 0,
+      kept: [] as Rec[],
+      take: (e: PerformanceEntry) => {
+        state.max = Math.max(state.max, e.duration);
+        if (e.duration <= 50) return;
+        state.kept.push(rec(e));
+        state.kept.sort((p, q) => q.duration - p.duration);
+        state.kept.length = Math.min(state.kept.length, keep);
+      },
       obs: new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) state.max = Math.max(state.max, e.duration);
+        for (const e of list.getEntries()) state.take(e);
       }),
     };
     state.obs.observe({ type: "longtask" });
     if (PerformanceObserver.supportedEntryTypes.includes("long-animation-frame")) state.obs.observe({ type: "long-animation-frame" });
     w.__lt = state;
-  });
+  }, LONG_TASKS_KEPT);
+/**
+ * The records of the long tasks `longTasksStop` collected since `metric` began the round (#416): `metric` picks the
+ * one the round's reading came from, so the perf log names the script that ran in it.
+ */
+const longTaskRecords: LongTaskEntry[] = [];
 /**
  * Stop `doc`'s observer and return the longest task it saw, ms (0: none over 50 ms). `takeRecords` reads the entries
- * the observer has not delivered yet (delivery is low priority and can lag the task).
+ * the observer has not delivered yet (delivery is low priority and can lag the task). Its records go to
+ * `longTaskRecords`.
  */
-const longTasksStop = (doc: Doc) =>
-  doc.evaluate(() => {
-    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number } };
+const longTasksStop = async (doc: Doc) => {
+  const { max, kept } = await doc.evaluate(() => {
+    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number; take: (e: PerformanceEntry) => void; kept: unknown[] } };
     const state = w.__lt;
     if (!state) throw new Error("no long-task observer in this document");
-    for (const e of state.obs.takeRecords()) state.max = Math.max(state.max, e.duration);
+    for (const e of state.obs.takeRecords()) state.take(e);
     state.obs.disconnect();
     delete w.__lt;
-    return state.max;
+    return { max: state.max, kept: state.kept };
   });
+  longTaskRecords.push(...(kept as LongTaskEntry[]));
+  return max;
+};
 /**
  * `hoverFrames` (#416, SY-6 "hover outline follows the pointer: 1 frame"): in the app frame, count animation frames
  * from each pointer event to the frame whose callback places the hover outline. The overlay places it in a rAF
@@ -500,8 +550,13 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     const b = config.budgets[key]!;
     results.push(
       await measureMetric({ key, label: b.label, budget: b.p95, slack: b.slack, enforce: b.enforce, unit: b.unit }, async () => {
+        longTaskRecords.length = 0;
         const values = await sample();
-        return { value: stat(values), samples: values.length };
+        const value = stat(values);
+        // A long-task row's round over 50 ms: which entry it read, and the script that ran in it (#416).
+        const a = attributed(longTaskRecords, value);
+        longTaskRecords.length = 0;
+        return { value, samples: values.length, ...(a ? { detail: { line: attributionLine(a), data: a } } : {}) };
       }),
     );
   };
@@ -679,7 +734,9 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // app frame while one gesture runs, in turn a hover across the live app, a drag of the screen by its title (there
   // and back) and a pan and zoom of the camera. Each sample is the longest task of one gesture (0: none over 50 ms), and
   // a round's value is the longest of them, not a p95: SY-6 and E03 say no task, so two slow gestures must show.
-  // Enforced since #416's part 6 (0 in all 39 perf jobs of its baseline; perf-budgets.json has the numbers).
+  // Enforced in #416's part 6 (0 in all 39 perf jobs of its baseline), reported only again since #743 (main read 93.2
+  // and 65.2 ms; which script, the old shell's or its live screen's overlay, is #312's to find; perf-budgets.json has
+  // the numbers).
   await test.step("long tasks during hover, drag and camera", async () => {
     // The hover must reach a live app (the overlay's hover), not a picture of one.
     await expect(page.locator("iframe.ip-screen-frame")).toHaveCount(1, { timeout: 30_000 });
@@ -703,7 +760,13 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
           ),
       );
       await settle(doc);
-      expect(await longTasksStop(doc), "an 80 ms task is seen as a long task").toBeGreaterThanOrEqual(80);
+      longTaskRecords.length = 0;
+      const seen = await longTasksStop(doc);
+      expect(seen, "an 80 ms task is seen as a long task").toBeGreaterThanOrEqual(80);
+      // What a long-task row prints for an over-budget round, shown on the known one (no assertion: whether the browser
+      // attributes a script to code that evaluate injected varies).
+      const a = attributed(longTaskRecords, seen);
+      console.log(`long-task self-check: ${a ? attributionLine(a) : `no record for ${seen} ms`}`);
     }
     const space = page.getByTestId("canvas-space");
     const title = page.getByTestId("canvas-screen-title").first();
@@ -797,6 +860,12 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       const emptyCanvas = async () => {
         const b = (await tab.getByTestId("editor-frame").first().boundingBox())!;
         const p = { x: b.x + 200, y: Math.min(b.y + b.height + 80, 860) };
+        // The composer (E10 CM-1) is centred between the open panels, so with the inspector open it moves left and can
+        // sit on that point: step beside it (left if there's room, else right), still on bare canvas.
+        const c = await tab.getByTestId("composer").boundingBox();
+        if (c && p.x >= c.x - 8 && p.x <= c.x + c.width + 8 && p.y >= c.y - 8 && p.y <= c.y + c.height + 8) {
+          p.x = c.x - 40 > 120 ? c.x - 40 : c.x + c.width + 40;
+        }
         const ok = await tab.evaluate(({ x, y }) => {
           const el = document.elementFromPoint(x, y);
           return !!el?.closest('[data-testid="editor-canvas"]') && !el.closest(".ed-frame") && !el.closest("button");
@@ -1312,6 +1381,96 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     } finally {
       if (child) await killTree(child);
       if (dev) await stopDevServer(dev);
+      await removeDir(dir);
+    }
+  });
+
+  // Teammate cursor, end to end (#724, master doc › E14-System › SY-6 'teammate cursor, end to end: 150 ms'; E13-People
+  // › PP-1). Two editors on a second inspa server whose presence relay is pointed at e2e/fake-presence-room.ts, an
+  // in-repo stand-in for Cloud's editor-presence room: the number is inspa's side (editor A's frame → A's editor →
+  // inspa's relay → the room → the relay → editor B → B's frame, painted), not Cloud's network. The clock starts at
+  // the pointermove in A's frame and stops at the first animation frame in B's frame where A's cursor has left the
+  // point it was on. Both tabs have reduced motion, so the cursor jumps there: the spring's easing is not in the number
+  // (the budget is arrival). Moves are spaced past the editor's 80 ms pointer throttle, so each one is sent at once.
+  await test.step("teammate cursor, end to end through the presence relay", async () => {
+    const room = await startFakePresenceRoom();
+    const dir = makeDemoCopy(".e2e-perf-room-");
+    seedWorkspace(dir);
+    let child: ChildProcess | undefined;
+    try {
+      const started = await startInspa(dir, room.env);
+      child = started.child;
+      const editorUrl = new URL("/?view=editor", started.url).toString();
+      const tabs: Page[] = [];
+      for (let i = 0; i < 2; i++) {
+        const tab = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+        tabs.push(tab);
+        await tab.goto(editorUrl);
+        await expectInApp(tab, () => expect(tab.frameLocator(APP_FRAME).locator("h1").first()).toBeVisible({ timeout: 30_000 }));
+      }
+      const [a, b] = tabs as [Page, Page];
+      try {
+        await expect.poll(() => room.members(), { timeout: 15_000 }).toBe(2);
+        const frameA = (await (await a.locator(APP_FRAME).elementHandle())!.contentFrame())!;
+        const frameB = (await (await b.locator(APP_FRAME).elementHandle())!.contentFrame())!;
+        const box = (await a.locator(APP_FRAME).boundingBox())!;
+        const points = [
+          { x: box.x + box.width * 0.35, y: box.y + box.height * 0.4 },
+          { x: box.x + box.width * 0.6, y: box.y + box.height * 0.55 },
+        ];
+        // A's cursor shows up in B's frame once A is watched and has moved (re-moved until it does).
+        let moves = 0;
+        const cursorB = b.frameLocator(APP_FRAME).locator('[data-inspa-overlay="peer-cursor"]');
+        await expect(async () => {
+          const p = points[moves++ % 2]!;
+          await a.mouse.move(p.x, p.y);
+          await expect(cursorB).toHaveCount(1, { timeout: 1_000 });
+        }).toPass({ timeout: 20_000 });
+        await a.waitForTimeout(300);
+        // A's frame: the epoch time of every pointermove. B's frame: the epoch time of every animation frame where the
+        // cursor's box moved.
+        await frameA.evaluate(() => {
+          const w = window as unknown as { __tcMoves: number[] };
+          w.__tcMoves = [];
+          addEventListener("pointermove", (e) => w.__tcMoves.push(performance.timeOrigin + e.timeStamp), { capture: true, passive: true });
+        });
+        await frameB.evaluate(() => {
+          const w = window as unknown as { __tcSeen: number[] };
+          w.__tcSeen = [];
+          let last = "";
+          const tick = () => {
+            const el = document.querySelector('[data-inspa-overlay="peer-cursor"]');
+            const r = el?.getBoundingClientRect();
+            const at = r ? `${Math.round(r.left)},${Math.round(r.top)}` : "";
+            if (at && last && at !== last) w.__tcSeen.push(performance.timeOrigin + performance.now());
+            if (at) last = at;
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        const read = (f: Frame, key: string) => f.evaluate((k) => (window as unknown as Record<string, number[]>)[k] ?? [], key);
+        await metric("teammateCursor", async () => {
+          const out: number[] = [];
+          for (let i = 0; i < WARMUP + SAMPLES; i++) {
+            const sentBefore = (await read(frameA, "__tcMoves")).length;
+            const seenBefore = (await read(frameB, "__tcSeen")).length;
+            const p = points[moves++ % 2]!;
+            await a.mouse.move(p.x, p.y);
+            await expect.poll(async () => (await read(frameB, "__tcSeen")).length, { timeout: 5_000, intervals: [5] }).toBeGreaterThan(seenBefore);
+            const sent = (await read(frameA, "__tcMoves"))[sentBefore]!;
+            const seen = (await read(frameB, "__tcSeen"))[seenBefore]!;
+            if (i >= WARMUP) out.push(seen - sent);
+            // Past the editor's 80 ms pointer throttle, so the next move is sent as it happens.
+            await a.waitForTimeout(120);
+          }
+          return out;
+        });
+      } finally {
+        for (const t of tabs) await t.close();
+      }
+    } finally {
+      if (child) await killTree(child);
+      await room.close();
       await removeDir(dir);
     }
   });

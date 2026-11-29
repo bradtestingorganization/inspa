@@ -146,7 +146,15 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=list
+      - run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=list,./e2e/flaky-reporter.mjs
+      # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flaky-e2e-${{ matrix.shard }}
+          path: flaky.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -182,6 +190,18 @@ jobs:
             check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             check-${{ runner.os }}-
       - run: npm run build
+      # Playwright's Chromium for the unit tests that drive a real browser (#322): core's html-site, ledgerly and
+      # handoff, cli's export-image and its mcp screenshot, styles and page-errors tools, ui's App.workspace, among
+      # others. Each skips itself when Chromium is missing, and before this no CI job installed it, so they never ran
+      # in CI. Only here, off the PR path: ci.yml's `check` still skips them (an install there is on every PR's
+      # critical path), so this 2-hourly run is where they run. The same cached browser as the shards and `perf`.
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - run: npx playwright install --with-deps chromium
       - run: npx vitest run
 
   # The whole perf project (#674), alone on its runner, as ci.yml's `perf` job runs it on a PR that changes a path it
@@ -221,13 +241,62 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --project perf --reporter=list
+      - run: npx playwright test --project perf --reporter=list,./e2e/flaky-reporter.mjs
+      # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flaky-perf
+          path: flaky.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: perf-results
           path: test-results/
           retention-days: 7
+
+  # The flake ledger (#749), on green runs and red ones: this run's flaky-* files (the tests that passed only on their
+  # retry) go into the one ledger comment on the flaky-tests ticket, then `gather` sweeps the runs that finished since
+  # the last schedule (pull requests' ci.yml shards and perf, and the vitest names of a red attempt a rerun turned
+  # green). It only reports, and never opens a ticket: a red run still reaches the board through `notify`, as before.
+  # A run is counted once per test, so the overlapping 3-hour window adds nothing twice.
+  # continue-on-error: a ledger that can't reach the API must never turn the run red (board.py's base_red and `gate`
+  # read the run's conclusion).
+  ledger:
+    needs: [gate, e2e, perf]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INSPA_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.gate.outputs.run == 'true'
+        continue-on-error: true
+        with:
+          pattern: flaky-*
+          path: flaky
+      - name: this run's flaky tests
+        run: |
+          set -uo pipefail
+          files=$(find flaky -name flaky.json 2>/dev/null | sort)
+          if [ -n "$files" ]; then
+            python3 tools/flake_ledger.py post --run-id "$GITHUB_RUN_ID" \
+              --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" $files | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No flaky.json in this run (shards skipped or not run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: the runs since the last schedule
+        run: python3 tools/flake_ledger.py gather --hours 3 | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The ticket for a red main. No checkout and no code from the repository: it reads the shards' logs through the API
   # and posts. A scheduled run reports when its shards end in any way but success, cancelled included (a shard that hits

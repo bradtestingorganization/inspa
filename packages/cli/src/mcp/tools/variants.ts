@@ -11,6 +11,10 @@
  * when every option is done (one agent run per option, in parallel, so about as long as a
  * single edit) or after `DEFAULT_EDIT_TIMEOUT_MS` (5 min), whichever comes first.
  *
+ * Option metrics (#456, master doc › E15 › RN-13): each option carries the check pass's numbers (`metrics`: on-system,
+ * contrast and accessibility findings, and the bundle size change where the app could be built, measured by
+ * `viteBundleMeasurer` into a temp folder; never a server), in the JSON and one line per option in the text.
+ *
  * Guardrails: a locked element (`.inspa/controls.json`) is refused before any agent starts, with the edit runner's
  * sentence. House rules reach each option's run through core `createVariants`; the scope and locks lines of the
  * edit prompt (`describeControls`) do not yet (#143 follow-up).
@@ -24,11 +28,13 @@ import {
   readAgentControls,
   slugify,
   toEditContext,
+  viteBundleMeasurer,
+  type BundleMeasurer,
   type DevServerStarter,
   type EditContext,
   type Variant,
 } from "@inspa/core";
-import { MAKE_OPTIONS_DEFAULT, MAKE_OPTIONS_MAX, MAKE_OPTIONS_MIN } from "@inspa/protocol";
+import { MAKE_OPTIONS_DEFAULT, MAKE_OPTIONS_MAX, MAKE_OPTIONS_MIN, type OptionMetrics } from "@inspa/protocol";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -45,6 +51,33 @@ export interface McpVariant {
   branch: string;
   filesChanged: string[];
   summary: string;
+  /** The check pass's numbers for this option (#456); absent when it couldn't run. */
+  metrics?: OptionMetrics;
+}
+
+/** `+77 B`, `-1.2 KB`. */
+function signedSize(bytes: number): string {
+  const sign = bytes > 0 ? "+" : bytes < 0 ? "-" : "±";
+  const abs = Math.abs(bytes);
+  return abs < 1024 ? `${sign}${abs} B` : `${sign}${(abs / 1024).toFixed(1)} KB`;
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * The metrics as the run card says them (E15 › RN-13): `on-system 100% · contrast 0 issues · a11y 0 findings · +0.4 KB`.
+ * A number that wasn't measured is left out, never shown as 0.
+ */
+export function metricsLine(m: OptionMetrics | undefined): string {
+  if (!m) return "";
+  const parts = [
+    ...(m.onSystem !== undefined ? [`on-system ${Math.round(m.onSystem * 100)}%`] : []),
+    ...(m.contrastIssues !== undefined ? [`contrast ${plural(m.contrastIssues, "issue")}`] : []),
+    ...(m.a11yFindings !== undefined ? [`a11y ${plural(m.a11yFindings, "finding")}`] : []),
+    ...(m.bundleDeltaBytes !== undefined ? [`bundle ${signedSize(m.bundleDeltaBytes)}`] : []),
+    ...(m.lcpDeltaMs !== undefined ? [`LCP ${m.lcpDeltaMs >= 0 ? "+" : ""}${Math.round(m.lcpDeltaMs)} ms`] : []),
+  ];
+  return parts.join(" · ");
 }
 
 const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
@@ -63,62 +96,83 @@ export function lockedRefusal(locked: string): string {
   return `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`;
 }
 
-export const tool: McpTool = protocolTool({
-  name: "make_options",
-  description:
-    "Give me N options: build 1-4 distinct versions of a change to one UI element, each on its own git branch " +
-    "(inspa/<slug>-a, -b, …), so the designer can compare them side by side in the Inspa board; keep one with pick_option. " +
-    "`src` is the element's stamped location `file:line[:col]` (as from resolve_element). Takes about as long as one edit.",
-  async run(args, ctx) {
-    const { prompt, src, count } = args;
-    if (!prompt.trim()) return error("`prompt` must be a non-empty string.");
-    if (!src.trim()) return error("`src` must be a stamped location `file:line[:col]`.");
+export interface MakeOptionsDeps {
+  /** The bundle size change per option (#456). Default `viteBundleMeasurer()`; false: never build. */
+  measureBundle?: BundleMeasurer | false;
+}
 
-    let context: EditContext;
-    try {
-      context = toEditContext(buildContext({ root: ctx.root, src: src.trim(), prompt }));
-    } catch (e) {
-      return error(`Couldn't resolve \`src\` ${quote(src)}: ${clip((e as Error).message)}`);
-    }
-    const locked = lockedAmong(readAgentControls(ctx.root), [src.trim()]);
-    if (locked) return error(lockedRefusal(locked));
+/** `make_options` with its measurer (tests pass a stand-in build). */
+export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
+  const measureBundle = deps.measureBundle === false ? undefined : (deps.measureBundle ?? viteBundleMeasurer());
+  return protocolTool({
+    name: "make_options",
+    description:
+      "Give me N options: build 1-4 distinct versions of a change to one UI element, each on its own git branch " +
+      "(inspa/<slug>-a, -b, …), so the designer can compare them side by side in the Inspa board; keep one with pick_option. " +
+      "`src` is the element's stamped location `file:line[:col]` (as from resolve_element). Takes about as long as one edit.",
+    async run(args, ctx) {
+      const { prompt, src, count } = args;
+      if (!prompt.trim()) return error("`prompt` must be a non-empty string.");
+      if (!src.trim()) return error("`src` must be a stamped location `file:line[:col]`.");
 
-    let agent;
-    try {
-      agent = getAgent();
-    } catch (e) {
-      return error(clip((e as Error).message));
-    }
+      let context: EditContext;
+      try {
+        context = toEditContext(buildContext({ root: ctx.root, src: src.trim(), prompt }));
+      } catch (e) {
+        return error(`Couldn't resolve \`src\` ${quote(src)}: ${clip((e as Error).message)}`);
+      }
+      const locked = lockedAmong(readAgentControls(ctx.root), [src.trim()]);
+      if (locked) return error(lockedRefusal(locked));
 
-    const signal = AbortSignal.timeout(DEFAULT_EDIT_TIMEOUT_MS);
-    let made: Variant[];
-    try {
-      made = await createVariants({
-        root: ctx.root,
-        n: count,
-        slug: slugify(prompt),
-        task: { prompt, context },
-        agent,
-        startDevServer: noDevServer,
-        signal,
-      });
-    } catch (e) {
-      if (signal.aborted) return error(`Variants timed out after ${DEFAULT_EDIT_TIMEOUT_MS / 60_000} min; nothing was kept.`);
-      return error(`Couldn't create variants: ${clip((e as Error).message)}`);
-    }
+      let agent;
+      try {
+        agent = getAgent();
+      } catch (e) {
+        return error(clip((e as Error).message));
+      }
 
-    const variants: McpVariant[] = made.map((v) => ({ id: v.id, branch: v.branch, filesChanged: v.changedFiles, summary: oneLine(v) }));
-    const lines = [
-      `Created ${variants.length} option${variants.length === 1 ? "" : "s"} for ${quote(prompt)} on ${context.target.file}:${context.target.line}:`,
-      ...variants.map((v) => `- ${v.id} (branch ${v.branch}): ${v.summary} [${v.filesChanged.join(", ") || "no files changed"}]`),
-      ...(variants.length < count ? [`${count - variants.length} option(s) failed and were removed.`] : []),
-      OPEN_HINT,
-    ];
-    return {
-      content: [
-        { type: "text", text: lines.join("\n") },
-        { type: "text", text: JSON.stringify({ variants, hint: OPEN_HINT }, null, 2) },
-      ],
-    };
-  },
-});
+      const signal = AbortSignal.timeout(DEFAULT_EDIT_TIMEOUT_MS);
+      let made: Variant[];
+      try {
+        made = await createVariants({
+          root: ctx.root,
+          n: count,
+          slug: slugify(prompt),
+          task: { prompt, context },
+          agent,
+          startDevServer: noDevServer,
+          ...(measureBundle ? { measureBundle } : {}),
+          signal,
+        });
+      } catch (e) {
+        if (signal.aborted) return error(`Variants timed out after ${DEFAULT_EDIT_TIMEOUT_MS / 60_000} min; nothing was kept.`);
+        return error(`Couldn't create variants: ${clip((e as Error).message)}`);
+      }
+
+      const variants: McpVariant[] = made.map((v) => ({
+        id: v.id,
+        branch: v.branch,
+        filesChanged: v.changedFiles,
+        summary: oneLine(v),
+        ...(v.metrics ? { metrics: v.metrics } : {}),
+      }));
+      const lines = [
+        `Created ${variants.length} option${variants.length === 1 ? "" : "s"} for ${quote(prompt)} on ${context.target.file}:${context.target.line}:`,
+        ...variants.map((v) => {
+          const m = metricsLine(v.metrics);
+          return `- ${v.id} (branch ${v.branch}): ${v.summary} [${v.filesChanged.join(", ") || "no files changed"}]${m ? ` (${m})` : ""}`;
+        }),
+        ...(variants.length < count ? [`${count - variants.length} option(s) failed and were removed.`] : []),
+        OPEN_HINT,
+      ];
+      return {
+        content: [
+          { type: "text", text: lines.join("\n") },
+          { type: "text", text: JSON.stringify({ variants, hint: OPEN_HINT }, null, 2) },
+        ],
+      };
+    },
+  });
+}
+
+export const tool: McpTool = makeOptionsTool();

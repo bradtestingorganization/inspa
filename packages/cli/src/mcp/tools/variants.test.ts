@@ -3,9 +3,9 @@ import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupVariants, SCRATCH_DIR, writeAgentControls } from "@inspa/core";
+import { cleanupVariants, dirBytes, SCRATCH_DIR, writeAgentControls, type BundleMeasurer } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { lockedRefusal, MAX_COUNT, OPEN_HINT, tool, type McpVariant } from "./variants.js";
+import { lockedRefusal, makeOptionsTool, MAX_COUNT, metricsLine, OPEN_HINT, tool, type McpVariant } from "./variants.js";
 
 const FIXTURE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../core/test/fixtures/basic");
 
@@ -111,5 +111,52 @@ describe("make_options MCP tool (was variants)", () => {
     expect(text(r)).toBe(lockedRefusal("src/App.tsx:7"));
     expect(text(r)).toMatch(/is locked from the agent/);
     expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+  });
+
+  it("option metrics (#456): every option carries the check pass's numbers; no bundle size when the app can't be built", async () => {
+    const r = await tool.run({ prompt: "Make the summary stand out", src: "src/App.tsx:7:7", count: 3 }, { root: repo });
+    expect(r.isError).toBeFalsy();
+    const { variants } = parsed(r);
+    made = variants;
+    expect(variants).toHaveLength(3);
+    const out = text(r);
+    for (const v of variants) {
+      expect(typeof v.metrics?.onSystem).toBe("number");
+      expect(v.metrics?.contrastIssues).toBe(0);
+      expect(v.metrics?.a11yFindings).toBe(0);
+      // The fixture has no Vite installed: it can't be built, so the size change is left out, never 0.
+      expect("bundleDeltaBytes" in v.metrics!).toBe(false);
+      expect(out).toContain(`${v.id} (branch ${v.branch})`);
+    }
+    expect(out).toMatch(/on-system \d+% · contrast 0 issues · a11y 0 findings\)/);
+    expect(out).not.toMatch(/bundle/);
+  });
+
+  it("option metrics (#456): the bundle size change where the app builds, in the JSON and the text", async () => {
+    const built: string[] = [];
+    // A stand-in build: the bytes of the app's src/ folder.
+    const measure: BundleMeasurer = async (appDir) => {
+      built.push(path.basename(appDir));
+      return dirBytes(path.join(appDir, "src"));
+    };
+    const r = await makeOptionsTool({ measureBundle: measure }).run({ prompt: "Make the summary stand out", src: "src/App.tsx:7:7", count: 2 }, { root: repo });
+    expect(r.isError).toBeFalsy();
+    const { variants } = parsed(r);
+    made = variants;
+    for (const v of variants) {
+      expect(v.metrics?.bundleDeltaBytes).toBeGreaterThan(0);
+      expect(text(r)).toContain(`bundle +${v.metrics!.bundleDeltaBytes} B`);
+    }
+    expect(built.filter((d) => d.endsWith("-base"))).toHaveLength(1);
+    expect(git(repo, "worktree", "list")).not.toMatch(/-base\b/);
+  });
+
+  it("metricsLine says only what was measured", () => {
+    expect(metricsLine(undefined)).toBe("");
+    expect(metricsLine({ onSystem: 0.94, contrastIssues: 1, a11yFindings: 2, bundleDeltaBytes: 2867 })).toBe(
+      "on-system 94% · contrast 1 issue · a11y 2 findings · bundle +2.8 KB",
+    );
+    expect(metricsLine({ contrastIssues: 0, bundleDeltaBytes: -77 })).toBe("contrast 0 issues · bundle -77 B");
+    expect(metricsLine({ bundleDeltaBytes: 0, lcpDeltaMs: 12.4 })).toBe("bundle ±0 B · LCP +12 ms");
   });
 });

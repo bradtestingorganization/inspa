@@ -73,9 +73,16 @@ export interface Metric {
   /** What the numbers count when it is not ms (`hoverFrames` counts animation frames, #416); shown after each one. */
   unit?: string;
 }
+/** What a round leaves besides its value (#416): `line` is printed after the table, `data` goes to perf-rounds.json. */
+export interface RoundDetail {
+  line: string;
+  data?: unknown;
+}
 export interface Result extends Metric {
   /** Each round's statistic (a p95 or a median), ms. */
   rounds: number[];
+  /** Per round, when a round's sample left one (the long-task rows: which script ran in the longest task); else null. */
+  details?: (RoundDetail | null)[];
   /** The machine before the first round, between rounds and after the last. */
   machine: MachineReading[];
   verdict: "ok" | "over" | "unmeasured";
@@ -99,16 +106,30 @@ export function judge(metric: Metric, rounds: number[], machine: MachineReading[
  * made of) until the median of `rounds` is decided, with a reading of the machine before, between and
  * after them. A metric that is not enforced gets one round.
  */
-export async function measureMetric(metric: Metric, sample: () => Promise<{ value: number; samples: number }>): Promise<Result> {
+export async function measureMetric(metric: Metric, sample: () => Promise<{ value: number; samples: number; detail?: RoundDetail }>): Promise<Result> {
   const total = metric.enforce === false ? 1 : config.rounds;
   const limit = limitOf(metric);
   const rounds: number[] = [];
+  const details: (RoundDetail | null)[] = [];
   const machine = [await readMachine()];
   do {
-    rounds.push(roundValue(await sample()));
+    const r = await sample();
+    rounds.push(roundValue(r));
+    details.push(r.detail ?? null);
     machine.push(await readMachine());
   } while (roundsVerdict(rounds, limit, total) === "again");
-  return { ...metric, rounds, machine, verdict: finalVerdict(roundsVerdict(rounds, limit, total) as "ok" | "over", machine) };
+  const verdict = finalVerdict(roundsVerdict(rounds, limit, total) as "ok" | "over", machine);
+  return { ...metric, rounds, ...(details.some(Boolean) ? { details } : {}), machine, verdict };
+}
+
+/** The rounds' details, one line each, for after the table ("" when no round left one). */
+export function detailsBlock(results: Result[]): string {
+  const lines = results.flatMap((r) =>
+    (r.details ?? []).flatMap((d, i) =>
+      d ? [`- ${r.label}, round ${i + 1} (${Math.round(r.rounds[i]! * 10) / 10}${r.unit ? ` ${r.unit}` : " ms"}): ${d.line}`] : [],
+    ),
+  );
+  return lines.length ? `Longest tasks, by round (#416):\n${lines.join("\n")}` : "";
 }
 
 export function resultsTable(results: Result[]): string {
@@ -136,10 +157,12 @@ export function resultsTable(results: Result[]): string {
  */
 export async function conclude(title: string, results: Result[], info: TestInfo): Promise<void> {
   const table = resultsTable(results);
-  console.log(`${title}\n${table}`);
+  // The details go after the table, never in it: the baselines on #416 are pulled from the table's rows.
+  const details = detailsBlock(results);
+  console.log(`${title}\n${table}${details ? `\n\n${details}` : ""}`);
   // On GitHub Actions the table also goes to the job summary (#4), so the numbers are on the run's page.
   const summary = process.env.GITHUB_STEP_SUMMARY;
-  if (summary) appendFileSync(summary, `### ${title} ${basename(info.file)}\n\n${table}\n\n`);
+  if (summary) appendFileSync(summary, `### ${title} ${basename(info.file)}\n\n${table}\n\n${details ? `${details}\n\n` : ""}`);
   await info.attach("perf-budgets.md", { body: table, contentType: "text/markdown" });
   await info.attach("perf-rounds.json", { body: JSON.stringify(results, null, 2), contentType: "application/json" });
   const enforced = results.filter((r) => r.enforce !== false);

@@ -28,6 +28,7 @@ import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import { Runs, type RunsHost } from "./runs/Runs.js";
+import { RunsWash } from "./runs/Wash.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
@@ -35,6 +36,7 @@ import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
+import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { createViewStore, type ViewStore } from "./view.js";
 
 export interface EditorProps {
@@ -47,6 +49,8 @@ export interface EditorProps {
   commands?: EditorCommands;
   /** The depth for a project with none remembered (SY-3: Simple for HTML/CSS and new projects, Pro for repos). */
   depth?: Depth;
+  /** The frame facts the host feeds and the frame commands it offers (#486); by default none. */
+  frames?: FramesProp;
   /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
   snapshots?: SnapshotSource;
   /** Sections the host adds to Settings after the editor's own (#278's Client). */
@@ -68,6 +72,7 @@ export function Editor({
   view: viewProp,
   commands = NO_COMMANDS,
   depth = "pro",
+  frames,
   snapshots,
   settingsSections,
   breakpoints,
@@ -83,23 +88,26 @@ export function Editor({
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <OverlayCommandsContext.Provider value={overlay ?? NO_OVERLAY}>
-        <InspectorProvider>
-          <div className="ed" data-testid="editor" data-editor="2">
-            {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-            <Canvas snapshots={snapshots} />
-            <ProjectIsland />
-            <PeopleIsland />
-            <Rail />
-            <Inspector breakpoints={breakpoints} />
-            <Composer />
-            <Popovers />
-            <Sheets settingsSections={settingsSections} />
-            <Surfaces />
-            {runs && <Runs host={runs} />}
-          </div>
-        </InspectorProvider>
-      </OverlayCommandsContext.Provider>
+      <FramesProvider value={frames}>
+        <OverlayCommandsContext.Provider value={overlay ?? NO_OVERLAY}>
+          <InspectorProvider>
+            <div className="ed" data-testid="editor" data-editor="2">
+              {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+              <Canvas snapshots={snapshots} />
+              {runs && <RunsWash store={runs.store} />}
+              <ProjectIsland />
+              <PeopleIsland />
+              <Rail />
+              <Inspector breakpoints={breakpoints} />
+              <Composer />
+              <Popovers />
+              <Sheets settingsSections={settingsSections} />
+              <Surfaces />
+              {runs && <Runs host={runs} />}
+            </div>
+          </InspectorProvider>
+        </OverlayCommandsContext.Provider>
+      </FramesProvider>
     </EditorContext.Provider>
   );
 }

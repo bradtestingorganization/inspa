@@ -9,12 +9,17 @@
  *   `hello` {relay, you, members, heartbeatMs, idleMs, workspace, project}  (Cloud's hello, its token kept here)
  *   `join` / `update` {member}, `leave` {id, reason}
  *   `off`   {reason: "signed-out" | "no-workspace" | "error", message}  then the stream ends; the UI retries later.
+ *
+ * With an event bus (`events`), the room is also on the event socket as `presence.join` / `presence.update` /
+ * `presence.leave` (#12), once per change however many tabs relay it (presence-events.ts).
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename } from "node:path";
 import { credentialsPath, readCredentials, type CloudDeps } from "./cloud-auth.js";
+import type { EventBus } from "./event-bus.js";
+import { createPresenceMirror } from "./presence-events.js";
 
 /** `git@github.com:Acme/Shop.git`, `https://github.com/acme/shop` → `acme/shop`; anything else → null. */
 export function repoKeyOf(remote: string): string | null {
@@ -26,12 +31,22 @@ export function repoKeyOf(remote: string): string | null {
 export function projectKeyOf(root: string, readRemote: (dir: string) => string | null = originOf): string {
   const remote = readRemote(root);
   const key = remote ? repoKeyOf(remote) : null;
-  return key ?? (basename(root).replace(/[^\w.-]+/g, "-").replace(/^[.-]+/, "") || "project");
+  return (
+    key ??
+    (basename(root)
+      .replace(/[^\w.-]+/g, "-")
+      .replace(/^[.-]+/, "") ||
+      "project")
+  );
 }
 
 function originOf(dir: string): string | null {
   try {
-    return execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).toString().trim() || null;
+    return (
+      execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
+        .toString()
+        .trim() || null
+    );
   } catch {
     return null;
   }
@@ -54,6 +69,18 @@ export interface PresenceRelayDeps extends CloudDeps {
   projectRoot?: string;
   /** Overrides the project key (tests). */
   projectKey?: string;
+  /** The daemon's event bus (#12): the room's members are published on it as `presence.*`. */
+  events?: EventBus;
+  /** A `presence.*` event the bus refused (a daemon bug; the relay goes on). */
+  onEventError?: (e: unknown) => void;
+}
+
+function parseJson(data: string): unknown {
+  try {
+    return JSON.parse(data);
+  } catch {
+    return null;
+  }
 }
 
 /** Split an SSE byte stream into `{event, data}` records. */
@@ -77,6 +104,7 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
   const relays = new Map<string, Relay>();
   const doFetch = deps.fetch ?? fetch;
   let slugCache: { cloud: string; slug: string | null } | null = null;
+  const mirror = deps.events ? createPresenceMirror({ events: deps.events, ...(deps.onEventError ? { onError: deps.onEventError } : {}) }) : undefined;
 
   async function upstream(): Promise<Upstream | { off: "signed-out" | "no-workspace" | "error"; message: string }> {
     const env = deps.env ?? process.env;
@@ -84,7 +112,10 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
     if (!creds) return { off: "signed-out", message: "Sign in to Inspa Cloud (`inspa login`) to see who else is here." };
     let slug = env.INSPA_CLOUD_WORKSPACE || (slugCache?.cloud === creds.cloud ? slugCache.slug : undefined);
     if (slug === undefined) {
-      const r = await doFetch(`${creds.cloud}/api/me`, { headers: { authorization: `Bearer ${creds.token}`, accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+      const r = await doFetch(`${creds.cloud}/api/me`, {
+        headers: { authorization: `Bearer ${creds.token}`, accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      });
       if (r.status === 401) return { off: "signed-out", message: "Your Inspa Cloud sign-in expired. Run `inspa login` again." };
       if (!r.ok) return { off: "error", message: `Inspa Cloud answered ${r.status}` };
       const body = (await r.json()) as { workspaces?: Array<{ slug?: string }> };
@@ -101,7 +132,8 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
   async function stream(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
     res.flushHeaders?.();
-    const send = (event: string, data: unknown) => !res.writableEnded && res.write(`event: ${event}\ndata: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`);
+    const send = (event: string, data: unknown) =>
+      !res.writableEnded && res.write(`event: ${event}\ndata: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`);
     const off = (reason: string, message: string) => {
       send("off", { reason, message });
       res.end();
@@ -117,7 +149,10 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
     let relayId: string | null = null;
     const close = () => {
       ctl.abort();
-      if (relayId) relays.delete(relayId);
+      if (relayId) {
+        relays.delete(relayId);
+        mirror?.close(relayId);
+      }
       if (!res.writableEnded) res.end();
     };
     req.on("close", close);
@@ -132,10 +167,14 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
     if (!r.ok || !r.body) return off("error", `Inspa Cloud answered ${r.status}`);
     const u = up;
     const parse = sseParser((event, data) => {
-      if (event !== "hello") return send(event, data);
-      const hello = JSON.parse(data) as { you: { id: string }; token: string; [k: string]: unknown };
+      if (event !== "hello") {
+        if (mirror && relayId) mirror.event(relayId, event, parseJson(data));
+        return send(event, data);
+      }
+      const hello = JSON.parse(data) as { you: { id: string }; token: string; members?: unknown; [k: string]: unknown };
       relayId = randomBytes(12).toString("hex");
       relays.set(relayId, { upstream: u, id: hello.you.id, token: hello.token });
+      mirror?.hello(relayId, hello.you, hello.members);
       const { token: _secret, ...rest } = hello;
       send("hello", { ...rest, relay: relayId, workspace: u.slug, project: u.project });
     });
@@ -146,7 +185,10 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
     } catch {
       if (!ctl.signal.aborted) off("error", "Lost the connection to Inspa Cloud.");
     } finally {
-      if (relayId) relays.delete(relayId);
+      if (relayId) {
+        relays.delete(relayId);
+        mirror?.close(relayId);
+      }
     }
   }
 

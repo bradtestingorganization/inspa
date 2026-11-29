@@ -14,6 +14,7 @@ import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteS
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
 import { NeedsApprovalSchema } from "./runs.js";
+import { OptionMetricsSchema } from "../explore.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
 export const OptionDirectionSchema = z.object({
@@ -53,6 +54,8 @@ export const OptionSchema = z.object({
   model: z.string().optional(),
   /** How long its agent run took. */
   elapsedMs: z.number().optional(),
+  /** E15 › RN-13: the numbers to choose by, from the check pass on the option's diff. Absent when it couldn't run. */
+  metrics: OptionMetricsSchema.optional(),
 });
 
 /** Whether the agent planned the set (false: the generic fallback, and `note` says why). Absent with no set. */
@@ -66,6 +69,11 @@ export const ApprovedEditPlanSchema = z.object({
   steps: z.array(z.string()).min(1),
   answers: z.array(z.object({ question: z.string(), answer: z.string() })).optional(),
 });
+
+/** What a pick is judged on (E15 › RN-13 Option criteria): at most 12 words or phrases. */
+export const OptionCriteriaSchema = z.array(z.string()).max(12);
+export type OptionCriteria = z.infer<typeof OptionCriteriaSchema>;
+const PickCriteriaSchema = OptionCriteriaSchema;
 
 /** The element the options change: a `selection` (the overlay's), or a ready-made `context`. */
 const TargetShape = {
@@ -111,6 +119,8 @@ export const createOptionsCommand = defineCommand({
       /** The reviewed plan; `n` is then their count. */
       directions: z.array(OptionDirectionSchema).min(1).max(26).optional(),
       plan: ApprovedEditPlanSchema.optional(),
+      /** What the pick will be judged on (E15 › RN-13, set in the composer before ×3): kept with the set for the pick. */
+      criteria: PickCriteriaSchema.optional(),
     })
     .refine(hasTarget, "a selection or a context"),
   response: z.object({ variants: z.array(OptionSchema), plan: SetPlanSchema, ...UncommittedShape }),
@@ -171,6 +181,22 @@ export const continueWithOptionCommand = defineCommand({
      * changes behaviour lands as a flagged step, so a client that reads only `step` keeps working.
      */
     holdForApproval: z.boolean().optional(),
+    /**
+     * Flow-level options (#258): `true` (the session's name) or a pick name keeps the options that lost as Rejected
+     * explore drafts, with the pick's intent record beside them. Never in the working tree or a hand-off.
+     */
+    keepRejected: z.union([z.boolean(), z.string()]).optional(),
+    /** Why the picked option won. */
+    why: z.string().optional(),
+    /** Decision memory (#686, E15 › RN-13): the criteria, replacing the ones the set was made with. */
+    criteria: PickCriteriaSchema.optional(),
+    /** The votes cast (the Cloud vote), by option letter, each with an optional reason. */
+    votes: z
+      .array(z.object({ letter: z.string().regex(/^[A-Za-z]$/), who: z.string().optional(), reason: z.string().optional() }))
+      .max(100)
+      .optional(),
+    /** Why each losing option lost, by option letter (`{ "A": "too busy" }`). */
+    rejected: z.record(z.string().regex(/^[A-Za-z]$/), z.string()).optional(),
   }),
   response: z.union([
     z.object({

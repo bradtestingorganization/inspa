@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { annotateScreenshot } from "./DrawLayer.js";
-import { addMark, drawnMarks, EMPTY_DRAWING, redoMark, undoMark, type DrawnMark, type DrawState, type DrawTool, type Mark } from "./drawModel.js";
+import { addMark, drawnMarks, EMPTY_DRAWING, redoMark, undoMark, type DrawnMark, type DrawState, type DrawTool, type Mark } from "@inspa/editor";
 import type { PromptImage } from "./images.js";
 import { isInspaMessage, PROTOCOL_VERSION, type BoxesMessage } from "./protocol.js";
 

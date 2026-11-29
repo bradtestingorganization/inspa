@@ -96,8 +96,10 @@ import type {
   VariantPlan,
 } from "@inspa/core";
 import { frameworkDevServer } from "./devserver.js";
+import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
+import { pickReasons } from "./proposals-api.js";
 import { publicSession, type SessionState } from "./session-state.js";
 import { inEditRequest } from "./source-rev.js";
 
@@ -143,6 +145,16 @@ export interface VariantsApiOptions {
   /** Handoff implementation. Default: `handoff` from @inspa/core (tests pass a mock). */
   handoff?: HandoffFn;
   startDevServer?: DevServerStarter;
+  /**
+   * Option metrics (#456, E15 › RN-13): measures the built app for each option's bundle size change. Default
+   * `viteBundleMeasurer()` (Vite apps; others are left unmeasured); false: never build.
+   */
+  measureBundle?: core.BundleMeasurer | false;
+  /**
+   * The event socket (#456, E15 › RN-13): after a set is made, or an option retried, varied or combined, every option's
+   * metrics go out as `options.measured`, so the editor shows them without polling. Unset: nothing is published.
+   */
+  events?: EventBus;
   /** The design session (#208): continued options become its steps, and new options start from it. */
   session?: SessionState;
   /** Session handoff implementation (#221). Default: `handoffSession` from @inspa/core. */
@@ -264,6 +276,7 @@ function publicVariant(v: Variant) {
     ...(v.behaviourChange ? { behaviourChange: v.behaviourChange } : {}),
     ...(v.model ? { model: v.model } : {}),
     ...(v.elapsedMs !== undefined ? { elapsedMs: v.elapsedMs } : {}),
+    ...(v.metrics ? { metrics: v.metrics } : {}),
   };
 }
 
@@ -389,7 +402,21 @@ function excludeList(v: unknown): number[] {
 export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   // Dev servers for options and previews pick `next dev` or Vite per worktree (#1083).
   const opts = { ...options, startDevServer: options.startDevServer ?? frameworkDevServer() };
+  const measureBundle = options.measureBundle === false ? undefined : (options.measureBundle ?? core.viteBundleMeasurer());
   let variants: Variant[] = [];
+  /** `options.measured` (#456): the set as the options route now serves it. Advice: a refused event never fails the request. */
+  const publishMeasured = (reason: "made" | "retried" | "more" | "combined"): void => {
+    if (!options.events) return;
+    try {
+      options.events.publish({
+        type: "options.measured",
+        reason,
+        options: variants.map((v) => ({ id: v.id, letter: v.letter, ...(v.metrics ? { metrics: v.metrics } : {}) })),
+      });
+    } catch (e) {
+      console.warn(`[inspa] options.measured was not published: ${(e as Error).message}`);
+    }
+  };
   let lastPlan: VariantPlan | undefined;
   let lastPrompt = "";
   let lastUncommitted = 0;
@@ -398,6 +425,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   let lastContext: EditContext | undefined;
   /** Plan first (#736): the approved plan the live options carry out (kept for Retry / More like this). */
   let lastApproved: ApprovedPlan | undefined;
+  /** Decision memory (#686, E15 › RN-13): the criteria set in the composer before ×3, kept with the live set. */
+  let lastCriteria: string[] | undefined;
   let busy = false;
   /** Options being retried / made more like (#444), by id: they run outside `busy`. */
   const regenerating = new Map<string, "retry" | "more">();
@@ -521,6 +550,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   async function postVariants(body: Record<string, unknown>) {
     const req = readRequest(body);
     const { prompt, context } = req;
+    const { criteria } = decisionFields({ criteria: body["criteria"] });
     assertAtBase(context);
     let n = req.n;
     const slug = str(body, "slug") ?? core.slugify(prompt);
@@ -564,6 +594,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       directions: plan.directions,
       agent,
       startDevServer: opts.startDevServer,
+      ...(measureBundle ? { measureBundle } : {}),
       ...(from ? { from } : {}),
     });
     lastPlan = plan;
@@ -571,6 +602,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     lastSource = context.target;
     lastContext = context;
     lastApproved = approved;
+    lastCriteria = criteria;
+    publishMeasured("made");
     return { variants: variants.map(publicVariant), plan: publicPlan(plan), ...uncommittedField(lastUncommitted, lastFrom) };
   }
 
@@ -598,10 +631,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+        ...(measureBundle ? { measureBundle } : {}),
       });
       // Other retries may have finished meanwhile: swap in only what this run replaced.
       const fresh = new Map(r.variants.map((v) => [v.id, v]));
       variants = variants.map((v) => (r.replaced[v.id] ? fresh.get(r.replaced[v.id]!)! : v));
+      if (Object.keys(r.replaced).length) publishMeasured(mode === "retry" ? "retried" : "more");
       return { variants: variants.map(publicVariant), replaced: r.replaced, failures: r.failures, plan: publicPlan(lastPlan) };
     } finally {
       for (const x of ids) regenerating.delete(x);
@@ -629,8 +664,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+        ...(measureBundle ? { measureBundle } : {}),
       });
       variants = r.variants;
+      publishMeasured("combined");
       return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan) };
     } catch (e) {
       if (e instanceof core.CombineError) throw new HttpError(400, e.message);
@@ -658,6 +695,9 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     // the options that lost as Rejected explore drafts on `refs/inspa/explore/<session>`, never in the tree.
     const keepName = keepRejectedName(body["keepRejected"], session.name);
     const why = str(body, "why");
+    // Decision memory (#686): criteria added at the pick replace the composer's; the votes and why each loser lost.
+    const decision = decisionFields({ criteria: body["criteria"], votes: body["votes"], rejected: body["rejected"] });
+    const criteria = decision.criteria ?? lastCriteria;
     let kept: { ref: string; takes: core.KeptTake[] } | undefined;
     let keptError: string | undefined;
     try {
@@ -689,6 +729,9 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
               keepRejected: {
                 name: keepName,
                 ...(why ? { why } : {}),
+                ...(criteria?.length ? { criteria } : {}),
+                ...(decision.votes?.length ? { votes: decision.votes } : {}),
+                ...(decision.rejected ? { rejected: decision.rejected } : {}),
                 done: (k: core.KeepRejectedOptionsResult | undefined, e?: unknown) => {
                   if (k) kept = { ref: k.ref, takes: k.takes };
                   if (e !== undefined) keptError = e instanceof Error ? e.message : String(e);
@@ -725,6 +768,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       );
       variants = [];
       lastPlan = undefined;
+      lastCriteria = undefined;
       const note = await keepPickNote(session, picked, str(body, "notes"));
       return {
         ok: true,
@@ -745,6 +789,43 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     if (typeof raw === "string" && raw.trim()) return raw.trim();
     if (raw !== true) return undefined;
     return core.slugify(sessionName).slice(0, 48).replace(/-+$/, "") || "options";
+  }
+
+  /**
+   * Decision memory (#686, E15 › RN-13): `criteria`, `votes` (`[{ letter, who?, reason? }]`) and `rejected` (option
+   * letter → why it lost) of a ×3 request or pick, checked with the drafts' pick rules (`pickReasons`): strings only,
+   * one line each, capped. Option letters are taken in either case. 400 on a bad shape, so nothing is lost silently.
+   */
+  function decisionFields(raw: { criteria?: unknown; votes?: unknown; rejected?: unknown }): {
+    criteria?: string[];
+    votes?: Array<{ letter: string; who?: string; reason?: string }>;
+    rejected?: Record<string, string>;
+  } {
+    const upper = (v: unknown) =>
+      Array.isArray(v)
+        ? v.map((x) =>
+            x && typeof x === "object" && typeof (x as { letter?: unknown }).letter === "string"
+              ? { ...x, letter: (x as { letter: string }).letter.toUpperCase() }
+              : x,
+          )
+        : v;
+    const upperKeys = (v: unknown) =>
+      v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toUpperCase(), x])) : v;
+    let r;
+    try {
+      r = pickReasons({
+        ...(raw.criteria !== undefined ? { criteria: raw.criteria } : {}),
+        ...(raw.votes !== undefined ? { votes: upper(raw.votes) } : {}),
+        ...(raw.rejected !== undefined ? { rejected: upperKeys(raw.rejected) } : {}),
+      });
+    } catch (e) {
+      throw new HttpError(400, e instanceof Error ? e.message : String(e));
+    }
+    return {
+      ...(r.criteria?.length ? { criteria: [...r.criteria] } : {}),
+      ...(r.votes?.length ? { votes: r.votes.map((v) => ({ ...v })) } : {}),
+      ...(r.rejected && Object.keys(r.rejected).length ? { rejected: { ...r.rejected } } : {}),
+    };
   }
 
   /** The picked tile's notes become a session note (#335), pinned to the selected element (else the first changed file). */

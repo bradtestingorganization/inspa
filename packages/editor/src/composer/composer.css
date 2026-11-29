@@ -24,3 +24,7 @@
 .ed-sugg .ed-sprompt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The classic sheet (loaded beside the new editor) rings a focused textarea; the composer's field is ringed by its box. */
 .ed-comp :is(.v-ctext, .ed-cline) textarea:is(:focus, :focus-visible) { outline: none; box-shadow: none; border: 0; }
+/* CM-3 menus rise from the composer's left edge, above it (kit .v-cmenu: 320 px, origin bottom left). */
+.ed-cmenu { align-self: center; margin-right: min(400px, calc(100% - 344px)); }
+/* rail.css (Layers) also defines .v-kind as a 9 px glyph box; in the @ list it is the kind tag (composer.css), so undo the box. */
+.ed-cmenu .v-kind { width: auto; height: auto; border: 0; border-radius: 0; }

@@ -56,7 +56,7 @@
  *                   value, .r a removed line (each line keeps its "+" or "-", so colour is never the only sign).
  *                   .v-codefoot the line under it ("1 change this session · open in Cursor ⌘O"): muted, a <button>
  *                   or <a> in ink for the action, <kbd> its shortcut
- *   IN-15 contexts  .v-note a muted line in a section (a fixture's "Recorded from staging, 3 days ago"); .v-empty the
+ *   IN-15 contexts  .v-note a muted line in a section (a fixture's "Recorded from staging, 3 days ago"); .v-insp-empty the
  *                   pinned-open "Select anything in your app"; .v-f--multi a field that wraps (the text context's
  *                   string); .v-li rows (@inspa/kit/menu.css) sit in a .v-sec on its 14 px edge (Links out: "→ target"
  *                   and .r the source kind); .v-acts a wrapping row of kit buttons (Check in Chrome, Compare with main)
@@ -235,6 +235,7 @@ button.v-sh:hover { background: var(--fill); }
   background: var(--fill);
   color: var(--ink);
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  font-variant-numeric: tabular-nums;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -530,7 +531,7 @@ button.v-scope,
 
 /* IN-15 contexts: a muted line in a section (a fixture's provenance, a note); the empty inspector's one line */
 .v-note { margin: 0; color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); white-space: normal; }
-.v-empty { margin: 0; padding: 24px var(--pad-panel); color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); text-align: center; }
+.v-insp-empty { margin: 0; padding: 24px var(--pad-panel); color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); text-align: center; }
 /* Text context: the string itself, wrapping in a field that grows from 28 px */
 .v-f--multi { align-items: flex-start; height: auto; min-height: 28px; padding: 6px 8px; white-space: normal; }
 .v-f--multi > :is(.val, .tk) { flex: 1 1 auto; overflow: visible; white-space: normal; overflow-wrap: anywhere; }

@@ -11,14 +11,18 @@ import {
   deleteExploreDraft,
   EXPLORE_RECORD_FILE,
   ExploreDraftError,
+  checkExploreDraft,
+  exploreCopyDir,
   exploreDraftId,
   exploreRef,
   listExploreDrafts,
   makeExploreDraftReal,
+  materializeExploreDraft,
   readExploreDraft,
   readPickIntent,
   rejectedOf,
   restoreExploreDraft,
+  writeExploreDraftFiles,
 } from "./explore-drafts.js";
 import { keepRejectedOptions } from "./draft-options.js";
 import { defaultRunner, type CommandRunner } from "./handoff.js";
@@ -405,7 +409,13 @@ describe("losing options kept as explore drafts (#594)", () => {
     expect(sh(root, "diff", "--name-only", "main", res.branch)).toBe("src/Button.tsx");
     expect(sh(root, "show", `${res.branch}:src/pages/Welcome.tsx`)).toBe(welcome("Welcome").trim());
     expect(body).toContain("Get started");
-    expect(body).not.toMatch(/welcome-a|welcome-c|_picks|explore|Split layout|Stat first|rejected/i);
+    // The losers' code and places never are; the pick itself is, in the summary's Decisions section (#686, PN-10:
+    // "the PR description gets a Decisions section from the picks it contains"), which names each loser in words.
+    const decisions = body.slice(body.indexOf("## Decisions"), body.indexOf("## Design-system check"));
+    expect(decisions).toContain("Not picked: A, Stat first");
+    expect(decisions).toContain("(kept as an explore draft)");
+    expect(body.replace(decisions, "")).not.toMatch(/welcome-a|welcome-c|_picks|explore|Split layout|Stat first|rejected/i);
+    expect(body).not.toMatch(/welcome-a|welcome-c|_picks|refs\/inspa|rejected/i);
     expect(pushes.length).toBeGreaterThan(0);
     for (const args of pushes) expect(args.join(" ")).not.toContain("refs/inspa/explore");
     expect(sh(bare, "for-each-ref", "refs/inspa/explore/")).toBe("");
@@ -422,5 +432,103 @@ describe("losing options kept as explore drafts (#594)", () => {
     await expect(
       createExploreDraft(root, s.id, { intent: { asked: "x" }, files: { "A.tsx": "x" }, rejected: { pick: "p", reasons: [], votes: -1 } }),
     ).rejects.toThrow(/Not a rejected option/);
+  });
+});
+
+describe("rendering explore drafts from the ref (#721, FR-19, FR-18)", () => {
+  /** No `.inspa/` line in the project's own .gitignore: the copy must keep git status clean by itself. */
+  beforeEach(() => {
+    write(".gitignore", "");
+    sh(root, "add", ".gitignore");
+    sh(root, "commit", "--quiet", "-m", "no ignore");
+  });
+  const clean = () => sh(root, "status", "--porcelain", "--untracked-files=all");
+
+  it("copies a draft out of the ref into a git-ignored folder as deep as inspa/drafts/<id>/, git status clean", async () => {
+    const made = await createExploreDraft(root, s.id, {
+      name: "Plans",
+      intent: { asked: "make this" },
+      files: { "A.tsx": welcome("Plans"), "parts/card.css": ".card {}\n" },
+    });
+    expect(clean()).toBe("");
+    const copy = await materializeExploreDraft(root, s.id, made.id);
+    expect(copy).toMatchObject({ files: ["A.tsx", "parts/card.css"], takes: ["A"], refreshed: true });
+    expect(copy!.tree).toBe(sh(root, "rev-parse", `${exploreRef(s.id)}:plans`));
+    expect(copy!.dir).toBe(`.inspa/explore/${s.id}--plans--${copy!.tree.slice(0, 12)}`);
+    expect(copy!.record.fidelity).toBe("lo-fi");
+    expect(copy!.dir).toBe(exploreCopyDir(s.id, made.id, copy!.tree));
+    const abs = path.join(root, copy!.dir);
+    expect(readFileSync(path.join(abs, "A.tsx"), "utf8")).toBe(welcome("Plans"));
+    expect(readFileSync(path.join(abs, "parts/card.css"), "utf8")).toBe(".card {}\n");
+    expect(existsSync(path.join(abs, EXPLORE_RECORD_FILE))).toBe(false);
+    // The take's `../../../src/Button` lands on the same file from the copy as from inspa/drafts/<id>/.
+    const from = (d: string) => path.resolve(root, d, "../../../src/Button.tsx");
+    expect(from(copy!.dir)).toBe(from("inspa/drafts/plans"));
+    expect(existsSync(from(copy!.dir))).toBe(true);
+    expect(clean()).toBe("");
+    // Unchanged on the ref: not rewritten.
+    expect((await materializeExploreDraft(root, s.id, made.id))!.refreshed).toBe(false);
+  });
+
+  it("refreshes when the ref moves, and the copy goes when the draft is thrown away", async () => {
+    const made = await createExploreDraft(root, s.id, { name: "Plans", fidelity: "mid", intent: { asked: "make this" }, files: { "A.tsx": welcome("A") } });
+    const first = await materializeExploreDraft(root, s.id, made.id);
+    // Another draft on the same ref leaves this one's copy alone.
+    await createExploreDraft(root, s.id, { name: "Other", intent: { asked: "x" }, files: { "A.tsx": welcome("Other") } });
+    expect((await materializeExploreDraft(root, s.id, made.id))!.refreshed).toBe(false);
+
+    const changed = await writeExploreDraftFiles(root, s.id, made.id, { "B.tsx": welcome("B"), "A.tsx": welcome("A2") });
+    expect(changed!.files).toEqual(["A.tsx", "B.tsx"]);
+    const second = await materializeExploreDraft(root, s.id, made.id);
+    expect(second).toMatchObject({ refreshed: true, takes: ["A", "B"], files: ["A.tsx", "B.tsx"] });
+    expect(second!.record.fidelity).toBe("mid");
+    expect(second!.tree).not.toBe(first!.tree);
+    const abs = path.join(root, second!.dir);
+    expect(readFileSync(path.join(abs, "A.tsx"), "utf8")).toBe(welcome("A2"));
+    expect(readFileSync(path.join(abs, "B.tsx"), "utf8")).toBe(welcome("B"));
+    // A new folder for the new version; the old copy is gone, nothing half-written is left.
+    expect(second!.dir).not.toBe(first!.dir);
+    expect(existsSync(path.join(root, first!.dir))).toBe(false);
+    expect(readdirSync(path.dirname(abs)).filter((n) => n.startsWith(`${s.id}--plans--`))).toEqual([path.basename(abs)]);
+    expect(clean()).toBe("");
+
+    expect(await deleteExploreDraft(root, s.id, made.id)).toBe(true);
+    expect(existsSync(abs)).toBe(false);
+    expect(readdirSync(path.dirname(abs)).filter((n) => n.startsWith(`${s.id}--plans`))).toEqual([]);
+    expect(await materializeExploreDraft(root, s.id, made.id)).toBeUndefined();
+    expect(clean()).toBe("");
+  });
+
+  it("the check pass reports a draft's off-token values as proposals, with its kit's tokens counted (RN-11)", async () => {
+    write("src/tokens.css", ":root {\n  --space-4: 16px;\n}\n");
+    const onSystem = await createExploreDraft(root, s.id, {
+      name: "Kit",
+      intent: { asked: "make this" },
+      files: { "A.tsx": welcome("Kit"), "A.css": ".a { padding: var(--space-4); }\n", "kit/tokens.css": ":root {\n  --kit-gap: 12px;\n}\n" },
+    });
+    expect(await checkExploreDraft(root, s.id, onSystem.id)).toEqual({ offToken: 0, proposals: [] });
+    const off = await createExploreDraft(root, s.id, { name: "Off", intent: { asked: "make this" }, files: { "A.css": ".a {\n  color: #3a5bff;\n}\n" } });
+    const found = await checkExploreDraft(root, s.id, off.id);
+    expect(found!.offToken).toBe(1);
+    expect(found!.proposals[0]).toMatchObject({ file: "A.css", line: 2, kind: "color", value: "#3a5bff" });
+    expect(await checkExploreDraft(root, s.id, "nope")).toBeUndefined();
+    expect(clean()).toBe("?? src/tokens.css");
+  });
+
+  it("a stale copy of a draft the ref no longer holds is removed; bad ids and files are refused", async () => {
+    const made = await createExploreDraft(root, s.id, { name: "Plans", intent: { asked: "make this" }, files: { "A.tsx": welcome("A") } });
+    const copy = await materializeExploreDraft(root, s.id, made.id);
+    // Thrown away by another writer: the ref moves to an empty tree without this copy being told.
+    const empty = sh(root, "hash-object", "-t", "tree", "-w", "/dev/null");
+    sh(root, "update-ref", exploreRef(s.id), sh(root, "commit-tree", empty, "-m", "x"));
+    expect(await materializeExploreDraft(root, s.id, made.id)).toBeUndefined();
+    expect(existsSync(path.join(root, copy!.dir))).toBe(false);
+    const tree = "0123456789abcdef0123";
+    expect(() => exploreCopyDir(s.id, "../x", tree)).toThrow(ExploreDraftError);
+    expect(() => exploreCopyDir("bad/session", "plans", tree)).toThrow(ExploreDraftError);
+    expect(() => exploreCopyDir(s.id, "plans", "../..")).toThrow(ExploreDraftError);
+    expect(await writeExploreDraftFiles(root, s.id, "nope", { "B.tsx": "x" })).toBeUndefined();
+    await expect(writeExploreDraftFiles(root, s.id, made.id, { "../B.tsx": "x" })).rejects.toThrow(ExploreDraftError);
+    expect(clean()).toBe("");
   });
 });

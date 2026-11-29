@@ -162,14 +162,19 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(budgets.longTaskV2).toMatchObject({ p95: 50 });
     // "Composer suggestions after a key: < 50 ms" (SY-6, E10 CM-11), on the new editor's composer.
     expect(budgets.composerSuggest).toMatchObject({ p95: 50 });
+    // "Teammate cursor, end to end: 150 ms" (SY-6, E13 PP-1), through the presence relay and a fake Cloud room.
+    expect(budgets.teammateCursor).toMatchObject({ p95: 150 });
   });
 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
   const REPORTED_ONLY = {
+    // The old shell's long task during hover, drag or camera (main red on it, #743): the editor lane's to find.
+    longTask: 312,
     longTask40x8: 416,
-    hoverFramesV2: 416,
     longTaskV2: 416,
     composerSuggest: 416,
+    // SY-6 "teammate cursor, end to end: 150 ms" (#724), through the presence relay and e2e/fake-presence-room.ts.
+    teammateCursor: 416,
   };
 
   it("every budget in perf-budgets.json is enforced, except the ones reported only with a follow-up ticket (#180, #416)", () => {

@@ -26,7 +26,7 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
-  python3 tools/board.py reap --hours 2 --lane engine
+  python3 tools/board.py reap --hours 2 --lane engine   # also in-review tickets with no open PR (--review-hours 1)
   python3 tools/board.py status-get
   python3 tools/board.py status-lane engine --text "..."
   python3 tools/board.py create --title "..." --body "..." --lane engine --priority P2
@@ -221,6 +221,44 @@ def ticket_of_pr(pr) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def closes_ticket(pr, t: int) -> bool:
+    """Whether merging the PR closes ticket t: a closing keyword names it in the body. A part PR (`pr-open --part`)
+    has none, so its ticket stays open after it merges (#787)."""
+    return bool(re.search(rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#{t}(?!\d)", pr.get("body") or "",
+                          re.IGNORECASE))
+
+
+def mentions_ticket(pr, t: int) -> bool:
+    """The PR is for ticket t: `Ticket #t` in its body, or `#t` anywhere in its title or body (#787)."""
+    if ticket_of_pr(pr) == t:
+        return True
+    return bool(re.search(rf"#{t}(?!\d)", f"{pr.get('title') or ''}\n{pr.get('body') or ''}"))
+
+
+def part_merged(pr) -> None:
+    """After PR `pr` merged (#787): a part leaves its ticket open. If that ticket sits in in-review (a fixer's
+    `move in-review`, a hand edit) and no other open PR would close it, put it back in todo, release marker first so
+    the next claim wins over the stale one. Never raises: the merge already happened, and reap is the backstop."""
+    t = ticket_of_pr(pr)
+    if not t or closes_ticket(pr, t):
+        return
+    try:
+        i = gh("GET", R(f"issues/{t}"), ok404=True)
+        if not i or i.get("state") != "open" or "pull_request" in i:
+            return
+        ls = labels_of(i)
+        if "in-review" not in ls or ls & HOLDS:
+            return
+        if any(p["number"] != pr["number"] and ticket_of_pr(p) == t and closes_ticket(p, t) for p in prs()):
+            return
+        comment(t, f"<!-- release agent={agent_id()} -->\nBack to todo: part PR #{pr['number']} merged and the area "
+                   "is still open, with no other open PR that closes it.")
+        set_labels(t, add=["todo"], remove=["in-review", "in-progress"])
+        print(f"#{t} -> todo (part PR #{pr['number']} merged)")
+    except RuntimeError as e:
+        print(f"part-merged: #{t} left as it is, couldn't check it ({str(e)[:200]}); reap releases it later")
+
+
 def show_ticket(i) -> None:
     print(f"#{i['number']} [{', '.join(sorted(labels_of(i)))}] {i['title']}\n")
     print(i.get("body") or "")
@@ -237,20 +275,20 @@ def cmd_list(a):
         print(f"#{i['number']} P{prio_of(i)} lane:{lane_of(i)} {i['title']}")
 
 
-def last_todo_label_time(n: int) -> dt.datetime | None:
-    """When the ticket was last labelled `todo` (issue events, every page), or None if unknown."""
+def last_todo_label_time(n: int, label: str = "todo") -> dt.datetime | None:
+    """When the ticket was last labelled `label` (issue events, every page), or None if unknown."""
     latest = None
     try:
         for page in range(1, 51):
             got = gh("GET", R(f"issues/{n}/events?per_page=100&page={page}")) or []
             for e in got:
-                if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "todo":
+                if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label:
                     t = parse_time(e["created_at"])
                     latest = t if latest is None or t > latest else latest
             if len(got) < 100:
                 break
     except RuntimeError as e:
-        print(f"claim: can't read #{n}'s label events, going by markers only: {str(e)[:200]}")
+        print(f"board: can't read #{n}'s `{label}` label events, going by what else is known: {str(e)[:200]}")
         return None
     return latest
 
@@ -316,6 +354,19 @@ def cmd_comment(a):
 
 def cmd_move(a):
     status = a.status
+    # #787: a fixer runs `move <T> in-review` after fixing a part PR; a part leaves its area open, so in-review would
+    # outlive the merge and claim never hands the area out again. Its open PRs all parts: todo, as pr-open --part does.
+    if status == "in-review":
+        try:
+            mine = [p for p in prs() if ticket_of_pr(p) == a.number]
+        except RuntimeError as e:
+            mine = []
+            print(f"move: can't list open PRs, moving as asked: {str(e)[:200]}")
+        if mine and not any(closes_ticket(p, a.number) for p in mine):
+            status = "todo"
+            names = ", ".join("#" + str(p["number"]) for p in mine)
+            print(f"#{a.number}: its open PR {names} is a part, so the area "
+                  "stays in todo (as pr-open --part leaves it), not in-review")
     # #464: moving back to todo posts a release marker (before the label, so no claim lands ahead of it); without it
     # the old claim stays first and every later claim loses.
     if status == "todo":
@@ -488,7 +539,9 @@ def cmd_pr_merge(a):
         # though: that red may be its own, so it runs once more by itself first.
         last = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
         red_last = bool(last and last.get("batch") and (last["head"], last["base"]) in hist["batch_red"])
-        if hits and (len(used) < MAX_CHECKS or red_last):
+        # A green batch that main outran (stopped) gets one run more than MAX_CHECKS (#655): the remaining members
+        # are checked again together on the new main, not each merged unchecked on the budget.
+        if hits and (len(used) < MAX_CHECKS + bool(stopped) or red_last):
             dispatch_check(a.number, sha, base, why, alone=sha in hist["batch_red_heads"])
             return
         if hits:
@@ -515,6 +568,7 @@ def cmd_pr_merge(a):
     if t:
         comment(t, f"PR #{a.number} merged.")
     print(f"MERGED #{a.number}")
+    part_merged(pr)
 
 
 CONFLICT = "The PR conflicts with main. Merge origin/main into the branch, keep both sides' intent, rerun the tests."
@@ -591,9 +645,23 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
     plus every member's head, merged in PR order. Each member gets the batch's marker, so its own pr-merge joins that
     run instead of dispatching one of its own. `alone` (a head whose batch went red) runs by itself."""
     print(f"path: {why}; running check on {base} plus this PR")
+    lock = None
     try:
         tip = gh("GET", R(f"commits/{base}"))["sha"]
         mates = [] if alone else batch_mates(n, base, tip)
+        if mates:
+            # #655: only one pr-merge chooses and dispatches a batch at a time, so two never share a mate.
+            lock = take_dispatch_lock(base)
+            if lock is None:
+                print(f"#{n} runs alone: no batch without the lock")
+                mates = []
+            elif taken(n, sha, base, tip):
+                release_dispatch_lock(lock)
+                print(f"PENDING: #{n} is in a merge-check another pr-merge dispatched on {base} {tip[:7]} meanwhile; "
+                      "run pr-merge again once it is done")
+                return
+            else:
+                mates = still_free(mates, base, tip)
         batch = sorted([(n, sha)] + mates) if mates else None
         inputs = {"pr": str(n), "head": sha, "base": tip}
         if batch:
@@ -601,8 +669,16 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
                       "batch": " ".join(f"{m}:{h}" for m, h in batch), "batch_prs": ",".join(str(m) for m, _ in batch)}
         gh("POST", R(f"actions/workflows/{MERGE_CHECK}/dispatches"), {"ref": base, "inputs": inputs})
     except (RuntimeError, KeyError, TypeError) as e:
+        release_dispatch_lock(lock)
         print(f"DISPATCH_FAILED: #{n} was not checked or sent back: {str(e)[:300]}")
         return
+    try:
+        post_check_markers(n, sha, base, tip, why, batch)
+    finally:
+        release_dispatch_lock(lock)  # after the markers: the next holder's still_free reads them
+
+
+def post_check_markers(n: int, sha: str, base: str, tip: str, why: str, batch: list[tuple[int, str]] | None) -> None:
     if not batch:
         comment(n, f"<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because {why}: "
                    f"{MERGE_CHECK} merges `{sha[:7]}` onto {base} `{tip[:7]}` and runs ci.yml's `check` steps, one job "
@@ -624,6 +700,121 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
           "once it is done")
 
 
+CHECK_TITLE = re.compile(r"^merge-check #(\d+) \w+ onto \w+(?: batch ([\d,]+))?$")
+
+
+def in_flight(runs: dict, base: str) -> set[int]:
+    """The PRs named in a merge-check run on `base` that has not finished (#655): a PR in one is not a batch mate, so
+    parallel pr-merge calls do not each put it in a batch of their own."""
+    out = set()
+    for r in runs.get("workflow_runs") or []:
+        m = CHECK_TITLE.match(r.get("display_title") or "")
+        if m and r.get("head_branch") == base and r.get("status") != "completed":
+            out |= {int(m.group(1))} | {int(x) for x in (m.group(2) or "").split(",") if x}
+    return out
+
+
+def still_free(mates: list[tuple[int, str]], base: str, tip: str) -> list[tuple[int, str]]:
+    """The mates that no other pr-merge took while batch_mates looked (#655), read again just before the dispatch:
+    batch_mates reads many PRs, and a parallel pr-merge may have dispatched a run naming one of them meanwhile."""
+    if not mates:
+        return []
+    try:
+        busy = in_flight(gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100"))
+                         or {}, base)
+    except RuntimeError:
+        return []
+    out = []
+    for m, head in mates:
+        if m in busy:
+            continue
+        try:
+            k = latest_check(check_history(m), head)
+        except RuntimeError:
+            continue
+        if k and k["base"] != tip:
+            out.append((m, head))
+    return out
+
+
+DISPATCH_LOCK = re.compile(r"<!-- dispatch-lock base=(\S+) agent=(\S+) -->")
+DISPATCH_LOCK_TTL = 120  # seconds: a lock comment older than this is a pr-merge that died holding it
+DISPATCH_LOCK_WAIT = 90  # seconds a pr-merge waits for the lock before it dispatches its PR alone
+DISPATCH_LOCK_POLL = 3
+
+
+def take_dispatch_lock(base: str) -> tuple[int, int] | None:
+    """The batch-dispatch mutex (#655): (status issue, lock comment id) once this pr-merge holds it, else None.
+    Post-then-check: post a lock comment on the status issue, then hold the lock when no live lock comment for `base`
+    is older than ours (lowest comment id wins; GitHub numbers comments in order, so two posts in the same second
+    still order). Ages are on GitHub's clock (our own comment's created_at plus the time waited), not this machine's.
+    A lock older than DISPATCH_LOCK_TTL belongs to a pr-merge that died, and is ignored. Waits up to
+    DISPATCH_LOCK_WAIT; on time out, or when nothing can be read or posted, it takes back its own comment and returns
+    None, and the caller dispatches its PR alone (no mates), which can never put a mate in two runs."""
+    try:
+        s = status_issue()
+        if not s:
+            print("DISPATCH_LOCK_UNAVAILABLE: no open issue labelled company-status to hold the batch lock")
+            return None
+        mine = gh("POST", R(f"issues/{s['number']}/comments"),
+                  {"body": f"<!-- dispatch-lock base={base} agent={agent_id()} -->\npr-merge is choosing a merge-check "
+                           "batch (#655). It deletes this comment when it has dispatched."}) or {}
+        at = parse_time(mine["created_at"])
+    except (RuntimeError, KeyError, TypeError, ValueError) as e:
+        print(f"DISPATCH_LOCK_UNAVAILABLE: the batch lock comment could not be posted ({str(e)[:200]})")
+        return None
+    lock = (s["number"], mine["id"])
+    started = time.monotonic()
+    for _ in range(DISPATCH_LOCK_WAIT // DISPATCH_LOCK_POLL + 1):
+        try:
+            cs = comments(s["number"], since=now() - dt.timedelta(seconds=DISPATCH_LOCK_TTL + 600))
+        except RuntimeError:
+            cs = None
+        if cs is not None:
+            gh_now = at + dt.timedelta(seconds=time.monotonic() - started)
+            older = [c for c in cs if c.get("id", 0) < mine["id"]
+                     and (m := DISPATCH_LOCK.search(c.get("body") or "")) and m.group(1) == base
+                     and (gh_now - parse_time(c["created_at"])).total_seconds() < DISPATCH_LOCK_TTL]
+            if not older:
+                return lock
+        time.sleep(DISPATCH_LOCK_POLL)
+    release_dispatch_lock(lock)
+    print(f"DISPATCH_LOCK_BUSY: another pr-merge held the batch lock on {base} for {DISPATCH_LOCK_WAIT} s")
+    return None
+
+
+def release_dispatch_lock(lock: tuple[int, int] | None) -> None:
+    """Delete our lock comment. One that cannot be deleted expires after DISPATCH_LOCK_TTL."""
+    if not lock:
+        return
+    try:
+        gh("DELETE", R(f"issues/comments/{lock[1]}"), ok404=True)
+    except RuntimeError:
+        print(f"DISPATCH_LOCK_LEFT: lock comment {lock[1]} could not be deleted; it expires in {DISPATCH_LOCK_TTL} s")
+
+
+def taken(n: int, sha: str, base: str, tip: str) -> bool:
+    """PR n is already in a merge-check on `tip` that another pr-merge dispatched (#655): it is named in a run that
+    has not finished, or its head has a batch marker on `tip` whose run has not shown up yet (young, not lost)."""
+    try:
+        runs = gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {}
+        if n in in_flight(runs, base):
+            return True
+        k = latest_check(check_history(n), sha)
+    except RuntimeError:
+        return False
+    if not k or k["base"] != tip or not k.get("batch"):
+        return False
+    try:
+        age = (now() - parse_time(k["at"])).total_seconds() / 60
+    except (KeyError, TypeError, ValueError):
+        age = 0
+    b = k["batch"]
+    want = check_title(b[0][0], b[0][1], k["base"], b)
+    shown = any(r.get("display_title") == want and r.get("head_branch") == base for r in runs.get("workflow_runs") or [])
+    return not shown and age < LOST_MINUTES
+
+
 def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
     """The other open PRs that wait on a check now (#655), [(pr, head)], at most MAX_BATCH - 1, lowest numbers first:
     green on their own CI, their head's latest merge-check green but on an older main than `tip`, something
@@ -635,11 +826,12 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
         runs = (gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {})
     except RuntimeError:
         return []
+    busy = in_flight(runs, base)
     for p in open_prs:
         if len(out) >= MAX_BATCH - 1:
             break
         m, head = p["number"], (p.get("head") or {}).get("sha")
-        if m == n or not head or p.get("draft") or (p.get("base") or {}).get("ref") != base \
+        if m == n or m in busy or not head or p.get("draft") or (p.get("base") or {}).get("ref") != base \
                 or "changes-requested" in labels_of(p) \
                 or ((p.get("head") or {}).get("repo") or {}).get("full_name", repo()) != repo():
             continue
@@ -649,7 +841,7 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
             if not k or k["base"] == tip or head in hist["batch_red_heads"]:
                 continue
             used = [c for c in hist["checks"] if c["head"] == head and (c["head"], c["base"]) not in hist["main_red"]]
-            if len(used) >= MAX_CHECKS:
+            if len(used) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
                 continue
             want = check_title(m, k["head"], k["base"], k.get("batch")) if not k.get("batch") else \
                 check_title(k["batch"][0][0], k["batch"][0][1], k["base"], k["batch"])
@@ -660,7 +852,12 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
             note_flake(m, run)  # #675: a green rerun joining a batch before its own pr-merge judged it is still noted
             if verdict(checks_of(head))[0] != "GREEN":
                 continue
-            if not overlap_with_base(m, k["base"], base)[1]:
+            # A batch's own members' merges were checked with it: only other commits can overlap it.
+            # A batch member: what its own pr-merge's merge_batch would find, so one that will land there is left
+            # out, and one that will not (it overlaps new commits, or an earlier member that can't land) joins.
+            hits = (batch_plan(k, base, m) or (set(), ""))[0] if k.get("batch") \
+                else overlap_with_base(m, k["base"], base)[1]
+            if not hits:
                 continue  # its own pr-merge merges it as is: no run needed
         except RuntimeError:
             continue
@@ -779,12 +976,14 @@ def red_batch(n: int, sha: str, k: dict, run: dict, hist: dict) -> bool:
     return True
 
 
-def merged_shas(members: list[int]) -> dict[int, str]:
-    """{pr: its merge commit on main} for the members that have merged."""
+def merged_shas(batch: list[tuple[int, str]]) -> dict[int, str]:
+    """{pr: its merge commit on main} for the batch members that merged with the head the batch checked. One that
+    merged with another head (pushed and checked again on its own) was not checked with the batch: its merge is
+    judged like any other commit, and it counts as a member that did not land."""
     out = {}
-    for m in members:
+    for m, head in batch:
         p = gh("GET", R(f"pulls/{m}"))
-        if p.get("merged_at") or p.get("merged"):
+        if (p.get("merged_at") or p.get("merged")) and (p.get("head") or {}).get("sha", head) == head:
             out[m] = p.get("merge_commit_sha") or ""
     return out
 
@@ -809,50 +1008,91 @@ def batch_overlap(m: int, k: dict, base: str, mates: dict[int, str]) -> tuple[in
     return len(other), overlap(pr_paths(m), changed_paths(files), workspace_graph())
 
 
+def batch_block(m: int, head: str, k: dict, base: str, done: dict[int, str],
+                stopped: dict[int, tuple[set[str], str]]) -> tuple[set[str], str] | None:
+    """Why batch member m can't land as the green batch `k` checked it (#655), as (where, why), or None when it can:
+    it is open on `head` with green CI, overlaps no earlier member that did not land (`stopped`: the batch checked m
+    on top of those, so without them m was checked only if they meet nowhere), and nothing else that landed on `base`
+    since the batch's main overlaps it."""
+    pr = gh("GET", R(f"pulls/{m}"))
+    if pr.get("state") != "open" or pr["head"]["sha"] != head or verdict(checks_of(head))[0] != "GREEN":
+        return {f"#{m}"}, f"#{m}, checked in a batch, is not open on `{head[:7]}` with green CI any more"
+    if stopped:
+        mine, graph = pr_paths(m), workspace_graph()
+        for s, _ in sorted(stopped.items()):
+            hits = overlap(mine, pr_paths(s), graph)
+            if hits:
+                return hits, (f"#{s}, checked before it in its batch, did not land, and overlaps it in "
+                              f"{', '.join(sorted(hits))}")
+    behind, hits = batch_overlap(m, k, base, done)
+    if hits:
+        return hits, (f"{base} moved {behind} commit{'s' * (behind != 1)} besides its batch since the {base} its "
+                      f"batch ran on, overlapping it in {', '.join(sorted(hits))}")
+    return None
+
+
+def batch_plan(k: dict, base: str, upto: int) -> tuple[set[str], str] | None:
+    """What merge_batch would decide for member `upto` now, without merging anything (#655): batch_mates uses it so a
+    member that its own pr-merge will land from the batch is not put in a new run, and one it won't land is."""
+    done = merged_shas(k["batch"])
+    stopped: dict[int, tuple[set[str], str]] = {}
+    for m, head in k["batch"]:
+        if m in done:
+            if m == upto:
+                return None
+            continue
+        block = batch_block(m, head, k, base, done, stopped)
+        if m == upto:
+            return block
+        if block:
+            stopped[m] = block
+    return None
+
+
 def merge_batch(n: int, base: str, k: dict, run: dict) -> tuple[set[str], str] | None:
     """A green batch (#655): merge every member in its order, each pinned to the head the batch checked. Members that
-    merged already are skipped; the batch counts as their check for the rest. It stops at the first member that
-    cannot merge (closed, a new head, its own CI not green, a refused merge, or main since then overlaps it): that
-    one, and the ones after it, go through their own pr-merge. None when PR n merged (here or earlier); else (where
-    it overlaps, why) for pr-merge to judge PR n afresh, as any other overlap."""
+    merged already are skipped; the batch counts as their check for the rest. A member that can't land (batch_block:
+    closed, a new head, its own CI not green, main since then overlaps it, or it overlaps an earlier member that did
+    not land), or whose merge GitHub refuses, is skipped and goes through its own pr-merge; every later member that
+    overlaps none of those still lands. None when PR n merged (here or earlier); else (where it overlaps, why) for
+    pr-merge to judge PR n afresh, as any other overlap."""
     members = [m for m, _ in k["batch"]]
-    done = merged_shas(members)
+    done = merged_shas(k["batch"])
     names = ", ".join(f"#{m}" for m in members)
+    stopped: dict[int, tuple[set[str], str]] = {}
     for m, head in k["batch"]:
         if m in done:
             continue
-        pr = gh("GET", R(f"pulls/{m}"))
-        if pr.get("state") != "open" or pr["head"]["sha"] != head or verdict(checks_of(head))[0] != "GREEN":
-            print(f"BATCH_STOPPED: #{m} is not open on `{head[:7]}` with green CI any more; it and the PRs after it "
-                  "go through their own pr-merge")
-            return None if n in done else ({f"#{m}"}, f"#{m}, checked with it in a batch, can't land as checked")
-        behind, hits = batch_overlap(m, k, base, done)
-        if hits:
-            print(f"BATCH_STOPPED: {base} moved {behind} other commit{'s' * (behind != 1)} since the batch's main, "
-                  f"overlapping #{m} in {', '.join(sorted(hits))}; it and the PRs after it go through their own "
-                  "pr-merge")
-            if m == n:
-                return hits, (f"{base} moved {behind} commit{'s' * (behind != 1)} besides its batch since the {base} "
-                              f"its batch ran on, overlapping it in {', '.join(sorted(hits))}")
-            return None if n in done else ({f"#{m}"},
-                                           f"#{m}, checked with it in a batch, overlaps what landed on {base} since")
+        block = batch_block(m, head, k, base, done, stopped)
+        if block:
+            print(f"BATCH_STOPPED: #{m}: {block[1]}; it goes through its own pr-merge, and later members that overlap "
+                  "neither it nor main's new commits still land")
+            stopped[m] = block
+            continue
         others = ", ".join(f"#{o}" for o in members if o != m)
         try:
             res = gh("PUT", R(f"pulls/{m}/merge"), {"merge_method": "squash", "sha": head}) or {}
         except RuntimeError as e:
             print(f"MERGE_REFUSED: #{m}: {e}")
-            return None if n in done else ({f"#{m}"},
-                                           f"#{m}, checked with it in a batch, was not merged ({str(e)[:200]})")
+            stopped[m] = ({f"#{m}"}, f"#{m}, checked in a batch, was not merged ({str(e)[:200]})")
+            continue
         done[m] = res.get("sha") or ""
+        pr = gh("GET", R(f"pulls/{m}"))
         print(f"path: direct merge on {base} (checked in batch with {others})")
+        without = ""
+        if stopped:
+            left = ", ".join(f"#{s}" for s in sorted(stopped))
+            without = (f" {left} did not land with it, and it overlaps none of {'them' if len(stopped) > 1 else 'it'}, "
+                       "so the batch's run still checked it.")
         comment(m, f"<!-- merge-path -->\nChecked in batch with {others}: check on `{k['base'][:7]}` ({base}) plus "
                    f"{names}, merged in that order, was green ({run.get('html_url')}), and nothing else on {base} "
-                   "since overlaps it, so it merged.")
+                   f"since overlaps it, so it merged.{without}")
         t = ticket_of_pr(pr)
         if t:
             comment(t, f"PR #{m} merged.")
         print(f"MERGED #{m}")
-    return None
+        part_merged(pr)
+    return None if n in done else stopped.get(n)
 
 
 FLAKE_TICKET = 322  # the flaky-tests area: a merge-check red that a rerun turned green is noted there (#675)
@@ -910,6 +1150,11 @@ def note_flake(n: int, run: dict) -> None:
                           f"the PR went on as green. What failed:\n\n```\n{what}\n```")
     comment(n, f"{FLAKE_NOTED.format(run.get('id'))}\nThe rerun of {MERGE_CHECK} passed, so this PR goes on as green; "
                f"the flake is noted on #{FLAKE_TICKET}.")
+    try:  # #749: the first attempt's failing vitest names go into the flake ledger's rows too
+        import flake_ledger
+        flake_ledger.record_rerun(run)
+    except Exception as e:  # noqa: BLE001 - the ledger only reports; it never stops a merge
+        print(f"flake ledger: not updated: {str(e)[:200]}", file=sys.stderr)
 
 
 def workspace_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
@@ -1335,7 +1580,8 @@ def cmd_lock(a):
 
 
 def cmd_reap(a):
-    open_pr_tickets = {ticket_of_pr(p) for p in prs()}
+    open_prs = prs()
+    open_pr_tickets = {ticket_of_pr(p) for p in open_prs}
     for i in issues(labels="in-progress"):
         if a.lane and lane_of(i) != a.lane:
             continue
@@ -1346,6 +1592,21 @@ def cmd_reap(a):
             comment(i["number"], f"<!-- release agent={agent_id()} -->\nReaped: claimed over {a.hours} h ago with no PR.")
             set_labels(i["number"], add=["todo"], remove=["in-progress"])
             print(f"reaped #{i['number']}")
+    # #787: a ticket left in in-review with no open PR (its part PR merged, or its PR closed unmerged) is never
+    # claimed again, since claim hands out only todo. Release it once it has sat in in-review that long.
+    hours = getattr(a, "review_hours", 1)
+    for i in issues(labels="in-review"):
+        n = i["number"]
+        if (a.lane and lane_of(i) != a.lane) or labels_of(i) & HOLDS:
+            continue
+        if any(mentions_ticket(p, n) for p in open_prs):
+            continue
+        since = last_todo_label_time(n, "in-review") or parse_time(i["updated_at"])
+        if (now() - since).total_seconds() > hours * 3600:
+            comment(n, f"<!-- release agent={agent_id()} -->\nReaped: in in-review over {hours:g} h with no open PR "
+                       "(its PR merged as a part, or closed); back to todo.")
+            set_labels(n, add=["todo"], remove=["in-review", "in-progress"])
+            print(f"reaped #{n} (in-review, no open PR)")
 
 
 def cmd_status_get(a):
@@ -1463,7 +1724,7 @@ def main():
     s = sub.add_parser("pr-merge"); s.add_argument("number", type=int); s.add_argument("--minutes", type=int, default=30); s.set_defaults(f=cmd_pr_merge)
     s = sub.add_parser("pr-reject"); s.add_argument("number", type=int); s.add_argument("reason"); s.set_defaults(f=cmd_pr_reject)
     s = sub.add_parser("lock"); s.add_argument("action", choices=["acquire", "release"]); s.add_argument("--lane", choices=LANES, required=True); s.add_argument("--slot", default="1"); s.add_argument("--note"); s.set_defaults(f=cmd_lock)
-    s = sub.add_parser("reap"); s.add_argument("--hours", type=float, default=2); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_reap)
+    s = sub.add_parser("reap"); s.add_argument("--hours", type=float, default=2); s.add_argument("--review-hours", type=float, default=1, help="release in-review tickets with no open PR after this long (#787)"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_reap)
     s = sub.add_parser("status-get"); s.set_defaults(f=cmd_status_get)
     s = sub.add_parser("status-lane"); s.add_argument("lane", choices=LANES); s.add_argument("--text", required=True); s.set_defaults(f=cmd_status_lane)
     s = sub.add_parser("show"); s.add_argument("number", type=int); s.set_defaults(f=cmd_show)

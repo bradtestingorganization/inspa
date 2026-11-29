@@ -7,7 +7,7 @@
  * Coordinates are the app frame's viewport CSS pixels at the time of drawing (the draw layer sits
  * over the frame at its logical size, so zoom doesn't matter).
  */
-import type { MarkBox } from "./protocol.js";
+import type { MarkBox } from "@inspa/protocol";
 
 export interface Point {
   x: number;
@@ -255,7 +255,10 @@ export function parseMarks(v: unknown, max = Infinity): Mark[] {
     if (!raw || typeof raw !== "object") continue;
     const o = raw as Record<string, unknown>;
     if (o.kind === "pen") {
-      const points = (Array.isArray(o.points) ? (o.points as unknown[]) : []).slice(0, MAX_PEN_POINTS).map(point).filter((p): p is Point => !!p);
+      const points = (Array.isArray(o.points) ? (o.points as unknown[]) : [])
+        .slice(0, MAX_PEN_POINTS)
+        .map(point)
+        .filter((p): p is Point => !!p);
       if (points.length >= 2) out.push({ kind: "pen", points });
     } else if (o.kind === "box") {
       if (num(o.x) && num(o.y) && num(o.w) && num(o.h) && o.w >= 0 && o.h >= 0) out.push({ kind: "box", x: o.x, y: o.y, w: o.w, h: o.h });

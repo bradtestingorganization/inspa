@@ -2,22 +2,11 @@
  * Draw on the page (#734): a layer over the live screen where the designer sketches freehand
  * strokes, boxes, arrows and text notes, plus its toolbar. The marks stay on the screen until the
  * prompt is sent; with the tool off the layer lets clicks through to the app. The pure parts
- * (gestures, hit-testing, undo) are in drawModel.ts; this file also paints the marks onto the
+ * (gestures, hit-testing, undo) are in @inspa/editor's overlay/drawModel.ts; this file also paints the marks onto the
  * screenshot that goes with the prompt (`annotateScreenshot`).
  */
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import {
-  arrowFrom,
-  arrowHead,
-  badgeAt,
-  boxFrom,
-  DRAW_TOOLS,
-  MAX_NOTE_TEXT,
-  penFrom,
-  type DrawTool,
-  type Mark,
-  type Point,
-} from "./drawModel.js";
+import { arrowFrom, arrowHead, badgeAt, boxFrom, DRAW_TOOLS, MAX_NOTE_TEXT, penFrom, type DrawTool, type Mark, type Point } from "@inspa/editor";
 import { MAX_IMAGE_BYTES, type PromptImage } from "./images.js";
 
 /** The marks' colour: on purpose not a theme colour, so it reads on any app. */
@@ -233,7 +222,16 @@ export function DrawLayer(p: DrawLayerProps) {
 type Ctx2D = Pick<
   CanvasRenderingContext2D,
   "beginPath" | "moveTo" | "lineTo" | "stroke" | "strokeRect" | "fillRect" | "fillText" | "measureText" | "arc" | "fill" | "save" | "restore"
-> & { strokeStyle: unknown; fillStyle: unknown; lineWidth: number; lineCap: CanvasLineCap; lineJoin: CanvasLineJoin; font: string; textBaseline: CanvasTextBaseline; textAlign: CanvasTextAlign };
+> & {
+  strokeStyle: unknown;
+  fillStyle: unknown;
+  lineWidth: number;
+  lineCap: CanvasLineCap;
+  lineJoin: CanvasLineJoin;
+  font: string;
+  textBaseline: CanvasTextBaseline;
+  textAlign: CanvasTextAlign;
+};
 
 /** Paint the marks (with their numbers) on a 2D canvas, in the marks' own coordinates. */
 export function paintMarks(ctx: Ctx2D, marks: readonly Mark[]): void {

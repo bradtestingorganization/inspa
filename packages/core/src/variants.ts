@@ -33,7 +33,9 @@ import { outsideScope, type VariantDirection } from "./plan.js";
 import { type CombinePick, combineInstruction } from "./variants-combine.js";
 import { assertSourceAtCommit } from "./source-resolve.js";
 import type { KeepRejectedOptionsResult } from "./draft-options.js";
-import { keepRejectedVariants } from "./variants-keep.js";
+import { keepRejectedVariants, type KeepInput } from "./variants-keep.js";
+import type { OptionMetrics } from "@inspa/protocol";
+import { bundleDelta, optionMetrics, type BundleMeasurer } from "./variants-metrics.js";
 
 export interface Variant {
   /** Stable id, e.g. `blue-header-a`. */
@@ -96,6 +98,11 @@ export interface Variant {
    * carries it onto the session step, and a hand-off of the option flags it "Behaviour change". Absent: visual.
    */
   behaviourChange?: BehaviourChange;
+  /**
+   * Option metrics (#456, E15 › RN-13): on-system score, contrast and accessibility findings from the check pass on
+   * the option's diff, and the bundle size change where the app could be built. Absent when the check couldn't run.
+   */
+  metrics?: OptionMetrics;
 }
 
 export interface CreateVariantsOptions {
@@ -120,6 +127,8 @@ export interface CreateVariantsOptions {
   from?: string;
   /** Starts a dev server per worktree. Default: `npm run dev -- --port <p> --strictPort`. */
   startDevServer?: DevServerStarter;
+  /** Option metrics (#456): measures the built app, for each option's `bundleDeltaBytes`. Unset: not measured. */
+  measureBundle?: BundleMeasurer;
   /** Progress events, tagged with the variant id. */
   onEvent?: (variantId: string, event: AgentEvent) => void;
   signal?: AbortSignal;
@@ -268,6 +277,7 @@ export async function createVariants(opts: CreateVariantsOptions): Promise<Varia
     task: opts.task,
     agent: opts.agent,
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+    ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
@@ -304,6 +314,8 @@ interface BuildOptions {
   /** The prompt the commit message is made from. Default: `task.prompt`. */
   commitPrompt?: string;
   startDevServer?: DevServerStarter;
+  /** Option metrics (#456): measures the built app, for each option's `bundleDeltaBytes`. Unset: not measured. */
+  measureBundle?: BundleMeasurer;
   onEvent?: (variantId: string, event: AgentEvent) => void;
   signal?: AbortSignal;
 }
@@ -360,6 +372,8 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
     await Promise.all(made.map((m) => removeWorktree(root, m.worktree, m.branch)));
     throw e;
   }
+  // Option metrics (#456): the app's built size at the set's base commit, measured once while the agents run.
+  const baseBytes = opts.measureBundle ? (await measureBase(root, worktreesDir, slug, relRoot, head, opts.measureBundle, opts.signal)).bytes : undefined;
 
   // House rules (#1380): every option's prompt carries the project's `.inspa/rules.md`.
   const houseRules = readHouseRules(root);
@@ -389,10 +403,14 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         await git(m.worktree, ...identity, "commit", "--no-verify", "-m", message);
       }
       if (opts.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      // The option's built size is measured while its dev server starts (it builds into a temp folder, not the worktree).
+      const optionBytes = opts.measureBundle && baseBytes ? opts.measureBundle(m.appDir, opts.signal).catch(() => undefined) : undefined;
       const port = await getFreePort();
       onEvent({ type: "status", message: `Starting dev server on port ${port}` });
       const server = await start({ cwd: m.appDir, port });
       live.set(m.id, { root, branch: m.branch, worktree: m.worktree, server });
+      const bundleDeltaBytes = optionBytes ? bundleDelta(await optionBytes, await baseBytes) : undefined;
+      const metrics = report.metrics ? { ...report.metrics, ...(bundleDeltaBytes !== undefined ? { bundleDeltaBytes } : {}) } : undefined;
       return {
         id: m.id,
         letter: m.letter,
@@ -415,6 +433,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         diffs: report.diffs,
         ...(report.findings ? { findings: report.findings } : {}),
         ...(report.behaviourChange ? { behaviourChange: report.behaviourChange } : {}),
+        ...(metrics ? { metrics } : {}),
         model: agent.model ?? DEFAULT_MODEL,
         agent: agent.name,
         elapsedMs,
@@ -437,7 +456,37 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
     }
   }
   await cleanupVariants({ root, variants: failed });
+  // The base build removes its own worktree when it is done: never leave it behind.
+  await baseBytes;
   return { ok, failures };
+}
+
+/**
+ * Option metrics (#456): a detached worktree at the set's base commit (`<slug>-base`, next to the options'), whose app
+ * is measured with `measure` and then removed. The worktree is added before this returns (git locks the repo while
+ * adding); `bytes` settles once the build is done and the worktree is gone. Never rejects: undefined when unmeasured.
+ */
+async function measureBase(
+  root: string,
+  worktreesDir: string,
+  slug: string,
+  relRoot: string,
+  head: string,
+  measure: BundleMeasurer,
+  signal?: AbortSignal,
+): Promise<{ bytes: Promise<number | undefined> }> {
+  const worktree = path.join(worktreesDir, `${slug}-base`);
+  try {
+    if (existsSync(worktree)) await removeWorktree(root, worktree, undefined);
+    await git(root, "worktree", "add", "--detach", worktree, head);
+  } catch {
+    return { bytes: Promise.resolve(undefined) };
+  }
+  const appDir = relRoot ? path.join(worktree, relRoot) : worktree;
+  const bytes = measure(appDir, signal)
+    .catch(() => undefined)
+    .finally(() => removeWorktree(root, worktree, undefined).catch(() => undefined));
+  return { bytes };
 }
 
 /**
@@ -505,7 +554,14 @@ export async function describeChanges(
   direction?: VariantDirection,
   /** House rules (#1380): values they allow are not findings. */
   houseRules?: HouseRules,
-): Promise<{ files: string[]; diffs: FileDiff[]; findings?: Finding[]; behaviourChange?: BehaviourChange; outsideScope: string[] }> {
+): Promise<{
+  files: string[];
+  diffs: FileDiff[];
+  findings?: Finding[];
+  behaviourChange?: BehaviourChange;
+  metrics?: OptionMetrics;
+  outsideScope: string[];
+}> {
   let files = [...reported];
   try {
     files = [...new Set([...(await snapshotTree(appDir)).keys(), ...reported])].sort();
@@ -515,6 +571,7 @@ export async function describeChanges(
   let diffs: FileDiff[] = [];
   let findings: Finding[] | undefined;
   let behaviourChange: BehaviourChange | undefined;
+  let metrics: OptionMetrics | undefined;
   try {
     // The worktree was clean before the run, so every file's pre-edit state is HEAD: read it once
     // for both the diffs and the guardrail check (#657), not once each.
@@ -531,6 +588,20 @@ export async function describeChanges(
       contents: after,
       rules: checkRulesFor(appDir),
     }).findings;
+    try {
+      // Option metrics (#456, E15 › RN-13): the check pass on the option's change, never the agent's own numbers.
+      metrics = await optionMetrics({
+        root: appDir,
+        files,
+        before,
+        after,
+        findings,
+        ...(task.context.tokens ? { tokens: task.context.tokens } : {}),
+        ...(task.components?.length ? { components: task.components } : {}),
+      });
+    } catch {
+      metrics = undefined; // advice like the findings: never fail the variant over it
+    }
   } catch {
     // a nicety: never fail the variant over it
   }
@@ -539,6 +610,7 @@ export async function describeChanges(
     diffs,
     ...(findings ? { findings } : {}),
     ...(behaviourChange ? { behaviourChange } : {}),
+    ...(metrics ? { metrics } : {}),
     outsideScope: outsideScope(files, task.context, direction),
   };
 }
@@ -658,7 +730,17 @@ export interface ContinueOptions {
    * drafts' rule (`keepRejectedOptions`). Best effort: the pick has already happened, so a failure is
    * handed to `done`, never thrown.
    */
-  keepRejected?: { name: string; why?: string; done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void };
+  keepRejected?: {
+    name: string;
+    why?: string;
+    /** What the pick was judged on (E15 › RN-13), kept in the pick's record (#686). */
+    criteria?: string[];
+    /** The votes cast, by option letter, each with an optional reason (E15 › RN-13 "A vote"). */
+    votes?: KeepInput["votes"];
+    /** Why each losing option lost, by option letter. */
+    rejected?: Record<string, string>;
+    done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void;
+  };
 }
 
 /** `Option B (Bold)`. */
@@ -683,16 +765,22 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     throw e;
   });
   if (opts.keepRejected) {
-    const { name, why, done } = opts.keepRejected;
+    const { name, why, criteria, votes, rejected, done } = opts.keepRejected;
     let kept: KeepRejectedOptionsResult | undefined;
     let error: unknown;
     try {
-      // The losers go on the session's explore ref, never into the working tree or this step (#258).
+      // The losers go on the session's explore ref, never into the working tree or this step (#258). The pick's
+      // record carries the decision (#686): the criteria, the votes, when, and the step it made (`cp`'s, now `cur`).
       kept = await keepRejectedVariants(session.root, variant, opts.variants, {
         session: session.id,
         name,
         prompt: opts.prompt,
         ...(why ? { why } : {}),
+        ...(criteria?.length ? { criteria } : {}),
+        ...(votes?.length ? { votes } : {}),
+        ...(rejected && Object.keys(rejected).length ? { rejected } : {}),
+        at: new Date().toISOString(),
+        step: session.cur,
       });
     } catch (e) {
       error = e;
@@ -791,6 +879,8 @@ export interface RegenerateOptions {
   task: EditTask;
   agent: AgentAdapter;
   startDevServer?: DevServerStarter;
+  /** Option metrics (#456): measures the built app, for each option's `bundleDeltaBytes`. Unset: not measured. */
+  measureBundle?: BundleMeasurer;
   onEvent?: (variantId: string, event: AgentEvent) => void;
   signal?: AbortSignal;
 }
@@ -845,6 +935,7 @@ export async function regenerateVariant(opts: RegenerateOptions): Promise<Regene
     agent: opts.agent,
     ...(old.seed ? { seed: old.seed.patch } : {}),
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+    ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
@@ -896,6 +987,7 @@ export async function moreLikeVariant(opts: RegenerateOptions): Promise<Regenera
     agent: opts.agent,
     seed,
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+    ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
@@ -966,6 +1058,7 @@ export async function combineVariants(opts: CombineOptions): Promise<CombineResu
     combinedFrom: letters,
     agent: opts.agent,
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+    ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });

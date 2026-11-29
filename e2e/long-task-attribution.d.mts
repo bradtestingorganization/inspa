@@ -1,0 +1,36 @@
+// Types for e2e/long-task-attribution.mjs (#416), so the perf spec type-checks.
+/** One script of a long animation frame, copied out of the page (PerformanceScriptTiming's fields). */
+export interface LongTaskScript {
+  invoker: string;
+  invokerType: string;
+  sourceURL: string;
+  sourceFunctionName: string;
+  sourceCharPosition: number;
+  duration: number;
+  forcedStyleAndLayoutDuration: number;
+}
+/** A `longtask` or `long-animation-frame` entry over 50 ms, copied out of the page as a plain record. */
+export interface LongTaskEntry {
+  entryType: "longtask" | "long-animation-frame";
+  /** The document whose observer saw it. */
+  href: string;
+  startTime: number;
+  duration: number;
+  /** long-animation-frame only. */
+  blockingDuration?: number;
+  renderStart?: number;
+  styleAndLayoutStart?: number;
+  scripts?: LongTaskScript[];
+  /** longtask only: its first attribution's container. */
+  container?: { type: string; src: string; name: string };
+}
+export interface Attributed {
+  entry: LongTaskEntry;
+  /** For a `longtask` entry: the long animation frame it ran in, when there was one. */
+  frame?: LongTaskEntry;
+}
+export const LONG_MS: number;
+export function attributed(entries: LongTaskEntry[], value: number): Attributed | undefined;
+export function split(frame: LongTaskEntry): { script: number; styleAndLayout: number; render: number; other: number };
+export function scriptLine(s: LongTaskScript): string;
+export function attributionLine(a: Attributed, top?: number): string;

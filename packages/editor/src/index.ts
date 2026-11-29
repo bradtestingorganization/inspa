@@ -7,6 +7,8 @@ export type {
   AgentConnection,
   ConnectionsInfo,
   ContextInput,
+  DecisionLink,
+  DecisionQuery,
   EditorCommands,
   HomeDraft,
   HomeFolder,
@@ -15,9 +17,14 @@ export type {
   HomeItem,
   HomeProject,
   SettingsPatch,
+  ShareSupport,
+  SnapshotFrame,
+  SnapshotRequest,
+  SnapshotResult,
   StartKind,
 } from "./stores.js";
 export { HomeSheet } from "./home/HomeSheet.js";
+export { DecisionsPanel, decisionFilters } from "./panels/DecisionsPanel.js";
 export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
@@ -109,8 +116,31 @@ export {
   type OpenExternalOptions,
   type OpenResult,
 } from "./frames/checkInChrome.js";
+export {
+  createFramesStore,
+  DEFAULT_VIEWPORTS,
+  FRAMES_EMPTY,
+  type AppViewports,
+  type FrameCommands,
+  type FrameFacts,
+  type FramesData,
+  type FramesProp,
+  type FramesStore,
+} from "./frames/facts.js";
+export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
-export { Composer, registerCommand, type ComposerCommand, type ComposerCommands, type ComposerPrompt, type PromptTarget } from "./composer/Composer.js";
+export {
+  Composer,
+  registerCommand,
+  useComposerAnchor,
+  type ComposerCommand,
+  type ComposerCommands,
+  type ComposerPrompt,
+  type ComposerRect,
+  type Mention,
+  type MentionKind,
+  type PromptTarget,
+} from "./composer/Composer.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
 export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
 export { AppliesTo, type AppliesToProps } from "./inspector/AppliesTo.js";
@@ -152,10 +182,39 @@ export {
 } from "./inspector/fieldModel.js";
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
 export type { DesignChange, DesignWrite } from "./inspector/commands.js";
+export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
+export { PropsPanel, type PropsPanelProps } from "./inspector/Props.js";
+export { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./inspector/propsModel.js";
 export { createToastQueue, MAX_TOASTS, toast, TOAST_MS, toasts, type Toast, type ToastClock, type ToastQueue } from "./surfaces/toasts.js";
 export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
 export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
+export {
+  addMark,
+  arrowFrom,
+  arrowHead,
+  badgeAt,
+  boxFrom,
+  DRAW_TOOLS,
+  drawingChip,
+  drawnMarks,
+  drawSelection,
+  EMPTY_DRAWING,
+  isClosed,
+  markRect,
+  MAX_NOTE_TEXT,
+  MIN_DRAG,
+  parseMarks,
+  penFrom,
+  redoMark,
+  undoMark,
+  type DrawnMark,
+  type DrawState,
+  type DrawTool,
+  type Mark,
+  type Point,
+  type Rect,
+} from "./overlay/drawModel.js";
 export type { OverlayCommands, OverlayFeed, OverlayTarget } from "./overlay/commands.js";

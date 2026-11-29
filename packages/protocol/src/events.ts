@@ -4,9 +4,9 @@
  * (`GET /api/events`, upgraded), so the editor's session store is fed by events and changed only by commands.
  *
  * ## Events ({@link DaemonEventSchema}), each a `type` and its fields
- * - `run.*`: an agent run (`runId`). Typed loosely here ({@link RunSocketEventSchema}) until the run events of #314
- *   (`RunEventSchema`: `run.created`, `run.state`, `run.progress`, `run.cost`) are on main; the union then takes those
- *   in its place.
+ * - `run.*`: an agent run (`runId`), #314's {@link RunEventSchema} (`./run-events.ts`): `run.created`, `run.state`,
+ *   `run.progress`, `run.cost`, `run.question`, `run.check`. The daemon sends them from the edit stream today (core
+ *   `editRunEvents`), so the editor's run cards fold them with `applyRunEvent`.
  * - `step.added` / `step.moved`: the design session's History. A step was added (the whole step, as `GET /api/session`
  *   sends it), or the files moved to another step (undo, redo, goto, switch) and `files` changed on disk.
  * - `file.changed`: files under the project root changed, by inspa (`inspa`) or by someone else (`outside`: an editor,
@@ -18,6 +18,9 @@
  *   `./frame-snapshots.ts`).
  * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
  *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
+ * - `options.measured` (#456, E15 › RN-13): a ×3 set was made, or an option in it retried, varied or combined, and each
+ *   option's metrics from the check pass (on-system, contrast, accessibility, bundle size change) are what the options
+ *   route now serves. x3 options are not runs, so they are their own event, keyed by option id.
  *
  * ## The socket ({@link EventSocketFrameSchema}): the daemon sends, the editor only listens
  * Every event gets a `seq` (1, 2, 3, … for one daemon process, `boot`) and the time it was sent. The daemon keeps the
@@ -34,8 +37,10 @@
 import { z } from "zod";
 import { PresenceMemberSchema } from "./commands/presence.js";
 import { SessionStepSchema } from "./commands/session.js";
+import { RunEventSchema } from "./run-events.js";
 import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
 import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
+import { OptionMetricsSchema } from "./explore.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
 export const EVENT_SOCKET_PATH = "/api/events";
@@ -49,17 +54,6 @@ export const EVENT_SOCKET_TOO_SLOW = 4008;
 /** A root-relative file path. */
 const FilePath = z.string().min(1).max(1000);
 const FileList = z.array(FilePath).min(1).max(1000);
-
-// ── run.* ──
-
-/**
- * A run event, until #314's `RunEventSchema` replaces it in {@link DaemonEventSchema}: a `run.<what>` type about one
- * run (`runId`); its other fields are carried as they are.
- */
-export const RunSocketEventSchema = z.looseObject({
-  type: z.string().regex(/^run\.[a-z][a-z-]*$/),
-  runId: z.string().min(1),
-});
 
 // ── step.* ──
 
@@ -111,6 +105,24 @@ export const PresenceLeaveEventSchema = z.object({
   reason: z.enum(["closed", "timeout"]),
 });
 
+// ── options.measured ──
+
+/** One option of the set and its metrics; `metrics` is absent when the check pass couldn't run on it. */
+export const MeasuredOptionSchema = z.object({
+  id: z.string().min(1).max(500),
+  letter: z.string().min(1).max(8),
+  metrics: OptionMetricsSchema.optional(),
+});
+
+export const OptionsMeasuredEventSchema = z.object({
+  type: z.literal("options.measured"),
+  /** What made the set change: a new set, a retried option, more like one, or a combination. */
+  reason: z.enum(["made", "retried", "more", "combined"]),
+  /** Every option of the set as the options route serves it now. */
+  options: z.array(MeasuredOptionSchema).max(16),
+});
+export type OptionsMeasuredEvent = z.infer<typeof OptionsMeasuredEventSchema>;
+
 /** Every event but `run.*`, by `type`. */
 export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   StepAddedEventSchema,
@@ -123,10 +135,11 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   FrameSnapshotUpdatedEventSchema,
   FrameStatusChangedEventSchema,
   ProjectBuildChangedEventSchema,
+  OptionsMeasuredEventSchema,
 ]);
 
 /** One event the daemon sends on the event socket. */
-export const DaemonEventSchema = z.union([KnownDaemonEventSchema, RunSocketEventSchema]);
+export const DaemonEventSchema = z.union([KnownDaemonEventSchema, RunEventSchema]);
 export type DaemonEvent = z.infer<typeof DaemonEventSchema>;
 export type DaemonEventType = DaemonEvent["type"];
 

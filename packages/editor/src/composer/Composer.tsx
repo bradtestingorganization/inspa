@@ -19,11 +19,16 @@ import { flyTarget } from "../panels/geometry.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { EditorCommands } from "../stores.js";
 import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
-import { createComposerStore, PERMISSION_LABEL, type ComposerStore, type PermissionMode } from "./store.js";
+import { createComposerStore, PERMISSION_LABEL, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
+import { setComposerRect } from "./anchor.js";
+import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
+import { AgentMenu, MentionChip, MentionMenu, PlusMenu, type PlusItem } from "./menus.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
+export { useComposerAnchor, type ComposerRect } from "./anchor.js";
+export type { Mention, MentionKind } from "./mentions.js";
 
 /** One target of a prompt: a frame, or the whole screen when the chip was removed. */
 export interface PromptTarget {
@@ -39,6 +44,10 @@ export interface ComposerPrompt {
   mode: PermissionMode;
   /** CM-7: ask for three options. */
   x3: boolean;
+  /** CM-8: the agent that runs it ("claude", "codex", "cursor", or "all" for mixed options). */
+  agent: string;
+  /** CM-5: the picked mentions, sent as context. */
+  mentions: Mention[];
 }
 
 /** The host's composer commands, beside the editor's own (the host passes them in the same `commands`). */
@@ -47,6 +56,22 @@ export interface ComposerCommands {
   prompt?: (p: ComposerPrompt) => Promise<void> | void;
   /** The connected agent's name (CM-8), "Claude Code" when the host doesn't say. */
   agentName?: string;
+  /** CM-8: the connected agents' ids; left out, every agent is offered. */
+  connectedAgents?: readonly string[];
+  /** CM-8: today's agent spend against the cap, in dollars. */
+  agentSpend?: { today: number; cap: number };
+  /** CM-3c: what the host can mention (tokens, components, files, MCP resources); screens and agents are the editor's. */
+  mentionables?: () => readonly Mention[];
+  /** CM-3a / CM-6: attach a file or image (⌘U), or the files dropped on the composer. */
+  attach?: (files?: readonly File[]) => void;
+  /** CM-3a: paste the clipboard as a reference (⌘⇧V). */
+  pasteReference?: () => void;
+  /** CM-3a: a screenshot of the selection as rendered. */
+  screenshot?: () => void;
+  /** CM-3a: the connected MCP tools. */
+  mcpTools?: readonly { id: string; name: string }[];
+  /** CM-1 / CM-10: offline, prompts queue locally. */
+  offline?: boolean;
 }
 
 const MIN_INPUT = 280;
@@ -98,13 +123,30 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState(0);
+  const [right, setRight] = useState(0);
   const [busy, setBusy] = useState(0);
+  const [caret, setCaret] = useState(0);
+  // Esc on the @ list closes it for that @word (its start); typing another @ opens it again.
+  const [dismissed, setDismissed] = useState(-1);
+  const leftAt = useRef<{ at: number; first: Event } | null>(null);
 
   const canPrompt = !!commands.prompt;
   const selected = useMemo(() => targetsFor(selection, frames), [selection, frames]);
   const targets = s.targetCleared ? [] : selected;
-  const rows = useMemo(() => (s.open ? suggestions({ text: s.text, goTo: s.goTo, commands: list, frames }) : []), [s.open, s.text, s.goTo, list, frames]);
+  const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
+  const mq = atWord && atWord.start !== dismissed ? atWord : null;
+  const hostMentions = commands.mentionables;
+  const mention = useMemo(
+    () => (mq ? mentionRows(mentionables(frames, hostMentions?.() ?? []), mq.query, s.mentions) : null),
+    [mq?.query, mq?.start, frames, hostMentions, s.mentions],
+  );
+  const menu = mention ? "mention" : s.menu === "mention" ? null : s.menu;
+  const rows = useMemo(
+    () => (s.open && !mention && !menu ? suggestions({ text: s.text, goTo: s.goTo, commands: list, frames }) : []),
+    [s.open, s.text, s.goTo, list, frames, mention, menu],
+  );
   const active = activeIndex(rows, s.active, s.goTo);
+  const mentionActive = mention ? Math.min(Math.max(s.active, 0), Math.max(mention.rows.length - 1, 0)) : -1;
 
   // A new selection brings its chip back.
   useEffect(() => store.getState().setTargetCleared(false), [selection, store]);
@@ -116,7 +158,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   // ⌘K and ⌘P leave a modal sheet (SF-1) alone: focus never goes to the composer under it.
   const isHidden = useCallback(() => view.getState().chromeHidden || view.getState().sheet !== null, [view]);
   useComposerKeys(store, focus, isHidden);
-  usePlacement(wrapRef, setLeft);
+  usePlacement(wrapRef, setLeft, setRight);
+  useAnchor(wrapRef, hidden, left, right);
+  useSecondEscape(store, inputRef, leftAt);
 
   const fly = useCallback(
     (f: Frame) => {
@@ -139,7 +183,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       setBusy((n) => n + 1);
       try {
         // Several targets: one run each, sent in turn until the server-side queue (#556) lands.
-        for (const target of to) await commands.prompt({ text, target, mode: st.mode, x3: x3 || st.x3 });
+        const mentions = st.mentions;
+        for (const target of to) await commands.prompt({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st), mentions });
       } finally {
         setBusy((n) => n - 1);
         store.getState().afterRun();
@@ -169,12 +214,93 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     [store, send, fly],
   );
 
+  const pickMention = useCallback(
+    (m: Mention) => {
+      const st = store.getState();
+      const at = mentionQuery(st.text, caret);
+      st.addMention(m);
+      if (at) {
+        st.setText(dropQuery(st.text, at.start, caret));
+        setCaret(at.start);
+        requestAnimationFrame(() => inputRef.current?.setSelectionRange(at.start, at.start));
+      }
+      inputRef.current?.focus();
+    },
+    [store, caret],
+  );
+
+  const openMention = useCallback(() => {
+    const st = store.getState();
+    const t = st.text;
+    const next = t && !t.endsWith(" ") ? `${t} @` : `${t}@`;
+    st.setMenu(null);
+    st.setText(next);
+    setCaret(next.length);
+    setDismissed(-1);
+    inputRef.current?.focus();
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.length, next.length));
+  }, [store]);
+
+  // Settings › Connections (Decisions 29 Nov, Settings and agents): the host's command, else the editor's own sheet.
+  const openConnections = useCallback(() => {
+    if (commands.connections) commands.connections();
+    else view.getState().openSheet("settings", "connections");
+  }, [commands, view]);
+
+  const closeThen = (fn: () => void) => () => {
+    store.getState().setMenu(null);
+    fn();
+  };
+  // CM-3a: a row whose host command hasn't landed is left out, never shown disabled.
+  const plusItems: PlusItem[] = [];
+  if (commands.attach) plusItems.push({ id: "attach", label: "Attach file or image", key: "⌘U", run: closeThen(() => commands.attach!()) });
+  plusItems.push({ id: "context", label: "Add context from the project", key: "@", run: openMention });
+  if (commands.pasteReference) plusItems.push({ id: "paste", label: "Paste a reference", key: "⌘⇧V", run: closeThen(() => commands.pasteReference!()) });
+  if (commands.screenshot && targets.length)
+    plusItems.push({ id: "screenshot", label: "Take a screenshot of the selection", run: closeThen(() => commands.screenshot!()) });
+
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
     const el = e.currentTarget;
+    const cmd = e.metaKey || e.ctrlKey;
+    if (cmd && !e.altKey && !e.shiftKey && e.code === "KeyU" && commands.attach) {
+      e.preventDefault();
+      commands.attach();
+      return;
+    }
+    if (cmd && e.shiftKey && e.code === "KeyV" && commands.pasteReference) {
+      e.preventDefault();
+      commands.pasteReference();
+      return;
+    }
     const k = inputKey(e, s.text, el.selectionStart === 0 && el.selectionEnd === 0);
     if (!k || k === "newline") return;
     const st = store.getState();
+    if (mention && mq && (k === "up" || k === "down" || k === "send" || k === "accept" || k === "leave")) {
+      const n = mention.rows.length;
+      if (k === "leave") {
+        // Esc closes the @ list only; the @word stays as text.
+        e.preventDefault();
+        setDismissed(mq.start);
+        return;
+      }
+      if (k === "up" || k === "down") {
+        e.preventDefault();
+        if (n) st.setActive((mentionActive + (k === "up" ? n - 1 : 1)) % n);
+        return;
+      }
+      const m = mention.rows[mentionActive];
+      if (m) {
+        e.preventDefault();
+        pickMention(m);
+        return;
+      }
+    }
+    if (menu && menu !== "mention" && k === "leave") {
+      e.preventDefault();
+      st.setMenu(null);
+      return;
+    }
     switch (k) {
       case "send":
       case "send-x3":
@@ -208,12 +334,20 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       case "leave":
         e.preventDefault();
         if (st.goTo) st.setGoTo(false);
-        else el.blur();
+        else {
+          // Esc leaves with the draft kept; Esc again (now on the canvas, within a moment) clears it.
+          // This Esc still bubbles to the document: remember it, so it isn't taken for the second one.
+          leftAt.current = { at: Date.now(), first: e.nativeEvent };
+          el.blur();
+        }
         return;
       case "untarget":
         if (st.goTo) {
           e.preventDefault();
           st.setGoTo(false);
+        } else if (st.mentions.length) {
+          e.preventDefault();
+          st.removeMention(st.mentions[st.mentions.length - 1]!);
         } else if (targets.length) {
           e.preventDefault();
           st.setTargetCleared(true);
@@ -227,15 +361,85 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     if (wrapRef.current?.contains(e.relatedTarget as Node | null)) return;
     store.getState().setOpen(false);
     store.getState().setGoTo(false);
+    store.getState().setMenu(null);
   };
+
+  // CM-1 dropping a file (dashed ring, "Drop to attach"); CM-6 the drop attaches through the host.
+  const dropProps = commands.attach
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          if (!Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
+          e.preventDefault();
+          store.getState().setDropping(true);
+        },
+        onDragLeave: (e: React.DragEvent) => {
+          if (wrapRef.current?.contains(e.relatedTarget as Node | null)) return;
+          store.getState().setDropping(false);
+        },
+        onDrop: (e: React.DragEvent) => {
+          e.preventDefault();
+          store.getState().setDropping(false);
+          const files = Array.from(e.dataTransfer?.files ?? []);
+          if (files.length) commands.attach!(files);
+        },
+      }
+    : {};
 
   if (hidden) return null;
   const open = s.open;
   const hasText = s.text.trim().length > 0;
-  const agent = commands.agentName ?? "Claude Code";
+  const runsWith = promptAgent(s);
+  const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
+  const toggleMenu = (m: "plus" | "agent") => store.getState().setMenu(menu === m ? null : m);
+  // No agent connected: the picker lists every agent as not connected; each opens Connections (CM-8, "none").
+  const connected = canPrompt ? (commands.connectedAgents ?? null) : [];
+  const plusButton = (
+    <button
+      type="button"
+      className={`v-cib${menu === "plus" ? " v-cib--on" : ""}`}
+      aria-label="Add"
+      aria-expanded={menu === "plus"}
+      data-testid="composer-plus"
+      title="Attach, add context or a reference"
+      onClick={() => toggleMenu("plus")}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+  const agentButton = (
+    <button
+      type="button"
+      className={`v-mod v-mod--agent${menu === "agent" ? " v-mod--open" : ""}`}
+      aria-expanded={menu === "agent"}
+      aria-haspopup="menu"
+      data-testid="composer-agent"
+      data-agent={runsWith}
+      title="Which agent runs it"
+      onClick={() => toggleMenu("agent")}
+    >
+      <b>{canPrompt ? agent : "No agent"}</b>
+    </button>
+  );
 
   return (
-    <div className="ed-compwrap" ref={wrapRef} style={{ left }} data-testid="composer-wrap" onBlur={onBlur}>
+    <div className="ed-compwrap" ref={wrapRef} style={{ left, right }} data-testid="composer-wrap" onBlur={onBlur} {...dropProps}>
+      {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
+      {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
+      {open && menu === "agent" && (
+        <AgentMenu
+          agent={canPrompt ? s.agent : ""}
+          connected={connected}
+          spend={commands.agentSpend}
+          onPick={(id) => {
+            store.getState().setAgent(id);
+            store.getState().setMenu(null);
+            inputRef.current?.focus();
+          }}
+          onConnect={closeThen(openConnections)}
+        />
+      )}
       {open && rows.length > 0 && (
         <div className="v-sugg ed-sugg" role="listbox" id="composer-sugg" aria-label="Suggestions" data-testid="composer-sugg">
           {rows.map((row, i) => (
@@ -252,7 +456,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         </div>
       )}
       <div
-        className={`v-comp ed-comp${open ? " v-comp--open" : ""}`}
+        className={`v-comp ed-comp${open ? " v-comp--open" : ""}${s.dropping ? " v-comp--drop" : ""}`}
         data-testid="composer"
         data-open={open ? "" : undefined}
         onMouseDown={(e) => {
@@ -267,11 +471,17 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                 Go to
               </span>
             )}
+            {s.dropping && (
+              <span className="v-cdrop" data-testid="composer-drop">
+                Drop to attach
+              </span>
+            )}
             {!s.goTo && targets.length > 0 && (
               <span className="v-chip2 v-chip2--sel" data-testid="composer-target" title={targets.map((t) => t.name).join(", ")}>
                 {chipLabel(targets)}
               </span>
             )}
+            {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
             <textarea
               ref={inputRef}
               rows={1}
@@ -282,24 +492,32 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               placeholder={s.goTo ? "A screen" : placeholderFor(targets, canPrompt)}
               data-testid="composer-input"
               onFocus={() => store.getState().setOpen(true)}
-              onChange={(e) => store.getState().setText(e.target.value)}
+              onChange={(e) => {
+                const at = e.target.selectionStart ?? e.target.value.length;
+                setCaret(at);
+                // A freshly typed @ opens the list again, even where Esc closed it.
+                if (mentionQuery(e.target.value, at)?.query === "") setDismissed(-1);
+                store.getState().setText(e.target.value);
+              }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               onKeyDown={onKeyDown}
             />
             {!open && <span className="v-chint">⌘K</span>}
           </div>
           {open && !canPrompt && (
             <div className="v-cctl ed-noagent" data-testid="composer-noagent">
+              {plusButton}
+              {agentButton}
               <span className="v-chint">Commands and search work. To prompt, connect an agent.</span>
               <span className="v-csp" />
-              {commands.connections && (
-                <button type="button" className="v-mod v-mod--agent" onClick={() => commands.connections!()}>
-                  <b>Sign in to Claude</b>
-                </button>
-              )}
+              <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openConnections}>
+                <b>Sign in to Claude</b>
+              </button>
             </div>
           )}
           {open && canPrompt && (
             <div className="v-cctl" data-testid="composer-controls">
+              {plusButton}
               <button
                 type="button"
                 className={`v-mod${s.mode === "auto" ? " v-mod--auto" : ""}`}
@@ -310,9 +528,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               >
                 {PERMISSION_LABEL[s.mode]}
               </button>
-              <span className="v-mod v-mod--agent" data-testid="composer-agent">
-                <b>{agent}</b>
-              </span>
+              {agentButton}
               <button
                 type="button"
                 className={`v-mod${s.x3 ? " v-mod--on" : ""}`}
@@ -324,6 +540,11 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                 ×3
               </button>
               <span className="v-csp" />
+              {commands.offline && (
+                <span className="v-cnote" data-testid="composer-offline">
+                  Offline · prompts queue
+                </span>
+              )}
               <span className="v-chint">{busy > 0 ? "Running" : "↵ send · ⇧↵ new line · ⌘↵ ×3"}</span>
               <button
                 type="button"
@@ -399,29 +620,82 @@ function SuggestionRow({
 }
 
 /** CM-1: centred on the canvas area right of the open panel, so it never sits under it. */
-function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: number) => void) {
+function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: number) => void, setRight: (n: number) => void) {
   useLayoutEffect(() => {
     const wrap = ref.current;
     const host = wrap?.parentElement;
     if (!wrap || !host) return;
     const measure = () => {
+      const hr = host.getBoundingClientRect();
+      // The inspector (E09) on the right: the composer centres between the two panels and never sits under either.
+      const insp = host.querySelector<HTMLElement>(".ed-insp:not([data-hidden])");
+      setRight(insp ? Math.max(0, Math.round(hr.right - insp.getBoundingClientRect().left)) : 0);
       const rail = host.querySelector<HTMLElement>(".ed-rail[data-open]");
       if (!rail) return setLeft(0);
       const r = rail.getBoundingClientRect();
-      setLeft(Math.max(0, Math.round(r.right - host.getBoundingClientRect().left)));
+      setLeft(Math.max(0, Math.round(r.right - hr.left)));
     };
     measure();
     // Only the rail's open state and the window's size move it: the camera's per-frame style writes don't.
     const mo = new MutationObserver(measure);
-    mo.observe(host, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+    mo.observe(host, { subtree: true, attributes: true, attributeFilter: ["data-open", "data-hidden"] });
+    // The inspector stays mounted and hides with data-hidden (above); this catches it mounting late.
+    const kids = new MutationObserver(measure);
+    kids.observe(host, { childList: true });
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     const rail = host.querySelector(".ed-rail");
     if (ro && rail) ro.observe(rail);
     window.addEventListener("resize", measure);
     return () => {
       mo.disconnect();
+      kids.disconnect();
       ro?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [ref, setLeft]);
+  }, [ref, setLeft, setRight]);
+}
+
+/** CM-1: publishes the capsule's rect for the runs pill (RN-1, `useComposerAnchor()`). */
+function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean, left: number, right: number) {
+  useLayoutEffect(() => {
+    const comp = ref.current?.querySelector<HTMLElement>(".ed-comp");
+    const host = ref.current?.parentElement;
+    if (!comp || !host) return setComposerRect(null);
+    const write = () => {
+      const c = comp.getBoundingClientRect();
+      const h = host.getBoundingClientRect();
+      setComposerRect({ left: Math.round(c.left - h.left), top: Math.round(c.top - h.top), width: Math.round(c.width), height: Math.round(c.height) });
+    };
+    write();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(write) : null;
+    ro?.observe(comp);
+    ro?.observe(host);
+    window.addEventListener("resize", write);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", write);
+      setComposerRect(null);
+    };
+    // A panel opening moves the capsule without resizing it, so its placement re-runs this too.
+  }, [ref, hidden, left, right]);
+}
+
+/** "Esc leaves, again clears": an Esc that reaches the document soon after the composer was left clears the draft. */
+function useSecondEscape(
+  store: ComposerStore,
+  inputRef: React.RefObject<HTMLTextAreaElement | null>,
+  leftAt: React.MutableRefObject<{ at: number; first: Event } | null>,
+) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const left = leftAt.current;
+      if (e.key !== "Escape" || !left || e === left.first) return;
+      if (document.activeElement === inputRef.current) return;
+      const recent = Date.now() - left.at < 1500;
+      leftAt.current = null;
+      if (recent) store.getState().setText("");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [store, inputRef, leftAt]);
 }

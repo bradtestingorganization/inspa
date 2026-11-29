@@ -196,7 +196,15 @@ jobs:
         env:
           E2E_SHARDS: ${{ steps.plan.outputs.shards }}
           E2E_PROJECTS: ${{ steps.plan.outputs.projects }}
-        run: npx playwright test --shard=${{ matrix.shard }}/$E2E_SHARDS $E2E_PROJECTS --reporter=list
+        run: npx playwright test --shard=${{ matrix.shard }}/$E2E_SHARDS $E2E_PROJECTS --reporter=list,./e2e/flaky-reporter.mjs
+      # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outputs.run == 'true'
+        with:
+          name: flaky-e2e-${{ matrix.shard }}
+          path: flaky.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure() && steps.plan.outputs.run == 'true'
         with:
@@ -288,7 +296,15 @@ jobs:
       - if: steps.plan.outputs.run == 'true'
         run: npx playwright install --with-deps chromium
       - if: steps.plan.outputs.run == 'true'
-        run: npx playwright test --project perf --reporter=list
+        run: npx playwright test --project perf --reporter=list,./e2e/flaky-reporter.mjs
+      # #749: the tests that passed only on their retry (e2e/flaky-reporter.mjs), for tools/flake_ledger.py.
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outputs.run == 'true'
+        with:
+          name: flaky-perf
+          path: flaky.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always() && steps.plan.outputs.run == 'true'
         with:

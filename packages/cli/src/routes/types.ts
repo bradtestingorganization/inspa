@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EditRoute } from "../edit-routes.js";
+import type { EventBus } from "../event-bus.js";
 import { sendJson } from "../http.js";
 
 /** A route handler, same shape as `EditRoute`: returns true when it handled (answered) the request. */
@@ -14,6 +15,8 @@ export interface RouteContext {
   editEnabled: boolean;
   /** First-run setup status for `GET /api/setup` (#184). */
   setup?: () => unknown;
+  /** The daemon's event bus (#12), for routes that publish on the event socket (presence.*). */
+  events?: EventBus;
 }
 
 /** Builds one group of routes from the server's context. */

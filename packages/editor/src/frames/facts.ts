@@ -1,0 +1,160 @@
+/**
+ * The frame facts (#486, master doc › E04 Frames): what the host knows about each frame beyond its place on the
+ * canvas (its states, viewport, theme, status, kind and file) and the app's viewports (#453, `GET /api/app/viewports`).
+ * Like the session store it is a read-only mirror the host feeds (`mirror`); the editor reads it in slices and asks
+ * for every change through `FrameCommands`. Every field is typed now so the later frame tickets only read it.
+ *
+ * The host passes both through the editor's `frames` prop; `FramesProvider` puts them in context, and
+ * `useFrameFacts(id)`, `useAppViewports()` and `useFrameCommands()` read them.
+ */
+import { createContext, createElement, useContext, type ReactNode } from "react";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import type { FrameCommands } from "./commands.js";
+
+export type { FrameCommands } from "./commands.js";
+
+export type FrameTheme = "light" | "dark" | "system";
+export type FrameKind = "route" | "draft" | "explore" | "pinned";
+
+/** One state a frame can show (FR-3): from a fixture, or pinned (FR-10). */
+export interface FrameStateFact {
+  id: string;
+  label: string;
+  kind: "fixture" | "pinned";
+  thumbnail?: string;
+  /** How many rows (or items) the state holds, shown in mono after its name ("Data 6"). */
+  count: number;
+}
+
+/**
+ * Whether the frame can show its screen (FR-8). The shape of `@inspa/protocol`'s `FrameStatus` (frame-status.ts),
+ * kept structural here because @inspa/editor does not depend on the protocol package yet.
+ */
+export type FrameStatusFact =
+  | { kind: "live" }
+  | { kind: "loading" }
+  | { kind: "crashed"; message: string; stack?: string; source?: { file: string; line: number; column?: number } }
+  | { kind: "sign-in"; from?: string; to?: string }
+  | { kind: "snapshot"; reason: "app-stopped" | "relay-lost"; at?: string; url?: string };
+
+export interface FrameFacts {
+  states: readonly FrameStateFact[];
+  /** The state shown, or null for the live app. */
+  current: string | null;
+  /** The viewport width, in CSS px. */
+  viewport: number;
+  theme: FrameTheme;
+  status: FrameStatusFact;
+  kind: FrameKind;
+  /** A draft's file (`inspa/drafts/…`), shown in its header in place of a route (FR-9). */
+  file?: string;
+}
+
+/** One of the app's breakpoints: the `AppBreakpointSchema` shape of `app.viewports` (#441). */
+export interface AppBreakpoint {
+  name?: string;
+  width: number;
+  source: "tailwind-config" | "tailwind-theme" | "css-media" | "css-token";
+  file: string;
+}
+
+/** The app's viewports: the `AppViewportsSchema` shape of `app.viewports` (#441, #453). */
+export interface AppViewports {
+  /** Sorted by width. */
+  breakpoints: readonly AppBreakpoint[];
+  presets: readonly { name: string; width: number }[];
+  darkMode: { has: boolean; mechanism?: "class" | "attribute" | "media"; selector?: string; file?: string };
+}
+
+/** Phone 390, Tablet 834, Desktop 1440 (core's APP_VIEWPORT_PRESETS), until the host has read the app's. */
+export const DEFAULT_VIEWPORTS: AppViewports = {
+  breakpoints: [],
+  presets: [
+    { name: "Phone", width: 390 },
+    { name: "Tablet", width: 834 },
+    { name: "Desktop", width: 1440 },
+  ],
+  darkMode: { has: false },
+};
+
+/** The project's build (FR-8, `@inspa/protocol` `ProjectBuildStatus`): broken dims every frame under one banner. */
+export type BuildFact = { ok: true } | { ok: false; message: string; source?: { file: string; line: number; column?: number } };
+
+export interface FramesData {
+  /** Per frame, by the frame's id. */
+  frames: Readonly<Record<string, FrameFacts>>;
+  viewports: AppViewports;
+  build: BuildFact;
+}
+
+export interface FramesState extends FramesData {
+  /** The host's feed. Fields left out keep their value; the same values change nothing. */
+  mirror: (next: Partial<FramesData>) => void;
+}
+
+export type FramesStore = StoreApi<FramesState>;
+
+export const FRAMES_EMPTY: FramesData = { frames: {}, viewports: DEFAULT_VIEWPORTS, build: { ok: true } };
+
+export function createFramesStore(init: Partial<FramesData> = {}): FramesStore {
+  return createStore<FramesState>((set) => ({
+    ...FRAMES_EMPTY,
+    ...init,
+    mirror: (next) =>
+      set((s) => {
+        const changed: Partial<FramesData> = {};
+        if (next.viewports !== undefined && !same(next.viewports, s.viewports)) changed.viewports = next.viewports;
+        if (next.build !== undefined && !same(next.build, s.build)) changed.build = next.build;
+        if (next.frames !== undefined && !same(next.frames, s.frames)) {
+          // Keep each unchanged frame's object, so that frame's selector sees no change.
+          const frames: Record<string, FrameFacts> = {};
+          for (const [id, f] of Object.entries(next.frames)) {
+            const old = s.frames[id];
+            frames[id] = old && same(old, f) ? old : f;
+          }
+          changed.frames = frames;
+        }
+        return Object.keys(changed).length ? changed : s;
+      }),
+  }));
+}
+
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** A frame's facts, or null when the host has said nothing about it. */
+export const selectFrame = (s: FramesData, id: string): FrameFacts | null => s.frames[id] ?? null;
+
+/** What the host passes as the editor's `frames` prop. */
+export interface FramesProp {
+  store: FramesStore;
+  commands?: FrameCommands;
+}
+
+const NO_COMMANDS: FrameCommands = {};
+const FALLBACK: FramesProp = { store: createFramesStore(), commands: NO_COMMANDS };
+const FramesContext = createContext<FramesProp>(FALLBACK);
+
+export function FramesProvider({ value, children }: { value?: FramesProp | undefined; children?: ReactNode }) {
+  return createElement(FramesContext.Provider, { value: value ?? FALLBACK }, children);
+}
+
+export function useFrameFacts(id: string): FrameFacts | null {
+  return useStore(useContext(FramesContext).store, (s) => selectFrame(s, id));
+}
+
+export function useAppViewports(): AppViewports {
+  return useStore(useContext(FramesContext).store, (s) => s.viewports);
+}
+
+export function useBuildFact(): BuildFact {
+  return useStore(useContext(FramesContext).store, (s) => s.build);
+}
+
+export function useFrameCommands(): FrameCommands {
+  return useContext(FramesContext).commands ?? NO_COMMANDS;
+}

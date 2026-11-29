@@ -18,8 +18,9 @@
  * The format is in `docs/drafts.md` ("Explore drafts").
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -32,11 +33,14 @@ import {
   FIDELITIES,
 } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
+import { discoverTokens, loadConfig, parseCssTokens } from "./context.js";
+import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import { DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
 import { formatIntent, parseIntent, withPick, withTake, type IntentRecord } from "./draft-intent.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
 import { promotePrototypeSource, promotionTarget, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
 /** The ref folder explore drafts are kept under: `refs/inspa/explore/<session>`. */
@@ -301,6 +305,38 @@ export async function createExploreDraft(root: string, sessionId: string, input:
   return record!;
 }
 
+/**
+ * Add or replace files in an existing explore draft (a new take `B.tsx`, a changed stylesheet) as one change to the
+ * explore ref; its record's file list follows. Nothing on disk changes. Undefined when the session has no draft by
+ * that id.
+ */
+export async function writeExploreDraftFiles(
+  root: string,
+  sessionId: string,
+  id: string,
+  files: Readonly<Record<string, string | Uint8Array>>,
+): Promise<ExploreDraftRecord | undefined> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(id)) return undefined;
+  const entries = Object.entries(files ?? {});
+  if (entries.length === 0) throw new ExploreDraftError("bad-input", "Say which files to add to the explore draft");
+  for (const [file] of entries) if (!validDraftFile(file)) throw new ExploreDraftError("bad-input", `An explore draft can't hold ${JSON.stringify(file)}`);
+  const top = await topOf(root);
+  let record: ExploreDraftRecord | undefined;
+  await commitChange(top, ref, `inspa explore: change ${id}`, async (env, tip) => {
+    record = undefined;
+    if (!tip) return false;
+    const at = (await listTree(top, tip, id)).find((e) => e.path === `${id}/${EXPLORE_RECORD_FILE}`);
+    const current = at && parseRecord((await blob(top, at.sha)).toString("utf8"));
+    if (!current || current.id !== id) return false;
+    record = { ...current, files: [...new Set([...current.files, ...entries.map(([f]) => f)])].sort() };
+    for (const [file, data] of entries) await addBlob(top, env, `${id}/${file}`, data);
+    await addBlob(top, env, `${id}/${EXPLORE_RECORD_FILE}`, `${JSON.stringify(record, null, 2)}\n`);
+    return true;
+  });
+  return record;
+}
+
 /** The session's explore drafts, oldest first. None when it has no explore ref (or the project has no git). */
 export async function listExploreDrafts(root: string, sessionId: string): Promise<ExploreDraftRecord[]> {
   const ref = exploreRef(sessionId);
@@ -382,6 +418,144 @@ export async function readExploreDraft(root: string, sessionId: string, id: stri
   return record && record.id === id ? { record, files } : undefined;
 }
 
+// ---- rendering from the ref (FR-19) ---------------------------------------
+
+/**
+ * Where rendered explore drafts are copied, root-relative: `.inspa/explore/`, git-ignored with the rest of `.inspa/`
+ * (scratch.ts). Each copy is one folder, `.inspa/explore/<session>--<id>--<version>/`: three folders deep like
+ * `inspa/drafts/<id>/`, so a take's relative imports (`../../../src/Button`) resolve to the same files from the copy
+ * as they will once the draft is made real. `<version>` is the start of the draft's tree on the ref, so a changed
+ * draft is a new folder: the dev server (which doesn't watch `.inspa/`) never serves an old copy's module.
+ */
+export const EXPLORE_COPIES_DIR = `${SCRATCH_DIR}/explore`;
+/** Hex digits of the draft's tree in its copy's folder name. */
+const COPY_VERSION = 12;
+/** The folder a starter-kit draft carries its kit in (`kit/Button.tsx`, `kit/tokens.css`). */
+const KIT_DIR = "kit";
+
+/**
+ * Root-relative folder of an explore draft's rendered copy at `tree` (its tree on the ref),
+ * `.inspa/explore/<session>--<id>--<version>`. Throws on a bad session, id or tree.
+ */
+export function exploreCopyDir(sessionId: string, id: string, tree: string): string {
+  exploreRef(sessionId);
+  if (!isDraftName(id)) throw new ExploreDraftError("bad-input", `Not an explore draft: ${JSON.stringify(id)}`);
+  if (!/^[0-9a-f]{12,64}$/.test(tree)) throw new ExploreDraftError("bad-input", "Not a version of an explore draft");
+  return `${EXPLORE_COPIES_DIR}/${sessionId}--${id}--${tree.slice(0, COPY_VERSION)}`;
+}
+
+/** Every copy folder of one draft now on disk (absolute), any version. */
+function copiesOf(root: string, sessionId: string, id: string): string[] {
+  exploreRef(sessionId);
+  const dir = path.join(path.resolve(root), EXPLORE_COPIES_DIR);
+  if (!isDraftName(id) || !existsSync(dir)) return [];
+  const prefix = `${sessionId}--${id}--`;
+  const own = new RegExp(`^[0-9a-f]{${COPY_VERSION}}(?:\\.next-.*)?$`);
+  return readdirSync(dir)
+    .filter((n) => n.startsWith(prefix) && own.test(n.slice(prefix.length)))
+    .map((n) => path.join(dir, n));
+}
+
+export interface ExploreCopy {
+  record: ExploreDraftRecord;
+  /** Root-relative folder of the copy (`.inspa/explore/<session>--<id>--<version>`). */
+  dir: string;
+  /** Its files, draft-relative, sorted (the record left out). */
+  files: string[];
+  /** Its takes' letters, sorted (`A.tsx` → `A`). */
+  takes: string[];
+  /** The ref's tree of the draft the copy was made from: a new one means the draft changed. */
+  tree: string;
+  /** True when this call wrote the copy (the first render, or the draft changed on the ref since the last). */
+  refreshed: boolean;
+}
+
+/**
+ * Copy one explore draft out of the explore ref into `.inspa/explore/<session>--<id>--<version>/` so the drafts
+ * harness can render it. Nothing outside `.inspa/` changes, so `git status` stays clean. A copy is written (into a
+ * side folder, then renamed) only when the draft's tree on the ref moved, and the older copies are removed then, so
+ * a file dropped on the ref doesn't linger. Undefined, with any stale copy removed, when the session has no explore
+ * draft by that id.
+ */
+export async function materializeExploreDraft(root: string, sessionId: string, id: string): Promise<ExploreCopy | undefined> {
+  const found = await readExploreDraft(root, sessionId, id);
+  if (!found) {
+    await removeExploreCopy(root, sessionId, id);
+    return undefined;
+  }
+  const top = await topOf(root);
+  const tip = await tipOf(top, exploreRef(sessionId));
+  const tree = tip ? ((await gitOk(top, ["rev-parse", "--verify", "--quiet", `${tip}:${id}`])) ?? "") : "";
+  const rel = exploreCopyDir(sessionId, id, tree);
+  const abs = path.join(path.resolve(root), rel);
+  const files = [...found.files.keys()].sort();
+  const takes = files.map((f) => TAKE_FILE.exec(f)?.[1]).filter((t): t is string => !!t);
+  const stale = () =>
+    Promise.all(
+      copiesOf(root, sessionId, id)
+        .filter((d) => d !== abs)
+        .map((d) => rm(d, { recursive: true, force: true })),
+    );
+  if (existsSync(abs)) {
+    await stale();
+    return { record: found.record, dir: rel, files, takes, tree, refreshed: false };
+  }
+  await ensureScratchDir(root);
+  await mkdir(path.dirname(abs), { recursive: true });
+  const side = `${abs}.next-${process.pid}-${Date.now().toString(36)}`;
+  try {
+    for (const [file, data] of found.files) {
+      const to = path.join(side, ...file.split("/"));
+      await mkdir(path.dirname(to), { recursive: true });
+      await writeFile(to, data);
+    }
+    // Two renders at once write the same files: whichever renames second finds the copy there and drops its own.
+    await rename(side, abs).catch((e: NodeJS.ErrnoException) => {
+      if (!existsSync(abs)) throw e;
+    });
+  } finally {
+    await rm(side, { recursive: true, force: true });
+  }
+  await stale();
+  return { record: found.record, dir: rel, files, takes, tree, refreshed: true };
+}
+
+/** The check pass on an explore draft (RN-11): what it found. In a draft these are proposals, never errors. */
+export interface ExploreCheck {
+  /** Off-token values (hard-coded colours, px spacing, off-scale sizes), each in a draft-relative `file`. */
+  proposals: Finding[];
+  /** How many off-token values: 0 is a draft built only from the system. */
+  offToken: number;
+}
+
+/**
+ * Run the check pass on an explore draft's take as it is on the ref, every line counted as new, against the
+ * project's tokens plus any the draft carries in its own `kit/` stylesheets (a starter-kit draft brings its kit,
+ * which is its system: the kit's own files are not checked).
+ * Undefined when the session has no explore draft by that id.
+ */
+export async function checkExploreDraft(root: string, sessionId: string, id: string): Promise<ExploreCheck | undefined> {
+  const found = await readExploreDraft(root, sessionId, id);
+  if (!found) return undefined;
+  const after: Record<string, string> = {};
+  const tokens = [...discoverTokens(root, loadConfig(root)).tokens];
+  for (const [file, data] of found.files) {
+    const text = data.toString("utf8");
+    // The kit is the draft's design system, not its take: its tokens count, its own source isn't checked.
+    if (!file.startsWith(`${KIT_DIR}/`)) after[file] = text;
+    else if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
+  }
+  const proposals = checkDiff({ before: {}, after, tokens });
+  return { proposals, offToken: proposals.length };
+}
+
+/** Remove an explore draft's rendered copies, every version. False when there was none. */
+export async function removeExploreCopy(root: string, sessionId: string, id: string): Promise<boolean> {
+  const copies = copiesOf(root, sessionId, id);
+  await Promise.all(copies.map((d) => rm(d, { recursive: true, force: true })));
+  return copies.length > 0;
+}
+
 // ---- throwing away, and undoing it ----------------------------------------
 
 async function dropFolder(top: string, env: NodeJS.ProcessEnv, tip: string | undefined, id: string): Promise<boolean> {
@@ -399,6 +573,7 @@ export async function deleteExploreDraft(root: string, sessionId: string, id: st
   const top = await topOf(root);
   let dropped = false;
   await commitChange(top, ref, `inspa explore: delete ${id}`, async (env, tip) => (dropped = await dropFolder(top, env, tip, id)));
+  if (dropped) await removeExploreCopy(root, sessionId, id);
   return dropped;
 }
 
@@ -434,6 +609,32 @@ export async function restoreExploreDraft(root: string, sessionId: string, id: s
 // ---- Make it real -------------------------------------------------------
 
 /** Where Make it real puts an explore draft: a committed draft (the default), or its take as a page on a route. */
+/**
+ * Words in an explore draft's intent references that name the real screen a take started from (FR-19, #775): the
+ * prompt beside a screen writes it, and Make it real onto that screen reads it back to see the screen hasn't changed.
+ */
+const SEED_PREFIX = "started from screen ";
+
+/** The intent reference naming the screen a take started from, its file and its version (a sha256 of the text it started from). */
+export function parentSeedReference(route: string, file: string, version: string): string {
+  return `${SEED_PREFIX}${route} (${file}, version ${version})`;
+}
+
+/** The screen a take started from, read back from its intent references; undefined when it started elsewhere. */
+export function parentSeedOf(references: readonly string[]): { route: string; file: string; version: string } | undefined {
+  for (const r of references) {
+    const m = /^started from screen (\/\S*) \((.+), version ([0-9a-f]{7,64})\)$/.exec(r);
+    if (m) return { route: m[1]!, file: m[2]!, version: m[3]! };
+  }
+  return undefined;
+}
+
+/** The default export a take seeded from a screen with only named exports gets, so its page renders it. */
+export function seedDefaultExportLine(component: string): string {
+  return `export { ${component} as default }; // inspa: this screen's page in its explore draft`;
+}
+const SEED_DEFAULT_EXPORT = /\n?export \{ [A-Za-z0-9_]+ as default \}; \/\/ inspa: this screen's page in its explore draft\n?/;
+
 export type MakeItRealTarget =
   | { to: "draft" /** The draft folder's name; the draft's id (or the next free name after it) when left out. */; name?: string }
   | {
@@ -496,11 +697,23 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f) && !ownStyle(f) && !kitFile(f) && !otherTake(f));
     if (others.length)
       throw new ExploreDraftError("bad-input", `Explore draft "${id}" has more than its takes (${others.join(", ")}); make it real as a draft instead`);
-    const auto = promotionTarget(root, id);
+    // A draft that started from a real screen goes back onto it (FR-19, #775): it replaces that screen's file, but
+    // only while the file is still what the draft started from.
+    const seed = parentSeedOf(record.intent.references);
+    const ontoParent =
+      !!seed && target.file === undefined && target.route === undefined && record.parent?.route === seed.route && record.parent?.file === seed.file;
+    const auto = ontoParent ? { file: seed!.file, route: seed!.route } : promotionTarget(root, id);
     const page = { file: target.file ?? auto.file, route: target.route ?? auto.route };
     if (!validPromotionFile(page.file)) throw new ExploreDraftError("bad-input", `A page can't go at ${JSON.stringify(page.file)}`);
     if (!validPromotionRoute(page.route)) throw new ExploreDraftError("bad-input", `Not a route: ${JSON.stringify(page.route)}`);
-    if (existsSync(path.join(root, page.file))) throw new ExploreDraftError("taken", `${page.file} already exists`);
+    if (ontoParent) {
+      const now = existsSync(path.join(root, page.file)) ? readFileSync(path.join(root, page.file)) : undefined;
+      if (!now || createHash("sha256").update(now).digest("hex") !== seed!.version)
+        throw new ExploreDraftError(
+          "taken",
+          `The ${page.route} screen has changed since this explore draft started from it, so it can't go onto it. Make it real as a draft instead.`,
+        );
+    } else if (existsSync(path.join(root, page.file))) throw new ExploreDraftError("taken", `${page.file} already exists`);
     // The take's stylesheet goes beside the page under the page's name. A starter draft's kit goes into the app's
     // source once (P0-12, #656: `src/components/kit/`); a kit file the app already has is kept as it is.
     const moved = new Map<string, string>();
@@ -518,7 +731,8 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
       }
     }
     const from = `${DRAFTS_PATH}/${id}/${takeFile}`;
-    const own = repointOwnImports(files.get(takeFile)!.toString("utf8"), path.posix.dirname(from), moved);
+    const takeCode = files.get(takeFile)!.toString("utf8");
+    const own = repointOwnImports(ontoParent ? takeCode.replace(SEED_DEFAULT_EXPORT, "\n") : takeCode, path.posix.dirname(from), moved);
     const code = promotePrototypeSource(own, from, page.file, new Map()).code;
     writes.push({ file: page.file, data: code });
     made = { to: "route", page };

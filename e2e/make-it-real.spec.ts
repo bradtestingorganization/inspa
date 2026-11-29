@@ -1,4 +1,4 @@
-// Playwright project `make-it-real` (derived from this file, see e2e/projects.mjs): Simple's way out (#136): Simple shows "Make it real" and no "Hand off", clicking it opens the hand-off sheet in plain words (no files, no diff); Pro shows "Hand off" and no "Make it real"; the canvas bar follows the same choice; starts `inspa` itself
+// Playwright project `make-it-real` (derived from this file, see e2e/projects.mjs): Simple's way out (#136): Simple shows its own plain "Send to dev" button and no "Hand off", clicking it opens the hand-off sheet in plain words (no files, no diff); Pro shows "Hand off" and not Simple's button; the canvas bar follows the same choice; nothing that sends to a developer says "Make it real" (#722, Decisions › Words); starts `inspa` itself
 //
 // E2E with the fake agent on a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under
 // examples/). One inspector edit gives the session a change, so both ways out are enabled. Every test stands alone:
@@ -54,12 +54,12 @@ async function makeOneChange(page: Page, dir: string): Promise<void> {
   await expect(page.getByRole("status").first()).toHaveAttribute("data-state", "done", { timeout: 30_000 });
 }
 
-test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off sheet", async ({ page }, info) => {
+test("Pro leaves by Hand off, Simple by its plain Send to dev, which opens the hand-off sheet", async ({ page }, info) => {
   test.setTimeout(180_000);
   const target = newInvoice(page);
   const topbar = page.locator(".ip-topbar");
 
-  await test.step("Pro (the default): Hand off, no Make it real", async () => {
+  await test.step("Pro (the default): Hand off, not Simple's button", async () => {
     await page.goto(inspaUrl);
     await expectInApp(page, () => expect(target).toBeVisible({ timeout: 30_000 }));
     await expect(page.getByTestId("depth-switch")).toHaveAttribute("data-depth", "pro");
@@ -74,11 +74,13 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     await info.attach("topbar-pro", { body: await topbar.screenshot(), contentType: "image/png" });
   });
 
-  await test.step("Simple: Make it real, no Hand off; clicking it opens the hand-off sheet", async () => {
+  await test.step("Simple: Send to dev in plain words, no Hand off; clicking it opens the hand-off sheet", async () => {
     await page.getByTestId("depth-switch").getByRole("button", { name: "Simple" }).click();
     const real = page.getByTestId("topbar-make-it-real");
     await expect(real).toBeVisible();
-    await expect(real).toHaveText(/Make it real/);
+    // It sends to a developer, so it says Send to dev: "Make it real" only links a draft to a repo (Decisions › Words).
+    await expect(real).toHaveText(/Send to dev/);
+    await expect(topbar.getByText("Make it real")).toHaveCount(0);
     await expect(page.getByTestId("topbar-handoff")).toHaveCount(0);
     await expect(topbar.getByRole("button", { name: /^Hand off/ })).toHaveCount(0);
     // No Cloud link in this run: no "Ask a teammate" control at all.
@@ -88,12 +90,13 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     await real.click();
     const sheet = page.getByTestId("session-handoff");
     await expect(sheet).toBeVisible();
-    // The same sheet, in plain words: a Make it real heading, no file list, no diff, no branch or pull request.
-    await expect(page.getByRole("dialog", { name: "Make it real" })).toBeVisible();
-    await expect(page.getByTestId("handoff-title")).toContainText("Make 1 change real");
+    // The same sheet, in plain words: a Send to dev heading, no file list, no diff, no branch or pull request.
+    await expect(page.getByRole("dialog", { name: "Send to dev" })).toBeVisible();
+    await expect(page.getByTestId("handoff-title")).toContainText("Send 1 change to dev");
+    await expect(sheet).not.toContainText(/make it real/i);
     await expect(page.getByTestId("handoff-files")).toHaveCount(0);
     await expect(page.getByTestId("handoff-view-diff")).toHaveCount(0);
-    await expect(page.getByTestId("session-handoff-submit")).toHaveText("Make it real");
+    await expect(page.getByTestId("session-handoff-submit")).toHaveText("Send to dev");
     await expect(sheet.getByText("A developer gets every ticked change to review and build.", { exact: false })).toBeVisible();
     await expect(page.getByTestId("handoff-title")).not.toContainText(/branch|pull request|\bPR\b/i);
     // No file chips: the step's element is named plainly ("Button"), not "Button · src/…:33".
@@ -116,6 +119,10 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     await expect(page.getByTestId("handoff-title")).toContainText("Send 1 change to dev");
     await expect(page.getByTestId("handoff-files")).toContainText(rel);
     await expect(page.getByTestId("session-handoff-submit")).toHaveText("Send to dev");
+    // A repo file's note is in plain words (#722, Decisions › No git words): no branch or draft PR.
+    const note = page.getByTestId("session-handoff").getByText("A developer gets a link to every ticked change", { exact: false });
+    await expect(note).toBeVisible();
+    await expect(note).not.toContainText(/branch|\bPR\b|pull request/i);
     await info.attach("hand-off-sheet-pro", { body: await page.screenshot(), contentType: "image/png" });
     await page.keyboard.press("Escape");
   });
@@ -130,7 +137,7 @@ test("Simple's done screen says what happens next, with the machinery under Deta
     const started = await startInspa(own);
     child = started.child;
 
-    await test.step("make one change, then Make it real in Simple", async () => {
+    await test.step("make one change, then Send to dev in Simple", async () => {
       await page.goto(new URL("/?view=editor", started.url).toString());
       await expectInApp(page, () => expect(newInvoice(page)).toBeVisible({ timeout: 30_000 }));
       await makeOneChange(page, own);
