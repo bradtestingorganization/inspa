@@ -2,7 +2,8 @@
 # (refs/pull/N/merge as main was at its last push), so two PRs that are green alone can break main together (#350 and
 # #340 on 29 Nov). When main has moved since a PR's base in a package the PR touches or depends on, `board.py pr-merge`
 # dispatches this workflow instead of updating the branch: an update-branch push is a `pull_request` synchronize that
-# runs all 7 jobs of ci.yml (check, perf, e2e x4, desktop), and runners, not agents, set the pace. This is one job.
+# runs all 6 jobs of ci.yml (check, perf, e2e x4; desktop.yml too when the PR touches the shell), and runners, not
+# agents, set the pace. This is one job.
 #
 #   gh api -X POST repos/{owner}/{repo}/actions/workflows/merge-check.yml/dispatches \
 #     -f ref=main -f 'inputs[pr]=123' -f 'inputs[head]=<PR head sha>' -f 'inputs[base]=<main sha>'

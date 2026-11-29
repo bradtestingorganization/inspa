@@ -24,8 +24,14 @@ export { Row, type RowIcon, type RowLevel, type RowProps } from "./Row.js";
 export { Toast, ToastRegion, TOAST_DURATION, type ToastAction, type ToastProps, type ToastRegionProps, type ToastTone } from "./Toast.js";
 export { followOmnibarLine, OMNIBAR_LINE_VAR, type OmnibarLine } from "./omnibarLine.js";
 export {
+  APPEARANCE_LABELS,
+  APPEARANCES,
   applyStoredAppearance,
   CANVAS_TONES,
+  getAppearance,
+  getResolvedAppearance,
+  onAppearanceChange,
+  setAppearance,
   getCanvasTone,
   getResolvedTheme,
   getTheme,
@@ -33,7 +39,9 @@ export {
   setCanvasTone,
   setTheme,
   THEMES,
+  type Appearance,
   type CanvasTone,
+  type ResolvedAppearance,
   type ResolvedTheme,
   type Theme,
 } from "./appearance.js";

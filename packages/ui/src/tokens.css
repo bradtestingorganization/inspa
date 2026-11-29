@@ -14,6 +14,8 @@
  */
 /* The inspa tokens, with the Studio fonts (Instrument Sans, Instrument Serif, IBM Plex Mono) bundled offline. */
 @import "@inspa/kit/tokens.css";
+/* Neutral light (#463): the greys over the light tokens, on <html data-theme="light" data-canvas="neutral"> or .e-neutral. */
+@import "@inspa/kit/tokens-neutral.css";
 /* Geist Pixel (#743): pixel accents only, SIL OFL 1.1 (licence ships in node_modules/@fontsource/geist-pixel/LICENSE). */
 @import "@fontsource/geist-pixel/index.css";
 
@@ -247,30 +249,9 @@
   }
 }
 
-/* Neutral canvas (#216; master doc › Designer panel actions › P1-7): a grey ground behind the frames, because the
-   warm --canvas skews colour judgement. <html data-canvas="neutral"> (kit/appearance.ts) re-points --canvas only, so
-   --ip-canvas and everything behind the frames follow; paper, panels, --white and the user's frames do not change.
-   The master doc gives no hex, so the rule is: the same OKLCH lightness as that theme's warm --canvas, chroma 0
-   (R = G = B), rounded to the nearest sRGB grey.
-     light  #e9e7e0 (L 0.928)  ->  #e7e7e7 (L 0.928)
-     dark   #141311 (L 0.187)  ->  #131313 (L 0.187)
-   Kept out of the light and dark blocks (theme-force.mjs copies those), so the pinned themes are matched here: each
-   rule outranks theme-force.css's :root[data-theme] (one more attribute), whatever the import order. Present mode
-   keeps its own always-dark stage. tokens.canvas.test.ts checks the values and the rule. */
-:root[data-canvas="neutral"] {
-  --canvas: #e7e7e7;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-canvas="neutral"]:not([data-theme="light"]) {
-    --canvas: #131313;
-  }
-}
-:root[data-canvas="neutral"][data-theme="dark"] {
-  --canvas: #131313;
-}
-:root[data-canvas="neutral"][data-theme="light"] {
-  --canvas: #e7e7e7;
-}
+/* Neutral light (#463, master doc › E14 System › SY-4) replaces the canvas-only neutral tone (#216): the whole light
+   theme re-mixed to greys, in @inspa/kit/tokens-neutral.css (imported above), on <html data-theme="light"
+   data-canvas="neutral">. Dark has no neutral form, so there is no grey dark canvas any more. */
 
 /* Present mode (#331) is always dark, whatever the OS theme: a black stage that frames the app. Custom properties
    that alias another resolve where they are declared, so this inner element re-declares DS-Dark's grounds and ink
