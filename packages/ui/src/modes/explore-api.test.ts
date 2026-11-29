@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.js";
-import { EXPLORE_API_PATH, exploreApi } from "./explore-api.js";
+import { EXPLORE_API_PATH, EXPLORE_DRAFTS_API_PATH, exploreApi } from "./explore-api.js";
 
 const answer = (status: number, body: unknown) =>
   vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
@@ -54,5 +54,35 @@ describe("exploreApi (#448)", () => {
   it("rejects an answer with no design system", async () => {
     const fetchImpl = answer(200, { designSystem: { source: "elsewhere" } });
     await expect(exploreApi({ base: "", fetchImpl }).exploreDesignSystem()).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("exploreApi.listExploreDrafts (#315, FR-19)", () => {
+  const record = {
+    id: "onboarding-a",
+    parent: null,
+    intent: { asked: "Calm first screen", references: [] },
+    fidelity: "lo-fi",
+    createdAt: "2026-11-29T22:00:00Z",
+    files: ["A.tsx"],
+    rejected: { pick: "onboarding", option: "A", won: "B", reasons: ["too busy"] },
+  };
+
+  it("GETs /api/explore-drafts and returns the records, rejected blocks kept", async () => {
+    const fetchImpl = answer(200, { drafts: [record] });
+    const drafts = await exploreApi({ base: "http://127.0.0.1:1", fetchImpl }).listExploreDrafts();
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(`http://127.0.0.1:1${EXPLORE_DRAFTS_API_PATH}`);
+    expect(EXPLORE_DRAFTS_API_PATH).toBe("/api/explore-drafts");
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.rejected).toEqual({ pick: "onboarding", option: "A", won: "B", reasons: ["too busy"] });
+  });
+
+  it("rejects an answer with no drafts, or the server's error", async () => {
+    await expect(exploreApi({ base: "", fetchImpl: answer(200, { nope: [] }) }).listExploreDrafts()).rejects.toBeInstanceOf(ApiError);
+    const err = await exploreApi({ base: "", fetchImpl: answer(409, { ok: false, error: "no session" }) })
+      .listExploreDrafts()
+      .catch((e: unknown) => e);
+    expect((err as ApiError).status).toBe(409);
+    expect((err as ApiError).message).toBe("no session");
   });
 });

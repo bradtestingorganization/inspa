@@ -7,7 +7,20 @@ export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
 export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags, useFileDepth, useShipsCode } from "./DepthSwitch.js";
 export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
 export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";
-export { EXPLORE_API_PATH, exploreApi } from "./explore-api.js";
+export {
+  DRAFT_NAME_MAX,
+  REJECTED_LABEL,
+  REJECTED_OPACITY,
+  draftFrames,
+  exploreDraftFrame,
+  harnessSrc,
+  metricWords,
+  rejectedChip,
+  screenDraftFrame,
+  shownDraftFrames,
+} from "./draftFrames.js";
+export type { DraftFrame, DraftFramesInput, RejectedChip } from "./draftFrames.js";
+export { EXPLORE_API_PATH, EXPLORE_DRAFTS_API_PATH, exploreApi } from "./explore-api.js";
 export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
 export {
   EXPORT_API_PATH,
