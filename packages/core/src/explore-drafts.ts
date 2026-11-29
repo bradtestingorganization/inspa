@@ -19,7 +19,7 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -37,6 +37,7 @@ import { formatIntent, parseIntent, withPick, withTake, type IntentRecord } from
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
 import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
 import { promotePrototypeSource, promotionTarget, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
 /** The ref folder explore drafts are kept under: `refs/inspa/explore/<session>`. */
@@ -294,6 +295,38 @@ export async function createExploreDraft(root: string, sessionId: string, input:
   return record!;
 }
 
+/**
+ * Add or replace files in an existing explore draft (a new take `B.tsx`, a changed stylesheet) as one change to the
+ * explore ref; its record's file list follows. Nothing on disk changes. Undefined when the session has no draft by
+ * that id.
+ */
+export async function writeExploreDraftFiles(
+  root: string,
+  sessionId: string,
+  id: string,
+  files: Readonly<Record<string, string | Uint8Array>>,
+): Promise<ExploreDraftRecord | undefined> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(id)) return undefined;
+  const entries = Object.entries(files ?? {});
+  if (entries.length === 0) throw new ExploreDraftError("bad-input", "Say which files to add to the explore draft");
+  for (const [file] of entries) if (!validDraftFile(file)) throw new ExploreDraftError("bad-input", `An explore draft can't hold ${JSON.stringify(file)}`);
+  const top = await topOf(root);
+  let record: ExploreDraftRecord | undefined;
+  await commitChange(top, ref, `inspa explore: change ${id}`, async (env, tip) => {
+    record = undefined;
+    if (!tip) return false;
+    const at = (await listTree(top, tip, id)).find((e) => e.path === `${id}/${EXPLORE_RECORD_FILE}`);
+    const current = at && parseRecord((await blob(top, at.sha)).toString("utf8"));
+    if (!current || current.id !== id) return false;
+    record = { ...current, files: [...new Set([...current.files, ...entries.map(([f]) => f)])].sort() };
+    for (const [file, data] of entries) await addBlob(top, env, `${id}/${file}`, data);
+    await addBlob(top, env, `${id}/${EXPLORE_RECORD_FILE}`, `${JSON.stringify(record, null, 2)}\n`);
+    return true;
+  });
+  return record;
+}
+
 /** The session's explore drafts, oldest first. None when it has no explore ref (or the project has no git). */
 export async function listExploreDrafts(root: string, sessionId: string): Promise<ExploreDraftRecord[]> {
   const ref = exploreRef(sessionId);
@@ -375,6 +408,88 @@ export async function readExploreDraft(root: string, sessionId: string, id: stri
   return record && record.id === id ? { record, files } : undefined;
 }
 
+// ---- rendering from the ref (FR-19) ---------------------------------------
+
+/**
+ * Where rendered explore drafts are copied, root-relative: `.inspa/explore/`, git-ignored with the rest of `.inspa/`
+ * (scratch.ts). Each copy is one folder, `.inspa/explore/<session>--<id>/`: three folders deep like
+ * `inspa/drafts/<id>/`, so a take's relative imports (`../../../src/Button`) resolve to the same files from the copy
+ * as they will once the draft is made real.
+ */
+export const EXPLORE_COPIES_DIR = `${SCRATCH_DIR}/explore`;
+/** The stamp beside each copy (`<session>--<id>.tree`): the ref's tree of that draft when it was copied. */
+const COPY_STAMP = ".tree";
+
+/** Root-relative folder of an explore draft's rendered copy, `.inspa/explore/<session>--<id>`. Throws on a bad session or id. */
+export function exploreCopyDir(sessionId: string, id: string): string {
+  exploreRef(sessionId);
+  if (!isDraftName(id)) throw new ExploreDraftError("bad-input", `Not an explore draft: ${JSON.stringify(id)}`);
+  return `${EXPLORE_COPIES_DIR}/${sessionId}--${id}`;
+}
+
+export interface ExploreCopy {
+  record: ExploreDraftRecord;
+  /** Root-relative folder of the copy (`.inspa/explore/<session>--<id>`). */
+  dir: string;
+  /** Its files, draft-relative, sorted (the record left out). */
+  files: string[];
+  /** Its takes' letters, sorted (`A.tsx` → `A`). */
+  takes: string[];
+  /** The ref's tree of the draft the copy was made from: a new one means the draft changed. */
+  tree: string;
+  /** True when this call wrote the copy (the first render, or the draft changed on the ref since the last). */
+  refreshed: boolean;
+}
+
+/**
+ * Copy one explore draft out of the explore ref into `.inspa/explore/<session>--<id>/` so the drafts harness can
+ * render it. Nothing outside `.inspa/` changes, so `git status` stays clean. The copy is rewritten whole (into a side
+ * folder, then swapped in) only when the draft's tree on the ref moved, so a file dropped on the ref doesn't linger.
+ * Undefined, with any stale copy removed, when the session has no explore draft by that id.
+ */
+export async function materializeExploreDraft(root: string, sessionId: string, id: string): Promise<ExploreCopy | undefined> {
+  const rel = exploreCopyDir(sessionId, id);
+  const found = await readExploreDraft(root, sessionId, id);
+  if (!found) {
+    await removeExploreCopy(root, sessionId, id);
+    return undefined;
+  }
+  const top = await topOf(root);
+  const tip = await tipOf(top, exploreRef(sessionId));
+  const tree = tip ? ((await gitOk(top, ["rev-parse", "--verify", "--quiet", `${tip}:${id}`])) ?? "") : "";
+  const abs = path.join(path.resolve(root), rel);
+  const stamp = `${abs}${COPY_STAMP}`;
+  const files = [...found.files.keys()].sort();
+  const takes = files.map((f) => TAKE_FILE.exec(f)?.[1]).filter((t): t is string => !!t);
+  const current = existsSync(abs) && existsSync(stamp) ? (await readFile(stamp, "utf8")).trim() : undefined;
+  if (tree && current === tree) return { record: found.record, dir: rel, files, takes, tree, refreshed: false };
+  await ensureScratchDir(root);
+  await mkdir(path.dirname(abs), { recursive: true });
+  const side = `${abs}.next-${process.pid}-${Date.now().toString(36)}`;
+  try {
+    for (const [file, data] of found.files) {
+      const to = path.join(side, ...file.split("/"));
+      await mkdir(path.dirname(to), { recursive: true });
+      await writeFile(to, data);
+    }
+    await rm(abs, { recursive: true, force: true });
+    await rename(side, abs);
+  } finally {
+    await rm(side, { recursive: true, force: true });
+  }
+  await writeFile(stamp, `${tree}\n`, "utf8");
+  return { record: found.record, dir: rel, files, takes, tree, refreshed: true };
+}
+
+/** Remove an explore draft's rendered copy and its stamp. False when there was none. */
+export async function removeExploreCopy(root: string, sessionId: string, id: string): Promise<boolean> {
+  const abs = path.join(path.resolve(root), exploreCopyDir(sessionId, id));
+  const had = existsSync(abs) || existsSync(`${abs}${COPY_STAMP}`);
+  await rm(abs, { recursive: true, force: true });
+  await rm(`${abs}${COPY_STAMP}`, { force: true });
+  return had;
+}
+
 // ---- throwing away, and undoing it ----------------------------------------
 
 async function dropFolder(top: string, env: NodeJS.ProcessEnv, tip: string | undefined, id: string): Promise<boolean> {
@@ -392,6 +507,7 @@ export async function deleteExploreDraft(root: string, sessionId: string, id: st
   const top = await topOf(root);
   let dropped = false;
   await commitChange(top, ref, `inspa explore: delete ${id}`, async (env, tip) => (dropped = await dropFolder(top, env, tip, id)));
+  if (dropped) await removeExploreCopy(root, sessionId, id);
   return dropped;
 }
 
