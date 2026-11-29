@@ -275,7 +275,16 @@ export function installCapture(win: Window): Capture {
     let hook = w.__REACT_DEVTOOLS_GLOBAL_HOOK__;
     if (!hook) {
       // The least a renderer needs to talk to a hook (the DevTools extension's, when installed, is there first).
+      // A hook that lists its `renderers` also answers `getFiberRoots`, as the DevTools hook does: app
+      // code that walks the renderers calls it (react-router-devtools, in epic-stack, #622).
+      // runtime-source/stamper.ts `createHook` makes the same hook; keep the two in step.
       const renderers = new Map<number, unknown>();
+      const roots = new Map<number, Set<unknown>>();
+      const getFiberRoots = (id: number): Set<unknown> => {
+        let set = roots.get(id);
+        if (!set) roots.set(id, (set = new Set()));
+        return set;
+      };
       let nextId = 0;
       hook = {
         renderers,
@@ -285,8 +294,18 @@ export function installCapture(win: Window): Capture {
           renderers.set(id, renderer);
           return id;
         },
+        getFiberRoots,
         onScheduleFiberRoot() {},
-        onCommitFiberRoot() {},
+        onCommitFiberRoot(id: number, root: unknown) {
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const element = (root as any)?.current?.memoizedState?.element;
+            if (element == null) getFiberRoots(id).delete(root);
+            else getFiberRoots(id).add(root);
+          } catch {
+            // a root of another shape: not listed
+          }
+        },
         onCommitFiberUnmount() {},
         onPostCommitFiberRoot() {},
       };

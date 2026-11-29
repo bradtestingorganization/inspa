@@ -91,9 +91,20 @@ const isElement = (v: unknown): v is Element => typeof v === "object" && v !== n
 /**
  * The least a React renderer needs from the DevTools hook to report its commits. Only made when
  * the page has no hook yet (with the DevTools extension, the extension's hook is there first).
+ *
+ * It lists its `renderers`, so it also answers `getFiberRoots(rendererID)` with that renderer's
+ * mounted roots, as the DevTools hook does: app code that walks the renderers calls it, and without
+ * it the page breaks (react-router-devtools, in epic-stack, #622). The early script's hook
+ * (./react19/capture.ts) is the same; keep the two in step.
  */
 function createHook(): DevToolsHook {
   const renderers = new Map<number, unknown>();
+  const roots = new Map<number, Set<unknown>>();
+  const getFiberRoots = (id: number): Set<unknown> => {
+    let set = roots.get(id);
+    if (!set) roots.set(id, (set = new Set()));
+    return set;
+  };
   let nextId = 0;
   return {
     renderers,
@@ -103,8 +114,17 @@ function createHook(): DevToolsHook {
       renderers.set(id, renderer);
       return id;
     },
+    getFiberRoots,
     onScheduleFiberRoot() {},
-    onCommitFiberRoot() {},
+    onCommitFiberRoot(id: unknown, root: unknown) {
+      try {
+        const element = (root as { current?: { memoizedState?: { element?: unknown } | null } } | null)?.current?.memoizedState?.element;
+        if (element == null) getFiberRoots(id as number).delete(root);
+        else getFiberRoots(id as number).add(root);
+      } catch {
+        // a root of another shape: not listed
+      }
+    },
     onCommitFiberUnmount() {},
     onPostCommitFiberRoot() {},
   };

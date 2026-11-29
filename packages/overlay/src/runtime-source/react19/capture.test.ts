@@ -58,6 +58,7 @@ describe("installCapture", () => {
     expect(win.__INSPA_R19__).toBe(api);
     expect(api.via).toBeNull();
     expect(typeof win[HOOK]?.inject).toBe("function");
+    expect((win[HOOK] as unknown as { getFiberRoots(id: number): Set<unknown> }).getFiberRoots(1).size).toBe(0);
 
     // It works there too: wrap a runtime, make an element, look it up by its props.
     const runtime = { jsxDEV: (type: unknown, config: Props) => ({ type, props: config }) };
@@ -101,6 +102,32 @@ describe("installCapture", () => {
     api.wrap(runtime, "again");
     expect(runtime.jsxDEV).toBe(wrapped);
     expect(api.via).toBe("vite");
+  });
+
+  it("its hook answers getFiberRoots with each renderer's mounted roots, as the DevTools hook does (#622)", () => {
+    const { win, lib, container, render } = page();
+    const hook = win[HOOK] as unknown as { renderers: Map<number, unknown>; getFiberRoots(id: number): Set<{ containerInfo?: unknown }> };
+    render(lib.React.createElement("p", null, "hi"));
+    // What react-router-devtools does on every navigation (epic-stack): walk the renderers, ask each for its roots.
+    const ids = [...hook.renderers.keys()];
+    expect(ids).toHaveLength(1);
+    const roots = hook.getFiberRoots(ids[0]!);
+    expect([...roots].map((root) => root.containerInfo)).toEqual([container]);
+    expect(hook.getFiberRoots(ids[0]!)).toBe(roots);
+    // A second root of the same renderer is listed beside the first, and leaves when it unmounts.
+    const other = document.createElement("div");
+    document.body.append(other);
+    containers.push(other);
+    const second = lib.client.createRoot(other);
+    lib.ReactDOM.flushSync(() => second.render(lib.React.createElement("p", null, "there")));
+    expect([...roots].map((root) => root.containerInfo)).toEqual([container, other]);
+    lib.ReactDOM.flushSync(() => second.unmount());
+    expect([...roots].map((root) => root.containerInfo)).toEqual([container]);
+    expect(hook.getFiberRoots(99).size).toBe(0);
+    // Roots of another shape are never listed, and never throw.
+    const onCommit = (win[HOOK] as unknown as { onCommitFiberRoot(id: number, root: unknown): void }).onCommitFiberRoot;
+    for (const odd of [null, undefined, 3, {}, { current: null }]) expect(() => onCommit(ids[0]!, odd)).not.toThrow();
+    expect(roots.size).toBe(1);
   });
 
   it("never throws on a runtime, a renderer or a window of another shape", () => {
