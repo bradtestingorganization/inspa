@@ -238,7 +238,15 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       {open && rows.length > 0 && (
         <div className="v-sugg ed-sugg" role="listbox" id="composer-sugg" aria-label="Suggestions" data-testid="composer-sugg">
           {rows.map((row, i) => (
-            <SuggestionRow key={rowKey(row)} row={row} on={i === active} canPrompt={canPrompt} agent={agent} onPick={() => pick(row)} />
+            <SuggestionRow
+              key={rowKey(row)}
+              id={`composer-row-${i}`}
+              row={row}
+              on={i === active}
+              canPrompt={canPrompt}
+              agent={agent}
+              onPick={() => pick(row)}
+            />
           ))}
         </div>
       )}
@@ -269,7 +277,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               value={s.text}
               aria-label="Composer"
               aria-controls={rows.length ? "composer-sugg" : undefined}
-              aria-expanded={rows.length > 0}
+              aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
               placeholder={s.goTo ? "A screen" : placeholderFor(targets, canPrompt)}
               data-testid="composer-input"
               onFocus={() => store.getState().setOpen(true)}
@@ -340,8 +348,23 @@ function rowKey(row: Suggestion): string {
   return row.kind === "command" ? `c:${row.command.name}` : row.kind === "place" ? `p:${row.frame.id}` : "prompt";
 }
 
-function SuggestionRow({ row, on, canPrompt, agent, onPick }: { row: Suggestion; on: boolean; canPrompt: boolean; agent: string; onPick: () => void }) {
+function SuggestionRow({
+  id,
+  row,
+  on,
+  canPrompt,
+  agent,
+  onPick,
+}: {
+  id: string;
+  row: Suggestion;
+  on: boolean;
+  canPrompt: boolean;
+  agent: string;
+  onPick: () => void;
+}) {
   const props = {
+    id,
     role: "option" as const,
     "aria-selected": on,
     className: `v-li${on ? " v-li--on" : ""}`,
