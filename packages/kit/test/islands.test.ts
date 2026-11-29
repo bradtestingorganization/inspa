@@ -102,6 +102,47 @@ describe("@inspa/kit editor islands (#313)", () => {
     expect(decl(rule(".e-sheet-h h2"), "font-size")).toBe("18px");
   });
 
+  it("sheet sizes (E12 SF-1, #462): medium 720 centred up to 80% tall, large 48 px from every edge, full the whole window", () => {
+    const md = rule(".e-sheet--md");
+    expect(decl(md, "width")).toBe("720px");
+    expect(decl(md, "max-height")).toBe("80%");
+    // Centred by inset and auto margins, so the rise keeps the transform to itself.
+    expect(decl(md, "inset")).toBe("0");
+    expect(decl(md, "margin")).toBe("auto");
+    expect(decl(md, "height")).toBe("fit-content");
+    expect(md).not.toMatch(/transform|translate/);
+    expect(decl(rule(".e-sheet--lg"), "inset")).toBe("48px");
+    const full = rule(".e-sheet--full");
+    expect(decl(full, "inset")).toBe("0");
+    expect(decl(full, "border-radius")).toBe("0");
+  });
+
+  it("sheet anatomy (SF-1): a 56 px header with title and one-line subtitle, a body that scrolls, a footer with the action on the right", () => {
+    const h = rule(":is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) > .e-sheet-h");
+    expect(decl(h, "box-sizing")).toBe("border-box");
+    expect(decl(h, "height")).toBe("56px");
+    expect(decl(h, "flex")).toBe("none");
+    // The E00 header itself keeps its box (packages/editor uses it).
+    expect(decl(rule(".e-sheet-h"), "padding")).toBe("16px 20px");
+    const sub = rule(":is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) .e-sheet-h .sub");
+    expect(decl(sub, "color")).toBe("var(--muted)");
+    expect(decl(sub, "white-space")).toBe("nowrap");
+    expect(decl(sub, "text-overflow")).toBe("ellipsis");
+    // Title (24) and subtitle line (17) fit inside the 56 px header with its 1 px rule.
+    expect(decl(rule(".e-sheet-h h2"), "line-height")).toBe("24px");
+    expect(decl(sub, "line-height")).toBe("var(--lh-small)");
+    const lhSmall = Number(tokens.match(/--lh-small:\s*(\d+)px;/)?.[1]);
+    expect(24 + lhSmall).toBeLessThanOrEqual(56 - 1);
+    const b = rule(".e-sheet-b");
+    expect(decl(b, "overflow")).toBe("auto");
+    expect(decl(b, "min-height")).toBe("0");
+    expect(decl(b, "flex")).toBe("1 1 auto");
+    const f = rule(".e-sheet-f");
+    expect(decl(f, "justify-content")).toBe("flex-end");
+    expect(decl(f, "border-top")).toBe("1px solid var(--line)");
+    expect(decl(f, "flex")).toBe("none");
+  });
+
   it("uses only the inspa tokens: no literal colour anywhere", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/\b(?:rgba?|hsla?)\(\s*\d/);

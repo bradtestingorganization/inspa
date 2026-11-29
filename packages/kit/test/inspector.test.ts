@@ -79,10 +79,12 @@ function parse(c: string): Rgba {
 }
 const over = (fg: Rgba, bg: Rgba): Rgba => [0, 1, 2].map((i) => fg[i]! * fg[3] + bg[i]! * (1 - fg[3])).concat(1) as Rgba;
 const lum = ([r, g, b]: Rgba) =>
-  [r, g, b].map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  [r, g, b]
+    .map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    })
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
 const contrast = (a: Rgba, b: Rgba) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
@@ -124,9 +126,7 @@ describe("@inspa/kit inspector (#313)", () => {
     it("IN-1 motion: slides 8 px in and fades over 220 ms ease-out, leaves in 140 ms ease-exit, only with motion allowed", () => {
       expect(decl(rule(".v-insp:is([data-hidden], [data-starting-style], [data-ending-style])"), "transform")).toBe("translateX(8px)");
       expect(decl(rule(".v-insp:is([data-hidden], [data-starting-style], [data-ending-style])"), "opacity")).toBe("0");
-      expect(decl(rule(".v-insp", noPref), "transition")).toBe(
-        "transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out), visibility 0s",
-      );
+      expect(decl(rule(".v-insp", noPref), "transition")).toBe("transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out), visibility 0s");
       expect(decl(rule(".v-insp:is([data-hidden], [data-ending-style])", noPref), "transition")).toBe(
         "transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit), visibility 0s var(--dur-2)",
       );
@@ -262,9 +262,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(lightSheet).toMatch(/--focus-ring:\s*0 0 0 1px var\(--paper\), 0 0 0 3px var\(--sel\);/);
       expect(px(".v-f--warn", "box-shadow")).toBe("inset 0 0 0 1px var(--warn)");
       expect(px(".v-f--warn .u", "color")).toBe("var(--warn-text)");
-      expect(px(".v-f--warn:is(.v-f--focus, :focus-visible, :has(> :focus-visible))", "box-shadow")).toBe(
-        `inset 0 0 0 1px var(--warn), ${ring}`,
-      );
+      expect(px(".v-f--warn:is(.v-f--focus, :focus-visible, :has(> :focus-visible))", "box-shadow")).toBe(`inset 0 0 0 1px var(--warn), ${ring}`);
       expect(px(".v-f--mixed", "color")).toBe("var(--muted)");
     });
 
@@ -327,9 +325,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(more, "font")).toBe("var(--fw-semibold) 10px / 1 var(--mono)");
       expect(decl(more, "color")).toBe("var(--muted)");
       expect(px(":is(.v-blast, .e-blast) > :is(button, a):focus-visible", "box-shadow")).toBe(`inset 0 0 0 1px var(--line-strong), ${ring}`);
-      expect(px(":is(.v-blast, .e-blast) > :is(button, a):is(.hit, [data-hit]):focus-visible", "box-shadow")).toBe(
-        `inset 0 0 0 1.5px var(--note), ${ring}`,
-      );
+      expect(px(":is(.v-blast, .e-blast) > :is(button, a):is(.hit, [data-hit]):focus-visible", "box-shadow")).toBe(`inset 0 0 0 1.5px var(--note), ${ring}`);
       expect(raw).toMatch(/\.e-blast\s+the same part as \.v-blast/);
       // --white is the one colour dark leaves alone: the thumbnails stand for the user's app.
       expect(darkSheet).not.toMatch(/--white:/);
@@ -361,8 +357,8 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(px(".v-tokpick .o.dim", "color")).toBe("var(--muted)");
       expect(px(".v-tokpick .sep", "background")).toBe("var(--line)");
       expect(px(".v-tokpick .sep", "height")).toBe("1px");
-      // No E12 surface defined here: that's #418's.
-      expect(css).not.toMatch(/\.v-(?:menu|li|pop|ib)\b/);
+      // No E12 surface defined here: that's #418's. A .v-li row may only be placed in a section (#520), not drawn.
+      expect(css.replace(".v-sec > .v-li {", "")).not.toMatch(/\.v-(?:menu|li|pop|ib)\b/);
     });
 
     it("IN-14 states: the current token on the fill in 600; hover and the keyboard's highlight on fill-hover; inset ring", () => {
@@ -387,6 +383,156 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(en, "text-overflow")).toBe("ellipsis");
       expect(px(".e-token .v", "flex")).toBe("none");
       expect(raw).toMatch(/never a bare text node/);
+    });
+  });
+
+  describe("v2 sections, Code tab and contexts (E09 IN-5 to IN-10, IN-12, IN-15; #520)", () => {
+    const tgOn = '.v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked])';
+
+    it("IN-6 Layout direction: 24 px icon items with a 14 px icon on the .v-iseg track, the current one on paper", () => {
+      const i = rule(".v-iseg--icons > *");
+      expect(decl(i, "height")).toBe("24px");
+      expect(decl(i, "min-width")).toBe("24px");
+      const svg = rule(".v-iseg--icons > * > svg");
+      expect(decl(svg, "width")).toBe("14px");
+      expect(decl(svg, "height")).toBe("14px");
+      // The current item is the track's own: paper and sh-1 (E09's .ico.on).
+      expect(px(segOn, "background")).toBe("var(--paper)");
+      expect(px(segOn, "box-shadow")).toBe("var(--sh-1)");
+    });
+
+    it("IN-5 toggle: the kit Switch's 28 x 16 track and 12 px thumb, pushed right in a 28 px field row; ink when on", () => {
+      expect(px(".v-f", "height")).toBe("28px");
+      expect(px('.v-f--toggle > :is(.v-tg, [role="switch"])', "margin-left")).toBe("auto");
+      const t = rule(".v-tg");
+      expect(decl(t, "width")).toBe("28px");
+      expect(decl(t, "height")).toBe("16px");
+      expect(decl(t, "border-radius")).toBe("var(--r-pill)");
+      expect(decl(t, "background")).toBe("var(--line-strong)");
+      expect(decl(t, "flex")).toBe("none");
+      const th = rule(".v-tg::after");
+      expect(decl(th, "width")).toBe("12px");
+      expect(decl(th, "height")).toBe("12px");
+      expect(decl(th, "background")).toBe("var(--paper)");
+      expect(px(tgOn, "background")).toBe("var(--ink)");
+      expect(px(`${tgOn}::after`, "right")).toBe("2px");
+      // Hover changes the track in the same frame; on the row too, since the row is the hit target.
+      expect(px(".v-tg:hover, .v-f--toggle:hover > .v-tg", "background")).toBe("var(--muted)");
+      expect(px(`${tgOn}:hover, .v-f--toggle:hover > ${tgOn}`, "background")).toBe("var(--ink-2)");
+      // On, the paper thumb stands out on the ink track in both themes.
+      for (const theme of ["light", "dark"] as const) expect(ratio("--paper", "--ink", theme), theme).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("IN-5 read-only field: muted, and hovering it keeps the rest fill (no hover)", () => {
+      expect(px('.v-f:is(.v-f--ro, [aria-readonly="true"])', "color")).toBe("var(--muted)");
+      expect(px(':is(label, button).v-f:is(.v-f--ro, [aria-readonly="true"]):hover', "background")).toBe("var(--fill)");
+      expect(px(".v-f", "background")).toBe("var(--fill)");
+      // It comes after the field's hover rule at the same specificity, so it wins.
+      expect(css.indexOf(":is(label, button).v-f:is(.v-f--ro")).toBeGreaterThan(css.indexOf(":is(label, button).v-f:hover:not("));
+    });
+
+    it("IN-5 enum and + variant: the enum's chevron is .u (documented); + variant is a small button in the header's .n", () => {
+      expect(raw).toMatch(/an enum is a \.v-f with its value and a "▾" in \.u/);
+      const n = rule(".v-sh button.n");
+      expect(decl(n, "height")).toBe("20px");
+      expect(decl(n, "color")).toBe("var(--muted)");
+      expect(decl(n, "background")).toBe("none");
+      expect(decl(n, "border")).toBe("0");
+      expect(decl(n, "margin")).toBe("-2px -6px -2px auto");
+      expect(px(".v-sh button.n:hover", "background")).toBe("var(--fill)");
+      expect(px(".v-sh button.n:hover", "color")).toBe("var(--ink)");
+      expect(px(".v-sh button.n:active", "background")).toBe("var(--fill-hover)");
+    });
+
+    it("IN-9 mixed swatch: 14 px, split on the diagonal from two inline values, beside a muted Mixed field", () => {
+      expect(px(".v-sw", "width")).toBe("14px");
+      expect(px(".v-sw", "height")).toBe("14px");
+      expect(px(".v-sw--mixed", "background")).toBe("linear-gradient(135deg, var(--v-sw-a, var(--fill)) 50%, var(--v-sw-b, var(--fill-on)) 50%)");
+      expect(px(".v-f--mixed", "color")).toBe("var(--muted)");
+    });
+
+    it("IN-10 folded section: a header with aria-expanded=false hides everything but itself; no new class", () => {
+      expect(px('.v-sec:has(> .v-sh[aria-expanded="false"]) > :not(.v-sh)', "display")).toBe("none");
+      expect(px("button.v-sh:hover", "background")).toBe("var(--fill)");
+      // The editor's base :where(button) rule centres and caps buttons: the header stays on the left, the full width.
+      expect(px("button.v-sh", "justify-content")).toBe("flex-start");
+      expect(px("button.v-sh", "max-width")).toBe("none");
+      expect(css).not.toMatch(/\.v-sec--fold|\.v-fold/);
+    });
+
+    it("IN-12 code block: 8 px radius, mono 11/18, 10 x 12 padding, pre-wrap, the panel's 14 px margin, on the code ground", () => {
+      const c = rule(".v-code");
+      expect(decl(c, "border-radius")).toBe("var(--r-3)");
+      expect(tokens).toMatch(/--r-3:\s*8px;/);
+      expect(decl(c, "font")).toBe("var(--fw-regular) 11px / 18px var(--mono)");
+      expect(decl(c, "padding")).toBe("10px 12px");
+      expect(decl(c, "white-space")).toBe("pre-wrap");
+      expect(decl(c, "margin")).toBe("0 var(--pad-panel) 12px");
+      expect(tokens).toMatch(/--pad-panel:\s*14px;/);
+      expect(decl(c, "background")).toBe("var(--code-bg)");
+      expect(decl(c, "color")).toBe("var(--code-ink)");
+      expect(px(".v-code .p", "color")).toBe("var(--code-comment)");
+      expect(px(".v-code .hl", "color")).toBe("var(--code-hl)");
+      expect(px(".v-code .a", "color")).toBe("var(--code-add)");
+      expect(px(".v-code .r", "color")).toBe("var(--code-del)");
+      // The footer row: muted small text, its action in ink with a same-frame hover and the kit ring.
+      const f = rule(".v-codefoot");
+      expect(decl(f, "color")).toBe("var(--muted)");
+      expect(decl(f, "padding")).toBe("0 var(--pad-panel) 12px");
+      expect(px(".v-codefoot > :is(button, a)", "color")).toBe("var(--ink)");
+      expect(px(".v-codefoot > :is(button, a):hover", "background")).toBe("var(--fill)");
+    });
+
+    it("IN-12 every syntax colour reads at 4.5:1 on the code ground in light, OS dark and .e-dark", () => {
+      const eDark = block(tokensDark, ".e-dark {");
+      const val = (sheet: string, name: string) => sheet.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim();
+      const sheets = { light: lightSheet, "OS dark": darkSheet, ".e-dark": eDark };
+      for (const [theme, sheet] of Object.entries(sheets)) {
+        const bg = val(sheet, "--code-bg");
+        expect(bg, `${theme} --code-bg`).toBeDefined();
+        for (const name of ["--code-ink", "--code-comment", "--code-hl", "--code-add", "--code-del"]) {
+          const fg = val(sheet, name);
+          expect(fg, `${theme} ${name}`).toBeDefined();
+          expect(contrast(parse(fg!), parse(bg!)), `${theme} ${name}`).toBeGreaterThanOrEqual(4.5);
+        }
+        // The ground is dark in every theme: its ink is the light one.
+        expect(lum(parse(bg!))).toBeLessThan(0.02);
+      }
+      // OS dark and .e-dark agree key for key.
+      for (const name of ["--code-bg", "--code-line", "--code-ink", "--code-comment", "--code-hl", "--code-add", "--code-del"]) {
+        expect(val(eDark, name), name).toBe(val(darkSheet, name));
+      }
+    });
+
+    it("IN-15 contexts: provenance and empty lines in muted, a wrapping text field, Links out on the section edge, a button row", () => {
+      expect(px(".v-note", "color")).toBe("var(--muted)");
+      expect(px(".v-note", "white-space")).toBe("normal");
+      const e = rule(".v-empty");
+      expect(decl(e, "color")).toBe("var(--muted)");
+      expect(decl(e, "text-align")).toBe("center");
+      const m = rule(".v-f--multi");
+      expect(decl(m, "height")).toBe("auto");
+      expect(decl(m, "min-height")).toBe("28px");
+      expect(decl(m, "white-space")).toBe("normal");
+      // menu.css draws .v-li 8 px in from its box: -8 px puts its text on the section's 14 px edge.
+      expect(px(".v-sec > .v-li", "margin")).toBe("0 -8px");
+      expect(px(".v-sec > .v-li", "max-width")).toBe("none");
+      const a = rule(".v-acts");
+      expect(decl(a, "gap")).toBe("6px");
+      expect(decl(a, "flex-wrap")).toBe("wrap");
+    });
+
+    it("keyboard focus on the new controls is the kit ring; nothing new moves", () => {
+      expect(px(":is(.v-tg, .v-sh button.n, .v-codefoot > :is(button, a)):focus-visible", "box-shadow")).toBe(ring);
+      expect(px(":is(.v-tg, .v-sh button.n, .v-codefoot > :is(button, a)):focus-visible", "outline")).toBe("none");
+      expect(noPref.size).toBe(2);
+    });
+
+    it("the two swatch inputs are the only custom properties read that aren't tokens, and each has a token fallback", () => {
+      const names = new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!));
+      const local = [...names].filter((n) => !new RegExp(`${n}:`).test(lightSheet));
+      expect(local.sort()).toEqual(["--v-sw-a", "--v-sw-b"]);
+      for (const n of local) expect(css).toMatch(new RegExp(`var\\(${n}, var\\(--[a-z0-9-]+\\)\\)`));
     });
   });
 
