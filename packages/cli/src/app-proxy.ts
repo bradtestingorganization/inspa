@@ -26,16 +26,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DevServerStarter } from "@inspa/core";
 import { findNextConfig, findViteConfig, frameworkDevServer } from "./devserver.js";
-import { defaultOverlayDir, OVERLAY_BUNDLE_FILE, startProxy, type ProxyHandle } from "./proxy/index.js";
+import { type AppSignalListener, defaultOverlayDir, OVERLAY_BUNDLE_FILE, startProxy, type ProxyHandle } from "./proxy/index.js";
 import { noteRuntimeSession } from "@inspa/core";
 import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
 
 /** Options, compare-with-main and base previews of an HTML/CSS project: its own static server per worktree. */
-export const staticDevServer = (): DevServerStarter => async ({ cwd }) => {
-  const served = await startStaticServer({ root: cwd });
-  return { url: served.url, stop: served.close };
-};
+export const staticDevServer =
+  (): DevServerStarter =>
+  async ({ cwd }) => {
+    const served = await startStaticServer({ root: cwd });
+    return { url: served.url, stop: served.close };
+  };
 
 /** The packages whose import in the project's config means "the overlay is already in the page". */
 const PLUGIN_PACKAGES = /["'`]@inspa\/(?:vite-plugin|next)["'`]/;
@@ -97,6 +99,11 @@ export interface OpenAppOptions {
   overlayDir?: string;
   /** `--keep-headers` (#1448): the proxy passes the app's X-Frame-Options and CSP through unchanged. */
   keepHeaders?: boolean | undefined;
+  /**
+   * Frame status (FR-8, ./frame-status.ts): what the proxy in front of the app sees of it. Only the app's own proxy
+   * reports; the option and Compare with main dev servers' proxies do not, so stopping one never touches the frames.
+   */
+  onAppSignal?: AppSignalListener;
 }
 
 export interface OpenedApp {
@@ -147,8 +154,17 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
   const open = new Set<ProxyHandle>();
   /** Per proxy: takes back what `noteRuntimeSession` said about its root. */
   const sessions = new Map<ProxyHandle, () => void>();
-  const front = async (target: string, root: string): Promise<ProxyHandle> => {
-    const proxy = await startProxy({ target, root, overlayDir, keepHeaders: options.keepHeaders, onHeadersAdjusted, onRuntimeEditsOff, uiPort: () => uiPort });
+  const front = async (target: string, root: string, onAppSignal?: AppSignalListener): Promise<ProxyHandle> => {
+    const proxy = await startProxy({
+      target,
+      root,
+      overlayDir,
+      keepHeaders: options.keepHeaders,
+      onHeadersAdjusted,
+      onRuntimeEditsOff,
+      uiPort: () => uiPort,
+      ...(onAppSignal ? { onAppSignal } : {}),
+    });
     open.add(proxy);
     // No plugin in this project's config: the page's source locations are read at run time, and the
     // edit routes then take no location on trust (./source-rev.ts, #1422).
@@ -162,7 +178,7 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
     return open.delete(proxy) ? proxy.close() : Promise.resolve();
   };
 
-  const main = await front(devUrl, cwd);
+  const main = await front(devUrl, cwd, options.onAppSignal);
   // The path and query of the dev server's URL (`--url http://localhost:5173/app`) stay as given.
   const given = new URL(devUrl);
   const url = `${main.url}${given.pathname}${given.search}`;
