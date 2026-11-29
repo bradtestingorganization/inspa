@@ -56,12 +56,16 @@ describe("router (FR-12)", () => {
     expect(pt(r, r.length - 1).x).toBe(600);
     expect(bends(r)).toBeLessThanOrEqual(2);
   });
-  it("keeps 16 px clear of a frame in the way, with at most two bends", () => {
+  it("keeps 16 px clear of a frame in the way, orthogonally", () => {
     const C = { x: 1200, y: 0, w: 400, h: 300 };
     const r = route(A, C, [A, B, C], { at: { x: 300, y: 100, w: 90, h: 16 } });
     expect(clearOf(r, B, CLEARANCE)).toBe(true);
     for (let i = 0; i < r.length - 1; i++) expect(pt(r, i).x === pt(r, i + 1).x || pt(r, i).y === pt(r, i + 1).y).toBe(true);
     expect(bends(r)).toBeLessThanOrEqual(4);
+  });
+  it("takes at most two bends between offset frames", () => {
+    const D = { x: 600, y: 500, w: 400, h: 300 };
+    expect(bends(route(A, D, [A, D]))).toBeLessThanOrEqual(2);
   });
   it("is straight frame to frame below 15% zoom", () => {
     const r = route(A, B, [A, B], { zoom: 0.1 });
