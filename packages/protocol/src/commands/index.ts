@@ -29,6 +29,7 @@ import { tokensCommands } from "./tokens.js";
 import { variantsCommands } from "./variants.js";
 import { appViewportsCommands } from "./app.js";
 import { frameStatusCommands } from "./frames.js";
+import { shareCommands } from "./share.js";
 
 export * from "./command.js";
 export * from "./setup.js";
@@ -60,6 +61,7 @@ export * from "./scratch-images.js";
 export * from "./events.js";
 export * from "./app.js";
 export * from "./frames.js";
+export * from "./share.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -86,6 +88,7 @@ export const COMMANDS: readonly Command[] = [
   ...eventsCommands,
   ...appViewportsCommands,
   ...frameStatusCommands,
+  ...shareCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

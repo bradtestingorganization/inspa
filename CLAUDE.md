@@ -12,10 +12,10 @@ No human is watching. Make a reasonable call, write down why on the ticket, keep
 
 ## How work moves
 1. Claim before you work: `board.py claim --lane <lane>`. Only work on what claim gave you.
-2. Each ticket is one **slice** with acceptance criteria. Tickets that say `Depends on #N` are not claimable until #N is closed, so claim order is the plan. If a slice is too big for one PR, land a coherent part with `pr-open --part` and say on the ticket what's left.
+2. Each ticket is one **feature** with acceptance criteria (founder, 29 Nov: big units of related work, not small slices). Tickets that say `Depends on #N` are not claimable until #N is closed, so claim order is the plan. Build the whole feature in one PR; only a very large one lands in coherent halves with `pr-open --part` (say on the ticket what's left).
 3. Start from fresh main: `git fetch origin && git checkout -B agent/<ticket>-<slug> origin/main`.
 4. One ticket = one branch = one PR: `board.py pr-open <ticket> --title ... --body ...`.
-5. Never push to `main`. Only `board.py pr-merge` / `pr-approve` merge: on a green `check` run, and for P1/P2 only after QA approves.
+5. Never push to `main`. Only `board.py pr-merge` merges, on a green `check` run. There is no QA review (founder, 29 Nov): the engineer verifies the feature (tests, a demo of every acceptance criterion, polish evidence for UI) before opening the PR.
 6. Leave a trail: anything another agent needs goes in a ticket comment.
 
 ## The port rule

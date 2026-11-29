@@ -7,7 +7,8 @@
 // direct edit written to the file (Apply styles → on disk) and the first sign
 // an agent is working (prompt sent → run strip on screen). And (#416, master doc › E14-System › SY-6, E03-Canvas › Done
 // when) any click to a visible change, the longest main-thread task during hover, drag and camera moves (E03's
-// frame-timing check), and the daemon's start. Each metric gets warm-up runs that are thrown away, then `samples`
+// frame-timing check), and the daemon's start; and the same pan/zoom and long tasks on the new editor's canvas of 40
+// frames with 8 live (SY-6, SH-3 level of detail). Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -287,6 +288,62 @@ const hoverFramesStop = (frame: Frame) =>
     return s.lags;
   });
 
+/**
+ * `frame40x8` and `longTask40x8` (#416, SY-6 "pan and zoom, 40 frames, 8 live: 60 fps"; E03-Canvas › Done when): the
+ * new editor (@inspa/editor, `?editor=2`) keeps at most this many frames live (SH-3, packages/editor/src/lod.ts
+ * MAX_LIVE) from 40% zoom up (LIVE_FROM); the rest are snapshot tiles.
+ */
+const LIVE_FRAMES = 8;
+const LIVE_FROM = 0.4;
+/** The new editor's camera zoom, from its world layer's transform (matrix(zoom, 0, 0, zoom, x, y)). */
+const zoomOf = (page: Page) => page.getByTestId("editor-world").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+const worldTransform = (page: Page) => page.getByTestId("editor-world").evaluate((el) => getComputedStyle(el).transform);
+/** ⌘/Ctrl + wheel about the window's centre until the new editor's zoom is in [lo, hi] (as editor-lod.spec.ts does). */
+async function zoomInto(page: Page, lo: number, hi: number): Promise<number> {
+  const target = (lo + hi) / 2;
+  const vp = page.viewportSize()!;
+  await page.mouse.move(vp.width / 2, vp.height / 2);
+  for (let i = 0; i < 40; i++) {
+    const z = await zoomOf(page);
+    if (z >= lo && z <= hi) return z;
+    // The canvas zooms by exp(-deltaY / 100) per event, and takes at most 50 a time.
+    const dy = Math.max(-50, Math.min(50, Math.log(z / target) * 100));
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, dy);
+    await page.keyboard.up("Control");
+    await expect.poll(() => zoomOf(page)).not.toBe(z);
+  }
+  throw new Error(`could not reach a zoom in [${lo}, ${hi}]: at ${await zoomOf(page)}`);
+}
+/**
+ * The new editor's camera gestures, about the window's centre: a two-finger-scroll pan (the plain wheel pans in
+ * @inspa/editor; a left drag on a frame would select it, not pan) of 600 × 360 px there and back, and a ⌘ zoom out and
+ * back in. Ten zoom steps of 4 are a factor of exp(-0.4) ≈ 0.67, so from about 70% the zoom stays above 40% and the
+ * frames in reach stay live throughout. The pan moves frames into and out of reach, so some go live mid-gesture.
+ */
+function cameraGestures(page: Page) {
+  const vp = page.viewportSize()!;
+  const pan = (dir: 1 | -1) => async () => {
+    await page.mouse.move(vp.width / 2, vp.height / 2);
+    const before = await worldTransform(page);
+    for (let i = 0; i < 30; i++) await page.mouse.wheel(dir * 20, dir * 12);
+    // The wheel really moved the camera (a gesture that changes nothing would time an idle canvas).
+    await expect.poll(() => worldTransform(page)).not.toBe(before);
+  };
+  const zoom = async () => {
+    await page.mouse.move(vp.width / 2, vp.height / 2);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 20; i++) await page.mouse.wheel(0, i < 10 ? 4 : -4);
+    await page.keyboard.up("Control");
+  };
+  return { there: pan(1), back: pan(-1), zoom };
+}
+/** Still the canvas the 40x8 metrics are about: at 40% or more, with no more than 8 frames live. */
+async function expectLiveCanvas(page: Page) {
+  expect(await zoomOf(page), "the zoom stayed in the live tier").toBeGreaterThanOrEqual(LIVE_FROM);
+  expect(await page.locator("iframe.ed-app").count(), "the live-frame budget held").toBeLessThanOrEqual(LIVE_FRAMES);
+}
+
 /** `longTask`'s statistic: the longest of all its gestures' longest tasks (0 for none). */
 const longestOf = (values: number[]) => Math.max(0, ...values);
 /** Let the last task of a gesture end (and its long-task entry be made): the next frame, then 50 ms. */
@@ -482,8 +539,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
 
   // Any click to a visible change ≤ 100 ms (#416, SY-6), on the canvas the frame step left open: switching a tool on
   // and off (Pen, Section), selecting the screen by its title and clearing the selection on empty canvas, in turn.
-  // Each is pointerdown → the frame that paints the change it makes (armVisibleClick). Not enforced until main's
-  // perf runs give it a baseline.
+  // Each is pointerdown → the frame that paints the change it makes (armVisibleClick). Enforced since main's perf runs
+  // gave it a baseline (#416: 9 to 13 ms in 24 of 24 jobs).
   await test.step("any click → visible change", async () => {
     const space = page.getByTestId("canvas-space");
     const title = page.getByTestId("canvas-screen-title").first();
@@ -777,6 +834,96 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       await expect(tab.locator("iframe.ip-screen-frame")).toHaveCount(MANY_SCREENS);
       await expect(tab.locator("iframe.ip-screen-frame[data-loading]")).toHaveCount(0, { timeout: 60_000 });
       await metric("frame40", () => panZoomFrames(tab));
+    } finally {
+      await tab.close();
+      if (child) await killTree(child);
+      await removeDir(dir);
+    }
+  });
+
+  // Pan and zoom with 40 frames, 8 live, at 60 fps, and no task over 50 ms during a camera move (#416, master doc ›
+  // E14-System › SY-6; E03-Canvas › Done when, both bullets of its first column): the new editor (`?editor=2`), whose
+  // level of detail (SH-3) keeps at most 8 frames live, on its own `inspa` and copy of the demo seeded with the same 40
+  // screens as `frame40`. Snapshot tiles from the fake source (`?snapshots=fake`), standing in for the engine's (#314),
+  // so frames off the budget draw a picture as SH-3 has them. The camera is put at about 70%, where 16 frames are in
+  // reach and 8 are live, and every live frame has loaded before anything is timed. `frame40x8` is the p95 of the rAF
+  // intervals of a pan there and back and a zoom out and in (as `frame`); `longTask40x8` is the longest task of 40 of
+  // those gestures in turn, each watched by a `longtask` observer in the editor's page (as `longTask`), which also
+  // sees the live frames' tasks: checked first, so a 0 is a real "none over 50 ms". Not enforced until main's perf
+  // runs give them a baseline.
+  await test.step("canvas pan/zoom with 40 frames, 8 live (new editor)", async () => {
+    const dir = makeDemoCopy(".e2e-perf-40x8-");
+    let child: ChildProcess | undefined;
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      seedWorkspace(dir, canvasWorkspace(MANY_SCREENS));
+      const started = await startInspa(dir);
+      child = started.child;
+      await tab.goto(new URL("/?editor=2&snapshots=fake", started.url).toString());
+      await expect(tab.getByTestId("editor-frame")).toHaveCount(MANY_SCREENS, { timeout: 30_000 });
+      await zoomInto(tab, 0.66, 0.76);
+      // More than 8 frames are in the camera plus a screen of margin: the budget, not the layout, keeps it to 8.
+      const inReach = await tab.getByTestId("editor-frame-body").evaluateAll(
+        (els) =>
+          els.filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.right > -r.width && r.left < innerWidth + r.width && r.bottom > -r.height && r.top < innerHeight + r.height;
+          }).length,
+      );
+      expect(inReach, "frames in reach at this zoom").toBeGreaterThan(LIVE_FRAMES);
+      await expect.poll(() => tab.locator("iframe.ed-app").count(), { timeout: 30_000 }).toBe(LIVE_FRAMES);
+      await expect(tab.locator("iframe.ed-app:not([data-loaded])")).toHaveCount(0, { timeout: 60_000 });
+      const g = cameraGestures(tab);
+
+      await metric("frame40x8", async () => {
+        await g.there(); // warm-up
+        await g.back();
+        await g.zoom();
+        const out = [...(await frameTimes(tab, g.there)), ...(await frameTimes(tab, g.back)), ...(await frameTimes(tab, g.zoom))];
+        await expectLiveCanvas(tab);
+        return out;
+      });
+
+      // The editor page's observer is the instrument: it sees an 80 ms task in the page and one in a live frame (Chromium
+      // reports a live frame's long tasks to the editor's observer too, which also covers frames that go live
+      // mid-gesture). If a browser ever stopped doing that, this fails instead of the metric reading 0.
+      expect(await tab.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask")), "this browser reports long tasks").toBe(true);
+      const live = (await (await tab.locator("iframe.ed-app[data-loaded]").first().elementHandle())!.contentFrame())!;
+      for (const doc of [tab, live] as Doc[]) {
+        await longTasksStart(tab);
+        await doc.evaluate(
+          () =>
+            new Promise<void>((r) =>
+              setTimeout(() => {
+                const t = performance.now();
+                while (performance.now() - t < 80);
+                r();
+              }),
+            ),
+        );
+        await settle(tab);
+        expect(
+          await longTasksStop(tab),
+          `an 80 ms task in the ${doc === tab ? "editor" : "live frame"} is seen by the editor's observer`,
+        ).toBeGreaterThanOrEqual(80);
+      }
+      const gestures = [g.there, g.back, g.zoom];
+      let n = 0;
+      await metric(
+        "longTask40x8",
+        async () => {
+          const out: number[] = [];
+          for (let i = 0; i < WARMUP + SAMPLES; i++) {
+            await longTasksStart(tab);
+            await gestures[n++ % gestures.length]!();
+            await settle(tab);
+            out.push(await longTasksStop(tab));
+          }
+          await expectLiveCanvas(tab);
+          return out.slice(-SAMPLES);
+        },
+        longestOf,
+      );
     } finally {
       await tab.close();
       if (child) await killTree(child);

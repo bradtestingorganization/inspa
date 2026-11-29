@@ -1,0 +1,43 @@
+/*
+ * The rail and its panel, placed in the window (master doc › E08 Panels, PN-1 and PN-2; E02 Inventory, Geometry).
+ * The surfaces, buttons, rows and states are the kit's (@inspa/kit/rail.css on shell.css and menu.css); this sheet
+ * only places the dock, gives it its height while a panel is open, and hides it with the rest of the chrome on ⌘\.
+ * Prefix ed-.
+ */
+
+/* PN-1: 12 px from the left and 64 px from the top, under the project island. Closed, it is as tall as its buttons;
+   open, it reaches down to 12 px from the bottom and the panel's list scrolls inside it. */
+.ed-rail {
+  position: absolute;
+  left: 12px;
+  top: 64px;
+  z-index: 2;
+  max-height: calc(100% - 76px);
+}
+.ed-rail[data-open] { bottom: 12px; }
+
+/* ⌘\ hides it with the islands (the kit's [data-hidden] pose on .e-isl, which the dock can't wear: its padding and
+   alignment are an island row's): it slides 8 px toward its edge, fades, and takes no input. */
+.ed-rail[data-hidden] { opacity: 0; transform: translateX(-8px); visibility: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-rail { transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s; }
+  .ed-rail[data-hidden] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1); }
+}
+
+/* The host still loads the classic sheet, whose :where(button) gives every button a fill, padding, a border and a
+   minimum height (packages/ui/src/kit.css). The kit's buttons set none of those at rest, so they are undone here, one
+   class up, and only at rest: the kit's hover, press and open rules (two classes) still win. */
+.ed-rail :is(.v-ib, .v-filter, .v-tb) { border: 0; min-height: 0; }
+.ed-rail .v-ib { padding: 0; }
+.ed-rail .v-ib:not(:hover, :active, [aria-expanded="true"], [aria-pressed="true"], .v-ib--on),
+.ed-rail .v-tb:not(:hover, :active, [aria-expanded="true"], .v-tb--fill, .v-tb--primary) { background: transparent; }
+
+/* The search field draws its focus inside (.v-search:focus-within); its input doesn't add the editor's ring too. */
+.ed-rail .v-search input:focus-visible { box-shadow: none; }
+
+/* The Screens list's groups wrap their rows for screen readers only: the rows lay out as the list's own, and keep
+   the kit's inset from the drag edge (rail.css drops a direct row's right margin; these rows are one level down). */
+.ed-pan-group { display: contents; }
+.v-list:has(~ .v-pan-edge) > .ed-pan-group > .v-li { margin-right: 0; }
+.ed-pan-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-rail .v-li .r { flex: none; }

@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: Run one lane of the inspa agent team for about 50 minutes — lock the lane, read the master doc, land open PRs, refill the lane's tickets from the master doc, spawn engineers in worktrees, QA each PR as it lands, merge on green, update the status issue. The scheduled entry point; use when asked to "orchestrate" or "run lane X".
+description: Run one lane of the inspa agent team for about 50 minutes — lock the lane, read the master doc, land open PRs, keep the lane's feature tickets stocked from the master doc, spawn engineers in worktrees (each builds a whole feature and verifies it), merge on green, update the status issue. The scheduled entry point; use when asked to "orchestrate" or "run lane X".
 ---
 
 # Orchestrator (one lane, one run)
@@ -17,15 +17,15 @@ Set `RUN=<LANE>-s<SLOT>-<UTC start, e.g. 20261128T0807>` and `export AGENT_ID=$R
 3. `python3 tools/board.py lock acquire --lane $LANE --slot $SLOT`. `BUSY ...` → reply `IDLE (lane busy)` and stop.
 4. `python3 tools/board.py reap --hours 2 --lane $LANE`.
 5. `python3 tools/board.py status-get`. If it is labelled `drain`: do step 2 only, then wrap up.
-6. **Read the master doc** with the Artifact tool (`action: "read"`, `url: MASTER_DOC`, `paths: [...]`): `project/BLD-Overnight.dc.html` (the Autonomous build page: how runs work) and your lane's boards below. They are HTML; read the text. If the tool or the read fails, carry on with the `docs/` mirrors and say so in the summary.
+6. **Read the master doc** with the Artifact tool (`action: "read"`, `url: MASTER_DOC`, `paths: [...]`): `project/BLD-Overnight.dc.html` (the Autonomous build page: how runs work), `project/Decisions.dc.html` and `project/Terms.dc.html` (every lane: what is decided and what words mean), `project/E02-Inventory.dc.html` and `project/E14-System.dc.html` (component IDs, rules, SY-7 build order), then your lane's boards below. They are HTML; read the text. If the tool or the read fails, carry on with the `docs/` mirrors and say so in the summary.
 
 | Lane | Boards (`project/<name>.dc.html`) |
 | --- | --- |
-| platform | ARCH-Today, ARCH-Target, BLD-Overnight |
-| engine | ARCH-Target, ARCH-Today, AG-Runtime, AG-Features, PF-Integrations |
-| editor | C01-Welcome to C10-Connections, PF-Features, AG-Features, MODE-Analysis |
-| kit | DS-Foundations, DS-Components, DS-Canvas, DS-Dark, Main, ColourType, InUse, POL-Motion, POL-Feel |
-| drafts | MODE-Analysis, MODE-Drafts, PF-Features, C07-HtmlCss |
+| platform | E14 (SY-6 budgets), E03, ARCH-Today, ARCH-Target, BLD-Overnight |
+| engine | E15, E04, E05, E11, E13, ARCH-Target, AG-Runtime, PF-Integrations, PF-Explore |
+| editor | E01, E03 to E13, E15; the v2 screens C03a, C04, C05, C08, C02, C10 (C01, C06, C07, C09 are still the E00 layout: never acceptance) |
+| kit | E03 to E13 (their v- parts), `project/editor2.css`, `project/inspa.css`, DS-Foundations, DS-Components, DS-Canvas, DS-Dark, ColourType, POL-Motion, POL-Feel |
+| drafts | PF-Explore, E15, E14 (SY-3: draft files and repo files), MODE-Drafts, C02 |
 
 Cloud boards (CF-*, W0*) are built in Inspa Cloud's own repo, never here.
 
@@ -35,20 +35,19 @@ Cloud boards (CF-*, W0*) are built in Inspa Cloud's own repo, never here.
 - `failure` and any other lane: do step 2 (land green PRs only if their CI ran after the break was fixed — otherwise wait) and spawn no new engineers. Say `main red, waiting for platform` in the summary.
 
 ## 2. Land what's open (before new work)
-`python3 tools/board.py pr-list --lane $LANE`. For each PR, oldest first:
+There is no QA review (founder, 29 Nov): the engineer who builds a feature verifies it (engineer skill, step 5), CI is the gate, and a green PR merges. `python3 tools/board.py pr-list --lane $LANE`. For each PR, oldest first:
 - `changes-requested` label → spawn a **fixer** engineer for it (counts against ENGINEERS; at most one fixer per PR per run).
-- `qa-approved`, or labelled P3 / bug / docs → `python3 tools/board.py pr-merge <PR>` (waits up to 30 min for CI; `RED` → `pr-reject <PR> "<failing job and log tail from board.py ci-log <PR>>"`; `PENDING` → leave it for later in this run).
-- otherwise (P1/P2, not yet reviewed) → spawn a **qa** subagent for it.
+- otherwise → `python3 tools/board.py pr-merge <PR>` (waits up to 30 min for CI; `RED` → `pr-reject <PR> "<failing job and log tail from board.py ci-log <PR>>"`; `CONFLICT` → a fixer merges main in; `PENDING` → leave it for later in this run). Before merging a PR whose engineer report you didn't see, skim it: a UI PR needs polish evidence on it, every PR needs tests; missing → `pr-reject` saying exactly what is missing.
 
 ## 2b. Refill from the master doc (never idle)
 `python3 tools/board.py list --lane $LANE`. If fewer tickets are claimable than ENGINEERS (and the status issue isn't `drain`), spawn one **planner** subagent (`general-purpose`) before the engineers, and wait for it:
 
-> You are the planner for lane `<LANE>`. `export AGENT_ID=<RUN>-plan`. The master doc (`<MASTER_DOC>`) is the backlog: read its Autonomous build page and these boards with the Artifact tool: `<the lane's boards>`. List the lane's tickets, open and closed: `gh api "repos/bradtestingorganization/inspa/issues?state=all&labels=lane:<LANE>&per_page=100"` (page through all). Read `docs/ownership.md` and `docs/architecture.md`. Then file up to 5 new slice tickets for what the master doc describes and no ticket covers yet, in order: anything that unblocks a waiting ticket, then Now, Next, Later. Each with `python3 tools/board.py create --lane <LANE> --priority <P1 for Now, P2 for Next, P3 for Later> --title "<what>" --body "<goal; a checklist; acceptance criteria a QA can run; Source: master doc › <page> › <board title>; Depends on #N only if the code truly needs #N first>"`. One PR's worth each, inside the lane's paths. Never duplicate: if an open area ticket already covers it, add the slice to that ticket's checklist with `board.py comment` instead. Never mark anything out of scope or blocked because it is Next or Later. Report the ticket numbers.
+> You are the planner for lane `<LANE>`. `export AGENT_ID=<RUN>-plan`. The master doc (`<MASTER_DOC>`) is the backlog: read its Autonomous build page, Decisions, Terms, E02 and E14, and these boards with the Artifact tool: `<the lane's boards>`. List the lane's tickets, open and closed: `gh api "repos/bradtestingorganization/inspa/issues?state=all&labels=lane:<LANE>&per_page=100"` (page through all). Read `docs/ownership.md` and `docs/architecture.md`. **Tickets are features, not slices (founder, 29 Nov).** A ticket is one whole feature: a board section or component group the user would recognise (e.g. "Frames: header, state chip and menu, size and theme chips, stack, Spread, status (FR-1 to FR-8)", or "Composer: input, menus, voice, permission mode (CM-1 to CM-11)"), with every component it names, its tests and its polish evidence, built by one engineer in one PR. First tighten the board: if two or more open `todo` tickets in this lane are parts of one feature, create the feature ticket with their checklists merged, then close each part with `gh api -X PATCH repos/bradtestingorganization/inspa/issues/<N> -f state=closed -f state_reason=not_planned` after a `board.py comment <N> "Folded into #<feature>"`. Never touch a ticket that is `in-progress` or `in-review`. Then, only if fewer feature tickets are claimable than ENGINEERS, file at most 2 new feature tickets for what the master doc describes and no ticket covers, in SY-7 order: `python3 tools/board.py create --lane <LANE> --priority <P1 for Now, P2 for Next, P3 for Later> --title "<feature> (<component IDs>)" --body "<goal; a checklist, one line per component; acceptance criteria the engineer will demonstrate; Source: master doc › <page> › <board>; Depends on #N only if the code truly needs #N first>"`. Inside the lane's paths. Never duplicate. Never mark anything out of scope or blocked because it is Next or Later. Report what you folded and filed.
 
 ## 3. Engineers in parallel
 `python3 tools/board.py list --lane $LANE` shows claimable tickets (dependencies already filtered). Spawn `min(claimable, ENGINEERS − fixers running)` **engineer** subagents at once, in the background, using the `engineer` agent type (it runs in its own worktree). Prompt each:
 
-> You are engineer `<i>` in lane `<LANE>`. Run `export AGENT_ID=<RUN>-eng-<i>` in every shell. Claim with `python3 tools/board.py claim --lane <LANE>`. Follow `.claude/skills/engineer/SKILL.md` exactly. The master doc is `<MASTER_DOC>`: if your ticket names a master doc page, read that board with the Artifact tool before you build (read-only). Do one ticket, then report ticket #, PR #, and the tests you ran.
+> You are engineer `<i>` in lane `<LANE>`. Run `export AGENT_ID=<RUN>-eng-<i>` in every shell. Claim with `python3 tools/board.py claim --lane <LANE>`. Follow `.claude/skills/engineer/SKILL.md` exactly: you build the whole feature and verify it yourself; nobody reviews it after you. The master doc is `<MASTER_DOC>`: read the boards your ticket names, plus Decisions and Terms, with the Artifact tool before you build (read-only). You have until <RUN start + BUDGET_MIN − 8 min, UTC>: if the feature isn't done by then, push and release as step 8 says. Report ticket #, PR # (or branch), what you verified and how.
 
 Main fixer prompt: "You are the main fixer. `export AGENT_ID=<RUN>-mainfix`. main's `check` CI job is red. Read `python3 tools/board.py ci-log main`. If no open ticket covers it, `python3 tools/board.py create --title \"main is red: <cause>\" --body \"<log tail>\" --lane platform --priority P1 --label bug`, then `claim` it and follow `.claude/skills/engineer/SKILL.md`; it ends with `pr-open`. Report the PR #."
 
@@ -56,8 +55,8 @@ Fixer prompt: "You are an engineer fixing PR #<PR> (ticket #<T>). `export AGENT_
 
 `claim` printing `WIP_LIMIT` or `DRAINING` means: no new tickets this run; spend it landing PRs.
 
-## 4. QA as PRs arrive (pipeline, don't batch)
-Each time an engineer reports a PR: if the ticket is P3, bug or docs → `pr-merge` it (fast lane). Otherwise spawn a `qa` subagent: "Review ONLY PR #<PR>. `export AGENT_ID=<RUN>-qa-<PR>`. Follow `.claude/skills/qa/SKILL.md`. The master doc is `<MASTER_DOC>`: check the PR against the board its ticket names, read-only." When an engineer slot frees up and time remains, `git fetch origin` and spawn the next engineer (fixers first).
+## 4. Merge as PRs arrive (pipeline, don't batch)
+Each time an engineer reports a PR: check its report names what it verified (acceptance criteria run, tests, polish evidence for UI), then `python3 tools/board.py pr-merge <PR>`. No QA subagent. When an engineer slot frees up and at least 25 minutes remain, `git fetch origin` and spawn the next engineer (fixers first); with less, spawn only fixers.
 
 If a subagent's report smells wrong (tests "passed" but no PR, or a PR with no tests), check the PR yourself before merging anything.
 

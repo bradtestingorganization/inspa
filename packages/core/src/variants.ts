@@ -22,7 +22,11 @@ import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
-import { classifyChanges, type BehaviourChange, type FileChange } from "./guardrails/visual-only.js";
+import type { BehaviourChange } from "./guardrails/visual-only.js";
+import { behaviourChangeOf } from "./edit/behaviour.js";
+import type { NeedsApproval } from "./edit/events.js";
+import { holdBehaviourStep } from "./edit/hold-step.js";
+import type { AskFirstRules } from "./controls.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
 import { slugify, variantCommitMessage } from "./naming.js";
 import { outsideScope, type VariantDirection } from "./plan.js";
@@ -269,9 +273,7 @@ export async function createVariants(opts: CreateVariantsOptions): Promise<Varia
   });
   if (ok.length === 0 || opts.signal?.aborted) {
     await cleanupVariants({ root, variants: ok });
-    throw new VariantError(
-      opts.signal?.aborted ? "Variant run aborted" : `All variants failed:\n${failures.join("\n")}`,
-    );
+    throw new VariantError(opts.signal?.aborted ? "Variant run aborted" : `All variants failed:\n${failures.join("\n")}`);
   }
   return ok;
 }
@@ -317,9 +319,11 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
 
   // Ask git for root's path inside the repo (e.g. `apps/web`). Don't use path.relative against
   // --show-toplevel: on Windows git returns the long path while tmpdir/cwd may be 8.3 short names.
-  const relRoot = (await repoPaths(root).catch((e: unknown) => {
-    throw new VariantError(`git rev-parse --show-prefix failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
-  })).prefix.replace(/\/+$/, "");
+  const relRoot = (
+    await repoPaths(root).catch((e: unknown) => {
+      throw new VariantError(`git rev-parse --show-prefix failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    })
+  ).prefix.replace(/\/+$/, "");
   // `.inspa/.gitignore` (`*`) keeps worktrees out of `git status` without touching the user's files.
   await ensureScratchDir(root);
 
@@ -337,9 +341,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
 
   // Worktrees are created one at a time (git locks the repo while adding).
   const made: { id: string; letter: string; branch: string; worktree: string; appDir: string; slot: Slot; base: string }[] = [];
-  const identity = (await exec("git", ["config", "user.email"], root)).stdout.trim()
-    ? []
-    : ["-c", "user.name=Inspa", "-c", "user.email=inspa@localhost"];
+  const identity = (await exec("git", ["config", "user.email"], root)).stdout.trim() ? [] : ["-c", "user.name=Inspa", "-c", "user.email=inspa@localhost"];
   try {
     for (const slot of opts.slots) {
       const letter = variantLetter(slot.index);
@@ -485,8 +487,7 @@ function applyPatch(worktree: string, patch: Buffer): Promise<void> {
       "git",
       ["apply", "--binary", "--whitespace=nowarn", "-"],
       { cwd: worktree, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
-      (err, _stdout, stderr) =>
-        err ? fail(new VariantError(`Couldn't start from the option's changes: ${String(stderr).trim() || err.message}`)) : done(),
+      (err, _stdout, stderr) => (err ? fail(new VariantError(`Couldn't start from the option's changes: ${String(stderr).trim() || err.message}`)) : done()),
     );
     child.stdin?.end(patch);
   });
@@ -521,21 +522,15 @@ export async function describeChanges(
     diffs = await fileDiffs(appDir, files, base);
     const { before, after } = await fileContents(appDir, files, base);
     try {
-      // Visual only (#239), as the edit runner reads a step: a file too large to read is judged by its path,
-      // a file that is gone was deleted.
-      const changes: FileChange[] = files.map((file) =>
-        file in after
-          ? { file, before: before[file] ?? null, after: after[file]! }
-          : existsSync(path.join(appDir, file))
-            ? { file, before: null, after: null, unread: true }
-            : { file, before: "", after: null },
-      );
-      const verdict = classifyChanges(changes);
-      if (verdict.kind === "behaviour") behaviourChange = { reasons: verdict.reasons };
+      // Visual only (#239), read as the edit runner reads a step (`edit/behaviour.ts`).
+      behaviourChange = behaviourChangeOf(appDir, files, { before, after });
     } catch {
       behaviourChange = undefined; // advice like the check below: never fail the variant over it
     }
-    findings = applyRules(applyHouseRules(checkDiff({ before, after, ...(task.context.tokens ? { tokens: task.context.tokens } : {}) }), houseRules), { contents: after, rules: checkRulesFor(appDir) }).findings;
+    findings = applyRules(applyHouseRules(checkDiff({ before, after, ...(task.context.tokens ? { tokens: task.context.tokens } : {}) }), houseRules), {
+      contents: after,
+      rules: checkRulesFor(appDir),
+    }).findings;
   } catch {
     // a nicety: never fail the variant over it
   }
@@ -598,10 +593,7 @@ interface SignalTarget {
  * On SIGINT / SIGTERM (Ctrl+C), clean up all live variants, then call `exit`
  * (default `process.exit(130)`). Returns a function that removes the handlers.
  */
-export function cleanupVariantsOnSignal(
-  target: SignalTarget = process,
-  exit: (code: number) => void = (code) => process.exit(code),
-): () => void {
+export function cleanupVariantsOnSignal(target: SignalTarget = process, exit: (code: number) => void = (code) => process.exit(code)): () => void {
   const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
   const handler = () => {
     remove();
@@ -622,8 +614,7 @@ export async function variantPatch(root: string, v: Pick<Variant, "baseCommit" |
       "git",
       ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", v.baseCommit, `refs/heads/${v.branch}`, "--", "."],
       { cwd: path.resolve(root), encoding: "buffer", maxBuffer: 64 * 1024 * 1024, windowsHide: true },
-      (err, stdout, stderr) =>
-        err ? fail(new VariantError(`git diff for ${v.branch} failed: ${String(stderr).trim() || err.message}`)) : done(stdout),
+      (err, stdout, stderr) => (err ? fail(new VariantError(`git diff for ${v.branch} failed: ${String(stderr).trim() || err.message}`)) : done(stdout)),
     );
   });
 }
@@ -682,24 +673,9 @@ export function optionLabel(v: Pick<Variant, "letter"> & Partial<Pick<Variant, "
 export async function continueWithVariant(opts: ContinueOptions): Promise<Checkpoint> {
   const { session, variant } = opts;
   const patch = await variantPatch(session.root, variant);
-  // #995: the step records what the whole set of options cost (every option's run, summed).
-  const usage = sumUsage(opts.variants.some((v) => v.usage) ? opts.variants.map((v) => v.usage) : [variant.usage]);
   const stepRun = opts.stepShots ? startStepShots({ session, step: session.cur + 1, ...opts.stepShots }) : undefined;
   await stepRun?.before;
-  const cp = await applyStep(session, patch, {
-    kind: "variant",
-    prompt: opts.prompt,
-    summary: `option ${variant.letter.toUpperCase()}${variant.direction?.name ? ` (${variant.direction.name})` : ""}`,
-    ...(opts.src ? { src: opts.src } : {}),
-    ...(opts.component ? { component: opts.component } : {}),
-    ...(variant.model ? { model: variant.model } : {}),
-    ...(variant.agent ? { author: { agent: variant.agent, ...(variant.usage?.model ? { model: variant.usage.model } : {}) } } : {}),
-    ...(opts.vote ? { vote: opts.vote } : {}),
-    ...(variant.elapsedMs !== undefined ? { elapsedMs: variant.elapsedMs } : {}),
-    ...(usage ? { usage } : {}),
-    // Visual only (#239): a picked option that changes logic keeps its flag on the step, so the session hand-off names it.
-    ...(variant.behaviourChange ? { behaviourChange: { reasons: [...variant.behaviourChange.reasons] } } : {}),
-  }).catch((e: unknown) => {
+  const cp = await applyStep(session, patch, optionStep(opts)).catch((e: unknown) => {
     void stepRun?.abandon(); // no step: its before shot goes too
     throw e;
   });
@@ -743,6 +719,56 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
   }
   await cleanupVariants({ root: session.root, variants: opts.variants });
   return cp;
+}
+
+/** The `variant` step a picked option becomes (#208), for {@link continueWithVariant} and {@link holdOption}. */
+function optionStep(opts: Pick<ContinueOptions, "variant" | "variants" | "prompt" | "src" | "component" | "vote">): CheckpointInput & { kind: "variant" } {
+  const { variant } = opts;
+  // #995: the step records what the whole set of options cost (every option's run, summed).
+  const usage = sumUsage(opts.variants.some((v) => v.usage) ? opts.variants.map((v) => v.usage) : [variant.usage]);
+  return {
+    kind: "variant",
+    prompt: opts.prompt,
+    summary: `option ${variant.letter.toUpperCase()}${variant.direction?.name ? ` (${variant.direction.name})` : ""}`,
+    ...(opts.src ? { src: opts.src } : {}),
+    ...(opts.component ? { component: opts.component } : {}),
+    ...(variant.model ? { model: variant.model } : {}),
+    ...(variant.agent ? { author: { agent: variant.agent, ...(variant.usage?.model ? { model: variant.usage.model } : {}) } } : {}),
+    ...(opts.vote ? { vote: opts.vote } : {}),
+    ...(variant.elapsedMs !== undefined ? { elapsedMs: variant.elapsedMs } : {}),
+    ...(usage ? { usage } : {}),
+    // Visual only (#239): a picked option that changes logic keeps its flag on the step, so the session hand-off names it.
+    ...(variant.behaviourChange ? { behaviourChange: { reasons: [...variant.behaviourChange.reasons] } } : {}),
+  };
+}
+
+export interface HoldOptionOptions extends Pick<ContinueOptions, "session" | "variant" | "variants" | "prompt" | "src" | "component" | "vote"> {
+  /** The designer's ask-first rules (`readAgentControls(root).approval`). */
+  rules: AskFirstRules;
+}
+
+/**
+ * Visual only (#239): with it on, a picked option that changes behaviour is held for approval (reason
+ * `"behaviour"`, `edit/hold-step.ts`) instead of applied. The files and the session are not touched; approved
+ * (`POST /api/runs/approve`), it lands as the `variant` step {@link continueWithVariant} would have made, with its
+ * flag. Every option is then removed, as after a pick. On conflict it throws `SessionConflictError`, holds nothing
+ * and keeps the options live.
+ */
+export async function holdOption(opts: HoldOptionOptions): Promise<NeedsApproval> {
+  const { session, variant } = opts;
+  if (!variant.behaviourChange) throw new Error("Only an option that changes behaviour is held.");
+  const patch = await variantPatch(session.root, variant);
+  const held = await holdBehaviourStep({
+    root: session.root,
+    patch,
+    files: variant.changedFiles,
+    step: optionStep(opts),
+    behaviourChange: variant.behaviourChange,
+    rules: opts.rules,
+    idPrefix: "pick",
+  });
+  await cleanupVariants({ root: session.root, variants: opts.variants });
+  return held;
 }
 
 export interface RegenerateOptions {
@@ -805,11 +831,7 @@ export async function regenerateVariant(opts: RegenerateOptions): Promise<Regene
     head: old.baseCommit,
     baseRef: old.baseRef,
     // A "more like" option is retried from the same base option's code.
-    task: old.seed
-      ? { ...opts.task, basedOn: old.seed.basedOn }
-      : old.combinePrompt
-        ? { ...opts.task, prompt: old.combinePrompt }
-        : opts.task,
+    task: old.seed ? { ...opts.task, basedOn: old.seed.basedOn } : old.combinePrompt ? { ...opts.task, prompt: old.combinePrompt } : opts.task,
     ...(old.combinedFrom ? { combinedFrom: old.combinedFrom, commitPrompt: opts.task.prompt } : {}),
     agent: opts.agent,
     ...(old.seed ? { seed: old.seed.patch } : {}),
