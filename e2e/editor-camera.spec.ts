@@ -1,0 +1,404 @@
+// Playwright project `editor-camera` (derived from this file, see e2e/projects.mjs): the new editor's canvas ground and
+// camera (#405; master doc › E03 Canvas, SH-1 and SH-2; E14 System, SY-1, SY-2 and SY-6) on examples/ledgerly, behind
+// `?editor=2`:
+//   1. ⌘+ / ⌘− walk the presets 4, 10, 25, 50, 75, 100, 150, 200 and 400% (the zoom readout), and stop at the ends;
+//      the grid is 20 px from 50%, 40 px from 25% to 50% and gone below 25%.
+//   2. ⇧1 fits every frame, ⇧2 the selected one (nothing selected: nothing), ⌘0 goes to 100%.
+//   3. F flies to the selected frame and lands on it; a wheel mid-flight stops it where it is; F does nothing while a
+//      text field has focus; with reduced motion F jumps.
+//   4. The empty canvas: a click clears the selection, a drag marquee-selects the frames it touches, a double-click
+//      adds nothing, a right-click opens the canvas menu (only Fit all works yet).
+//   5. Past the soft bounds the camera eases back once the wheel is still.
+//   6. The camera is this person's: it survives a reload, and the shared canvas document has no camera in it.
+//   7. The ground follows Settings › Appearance: Warm, Neutral, Dark.
+//   8. The frame-timing check (SY-6): no main-thread task over 50 ms during a pan and zoom over the demo's frames.
+import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+// Three screens in a row and a flow through them.
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    { id: "s3", route: "/customers", label: "Customers", viewport: "desktop", x: 2880, y: 0, w: 1280, h: 800 },
+  ],
+  flows: [{ id: "flow1", name: "Get paid", screens: ["s1", "s2", "s3"] }],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-camera-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+async function box(target: Locator) {
+  const b = await target.boundingBox();
+  if (!b) throw new Error("no box");
+  return b;
+}
+
+/** Opens the new editor at 1440 × 900 and waits for its three frames. */
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(/^\d+%$/);
+}
+
+const pct = (page: Page) => page.getByTestId("editor-zoom-pct");
+const canvas = (page: Page) => page.getByTestId("editor-canvas");
+const frame = (page: Page, name: string) => page.getByRole("group", { name: new RegExp(`^${name}, `) });
+/** An empty spot of the canvas: under the frames, which sit in a row through the middle once fitted. */
+const emptyAt = { x: 720, y: 820 };
+
+test("⌘+ / ⌘− walk the presets and stop at the ends; the grid thins out as the camera zooms away", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Control+0");
+  await expect(pct(page)).toHaveText("100%");
+  await expect(canvas(page)).toHaveAttribute("data-grid", "20");
+  for (const want of ["150%", "200%", "400%", "400%"]) {
+    await page.keyboard.press("Control+=");
+    await expect(pct(page)).toHaveText(want);
+  }
+  const seen: string[] = [];
+  for (let i = 0; i < 9; i++) {
+    await page.keyboard.press("Control+-");
+    const want = ["200%", "150%", "100%", "75%", "50%", "25%", "10%", "4%", "4%"][i]!;
+    await expect(pct(page)).toHaveText(want);
+    seen.push(want);
+    const grid = await canvas(page).getAttribute("data-grid");
+    const size = await canvas(page).evaluate((el) => getComputedStyle(el).backgroundSize);
+    const image = await canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage);
+    const z = Number.parseInt(want, 10) / 100;
+    if (z >= 0.5) {
+      expect(grid, want).toBe("20");
+      expect(size, want).toBe(`${20 * z}px ${20 * z}px`);
+    } else if (z >= 0.25) {
+      expect(grid, want).toBe("40");
+      expect(size, want).toBe(`${40 * z}px ${40 * z}px`);
+    } else {
+      expect(grid, want).toBe("none");
+      expect(image, want).toBe("none");
+    }
+  }
+  expect(seen).toHaveLength(9);
+});
+
+test("⇧1 fits all, ⇧2 zooms to the selection (nothing selected: nothing), ⌘0 is 100%", async ({ page }) => {
+  await open(page);
+  const fitted = await pct(page).textContent();
+  await page.keyboard.press("Control+0");
+  await expect(pct(page)).toHaveText("100%");
+  await page.keyboard.press("Shift+!");
+  await expect(pct(page)).toHaveText(fitted!);
+
+  // Nothing selected: ⇧2 does nothing.
+  await page.keyboard.press("Shift+@");
+  await page.waitForTimeout(100);
+  await expect(pct(page)).toHaveText(fitted!);
+
+  // Invoices selected: ⇧2 fills the window with it, centred.
+  const invoices = frame(page, "Invoices");
+  await invoices.click();
+  await expect(invoices).toHaveAttribute("data-selected", "");
+  await page.keyboard.press("Shift+@");
+  await expect(pct(page)).not.toHaveText(fitted!);
+  const f = await box(invoices);
+  expect(Math.abs(f.x + f.width / 2 - 720)).toBeLessThan(2);
+  expect(f.width).toBeGreaterThan(1000);
+  await page.keyboard.press("Control+0");
+  await expect(pct(page)).toHaveText("100%");
+});
+
+test.describe("with motion", () => {
+  // The config turns motion off for every spec (#744); this one is about the motion.
+  test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  test("F flies to the selected frame and lands on it; a wheel mid-flight stops it where it is", async ({ page }) => {
+    await open(page);
+    const fitted = await pct(page).textContent();
+    const customers = frame(page, "Customers");
+    await customers.click();
+    // Where ⇧2 puts it is where F lands.
+    await page.keyboard.press("Shift+@");
+    const target = await pct(page).textContent();
+    const landed = await box(customers);
+    await page.keyboard.press("Shift+!");
+    await expect(pct(page)).toHaveText(fitted!);
+
+    // The flight: under way (every frame's zoom readout recorded), then over, on the frame.
+    await page.evaluate(() => {
+      const w = window as unknown as { __flight: { flying: boolean; pct: string; t: number }[] };
+      w.__flight = [];
+      const el = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]')!;
+      const readout = document.querySelector('[data-testid="editor-zoom-pct"]')!;
+      const t0 = performance.now();
+      const look = () => {
+        w.__flight.push({ flying: el.hasAttribute("data-flying"), pct: readout.textContent ?? "", t: Math.round(performance.now() - t0) });
+        if (w.__flight.length < 90) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.keyboard.press("f");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __flight: unknown[] }).__flight.length), { timeout: 5_000 }).toBe(90);
+    const samples = await page.evaluate(() => (window as unknown as { __flight: { flying: boolean; pct: string; t: number }[] }).__flight);
+    const flyingFor = samples.filter((s) => s.flying);
+    expect(flyingFor.length, JSON.stringify(samples)).toBeGreaterThan(5);
+    // In between: the readout passed through zooms that are neither where it started nor where it lands.
+    expect(new Set(flyingFor.map((s) => s.pct)).size).toBeGreaterThan(2);
+    await expect(canvas(page)).not.toHaveAttribute("data-flying", "", { timeout: 2_000 });
+    await expect(pct(page)).toHaveText(target!);
+    const end = await box(customers);
+    expect(Math.abs(end.x - landed.x)).toBeLessThan(1.5);
+    expect(Math.abs(end.width - landed.width)).toBeLessThan(1.5);
+
+    // Again from the fitted camera, stopped by a wheel (a pan) right after it starts: it stays where it was stopped.
+    await page.keyboard.press("Shift+!");
+    await expect(pct(page)).toHaveText(fitted!);
+    await page.mouse.move(emptyAt.x, emptyAt.y);
+    await page.keyboard.press("f");
+    await page.waitForTimeout(90);
+    await page.mouse.wheel(0, 10);
+    await expect(canvas(page)).not.toHaveAttribute("data-flying", "");
+    const stopped = await pct(page).textContent();
+    await page.waitForTimeout(700);
+    await expect(pct(page)).toHaveText(stopped!);
+    expect(stopped).not.toBe(target);
+  });
+});
+
+test("F does nothing while a text field has focus, or with nothing selected", async ({ page }) => {
+  await open(page);
+  const fitted = await pct(page).textContent();
+  await page.keyboard.press("f");
+  await page.waitForTimeout(150);
+  await expect(canvas(page)).not.toHaveAttribute("data-flying", "");
+  await expect(pct(page)).toHaveText(fitted!);
+
+  await frame(page, "Invoices").click();
+  // The new editor has no text field of its own yet: a stand-in in its DOM, as the inspector's fields will be.
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.setAttribute("data-testid", "stand-in-field");
+    input.style.cssText = "position:fixed;left:400px;top:12px;z-index:9";
+    document.querySelector('[data-testid="editor"]')!.appendChild(input);
+  });
+  const field = page.getByTestId("stand-in-field");
+  await field.focus();
+  await page.keyboard.press("f");
+  await expect(field).toHaveValue("f");
+  await page.waitForTimeout(150);
+  await expect(canvas(page)).not.toHaveAttribute("data-flying", "");
+  await expect(pct(page)).toHaveText(fitted!);
+});
+
+test.describe("with reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("F jumps: the camera is on the frame at once, with no flight", async ({ page }) => {
+    await open(page);
+    const invoices = frame(page, "Invoices");
+    await invoices.click();
+    await page.keyboard.press("Shift+@");
+    const target = await pct(page).textContent();
+    await page.keyboard.press("Shift+!");
+    await expect(pct(page)).not.toHaveText(target!);
+    // Watch every frame from F on: the zoom readout goes straight to the target, nothing in between.
+    await page.evaluate(() => {
+      const w = window as unknown as { __zooms: string[] };
+      w.__zooms = [];
+      const el = document.querySelector('[data-testid="editor-zoom-pct"]')!;
+      let n = 0;
+      const look = () => {
+        w.__zooms.push(el.textContent ?? "");
+        if (++n < 40) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.keyboard.press("f");
+    await expect(pct(page)).toHaveText(target!);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __zooms: string[] }).__zooms.length)).toBe(40);
+    const zooms = await page.evaluate(() => (window as unknown as { __zooms: string[] }).__zooms);
+    expect(new Set(zooms).size, `zooms seen: ${[...new Set(zooms)].join(", ")}`).toBeLessThanOrEqual(2);
+  });
+});
+
+test("the empty canvas: a click clears, a drag marquee-selects, a double-click adds nothing, a right-click opens its menu", async ({ page }) => {
+  await open(page);
+  const fitted = await pct(page).textContent();
+  const [dashboard, invoices, customers] = [frame(page, "Dashboard"), frame(page, "Invoices"), frame(page, "Customers")];
+
+  // A drag from below the first two frames up over them selects both, and not the third.
+  const d = await box(dashboard);
+  const i = await box(invoices);
+  await page.mouse.move(d.x + 10, d.y + d.height + 40);
+  await page.mouse.down();
+  await page.mouse.move(i.x + 20, i.y + i.height - 20, { steps: 6 });
+  await expect(page.getByTestId("editor-marquee")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-marquee")).toBeHidden();
+  await expect(dashboard).toHaveAttribute("data-selected", "");
+  await expect(invoices).toHaveAttribute("data-selected", "");
+  await expect(customers).not.toHaveAttribute("data-selected", "");
+  // The drag did not pan.
+  expect((await box(dashboard)).x).toBeCloseTo(d.x, 0);
+
+  // A click on the empty canvas clears the selection.
+  await page.mouse.click(emptyAt.x, emptyAt.y);
+  await expect(dashboard).not.toHaveAttribute("data-selected", "");
+  await expect(invoices).not.toHaveAttribute("data-selected", "");
+
+  // A double-click adds nothing and moves nothing.
+  const before = await page.getByTestId("editor-world").evaluate((el) => el.childElementCount);
+  await page.mouse.dblclick(emptyAt.x, emptyAt.y);
+  await page.waitForTimeout(150);
+  expect(await page.getByTestId("editor-world").evaluate((el) => el.childElementCount)).toBe(before);
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3);
+  await expect(pct(page)).toHaveText(fitted!);
+
+  // A right-click on the empty canvas opens the canvas menu at the pointer; only Fit all works in this slice.
+  await page.keyboard.press("Control+-");
+  await expect(pct(page)).toHaveText("25%");
+  await page.mouse.click(400, 650, { button: "right" });
+  const menu = page.getByTestId("editor-canvas-menu");
+  await expect(menu).toBeVisible();
+  const m = await box(menu);
+  expect(Math.abs(m.x - 400)).toBeLessThan(2);
+  expect(Math.abs(m.y - 650)).toBeLessThan(2);
+  const items = menu.getByRole("menuitem");
+  await expect(items).toHaveText(["Paste⌘V", "Add a draftD", "Add a noteN", "Arrange by flow", "Fit all⇧1", "Show connectors⇧C"]);
+  await expect(menu.getByRole("menuitem", { name: /Fit all/ })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: /Fit all/ })).toBeFocused();
+  for (const name of ["Paste", "Add a draft", "Add a note", "Arrange by flow", "Show connectors"]) {
+    await expect(menu.getByRole("menuitem", { name: new RegExp(`^${name}`) })).toBeDisabled();
+  }
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await page.mouse.click(400, 650, { button: "right" });
+  await menu.getByRole("menuitem", { name: /Fit all/ }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(pct(page)).toHaveText(fitted!);
+});
+
+test.describe("with motion", () => {
+  // The config turns motion off for every spec (#744); this one is about the motion.
+  test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  test("past the soft bounds the camera eases back once the wheel is still", async ({ page }) => {
+    await open(page);
+    // Far to the right of everything: the frames leave the window.
+    await page.mouse.move(emptyAt.x, emptyAt.y);
+    for (let n = 0; n < 12; n++) await page.mouse.wheel(1200, 0);
+    const past = await box(frame(page, "Customers"));
+    expect(past.x + past.width, "panned well past the content").toBeLessThan(-1000);
+    // Eased back to the bound (the content box plus one window, camera.ts boundCamera): the content's right edge comes
+    // back to the window's left edge, and no further.
+    await expect.poll(async () => Math.abs((await box(frame(page, "Customers"))).x + past.width), { timeout: 3_000 }).toBeLessThan(1.5);
+  });
+});
+
+test("the camera is this person's: it survives a reload, and the shared canvas document never holds it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Control+0");
+  await page.keyboard.press("Control+-");
+  await expect(pct(page)).toHaveText("75%");
+  await page.mouse.move(emptyAt.x, emptyAt.y);
+  await page.mouse.wheel(300, 40);
+  await expect.poll(async () => (await box(frame(page, "Invoices"))).x).toBeLessThan(1000);
+  await page.waitForTimeout(400);
+  const before = await box(frame(page, "Invoices"));
+
+  await page.reload();
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+  await expect(pct(page)).toHaveText("75%");
+  await expect.poll(async () => (await box(frame(page, "Invoices"))).x).toBeCloseTo(before.x, 0);
+  const after = await box(frame(page, "Invoices"));
+  expect(Math.abs(after.y - before.y)).toBeLessThan(1);
+
+  // Saved in this browser, per project...
+  const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("inspa.editor.camera:")));
+  expect(keys).toHaveLength(1);
+  // ...and never in the canvas document, on disk or as the server serves it.
+  const file = readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
+  expect(file).not.toMatch(/camera|zoom/i);
+  const served = await page.evaluate(async () => (await fetch("/api/workspace")).text());
+  expect(served).not.toMatch(/camera|zoom/i);
+});
+
+test.describe("the ground follows Settings › Appearance", () => {
+  const cases = [
+    { name: "Warm", tone: null, theme: "light", bg: "rgb(233, 231, 224)" },
+    // Neutral is the kit's token, #e7e7e7 today; E03 draws #e6e6e4 (a kit-lane token change, noted on #405).
+    { name: "Neutral", tone: "neutral", theme: "light", bg: "rgb(231, 231, 231)" },
+    { name: "Dark", tone: null, theme: "dark", bg: "rgb(20, 19, 17)" },
+  ] as const;
+  for (const c of cases) {
+    test(`${c.name}`, async ({ page }) => {
+      await page.addInitScript(
+        ({ tone, theme }) => {
+          if (window.top !== window) return;
+          try {
+            if (tone) localStorage.setItem("inspa:canvas-tone", tone);
+            localStorage.setItem("inspa:chrome-theme", theme);
+          } catch {
+            /* storage blocked */
+          }
+        },
+        { tone: c.tone, theme: c.theme },
+      );
+      await open(page);
+      const ground = await canvas(page).evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { bg: s.backgroundColor, image: s.backgroundImage, dot: s.getPropertyValue("--ed-dot").trim() };
+      });
+      expect(ground.bg).toBe(c.bg);
+      // One flat colour and the dots: a radial dot, never a linear gradient, texture or picture.
+      expect(ground.image).toMatch(/^radial-gradient\(/);
+      expect(ground.image).not.toMatch(/url\(|linear-gradient/);
+      // Dark draws its dots at 6% white, the light grounds at 9% ink.
+      expect(ground.dot).toContain(c.theme === "dark" ? "6%" : "9%");
+    });
+  }
+});
+
+test("frame timing: no main-thread task over 50 ms during a pan and zoom over the demo's frames", async ({ page }) => {
+  await open(page);
+  // The live frames loaded and the page quiet first: the demo app's own start is not the camera's.
+  await expect(page.locator("iframe.ed-app[data-loaded]")).toHaveCount(3, { timeout: 30_000 });
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask")), "this browser reports long tasks").toBe(true);
+  await page.evaluate(() => {
+    const w = window as unknown as { __long: number[] };
+    w.__long = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__long.push(Math.round(e.duration));
+    }).observe({ type: "longtask" });
+  });
+  await page.mouse.move(720, 450);
+  for (let n = 0; n < 20; n++) await page.mouse.wheel(n < 10 ? 80 : -80, n % 2 ? 30 : -30);
+  await page.keyboard.down("Control");
+  for (let n = 0; n < 20; n++) await page.mouse.wheel(0, n < 10 ? -40 : 40);
+  await page.keyboard.up("Control");
+  await page.keyboard.press("Control+=");
+  await page.keyboard.press("Control+-");
+  await page.waitForTimeout(400);
+  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
+  expect(long, `long tasks (ms): ${long.join(", ")}`).toEqual([]);
+});

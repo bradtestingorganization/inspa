@@ -96,8 +96,7 @@ export function CanvasMenu({ x, y, onFit, onClose }: CanvasMenuProps) {
     const list = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     if (!list.length) return;
     const i = list.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : e.key === "ArrowDown" ? (i + 1) % list.length : (i - 1 + list.length) % list.length;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : e.key === "ArrowDown" ? (i + 1) % list.length : (i - 1 + list.length) % list.length;
     list[next]!.focus();
   };
 

@@ -143,7 +143,12 @@ describe("fit (⇧1, ⇧2)", () => {
 
   it("unionBox is the box round every box", () => {
     expect(unionBox([])).toBeNull();
-    expect(unionBox([{ x: 0, y: 0, w: 10, h: 10 }, { x: 20, y: -5, w: 10, h: 10 }])).toEqual({ x: 0, y: -5, w: 30, h: 15 });
+    expect(
+      unionBox([
+        { x: 0, y: 0, w: 10, h: 10 },
+        { x: 20, y: -5, w: 10, h: 10 },
+      ]),
+    ).toEqual({ x: 0, y: -5, w: 30, h: 15 });
   });
 });
 
@@ -266,7 +271,12 @@ describe("the F flight (SH-2: spring.camera, 280 to 520 ms)", () => {
     const f = createFlight(from, far, VW, VH);
     const seen: Camera[] = [];
     let ended = 0;
-    const stop = runFlight(f, (c) => seen.push(c), clock, () => ended++);
+    const stop = runFlight(
+      f,
+      (c) => seen.push(c),
+      clock,
+      () => ended++,
+    );
     for (let i = 0; i < 10; i++) {
       now += 16;
       queue.shift()!();
@@ -288,7 +298,12 @@ describe("the F flight (SH-2: spring.camera, 280 to 520 ms)", () => {
     const f = createFlight(from, near, VW, VH);
     let last: Camera | null = null;
     let ended = 0;
-    runFlight(f, (c) => (last = c), clock, () => ended++);
+    runFlight(
+      f,
+      (c) => (last = c),
+      clock,
+      () => ended++,
+    );
     while (queue.length) {
       now += 16;
       queue.shift()!();
