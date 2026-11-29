@@ -75,7 +75,12 @@ export const sessionHandoffCheckCommand = defineCommand({
   method: "GET",
   path: "/api/session/check",
   summary: "The design check the handoff PR body will carry, for the ticked steps (`exclude` = unticked).",
-  request: z.object({ exclude: z.string().regex(/^[\d\s,]*$/).optional() }),
+  request: z.object({
+    exclude: z
+      .string()
+      .regex(/^[\d\s,]*$/)
+      .optional(),
+  }),
   response: z.object({
     check: z.union([
       z.object({
@@ -145,7 +150,15 @@ export const sendStaticHandoffCommand = defineCommand({
     /** A note per page, by page path. */
     pageNotes: z.record(z.string(), z.string()).optional(),
     /** The engineers' repository, `owner/name`. */
-    to: z.union([z.literal(""), z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/).refine((v) => !v.includes(".."))]).optional(),
+    to: z
+      .union([
+        z.literal(""),
+        z
+          .string()
+          .regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/)
+          .refine((v) => !v.includes("..")),
+      ])
+      .optional(),
     mode: StaticHandoffMode.optional(),
     /** Build and commit, but don't push or tell anyone. */
     noSend: z.boolean().optional(),

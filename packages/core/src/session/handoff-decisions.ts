@@ -52,7 +52,8 @@ function title(d: Decision): string {
 }
 
 function chosen(d: Decision): string {
-  const what = d.chosen.letter === "mix" ? `a mix: ${text(d.chosen.summary)}` : `${d.chosen.letter}${d.chosen.summary.trim() ? `, ${text(d.chosen.summary)}` : ""}`;
+  const what =
+    d.chosen.letter === "mix" ? `a mix: ${text(d.chosen.summary)}` : `${d.chosen.letter}${d.chosen.summary.trim() ? `, ${text(d.chosen.summary)}` : ""}`;
   return `Chose ${what}${d.chosen.why?.trim() ? `. Why: ${quote(d.chosen.why)}` : ""}`;
 }
 
@@ -82,7 +83,8 @@ export function decisionsSection(decisions: readonly Decision[] | undefined): st
     const by = d.who.person ?? d.who.by;
     if (by) lines.push(`  - Picked by ${text(by)}${d.who.agent ? `, with ${text(d.who.agent)}` : ""}`);
   }
-  if (decisions.length > MAX_HANDOFF_DECISIONS) lines.push("", `_…and ${plural(decisions.length - MAX_HANDOFF_DECISIONS, "more pick")} (see Decisions in inspa)_`);
+  if (decisions.length > MAX_HANDOFF_DECISIONS)
+    lines.push("", `_…and ${plural(decisions.length - MAX_HANDOFF_DECISIONS, "more pick")} (see Decisions in inspa)_`);
   lines.push("");
   return lines;
 }

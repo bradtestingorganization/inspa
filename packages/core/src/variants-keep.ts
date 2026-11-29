@@ -83,7 +83,9 @@ function flowOption(v: KeepableVariant, input?: Pick<KeepInput, "votes" | "rejec
   if (!v.letter || !v.baseCommit || !v.branch) return undefined;
   const up = v.letter.toUpperCase();
   const votes = input?.votes?.filter((x) => x.letter.toUpperCase() === up).length ?? 0;
-  const lost = Object.entries(input?.rejected ?? {}).find(([k]) => k.toUpperCase() === up)?.[1]?.trim();
+  const lost = Object.entries(input?.rejected ?? {})
+    .find(([k]) => k.toUpperCase() === up)?.[1]
+    ?.trim();
   const summary = (v.headline || v.summary || "").split("\n")[0]!.trim();
   const direction = v.direction?.name
     ? {

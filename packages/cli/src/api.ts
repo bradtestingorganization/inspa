@@ -770,7 +770,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     rejected?: Record<string, string>;
   } {
     const upper = (v: unknown) =>
-      Array.isArray(v) ? v.map((x) => (x && typeof x === "object" && typeof (x as { letter?: unknown }).letter === "string" ? { ...x, letter: (x as { letter: string }).letter.toUpperCase() } : x)) : v;
+      Array.isArray(v)
+        ? v.map((x) =>
+            x && typeof x === "object" && typeof (x as { letter?: unknown }).letter === "string"
+              ? { ...x, letter: (x as { letter: string }).letter.toUpperCase() }
+              : x,
+          )
+        : v;
     const upperKeys = (v: unknown) =>
       v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toUpperCase(), x])) : v;
     let r;

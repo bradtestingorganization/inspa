@@ -186,7 +186,10 @@ export const continueWithOptionCommand = defineCommand({
     /** Decision memory (#686, E15 › RN-13): the criteria, replacing the ones the set was made with. */
     criteria: PickCriteriaSchema.optional(),
     /** The votes cast (the Cloud vote), by option letter, each with an optional reason. */
-    votes: z.array(z.object({ letter: z.string().regex(/^[A-Za-z]$/), who: z.string().optional(), reason: z.string().optional() })).max(100).optional(),
+    votes: z
+      .array(z.object({ letter: z.string().regex(/^[A-Za-z]$/), who: z.string().optional(), reason: z.string().optional() }))
+      .max(100)
+      .optional(),
     /** Why each losing option lost, by option letter (`{ "A": "too busy" }`). */
     rejected: z.record(z.string().regex(/^[A-Za-z]$/), z.string()).optional(),
   }),

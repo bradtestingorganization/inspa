@@ -51,7 +51,9 @@ interface Decision {
   losers: Array<{ letter: string; reasons: string[] }>;
 }
 
-test("×3 with criteria, a pick with a vote reason, Send to dev: the summary lists the decision; /api/decisions has criteria, vote and step", async ({ page }) => {
+test("×3 with criteria, a pick with a vote reason, Send to dev: the summary lists the decision; /api/decisions has criteria, vote and step", async ({
+  page,
+}) => {
   test.setTimeout(300_000);
   await page.goto(inspaUrl);
   const context = { target: { file: "src/billing/InvoiceTable.tsx", line: 14, component: "InvoiceTable" } };
