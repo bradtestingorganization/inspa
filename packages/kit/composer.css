@@ -1,0 +1,205 @@
+/*
+ * inspa composer (#420, a slice of #313): the v2 editor's one input for commands, places and prompts, from the master
+ * doc's project/editor2.css (Canvas screens › E10 Composer, CM-1 to CM-11; E01 draws it at rest). It replaces E00's
+ * command bar (@inspa/kit/bar.css, #327), whose e- classes stay until the editor drops them.
+ *
+ *   .v-comp          CM-1 the composer frame: a 48 px capsule, 6 px padding, 2 px gap, 14 px radius, sh-2 on paper.
+ *                    It is not positioned: the editor centres it on the canvas area between the open panels, 12 px
+ *                    above the bottom (E02 Geometry). Its max-width lets that area squeeze the input (SY-5).
+ *   .v-comp .v-ib    CM-2 its tool buttons at 34 px, 9 px radius. Only the size: the base .v-ib (fills, --ink for the
+ *                    active tool, hover, focus) is the islands' (#417); .v-div between tools and input is #417's too.
+ *   .v-in            CM-3 the input: 440 x 36 on the fill, 9 px radius; shrinks to 280 px before the composer would
+ *                    go under a panel (SY-5). Holds an <input> (or .t typed text and .ph the placeholder in a static
+ *                    drawing), the target chips and send. .v-in--focus or :focus-within: paper with a line-strong
+ *                    inset (v2 drops E00's blue field ring: blue is the selection chip inside it).
+ *   .v-chip2         a 24 px mono chip, 5 px radius, fill with a line-strong inset, ink-2 (editor2.css; the "Go to"
+ *                    chip of CM-3's go-to mode).
+ *   .v-chip2--sel    CM-4 a target chip: the selection, blue (E10: "The chip is blue because it is the selection";
+ *                    E10 and E01 draw it with inspa.css's i-chip, sel-soft with a --sel inset and --sel-text).
+ *   .v-send          CM-10 send: 28 px, 7 px radius, on-ink on ink. .v-send--off, :disabled or aria-disabled: nothing
+ *                    to send, muted on fill-on, no hover or press.
+ *   .v-sugg          CM-11 suggestions above the composer: 720 px, 6 px padding, 12 px radius, sh-3 on the floating
+ *                    ground (--float: paper in light, one step up in dark, #297). .v-gh group heads and 32 px .v-li
+ *                    rows with a .k2 shortcut slot and a .r detail; .v-li--on or [aria-selected="true"] is the
+ *                    highlighted row (the prompt row, so Enter always sends).
+ *
+ * The .v-sugg rules are scoped and carry their own layout and type, so they work with or without the shared .v-li,
+ * .v-gh and .v-sep primitives (@inspa/kit/menu.css, #418). They set no colour or fill on .v-li itself, so menu.css's
+ * --sel and --dim modifiers still apply. They do own the row's hover, press and highlight, and set them so the result
+ * is the same whichever of the two files loads last.
+ *
+ * ×3 (CM-7) and the rule chip (CM-9) are drawn with .v-mod on E10, not .v-chip2: they are not in this file.
+ *
+ * States: hover and press change the fill in the same frame (never animated); keyboard focus on send and on chips is
+ * the kit focus ring (--focus-ring, #359); nothing here moves, so there is nothing for reduced motion to stop.
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light, dark (the OS or
+ * [data-theme=dark]) and .e-dark (@inspa/kit/tokens-dark.css) follow the tokens; the one dark rule is the highlighted
+ * suggestion row, which steps up to --fill-hover / --fill-on there because --fill barely shows on --float.
+ */
+
+/* CM-1 The composer frame */
+.v-comp {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  min-width: 0;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  white-space: nowrap;
+}
+
+/* CM-2 Its tools: the islands' .v-ib (#417), 34 px here. Size and radius only, so the base's states still apply. */
+.v-comp .v-ib {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+/* CM-3 The input */
+.v-in {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  width: 440px;
+  min-width: 280px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: var(--fs-ui);
+}
+.v-in:hover { background: var(--fill-hover); }
+.v-in:is(.v-in--focus, :focus-within) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.v-in .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-in .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.v-in :is(input, textarea) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: 36px;
+  text-overflow: ellipsis;
+}
+.v-in :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
+/* CM-4 Target chips */
+.v-chip2 {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 220px;
+  height: 24px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-medium) var(--fs-label) / 1 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+.v-chip2--sel { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); color: var(--sel-text); }
+.v-chip2:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+.v-chip2--sel:focus-visible { box-shadow: inset 0 0 0 1px var(--sel), var(--focus-ring); }
+
+/* CM-10 Send */
+.v-send {
+  box-sizing: border-box;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-bold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+}
+.v-send svg { width: 14px; height: 14px; }
+.v-send:not(.v-send--off, :disabled, [aria-disabled="true"]):is(:hover, :active) { background: var(--ink-2); }
+.v-send:is(.v-send--off, :disabled, [aria-disabled="true"]) { background: var(--fill-on); color: var(--muted); pointer-events: none; }
+.v-send:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* CM-11 Suggestions */
+.v-sugg {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 720px;
+  max-width: 100%;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-sugg .v-gh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  color: var(--muted);
+  font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans);
+}
+.v-sugg .v-li {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+}
+.v-sugg .v-li:hover { background: var(--fill-hover); }
+.v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill); font-weight: var(--fw-semibold); }
+/* Hover and press, whichever of menu.css and this file loads last (QA on #426): menu.css's row hover and press are
+   (0,3,0), the same as the two rules above, so these two are (0,4,0). Press comes last: a pressed row is fill-on. */
+.v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-hover); }
+.v-sugg .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background: var(--fill-on); }
+/* Dark (#297, as packages/ui/src/kit.css's menu highlight): --fill is only half a step above --float (1.05:1), so
+   the highlighted row takes --fill-hover (1.18:1) and, hovered, --fill-on. OS dark, [data-theme=dark] and .e-dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+}
+:root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+:root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+.e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+.e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+.v-sugg .v-li .k2 { margin-left: auto; display: inline-flex; gap: 3px; }
+.v-sugg .v-li .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }

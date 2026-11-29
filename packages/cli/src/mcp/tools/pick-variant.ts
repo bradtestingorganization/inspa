@@ -9,15 +9,20 @@
  *
  * The options are rebuilt from git (`variantSetFromBranch`), since this process never held
  * them. The step goes into the newest design session that starts from HEAD (what `npx inspa`
- * resumes), else a new one. A board running at the same time still shows its own copy of the
+ * resumes), else a new one. With Visual only on (#239), an option that changes behaviour is held for the
+ * designer's approval instead (`holdOption`): the answer carries `needsApproval` and no step. A board running at the same time still shows its own copy of the
  * options until it is reloaded.
  */
 import {
   continueWithVariant,
   createSession,
+  holdOption,
+  holdsForBehaviour,
   listSessions,
+  readAgentControls,
   SessionConflictError,
   variantSetFromBranch,
+  type NeedsApproval,
   type Session,
   type VariantSet,
 } from "@inspa/core";
@@ -29,9 +34,7 @@ import type { McpTool, McpToolResult } from "../types.js";
 const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
 function head(root: string): Promise<string | undefined> {
-  return new Promise((ok) =>
-    execFile("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root }, (err, out) => ok(err ? undefined : out.trim())),
-  );
+  return new Promise((ok) => execFile("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root }, (err, out) => ok(err ? undefined : out.trim())));
 }
 
 /** The session `npx inspa` would resume (newest one starting from HEAD), else a new one. */
@@ -72,8 +75,16 @@ export const tool: McpTool = protocolTool({
     }
 
     const cleaned = keepOthers ? [variant] : variants;
+    const prompt = variant.summary || `option ${variant.letter.toUpperCase()}`;
+    // Visual only (#239): an option that changes behaviour is held for the designer's approval, as on the board.
+    const controls = readAgentControls(ctx.root);
+    let held: NeedsApproval | undefined;
     try {
-      await continueWithVariant({ session, variant, variants: cleaned, prompt: variant.summary || `option ${variant.letter.toUpperCase()}` });
+      if (holdsForBehaviour(controls.visualOnly, variant.behaviourChange)) {
+        held = await holdOption({ session, variant, variants: cleaned, prompt, rules: controls.approval });
+      } else {
+        await continueWithVariant({ session, variant, variants: cleaned, prompt });
+      }
     } catch (e) {
       if (e instanceof SessionConflictError) {
         return {
@@ -89,6 +100,24 @@ export const tool: McpTool = protocolTool({
 
     const removed = cleaned.map((v) => v.branch);
     const kept = variants.filter((v) => !removed.includes(v.branch)).map((v) => v.branch);
+    if (held) {
+      const why = variant.behaviourChange!.reasons;
+      const lines = [
+        `Held option ${variant.letter.toUpperCase()} (${variant.branch}) for the designer's approval: it changes how the app behaves, and Visual only is on (${why.join("; ")}).`,
+        `The working tree is unchanged. Once approved in Inspa (run ${held.id}), it lands as a step of the session.`,
+        `Removed ${removed.join(", ")}.`,
+        ...(kept.length ? [`Kept ${kept.join(", ")}.`] : []),
+      ];
+      return {
+        content: [
+          { type: "text", text: lines.join("\n") },
+          {
+            type: "text",
+            text: JSON.stringify({ ok: true, branch: variant.branch, files: variant.changedFiles, needsApproval: held, removed, kept }, null, 2),
+          },
+        ],
+      };
+    }
     const lines = [
       `Applied option ${variant.letter.toUpperCase()} (${variant.branch}) to the working tree as step ${session.cur} of the Inspa session: ${variant.changedFiles.join(", ")}.`,
       `Removed ${removed.join(", ")}.`,

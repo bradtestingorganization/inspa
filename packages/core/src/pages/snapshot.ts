@@ -200,7 +200,7 @@ export interface PublishSnapshotOptions {
   /** Default: the app's Vite build. */
   build?: (outDir: string) => Promise<void>;
   /** Default: the project's env files and the process env (scan.ts `readBuiltEnv`). */
-  env?: ReadonlyMap<string, string>;
+  env?: ReadonlyMap<string, string | readonly string[]>;
   id?: string;
   now?: () => Date;
   siteLimitBytes?: number;

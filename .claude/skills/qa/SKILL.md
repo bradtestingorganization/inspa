@@ -5,6 +5,8 @@ description: Verify one inspa PR against its ticket by actually running it, then
 
 # QA (one PR)
 
+Not part of the scheduled runs since 29 Nov: engineers verify their own features and green PRs merge. Use this only when a person asks for a review.
+
 1. `python3 tools/board.py show <PR>` and its ticket (`Ticket #N` in the body): `python3 tools/board.py show <N>`. The diff: `python3 tools/board.py pr-diff <PR>`. (Don't use `gh pr`/`gh issue` subcommands: they need GraphQL, which is blocked.) The ticket's acceptance criteria are the bar.
 2. In your worktree: `git fetch origin && git checkout --detach origin/<branch>`, `npm ci --no-audit --no-fund`, `npm run build`.
 3. Run it, don't just read it:

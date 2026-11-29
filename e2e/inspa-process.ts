@@ -111,8 +111,87 @@ export function startInspa(cwd: string, env: NodeJS.ProcessEnv = {}, opts: Start
   });
 }
 
+export interface KillTreeOptions {
+  /** How long `child` gets after SIGTERM before its process group is SIGKILLed. Default 5 s. */
+  graceMs?: number;
+  /**
+   * Also wait for every process `child` had started when it was signalled, including the ones that lead process
+   * groups of their own (a detached child is out of reach of the group SIGKILL, and once `child` is gone it is
+   * reparented and can no longer be found through it). Resolves when none of them runs any more; one still running
+   * `descendantsMs` (default 20 s) after `child` exited is SIGKILLed with its group. POSIX only: on Windows
+   * `taskkill /T /F` already takes the whole tree.
+   */
+  descendants?: boolean;
+  descendantsMs?: number;
+}
+
+/** Every descendant of `pid` (children, their children, ...), from one `ps` listing. Empty on Windows. */
+export function descendantsOf(pid: number): number[] {
+  if (isWindows) return [];
+  const ps = spawnSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
+  const children = new Map<number, number[]>();
+  for (const line of (ps.stdout ?? "").split("\n")) {
+    const [p, pp] = line.trim().split(/\s+/).map(Number);
+    if (!p || !pp) continue;
+    children.set(pp, [...(children.get(pp) ?? []), p]);
+  }
+  const out: number[] = [];
+  const todo = [pid];
+  while (todo.length) {
+    for (const c of children.get(todo.pop()!) ?? []) {
+      out.push(c);
+      todo.push(c);
+    }
+  }
+  return out;
+}
+
+/** The ones of `pids` that still run. A zombie (exited, not yet reaped) does not count. POSIX only. */
+export function runningOf(pids: readonly number[]): number[] {
+  if (isWindows || pids.length === 0) return [];
+  const ps = spawnSync("ps", ["-o", "pid=,stat=", "-p", pids.join(",")], { encoding: "utf8" });
+  return (ps.stdout ?? "")
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([p, stat]) => p && stat && !stat.startsWith("Z"))
+    .map(([p]) => Number(p));
+}
+
+function kill(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(pid, signal);
+  } catch {
+    /* gone */
+  }
+}
+
+/** Resolve once none of `pids` runs; SIGKILL (with their groups) the ones still running after `ms`. */
+async function waitForGone(pids: readonly number[], ms: number): Promise<void> {
+  const end = Date.now() + ms;
+  let left = runningOf(pids);
+  while (left.length && Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 100));
+    left = runningOf(left);
+  }
+  if (!left.length) return;
+  for (const pid of left) {
+    kill(-pid, "SIGKILL");
+    kill(pid, "SIGKILL");
+  }
+  const after = Date.now() + 2000;
+  while (runningOf(left).length && Date.now() < after) await new Promise((r) => setTimeout(r, 100));
+}
+
 /** Kill `child` and everything it spawned (npm → vite). */
-export function killTree(child: ChildProcess): Promise<void> {
+export async function killTree(child: ChildProcess, opts: KillTreeOptions = {}): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  // Listed before the signal: once `child` is gone its orphans can't be found through it.
+  const tree = opts.descendants ? descendantsOf(child.pid) : [];
+  await signalTree(child, opts.graceMs ?? 5000);
+  if (tree.length) await waitForGone(tree, opts.descendantsMs ?? 20_000);
+}
+
+function signalTree(child: ChildProcess, graceMs: number): Promise<void> {
   return new Promise((resolve) => {
     if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return resolve();
     const force = setTimeout(() => {
@@ -124,7 +203,7 @@ export function killTree(child: ChildProcess): Promise<void> {
           /* gone */
         }
       }
-    }, 5000);
+    }, graceMs);
     child.once("exit", () => {
       clearTimeout(force);
       resolve();
