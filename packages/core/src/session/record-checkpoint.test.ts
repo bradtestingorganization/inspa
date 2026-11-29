@@ -22,7 +22,10 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 function commitOn(parent: string, text: string): string {
   const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: root, input: text, encoding: "utf8" }).trim();
   const tree = execFileSync("git", ["mktree"], { cwd: root, input: `100644 blob ${blob}\tnote.txt\n`, encoding: "utf8" }).trim();
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", parent, "-m", "run"], { cwd: root, encoding: "utf8" }).trim();
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", parent, "-m", "run"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
 }
 
 describe("recordCheckpoint", () => {
