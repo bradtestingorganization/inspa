@@ -240,8 +240,7 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
   let frame = 0;
   let drawn: Drawn[] = [];
 
-  const raf = (fn: (now: number) => void) =>
-    typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : (fn(Date.now()), 0);
+  const raf = (fn: (now: number) => void) => (typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : (fn(Date.now()), 0));
 
   function flush() {
     frame = 0;

@@ -240,9 +240,7 @@ test.describe("reduced motion", () => {
     const frame = await open(page);
     await sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 200, y: 150 }]);
     await expect(frame.locator('[data-peer-id="maya"]')).toBeVisible();
-    const xs = await sampleWhile(page, "maya", 500, () =>
-      sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 600, y: 150 }]),
-    );
+    const xs = await sampleWhile(page, "maya", 500, () => sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 600, y: 150 }]));
     expect(new Set(xs), `left per frame: ${xs.join(",")}`).toEqual(new Set([198, 598]));
     expect(xs.at(-1)).toBe(598);
   });

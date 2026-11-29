@@ -272,7 +272,14 @@ describe("presence in the overlay (#739)", () => {
     document.documentElement.append(layer);
     const presence = createPresence({ doc: document, win: window, layer, post: () => {}, findStamped: () => null });
     presence.setPeers(
-      Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, name: `Person ${i}`, color: "#2B59FF", x: i, y: i, anchor: { src: "src/T.tsx:5:9", n: i % 2, fx: 0.5, fy: 0.5 } })),
+      Array.from({ length: 30 }, (_, i) => ({
+        id: `p${i}`,
+        name: `Person ${i}`,
+        color: "#2B59FF",
+        x: i,
+        y: i,
+        anchor: { src: "src/T.tsx:5:9", n: i % 2, fx: 0.5, fy: 0.5 },
+      })),
     );
     try {
       // The best of a few batches, so a busy CI machine (the whole suite runs in parallel) doesn't fail it.
