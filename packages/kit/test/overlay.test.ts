@@ -79,9 +79,12 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(decl(base, "box-sizing")).toBe("border-box");
     expect(decl(base, "pointer-events")).toBe("none");
     // The same contract as canvas.css's, so a mark and the box it sits on agree at every zoom.
-    expect(decl(canvas(":where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state)"), "--k-px")).toBe(
-      decl(base, "--k-px"),
-    );
+    expect(
+      decl(
+        canvas(":where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state)"),
+        "--k-px",
+      ),
+    ).toBe(decl(base, "--k-px"));
     // Blue is you; a teammate's mark is their person colour.
     expect(decl(rule(":where(.k-insert, .k-textedit, .k-caret)"), "--k-color")).toBe("var(--sel)");
     for (let n = 1; n <= 4; n++) {
@@ -92,7 +95,14 @@ describe("@inspa/kit overlay marks (#519)", () => {
   it("strokes are --k-px multiples: no bare pixel length on a mark", () => {
     // Sizes that are not strokes: the chip's padding and gap (canvas.css's 6 px, E06's 4 px), the caret's line height, the lock glyph and the
     // handwritten word are screen-size type, set like canvas.css's chips.
-    const typeSized = new Set([".k-selchip > .k-label-out", ".k-selchip--lock > .k-label-out", ".k-selchip--lock", ".k-caret", ".k-selchip--lock > svg", ".k-sketch-word"]);
+    const typeSized = new Set([
+      ".k-selchip > .k-label-out",
+      ".k-selchip--lock > .k-label-out",
+      ".k-selchip--lock",
+      ".k-caret",
+      ".k-selchip--lock > svg",
+      ".k-sketch-word",
+    ]);
     for (const [sel, body] of top) {
       if (typeSized.has(sel)) continue;
       // The one --k-px definition (1px / --k-zoom) is the device pixel itself.
@@ -142,7 +152,12 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(decl(bar, "--k-color")).toBeUndefined();
     const across = rule('.k-sel > .k-edge:is([data-edge="n"], [data-edge="s"])');
     expect([atZoom1(decl(across, "width")), atZoom1(decl(across, "height"))]).toEqual(["16px", "4px"]);
-    for (const [edge, side, along] of [["n", "top", "left"], ["s", "bottom", "left"], ["e", "right", "top"], ["w", "left", "top"]] as const) {
+    for (const [edge, side, along] of [
+      ["n", "top", "left"],
+      ["s", "bottom", "left"],
+      ["e", "right", "top"],
+      ["w", "left", "top"],
+    ] as const) {
       const r = rule(`.k-sel > .k-edge[data-edge="${edge}"]`);
       expect(atZoom1(decl(r, side)), edge).toBe("-2.5px");
       expect(decl(r, along), edge).toBe("calc(50% - 8 * var(--k-px))");
