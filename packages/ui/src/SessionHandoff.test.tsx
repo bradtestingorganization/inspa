@@ -35,7 +35,7 @@ function sheet(onHandoff: (req: SessionHandoffRequest) => Promise<SessionHandoff
 describe("SessionHandoffSheet", () => {
   it("lists the steps up to the current one, all ticked, with their files", () => {
     sheet(async () => manual);
-    const dialog = screen.getByRole("dialog", { name: "Hand off this session" });
+    const dialog = screen.getByRole("dialog", { name: "Send to dev" });
     expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
     expect(within(dialog).getAllByRole("checkbox").every((c) => (c as HTMLInputElement).checked)).toBe(true);
     expect(screen.getByTestId("handoff-step-1").textContent).toContain("Bolder header");
@@ -193,7 +193,7 @@ describe("top-bar Hand off (#221)", () => {
     const btn = screen.getByTestId("topbar-handoff");
     expect((btn as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(btn);
-    expect(screen.getByRole("dialog", { name: "Hand off this session" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Send to dev" })).toBeTruthy();
     fireEvent.click(within(screen.getByTestId("handoff-step-1")).getByRole("checkbox"));
     await act(async () => {
       fireEvent.click(screen.getByTestId("session-handoff-submit"));
@@ -201,7 +201,7 @@ describe("top-bar Hand off (#221)", () => {
     expect(a.sessionHandoff).toHaveBeenCalledWith({ exclude: [1] });
     expect(screen.getByTestId("manual-steps")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog", { name: "Hand off this session" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Send to dev" })).toBeNull();
   });
 });
 

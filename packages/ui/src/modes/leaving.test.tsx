@@ -60,13 +60,24 @@ describe("leavingCopy", () => {
     expect(c.submit).toBe("Make it real");
   });
 
-  it("Pro keeps today's Hand off words", () => {
+  it("a repo file's sheet says Send to dev (Terms retires Hand off, #565)", () => {
     const c = leavingCopy("hand-off");
-    expect(c.dialogLabel).toBe("Hand off this session");
-    expect(c.title(2)).toBe("Hand off 2 changes");
+    expect(c.dialogLabel).toBe("Send to dev");
+    expect(c.title(1)).toBe("Send 1 change to dev");
+    expect(c.title(2)).toBe("Send 2 changes to dev");
     expect(c.doneTitle("pushed")).toBe("Branch pushed");
-    expect(c.doneTitle("pr")).toBe("Handed off");
-    expect(c.submit).toBe("Hand off");
+    expect(c.doneTitle("pr")).toBe("Sent to dev");
+    expect(c.sticker).toBe("Sent to dev");
+    expect(c.submit).toBe("Send to dev");
+    expect(c.pending).toBe("Sending…");
+  });
+
+  it("no sheet at any depth says Hand off any more", () => {
+    for (const leaving of ["make-it-real", "hand-off"] as const) {
+      const c = leavingCopy(leaving);
+      const words = [c.dialogLabel, c.title(1), c.title(3), c.doneTitle("pr"), c.doneTitle("pushed"), c.doneTitle("kept"), c.sticker, c.note, c.submit, c.pending];
+      for (const w of words) expect(w, `${leaving}: ${w}`).not.toMatch(/hand(ed|ing)?[ -]?off/i);
+    }
   });
 });
 
@@ -100,13 +111,13 @@ describe("the hand-off sheet by depth", () => {
   it("in Pro: today's sheet, with files, diff and paths", () => {
     act(() => depthStore.set("pro"));
     open();
-    expect(screen.getByRole("dialog", { name: "Hand off this session" })).toBeTruthy();
-    expect(screen.getByTestId("handoff-title").textContent).toContain("Hand off 2 changes");
+    expect(screen.getByRole("dialog", { name: "Send to dev" })).toBeTruthy();
+    expect(screen.getByTestId("handoff-title").textContent).toContain("Send 2 changes to dev");
     expect(screen.getByTestId("handoff-files").textContent).toContain("src/Button.tsx");
     expect(screen.getByTestId("handoff-view-diff")).toBeTruthy();
     expect(screen.getByTestId("handoff-step-1").textContent).toContain("InvoiceTable · src/InvoiceTable.tsx:42");
     expect(screen.getByTestId("handoff-note-1").textContent).toContain("InvoiceTable · src/InvoiceTable.tsx:42");
-    expect(screen.getByTestId("session-handoff-submit").textContent).toBe("Hand off");
+    expect(screen.getByTestId("session-handoff-submit").textContent).toBe("Send to dev");
   });
 
   it("switching depth with the sheet open swaps the words at once", () => {
