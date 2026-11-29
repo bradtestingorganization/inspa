@@ -452,7 +452,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       uiDir,
       appUrl,
       port: opts.port,
-      edit: { root: opts.cwd, session, history, shots, ...opts.edit },
+      edit: { root: opts.cwd, session, history, shots, events, ...opts.edit },
       api: async (req, res) => (await frameStatusApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
