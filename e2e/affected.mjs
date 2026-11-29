@@ -311,7 +311,7 @@ export function ciPlanOutput(plan) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   if (args[0] === "--ci-plan") {
-    // node e2e/affected.mjs --ci-plan <file with one changed path per line>   (ci.yml's `build` job)
+    // node e2e/affected.mjs --ci-plan <file with one changed path per line>   (each of ci.yml's e2e shards, in its `plan e2e` step)
     console.log(ciPlanOutput(ciPlan(readFileSync(args[1], "utf8").split("\n"))));
   } else if (args[0] === "--write" || args[0] === "--check") {
     console.log(
