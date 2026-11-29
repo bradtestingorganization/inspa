@@ -116,7 +116,12 @@ describe("createReorder (#298)", () => {
     const settle = calls.get(one)!.at(-1)!;
     expect(settle.keyframes.map((k) => k.transform)).toEqual(["translate(0px, 35px)", "none"]);
     expect(settle.options).toMatchObject({ duration: 180, easing: ease.out });
-    expect(calls.get(two)!.at(-1)!.keyframes.map((k) => k.transform)).toEqual(["translate(0px, -30px)", "none"]);
+    expect(
+      calls
+        .get(two)!
+        .at(-1)!
+        .keyframes.map((k) => k.transform),
+    ).toEqual(["translate(0px, -30px)", "none"]);
   });
 
   it("Esc cancels: no onMove, the order and every transform are back where they were", async () => {
@@ -185,7 +190,10 @@ describe("createReorder (#298)", () => {
     expect(live.getAttribute("role")).toBe("status");
     expect(live.textContent).toBe("Moved to position 2 of 3.");
     items[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true, cancelable: true }));
-    expect(moves).toEqual([[0, 1], [1, 0]]);
+    expect(moves).toEqual([
+      [0, 1],
+      [1, 0],
+    ]);
     // No ⌥, or off the end of the list: nothing moves.
     items[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     items[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true, cancelable: true }));

@@ -40,8 +40,7 @@ export function createReorder(list, options) {
     const r = options.reducedMotion;
     return typeof r === "function" ? r() : (r ?? prefersReducedMotion(win));
   };
-  const raf = (/** @type {() => void} */ fn) =>
-    typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : win.setTimeout(fn, 16);
+  const raf = (/** @type {() => void} */ fn) => (typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : win.setTimeout(fn, 16));
 
   /** @returns {HTMLElement[]} */
   const items = () => {
@@ -128,7 +127,18 @@ export function createReorder(list, options) {
     const all = items();
     const el = all.find((it) => it.contains(target));
     if (!el) return;
-    drag = { el, id: e.pointerId, from: all.indexOf(el), to: all.indexOf(el), at: axis === "y" ? e.clientY : e.clientX, lifted: false, all, slots: [], space: 0, offsets: [] };
+    drag = {
+      el,
+      id: e.pointerId,
+      from: all.indexOf(el),
+      to: all.indexOf(el),
+      at: axis === "y" ? e.clientY : e.clientX,
+      lifted: false,
+      all,
+      slots: [],
+      space: 0,
+      offsets: [],
+    };
     win.addEventListener("pointermove", onMovePointer, true);
     win.addEventListener("pointerup", onUp, true);
     win.addEventListener("pointercancel", onCancel, true);
