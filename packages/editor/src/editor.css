@@ -71,8 +71,10 @@
 /* SH-8: the mark, a 32 px button round the 22 px mark. */
 .ed-mark-btn { width: 32px; padding: 0; justify-content: center; }
 
-/* SH-9: the project name truncates at 180 px. */
+/* SH-9: the project name truncates at 180 px; the client in front of it (#278) at 120 px, so it never pushes the
+   project's name out. */
 .ed-name b { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
+.ed-client { display: block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 
 /* SH-10: the app status chip (v-status), in its tones. */
 .ed-status {

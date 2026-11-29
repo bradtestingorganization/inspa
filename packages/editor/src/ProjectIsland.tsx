@@ -33,6 +33,7 @@ function usePopoverButton(p: Popover) {
 
 export function ProjectIsland() {
   const project = useSession((s) => s.project);
+  const client = useSession((s) => s.client?.name ?? null);
   const working = useSession((s) => s.agent === "working");
   const hidden = useView((s) => s.chromeHidden);
   const simple = useView((s) => s.depth === "simple");
@@ -51,7 +52,24 @@ export function ProjectIsland() {
       >
         <Mark working={working} />
       </button>
-      <button type="button" className="ed-tb ed-press ed-name" aria-haspopup="dialog" title={project ?? "This project"} data-testid="editor-project" {...name}>
+      <button
+        type="button"
+        className="ed-tb ed-press ed-name"
+        aria-haspopup="dialog"
+        title={client ? `${client} · ${project ?? "This project"}` : (project ?? "This project")}
+        data-testid="editor-project"
+        {...name}
+      >
+        {client ? (
+          <>
+            <span className="ed-client" data-testid="editor-client">
+              {client}
+            </span>
+            <span className="ed-quiet" aria-hidden="true">
+              ·
+            </span>
+          </>
+        ) : null}
         <b>{project ?? "This project"}</b>
         <Chevron />
       </button>

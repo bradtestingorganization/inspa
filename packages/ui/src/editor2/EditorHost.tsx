@@ -5,6 +5,9 @@
  * while the tab is visible and whenever it comes back to it) and who is here (the presence room), and turns the
  * editor's commands into the calls they stand for. The editor itself reads none of this API.
  *
+ * The client the project runs under (`/api/workspaces`, #278) goes in front of the project's name; a server without
+ * workspaces answers 404 and nothing is drawn.
+ *
  * It also feeds the editor's doc store from the canvas layout (`/api/workspace`): each screen becomes a free frame and
  * each flow's consecutive screens an arrow, and the layout's sections are left out (master doc › E00: no screen groups
  * on the canvas). Scratch drafts are frames with a Draft badge. The new editor only reads the layout in this slice:
@@ -15,6 +18,7 @@
  * kit's controls (kit.css, the buttons and avatars the islands hold) with the Ink aliases they use.
  */
 import {
+  type ClientInfo,
   createDocStore,
   createFakeSnapshotSource,
   createSessionStore,
@@ -34,7 +38,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import "../tokens.css";
 import "../kit.css";
-import { createApi, resolveAppUrl, type InspaApi, type SessionInfo } from "../api.js";
+import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
 import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
 import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
@@ -103,6 +107,17 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
   return { frames, arrows };
 }
 
+/**
+ * The client this project runs under (#278), from `GET /api/workspaces`: its name, the agent it sets and its house rules
+ * in one line. Null when the server has no workspaces (404) or the project is under none: nothing is drawn.
+ */
+export function clientOf(info: WorkspacesInfo | null): ClientInfo | null {
+  const w = info?.current ? info.workspaces.find((x) => x.id === info.current) : undefined;
+  if (!w) return null;
+  const agent = [w.provider, w.model].filter(Boolean).join(" · ");
+  return { name: w.name, ...(agent ? { agent } : {}), ...(w.rulesSummary ? { rules: w.rulesSummary } : {}) };
+}
+
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
 export const AGENT_EVENT = "inspa:agent";
 
@@ -166,6 +181,10 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     );
     api.getSetup?.().then(
       (s) => live && store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } }),
+      () => undefined,
+    );
+    api.getWorkspaces?.().then(
+      (w) => live && store.getState().mirror({ client: clientOf(w) }),
       () => undefined,
     );
     void resolveAppUrl(api, query).then(
