@@ -420,6 +420,30 @@ function sessionsDir(root: string): string {
   return join(resolve(root), ".inspa", "sessions");
 }
 
+/**
+ * Step listeners (#12): told after a step is added to a session and saved (`checkpoint`, `checkpointAs`, `applyStep`,
+ * `revertSteps`, and the `manual` step those two record first), with the session and the new step's number. The
+ * daemon publishes `step.added` from here. Moves through History (`goTo`, `dropStep`, `switchSession`) are not
+ * reported: their caller knows which files they changed. A listener that throws never fails the step.
+ */
+const stepListeners = new Set<(s: Session, n: number) => void>();
+
+/** Listen for steps added to any session ({@link stepListeners}). Returns the unsubscribe. */
+export function onStepAdded(listener: (s: Session, n: number) => void): () => void {
+  stepListeners.add(listener);
+  return () => void stepListeners.delete(listener);
+}
+
+function stepAdded(s: Session, n: number): void {
+  for (const listener of [...stepListeners]) {
+    try {
+      listener(s, n);
+    } catch {
+      /* a listener's bug never fails the step */
+    }
+  }
+}
+
 /** Saves in flight per session file: a save waits for the one before it (they share one temp file). */
 const saving = new Map<string, Promise<void>>();
 
@@ -619,6 +643,7 @@ export async function checkpoint(s: Session, step: CheckpointInput): Promise<Che
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -655,6 +680,40 @@ export async function checkpointAs(s: Session, step: CheckpointInput, files: Rea
   const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
+  await save(s);
+  stepAdded(s, n);
+  return cp;
+}
+
+/** The session's current checkpoint is no longer the one a caller built on (#13): someone recorded a step meanwhile. */
+export class SessionMovedError extends Error {
+  constructor(
+    readonly expected: string,
+    readonly actual: string,
+  ) {
+    super(`The session moved from ${expected} to ${actual} meanwhile.`);
+    this.name = "SessionMovedError";
+  }
+}
+
+/**
+ * Record `sha`, a commit made elsewhere, as the next checkpoint after the current one (#13: a run landing on the
+ * session, fast-forwarded to its head or merged with `git merge-tree`). Nothing on disk changes: the run wrote its
+ * files in place. `parent` is the checkpoint the caller built `sha` on; when the current checkpoint is another one
+ * (a step was recorded meanwhile) it throws {@link SessionMovedError} and records nothing, so the caller can build
+ * again. Like {@link checkpoint}, after an undo this drops the redo tail.
+ */
+export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: string, parent: string): Promise<Checkpoint> {
+  const input = await credited(s.root, step);
+  const cur = shaOf(s.checkpoints, s.cur);
+  if (cur !== parent) throw new SessionMovedError(parent, cur);
+  const full = await gitText(s.root, ["rev-parse", "--verify", `${sha}^{commit}`]);
+  if (shaOf(s.checkpoints, s.cur) !== parent) throw new SessionMovedError(parent, shaOf(s.checkpoints, s.cur));
+  const n = s.cur + 1;
+  const cp: Checkpoint = { ...input, sha: full, at: new Date().toISOString() };
+  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.cur = n;
+  await git(s.root, ["update-ref", s.ref, full]);
   await save(s);
   return cp;
 }
@@ -927,6 +986,7 @@ export async function applyStep(s: Session, patch: Buffer, step: CheckpointInput
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -986,6 +1046,7 @@ export async function revertSteps(s: Session, steps: number[], step: CheckpointI
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 

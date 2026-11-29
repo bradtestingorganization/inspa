@@ -8,6 +8,7 @@ import { type BlankDraft, parseBlankDrafts } from "./blankDraftModel.js";
 import { parseScratch, type ScratchItem } from "./scratchModel.js";
 import { type DataStates, PRESENT_QUERY, withDataState, withRequestHold } from "./protocol.js";
 import { isStateRecipe, type StateRecipe } from "./stateRecipe.js";
+import type { Bounds, Camera } from "./stores/viewTypes.js";
 
 export type ScreenPreset = "desktop" | "tablet" | "phone";
 /** A preset, or `custom`: the screen's own `w` × `h` (#328). */
@@ -281,13 +282,8 @@ export interface WorkspaceDoc {
   blankDrafts?: BlankDraft[];
 }
 
-export interface Camera {
-  /** Screen-space offset of the canvas origin, in CSS px. */
-  x: number;
-  y: number;
-  /** Scale: 1 = screens at their real size. */
-  zoom: number;
-}
+/** The camera and a box in canvas px live with the view store (#15), which stands alone. */
+export type { Bounds, Camera } from "./stores/viewTypes.js";
 
 export const MIN_CANVAS_ZOOM = 0.05;
 export const MAX_CANVAS_ZOOM = 2;
@@ -480,13 +476,6 @@ export function zoomAt(cam: Camera, factor: number, px: number, py: number): Cam
   const zoom = clampZoom(cam.zoom * factor);
   const k = zoom / cam.zoom;
   return { zoom, x: px - (px - cam.x) * k, y: py - (py - cam.y) * k };
-}
-
-export interface Bounds {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
 }
 
 /** The box around every screen, title bars and rows of states (#1375) included; null for an empty canvas. */

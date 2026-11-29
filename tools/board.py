@@ -109,8 +109,15 @@ def prio_of(item) -> int:
 
 
 def issues(state="open", labels="") -> list:
+    # Every page (#308): the endpoint mixes in PRs, so stop on the raw page length, not the filtered one.
+    out = []
     q = f"issues?state={state}&per_page=100" + (f"&labels={labels}" if labels else "")
-    return [i for i in gh("GET", R(q)) if "pull_request" not in i]
+    for page in range(1, 51):
+        got = gh("GET", R(f"{q}&page={page}")) or []
+        out += [i for i in got if "pull_request" not in i]
+        if len(got) < 100:
+            break
+    return out
 
 
 def prs(state="open") -> list:
@@ -150,8 +157,21 @@ def now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
+def deps_of(body: str | None) -> list[int]:
+    """Numbers named by `Depends on #A`, `Depends on #A, #B and #C` (#308); a later `see PR #307` is not one."""
+    out = []
+    for run in re.findall(r"depends on\s+(#\d+(?:\s*(?:,|&|\band\b)\s*#\d+)*)", body or "", re.IGNORECASE):
+        out += [int(n) for n in re.findall(r"#(\d+)", run) if int(n) not in out]
+    return out
+
+
 def deps_open(i, open_numbers: set[int]) -> list[int]:
-    return [int(n) for n in re.findall(r"[Dd]epends on #(\d+)", i.get("body") or "") if int(n) in open_numbers]
+    return [n for n in deps_of(i.get("body")) if n in open_numbers]
+
+
+def is_open_issue(n: int) -> bool:
+    i = gh("GET", R(f"issues/{n}"), ok404=True)
+    return bool(i and i.get("state") == "open" and "pull_request" not in i)
 
 
 def claimable(lane: str | None) -> list:
@@ -219,6 +239,10 @@ def cmd_claim(a):
         i = gh("GET", R(f"issues/{a.number}"))
         if "todo" not in labels_of(i) or labels_of(i) & HOLDS:
             print("NOTHING_TO_CLAIM")
+            return
+        blocking = [n for n in deps_of(i.get("body")) if is_open_issue(n)]
+        if blocking:  # checked before try_claim, which posts a claim comment
+            print(f"BLOCKED: #{i['number']} depends on {', '.join(f'#{n}' for n in blocking)} (open)\nNOTHING_TO_CLAIM")
             return
         cands = [i]
     else:

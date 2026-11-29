@@ -11,23 +11,37 @@
   "exports": {
     "./package.json": "./package.json",
     "./bar.css": "./bar.css",
+    "./inspector.css": "./inspector.css",
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
+    "./frames.css": "./frames.css",
     "./canvas.css": "./canvas.css",
     "./islands.css": "./islands.css",
+    "./runs.css": "./runs.css",
     "./motion": {
       "types": "./motion.d.ts",
       "default": "./motion.js"
+    },
+    "./reorder.css": "./reorder.css",
+    "./reorder": {
+      "types": "./reorder.d.ts",
+      "default": "./reorder.js"
     }
   },
   "files": [
     "bar.css",
+    "inspector.css",
     "tokens.css",
     "fonts.css",
+    "frames.css",
     "canvas.css",
     "islands.css",
+    "runs.css",
     "motion.js",
-    "motion.d.ts"
+    "motion.d.ts",
+    "reorder.css",
+    "reorder.js",
+    "reorder.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

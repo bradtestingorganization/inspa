@@ -18,6 +18,7 @@ import { SelectionColours } from "../SelectionColours.js";
 import { useSelectionProps } from "../selectionDepth.js";
 import { StateScopeRow } from "../StateScopeRow.js";
 import { useView, useViewApi } from "../stores/viewStore.js";
+import type { RightTab } from "../stores/viewTypes.js";
 import type { StateScope } from "../stateScope.js";
 import { TidyUp } from "../TidyUp.js";
 import type { tidyItems, TidyPlan } from "../tidyModel.js";
@@ -25,7 +26,7 @@ import type { Token } from "../tokens.js";
 import { Panel, Placeholder, type TabDef } from "../Workspace.js";
 import type { LandedEdit } from "./CanvasArea.js";
 
-export type RightTab = "prompt" | "inspector" | "options" | "run" | "history" | "review";
+export type { RightTab } from "../stores/viewTypes.js";
 /**
  * Three tabs (ui-revamp §10.3, Ink v8): Design (the selection's properties), Changes (everything this session has done,
  * which is what Hand off sends) and Review (the notes pinned to elements). "prompt" is kept as an id for callers that
