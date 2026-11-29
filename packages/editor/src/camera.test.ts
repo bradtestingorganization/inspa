@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   boundCamera,
+  boxesInMarquee,
   CAMERA_MAX_ZOOM,
   CAMERA_MIN_ZOOM,
   createFlight,
@@ -49,6 +50,14 @@ describe("zoom presets (SH-2: ⌘+ / ⌘−)", () => {
   it("treat a zoom a hair off a preset as on it", () => {
     expect(stepZoom(1.0000001, -1)).toBe(0.75);
     expect(stepZoom(0.9999999, 1)).toBe(1.5);
+    // The navigator's contract (#406): within 0.1% counts, so a fit at 99.999% steps to 150%.
+    expect(stepZoom(0.99999, 1)).toBe(1.5);
+    expect(stepZoom(1.00001, -1)).toBe(0.75);
+  });
+
+  it("from outside the range step to its nearer end", () => {
+    expect(stepZoom(0.01, 1)).toBe(0.04);
+    expect(stepZoom(9, -1)).toBe(4);
   });
 
   it("clamp at both ends of the range", () => {
@@ -98,6 +107,25 @@ describe("grid spacing (SH-1)", () => {
     expect(gridSpacing(0.25)).toBe(40);
     expect(gridSpacing(0.2499)).toBeNull();
     expect(gridSpacing(0.04)).toBeNull();
+  });
+});
+
+describe("the marquee (SH-1: drag empty marquee-selects frames)", () => {
+  const boxes = [
+    { id: "a", x: 0, y: 0, w: 100, h: 100 },
+    { id: "b", x: 200, y: 0, w: 100, h: 100 },
+    { id: "c", x: 0, y: 200, w: 100, h: 100 },
+  ];
+
+  it("selects every box it touches, in their order, whichever way it is dragged", () => {
+    expect(boxesInMarquee(boxes, -10, -10, 50, 50)).toEqual(["a"]);
+    expect(boxesInMarquee(boxes, 250, 250, 50, 50)).toEqual(["a", "b", "c"]);
+    expect(boxesInMarquee(boxes, 90, 90, 210, 10)).toEqual(["a", "b"]);
+  });
+
+  it("selects nothing over the empty canvas, nor a box it only meets at an edge", () => {
+    expect(boxesInMarquee(boxes, 120, 120, 180, 180)).toEqual([]);
+    expect(boxesInMarquee(boxes, 100, 0, 200, 100)).toEqual([]);
   });
 });
 
@@ -199,6 +227,29 @@ describe("the F flight (SH-2: spring.camera, 280 to 520 ms)", () => {
       const nd = Math.hypot(goal.x - c.x, goal.y - c.y);
       expect(nd).toBeLessThanOrEqual(d + 1e-6);
       d = nd;
+    }
+  });
+
+  it("lands without a jump: the last frames slow into the target, none of them a snap (#405)", () => {
+    // QA's probe on #408 (16 ms frames): the last frame jumped 1.5 -> 5 px on a 5000 px trip and 22 -> 75 px on a
+    // 60000 px one, because the spring was stopped 0.1% short of the target. Now each of the last frames moves no
+    // more than the one before it, and the last one under 0.1% of the trip.
+    const trips: Camera[] = [fitBox({ x: 5000, y: 0, w: 1280, h: 800 }, VW, VH, undefined, 1), far];
+    for (const to of trips) {
+      const f = createFlight(from, to, VW, VH);
+      const goal = toCanvas(to, VW / 2, VH / 2);
+      const start = toCanvas(from, VW / 2, VH / 2);
+      const trip = Math.hypot(goal.x - start.x, goal.y - start.y);
+      const ts = [80, 64, 48, 32, 16, 0].map((back) => f.duration - back);
+      const steps: number[] = [];
+      for (let i = 1; i < ts.length; i++) {
+        const a = toCanvas(f.at(ts[i - 1]!), VW / 2, VH / 2);
+        const b = toCanvas(f.at(ts[i]!), VW / 2, VH / 2);
+        steps.push(Math.hypot(b.x - a.x, b.y - a.y));
+      }
+      for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeLessThanOrEqual(steps[i - 1]! + 1e-6);
+      expect(steps.at(-1)! / trip).toBeLessThan(1e-3);
+      expect(Math.abs(f.at(f.duration - 16).zoom / to.zoom - 1)).toBeLessThan(0.005);
     }
   });
 
