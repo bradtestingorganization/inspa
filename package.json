@@ -20,6 +20,7 @@
     "format": "node scripts/format-changed.mjs",
     "format:check": "node scripts/format-changed.mjs --check",
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content . && node scripts/lint-raw-hex.mjs",
+    "lint:drafts": "turbo run build --output-logs=new-only --filter=@inspa/core && node scripts/draft-imports-all.mjs",
     "test": "npm run lockfile:libc:check && npm run lockfile:pnpm:check && npm run test:unit && npm run e2e",
     "test:unit": "vitest run",
     "test:cached": "turbo run test test:root --output-logs=new-only",
