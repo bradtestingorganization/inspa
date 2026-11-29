@@ -1,0 +1,115 @@
+/*
+ * inspa canvas surface and level of detail (#769): what the canvas looks like at every zoom, from the master doc's
+ * E03 Canvas board (SH-1, SH-3, SH-6), E05 FR-15 and POL-Motion. Kit CSS only: the editor owns the camera and sets the
+ * attributes below on every camera move (or calls setCamera() from @inspa/kit/surface, which writes them only when a
+ * band changes, so a zoom frame restyles nothing but two custom properties).
+ *
+ *   .k-surface      SH-1, the ground: one flat --canvas colour and a 1 px dot grid at 9% ink. Never a gradient wash,
+ *                   a texture or a logo. Not under the camera transform: it fills the viewport and the dots follow the
+ *                   camera through --k-zoom (scale) and --k-pan-x / --k-pan-y (screen px of the canvas origin).
+ *     data-grid="20" | "40" | "off"
+ *                   every 20 canvas px at 50% zoom and above, every 40 px from 25% to 50%, none below 25%
+ *     data-lod="block" | "tile" | "live"
+ *                   SH-3's three looks: below 15%, 15 to 40%, 40% and up. Drives every .k-lod frame inside it.
+ *   .k-lod          one frame at any zoom (put it on the .v-frame). It holds up to three children, all stacked over
+ *                   the frame's box; which one shows is the surface's data-lod:
+ *     .k-lod-block  below 15%: a --white block with the screen's name centred, at screen size (13 px at any zoom)
+ *     .k-lod-tile   15 to 40%: an <img> of the frame's last load (refreshed after each hot reload); also under the live
+ *                   app until it is ready, so going live never flashes white
+ *     .k-lod-live   40% and up: the live app (the iframe's wrapper). Hidden until the frame has data-ready, then it
+ *                   crossfades in over the tile in 120 ms linear. With no tile yet, a skeleton in the frame's last
+ *                   colour (--k-last, else --white) only after 300 ms, like canvas.css's .k-frame-loading.
+ *                   A frame with data-ready but no live child (the camera left it) shows its tile.
+ *   Overlay by band (SH-3): below 15% none of canvas.css's kit shows except a frame selection (.k-sel--frame, frames
+ *   select and move as blocks); 15 to 40% frame level only (.k-sel--frame and .k-selchip--frame), no element hover,
+ *   selection, measurement or padding. Connectors (connectors.css) are straight and unlabelled below 15%: the editor
+ *   draws straight lines; the kit hides their labels (.v-cl) and step numbers (.v-stepn).
+ *   .k-fly-in       SH-6 first open: each screen rises 8 px and fades in, 220 ms, --k-i (0, 1, 2 ...) times --stagger
+ *                   (40 ms) late, as its route loads. Under reduced motion it appears at once.
+ *   .k-arranging    FR-15 Arrange by flow under reduced motion: arrange() puts it on each frame that moved, and the
+ *                   frame crossfades in at its new place (120 ms). With motion, frames FLIP on spring.camera instead
+ *                   (arrange() in @inspa/kit/surface), interruptible: arrange again mid-flight and each frame starts
+ *                   from wherever it is.
+ *   .v-stopped      SH-6 App stopped (shell.css: last session's snapshots at 60%): on the surface or a .k-lod it keeps
+ *                   the tile at every zoom above 15% (there is no live app to show) and the block below.
+ *
+ * Colours come only from the inspa tokens (load tokens.css, and tokens-dark.css for .e-dark). Strokes and text drawn
+ * on frames are in --k-px (1 device pixel at any zoom; --k-zoom is the camera's scale). Only opacity and transform move.
+ */
+
+.k-surface {
+  --k-px: calc(1px / var(--k-zoom, 1));
+  --k-dot: color-mix(in srgb, var(--ink) 9%, transparent);
+  --k-grid: 20px;
+  position: relative;
+  background-color: var(--canvas);
+  background-image: radial-gradient(circle, var(--k-dot) 0 0.5px, transparent 1px);
+  background-size: calc(var(--k-grid) * var(--k-zoom, 1)) calc(var(--k-grid) * var(--k-zoom, 1));
+  background-position: calc(var(--k-pan-x, 0px) - var(--k-grid) * var(--k-zoom, 1) / 2) calc(var(--k-pan-y, 0px) - var(--k-grid) * var(--k-zoom, 1) / 2);
+  overflow: hidden;
+}
+.k-surface[data-grid="20"] { --k-grid: 20px; }
+.k-surface[data-grid="40"] { --k-grid: 40px; }
+.k-surface[data-grid="off"] { background-image: none; }
+
+/* SH-3, one frame at any zoom. Every look fills the frame's box; the frame clips them (frame.css). */
+.k-lod { position: relative; }
+:where(.k-lod) > :is(.k-lod-block, .k-lod-tile, .k-lod-live) { position: absolute; inset: 0; }
+.k-lod-tile { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.k-lod-block {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: calc(8 * var(--k-px));
+  background: var(--white);
+  color: var(--app-ink);
+  font: var(--fw-semibold) calc(13 * var(--k-px)) / 1.2 var(--sans);
+  text-align: center;
+  overflow: hidden;
+}
+.k-lod-live { opacity: 0; }
+.k-lod[data-ready] > .k-lod-live { opacity: 1; }
+/* No picture yet and not ready: the frame's last colour, never a white flash; the skeleton waits 300 ms. */
+.k-lod:not([data-ready]):not(:has(> .k-lod-tile))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--k-last, var(--white));
+  pointer-events: none;
+}
+
+/* Below 15%: the block only. */
+.k-surface[data-lod="block"] .k-lod > .k-lod-block { display: flex; }
+.k-surface[data-lod="block"] .k-lod > :is(.k-lod-tile, .k-lod-live),
+.k-surface[data-lod="block"] .k-lod::after { display: none; }
+/* 15 to 40%: the snapshot tile only. */
+.k-surface[data-lod="tile"] .k-lod > .k-lod-live,
+.k-surface[data-lod="tile"] .k-lod:has(> .k-lod-tile)::after { display: none; }
+/* The app stopped: snapshots, never the live layer. */
+.v-stopped .k-lod > .k-lod-live,
+.k-lod.v-stopped > .k-lod-live { display: none; }
+
+/* Overlay by band (SH-3). */
+.k-surface[data-lod="block"] :is(.k-hover, .k-measure, .k-pad, .k-selchip, .k-state, .k-pin, .k-agentchip),
+.k-surface[data-lod="block"] .k-sel:not(.k-sel--frame),
+.k-surface[data-lod="tile"] :is(.k-hover, .k-measure, .k-pad),
+.k-surface[data-lod="tile"] .k-sel:not(.k-sel--frame),
+.k-surface[data-lod="tile"] .k-selchip:not(.k-selchip--frame) { display: none; }
+/* A frame selection has no handles: frames are never resized from their corners. */
+.k-sel--frame > i { display: none; }
+/* Below 15% connectors are straight and unlabelled. */
+.k-surface[data-lod="block"] :is(.v-cl, .v-stepn) { display: none; }
+
+/* Motion (POL-Motion): first-open fly-in, the tile to live crossfade, the skeleton's 300 ms wait. */
+@media (prefers-reduced-motion: no-preference) {
+  .k-fly-in { animation: k-fly var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
+  .k-lod > .k-lod-live { transition: opacity 120ms linear; }
+  .k-lod:not([data-ready]):not(:has(> .k-lod-tile))::after { animation: k-lod-fade 120ms linear 300ms backwards; }
+}
+/* Reduced motion keeps the meaning and drops the movement: no fly-in or FLIP, crossfades only. */
+@media (prefers-reduced-motion: reduce) {
+  .k-lod > .k-lod-live { transition: opacity 120ms linear; }
+  .k-arranging { animation: k-lod-fade 120ms linear both; }
+}
+@keyframes k-fly { from { opacity: 0; transform: translateY(8px); } }
+@keyframes k-lod-fade { from { opacity: 0; } }

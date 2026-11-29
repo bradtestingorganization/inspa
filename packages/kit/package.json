@@ -59,7 +59,12 @@
     "./people.css": "./people.css",
     "./drag.css": "./drag.css",
     "./handoff.css": "./handoff.css",
-    "./import.css": "./import.css"
+    "./import.css": "./import.css",
+    "./surface.css": "./surface.css",
+    "./surface": {
+      "types": "./surface.d.ts",
+      "default": "./surface.js"
+    }
   },
   "files": [
     "bar.css",
@@ -98,7 +103,10 @@
     "people.css",
     "drag.css",
     "handoff.css",
-    "import.css"
+    "import.css",
+    "surface.css",
+    "surface.js",
+    "surface.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
