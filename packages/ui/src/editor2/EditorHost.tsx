@@ -44,6 +44,7 @@ import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "
 import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
+import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
@@ -250,7 +251,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
       },
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
-      ...(api.getTokens ? { getTokens: () => api.getTokens!().then((r) => r.tokens.map((t) => ({ name: t.name, value: t.value }))) } : {}),
+      ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       ...(api.styleEdit || api.tailwindEdit
         ? {
             writeStyle: async (req: DesignWrite) => {

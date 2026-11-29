@@ -1,0 +1,5 @@
+/* IN-14 Token picker (#547): layout only; the look is the kit's .v-tokpick (@inspa/kit/inspector.css). */
+.ed-tokpick { position: fixed; z-index: 40; max-height: min(420px, calc(100vh - 16px)); }
+.ed-tokpick-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ed-tokpick-none { margin: 0; padding: 6px 8px; color: var(--muted); font-size: var(--fs-label); }
+.ed-tokpick-foot { margin: 4px 0 0; padding: 4px 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-label); }

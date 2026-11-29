@@ -337,7 +337,7 @@ function SelectionContext({
         ) : (
           // Layout, Spacing and Colour (#547); Applies to, Props, Type and Border come with the rest of #547.
           <>
-            <DesignSections frame={frame} els={multi ? what.els : [what.el]} simple={simple} />
+            <DesignSections frame={frame} els={multi ? what.els : [what.el]} />
             {what.kind === "component" && <UsedOnSection el={what.el} simple={simple} canvas={canvas} />}
           </>
         )}

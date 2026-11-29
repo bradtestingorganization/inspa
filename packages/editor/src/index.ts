@@ -84,6 +84,8 @@ export {
 } from "./frames/checkInChrome.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
+export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
+export { colourDistance, moveRow, pickerModel, searchTokens, startRow, suggestFor, type PickerGroup, type PickerModel, type PickerRow } from "./inspector/tokenPickerModel.js";
 export {
   completeToken,
   cssValue,
