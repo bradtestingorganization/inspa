@@ -24,7 +24,10 @@ export function suggestions({ text, goTo, commands, frames }: SuggestInput): Sug
   const raw = text.trim();
   if (goTo) {
     const q = raw.toLowerCase();
-    return frames.filter((f) => !q || placeMatches(f, q)).slice(0, MAX_ROWS).map((frame) => ({ kind: "place", frame }) as const);
+    return frames
+      .filter((f) => !q || placeMatches(f, q))
+      .slice(0, MAX_ROWS)
+      .map((frame) => ({ kind: "place", frame }) as const);
   }
   if (!raw) return [];
   const slash = raw.startsWith("/");

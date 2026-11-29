@@ -29,6 +29,8 @@ export interface ComposerData {
   /** The highlighted suggestion row, or -1 for the default one (the prompt; in go-to mode the first place). */
   active: number;
   lastPrompt: string;
+  /** The draft put aside while Go to mode has the input; it comes back when Go to ends. */
+  stash: string;
 }
 
 export interface ComposerState extends ComposerData {
@@ -45,7 +47,7 @@ export interface ComposerState extends ComposerData {
   sent: (prompt: string) => void;
   /** After a run: Auto applies to that prompt only, so Visual only comes back. */
   afterRun: () => void;
-  /** Esc a second time: the text and the go-to chip go. */
+  /** After a pick: the text goes, or in Go to mode the query goes and the draft comes back. */
   clear: () => void;
 }
 
@@ -66,17 +68,19 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     targetCleared: false,
     active: -1,
     lastPrompt: "",
+    stash: "",
     ...init,
     setText: (text) => set((s) => (s.text === text ? s : { text, active: -1 })),
     setOpen: (open) => set((s) => (s.open === open ? s : { open })),
-    setGoTo: (goTo) => set((s) => (s.goTo === goTo ? s : { goTo, active: -1 })),
+    setGoTo: (goTo) =>
+      set((s) => (s.goTo === goTo ? s : goTo ? { goTo, active: -1, stash: s.text, text: "" } : { goTo, active: -1, text: s.stash, stash: "" })),
     cycleMode: () => set((s) => ({ mode: nextMode(s.mode) })),
     setMode: (mode) => set({ mode }),
     toggleX3: () => set((s) => ({ x3: !s.x3 })),
     setTargetCleared: (targetCleared) => set({ targetCleared }),
     setActive: (active) => set({ active }),
-    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, active: -1, targetCleared: false }),
+    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
-    clear: () => set({ text: "", goTo: false, active: -1 }),
+    clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
   }));
 }

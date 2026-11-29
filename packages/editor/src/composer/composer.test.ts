@@ -39,6 +39,19 @@ describe("the composer store", () => {
     expect(st.getState().text).toBe("");
     expect(st.getState().lastPrompt).toBe("Make overdue rows louder");
   });
+
+  it("Go to mode puts the draft aside and gives it back after a pick or Esc", () => {
+    const st = createComposerStore();
+    st.getState().setText("a draft");
+    st.getState().setGoTo(true);
+    expect(st.getState().text).toBe("");
+    st.getState().setText("invo");
+    st.getState().clear();
+    expect(st.getState()).toMatchObject({ goTo: false, text: "a draft" });
+    st.getState().setGoTo(true);
+    st.getState().setGoTo(false);
+    expect(st.getState().text).toBe("a draft");
+  });
 });
 
 describe("commands (CM-3b)", () => {

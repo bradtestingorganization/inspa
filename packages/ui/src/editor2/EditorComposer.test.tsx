@@ -1,7 +1,16 @@
 // The composer mounted in the new editor (#609, master doc › E10 Composer): ⌘K focuses it and Esc collapses it with
 // the draft kept; the selected frame rides in as a chip and ↵ sends one prompt with the mode and ×3; two selected
 // frames send two; ⇧Tab cycles the mode only while the input has focus; /make and ⌘P; no agent says how to connect.
-import { Editor, createDocStore, createSessionStore, createViewStore, registerCommand, type ComposerPrompt, type EditorCommands, type Frame } from "@inspa/editor";
+import {
+  Editor,
+  createDocStore,
+  createSessionStore,
+  createViewStore,
+  registerCommand,
+  type ComposerPrompt,
+  type EditorCommands,
+  type Frame,
+} from "@inspa/editor";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
