@@ -256,7 +256,10 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
             writeStyle: async (req: DesignWrite) => {
               const tailwind = /tailwind/i.test(store.getState().facts.styling ?? "");
               if (tailwind && api.tailwindEdit) {
-                await api.tailwindEdit({ items: [{ src: req.src, changes: req.changes.map(({ from: _f, ...c }) => c) }], ...(req.route ? { route: req.route } : {}) });
+                await api.tailwindEdit({
+                  items: [{ src: req.src, changes: req.changes.map(({ from: _f, ...c }) => c) }],
+                  ...(req.route ? { route: req.route } : {}),
+                });
               } else if (api.styleEdit) {
                 await api.styleEdit({ src: req.src, changes: req.changes, ...(req.route ? { route: req.route } : {}) });
               } else return false;

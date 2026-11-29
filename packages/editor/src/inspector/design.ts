@@ -53,11 +53,23 @@ export function asField(value: string | undefined, tokens: readonly Token[], kin
   return { raw: v };
 }
 
-/** `padding: 4px 12px` as its Y and X (top and left; CSS's one to four values). */
-export function boxSides(v: string | undefined): { y: string; x: string } {
-  const parts = (v ?? "").trim().split(/\s+/).filter(Boolean);
-  const [t = "0px", r = t] = parts;
+/**
+ * An element's padding as its Y and X (top and right): from the `padding` shorthand (CSS's one to four values), or
+ * from the longhands the overlay's `inspa:styles` answer carries (`padding-top`, `padding-right`).
+ */
+export function boxSides(s: Record<string, string | undefined>): { y: string; x: string } {
+  const parts = (s.padding ?? "").trim().split(/\s+/).filter(Boolean);
+  const t = parts[0] ?? s["padding-top"] ?? "0px";
+  const r = parts[1] ?? parts[0] ?? s["padding-right"] ?? t;
   return { y: t, x: r };
+}
+
+/** The `from` a padding write checks: the shorthand, or the longhands as one. */
+export function paddingFrom(s: Record<string, string | undefined>): string {
+  if (s.padding) return s.padding;
+  const [t, r, b, l] = ["top", "right", "bottom", "left"].map((k) => s[`padding-${k}`] ?? "0px") as [string, string, string, string];
+  if (t === b && r === l) return t === r ? t : `${t} ${r}`;
+  return `${t} ${r} ${b} ${l}`;
 }
 
 /** What a field value writes in CSS: `var(--space-3)` for a token, the raw value else. */
@@ -107,7 +119,7 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       if (bridge.current === b) bridge.current = null;
     };
   }, [id, src]);
-  const targets = useMemo(() => els.map((e) => ({ src: e.src, component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const targets = useMemo(() => els.map((e) => ({ src: e.src, component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })), [key]);
   useEffect(() => {
     const b = bridge.current;
     if (!b || !targets.length) return;

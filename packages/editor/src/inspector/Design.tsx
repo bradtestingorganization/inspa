@@ -13,7 +13,7 @@ import type { Frame } from "../doc.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { DesignChange } from "./commands.js";
-import { asField, boxSides, cssOf, previewOf, sharedStyles, tokensOf, useDesignTarget } from "./design.js";
+import { asField, boxSides, cssOf, paddingFrom, previewOf, sharedStyles, tokensOf, useDesignTarget } from "./design.js";
 import { Field } from "./Field.js";
 import { fieldText, isMixed, MIXED, scaleOf, type FieldValue, type Token } from "./field.js";
 
@@ -56,21 +56,26 @@ export function DesignSections({ frame, els, simple }: { frame: Frame | null; el
   const space = tokensOf("space", tokens);
   const colour = tokensOf("colour", tokens);
   const all = target.styles;
-  if (!all) return <p className="ed-insp-note" data-testid="editor-design-loading">Reading the styles…</p>;
+  if (!all)
+    return (
+      <p className="ed-insp-note" data-testid="editor-design-loading">
+        Reading the styles…
+      </p>
+    );
 
   const pad = (side: "x" | "y"): FieldSpec => ({
     id: `pad-${side}`,
     label: side.toUpperCase(),
     name: `Padding ${side.toUpperCase()}`,
     kind: "space",
-    read: (s) => asField(boxSides(s.padding)[side], space, "space"),
+    read: (s) => asField(boxSides(s)[side], space, "space"),
     change: (v, s) => {
-      const b = boxSides(s.padding);
+      const b = boxSides(s);
       const y = side === "y" ? cssOf(v) : cssOfComputed(b.y, space);
       const x = side === "x" ? cssOf(v) : cssOfComputed(b.x, space);
       const py = side === "y" ? previewOf(v) : b.y;
       const px = side === "x" ? previewOf(v) : b.x;
-      return { prop: "padding", value: `${y} ${x}`, from: s.padding ?? "", preview: `${py} ${px}` };
+      return { prop: "padding", value: `${y} ${x}`, from: paddingFrom(s), preview: `${py} ${px}` };
     },
   });
   const simpleProp = (id: string, label: string, name: string, prop: string, kind: FieldSpec["kind"], list: readonly Token[], swatch = false): FieldSpec => ({
@@ -181,7 +186,13 @@ function SpacingPreset({ value, space, onPick }: { value: FieldValue; space: rea
   return (
     <div className="v-iseg" role="radiogroup" aria-label="Spacing" data-testid="editor-spacing-preset">
       {steps.map(([label, t]) => (
-        <button key={label} type="button" role="radio" aria-checked={at === t.name} onClick={() => onPick({ token: space.find((s) => s.name === t.name) ?? t })}>
+        <button
+          key={label}
+          type="button"
+          role="radio"
+          aria-checked={at === t.name}
+          onClick={() => onPick({ token: space.find((s) => s.name === t.name) ?? t })}
+        >
           {label}
         </button>
       ))}

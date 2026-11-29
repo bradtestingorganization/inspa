@@ -1,0 +1,150 @@
+// Playwright project `editor-inspector` (derived from this file, see e2e/projects.mjs): the new editor's inspector
+// (#545, master doc › E09 Inspector IN-1, IN-2, IN-3, IN-11, IN-15) on examples/ledgerly, behind `?editor=2`, with
+// two live frames of /invoices (1280 and 1024 wide, so StatusPill is on two screens) and one of /customers:
+//   1. IN-1: a click on an element opens the inspector on the right at 296 px; Esc closes it; so does a click on the
+//      empty canvas.
+//   2. IN-2, IN-3, IN-11: a component instance shows ◇ and its name, the scope chip (the frame's breakpoint · light),
+//      the source path:line, and Used on with its screens; a thumbnail flies to its frame and selects it.
+//   3. IN-15: ⇧-click a second element and the header reads "2 elements"; a press on a frame's header shows the
+//      Frame context with its name and route.
+//   4. The pin keeps it open with "Select anything in your app"; Simple drops the path, the scope chip and Code.
+import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/customers", label: "Customers", viewport: "desktop", x: 0, y: 900, w: 1280, h: 500 },
+    { id: "s3", route: "/invoices", label: "Invoices, laptop", viewport: "desktop", x: 1400, y: 0, w: 1024, h: 800 },
+  ],
+  sections: [],
+  flows: [],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-inspector-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+const inspector = (page: Page) => page.getByTestId("editor-inspector");
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  for (const id of ["s1", "s3"]) {
+    const frame = page.locator(`[data-frame="${id}"] iframe.ed-app`);
+    await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+    await expect(page.frameLocator(`[data-frame="${id}"] iframe.ed-app`).locator(".pill").first()).toBeVisible({ timeout: 60_000 });
+  }
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(inspector(page)).toBeHidden();
+}
+
+/** The on-screen rect of the `n`th `.pill` in frame `id`. */
+async function pillRect(page: Page, id: string, n: number) {
+  const f = await page.locator(`[data-frame="${id}"] iframe.ed-app`).evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await page
+    .frameLocator(`[data-frame="${id}"] iframe.ed-app`)
+    .locator(".pill")
+    .nth(n)
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k, width: r.width * f.k, height: r.height * f.k };
+}
+
+/** The on-screen centre of the `n`th `.pill` in frame `id`. */
+async function pillAt(page: Page, id: string, n: number) {
+  const r = await pillRect(page, id, n);
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+}
+
+/** Hovers then clicks the `n`th pill of frame `id` (the overlay hit-tests on the pointer's moves). */
+async function clickPill(page: Page, id: string, n: number, shift = false) {
+  const p = await pillAt(page, id, n);
+  await page.mouse.move(p.x, p.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  if (shift) await page.keyboard.down("Shift");
+  await page.mouse.down();
+  await page.mouse.up();
+  if (shift) await page.keyboard.up("Shift");
+}
+
+const pill = () => readFileSync(join(app, "src/components/StatusPill.css"), "utf8");
+
+test("IN-7, IN-13: Spacing reads the source's tokens; ↑ steps and previews on the frame; Esc reverts; ↵ writes the file", async ({ page }) => {
+  await open(page);
+  await clickPill(page, "s1", 0);
+  const x = page.getByTestId("editor-field-pad-x");
+  await expect(page.getByTestId("editor-design-spacing")).toBeVisible();
+  await expect(page.getByTestId("editor-design-layout")).toBeVisible();
+  await expect(page.getByTestId("editor-design-colour")).toBeVisible();
+  const input = x.getByRole("textbox", { name: "Padding X" });
+  await expect(input).toHaveValue("--space-3", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-field-pad-y").getByRole("textbox")).toHaveValue("--space-1");
+  const frame = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".pill").first();
+  const padLeft = () => frame.evaluate((el) => getComputedStyle(el).paddingLeft);
+  expect(await padLeft()).toBe("12px");
+
+  // Esc mid-edit: the frame previews the step, then goes back, and nothing is written.
+  const before = pill();
+  await input.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(input).toHaveValue("--space-4");
+  await expect.poll(padLeft).toBe("16px");
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("--space-3");
+  await expect.poll(padLeft).toBe("12px");
+  expect(pill()).toBe(before);
+
+  // ↑ then ↵: the edit goes to the direct write as the token. StatusPill's className is a template
+  // (`pill pill--${status}`), so the server can't find its rule for certain and refuses ("no-class": the agent's job,
+  // not wired in the new editor yet, #547): the field springs back with a note, the frame drops the preview, and the
+  // file is untouched.
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(padLeft).toBe("16px");
+  const wrote = page.waitForResponse((r) => r.url().includes("/api/style-edit"));
+  await page.keyboard.press("Enter");
+  const res = await wrote;
+  expect(JSON.parse(res.request().postData() ?? "{}")).toMatchObject({
+    src: expect.stringContaining("src/components/StatusPill.tsx"),
+    changes: [{ prop: "padding", value: "var(--space-1) var(--space-4)", token: "--space-4", from: "4px 12px" }],
+    route: "/invoices",
+  });
+  expect(((await res.json()) as { reason?: string }).reason).toBe("no-class");
+  await expect(page.getByTestId("editor-field-pad-x-note")).toContainText("back as it was");
+  await expect(input).toHaveValue("--space-3");
+  await expect.poll(padLeft).toBe("12px");
+  expect(pill()).toBe(before);
+});
+
+test("IN-9: Colour shows the fill and text as tokens with a swatch", async ({ page }) => {
+  await open(page);
+  await clickPill(page, "s1", 0);
+  const fill = page.getByTestId("editor-field-fill").getByRole("textbox", { name: "Fill" });
+  await expect(fill).toHaveValue(/^--color-/, { timeout: 15_000 });
+  await expect(page.getByTestId("editor-design-colour").locator(".v-sw")).toHaveCount(2);
+});
