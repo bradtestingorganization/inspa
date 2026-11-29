@@ -154,6 +154,18 @@ describe("proxy states per frame (#243)", () => {
     expect(JSON.parse(bad.text)).toEqual(UPSTREAM_ROWS);
   });
 
+  it("works as the launcher starts the proxy (no fixtures option): states read inspa/fixtures/default.json", async () => {
+    mkdirSync(path.join(root, "inspa", "fixtures"), { recursive: true });
+    writeFileSync(fixturesFilePath(root, "default"), serializeFixturesFile("default", [fixture()]));
+    const up = await startUpstream(seen);
+    upstream = up.server;
+    proxy = await startProxy({ target: up.target, root, onRequestError: () => {} });
+    expect(proxy.fixtures).toBeNull();
+    expect(JSON.parse((await get(proxy.url, "/api/invoices", { [STATE_HEADER]: "empty" })).text)).toEqual([]);
+    expect(JSON.parse((await get(proxy.url, "/api/invoices")).text)).toEqual(UPSTREAM_ROWS);
+    expect(seen).toHaveLength(1);
+  });
+
   it("inspa fixtures export-msw writes handlers.ts only when asked", async () => {
     const { runFixtures } = await import("../fixtures-cli.js");
     const out: string[] = [];

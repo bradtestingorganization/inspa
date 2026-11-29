@@ -117,7 +117,7 @@ import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
-import { createFixtureStore, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+import { createFixtureStore, fixturesFilePath, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
 import { type AppSignalListener, redirectRoute, safeSignal } from "./app-signals.js";
 
@@ -523,8 +523,12 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   setImmediate(warmUpRuntimeParser);
   const log = options.onRequestError ?? ((line: string) => console.error(line));
   const fixtures = options.fixtures ? createFixtureStore(options.fixtures, log) : null;
-  const states = fixtures
-    ? createStateServer(fixtures, { log, ...(options.stateLoadingDelayMs === undefined ? {} : { loadingDelayMs: options.stateLoadingDelayMs }) })
+  // States per frame (#243) need no fixtures mode: without `fixtures`, they read the project's `inspa/fixtures/`
+  // (only when a request names a state), and `handle.fixtures` stays null.
+  const stateStore =
+    fixtures ?? (typeof options.root === "string" && path.isAbsolute(options.root) ? createFixtureStore({ file: fixturesFilePath(options.root) }, log) : null);
+  const states = stateStore
+    ? createStateServer(stateStore, { log, ...(options.stateLoadingDelayMs === undefined ? {} : { loadingDelayMs: options.stateLoadingDelayMs }) })
     : null;
 
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
