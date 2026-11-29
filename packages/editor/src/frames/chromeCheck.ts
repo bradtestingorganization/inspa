@@ -13,15 +13,7 @@
  * small store per window on first use, which the action hook and the notice share.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
-import {
-  checkInChrome,
-  chromeTargets,
-  openFailureText,
-  openInDefaultBrowser,
-  type ChromeFrame,
-  type ChromeTarget,
-  type OpenResult,
-} from "./checkInChrome.js";
+import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type ChromeFrame, type ChromeTarget, type OpenResult } from "./checkInChrome.js";
 
 /** No app running: nothing has a page to open yet. */
 export const NO_APP = "Start the app first, then open this in Chrome.";
