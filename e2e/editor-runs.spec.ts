@@ -183,6 +183,51 @@ test("a failing run shows its failed card with the error", async ({ page }) => {
   }
 });
 
+// RN-11 / RN-12: the server doesn't turn the check pass on yet (#444), so this adds a check to the real fake run's
+// `done` line, as the engine's StepCheck shapes it: a failed first look, one retry, then a pass at 75% on-system.
+test("a landed card shows its check pass rows and on-system score", async ({ page }) => {
+  test.setTimeout(120_000);
+  hold!.release();
+  const result = (attempt: number, findings: object[], share: number) => ({
+    attempt,
+    passed: !findings.some((f) => (f as { blocking: boolean }).blocking),
+    findings,
+    rendered: true,
+    score: { tokens: 3, components: 0, raw: share === 1 ? 0 : 1, share },
+    durationMs: 800,
+  });
+  const offToken = { kind: "off-token", message: "#d92d20 is not a token; use --color-danger", value: "#d92d20", blocking: true };
+  const contrast = { kind: "contrast", message: "Grey on white is 3.1:1", blocking: false };
+  const check = { first: result(1, [offToken, contrast], 0.75), result: result(2, [contrast], 0.75), retried: true, marked: false };
+  await page.route("**/api/edit", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.text())
+      .split("\n")
+      .map((l) => (l.includes('"type":"done"') ? JSON.stringify({ ...JSON.parse(l), check }) : l))
+      .join("\n");
+    await route.fulfill({ response: res, body });
+  });
+  await open(page);
+  await send(page, "Overdue rows louder");
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
+  await pill.click();
+  await page.getByTestId("runs-group-ended").click();
+  const card = page.getByTestId("run-card").first();
+  await expect(card.getByTestId("run-score")).toHaveText("On-system 75%");
+  await expect(card.getByTestId("run-checks")).toHaveCount(0);
+  await card.getByTestId("run-checks-toggle").click();
+  await expect(card.getByTestId("run-checks-toggle")).toHaveText(/Checked after 1 retry/);
+  const rows = card.getByTestId("run-checks").locator("li");
+  await expect(rows).toHaveText([/1Edited/, /2Check.*1 off-token value, 1 contrast issue.*1 issue/, /3Retry 1/, /4Check.*1 contrast issue.*Passed/]);
+  expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+  if (process.env.INSPA_SHOTS) {
+    await page.getByTestId("runs-tray").screenshot({ path: `${process.env.INSPA_SHOTS}/rn11-check-pass-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.getByTestId("runs-tray").screenshot({ path: `${process.env.INSPA_SHOTS}/rn11-check-pass-dark.png` });
+  }
+});
+
 test("the tray caps at 50% under 760 px tall", async ({ page }) => {
   hold!.hold();
   await open(page, 700);

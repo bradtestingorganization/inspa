@@ -26,7 +26,12 @@ describe("check pass rows (RN-11)", () => {
   });
 
   it("a failed first look: Edited, Check (issues), Retry 1, Check again; retried at most once", () => {
-    const check = StepCheckSchema.parse({ first: result(1, [offToken, offToken, contrast], score(2, 2)), result: result(2, [contrast]), retried: true, marked: false });
+    const check = StepCheckSchema.parse({
+      first: result(1, [offToken, offToken, contrast], score(2, 2)),
+      result: result(2, [contrast]),
+      retried: true,
+      marked: false,
+    });
     const rows = checkRows(check);
     expect(rows.map((r) => r.verb)).toEqual(["Edited", "Check", "Retry 1", "Check"]);
     expect(rows[1]).toMatchObject({ text: "2 off-token values, 1 contrast issue", result: { text: "2 issues", ok: false } });

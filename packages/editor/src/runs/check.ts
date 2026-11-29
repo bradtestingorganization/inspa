@@ -58,7 +58,9 @@ export function scoreMiss(score: OnSystemScore | undefined): boolean {
 function checkRow(n: number, result: CheckResult): CheckRow {
   const blocking = result.findings.filter((f) => f.blocking).length;
   if (!result.passed) return { n, verb: "Check", text: findingsLine(result), result: { text: plural(blocking, ["issue", "issues"]), ok: false } };
-  return { n, verb: "Check", text: findingsLine(result), result: { text: scoreText(result.score) ?? "Passed", ok: true } };
+  // A pass says its score in the pass colour only at 100%; under it, "Passed", and the card's score chip shows the miss.
+  const score = scoreMiss(result.score) ? null : scoreText(result.score);
+  return { n, verb: "Check", text: findingsLine(result), result: { text: score ?? "Passed", ok: true } };
 }
 
 /** The check pass rows for a step (RN-11): Edited, Check, and Retry 1 then Check again when the first look failed. */
