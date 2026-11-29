@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createExploreDraft, EditHistory, parseIntent, recordDraftAsked, writePickIntent } from "@inspa/core";
+import { createExploreDraft, EditHistory, parseIntent, readIntent, recordDraftAsked, writePickIntent } from "@inspa/core";
 import { findCommand, type Decision } from "@inspa/protocol";
 import { createDecisionsApi } from "./decisions-api.js";
 import { createEditRoutes } from "./edit-routes.js";
@@ -162,6 +162,35 @@ describe("GET /api/decisions (#657)", () => {
     expect((await decisions("?screen=%2Finvoices")).decisions.map((d) => d.id)).toEqual(["pick:s1:status"]);
     expect((await decisions("?screen=welcome")).decisions.map((d) => d.id)).toEqual(["draft:welcome"]);
     expect((await decisions("?component=StatusPill")).decisions).toEqual([]);
+  });
+
+  it("links each pick to the History step it made, after any outside edits (E15 › PN-10)", async () => {
+    const pickStep = async (body: unknown): Promise<number> => {
+      const res = await fetch(`${base}/api/prototypes/pick`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const out = (await res.json()) as { step?: number };
+      expect(res.status, JSON.stringify(out)).toBe(200);
+      expect(typeof out.step).toBe("number");
+      return out.step!;
+    };
+    const first = await pickStep({ slug: "welcome", take: "B", why: "one clear action" });
+    // An edit made outside inspa: the pick records it as its own step first, so the pick's step is one further on.
+    await write("src/App.tsx", "export function App() { return <main>edited by hand</main>; }\n");
+    const second = await pickStep({ slug: "invoices", take: "B", why: "the tint reads from across the room" });
+    expect(second).toBe(first + 2);
+
+    const { session: s } = (await (await fetch(`${base}/api/session`)).json()) as {
+      session: { id: string; steps: Array<{ n: number; kind: string; prompt?: string }> };
+    };
+    const stepN = (n: number) => s.steps.find((x) => x.n === n);
+    expect(stepN(first)?.prompt).toBe("Picked take B of welcome");
+    expect(stepN(second - 1)?.kind).toBe("manual");
+    expect(stepN(second)?.prompt).toBe("Picked take B of invoices");
+
+    const { decisions: all } = await decisions();
+    expect(all.find((d) => d.id === "draft:welcome")?.links).toEqual({ draft: "welcome", step: first, session: s.id });
+    expect(all.find((d) => d.id === "draft:invoices")?.links).toEqual({ draft: "invoices", step: second, session: s.id });
+    // The step number is in the file the step itself recorded.
+    expect(readIntent(dir, "invoices")).toMatchObject({ pickedStep: second, pickedSession: s.id });
   });
 
   it("answers 405 for another method", async () => {

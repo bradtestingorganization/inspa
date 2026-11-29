@@ -37,6 +37,7 @@ function draftPick(
     at?: string;
     criteria?: string[];
     votes?: { letter: string; who?: string; reason?: string }[];
+    step?: { n: number; session?: string };
   },
 ) {
   recordDraftAsked(root, name, {
@@ -54,6 +55,7 @@ function draftPick(
     ...(opts.at ? { at: opts.at } : {}),
     ...(opts.criteria ? { criteria: opts.criteria } : {}),
     ...(opts.votes ? { votes: opts.votes } : {}),
+    ...(opts.step ? { step: opts.step } : {}),
   });
 }
 
@@ -135,6 +137,26 @@ describe("the intent format carries criteria, votes and when (#657)", () => {
     const hand = parseIntent(r.source!.replace("## Votes\n", "## Votes\n<!-- from the review -->\n"));
     const more = formatIntent({ ...hand, votes: [...(hand.votes ?? []), { letter: "C", who: "Sam" }] });
     expect(more).toContain("## Votes\n<!-- from the review -->\nB  Maya  # one clear action\nA\nC  Sam\n");
+  });
+
+  it("reads and writes the pick's History step and design, keeping a hand-written comment", () => {
+    draftPick("welcome", { asked: "Calm first screen", letter: "B", at: "2026-11-20T10:00:00.000Z", step: { n: 4, session: "invoices-polish-mi3k-a1b2c3" } });
+    const r = readIntent(root, "welcome")!;
+    expect(r.pickedStep).toBe(4);
+    expect(r.pickedSession).toBe("invoices-polish-mi3k-a1b2c3");
+    expect(r.source).toContain("picked-at: 2026-11-20T10:00:00.000Z\npicked-step: 4\npicked-session: invoices-polish-mi3k-a1b2c3\n");
+    expect(formatIntent(r)).toBe(r.source);
+    // A comment on the line is kept when the step changes; the rest of the file is byte for byte.
+    const hand = parseIntent(r.source!.replace("picked-step: 4\n", "picked-step: 4   # the step in History\n"));
+    expect(hand.pickedStep).toBe(4);
+    expect(formatIntent(hand)).toBe(hand.source);
+    expect(formatIntent({ ...hand, pickedStep: 7 })).toBe(hand.source!.replace("picked-step: 4   #", "picked-step: 7   #"));
+    // A value that is not a step number is left out of the record and kept in the file.
+    const odd = parseIntent(r.source!.replace("picked-step: 4", "picked-step: soon"));
+    expect(odd.pickedStep).toBeUndefined();
+    expect(formatIntent(odd)).toBe(odd.source);
+    expect(() => recordDraftPick(root, "welcome", "B", { step: { n: -1 } })).toThrow(/step number/);
+    expect(() => recordDraftPick(root, "welcome", "B", { step: { n: 2, session: "a b" } })).toThrow(/session id/);
   });
 
   it("leaves a record with none of them as it was", () => {
@@ -228,6 +250,19 @@ describe("listDecisions (#657)", () => {
     expect((await listDecisions(root)).map((d) => d.id)).toEqual(["pick:s1:overdue"]);
   });
 
+  it("links each pick to the History step it made, in its design", async () => {
+    draftPick("welcome", { asked: "Calm first screen", letter: "B", at: ago(1), step: { n: 3, session: "calm-mi3k-a1b2c3" } });
+    draftPick("settings", { asked: "Settings, grouped", letter: "A", at: ago(2) });
+    await flowPick(ago(3));
+    // The flow pick's record on the explore ref, stamped as keepRejectedOptions stamps it: the design is the ref's.
+    const kept = sh(root, "show", "refs/inspa/explore/s1:_picks/overdue/intent.md");
+    await writePickIntent(root, "s1", "overdue", parseIntent(`${kept.replace(/^(picked-at: .*)$/m, "$1\npicked-step: 5")}\n`));
+    const byId = new Map((await listDecisions(root)).map((d) => [d.id, d.links]));
+    expect(byId.get("draft:welcome")).toEqual({ draft: "welcome", step: 3, session: "calm-mi3k-a1b2c3" });
+    expect(byId.get("draft:settings")).toEqual({ draft: "settings" }); // picked with no design open: no step
+    expect(byId.get("pick:s1:overdue")).toEqual({ step: 5, session: "s1" });
+  });
+
   it("names the component a proposal's pick was about", async () => {
     draftPick("stat-card-dense", { asked: "Denser stat card", letter: "A" });
     writeFileSync(path.join(root, "inspa", "drafts", "stat-card-dense", "StatCardDense.json"), "{}\n");
@@ -261,6 +296,54 @@ describe("listDecisions (#657)", () => {
       t = performance.now();
       expect(searchDecisions(index, { q: "reason 17" }).map((d) => d.name)).toContain("screen-17");
       expect(performance.now() - t).toBeLessThan(50);
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+
+  it("builds 200 flow-level picks from the explore ref in under 100 ms, and faster again when nothing moved", async () => {
+    // One real loser, cloned 400 times (two per pick), so every record is what createExploreDraft writes.
+    await flowPick(ago(1));
+    const tip = sh(root, "rev-parse", "refs/inspa/explore/s1");
+    const a = sh(root, "ls-tree", "--name-only", tip)
+      .split("\n")
+      .find((n) => n.startsWith("overdue-a"))!;
+    const loser = JSON.parse(sh(root, "show", `${tip}:${a}/explore.json`)) as Record<string, unknown> & { rejected: Record<string, unknown> };
+    const files: Array<[string, string]> = [];
+    for (let i = 0; i < 200; i++) {
+      const name = `flow-${i}`;
+      for (const l of ["a", "c"]) {
+        const id = `${name}-${l}`;
+        const rec = { ...loser, id, rejected: { ...loser.rejected, pick: name, option: l.toUpperCase(), reasons: [`too loud ${i}`] } };
+        files.push([`${id}/explore.json`, `${JSON.stringify(rec, null, 2)}\n`]);
+        files.push([`${id}/src/InvoiceTable.tsx`, `export const T${i} = 1;\n`]);
+      }
+      files.push([
+        `_picks/${name}/intent.md`,
+        `---\ndraft: ${name}\nstatus: picked B\nby: Sam, with Codex\ncriteria: [scannability]\npicked-at: ${ago(i % 30)}\npicked-step: ${i + 1}\n---\n## Asked\n"Flow ${i}, louder"\n## Takes\nA  pill   # rejected: too loud ${i} · explore/${name}-a\nB  tint   # picked, reason ${i}\nC  group  # rejected · explore/${name}-c\n## Votes\nB  Maya  # scans fastest\n`,
+      ]);
+    }
+    const fresh = mkdtempSync(path.join(tmpdir(), "inspa-decisions-flow-200-"));
+    try {
+      sh(fresh, "init", "-q");
+      let stream = "commit refs/inspa/explore/s1\ncommitter Dee <dee@example.test> 1764400000 +0000\ndata 5\nkept\n";
+      for (const [p, text] of files) stream += `M 100644 inline ${p}\ndata ${Buffer.byteLength(text)}\n${text}\n`;
+      execFileSync("git", ["fast-import", "--quiet"], { cwd: fresh, input: stream });
+      await listDecisions(root); // warm the module, not the cache: `fresh` is a new root
+      let t = performance.now();
+      const index = await listDecisions(fresh);
+      const cold = performance.now() - t;
+      expect(index).toHaveLength(200);
+      expect(index.every((d) => d.kind === "flow" && d.losers.length === 2 && d.losers.every((l) => l.lives.kind === "explore-draft"))).toBe(true);
+      expect(index.find((d) => d.name === "flow-17")?.links).toEqual({ step: 18, session: "s1" });
+      expect(cold).toBeLessThan(100);
+      t = performance.now();
+      await listDecisions(fresh);
+      expect(performance.now() - t).toBeLessThan(cold + 5);
+      t = performance.now();
+      expect(searchDecisions(index, { q: "loud 17" }).map((d) => d.name)).toContain("flow-17"); // "17" is a prefix of 170 to 179 too
+      expect(performance.now() - t).toBeLessThan(50);
+      expect(sh(fresh, "status", "--porcelain")).toBe("");
     } finally {
       rmSync(fresh, { recursive: true, force: true });
     }
