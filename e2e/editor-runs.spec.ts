@@ -183,6 +183,91 @@ test("a failing run shows its failed card with the error", async ({ page }) => {
   }
 });
 
+for (const motion of ["no-preference", "reduce"] as const) {
+  test(`RN-9: a landing washes the run's element blue once, at its box, and the wash settles (${motion} motion)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    hold!.hold();
+    await page.emulateMedia({ reducedMotion: motion });
+    await open(page);
+    await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+    await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+    // Select the "Status" header on the canvas, as a designer does before sending a prompt on it.
+    const th = page.frameLocator("iframe.ed-app").locator("th", { hasText: "Status" }).first();
+    await expect(th).toBeVisible({ timeout: 60_000 });
+    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await th.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height, src: el.getAttribute("data-inspa-src") ?? "" };
+    });
+    // The spec's prompts are sent on this header (`selection.src`, from the source file); the frame writes the same place.
+    expect(r.src === selection.src || r.src.endsWith(`/${selection.src}`)).toBe(true);
+    // ⌘-click (Ctrl) reaches the deepest element, the header cell, not the InvoiceTable instance round it.
+    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down("Control");
+    await page.mouse.move(at.x + 1, at.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    const sel = page.getByTestId("editor-sel");
+    await expect(sel).toHaveCount(1);
+    await expect(sel).toHaveAttribute("data-name", "th");
+
+    // Every wash drawn from here on, with where it was drawn (it lasts 600 ms, too short to poll for).
+    await page.evaluate(() => {
+      const w = window as unknown as { __washes: { cls: string; anim: string; opacity: string; rect: DOMRect; sel: DOMRect | null }[] };
+      w.__washes = [];
+      new MutationObserver((list) => {
+        for (const m of list)
+          for (const n of m.addedNodes) {
+            if (!(n instanceof HTMLElement) || n.dataset.testid !== "runs-wash") continue;
+            requestAnimationFrame(() =>
+              w.__washes.push({
+                cls: n.className,
+                anim: getComputedStyle(n, "::after").animationName,
+                opacity: getComputedStyle(n, "::after").opacity,
+                rect: n.getBoundingClientRect(),
+                sel: document.querySelector("[data-testid=editor-sel]")?.getBoundingClientRect() ?? null,
+              }),
+            );
+          }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+
+    await send(page, "Status header in caps");
+    const pill = page.getByTestId("runs-pill");
+    await expect(pill).toHaveText(/1 running/, { timeout: 1000 });
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("runs-wash")).toHaveCount(0);
+    hold!.release();
+    await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
+    // One wash, on the selected header's box, and gone after its 600 ms.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __washes: unknown[] }).__washes.length)).toBe(1);
+    const washes = await page.evaluate(() =>
+      (window as unknown as { __washes: { cls: string; anim: string; opacity: string; rect: DOMRect; sel: DOMRect | null }[] }).__washes.map((x) => ({
+        cls: x.cls,
+        anim: x.anim,
+        opacity: x.opacity,
+        rect: { x: x.rect.x, y: x.rect.y, width: x.rect.width, height: x.rect.height },
+        sel: x.sel && { x: x.sel.x, y: x.sel.y, width: x.sel.width, height: x.sel.height },
+      })),
+    );
+    expect(washes[0]!.cls).toBe("k-landed");
+    // It settles (the kit's k-settle, 600 ms); reduced motion: the same wash, still, without the animation.
+    if (motion === "reduce") expect([washes[0]!.anim, washes[0]!.opacity]).toEqual(["none", "1"]);
+    else expect(washes[0]!.anim).toBe("k-settle");
+    expect(washes[0]!.sel).not.toBeNull();
+    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(washes[0]!.rect[k] - washes[0]!.sel![k])).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId("runs-wash")).toHaveCount(0, { timeout: 1500 });
+    // Once per landing: nothing more washes while the run stays landed.
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => (window as unknown as { __washes: unknown[] }).__washes.length)).toBe(1);
+  });
+}
+
 test("the tray caps at 50% under 760 px tall", async ({ page }) => {
   hold!.hold();
   await open(page, 700);
