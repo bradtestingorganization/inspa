@@ -145,3 +145,36 @@ test("suggestions show within 50 ms of a key, and the composer never sits under 
     .poll(async () => (await box(page.getByTestId("composer"))).x)
     .toBeGreaterThanOrEqual((await box(page.getByTestId("editor-panel"))).x + (await box(page.getByTestId("editor-panel"))).width);
 });
+
+// Part 2 (#609): the @ list (CM-3c, CM-5) works with no agent wired, and Esc twice clears the draft (CM-1, Keys).
+for (const theme of ["light", "dark"] as const) {
+  test(`@ lists the screens and agents; a pick is a grey chip (${theme})`, async ({ page }, info) => {
+    await open(page, theme);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("Match @");
+    const menu = page.getByTestId("composer-mention-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByTestId("composer-mention-screen-s2")).toContainText("screen");
+    await expect(menu.getByTestId("composer-mention-agent-codex")).toContainText("agent");
+    await expect(page.getByTestId("composer-sugg")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`composer-mentions-${theme}.png`) });
+    await page.keyboard.type("inv");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("composer-chip-screen-s2")).toHaveText("@Invoices");
+    await expect(page.getByTestId("composer-input")).toHaveValue("Match ");
+    await expect(menu).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`composer-mention-chip-${theme}.png`) });
+    const words = (await page.getByTestId("composer-wrap").textContent()) ?? "";
+    expect(words).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
+  });
+}
+
+test("Esc leaves with the draft kept, Esc again clears it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("A draft to drop");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to drop");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-input")).toHaveValue("");
+});

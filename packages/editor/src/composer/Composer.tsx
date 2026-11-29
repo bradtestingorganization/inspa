@@ -138,7 +138,6 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const hostMentions = commands.mentionables;
   const mention = useMemo(
     () => (mq ? mentionRows(mentionables(frames, hostMentions?.() ?? []), mq.query, s.mentions) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [mq?.query, mq?.start, frames, hostMentions, s.mentions],
   );
   const menu = mention ? "mention" : s.menu === "mention" ? null : s.menu;
