@@ -80,19 +80,21 @@
   --skel-tint: #8a8578;
   --measure: #e2366f;
   --measure-soft: rgba(226, 54, 111, 0.14);
-  --person-1: #0e9f6e;
+  /* E13 PP-9's slots, each at least 3:1 on the light and the dark canvas (#643): E13's #0e9f6e is deepened to #08875c
+     (3.7:1 light, it was 2.7:1) and its #a21caf lifted to #ab26b8 (3.3:1 dark, it was 2.9:1); #7c3aed is E13's own. */
+  --person-1: #08875c;
   --person-2: #0e7490;
-  --person-3: #b45309;
-  --person-4: #6d28d9;
+  --person-3: #7c3aed;
+  --person-4: #ab26b8;
   /* Teammates 5 to 8 (#637; E13 PP-9: eight colours in join order, none blue or orange), the same in both themes like
      1 to 4. E13's #475569 and #854d0e are lifted to #5f6f84 and #92570f so they clear 3:1 on the dark canvas too. */
   --person-5: #4d7c0f;
   --person-6: #a16207;
   --person-7: #5f6f84;
   --person-8: #92570f;
-  /* Initials and names on a person's colour (#219), the same in both themes like the colours: white is 3.4:1 on the
-     green --person-1, so it takes ink (5.1:1); the other three keep white (5.0:1 and up). */
-  --on-person-1: #1c1b18;
+  /* Initials and names on a person's colour (#219), the same in both themes like the colours: white on all eight, 4.5:1
+     and up (4.54:1 on the green --person-1, which took ink while it was the lighter #0e9f6e). */
+  --on-person-1: #ffffff;
   --on-person-2: #ffffff;
   --on-person-3: #ffffff;
   --on-person-4: #ffffff;
