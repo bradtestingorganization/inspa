@@ -29,7 +29,8 @@
   white-space: nowrap;
 }
 .ed-runpill-part { display: inline-flex; align-items: center; gap: 6px; }
-.ed-tray { outline: none; }
+/* The tray takes focus when it opens (so Esc reaches it); the dialog itself draws no ring: blue only means selected. */
+.ed-runs .ed-tray:is(:focus, :focus-visible) { outline: none; box-shadow: var(--sh-3); }
 .ed-runs-group:not(:has(.v-run)) .v-gh { color: var(--muted); }
 .ed-run-word { color: var(--ink-2); }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
