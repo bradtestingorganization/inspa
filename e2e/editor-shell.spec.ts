@@ -6,10 +6,25 @@
 //   2. The step counter opens History under the project island; Escape closes it and gives focus back.
 //   3. Settings › New editor is kept in the browser: with it on, `/` opens the new editor; the inspa menu's "Use the
 //      classic editor" turns it off and the classic canvas opens again.
+//   4. Free frames (#312, part 2): each screen of the layout is a frame with its name and route, the flow's arrows join
+//      them, the layout's section is not drawn (no screen groups), and the canvas fits them as they arrive.
+//   5. The camera: ⌘/Ctrl + wheel zooms about the pointer, the wheel pans, ⇧1 fits again; a press selects a frame.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+// Three screens in a row, a flow through them, and a section round them that the new canvas leaves out.
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    { id: "s3", route: "/customers", label: "Customers", viewport: "desktop", x: 2880, y: 0, w: 1280, h: 800 },
+  ],
+  sections: [{ id: "g1", name: "Billing flow", x: -80, y: -80, w: 4320, h: 960, screens: ["s1", "s2", "s3"] }],
+  flows: [{ id: "flow1", name: "Get paid", screens: ["s1", "s2", "s3"] }],
+};
 
 let app = "";
 let inspa: ChildProcess | undefined;
@@ -18,7 +33,7 @@ let baseUrl = "";
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-editor-shell-");
-  seedWorkspace(app);
+  seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
@@ -96,4 +111,75 @@ test("Settings › New editor is kept in the browser, and the inspa menu goes ba
   await expect(page.getByTestId("canvas-space")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("editor")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("inspa.editor"))).toBe("1");
+});
+
+test("frames: one free frame per screen with its name and route, flow arrows between them, and no screen groups", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  const frames = page.getByTestId("editor-frame");
+  await expect(frames).toHaveCount(3, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame-header")).toHaveText(["Dashboard/dashboard", "Invoices/invoices", "Customers/customers"]);
+  await expect(page.getByTestId("editor-flow")).toHaveCount(2);
+  // The layout's section is not drawn: no screen groups on the new canvas.
+  await expect(page.getByText("Billing flow")).toHaveCount(0);
+
+  // Fit on arrival: every frame and its header is inside the window, under the top islands and above the bottom edge.
+  const vp = await viewport(page);
+  for (const header of await page.getByTestId("editor-frame-header").all()) {
+    const h = await box(header);
+    expect(h.y).toBeGreaterThanOrEqual(64);
+  }
+  for (const frame of await frames.all()) {
+    const f = await box(frame);
+    expect(f.x).toBeGreaterThanOrEqual(0);
+    expect(f.x + f.width).toBeLessThanOrEqual(vp.width);
+    expect(f.y + f.height).toBeLessThanOrEqual(vp.height);
+  }
+  // Each arrow runs from one frame's right side to the next one's left side.
+  const [dash, inv] = [await box(frames.nth(0)), await box(frames.nth(1))];
+  const arrow = await box(page.getByTestId("editor-flow").first());
+  expect(arrow.x).toBeGreaterThanOrEqual(dash.x + dash.width);
+  expect(arrow.x + arrow.width).toBeLessThanOrEqual(inv.x + 1);
+
+  // The frames are the live app: the Invoices frame shows the Invoices page.
+  const invoices = page.frameLocator('iframe[title="Screen Invoices"]');
+  await expect(invoices.getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("the camera: ⌘/Ctrl + wheel zooms about the pointer, the wheel pans, ⇧1 fits again; a press selects a frame", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  const frames = page.getByTestId("editor-frame");
+  await expect(frames).toHaveCount(3, { timeout: 30_000 });
+  const pct = page.getByTestId("editor-zoom-pct");
+  const fitted = await pct.textContent();
+  expect(fitted).toMatch(/^\d+%$/);
+
+  // Zoom in about a point on the Invoices frame: that point stays under the pointer.
+  const inv0 = await box(frames.nth(1));
+  const px = inv0.x + inv0.width * 0.25;
+  const py = inv0.y + inv0.height * 0.5;
+  await page.mouse.move(px, py);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect(pct).not.toHaveText(fitted!);
+  const inv1 = await box(frames.nth(1));
+  expect(inv1.width).toBeGreaterThan(inv0.width);
+  expect(Math.abs(inv1.x + (inv1.width * (px - inv0.x)) / inv0.width - px)).toBeLessThan(2);
+
+  // The wheel pans.
+  await page.mouse.wheel(120, 0);
+  await expect.poll(async () => (await box(frames.nth(1))).x).toBeLessThan(inv1.x - 100);
+
+  // ⇧1 fits every frame again.
+  await page.keyboard.press("Shift+!");
+  await expect(pct).toHaveText(fitted!);
+
+  // A press on a frame selects it; Escape clears it.
+  const dashboard = page.getByRole("group", { name: "Dashboard, /dashboard" });
+  await dashboard.click();
+  await expect(dashboard).toHaveAttribute("data-selected", "");
+  await page.keyboard.press("Escape");
+  await expect(dashboard).not.toHaveAttribute("data-selected", "");
 });
