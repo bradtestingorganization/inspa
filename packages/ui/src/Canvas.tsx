@@ -77,11 +77,13 @@ import { type BeforeShot, CanvasPeek } from "./CanvasChanged.js"; // #1369
 import { FlowReportSheet, type ReportChecks } from "./FlowReport.js"; // #1379
 import { CanvasFlows } from "./CanvasFlows.js";
 import { CanvasScreens, samePage } from "./CanvasScreens.js"; // #145: the screens layer
+import { useCanvasScreenSrcs } from "./canvasScreenSrcs.js"; // #233: the blast radius
 import { SystemCanvas, type SystemRun, type SystemTokensApi } from "./SystemCanvas.js"; // the Design system page
 import { type CanvasPage, pageOf, type SystemTarget, targetDetail, targetLabel, withPage } from "./systemCanvasModel.js";
 import { type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
 import { readAppTheme, saveAppTheme, shotTheme } from "./appTheme.js";
 import { CanvasOptions, type OptionFrame, optionLayout } from "./CanvasOptions.js";
+import type { OptionsView } from "./OptionsTab.js";
 import { CanvasLoading, CanvasLoadingCard, LOADING_FADE_MS } from "./CanvasLoading.js";
 import { canvasUseful, loadConcurrency, nextFrames } from "./canvasLoad.js";
 import { CanvasPanel, type CanvasPanelProps } from "./CanvasPanel.js";
@@ -252,6 +254,8 @@ export interface CanvasProps {
   onPickOption?: (s: Screen, letter: string) => void;
   /** Drop a screen's options (none kept). */
   onDiscardOptions?: (s: Screen) => void;
+  /** The Options tab's View (#148): Phone draws the focused screen's option frames at the phone width. */
+  optionsView?: OptionsView;
   /** Select this screen and bring it into view; a new object = a new request. */
   focus?: { id: string } | null;
   /** The base branch's app (#386 → #303), once it serves; screens on `main` load it. */
@@ -375,7 +379,7 @@ export interface HostedFrame {
  * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
  * survives a trip to the editor.
  */
-export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
+export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, optionsView = "side", warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -881,6 +885,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (at) openEditor(s, at);
     else openEditor(s);
   };
+  // Blast radius (#233): what each screen's page renders, its name and thumbnail, for the focused editor's Design panel.
+  useCanvasScreenSrcs({
+    screens: doc.screens,
+    frames,
+    hostedId: hosting?.id ?? null,
+    title: screenTitle,
+    shot: (s) =>
+      shotUrl && appUrl && s.branch !== "main"
+        ? shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: null, v: `${SHOT_BOOT}-${reloadKey}` })
+        : null,
+    // Focused already (the strip is in the focused editor): switch the editor to that screen; the camera flies there.
+    focus: (s) => (hosting ? openEditor(s) : onOpen(s)),
+  });
   /** Focus starts: remember where the camera was (Esc flies back there) and quiet the rest of the canvas. */
   const beginFocus = (s: Screen) => {
     flewFrom.current = flying.current ?? camRef.current;
@@ -2360,7 +2377,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                     focusAt={focusAt}
                   />
                   {/* Ink v8 (B9): a screen's options, as frames above it. */}
-                  {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
+                  {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} phone={optionsView === "phone" && s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
                   {/* #1375: each screen's states, in a row beside it. */}
                   <CanvasStates screens={drawn} appUrl={appUrl} mainUrl={mainUrl} dataStates={dataStates} cam={cam} size={size} chrome={chrome} reloadKey={reloadKey} shotUrl={shotUrl} ready={(id) => !booting || isLoaded(id)} onOpen={openState} onSetStates={(x, states) => setStates(x.id, states)} onSelect={() => { setSel([]); setSelSection(null); }} />
                   {/* #234: each screen's pinned states, after its states in the row. */}

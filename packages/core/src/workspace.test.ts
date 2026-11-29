@@ -286,3 +286,62 @@ describe("Scratch on the canvas (Ink v8)", () => {
     });
   });
 });
+
+describe("blank-canvas drafts (#236, #281)", () => {
+  const item = (n: number) => ({ id: `i${n}`, component: "Button", import: "src/components/Button.tsx", props: { label: `Go ${n}`, size: 2, primary: n % 2 === 0 }, x: n * 10, y: 0, w: 320, h: 160 });
+  const draft = { id: "bd1", draft: "welcome-screen", x: 1500, y: -200, w: 1280, h: 800, items: [1, 2, 3, 4, 5, 6].map(item) };
+
+  it("saves and loads a blank draft and its six items unchanged", async () => {
+    const ws = { ...defaultWorkspace(), blankDrafts: [draft] };
+    expect(await saveWorkspace(root, ws)).toEqual(ws);
+    const { workspace } = await loadWorkspace(root);
+    expect(workspace.blankDrafts).toEqual([draft]);
+    expect(workspace.blankDrafts?.[0]?.items).toHaveLength(6);
+  });
+
+  it("stays absent when there are none, or none are well formed", () => {
+    expect(parseWorkspace(defaultWorkspace())).not.toHaveProperty("blankDrafts");
+    expect(parseWorkspace({ ...defaultWorkspace(), blankDrafts: [] })).not.toHaveProperty("blankDrafts");
+    expect(parseWorkspace({ ...defaultWorkspace(), blankDrafts: "nope" })).not.toHaveProperty("blankDrafts");
+    expect(parseWorkspace({ ...defaultWorkspace(), blankDrafts: [{ ...draft, draft: "Not A Folder" }] })).not.toHaveProperty("blankDrafts");
+  });
+
+  it("drops malformed drafts and items, repeated ids and bad props, and keeps an empty draft", () => {
+    const ws = parseWorkspace({
+      ...defaultWorkspace(),
+      blankDrafts: [
+        {
+          ...draft,
+          items: [
+            item(1),
+            item(1), // repeated id
+            { ...item(2), w: 0 },
+            { ...item(3), component: "" },
+            { ...item(4), import: 7 },
+            { ...item(5), x: Number.NaN },
+            null,
+            { ...item(6), props: { "ok-key": "x".repeat(600), "bad key": 1, n: Number.POSITIVE_INFINITY, obj: { a: 1 }, flag: false } },
+          ],
+        },
+        { ...draft, draft: "other" }, // repeated id
+        { ...draft, id: "", draft: "other" },
+        { ...draft, id: "bd2", draft: "-bad-" },
+        { ...draft, id: "bd3", h: -1 },
+        { id: "bd4", draft: "empty", x: 0, y: 0, w: 400, h: 300 },
+        "junk",
+      ],
+    });
+    expect(ws.blankDrafts?.map((d) => d.id)).toEqual(["bd1", "bd4"]);
+    const [kept, empty] = ws.blankDrafts!;
+    expect(kept!.items.map((i) => i.id)).toEqual(["i1", "i6"]);
+    expect(kept!.items[1]!.props).toEqual({ "ok-key": "x".repeat(500), flag: false });
+    expect(empty!.items).toEqual([]);
+  });
+
+  it("keeps at most 40 drafts and 60 items a draft", () => {
+    const many = Array.from({ length: 45 }, (_, n) => ({ ...draft, id: `d${n}`, items: Array.from({ length: 70 }, (_, k) => item(k)) }));
+    const ws = parseWorkspace({ ...defaultWorkspace(), blankDrafts: many });
+    expect(ws.blankDrafts).toHaveLength(40);
+    expect(ws.blankDrafts![0]!.items).toHaveLength(60);
+  });
+});
