@@ -1,11 +1,12 @@
 // Playwright project `share-options` (derived from this file, see e2e/projects.mjs): Share links show options (#633, FR-17, C06): ×3 options Ready on Invoices → `POST /api/share/snapshot` puts a picture of each option (the option shot endpoint's PNG) in the snapshot pushed to `inspa-pages`, and its viewer shows them; `options: false` leaves them out; starts `inspa` itself
 //
-// GitHub is a local fake (`INSPA_GITHUB_API`), and the push goes to a local bare repo: `origin` reads as
-// https://github.com/acme/ledgerly.git, and git's `pushInsteadOf` sends the push to the bare repo. Nothing reaches
-// GitHub. Options are asked with the fake agent the way option-shot.spec.ts does, against a throwaway copy of
+// GitHub is a local fake (`INSPA_GITHUB_API`), and the push goes to a local bare repo: `origin` is that bare repo,
+// and a stand-in `git` first on inspa's PATH answers `git remote get-url origin` with
+// https://github.com/acme/ledgerly.git (git's own `insteadOf` would rewrite that answer too), so the route asks the
+// fake GitHub about acme/ledgerly while the push stays local. Nothing reaches GitHub. Options are asked with the fake agent the way option-shot.spec.ts does, against a throwaway copy of
 // examples/invoices.
 import { type ChildProcess, execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -47,10 +48,17 @@ test.beforeAll(async () => {
   remoteDir = mkdtempSync(path.join(tmpdir(), "inspa-share-options-remote-"));
   bare = path.join(remoteDir, "ledgerly.git");
   git(remoteDir, "init", "-q", "--bare", bare);
-  git(tmp, "remote", "add", "origin", ORIGIN);
-  git(tmp, "config", `url.${bare}.pushInsteadOf`, ORIGIN);
+  git(tmp, "remote", "add", "origin", bare);
+  const bin = path.join(remoteDir, "bin");
+  mkdirSync(bin);
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  writeFileSync(
+    path.join(bin, "git"),
+    `#!/bin/sh\nif [ "$1" = remote ] && [ "$2" = get-url ] && [ "$3" = origin ]; then echo ${ORIGIN}; exit 0; fi\nexec "${realGit}" "$@"\n`,
+    { mode: 0o755 },
+  );
   const api = await fakeGitHub();
-  const started = await startInspa(tmp, { INSPA_GITHUB_API: api });
+  const started = await startInspa(tmp, { INSPA_GITHUB_API: api, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` });
   inspa = started.child;
   inspaUrl = started.url;
 });
