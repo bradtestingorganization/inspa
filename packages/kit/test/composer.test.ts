@@ -324,7 +324,7 @@ describe("@inspa/kit composer (#420)", () => {
   it("nothing moves but the level meter: hover and press are instant; the meter's one transition is motion-gated", () => {
     // #607: the dictating level meter is the only thing that moves, inside prefers-reduced-motion: no-preference.
     expect(css.match(/\b(?:transition|animation)\s*:/g)).toHaveLength(1);
-    expect(block(css, "@media (prefers-reduced-motion: no-preference) {")).toMatch(/^\s*\.v-level i \{ transition: height var\(--dur-1\)/);
+    expect(block(css, "@media (prefers-reduced-motion: no-preference) {")).toMatch(/^\s*\.v-level i \{ transition: transform var\(--dur-1\)/);
     expect(still).not.toMatch(/\b(?:transition|animation)\s*:/);
   });
 
@@ -853,8 +853,9 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
     const bar = rule(".v-level i");
     expect(decl(bar, "width")).toBe("2px");
     expect(decl(bar, "background")).toBe("var(--danger)");
-    // Evaluate each bar's height for a level, the way calc() does.
-    const formula = decl(bar, "height")!;
+    // Each bar is 16 px and scales, never animating height (docs/polish.md): evaluate its drawn height for a level.
+    expect(decl(bar, "height")).toBe("16px");
+    const formula = decl(bar, "transform")!.replace(/^scaleY\((.*)\)$/, "$1");
     const share = (n: number) => {
       for (const [sel, body] of top) {
         const m = sel.match(/^\.v-level i:nth-child\((\d*)n(?: \+ (\d+))?\)$/);
@@ -863,6 +864,7 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
       return Number(decl(bar, "--f"));
     };
     const height = (n: number, level: number) =>
+      16 *
       Number(
         Function(
           `return ${formula

@@ -470,9 +470,10 @@
  *   .v-cib--live     state 7 the mic while dictating: --on-danger on --danger (#607 adds --on-danger to the token
  *                    sheets: white on the light red, ink on the dark theme's lighter red); hovered or pressed the same.
  *   .v-level         state 7 the level meter: six 2 px bars in --danger, 16 px tall at most, each its own share of
- *                    --level (0..1, written by the editor: no JS in the kit). The bars follow --level in --dur-1, the
- *                    only thing that moves while dictating; under prefers-reduced-motion: reduce the meter holds a
- *                    static half level. .v-heard (above) is the heard words, grey until settled; .v-chint carries
+ *                    --level (0..1, written by the editor: no JS in the kit). Each bar is 16 px and scales (scaleY:
+ *                    transform only, never height) to 2 px + 14 px of its share; it follows --level in --dur-1, the
+ *                    only thing that moves while dictating. Under prefers-reduced-motion: reduce it holds a static
+ *                    half level. .v-heard (above) is the heard words, grey until settled; .v-chint carries
  *                    "Listening · Esc drops it".
  */
 .v-cmenu { width: 320px; transform-origin: bottom left; }
@@ -547,14 +548,14 @@
 .v-cib.v-cib--live:is(:hover, :active) { background: var(--danger); color: var(--on-danger); box-shadow: none; }
 .v-cib.v-cib--live:focus-visible { box-shadow: var(--focus-ring); }
 .v-level { --v-level: var(--level, 0); display: inline-flex; align-items: center; gap: 2px; flex: none; height: 16px; margin: 0 4px; }
-.v-level i { --f: 1; display: block; width: 2px; height: calc(2px + 14px * var(--f) * var(--v-level)); border-radius: 1px; background: var(--danger); }
+.v-level i { --f: 1; display: block; width: 2px; height: 16px; transform: scaleY(calc((2 + 14 * var(--f) * var(--v-level)) / 16)); border-radius: 1px; background: var(--danger); }
 .v-level i:nth-child(6n + 1) { --f: 0.375; }
 .v-level i:nth-child(6n + 2) { --f: 0.75; }
 .v-level i:nth-child(6n + 4) { --f: 0.5625; }
 .v-level i:nth-child(6n + 5) { --f: 0.8125; }
 .v-level i:nth-child(6n) { --f: 0.3125; }
 @media (prefers-reduced-motion: no-preference) {
-  .v-level i { transition: height var(--dur-1) var(--ease-out); }
+  .v-level i { transition: transform var(--dur-1) var(--ease-out); }
 }
 @media (prefers-reduced-motion: reduce) {
   .v-level { --v-level: 0.5; }
