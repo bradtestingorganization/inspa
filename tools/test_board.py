@@ -802,7 +802,8 @@ class MergeCheckWorkflow(unittest.TestCase):
 
     def test_no_step_saves_a_cache_after_the_pr_code_ran(self):
         mine = self.read("merge-check.yml")
-        self.assertNotIn("cache: npm", mine)  # setup-node's post step saves ~/.npm in main's scope on a key miss (#516)
+        steps = "\n".join(line for line in mine.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("cache: npm", steps)  # setup-node's post step saves ~/.npm in main's scope on a key miss (#516)
         self.assertIn("actions/cache/restore@v4", mine)
         self.assertNotIn("only restored, never saved", re.sub(r"\n# ", " ", mine))
 
