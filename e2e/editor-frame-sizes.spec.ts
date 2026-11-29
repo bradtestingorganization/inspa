@@ -21,13 +21,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Frame, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 test.describe("FR-5, FR-6: the size and theme chips", () => {
   const WORKSPACE = {
@@ -72,18 +66,12 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
   test.afterAll(async () => {
     if (inspa) await killTree(inspa);
     if (app) await removeDir(app);
-    expect(
-      app && existsSync(app),
-      `demo copy ${app} should be removed`,
-    ).toBeFalsy();
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
   });
 
-  const frame = (page: Page, id: string) =>
-    page.locator(`[data-frame="${id}"]`);
-  const sizeChip = (page: Page, id: string) =>
-    frame(page, id).getByTestId("editor-frame-size");
-  const themeChip = (page: Page, id: string) =>
-    frame(page, id).getByTestId("editor-frame-theme");
+  const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
+  const sizeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-size");
+  const themeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-theme");
   const sizeMenu = (page: Page) => page.getByTestId("editor-frame-size-menu");
   const themeMenu = (page: Page) => page.getByTestId("editor-frame-theme-menu");
   const saved = () =>
@@ -122,8 +110,7 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
         ctx.drawImage(img, 0, 0);
         const d = ctx.getImageData(0, 0, c.width, c.height).data;
         let sum = 0;
-        for (let i = 0; i < d.length; i += 4)
-          sum += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
         return sum / (d.length / 4);
       }, png.toString("base64"));
     } finally {
@@ -149,24 +136,14 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
     },
   ];
 
-  test("FR-5: the size menu lists the app's breakpoints then the devices; a pick resizes that frame and is saved", async ({
-    page,
-    request,
-  }) => {
+  test("FR-5: the size menu lists the app's breakpoints then the devices; a pick resizes that frame and is saved", async ({ page, request }) => {
     // Ledgerly itself has no breakpoints (plain CSS, no @media widths): its menu is the devices and Custom.
-    const real = (await (
-      await request.get(new URL("/api/app/viewports", baseUrl).toString())
-    ).json()) as { breakpoints: unknown[] };
+    const real = (await (await request.get(new URL("/api/app/viewports", baseUrl).toString())).json()) as { breakpoints: unknown[] };
     expect(real.breakpoints).toEqual([]);
     await open(page);
     await expect(sizeChip(page, "s1")).toContainText("1280");
     await sizeChip(page, "s1").click();
-    const rows = async () =>
-      (
-        await sizeMenu(page)
-          .locator('[role="menuitemradio"] > span:first-of-type')
-          .allTextContents()
-      ).map((x) => x.trim());
+    const rows = async () => (await sizeMenu(page).locator('[role="menuitemradio"] > span:first-of-type').allTextContents()).map((x) => x.trim());
     expect(await rows()).toEqual(["Phone", "Tablet", "Desktop", "Custom"]);
     await page.keyboard.press("Escape");
 
@@ -184,35 +161,17 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
     await expect(sizeChip(page, "s1")).toContainText("xl · 1280");
     await sizeChip(page, "s1").click();
     await expect(sizeMenu(page)).toBeVisible();
-    expect(await rows()).toEqual([
-      "sm",
-      "md",
-      "lg",
-      "xl",
-      "Phone",
-      "Tablet",
-      "Desktop",
-      "Custom",
-    ]);
-    await expect(
-      sizeMenu(page).locator('[aria-checked="true"]'),
-    ).toHaveAttribute("data-item", "bp:xl");
+    expect(await rows()).toEqual(["sm", "md", "lg", "xl", "Phone", "Tablet", "Desktop", "Custom"]);
+    await expect(sizeMenu(page).locator('[aria-checked="true"]')).toHaveAttribute("data-item", "bp:xl");
 
     const first = [...v.breakpoints].sort((a, b) => a.width - b.width)[0]!;
     await sizeMenu(page).locator('[role="menuitemradio"]').first().click();
     await expect(sizeMenu(page)).toHaveCount(0);
     await expect(sizeChip(page, "s1")).toBeFocused();
-    const label = first.name
-      ? `${first.name} · ${first.width}`
-      : String(first.width);
+    const label = first.name ? `${first.name} · ${first.width}` : String(first.width);
     await expect(sizeChip(page, "s1")).toContainText(label);
-    await expect
-      .poll(() => saved().screens.find((s) => s.id === "s1")?.w)
-      .toBe(first.width);
-    expect(
-      saved().screens.find((s) => s.id === "s2")?.w,
-      "the neighbour keeps its size",
-    ).toBe(1280);
+    await expect.poll(() => saved().screens.find((s) => s.id === "s1")?.w).toBe(first.width);
+    expect(saved().screens.find((s) => s.id === "s2")?.w, "the neighbour keeps its size").toBe(1280);
 
     await open(page);
     await expect(sizeChip(page, "s1")).toContainText(label);
@@ -225,14 +184,10 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
     await sizeChip(page, "s1").click();
     await sizeMenu(page).locator('[data-item="preset:Tablet"]').click();
     await expect(sizeChip(page, "s1")).toContainText("Tablet");
-    await expect
-      .poll(() => saved().screens.find((s) => s.id === "s1")?.w)
-      .toBe(834);
+    await expect.poll(() => saved().screens.find((s) => s.id === "s1")?.w).toBe(834);
   });
 
-  test("FR-5: Custom takes a typed width; ⌥-pick adds a sibling frame at that size; Esc closes back to the chip", async ({
-    page,
-  }) => {
+  test("FR-5: Custom takes a typed width; ⌥-pick adds a sibling frame at that size; Esc closes back to the chip", async ({ page }) => {
     await open(page);
     await sizeChip(page, "s2").click();
     await page.keyboard.press("Escape");
@@ -245,9 +200,7 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
     await input.fill("1100");
     await input.press("Enter");
     await expect(sizeChip(page, "s2")).toContainText("1100");
-    await expect
-      .poll(() => saved().screens.find((s) => s.id === "s2")?.w)
-      .toBe(1100);
+    await expect.poll(() => saved().screens.find((s) => s.id === "s2")?.w).toBe(1100);
 
     const before = saved().screens.length;
     await sizeChip(page, "s2").click();
@@ -258,22 +211,14 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
     await expect.poll(() => saved().screens.length).toBe(before + 1);
     const added = saved().screens.find((s) => s.w === 390)!;
     expect(added.route).toBe("/invoices");
-    expect(
-      saved().screens.find((s) => s.id === "s2")?.w,
-      "⌥-pick leaves the frame itself as it was",
-    ).toBe(1100);
+    expect(saved().screens.find((s) => s.id === "s2")?.w, "⌥-pick leaves the frame itself as it was").toBe(1100);
     await expect(frame(page, added.id)).toHaveCount(1);
   });
 
-  test("FR-6: Dark turns that frame's app dark while inspa's chrome and the neighbour stay; it survives a reload", async ({
-    page,
-  }) => {
+  test("FR-6: Dark turns that frame's app dark while inspa's chrome and the neighbour stay; it survives a reload", async ({ page }) => {
     await open(page, saved().screens.length);
     await expect(themeChip(page, "s1")).toBeVisible();
-    await expect(themeChip(page, "s1")).toHaveAttribute(
-      "aria-label",
-      "Theme: System",
-    );
+    await expect(themeChip(page, "s1")).toHaveAttribute("aria-label", "Theme: System");
     const f1 = await appFrame(page, "s1");
     const f2 = await appFrame(page, "s2");
     const body = frame(page, "s1").locator("iframe.ed-app");
@@ -287,30 +232,12 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
       .evaluate((el) => getComputedStyle(el).color);
 
     await themeChip(page, "s1").click();
-    await expect(themeMenu(page).locator('[role="menuitemradio"]')).toHaveText([
-      "Light",
-      "Dark",
-      "System",
-    ]);
+    await expect(themeMenu(page).locator('[role="menuitemradio"]')).toHaveText(["Light", "Dark", "System"]);
     await themeMenu(page).locator('[data-item="dark"]').click();
-    await expect(themeChip(page, "s1")).toHaveAttribute(
-      "aria-label",
-      "Theme: Dark",
-    );
-    await expect
-      .poll(() =>
-        f1.evaluate(() => document.documentElement.getAttribute("data-theme")),
-      )
-      .toBe("dark");
-    await expect
-      .poll(async () => luma(page, await body.screenshot()))
-      .toBeLessThan(lightLuma - 60);
-    expect(
-      await f2.evaluate(() =>
-        document.documentElement.getAttribute("data-theme"),
-      ),
-      "the neighbour stays light",
-    ).not.toBe("dark");
+    await expect(themeChip(page, "s1")).toHaveAttribute("aria-label", "Theme: Dark");
+    await expect.poll(() => f1.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe("dark");
+    await expect.poll(async () => luma(page, await body.screenshot())).toBeLessThan(lightLuma - 60);
+    expect(await f2.evaluate(() => document.documentElement.getAttribute("data-theme")), "the neighbour stays light").not.toBe("dark");
     expect(
       await page
         .locator("[data-editor]")
@@ -323,36 +250,17 @@ test.describe("FR-5, FR-6: the size and theme chips", () => {
         .getByTestId("editor-frame-header")
         .evaluate((el) => getComputedStyle(el).color),
     ).toBe(headerBg);
-    await expect
-      .poll(() => saved().screens.find((s) => s.id === "s1")?.theme)
-      .toBe("dark");
+    await expect.poll(() => saved().screens.find((s) => s.id === "s1")?.theme).toBe("dark");
 
     await open(page, saved().screens.length);
-    await expect(themeChip(page, "s1")).toHaveAttribute(
-      "aria-label",
-      "Theme: Dark",
-    );
+    await expect(themeChip(page, "s1")).toHaveAttribute("aria-label", "Theme: Dark");
     const again = await appFrame(page, "s1");
-    await expect
-      .poll(() =>
-        again.evaluate(() =>
-          document.documentElement.getAttribute("data-theme"),
-        ),
-      )
-      .toBe("dark");
+    await expect.poll(() => again.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe("dark");
 
     await themeChip(page, "s1").click();
     await themeMenu(page).locator('[data-item="system"]').click();
-    await expect
-      .poll(() =>
-        again.evaluate(() =>
-          document.documentElement.getAttribute("data-theme"),
-        ),
-      )
-      .not.toBe("dark");
-    await expect
-      .poll(() => "theme" in (saved().screens.find((s) => s.id === "s1") ?? {}))
-      .toBe(false);
+    await expect.poll(() => again.evaluate(() => document.documentElement.getAttribute("data-theme"))).not.toBe("dark");
+    await expect.poll(() => "theme" in (saved().screens.find((s) => s.id === "s1") ?? {})).toBe(false);
   });
 
   test("FR-6: an app with no dark mode has no theme chip", async ({ page }) => {
@@ -399,8 +307,7 @@ test.describe("FR-3: the state chip", () => {
   };
 
   // Polish evidence: INSPA_E2E_VIDEO=1 records each test.
-  if (process.env.INSPA_E2E_VIDEO)
-    test.use({ video: { mode: "on", size: { width: 1440, height: 900 } } });
+  if (process.env.INSPA_E2E_VIDEO) test.use({ video: { mode: "on", size: { width: 1440, height: 900 } } });
 
   let app = "";
   let inspa: ChildProcess | undefined;
@@ -418,16 +325,11 @@ test.describe("FR-3: the state chip", () => {
   test.afterAll(async () => {
     if (inspa) await killTree(inspa);
     if (app) await removeDir(app);
-    expect(
-      app && existsSync(app),
-      `demo copy ${app} should be removed`,
-    ).toBeFalsy();
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
   });
 
-  const frame = (page: Page, id: string) =>
-    page.locator(`[data-frame="${id}"]`);
-  const chip = (page: Page, id: string) =>
-    frame(page, id).getByTestId("editor-frame-state");
+  const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
+  const chip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-state");
   const menu = (page: Page) => page.getByTestId("editor-frame-state-menu");
   const saved = () =>
     JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
@@ -450,9 +352,7 @@ test.describe("FR-3: the state chip", () => {
     return f!;
   }
 
-  test("the state chip lists the app's fixture states and switches one frame only", async ({
-    page,
-  }) => {
+  test("the state chip lists the app's fixture states and switches one frame only", async ({ page }) => {
     test.setTimeout(120_000);
     await open(page);
     // Ledgerly declares ?state=empty|error once a frame says inspa:ready: Data, Empty, Error, Loading, Request error.
@@ -464,29 +364,13 @@ test.describe("FR-3: the state chip", () => {
     await chip(page, "s1").click();
     const m = menu(page);
     await expect(m).toBeVisible();
-    await expect(m.locator('[data-group="fixtures"] .v-gh')).toHaveText(
-      "From fixtures",
-    );
-    await expect(m.locator('[role="menuitemradio"]')).toHaveText([
-      /Data/,
-      /Empty/,
-      /Error/,
-      /Loading/,
-      /Request error/,
-    ]);
-    await expect(
-      m.locator('[role="menuitemradio"][aria-checked="true"]'),
-    ).toHaveText(/Data/);
+    await expect(m.locator('[data-group="fixtures"] .v-gh')).toHaveText("From fixtures");
+    await expect(m.locator('[role="menuitemradio"]')).toHaveText([/Data/, /Empty/, /Error/, /Loading/, /Request error/]);
+    await expect(m.locator('[role="menuitemradio"][aria-checked="true"]')).toHaveText(/Data/);
     // No thumbnails from the engine yet (#440): each row shows the loading fill, never a made-up picture.
     await expect(m.locator(".v-tn--loading")).toHaveCount(5);
-    await expect(m.locator('[data-item="pin"]')).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    await expect(m.locator('[data-item="spread"]')).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    await expect(m.locator('[data-item="pin"]')).toHaveAttribute("aria-disabled", "true");
+    await expect(m.locator('[data-item="spread"]')).toHaveAttribute("aria-disabled", "true");
     await page.screenshot({ path: test.info().outputPath("state-menu.png") });
 
     // Escape closes it and focus goes back to the chip.
@@ -499,31 +383,18 @@ test.describe("FR-3: the state chip", () => {
     await menu(page).locator('[data-item="empty"]').click();
     await expect(chip(page, "s1")).toHaveText(/^Empty\s*5$/);
     await expect(chip(page, "s2")).toHaveText(/^Data\s*5$/);
-    await expect(frame(page, "s1").locator("iframe.ed-app")).toHaveAttribute(
-      "src",
-      /[?&]state=empty/,
-    );
-    await expect(
-      (await appFrame(page, "s1")).getByText("No invoices yet"),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(
-      (await appFrame(page, "s2")).getByText("No invoices yet"),
-    ).toHaveCount(0);
-    await expect
-      .poll(() => saved().screens.find((s) => s.id === "s1")?.dataState)
-      .toBe("empty");
-    expect(
-      saved().screens.find((s) => s.id === "s2")?.dataState,
-    ).toBeUndefined();
+    await expect(frame(page, "s1").locator("iframe.ed-app")).toHaveAttribute("src", /[?&]state=empty/);
+    await expect((await appFrame(page, "s1")).getByText("No invoices yet")).toBeVisible({ timeout: 30_000 });
+    await expect((await appFrame(page, "s2")).getByText("No invoices yet")).toHaveCount(0);
+    await expect.poll(() => saved().screens.find((s) => s.id === "s1")?.dataState).toBe("empty");
+    expect(saved().screens.find((s) => s.id === "s2")?.dataState).toBeUndefined();
 
     // It survives a reload.
     await open(page);
     await expect(chip(page, "s1")).toHaveText(/^Empty\s*5$/, {
       timeout: 30_000,
     });
-    await expect(
-      (await appFrame(page, "s1")).getByText("No invoices yet"),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect((await appFrame(page, "s1")).getByText("No invoices yet")).toBeVisible({ timeout: 30_000 });
   });
 
   test("→ and ← cycle the selected frame's states", async ({ page }) => {
@@ -532,9 +403,7 @@ test.describe("FR-3: the state chip", () => {
     await expect(chip(page, "s2")).toHaveText(/^Data\s*5$/, {
       timeout: 30_000,
     });
-    const h = await frame(page, "s2")
-      .getByTestId("editor-frame-header")
-      .boundingBox();
+    const h = await frame(page, "s2").getByTestId("editor-frame-header").boundingBox();
     await page.mouse.click(h!.x + 20, h!.y + 11);
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
     await page.keyboard.press("ArrowRight");
@@ -549,8 +418,6 @@ test.describe("FR-3: the state chip", () => {
     await expect(chip(page, "s2")).toHaveText(/^Request error\s*5$/);
     await page.keyboard.press("ArrowRight");
     await expect(chip(page, "s2")).toHaveText(/^Data\s*5$/);
-    await expect
-      .poll(() => saved().screens.find((s) => s.id === "s2")?.dataState)
-      .toBeUndefined();
+    await expect.poll(() => saved().screens.find((s) => s.id === "s2")?.dataState).toBeUndefined();
   });
 });
