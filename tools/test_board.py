@@ -488,8 +488,8 @@ class OverlapRule(unittest.TestCase):
         # Fixtures meet every script (any test may read them), and nothing outside scripts/.
         self.assertEqual(self.hits(["scripts/fixtures/render-diff/a.png"], own), {"scripts/branch-cleanup"})
         self.assertEqual(self.hits(["scripts/fixtures/render-diff/a.png"], ["packages/ui/src/a.ts"]), set())
-        # The test of a root script is not root itself: the script it tests is.
-        self.assertEqual(self.hits(["scripts/lint-raw-hex.test.mjs"], ["packages/ui/src/a.ts"]), set())
+        # The test of a root script is not root itself (the script it tests is) unless it runs over the real tree.
+        self.assertEqual(self.hits(["scripts/lockfile-libc.test.mjs"], ["packages/ui/src/a.ts"]), set())
 
     def test_scripts_a_package_json_runs_stay_root(self):
         roots = board.root_scripts()
@@ -499,6 +499,12 @@ class OverlapRule(unittest.TestCase):
             self.assertEqual(self.hits(["packages/ui/src/a.ts"], [path]), {"root"}, path)
             self.assertEqual(self.hits(["e2e/canvas.spec.ts"], [path]), {"root"}, path)
         self.assertNotIn("scripts/branch-cleanup.mjs", roots)
+        # Imported by a root config (eslint.config.js), or a test over the real tree ("finds none under product/",
+        # "passes on the repo with the checked-in allowlist"): any PR can break them.
+        for path in ("scripts/eslint-boundaries.mjs", "scripts/credential-literals.mjs",
+                     "scripts/credential-literals.test.mjs", "scripts/lint-raw-hex.test.mjs",
+                     "scripts/draft-imports-all.test.mjs"):
+            self.assertEqual(self.hits(["packages/ui/src/a.ts"], [path]), {"root"}, path)
         # Everything in a scripts dir one of them lives in is root too (kit-types typechecks the kit).
         self.assertEqual(self.hits(["packages/ui/src/a.ts"], ["scripts/kit-types/check.ts"]), {"root"})
 
@@ -512,8 +518,12 @@ class OverlapRule(unittest.TestCase):
                 "other": "node packages/a/scripts/own.mjs"}}))
             (root / "packages" / "a" / "package.json").write_text(json.dumps({"scripts": {
                 "build": "node ../../scripts/tsc-c.mjs -p tsconfig.json && node scripts/local.mjs"}}))
+            (root / "eslint.config.js").write_text('import b from "./scripts/bounds.mjs";\n')
+            (root / "turbo.json").write_text('{\n  // scripts/not-a-dep.mjs\n  "globalDependencies": '
+                                             '["tsconfig.base.json", "scripts/cache.mjs"]\n}\n')
             got = board.root_scripts(root)
-        self.assertEqual(got, {"scripts/lint-x.mjs", "scripts/kt/tsconfig.json", "scripts/tsc-c.mjs"})
+        self.assertEqual(got - board.TREE_SCRIPTS, {"scripts/lint-x.mjs", "scripts/kt/tsconfig.json",
+                                                    "scripts/tsc-c.mjs", "scripts/bounds.mjs", "scripts/cache.mjs"})
         self.assertEqual(board.unit_of("scripts/kt/check.ts", {}, got), "root")
         self.assertEqual(board.unit_of("scripts/other.mjs", {}, got), "scripts/other")
         self.assertEqual(board.unit_of("scripts/pack/x.mjs", {}, got), "scripts/pack")
@@ -525,6 +535,10 @@ class OverlapRule(unittest.TestCase):
         self.assertEqual(self.hits(["e2e/inline-pick.spec.ts"], prepare), {"e2e/inline-pick.spec.ts"})
         self.assertEqual(self.hits(prepare, ["e2e/canvas.spec.ts", "packages/ui/src/a.ts"]), set())
         self.assertEqual(self.hits(prepare, ["scripts/compat-matrix.test.mjs"]), {"scripts/compat"})
+        # Workspaces that read it by a relative path: next's RSC audit test imports scripts/compat/lib/, the CLI's
+        # tests read scripts/compat/test/fixtures/.
+        self.assertTrue({"packages/next", "packages/cli"} <= board.script_readers()["scripts/compat"])
+        self.assertEqual(self.hits(prepare, ["packages/next/src/a.ts"]), {"packages/next"})
 
     def test_a_workflow_check_does_not_run_goes_with_its_script(self):
         for wf, unit in (("compat-real-world.yml", "scripts/compat"), ("compat.yml", "scripts/compat"),

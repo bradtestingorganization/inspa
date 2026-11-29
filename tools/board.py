@@ -688,6 +688,13 @@ CHECK_SCRIPT_NAMES = re.compile(r"^((pre|post)?install|prepare|build|lint|typech
                                 r"lockfile:.*|test(:unit|:root)?)$")
 # Workflows check itself runs or reads (ci.yml's steps, merge-check.yml, e2e/affected.mjs reads main-e2e.yml): root.
 CHECK_WORKFLOWS = {"ci", "merge-check", "main-e2e"}
+# Scripts whose tests run over the real tree in check's vitest ("finds none under product/", "passes on this repo"),
+# found by grepping scripts/*.test.mjs for tests on this repo: any PR can break them, so they stay root.
+TREE_SCRIPTS = {"scripts/credential-literals.mjs", "scripts/credential-literals.test.mjs",
+                "scripts/lint-raw-hex.test.mjs", "scripts/draft-imports-all.mjs", "scripts/draft-imports-all.test.mjs"}
+# Root configs that import a script (eslint.config.js imports scripts/eslint-boundaries.mjs) make it root too.
+ROOT_CONFIGS = ("eslint.config.js", "vitest.config.ts", "playwright.config.ts")
+_PRUNE = {"node_modules", "dist", ".turbo", "target", ".next", "build", ".git", "coverage"}
 _ROOT_SCRIPTS: dict[pathlib.Path, frozenset[str]] = {}
 
 
@@ -706,6 +713,18 @@ def root_scripts(root: pathlib.Path = ROOT) -> frozenset[str]:
             continue
         pat = r"(?<![\w./-])scripts/([\w./-]+)" if pj.parent == root else r"\.\./\.\./scripts/([\w./-]+)"
         out |= {"scripts/" + m.rstrip("./") for c in cmds for m in re.findall(pat, str(c))}
+    for cfg in ROOT_CONFIGS:
+        try:
+            text = (root / cfg).read_text()
+        except OSError:
+            continue
+        out |= {"scripts/" + m for m in re.findall(r"[\"']\./scripts/([\w./-]+)[\"']", text)}
+    try:  # turbo.json's globalDependencies (tsc-cached.mjs): every task's cache key
+        deps = re.search(r'"globalDependencies"\s*:\s*\[([^\]]*)\]', (root / "turbo.json").read_text())
+        out |= {m for m in re.findall(r'"(scripts/[\w./-]+)"', deps.group(1) if deps else "")}
+    except OSError:
+        pass
+    out |= TREE_SCRIPTS
     _ROOT_SCRIPTS[root] = frozenset(out)
     return _ROOT_SCRIPTS[root]
 
@@ -714,25 +733,37 @@ _SCRIPT_READERS: dict[pathlib.Path, dict[str, set[str]]] = {}
 
 
 def script_readers(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
-    """{scripts/ unit: the e2e units that import from it} (e2e specs import scripts/compat/lib/prepare.mjs), so a
-    change there overlaps those specs (#655). Read from this checkout and cached per checkout."""
+    """{scripts/ unit: the units whose files import or read from it by a relative path}: five e2e specs and
+    packages/next's tests import scripts/compat/lib/, the CLI's tests read scripts/compat/test/fixtures/. A change
+    there overlaps them (#655). Scans e2e/ and the workspaces' sources (not node_modules or build output) of this
+    checkout, cached per checkout."""
     if root in _SCRIPT_READERS:
         return _SCRIPT_READERS[root]
     out: dict[str, set[str]] = {}
     roots = root_scripts(root)
-    for f in sorted((root / "e2e").rglob("*")):
-        if f.suffix not in {".ts", ".mts", ".mjs", ".js", ".tsx"} or "node_modules" in f.parts or not f.is_file():
-            continue
-        try:
-            text = f.read_text(errors="replace")
-        except OSError:
-            continue
-        rel = f.relative_to(root).as_posix()
-        for m in set(re.findall(r"\.\./scripts/([\w.-]+(?:/[\w.-]+)*)", text)):
-            u = script_unit(f"scripts/{m}", roots)
-            reader = unit_of(rel, {}, roots)
-            if u != "root" and reader:
-                out.setdefault(u, set()).add(reader)
+    tops = [root / "e2e"] + [d for g in ("packages", "apps", "examples") for d in sorted((root / g).glob("*"))
+                             if d.is_dir()]
+    for top in tops:
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d not in _PRUNE]
+            for name in filenames:
+                if not name.endswith((".ts", ".tsx", ".mts", ".mjs", ".js", ".cjs")):
+                    continue
+                f = pathlib.Path(dirpath) / name
+                try:
+                    text = f.read_text(errors="replace")
+                except OSError:
+                    continue
+                if "scripts/" not in text:
+                    continue
+                rel = f.relative_to(root).as_posix()
+                for m in set(re.findall(r"((?:\.\./)+scripts/[\w.-]+(?:/[\w.-]+)*)", text)):
+                    target = os.path.normpath(os.path.join(os.path.dirname(rel), m)).replace(os.sep, "/")
+                    if not target.startswith("scripts/"):
+                        continue  # a workspace's own scripts/ dir
+                    u, reader = script_unit(target, roots), unit_of(rel, {}, roots)
+                    if u != "root" and reader and reader != u:
+                        out.setdefault(u, set()).add(reader)
     _SCRIPT_READERS[root] = out
     return out
 
