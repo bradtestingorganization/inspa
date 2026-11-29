@@ -12,8 +12,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type SourceLocation } from "../index.js";
-import { resolveInside } from "../agent/paths.js";
-import { AgentError, type AgentErrorKind } from "../agent/errors.js";
+import { resolveInside } from "@inspa/agents";
+import { AgentError, type AgentErrorKind } from "@inspa/agents";
 import type { AgentAdapter, AgentMark, AlsoTarget, DrawnMark, EditContext, EditHistoryStep, EditImage, EditResult } from "../agent/types.js";
 import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
@@ -35,7 +35,7 @@ import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type 
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
 import { confineParts, elementScope, groupResults, groupsSummary, MAX_PARALLEL_GROUPS, partPrompt, planGroups, runParts, timingGroups, type EditGroup, type PartOutcome, type PartRun } from "./groups.js";
-import { sumUsage } from "../agent/usage.js";
+import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
 
@@ -883,14 +883,16 @@ async function execute(
     // What each call landed, once nothing more is put back (the designer scope above included).
     const groupsDone: EditGroupResult[] | undefined = outcomes ? groupResults(outcomes, files) : undefined;
     const said = [agentResult.summary, ...(scopeRevert ? [scopeRevertNote(scopeRevert)] : []), ...(also.length ? [alsoChangedNote(also)] : [])];
-    // Ask first (#142): a step over the designer's limits is held off the session until it is approved.
+    // Ask first (#142): a step over the designer's limits is held off the session until it is approved. With Visual
+    // only on (#239), so is a step that changes behaviour.
     let needsApproval: NeedsApproval | undefined;
     if (opts.askFirst && files.length && before) {
-      const change = await stepChangeSet(root, files, baseline, controls.locks).catch(
+      const gathered = await stepChangeSet(root, files, baseline, controls.locks).catch(
         // Unreadable: the files rule still holds, and a lock in a changed file counts as changed.
         (): StepChangeSet => ({ files, locked: controls.locks.filter((l) => files.includes(l.replace(/:\d+$/, ""))) }),
       );
-      const verdict = askFirst(controls.approval, change);
+      const change: StepChangeSet = behaviourChange ? { ...gathered, behaviour: behaviourChange.reasons } : gathered;
+      const verdict = askFirst(controls.approval, change, { visualOnly: controls.visualOnly });
       if (verdict.needsApproval) {
         const note = askFirstNote(verdict, change, controls.approval);
         const summary = [...said, note].join("\n\n");

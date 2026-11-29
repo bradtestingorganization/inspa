@@ -18,6 +18,7 @@ import {
   ReadyContextSchema,
 } from "./shapes.js";
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
+import { BehaviourChangeSchema } from "../history.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
 export const OptionDirectionSchema = z.object({
@@ -51,6 +52,8 @@ export const OptionSchema = z.object({
   diffs: z.array(FileDiffSchema),
   /** Off-system values it added; absent when the check couldn't run. */
   findings: z.array(DesignFindingSchema).optional(),
+  /** Visual only: the option changes logic, not only how it looks; a pick or hand-off flags it "Behaviour change". */
+  behaviourChange: BehaviourChangeSchema.optional(),
   /** The model the agent was asked to use. */
   model: z.string().optional(),
   /** How long its agent run took. */

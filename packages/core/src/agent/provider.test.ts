@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ClaudeAgent, type QueryFn, type SdkMessage } from "./claude.js";
 import { WarmPool, type StartupFn } from "./claude-warm.js";
-import { AgentError } from "./errors.js";
+import { AgentError } from "@inspa/agents";
 import { getAgent, getAgentFor } from "./index.js";
 import { CODEX_CONFIG, OpenAIAgent, codexClientOptions, type CodexClientOptions, type CodexLike, type CodexThreadOptions } from "./openai.js";
 import {
@@ -23,7 +23,7 @@ import {
   providerKey,
   providerLabel,
   type AgentProviderConfig,
-} from "./provider.js";
+} from "@inspa/agents";
 import type { EditTask } from "./types.js";
 
 /** A value standing in for a key, made at run time (never a committed credential-shaped literal). */

@@ -88,6 +88,9 @@ export const ON_INSPA_NAMES = [
   "quick-design.css",
   "option-frames.css",
   "home-bar.css",
+  "activity.css",
+  "canvas-menus.css",
+  "canvas-panel.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */

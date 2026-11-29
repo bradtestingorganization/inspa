@@ -32,11 +32,11 @@ import { formatSourceLabel } from "../source.js";
 import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
 import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, type SdkMessage, type SdkUserMessage, type ToolDecision } from "./claude-tools.js";
-import { splitHeadline } from "./headline.js";
+import { splitHeadline } from "@inspa/agents";
 import { SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
 import type { EditPromptOptions } from "./prompt.js";
 import { throwIfAborted } from "./types.js";
-import { claudeUsage } from "./usage.js";
+import { claudeUsage } from "@inspa/agents";
 import type { AgentUsage, EditResult, EditTask, RunOptions, SessionPrimer } from "./types.js";
 
 /** Shut the warm agent down after this long without an edit or a selection. */

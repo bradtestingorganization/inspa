@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   defaultRunner,
+  behaviourChangeText,
   githubRepoUrl,
   handoff,
   HandoffError,
@@ -444,6 +445,20 @@ describe("handoff helpers", () => {
       "![before](https://github.com/acme/app/blob/inspa/x-a/.inspa/handoffs/x-a/before.png?raw=true)",
     );
     expect(body).toContain("- `.inspa/handoffs/x-a/after.png`");
+  });
+
+  it("prBody says Behaviour change first for an option that changes logic, and nothing for a visual one (#239)", () => {
+    const base = { prompt: "overdue rows first", branch: "inspa/x-a", screenshots: [] };
+    expect(prBody(base)).not.toContain("Behaviour change");
+    const body = prBody({
+      ...base,
+      behaviourChange: { reasons: ['src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"', "package.json: new dependency\n `lodash`"] },
+    });
+    expect(body.startsWith(
+      '## Design handoff from Inspa\n\n**Behaviour change**: src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"; package.json: new dependency \\`lodash\\`. Review it as code, not only how it looks.\n\n**Prompt**',
+    )).toBe(true);
+    expect(behaviourChangeText({ reasons: [] })).toBe("**Behaviour change**: changes logic, not only how it looks");
+    expect(behaviourChangeText({ reasons: ["x".repeat(2000)] }).length).toBeLessThan(700);
   });
 });
 
