@@ -21,7 +21,7 @@ GREEN = {k: "success" for k in board.REQUIRED_CHECKS}
 
 
 def fake_pr(n=40):
-    return {"number": n, "state": "open", "mergeable": True, "node_id": "PR_kwDOtest", "body": "Ticket #128",
+    return {"number": n, "state": "open", "mergeable": True, "node_id": "PR_kwDOtest", "body": "Ticket #128\n\nCloses #128",
             "base": {"ref": "main"}, "head": {"sha": "abc123", "ref": "agent/40-x"}, "labels": [{"name": "qa-approved"}]}
 
 
@@ -1188,6 +1188,7 @@ class BatchRepo:
         self.comments = {n: [] for n in members}
         self.notes, self.merged, self.dispatches, self.reruns = [], [], [], []
         self.checks = []
+        self.parts, self.tickets = set(), {}  # #787: PRs opened as parts (no Closes); ticket number -> labels
         for n in members:  # each PR's own earlier run: green on main00
             self.comments[n].append((f"<!-- merge-check head=head{n} base=main00 -->\nRunning...", stamp(40)))
             self.checks.append(self.run(board.check_title(n, f"head{n}", "main00"), "completed", "success"))
@@ -1209,7 +1210,8 @@ class BatchRepo:
 
     def pull(self, n):
         p = self.prs[n]
-        out = {**fake_pr(n), "body": f"Ticket #{n + 100}", "head": {"sha": p["head"], "ref": f"agent/{n}-x"}}
+        body = f"Ticket #{n + 100}" + (" (one slice)" if n in self.parts else f"\n\nCloses #{n + 100}")
+        out = {**fake_pr(n), "body": body, "head": {"sha": p["head"], "ref": f"agent/{n}-x"}}
         if p["merged"]:
             out.update(state="closed", merged_at=stamp(), merge_commit_sha=p["merged"])
         return out
@@ -1267,6 +1269,15 @@ class BatchRepo:
             return None
         if method == "GET" and re.search(r"/issues/\d+/events\?per_page=100&page=", path):
             return []  # no needs-human hold was ever cleared
+        m = re.search(r"/issues/(\d+)$", path)
+        if method == "GET" and m and int(m.group(1)) in self.tickets:
+            n = int(m.group(1))
+            return {"number": n, "state": "open", "labels": [{"name": l} for l in sorted(self.tickets[n])]}
+        m = re.search(r"/issues/(\d+)/labels(?:/([\w-]+))?$", path)
+        if m and int(m.group(1)) in self.tickets:
+            ls = self.tickets[int(m.group(1))]
+            ls.difference_update([m.group(2)]) if method == "DELETE" else ls.update(body["labels"])
+            return None
         if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
             return None
         m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
