@@ -1,6 +1,8 @@
 /**
- * The editor's stores, for other packages (`@inspa/ui/stores`; `@inspa/editor` builds on them, #312). Only the
- * session store so far: the view store imports editor layout constants and stays inside this package for now.
+ * The old shell's stores, for other packages (`@inspa/ui/stores`). Only the session store: the view store
+ * (`viewStore.tsx`) holds the old layout's view state (left/right tabs, panel widths, the section draft) and stays
+ * inside this package. The new shell (`@inspa/editor`, master doc › E00) is built from scratch and keeps its own
+ * stores (`packages/editor/src/view.ts`, `session.ts`, `doc.ts`), so nothing here is exported for it (#15).
  */
 export { SessionScope, useSession, useSessionApi, useSessionCommands } from "./session.js";
 export {
