@@ -6,7 +6,8 @@
  *
  * What an edit writes to (`blastTarget`): with Applies to: Component, the component's file (every line of it, as the
  * definition is shared by every use); otherwise the one source line it edits (an instance's call site, or a plain
- * element), which is all that changes there.
+ * element), which is all that changes there. What an agent's plan writes to (`planTargets`, Plan first #736): every
+ * file it names, whole, as the run may change any line of them.
  */
 import type { EditSelection, MultiEditSelection } from "./protocol.js";
 
@@ -36,6 +37,22 @@ export function blastTarget(target: EditSelection | MultiEditSelection | null | 
   return target.scope === "component" && target.usage ? { file: loc.file } : loc;
 }
 
+/** Normalise a project path as the overlay stamps it: forward slashes, no leading `./`. */
+const normPath = (f: string) => f.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+
+/**
+ * What a plan that touches `files` writes to: each file, whole (a `file:line[:col]` loses its line: the run may edit any
+ * line of it), once each. Blank entries are dropped.
+ */
+export function planTargets(files: readonly string[] | null | undefined): BlastTarget[] {
+  const out: BlastTarget[] = [];
+  for (const raw of files ?? []) {
+    const f = normPath(parseSrcLocation(raw)?.file ?? raw);
+    if (f && !out.some((t) => t.file === f)) out.push({ file: f });
+  }
+  return out;
+}
+
 /** The page renders `target`: one of its srcs is in the file (and on the line, when the target has one). */
 export function rendersTarget(srcs: readonly string[], target: BlastTarget): boolean {
   return srcs.some((src) => {
@@ -45,20 +62,22 @@ export function rendersTarget(srcs: readonly string[], target: BlastTarget): boo
 }
 
 /**
- * The screens an edit of `target` changes, in the canvas's order: every screen whose last reported page renders it.
- * Empty when it changes none, or only `current` (the screen being edited: the designer is looking at it already), or
- * the target is unknown. A screen that never reported its page (never live) is not counted.
+ * The screens an edit of `target` changes, in the canvas's order: every screen whose last reported page renders it
+ * (several targets, as a plan's files: any of them). Empty when it changes none, or only `current` (the screen being
+ * edited: the designer is looking at it already), or the target is unknown. A screen that never reported its page
+ * (never live) is not counted.
  */
 export function affectedScreens<S extends { id: string }>(
   screens: readonly S[],
   srcsByScreen: Readonly<Record<string, readonly string[] | undefined>>,
-  target: BlastTarget | null,
+  target: BlastTarget | readonly BlastTarget[] | null,
   current: string | null,
 ): S[] {
-  if (!target) return [];
+  const targets: readonly BlastTarget[] = !target ? [] : "file" in target ? [target] : target;
+  if (targets.length === 0) return [];
   const hit = screens.filter((s) => {
     const srcs = srcsByScreen[s.id];
-    return !!srcs && rendersTarget(srcs, target);
+    return !!srcs && targets.some((t) => rendersTarget(srcs, t));
   });
   if (hit.length === 0 || (hit.length === 1 && hit[0]!.id === current)) return [];
   return hit;

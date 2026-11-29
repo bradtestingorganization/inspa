@@ -116,11 +116,12 @@ export async function writeDraftShots(opts: WriteDraftShotsOptions): Promise<Dra
     return { written, skipped: shortError(e) };
   }
   for (const letter of letters) {
-    const url = opts.takeUrl(letter);
-    if (!url) continue;
-    const rel = draftShotPath(opts.name, letter);
-    const file = path.join(root, rel);
     try {
+      // Inside the try (#305 QA): a takeUrl that throws leaves the shots stale, like any failure.
+      const url = opts.takeUrl(letter);
+      if (!url) continue;
+      const rel = draftShotPath(opts.name, letter);
+      const file = path.join(root, rel);
       mkdirSync(path.dirname(file), { recursive: true });
       const out = await opts.screenshot([{ url, pageFile: file, viewport: { ...DRAFT_SHOT_VIEWPORT } }]);
       if (out.some((f) => path.resolve(f) === file)) written.push(rel);
@@ -153,16 +154,20 @@ export class DraftShotQueue {
       return;
     }
     this.waiting.set(key, opts);
-    this.tail = this.tail.then(async () => {
-      const job = this.waiting.get(key) ?? opts;
-      this.waiting.delete(key);
-      const result = await writeDraftShots(job);
-      try {
-        this.onResult?.(job.name, result);
-      } catch {
-        // a logging callback must never stop the queue
-      }
-    });
+    this.tail = this.tail
+      .then(async () => {
+        const job = this.waiting.get(key) ?? opts;
+        this.waiting.delete(key);
+        const result = await writeDraftShots(job);
+        try {
+          this.onResult?.(job.name, result);
+        } catch {
+          // a logging callback must never stop the queue
+        }
+      })
+      .catch(() => {
+        // a job that fails anyway must never stop the jobs after it (#305 QA)
+      });
   }
 
   /** Resolves once every queued job has run (tests, shutdown). */

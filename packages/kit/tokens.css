@@ -24,6 +24,9 @@
   --fill: #f0eee7;
   --fill-hover: #e8e5dc;
   --fill-on: #dedad0;
+  /* The floating ground (#297): menus, selects, popovers, dialogs and the paper toast. Paper in light; in dark one
+     step lighter than the panel under it (DS-Dark › Depth without shadows: "Lighter is closer"). */
+  --float: var(--paper);
   /* Ink */
   --ink: #1c1b18;
   --ink-2: #4a4740;
@@ -137,6 +140,12 @@
   --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
   --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
+  /* Focus (#295; DS-Components "Focus is the two-tone ring: 1 px paper, 2 px blue"): a 1 px band of --paper that
+     parts the ring from the control, then 2 px of --sel (3 px out in all). The inset form draws inside the box for
+     controls in tight rows: 2 px of --sel at the edge, then 1 px of --paper inside it. Dark lifts --sel and --paper on
+     this same element, so the ring follows with no second value. */
+  --focus-ring: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel);
+  --focus-ring-inset: inset 0 0 0 2px var(--sel), inset 0 0 0 3px var(--paper);
 
   /* ---- 2. Motion (docs/polish.md). One easing family; only transform and opacity move; reduced motion zeroes every
      duration below. JS reads the same values, with the springs, from @inspa/kit/motion (kept in step by
@@ -185,6 +194,9 @@
     /* Lighter is closer: the canvas is darkest, panels one step up, menus one more; a light app frame is the
        brightest thing on screen. */
     --canvas: #141311;
+    /* Menus, popovers and dialogs one step above the panel (#297): --raised, the doc's next step. Ink 13.1:1, ink-2
+       9.0:1 and muted 5.5:1 on it, so DS-Dark's 5:1 holds. */
+    --float: var(--raised);
     --line: #36342f;
     --line-strong: #4a4740;
     --fill: #2d2b27;
