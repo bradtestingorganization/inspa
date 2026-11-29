@@ -20,7 +20,16 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addInspaPlugin, addInspaScript, inspaScriptManual, NEXT_CLIENT_PACKAGE, newPagesApp, PLUGIN_PACKAGE, viteConfigFormat, type InspaScriptHost } from "@inspa/core";
+import {
+  addInspaPlugin,
+  addInspaScript,
+  inspaScriptManual,
+  NEXT_CLIENT_PACKAGE,
+  newPagesApp,
+  PLUGIN_PACKAGE,
+  viteConfigFormat,
+  type InspaScriptHost,
+} from "@inspa/core";
 import { detectProject, nodeDetectFs } from "./detect/index.js";
 import { detectFramework, findViteConfig } from "./devserver.js";
 import { addWithInspa, NEXT_CONFIG_FILES, NEXT_PACKAGE } from "./init-next.js";
@@ -97,32 +106,87 @@ const tarballName = (pkg: string, version: string): string => `${pkg.replace(/^@
 /** Where each package manager's package.json takes a forced version of a dependency's dependency. */
 const OVERRIDE_FIELD: Readonly<Record<Exclude<PackageManager, "npm">, string>> = { pnpm: "pnpm.overrides", yarn: "resolutions", bun: "overrides" };
 
+/** A workspace package of the checkout, as `npm pack` sees it. */
+interface CheckoutPackage {
+  name: string;
+  dir: string;
+  version: string;
+}
+
+/**
+ * `pkg` and every `@inspa/*` package it depends on, directly or not (`dependencies` and
+ * `optionalDependencies`), read from the package.json files of the checkout's `packages/*` folders:
+ * each package after the ones it needs, so `pkg` comes last. Null when this CLI runs from an
+ * install, or when one of them is not in the checkout. Nothing is hard-coded, so the next package
+ * split is packed too (#673).
+ */
+export function checkoutClosure(pkg: string, cliRoot: string): CheckoutPackage[] | null {
+  if (cliRoot.split(/[\\/]/).includes("node_modules")) return null;
+  const packagesDir = resolve(cliRoot, "..");
+  let folders: string[];
+  try {
+    folders = readdirSync(packagesDir).sort();
+  } catch {
+    return null;
+  }
+  const byName = new Map<string, CheckoutPackage & { deps: string[] }>();
+  for (const folder of folders) {
+    let json: { name?: string; version?: string; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> };
+    try {
+      json = JSON.parse(readFileSync(join(packagesDir, folder, "package.json"), "utf8")) as typeof json;
+    } catch {
+      continue; // Not a package folder.
+    }
+    if (!json.name || byName.has(json.name)) continue;
+    const deps = Object.keys({ ...json.dependencies, ...json.optionalDependencies }).filter((d) => d.startsWith("@inspa/"));
+    byName.set(json.name, { name: json.name, dir: join(packagesDir, folder), version: json.version ?? "0.0.0", deps: deps.sort() });
+  }
+  const order: CheckoutPackage[] = [];
+  const seen = new Set<string>();
+  const visit = (name: string): boolean => {
+    if (seen.has(name)) return true;
+    seen.add(name);
+    const entry = byName.get(name);
+    if (!entry || !entry.deps.every(visit)) return false;
+    order.push({ name: entry.name, dir: entry.dir, version: entry.version });
+    return true;
+  };
+  return visit(pkg) ? order : null;
+}
+
+const COUNT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
 /**
  * The install of @inspa/next that works for this project's bundler (#1618).
  * - From an install of this CLI: the registry name.
  * - From a checkout, webpack: the checkout's folder, which the package manager links.
  * - From a checkout, Turbopack: Turbopack does not load a package whose real folder is outside the
  *   project, so a link gives `Can't resolve '@inspa/next/client'`. The checkout is packed into the
- *   project instead (`npm pack`, @inspa/next and the @inspa/vite-plugin it depends on) and the two
- *   tarballs are installed, which leaves real folders in node_modules.
+ *   project instead (`npm pack` of @inspa/next and every @inspa package it depends on, none of
+ *   which is on a registry yet: `checkoutClosure`, #673) and all the tarballs are installed, which
+ *   leaves real folders in node_modules.
  */
 export function nextInstall(cliRoot: string, manager: PackageManager = "npm", turbopack = false): NextInstall {
   const next = checkoutPackageDir(NEXT_PACKAGE, "next", cliRoot);
-  const plugin = checkoutPackageDir(PLUGIN_PACKAGE, "vite-plugin", cliRoot);
   if (!next) return { install: `${ADD_DEV[manager]} ${NEXT_PACKAGE}` };
-  if (!turbopack || !plugin) {
+  const closure = turbopack ? checkoutClosure(NEXT_PACKAGE, cliRoot) : null;
+  if (!closure) {
     return {
       install: `${ADD_DEV[manager]} ${shellPath(next.dir)}`,
       note: "This links the folder of your Inspa checkout, which works with webpack (`next dev` on Next 14 and 15). Turbopack cannot load a linked package: if you switch to it, run `inspa init` again for the install that works there.",
     };
   }
-  const pluginTarball = tarballName(PLUGIN_PACKAGE, plugin.version);
-  const install = `npm pack ${shellPath(plugin.dir)} ${shellPath(next.dir)}\n${ADD_DEV[manager]} ./${pluginTarball} ./${tarballName(NEXT_PACKAGE, next.version)}`;
-  const why = "Two commands, because this app runs on Turbopack, which cannot load a package linked from a folder outside the project: the first packs your Inspa checkout into two .tgz files in this folder, the second installs them.";
+  const tarballs = closure.map((p) => `./${tarballName(p.name, p.version)}`);
+  const install = `npm pack ${closure.map((p) => shellPath(p.dir)).join(" ")}\n${ADD_DEV[manager]} ${tarballs.join(" ")}`;
+  const count = COUNT_WORDS[closure.length] ?? String(closure.length);
+  const why = `Two commands, because this app runs on Turbopack, which cannot load a package linked from a folder outside the project: the first packs your Inspa checkout into ${count} .tgz files in this folder, the second installs them.`;
   if (manager === "npm") return { install, note: why };
+  const deps = closure.flatMap((p, i) => (p.name === NEXT_PACKAGE ? [] : [{ name: p.name, tarball: tarballs[i] }]));
+  if (deps.length === 0) return { install, note: why };
+  const overrides = deps.map((d) => `"${d.name}": "file:${d.tarball}"`).join(", ");
   return {
     install,
-    note: `${why} ${manager} looks for ${NEXT_PACKAGE}'s own dependency on ${PLUGIN_PACKAGE} in the registry, where it is not published yet: before the second command, add "${PLUGIN_PACKAGE}": "file:./${pluginTarball}" under \`${OVERRIDE_FIELD[manager]}\` in package.json.`,
+    note: `${why} ${manager} looks for the Inspa packages ${NEXT_PACKAGE} depends on (${deps.map((d) => d.name).join(", ")}) in the registry, where they are not published yet: before the second command, add ${overrides} under \`${OVERRIDE_FIELD[manager]}\` in package.json.`,
   };
 }
 
@@ -344,12 +408,18 @@ const entries = (dir: string) => {
 
 /** True when a Pages Router folder holds a page: any source file outside `api/`. */
 function hasPages(dir: string, top = true): boolean {
-  return entries(dir).some((entry) => (entry.isDirectory() ? !(top && entry.name === "api") && entry.name !== "node_modules" && hasPages(join(dir, entry.name), false) : PAGE_FILE.test(entry.name)));
+  return entries(dir).some((entry) =>
+    entry.isDirectory()
+      ? !(top && entry.name === "api") && entry.name !== "node_modules" && hasPages(join(dir, entry.name), false)
+      : PAGE_FILE.test(entry.name),
+  );
 }
 
 /** The first file with extension `.jsx` in a folder tree (a JavaScript app that names its components `.jsx`). */
 function usesJsxExtension(dir: string): boolean {
-  return entries(dir).some((entry) => (entry.isDirectory() ? entry.name !== "node_modules" && usesJsxExtension(join(dir, entry.name)) : entry.name.endsWith(".jsx")));
+  return entries(dir).some((entry) =>
+    entry.isDirectory() ? entry.name !== "node_modules" && usesJsxExtension(join(dir, entry.name)) : entry.name.endsWith(".jsx"),
+  );
 }
 
 /**
@@ -376,7 +446,8 @@ export function planNextOverlay(cwd: string): { files: InitFileChange[]; manualS
     const before = read(path);
     const result = addInspaScript(before, host, basename(path));
     if (result.reason) manualSteps.push({ name, reason: result.reason, manual: inspaScriptManual(host, name) });
-    else if (result.changed) files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
+    else if (result.changed)
+      files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
   };
 
   const appDir = [join(cwd, "app"), join(cwd, "src", "app")].find((dir) => existsSync(dir));
@@ -392,7 +463,11 @@ export function planNextOverlay(cwd: string): { files: InitFileChange[]; manualS
     for (const layout of layouts) edit(layout, "layout");
     if (layouts.length === 0) {
       const name = `${shown(appDir)}/layout.tsx`;
-      manualSteps.push({ name, reason: `Could not find the root layout (${shown(appDir)}/layout.tsx or .jsx/.js).`, manual: inspaScriptManual("layout", name) });
+      manualSteps.push({
+        name,
+        reason: `Could not find the root layout (${shown(appDir)}/layout.tsx or .jsx/.js).`,
+        manual: inspaScriptManual("layout", name),
+      });
     }
   }
   if (pagesDir) {
@@ -403,7 +478,16 @@ export function planNextOverlay(cwd: string): { files: InitFileChange[]; manualS
       const path = join(pagesDir, typescript ? "_app.tsx" : usesJsxExtension(pagesDir) ? "_app.jsx" : "_app.js");
       const name = shown(path);
       const after = newPagesApp(typescript);
-      files.push({ path, name, before: "", create: true, after, diff: unifiedDiff(name, "", after, true), edits: ["created it: Next's default App, plus `<InspaScript />`"], git: "clean" });
+      files.push({
+        path,
+        name,
+        before: "",
+        create: true,
+        after,
+        diff: unifiedDiff(name, "", after, true),
+        edits: ["created it: Next's default App, plus `<InspaScript />`"],
+        git: "clean",
+      });
     }
   }
   if (!appDir && !pagesDir) {
@@ -432,14 +516,13 @@ export function planInit(cwd: string, options: PlanInitOptions = {}): InitPlan {
   const path = vitePath ?? join(cwd, nextName!);
   const name = basename(path);
   const before = readFileSync(path, "utf8");
-  const result = vitePath
-    ? addInspaPlugin(before, { format: viteConfigFormat(name, nearestPackageType(dirname(path))) })
-    : addWithInspa(before, name);
+  const result = vitePath ? addInspaPlugin(before, { format: viteConfigFormat(name, nearestPackageType(dirname(path))) }) : addWithInspa(before, name);
   const files: InitFileChange[] = [];
   const manualSteps: InitManualStep[] = [];
   const notes: string[] = [];
   if (result.reason) manualSteps.push({ name, reason: result.reason, manual: result.manual ?? "" });
-  else if (result.changed) files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
+  else if (result.changed)
+    files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
   if (!vitePath) {
     const overlay = planNextOverlay(cwd);
     files.push(...overlay.files);
