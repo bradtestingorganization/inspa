@@ -38,6 +38,7 @@ export * from "./shapes.js";
 export * from "./components.js";
 export * from "./canvas.js";
 export * from "./variants.js";
+export * from "./plan-shapes.js";
 export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
 export * from "./presence.js";

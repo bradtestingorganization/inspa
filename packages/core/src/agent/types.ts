@@ -3,8 +3,8 @@
  * the deterministic FakeAgent, later Codex/Cursor) implements `AgentAdapter`.
  */
 import type { SourceLocation } from "../index.js";
-import type { FigmaReference } from "../figma.js";
-import type { PlanRequest, VariantDirection } from "../plan.js";
+import type { FigmaReference, VariantDirection } from "@inspa/protocol";
+import type { PlanRequest } from "../plan.js";
 import type { ApprovedPlan, EditPlanRequest } from "../edit-plan.js";
 import type { AgentUsage, RunSandbox, WriteExpectation } from "@inspa/agents";
 

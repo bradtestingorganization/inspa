@@ -8,19 +8,11 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { FigmaReference } from "@inspa/protocol";
 import { discoverComponents, loadConfig } from "./context.js";
 
-/** A Figma design link, as the agent sees it. */
-export interface FigmaReference {
-  /** The link as the designer pasted it. */
-  url: string;
-  /** The file key from the link, e.g. `AbC123xyz`. */
-  fileKey: string;
-  /** The frame's node id in API form (`12:34`), when the link points at one. */
-  nodeId?: string;
-  /** The project's Figma MCP server, when one is configured: the agent reads the frame through it. */
-  mcp?: { server: string; config: Record<string, unknown> };
-}
+/** Moved to `@inspa/protocol` (#200): the agent adapters read it without importing core. */
+export type { FigmaReference };
 
 const FIGMA_HOST = /^(?:www\.)?figma\.com$/i;
 const FIGMA_KINDS = new Set(["design", "file", "proto", "board", "make"]);
