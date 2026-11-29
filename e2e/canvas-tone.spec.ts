@@ -1,7 +1,8 @@
-// E2E for the neutral canvas (#249; master doc > Designer panel actions > P1-7), now Neutral light (#463, E14 SY-4):
-// Settings > Appearance > Canvas: Neutral -> reload the canvas home -> its ground is E14's #e6e6e4 and the panels'
-// paper #fafafa, on a light OS and on a dark one (Neutral light has no dark form), and the very first time the canvas
-// ground is in the DOM it is already grey (no warm first frame). Warm puts Warm light's #e9e7e0 back.
+// E2E for the migration of the old canvas tone (#216, #249) and #463's four choices to two themes (#596; master doc >
+// E14 System > SY-4 "Two themes", Decisions > Themes, 29 Nov): a viewer who stored any old light value (the canvas
+// tone "neutral", Warm light "light", Neutral light "neutral", "warm", "warm-light", "neutral-light") opens the canvas
+// home on E14's grey #e6e6e4 from the very first time the ground is in the DOM, on a light OS and on a dark one, with
+// the panels' paper #fafafa; storage is rewritten to "light" and the tone key dropped. data-canvas is never written.
 // Also Settings > Appearance > Theme: a Dark pick holds from the first frame after a reload; System follows the OS.
 import { type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -12,6 +13,9 @@ let app = "";
 let inspa: ChildProcess | undefined;
 let homeUrl = "";
 let editorUrl = "";
+
+const GREY_CANVAS = "rgb(230, 230, 228)";
+const WARM_CANVAS = "rgb(233, 231, 224)";
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -28,19 +32,33 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-/** Records the computed ground of `.ip-canvas-space` the first moment it is attached, before any later restyle. */
-async function recordFirstGround(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __firstGround?: string };
-    const look = () => {
-      const el = document.querySelector(".ip-canvas-space");
-      if (el && w.__firstGround === undefined) w.__firstGround = getComputedStyle(el).backgroundColor;
-      return !!el;
-    };
-    // Init scripts run before <html> is parsed, so watch the document node itself.
-    const mo = new MutationObserver(() => look() && mo.disconnect());
-    mo.observe(document, { childList: true, subtree: true });
-  });
+/** Seeds storage as a returning viewer had it (once per test), and records the canvas ground the moment it attaches. */
+async function seedAndRecord(page: Page, theme: string | null, tone: string | null) {
+  await page.addInitScript(
+    ([t, c]) => {
+      if (window.top !== window) return;
+      try {
+        if (!sessionStorage.getItem("seeded")) {
+          sessionStorage.setItem("seeded", "1");
+          localStorage.clear();
+          if (t) localStorage.setItem("inspa:chrome-theme", t);
+          if (c) localStorage.setItem("inspa:canvas-tone", c);
+        }
+      } catch {
+        /* storage blocked */
+      }
+      const w = window as unknown as { __firstGround?: string };
+      const look = () => {
+        const el = document.querySelector(".ip-canvas-space");
+        if (el && w.__firstGround === undefined) w.__firstGround = getComputedStyle(el).backgroundColor;
+        return !!el;
+      };
+      // Init scripts run before <html> is parsed, so watch the document node itself.
+      const mo = new MutationObserver(() => look() && mo.disconnect());
+      mo.observe(document, { childList: true, subtree: true });
+    },
+    [theme, tone] as const,
+  );
 }
 
 const ground = (page: Page) =>
@@ -49,44 +67,43 @@ const ground = (page: Page) =>
     .first()
     .evaluate((el) => getComputedStyle(el).backgroundColor);
 const firstGround = (page: Page) => page.evaluate(() => (window as unknown as { __firstGround?: string }).__firstGround);
+const paper = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--paper").trim());
+const stored = (page: Page) => page.evaluate(() => [localStorage.getItem("inspa:chrome-theme"), localStorage.getItem("inspa:canvas-tone")]);
 
-test("Settings > Canvas: Neutral is grey behind the frames after a reload, light and dark, with no warm first frame", async ({ page }) => {
-  test.setTimeout(180_000);
-  await recordFirstGround(page);
+const OLD_LIGHTS: [string | null, string | null][] = [
+  [null, "neutral"], // #216's canvas tone
+  ["light", "warm"], // #463's Warm light with the tone still stored
+  ["neutral", null], // #463's Neutral light
+  ["warm-light", null],
+];
 
-  await test.step("pick Neutral in Settings > Appearance", async () => {
-    await page.goto(editorUrl);
-    await page.getByTestId("settings-open").click({ timeout: 30_000 });
-    const appearance = page.getByTestId("settings-appearance");
-    const canvas = appearance.getByRole("group", { name: "Canvas" });
-    await expect(canvas.getByRole("button", { name: "Warm" })).toHaveAttribute("aria-pressed", "true");
-    await canvas.getByRole("button", { name: "Neutral" }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-canvas", "neutral");
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  });
-
-  const paper = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--paper").trim());
+for (const [theme, tone] of OLD_LIGHTS) {
   for (const os of ["light", "dark"] as const) {
-    await test.step(`reload the canvas home on a ${os} OS: #e6e6e4 from the first frame, paper #fafafa`, async () => {
+    test(`theme ${theme} / tone ${tone} on a ${os} OS: Light, grey from the first frame, storage migrated`, async ({ page }) => {
+      test.setTimeout(90_000);
       await page.emulateMedia({ colorScheme: os });
+      await seedAndRecord(page, theme, tone);
       await page.goto(homeUrl);
       await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
-      expect(await firstGround(page)).toBe("rgb(230, 230, 228)");
-      expect(await ground(page)).toBe("rgb(230, 230, 228)");
-      expect(await paper()).toBe("#fafafa");
+      expect(await firstGround(page)).toBe(GREY_CANVAS);
+      expect(await ground(page)).toBe(GREY_CANVAS);
+      expect(await paper(page)).toBe("#fafafa");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+      await expect(page.locator("html")).not.toHaveAttribute("data-canvas", /.*/);
+      expect(await stored(page)).toEqual(["light", null]);
     });
   }
+}
 
-  await test.step("Warm puts the warm ground back, and it stays after a reload", async () => {
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(editorUrl);
-    await page.getByTestId("settings-open").click({ timeout: 30_000 });
-    await page.getByTestId("settings-appearance").getByRole("button", { name: "Warm" }).click();
-    await expect(page.locator("html")).not.toHaveAttribute("data-canvas", /.*/);
-    await page.goto(homeUrl);
-    await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
-    expect(await ground(page)).toBe("rgb(233, 231, 224)");
-  });
+test("nothing stored on a light OS is System, and its ground is the grey too: no warm canvas anywhere", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await seedAndRecord(page, null, null);
+  await page.goto(homeUrl);
+  await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+  expect(await firstGround(page)).toBe(GREY_CANVAS);
+  expect(await ground(page)).not.toBe(WARM_CANVAS);
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  expect(await stored(page)).toEqual([null, null]);
 });
 
 // Settings > Appearance > Theme (#249; master doc > DS-Dark > Rules > 'System by default'): Dark picked in Settings
@@ -94,7 +111,7 @@ test("Settings > Canvas: Neutral is grey behind the frames after a reload, light
 test("Settings > Theme: Dark holds from the first frame after a reload, System follows the OS again", async ({ page }) => {
   test.setTimeout(120_000);
   const DARK_PAPER = "rgb(33, 31, 28)";
-  const LIGHT_PAPER = "rgb(251, 250, 246)";
+  const LIGHT_PAPER = "rgb(250, 250, 250)";
   await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(() => {
     if (window.top !== window) return; // the app frame is not ours

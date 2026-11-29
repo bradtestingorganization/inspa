@@ -33,6 +33,18 @@ const GROUNDS = ["--paper", "--raised", "--canvas", "--line", "--line-strong", "
 const ALIASES = ["--focus-ring", "--focus-ring-inset"];
 /** E14 SY-4 draws Neutral light's canvas and islands with these. */
 const E14 = { "--canvas": "#e6e6e4", "--paper": "#fafafa" };
+/** The warm light values the greys were mixed from (#463); the brand's, no longer in the editor (#596). */
+const WARM: Record<string, string> = {
+  "--paper": "#fbfaf6",
+  "--raised": "#f4f2ec",
+  "--line": "#e0ddd3",
+  "--line-strong": "#cfcbbf",
+  "--fill": "#f0eee7",
+  "--fill-hover": "#e8e5dc",
+  "--fill-on": "#dedad0",
+  "--code-bg": "#1c1b18",
+  "--code-line": "#1c1b18",
+};
 
 const hex = (v: string) => {
   const m = /^#([0-9a-f]{6})$/i.exec(v);
@@ -58,8 +70,15 @@ describe("@inspa/kit Neutral light, tokens-neutral.css (#463)", () => {
     expect(pkg.files).toContain("tokens-neutral.css");
   });
 
-  it("is one rule, for the whole window and for one subtree", () => {
-    expect([...top.keys()]).toEqual([':root[data-theme="light"][data-canvas="neutral"], .e-neutral']);
+  it("is one rule, for one subtree only: the window's light theme is :root itself since #596 (no data-canvas)", () => {
+    expect([...top.keys()]).toEqual([".e-neutral"]);
+  });
+
+  it("is an alias of :root's light set (#596): every token it declares has its light :root value", () => {
+    for (const [k, v] of neutral) {
+      if (ALIASES.includes(k)) continue;
+      expect(v, k).toBe(lightProps.get(k));
+    }
   });
 
   it("declares every token the dark block changes, key for key, plus the re-resolved aliases: nothing else inherits by accident", () => {
@@ -80,15 +99,18 @@ describe("@inspa/kit Neutral light, tokens-neutral.css (#463)", () => {
     expect(neutral.get("--float")).toBe("var(--paper)");
   });
 
-  it("takes E14's canvas and islands as drawn; every other ground is the grey of its warm value's lightness", () => {
-    for (const [k, v] of Object.entries(E14)) expect(neutral.get(k), k).toBe(v);
+  it("takes E14's canvas and islands as drawn, in :root too; every other ground is the grey of its old warm value's lightness", () => {
+    for (const [k, v] of Object.entries(E14)) {
+      expect(neutral.get(k), k).toBe(v);
+      expect(lightProps.get(k), `:root ${k}`).toBe(v);
+    }
     for (const k of GROUNDS) {
       const v = neutral.get(k)!;
-      expect(v, k).not.toBe(lightProps.get(k));
+      expect(v, k).toBe(lightProps.get(k));
       if (k === "--canvas") continue; // E14's #e6e6e4 is a hair warm (B 2 under R and G): the doc wins
       const [r, g, b] = hex(v);
       expect([r, g], `${k} is a true grey`).toEqual([b, b]);
-      expect(Math.abs(oklchL(v) - oklchL(lightProps.get(k)!)), k).toBeLessThanOrEqual(0.005);
+      expect(Math.abs(oklchL(v) - oklchL(WARM[k]!)), k).toBeLessThanOrEqual(0.005);
     }
   });
 

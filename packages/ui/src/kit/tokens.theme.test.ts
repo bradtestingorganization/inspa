@@ -33,15 +33,15 @@ const osDarkInTokens = blockAfter(tokens, tokens.indexOf(OS_DARK));
 const osDarkPaper = rootTokens("dark").get("--paper");
 
 describe("pinned editor theme (#218)", () => {
-  it("tokens.css: light --paper is #fbfaf6 and the OS-dark block re-mixes it to #211f1c", () => {
-    expect(lightPaper).toBe("#fbfaf6");
+  it("tokens.css: light --paper is #fafafa (Neutral light, #596) and the OS-dark block re-mixes it to #211f1c", () => {
+    expect(lightPaper).toBe("#fafafa");
     expect(osDarkPaper).toBe("#211f1c");
   });
 
-  it('[data-theme="light"] inside the OS-dark media query gives the light --paper #fbfaf6', () => {
+  it('[data-theme="light"] inside the OS-dark media query gives the light --paper #fafafa', () => {
     const osDark = blockAfter(force, force.indexOf(OS_DARK));
     const pinnedLight = blockAfter(osDark, osDark.indexOf(':root[data-theme="light"]'));
-    expect(value(pinnedLight, "--paper")).toBe("#fbfaf6");
+    expect(value(pinnedLight, "--paper")).toBe("#fafafa");
     expect(value(pinnedLight, "--paper")).toBe(lightPaper);
     expect(value(pinnedLight, "color-scheme")).toBe("light");
   });

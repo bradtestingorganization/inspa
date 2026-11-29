@@ -187,7 +187,58 @@ describe("buildNextApp", () => {
     }
   });
 
-  it("says so when the export fails, when Next is missing, and for a TypeScript config", async () => {
+  it("wraps a TypeScript next.config.ts, transpiled to CommonJS the way Next loads it", async () => {
+    const text = [
+      'import type { NextConfig } from "next";',
+      'import path from "node:path";',
+      "const nextConfig: NextConfig = { reactStrictMode: true, env: { where: path.basename(__dirname) }, rewrites: async () => [] };",
+      "export default nextConfig;",
+    ].join("\n");
+    const root = nextProject({ name: "next.config.ts", text });
+    const { config, files, cwd } = await exportOf(root);
+    expect(config).toMatchObject({ reactStrictMode: true, env: { where: path.basename(cwd) }, output: "export", basePath: "/repo/s/abc/app" });
+    expect(config).not.toHaveProperty("rewrites");
+    expect(files).toContain("inspa-user.next.config.cjs");
+    expect(files).not.toContain("next.config.ts");
+    expect(readFileSync(path.join(root, "next.config.ts"), "utf8")).toBe(text);
+  });
+
+  it("keeps a default import of an ESM-only wrapper working in a CommonJS next.config.ts (what `inspa init` writes)", async () => {
+    const root = nextProject(
+      {
+        name: "next.config.ts",
+        text: 'import type { NextConfig } from "next";\nimport withWrapper from "esm-wrapper";\n\nconst nextConfig: NextConfig = { reactStrictMode: true };\n\nexport default withWrapper(nextConfig);\n',
+      },
+      {
+        "node_modules/esm-wrapper/package.json": JSON.stringify({
+          name: "esm-wrapper",
+          type: "module",
+          exports: { ".": { import: "./index.js", default: "./index.js" } },
+        }),
+        "node_modules/esm-wrapper/index.js": "export default function withWrapper(c) { return { ...c, wrapped: true }; }\n",
+      },
+    );
+    expect((await exportOf(root)).config).toMatchObject({ reactStrictMode: true, wrapped: true, output: "export" });
+  });
+
+  it("transpiles next.config.mts, and a .ts in an ESM package, to ESM", async () => {
+    const mts = nextProject({
+      name: "next.config.mts",
+      text: "const phaseConfig = async (phase: string): Promise<{ env: Record<string, string> }> => ({ env: { builtIn: phase, esm: String(typeof import.meta.url) } });\nexport default phaseConfig;",
+    });
+    const a = await exportOf(mts);
+    expect(a.config).toMatchObject({ env: { builtIn: "phase-production-build", esm: "string" }, output: "export" });
+    expect(a.files).toContain("inspa-user.next.config.mjs");
+    const esmPkg = nextProject({ name: "next.config.ts", text: "export default { poweredByHeader: false as boolean };" });
+    writeFileSync(path.join(esmPkg, "package.json"), JSON.stringify({ name: "app", private: true, type: "module", dependencies: { next: "*" } }));
+    const b = await exportOf(esmPkg);
+    expect(b.config).toMatchObject({ poweredByHeader: false, output: "export" });
+    expect(b.files).toContain("inspa-user.next.config.mjs");
+    const cts = nextProject({ name: "next.config.cts", text: "const c: { trailingSlash: boolean } = { trailingSlash: false };\nmodule.exports = c;" });
+    expect((await exportOf(cts)).config).toMatchObject({ trailingSlash: true, output: "export" });
+  });
+
+  it("says so when the export fails, when Next is missing, and for a TypeScript config it can't read", async () => {
     await expect(
       exportOf(
         nextProject({
@@ -207,9 +258,9 @@ describe("buildNextApp", () => {
     ).rejects.toThrow(/Couldn't find Next/);
     const ts = nextProject({
       name: "next.config.ts",
-      text: "export default {};",
+      text: "export default { reactStrictMode: true ;",
     });
-    expect(() => stageNextProject(ts, "/s/a/app")).toThrow(/next\.config\.mjs/);
+    expect(() => stageNextProject(ts, "/s/a/app")).toThrow(/Couldn't read next\.config\.ts[\s\S]*Live or Private/);
   });
 
   it("generates a wrapper that names what it wraps", () => {

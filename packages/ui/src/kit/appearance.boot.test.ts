@@ -37,6 +37,10 @@ describe("appearance-boot.js (#218)", () => {
     ["system", "neutral"],
     ["bogus", "neutral"],
     ["neutral", "warm"],
+    ["warm", null],
+    ["warm-light", null],
+    ["neutral-light", null],
+    ["system", null],
   ])("theme %s, tone %s: the same <html> attributes and storage as applyStoredAppearance()", async (theme, tone) => {
     const seed = () => {
       localStorage.clear();
@@ -57,15 +61,38 @@ describe("appearance-boot.js (#218)", () => {
     expect(stored()[1]).toBeNull();
   });
 
-  it("Neutral light, from either key, is data-theme=light with data-canvas=neutral before the first frame", () => {
+  // #596: two themes. Every old light value (Warm light, Neutral light, the canvas tone) is Light before the first
+  // frame, data-canvas is removed, and the key is rewritten so the next start reads plain "light".
+  it.each([
+    ["light", null],
+    ["neutral", null],
+    ["warm", null],
+    ["warm-light", null],
+    ["neutral-light", null],
+    [null, "neutral"],
+  ])("theme %s, tone %s migrates to Light (data-theme=light, no data-canvas, stored 'light')", (theme, tone) => {
+    if (theme) localStorage.setItem("inspa:chrome-theme", theme);
+    if (tone) localStorage.setItem("inspa:canvas-tone", tone);
+    html().setAttribute("data-canvas", "neutral");
+    runBoot();
+    expect(attrs()).toEqual(["light", null]);
+    expect(stored()).toEqual(["light", null]);
+    html().removeAttribute("data-theme");
+    runBoot(); // the next start reads the migrated key
+    expect(attrs()).toEqual(["light", null]);
+  });
+
+  it("Dark stays Dark, even with the old neutral tone under it; nothing stored stays System", () => {
+    localStorage.setItem("inspa:chrome-theme", "dark");
     localStorage.setItem("inspa:canvas-tone", "neutral");
     runBoot();
-    expect(attrs()).toEqual(["light", "neutral"]);
-    expect(stored()).toEqual(["neutral", null]);
+    expect(attrs()).toEqual(["dark", null]);
+    expect(stored()).toEqual(["dark", null]);
+    localStorage.clear();
     html().removeAttribute("data-theme");
-    html().removeAttribute("data-canvas");
-    runBoot(); // the next start reads the migrated key
-    expect(attrs()).toEqual(["light", "neutral"]);
+    runBoot();
+    expect(attrs()).toEqual([null, null]);
+    expect(stored()).toEqual([null, null]);
   });
 
   it("does not throw when storage is blocked", () => {
