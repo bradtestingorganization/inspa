@@ -11,6 +11,7 @@ import { syncProposalSheets, withProposalSheet } from "./app/useCanvasProposals.
 import { Canvas } from "./Canvas.js";
 import type { WorkspaceDoc } from "./canvasModel.js";
 import { type ProposalActions, proposalPrompt, VARIANT_CHIPS } from "./CanvasProposals.js";
+import { depthStore } from "./modes/index.js";
 import { scratchLeftOut } from "./scratchModel.js";
 import { SessionHandoffSheet } from "./SessionHandoff.js";
 import { ViewScope } from "./stores/viewStore.js";
@@ -157,13 +158,67 @@ describe("proposal sheets in Scratch", () => {
 describe("handoff: scratch left out", () => {
   it("words what Scratch holds that the handoff leaves out", () => {
     expect(scratchLeftOut([])).toBeNull();
-    expect(scratchLeftOut([{ kind: "proposal" }, { kind: "note" }, { kind: "note" }, { kind: "draft" }])).toBe("Not included: 1 proposal and 2 notes in Scratch");
+    expect(scratchLeftOut([{ kind: "proposal" }, { kind: "note" }, { kind: "note" }, { kind: "draft" }])).toBe(
+      "Not included: 1 proposal and 2 notes in Scratch",
+    );
     expect(scratchLeftOut([{ kind: "proposal" }, { kind: "proposal" }])).toBe("Not included: 2 proposals in Scratch");
   });
 
   it("the handoff sheet shows it", () => {
-    const session: SessionInfo = { id: "s1", name: "Billing", cur: 1, steps: [{ n: 0, kind: "manual", summary: "Session start", at: "" }, { n: 1, kind: "prompt", prompt: "Bolder", files: ["src/A.tsx"], at: "" }] };
-    render(<SessionHandoffSheet session={session} onHandoff={vi.fn()} onClose={vi.fn()} onLoadPrStatus={null} leftOut="Not included: 1 proposal and 2 notes in Scratch" />);
+    const session: SessionInfo = {
+      id: "s1",
+      name: "Billing",
+      cur: 1,
+      steps: [
+        { n: 0, kind: "manual", summary: "Session start", at: "" },
+        { n: 1, kind: "prompt", prompt: "Bolder", files: ["src/A.tsx"], at: "" },
+      ],
+    };
+    render(
+      <SessionHandoffSheet
+        session={session}
+        onHandoff={vi.fn()}
+        onClose={vi.fn()}
+        onLoadPrStatus={null}
+        leftOut="Not included: 1 proposal and 2 notes in Scratch"
+      />,
+    );
     expect(screen.getByTestId("handoff-left-out").textContent).toContain("Not included: 1 proposal and 2 notes in Scratch");
+  });
+});
+
+describe("the draft import warning on a proposal (#392)", () => {
+  afterEach(() => act(() => depthStore.set("pro")));
+  const SENTENCE = "This draft uses something the app doesn't have.";
+  const LINE = "inspa/drafts/status-cell/StatusCell.tsx:1 left-pad (draft-imports-outside: a draft imports only what the app could)";
+  const crossing = { ...P, draftImports: { findings: [], lines: [LINE], sentence: SENTENCE } } as ProposalInfo;
+  const openPanel = async (proposals: ProposalInfo[]) => {
+    render(<Harness acts={actions()} proposals={proposals} />);
+    fireEvent.pointerDown(screen.getByTestId("proposal-sheet").querySelector(".ip-proposal-body")!);
+    fireEvent.pointerUp(screen.getByTestId("proposal-sheet").querySelector(".ip-proposal-body")!);
+    return screen.findByTestId("proposal-panel");
+  };
+
+  it("a clean proposal's panel has no warning", async () => {
+    const panel = await openPanel([P]);
+    expect(within(panel).queryByTestId("proposal-draft-imports")).toBeNull();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  it("with file paths shown: the sentence and each file:line specifier", async () => {
+    act(() => depthStore.set("pro"));
+    const note = within(await openPanel([crossing])).getByTestId("proposal-draft-imports");
+    expect(note.getAttribute("role")).toBe("alert");
+    expect(note.className).toContain("ip-guard-warn");
+    expect(note.textContent).toContain(SENTENCE);
+    expect(within(note).getByText(LINE).tagName).toBe("CODE");
+  });
+
+  it("without file paths: the plain sentence only, no path", async () => {
+    act(() => depthStore.set("simple"));
+    const note = within(await openPanel([crossing])).getByTestId("proposal-draft-imports");
+    expect(note.textContent).toBe(SENTENCE);
+    expect(note.querySelector("ul")).toBeNull();
+    expect(note.textContent).not.toMatch(/\/|\.tsx|left-pad/);
   });
 });

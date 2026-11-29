@@ -28,6 +28,8 @@ export interface OverlayData {
   selection: readonly ElementRef[];
   /** OV-14: the frames take clicks, typing and scrolling. */
   interact: boolean;
+  /** Each live frame's last `inspa:page-srcs` (every `data-inspa-src` on its page), by frame id: Used on reads it (IN-11). */
+  srcs: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface OverlayState extends OverlayData {
@@ -55,6 +57,7 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     hover: null,
     selection: [],
     interact: false,
+    srcs: {},
     setHover: (e) => set((s) => (s.hover === e || (s.hover && e && sameElement(s.hover, e) && s.hover.box === e.box) ? s : { hover: e })),
     select: (e, add = false) => {
       if (!e) {
