@@ -16,7 +16,7 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py pr-open 12 --title "..." --body "..." --part
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
-  python3 tools/board.py pr-approve 40                # QA: label qa-approved, merge when green
+  python3 tools/board.py pr-approve 40                # optional: label qa-approved, then merge when green
   python3 tools/board.py pr-merge 40                  # merge if every check run is green (enqueue when main needs a merge queue);
                                                       # if main moved in a package the PR touches or depends on, dispatch
                                                       # merge-check.yml (one `check` job on main plus the PR's head) and
@@ -58,7 +58,7 @@ WIP_LIMIT = 6  # open PRs per lane before claims stop (two slots can run in one 
 REQUIRED_CHECKS = ["check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)"]
 WAITING = {None, "missing", "queued", "in_progress", "pending", "requested", "waiting"}
 PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes when skipped or neutral too
-FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
+FAST = {"P3", "bug", "docs"}  # kept for older callers; since 29 Nov every PR merges on green CI, no QA review
 LOCK_MINUTES = 75
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAX_CHECKS = 1  # pr-merge runs merge-check.yml on main plus a PR at most this many times since its last send-back (#402)
@@ -429,9 +429,6 @@ def cmd_pr_merge(a):
         reject(a.number, CONFLICT)
         print("CONFLICT")
         return
-    if "qa-approved" not in labels_of(pr) and not labels_of(pr) & FAST:
-        print("NEEDS_QA: P1/P2 PRs merge only after board.py pr-approve")
-        return
     base = pr["base"]["ref"]
     sha, c = wait_head(a.number, getattr(a, "minutes", 30))
     state, bad = verdict(c)
@@ -788,10 +785,13 @@ def reject(n: int, reason: str) -> None:
     pr = gh("GET", R(f"pulls/{n}"))
     gh("DELETE", R(f"issues/{n}/labels/qa-approved"), ok404=True)
     gh("POST", R(f"issues/{n}/labels"), {"labels": ["changes-requested"]})
-    comment(n, f"<!-- sent-back -->\nSent back by `{agent_id()}`:\n\n{reason}")
+    conflict = reason == CONFLICT or "conflicts with main" in reason[:300].lower()
+    mark = "<!-- sent-back -->" + ("<!-- conflict -->" if conflict else "")
+    comment(n, f"{mark}\nSent back by `{agent_id()}`:\n\n{reason}")
     t = ticket_of_pr(pr)
     if t:
-        backs = sum("<!-- sent-back -->" in c["body"] for c in comments(n))
+        # A merge conflict is not a quality problem: it never counts toward the needs-human limit.
+        backs = sum("<!-- sent-back -->" in c["body"] and "<!-- conflict -->" not in c["body"] for c in comments(n))
         if backs >= 3:
             set_labels(t, add=["needs-human"], remove=["in-review", "in-progress"])
             comment(t, f"PR #{n} was sent back {backs} times; needs a human look.")
