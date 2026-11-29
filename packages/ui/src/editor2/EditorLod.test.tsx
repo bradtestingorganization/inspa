@@ -2,14 +2,16 @@
 // name below 15%, snapshot tiles from 15 to 40%, live frames from 40%, the snapshot held under a live frame until the
 // app has loaded, a skeleton only after 300 ms when there is no snapshot, and a pan that changes no tier renders
 // nothing. jsdom has no layout, so the canvas is given a 1440 × 900 size here.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
+  CROSSFADE_MS,
   createDocStore,
   createFakeSnapshotSource,
   createSessionStore,
   createViewStore,
   Editor,
   NO_SNAPSHOTS,
+  SKELETON_MS,
   type Frame,
   type SnapshotSource,
 } from "@inspa/editor";
@@ -27,6 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -110,17 +113,25 @@ describe("level of detail (SH-3)", () => {
     expect(b.querySelector("[data-testid=editor-frame-skeleton]")).toBeNull();
   });
 
-  it("with no snapshot, a loading frame shows a skeleton only after 300 ms, gone once the app has faded in", async () => {
+  it("with no snapshot, a loading frame shows a skeleton only after 300 ms, gone once the app has faded in", () => {
+    // The frame's own clock, not the machine's (#322): on real timers a loaded runner can let 300 ms pass before the
+    // "not yet at 200 ms" look. Only setTimeout is faked, so the canvas's requestAnimationFrame stays real.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     mount(at(1, 320, 200), NO_SNAPSHOTS);
-    const b = body("s0");
-    expect(b.querySelector("[data-testid=editor-frame-skeleton]")).toBeNull();
-    await act(() => new Promise((r) => setTimeout(r, 200)));
-    expect(b.querySelector("[data-testid=editor-frame-skeleton]")).toBeNull();
-    await waitFor(() => expect(b.querySelector("[data-testid=editor-frame-skeleton]")).not.toBeNull(), { timeout: 1000 });
-    fireEvent.load(b.querySelector("iframe")!);
+    const skeleton = () => body("s0").querySelector("[data-testid=editor-frame-skeleton]");
+    const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+    expect(skeleton()).toBeNull();
+    advance(SKELETON_MS - 1);
+    expect(skeleton()).toBeNull(); // a load under 300 ms shows none
+    advance(1);
+    expect(skeleton()).not.toBeNull();
+    fireEvent.load(body("s0").querySelector("iframe")!);
     // Still under the app while it fades in, then gone.
-    expect(b.querySelector("[data-testid=editor-frame-skeleton]")).not.toBeNull();
-    await waitFor(() => expect(b.querySelector("[data-testid=editor-frame-skeleton]")).toBeNull(), { timeout: 1000 });
+    expect(skeleton()).not.toBeNull();
+    advance(CROSSFADE_MS - 1);
+    expect(skeleton()).not.toBeNull();
+    advance(1);
+    expect(skeleton()).toBeNull();
   });
 
   it("tiers follow the camera subscription: a pan that changes no tier renders nothing in React", async () => {
