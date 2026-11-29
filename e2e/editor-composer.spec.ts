@@ -304,3 +304,59 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 120_000 });
   expect(srcs).toHaveLength(2);
 });
+
+// Part 4 (#609, CM-4): a selected element is the target. Its chip reads its name, the placeholder names it, and the
+// prompt is sent where the element is written (its `data-inspa-src`), with no route lookup. ⌫ at the start of the
+// input takes the element chip off and the prompt goes to the element's screen.
+for (const theme of ["light", "dark"] as const) {
+  test(`a selected StatusPill is the chip and the edit's selection; ⌫ sends to its screen instead (${theme})`, async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await open(page, theme);
+    await selectByName(page, "Invoices");
+    const iframe = page.getByTestId("editor-frame").nth(1).locator("iframe.ed-app");
+    await expect(iframe).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+    const pillEl = page.frameLocator('[data-testid="editor-frame"] >> nth=1 >> iframe.ed-app').locator(".pill").first();
+    await expect(pillEl).toBeVisible({ timeout: 60_000 });
+    const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await pillEl.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+    // ⌘-click (Ctrl) reaches the deepest element: the pill itself, not the table round it.
+    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down("Control");
+    await page.mouse.move(at.x + 1, at.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
+    await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to StatusPill");
+    await page.keyboard.type("Softer pill");
+    await page.screenshot({ path: info.outputPath(`composer-element-chip-${theme}.png`) });
+    const edit = page.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
+    const t0 = Date.now();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 1000 });
+    expect(Date.now() - t0).toBeLessThan(1500);
+    const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string; scope?: string; definition?: string; component?: string }; route?: string };
+    // StatusPill doesn't pass its props to its span, so the page stamps no use (`data-inspa-usage`): the element is
+    // where it is written, the span in StatusPill.tsx (an instance stamped with its use goes there, hostComposer.test.ts).
+    const line = readFileSync(join(app, "src/components/StatusPill.tsx"), "utf8").split(/\r?\n/).findIndex((l) => l.includes("<span")) + 1;
+    expect(body.selection.src).toMatch(new RegExp(`StatusPill\\.tsx:${line}:\\d+$`));
+    expect(body.selection.component).toBe("StatusPill");
+    expect(body.route).toBe("/invoices");
+    expect(body.prompt).toBe("Softer pill\n\nScreen: Invoices (/invoices)");
+    await expect(page.getByTestId("runs-pill")).toHaveText(/1 landed/, { timeout: 60_000 });
+    // ⌫ at the start of an empty input: the element chip goes, the screen is the target.
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to Invoices");
+  });
+}
