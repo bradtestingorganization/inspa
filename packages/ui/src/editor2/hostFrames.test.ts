@@ -101,6 +101,23 @@ describe("useHostFrames writes", () => {
     expect(result.current.store.getState().frames).toEqual(facts);
   });
 
+  it("puts back only the frame whose save failed, not a move made meanwhile on another frame", async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const saveWorkspace = vi
+      .fn<(d: WorkspaceDoc) => Promise<WorkspaceDoc>>()
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockImplementation(async (d) => d);
+    const { result, at } = setup({ getWorkspace: vi.fn(async () => ({ workspace: WS })), saveWorkspace });
+    const before = at("s1");
+    act(() => result.current.commands!.move!("s1", 300, 300));
+    await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(1));
+    act(() => result.current.commands!.move!("s2", 1500, 40));
+    await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(2));
+    await act(async () => fail(new Error("disk full")));
+    await waitFor(() => expect(at("s1")).toEqual(before));
+    expect(at("s2")).toMatchObject({ x: 1500, y: 40 });
+  });
+
   it("offers no commands when the host can't read and write the layout", () => {
     const { result } = setup({});
     expect(result.current.commands).toEqual({});
