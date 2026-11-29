@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type SourceLocation } from "../index.js";
 import { resolveInside } from "@inspa/agents";
-import { AgentError, type AgentErrorKind } from "@inspa/agents";
+import { AgentError, type AgentErrorKind, type RunSandbox } from "@inspa/agents";
 import type {
   AgentAdapter,
   AgentEvent,
@@ -166,6 +166,12 @@ export interface RunEditOptions {
    * A multi-file multi-selection (parallel calls) is looked at and scored but not sent back yet.
    */
   checkPass?: CheckPassOptions | true;
+  /**
+   * Guest runs (#198, #240): `"guest"` runs every agent call of this edit in the guest sandbox (edit tools only, no
+   * shell, network or env, secret files denied). An adapter that can't honour it throws `SandboxUnavailable` before it
+   * starts. Unset: the host's own run, unsandboxed.
+   */
+  sandbox?: RunSandbox;
 }
 
 /**
@@ -720,6 +726,7 @@ async function execute(
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
             visualOnly: controls.visualOnly,
+            ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
             part: { index, of: parts.length, otherFiles: otherFiles(part.group) },
           };
@@ -793,6 +800,7 @@ async function execute(
         context,
         ...(rulesText ? { rules: rulesText } : {}),
         visualOnly: controls.visualOnly,
+        ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
         ...(opts.variant === undefined ? {} : { variant: opts.variant }),
         ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
         ...(opts.history?.length ? { history: opts.history } : {}),

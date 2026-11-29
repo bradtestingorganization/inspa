@@ -1,0 +1,211 @@
+/**
+ * Guest runs on host files, the daemon half (#198, master doc › AG-Features "Many people" › Guest runs on host files;
+ * AG-Runtime "Lease rules", "Multiplayer model" › Code, "When things go wrong" › Host leaves). Cloud relays a guest's
+ * command here; the host's daemon applies it through the same path as its own `POST /api/edit` (edit-api.ts
+ * `handleEdit`: scope resolution, guardrails, house rules, Ask first), inside the host's locks, credited to the guest
+ * and in the guest sandbox (#240). Code never leaves the host.
+ *
+ *   POST /api/guest/command { from: { person, role }, command: { name, input, agent? } }
+ *        (protocol `GuestCommandEnvelopeSchema`; `input` of `runs.enqueue` is the `/api/edit` body)
+ *        → 403 { ok: false, code, reason, lock?, location? }: refused by core `admitGuestCommand` (a reviewer, guest runs
+ *          off, a host-only command, a locked element, an unknown command, a location outside the project, an input
+ *          too large to check against the locks)
+ *        → 202 { ok: true, id, state: "waiting", needsApproval: "host" }: `guests.approveEachRun` (default on) holds it
+ *          before it starts; nothing runs until the host approves it
+ *        → otherwise the run's answer, exactly as `/api/edit` gives it (JSON, or NDJSON with that `Accept`)
+ *   GET  /api/guest/runs → { runs: [{ id, state: "waiting" | "running", person, prompt, at }] }
+ *   POST /api/runs/approve|reject { id }: the host's verbs, shared with Ask first (#142); a waiting guest run's id
+ *        starts it (approve; admission runs again, so a lock set meanwhile still wins) or drops it (reject). A guest
+ *        can't reach them: through `/api/guest/command` they are refused as `host-only`.
+ *   POST /api/guest/host-left: the host left the shared session. Every guest run stops (a waiting one is dropped) and
+ *        keeps its ref `refs/inspa/runs/guest-<id>` (see below).
+ *
+ * Direct edits from guests (`edit.*`) are refused here for now (`unknown-command`): admission sees the locations a
+ * command names, not what its edit removes (deleting a locked element's parent), so they wait for the daemon's
+ * `touchedLocks` check on the computed edit (#198, next part).
+ *
+ * Refs: every guest run that starts gets `refs/inspa/runs/guest-<id>` at the commit it started from (the session's
+ * current step, else HEAD), so a stopped run's ref still exists. A stopped edit puts its files back (core `runEdit`),
+ * so the ref holds no partial work yet; a run's own commits on its ref come with the run scheduler.
+ */
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { promisify } from "node:util";
+import { GuestCommandEnvelopeSchema } from "@inspa/protocol";
+import { admitGuestCommand, readAgentControls, type EditJob, type GuestAdmission, type GuestAuthor, type GuestCommandEnvelope } from "@inspa/core";
+import { BadRequest, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
+import type { SessionState } from "./session-state.js";
+
+const run = promisify(execFile);
+
+/** The sandbox a guest run asks for (`@inspa/agents` `RunSandbox`, through core's admission). */
+type RunSandbox = NonNullable<Extract<GuestAdmission, { ok: true }>["sandbox"]>;
+
+/** What `handleEdit` needs to run a guest's admitted command as its own. */
+export interface GuestStart {
+  /** The `/api/edit` body: the command's input. */
+  body: string;
+  author: GuestAuthor;
+  sandbox: RunSandbox;
+  /** Called with the edit job once it exists, so a host leaving can stop it. */
+  onJob?: (job: EditJob) => void;
+}
+
+/** The ref a guest run keeps (see the header). */
+export const guestRunRef = (id: string) => `refs/inspa/runs/guest-${id}`;
+
+interface GuestRun {
+  id: string;
+  state: "waiting" | "running";
+  envelope: GuestCommandEnvelope;
+  author: GuestAuthor;
+  at: string;
+  job?: EditJob;
+  stopped?: boolean;
+}
+
+export interface GuestRunsOptions {
+  root: string;
+  session?: SessionState;
+  /** edit-api.ts `handleEdit` with a guest start. */
+  start: (req: IncomingMessage, res: ServerResponse, guest: GuestStart) => Promise<void>;
+}
+
+type Refusal = Extract<GuestAdmission, { ok: false }>;
+
+const refuse = (res: ServerResponse, r: Refusal) => sendJson(res, 403, r);
+
+/** The `/api/guest/*` routes and the guest half of `/api/runs/approve|reject`. */
+export function createGuestRuns(opts: GuestRunsOptions) {
+  const runs = new Map<string, GuestRun>();
+
+  /** Admission against the host's controls as saved now. Never throws: an input too large to check is refused. */
+  const admit = (envelope: GuestCommandEnvelope): GuestAdmission => {
+    try {
+      const admitted = admitGuestCommand(opts.root, readAgentControls(opts.root), envelope);
+      // Direct edits wait for the touchedLocks check on the computed edit (see the header).
+      if (admitted.ok && envelope.command.name !== "runs.enqueue") {
+        return { ok: false, code: "unknown-command", reason: "Direct edits from guests aren't available yet. Prompt an agent instead." };
+      }
+      return admitted;
+    } catch (e) {
+      return { ok: false, code: "unknown-command", reason: `This command can't be checked against the host's locks: ${(e as Error).message}.` };
+    }
+  };
+
+  const keepRef = async (id: string) => {
+    const s = opts.session?.current();
+    const sha = s?.checkpoints[s.cur]?.sha;
+    try {
+      const base = sha ?? (await run("git", ["rev-parse", "HEAD"], { cwd: opts.root })).stdout.trim();
+      await run("git", ["update-ref", guestRunRef(id), base], { cwd: opts.root });
+    } catch {
+      /* no commit yet: the run still runs, it just has no ref */
+    }
+  };
+
+  const startRun = async (req: IncomingMessage, res: ServerResponse, g: GuestRun, admitted: Extract<GuestAdmission, { ok: true }>) => {
+    g.state = "running";
+    runs.set(g.id, g);
+    await keepRef(g.id);
+    try {
+      await opts.start(req, res, {
+        body: JSON.stringify(g.envelope.command.input ?? {}),
+        author: admitted.author,
+        sandbox: admitted.sandbox ?? "guest",
+        onJob: (job) => {
+          g.job = job;
+          if (g.stopped) job.cancel("The host left the shared session");
+        },
+      });
+    } finally {
+      runs.delete(g.id);
+    }
+  };
+
+  async function handleCommand(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    let envelope: GuestCommandEnvelope;
+    try {
+      const parsed = GuestCommandEnvelopeSchema.safeParse(JSON.parse((await readBody(req, MAX_EDIT_BODY)) || "{}"));
+      if (!parsed.success) throw new BadRequest(`Not a guest command: ${parsed.error.issues[0]?.message ?? "bad shape"}`);
+      envelope = parsed.data as GuestCommandEnvelope;
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON: { from, command }", reason: "invalid-request" });
+    }
+    const admitted = admit(envelope);
+    if (!admitted.ok) return refuse(res, admitted);
+    const g: GuestRun = { id: randomUUID(), state: "waiting", envelope, author: admitted.author, at: new Date().toISOString() };
+    if (admitted.needsApproval === "host") {
+      runs.set(g.id, g);
+      return sendJson(res, 202, { ok: true, id: g.id, state: "waiting", needsApproval: "host" });
+    }
+    await startRun(req, res, g, admitted);
+  }
+
+  /**
+   * The host's `POST /api/runs/approve|reject { id }` for a waiting guest run. False: `id` is not one (the caller
+   * treats it as an Ask first held run).
+   */
+  async function hostDecides(req: IncomingMessage, res: ServerResponse, id: string, action: "approve" | "reject"): Promise<boolean> {
+    const g = runs.get(id);
+    if (!g || g.state !== "waiting") return false;
+    runs.delete(id);
+    if (action === "reject") {
+      sendJson(res, 200, { ok: true, id });
+      return true;
+    }
+    // The host may have locked the element, or turned guest runs off, while it waited.
+    const again = admit(g.envelope);
+    if (!again.ok) {
+      refuse(res, again);
+      return true;
+    }
+    await startRun(req, res, g, again);
+    return true;
+  }
+
+  /** The host left: stop every guest run; a waiting one is dropped. Their refs stay. Returns the ids. */
+  function hostLeft(): string[] {
+    const ids: string[] = [];
+    for (const g of runs.values()) {
+      ids.push(g.id);
+      g.stopped = true;
+      if (g.state === "waiting") runs.delete(g.id);
+      else g.job?.cancel("The host left the shared session");
+    }
+    return ids;
+  }
+
+  const list = () => [...runs.values()].map((g) => ({ id: g.id, state: g.state, person: g.author.person, prompt: String(g.envelope.command.input["prompt"] ?? ""), at: g.at }));
+
+  /** Routes `/api/guest/*`; true when it answered. */
+  function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    const only = (method: string) => {
+      if (req.method === method) return true;
+      res.writeHead(405, { allow: method, "content-type": "application/json" });
+      res.end(JSON.stringify({ error: `Use ${method}` }));
+      return false;
+    };
+    if (path === "/api/guest/command") {
+      if (only("POST")) {
+        handleCommand(req, res).catch((e: unknown) => {
+          if (!res.headersSent) sendJson(res, 500, { ok: false, error: (e as Error).message });
+          else res.end();
+        });
+      }
+      return true;
+    }
+    if (path === "/api/guest/runs") {
+      if (only("GET")) sendJson(res, 200, { runs: list() });
+      return true;
+    }
+    if (path === "/api/guest/host-left") {
+      if (only("POST")) sendJson(res, 200, { ok: true, stopped: hostLeft() });
+      return true;
+    }
+    return false;
+  }
+
+  return { handle, hostDecides, hostLeft, list };
+}
