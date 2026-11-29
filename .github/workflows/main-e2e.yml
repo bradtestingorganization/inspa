@@ -1,12 +1,26 @@
-# e2e on every push to main: the safety net for two PRs that pass alone and break together. `check` and `perf` don't
-# run here: the merge queue lands the exact commit its merge group already checked in ci.yml. All pushes to main share
-# one concurrency group that never cancels a running run, so at most one run goes and one waits; a newer push replaces
-# the waiting one. main's e2e can't pile up behind the merge queue again (it did on 28 Nov: 9 runs waiting).
+# main's full e2e, every 2 hours and on demand (#322): the safety net for two PRs that pass alone and break together.
+# It used to run on every push to main, and most of those runs were cancelled or waiting behind the next merge; one run
+# every 2 hours tests the newest main, whatever landed since. `check` and `perf` don't run here: a PR is merged only on
+# its own green ci.yml run, and on a merge-check run of main plus the PR when main has moved (merge-check.yml).
+#
+#   gh workflow run main-e2e.yml          # after a fix for a red main lands, so the board sees green without waiting
+#
+# `gate` skips the shards when main's HEAD already has a green main-e2e run (nothing landed since the last good
+# run). That run then ends green with its shards skipped, which is true: it rests on the earlier green run of the same
+# commit. A HEAD whose last run was red runs again (a flake clears; a real break stays red).
+#
+# A red run reaches the board through `notify`: it opens a P1 `bug` ticket in lane:platform ("main-e2e is red on
+# main"), or comments on the open one, with the run URL and the failing tests; the platform lane's orchestrator claims
+# it like any other ticket. tools/board.py's base_red reads this workflow's newest finished run, so pr-merge keeps a PR
+# whose merge-check fails while main is red: with a 2-hour schedule that verdict can lag, hence the dispatch above.
+#
+# All runs share one concurrency group that never cancels a running run, so at most one runs and one waits.
 name: main-e2e
 
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,7 +33,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # Unreadable counts as "not green yet": the shards run.
+      - id: gate
+        run: |
+          set -uo pipefail
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/main-e2e.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)][0].html_url // empty" 2>/dev/null) || green=
+          if [ -n "$green" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "main \`${GITHUB_SHA::7}\` already has a green main-e2e run ($green): shards skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "main \`${GITHUB_SHA::7}\` has no green main-e2e run yet: running every spec." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   e2e:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -40,6 +80,14 @@ jobs:
       - run: git config --global user.name ci && git config --global user.email ci@localhost
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      # The same browser cache as ci.yml's e2e shards. A scheduled or dispatched run is in main's cache scope, so what
+      # it saves here is what every PR's first e2e run restores (#322: PR shards missed it, nothing saved it on main).
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=list
       - uses: actions/upload-artifact@v4
@@ -48,3 +96,56 @@ jobs:
           name: e2e-results-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
+
+  # The ticket for a red main. No checkout and no code from the repository: it reads the shards' logs through the API
+  # and posts. Only a failed or timed-out shard reports (`failure`); a run the gate skipped, or one a person
+  # cancelled, does not.
+  notify:
+    needs: e2e
+    if: always() && needs.e2e.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUG_TITLE: "main-e2e is red on main"
+    steps:
+      - name: open or update the bug ticket
+        run: |
+          set -uo pipefail
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          BODY="$RUNNER_TEMP/main-e2e-bug.md"
+          SPECS="$RUNNER_TEMP/failing-tests.txt"
+          : > "$SPECS"
+          # The list reporter ends a failing shard with one line per failed test: `  1) [project] › e2e/x.spec.ts:12:3 › title`.
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
+              --jq '.jobs[] | select(.name | startswith("e2e")) | select(.conclusion == "failure" or .conclusion == "timed_out") | .id' 2>/dev/null); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" 2>/dev/null \
+              | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+' | sed -E 's/^ +[0-9]+\) //' >> "$SPECS" || true
+          done
+          {
+            echo "**main-e2e is red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
+            echo
+            if [ -s "$SPECS" ]; then
+              echo "Failing tests:"
+              echo
+              sort -u "$SPECS" | head -50 | sed 's/^/- /'
+            else
+              echo "No failing test could be read from the shard logs (a time-out, or a step before the tests failed): read the run."
+            fi
+            echo
+            echo "Reproduce one with \`INSPA_AGENT=fake npx playwright test <spec>\`."
+            echo "After the fix merges, run \`gh workflow run main-e2e.yml\` so the board sees main green without waiting for the 2-hour schedule; close this when that run is green."
+          } > "$BODY"
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=bug&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.BUG_TITLE)][0].number // empty")
+          if [ -n "$NUM" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$BODY" --jq .html_url
+            echo "main-e2e still red: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+          else
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$BODY" \
+              -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P1" -f "labels[]=lane:platform" --jq .html_url)
+            echo "main-e2e red: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
