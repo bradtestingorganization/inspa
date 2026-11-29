@@ -69,7 +69,15 @@ export function Canvas() {
               data-testid="editor-flow"
               data-from={a.from}
               data-to={a.to}
-              style={{ left: path.x, top: path.y, width: path.length, transform: `rotate(${path.angle}rad)` }}
+              style={{
+                left: path.x,
+                top: path.y,
+                // Width and turn in editor.css, so an end at a header moves with --ed-chrome (arrowEnds): no render per zoom.
+                ["--ed-len" as string]: path.length,
+                ["--ed-t0" as string]: path.trimStart,
+                ["--ed-t1" as string]: path.trimEnd,
+                ["--ed-a" as string]: `${path.angle}rad`,
+              }}
             />
           );
         })}
@@ -181,6 +189,14 @@ function isTyping(t: EventTarget | null): boolean {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 }
 
+/** The controls Space presses (a button, a menu item...): the canvas never takes that press from them. */
+const CONTROL =
+  "button, a[href], summary, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio]";
+
+function isControl(t: EventTarget | null): boolean {
+  return typeof Element !== "undefined" && t instanceof Element && !!t.closest(CONTROL);
+}
+
 /** Wheel, pinch, drag and the camera keys on the canvas. */
 function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | null>, fit: () => void) {
   useEffect(() => {
@@ -189,6 +205,10 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
     const cam = () => view.getState().camera;
     const set = (c: Camera) => view.getState().setCamera(c);
     let space = false;
+    // Space went down on a focused control (it stays the control's: the browser presses it on keyup), and whether a
+    // Space-drag has panned since, in which case the keyup is the canvas's and the control must not fire.
+    let spaceOnControl = false;
+    let spacePanned = false;
 
     // Not passive: ⌘/Ctrl + wheel (and a pinch, which the browser sends as one) must not zoom the page.
     const onWheel = (e: WheelEvent) => {
@@ -219,6 +239,7 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
       }
       if (button !== 0 && button !== 1) return;
       e.preventDefault();
+      if (space) spacePanned = true;
       // A plain press on the empty canvas that does not move clears the selection; Space and the middle button only pan.
       drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, clears: button === 0 && !space && !frame };
       try {
@@ -254,9 +275,13 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
       if (e.key === " " && !mod) {
         if (!space) {
           space = true;
+          spaceOnControl = isControl(e.target);
+          spacePanned = false;
           el.dataset.space = "";
         }
-        e.preventDefault();
+        // On a focused button or menu item Space still presses it (the browser does that on keyup); only a Space-drag
+        // over the canvas takes the press away (onKeyUp). Anywhere else Space is the canvas's: no page scroll.
+        if (!spaceOnControl) e.preventDefault();
         return;
       }
       const centre = (c: Camera, f: number) => zoomAt(c, f, el.clientWidth / 2, el.clientHeight / 2);
@@ -278,11 +303,13 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key !== " ") return;
-      space = false;
+      // A Space-drag panned while a control had focus (say Fit, just clicked): that Space was a pan, not a press.
+      if (spaceOnControl && spacePanned) e.preventDefault();
+      space = spaceOnControl = spacePanned = false;
       delete el.dataset.space;
     };
     const onBlur = () => {
-      space = false;
+      space = spaceOnControl = spacePanned = false;
       delete el.dataset.space;
     };
 

@@ -3,12 +3,14 @@
 //   1. `?editor=2` opens @inspa/editor: the canvas fills the window edge to edge, the project island sits 12 px from
 //      the top-left corner and the people island 12 px from the top-right; the project island says the project, that
 //      its app is running and how many steps the session has.
-//   2. The step counter opens History under the project island; Escape closes it and gives focus back.
+//   2. The step counter opens History under the project island; Escape closes it and gives focus back. Space presses a
+//      focused island button too (the canvas's Space-pan never takes it).
 //   3. Settings › New editor is kept in the browser: with it on, `/` opens the new editor; the inspa menu's "Use the
 //      classic editor" turns it off and the classic canvas opens again.
 //   4. Free frames (#312, part 2): each screen of the layout is a frame with its name and route, the flow's arrows join
 //      them, the layout's section is not drawn (no screen groups), and the canvas fits them as they arrive.
-//   5. The camera: ⌘/Ctrl + wheel zooms about the pointer, the wheel pans, ⇧1 fits again; a press selects a frame.
+//   5. The camera: ⌘/Ctrl + wheel zooms about the pointer, the wheel pans, ⇧1 fits again; Space on a focused Fit fits,
+//      a Space-drag with Fit focused pans without pressing it; a press selects a frame.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -99,6 +101,15 @@ test("the step counter opens History under the project island; Escape closes it 
   await page.keyboard.press("Escape");
   await expect(history).toHaveCount(0);
   await expect(counter).toBeFocused();
+
+  // Space presses a focused island button, as Enter does: the canvas's Space-pan never takes it.
+  await expect(counter).toHaveAttribute("aria-expanded", "false");
+  await counter.focus();
+  await page.keyboard.press("Space");
+  await expect(counter).toHaveAttribute("aria-expanded", "true");
+  await expect(history).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(history).toHaveCount(0);
 });
 
 test("Settings › New editor is kept in the browser, and the inspa menu goes back to the classic editor", async ({ page }) => {
@@ -175,6 +186,33 @@ test("the camera: ⌘/Ctrl + wheel zooms about the pointer, the wheel pans, ⇧1
   // ⇧1 fits every frame again.
   await page.keyboard.press("Shift+!");
   await expect(pct).toHaveText(fitted!);
+
+  // Space on the focused Fit button presses it; a Space-drag with Fit still focused pans and does not fit on release.
+  const fitButton = page.getByTestId("editor-fit");
+  await page.mouse.move(px, py);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect(pct).not.toHaveText(fitted!);
+  await fitButton.focus();
+  await page.keyboard.press("Space");
+  await expect(pct).toHaveText(fitted!);
+  await fitButton.click();
+  await expect(fitButton).toBeFocused();
+  const before = await box(frames.nth(1));
+  const vp = await viewport(page);
+  await page.mouse.move(vp.width / 2, vp.height - 140);
+  await page.keyboard.down("Space");
+  await page.mouse.down();
+  await page.mouse.move(vp.width / 2 - 150, vp.height - 140, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  await expect.poll(async () => (await box(frames.nth(1))).x - before.x).toBeLessThan(-140);
+  await expect(pct).toHaveText(fitted!);
+  // Still panned a beat later: the Space keyup did not press Fit.
+  await page.waitForTimeout(200);
+  expect((await box(frames.nth(1))).x - before.x).toBeLessThan(-140);
+  await page.keyboard.press("Shift+!");
 
   // A press on a frame selects it; Escape clears it.
   const dashboard = page.getByRole("group", { name: "Dashboard, /dashboard" });

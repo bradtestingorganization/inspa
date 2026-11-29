@@ -158,12 +158,30 @@ export function fitCamera(frames: readonly Box[], vw: number, vh: number, insets
   };
 }
 
-/** Where a flow arrow runs, in canvas px: from (x, y), `length` long, at `angle` radians (0 points right). */
+/**
+ * Where a flow arrow runs, in canvas px: from (x, y), `length` long, at `angle` radians (0 points right), as laid out
+ * at 100%. An end at a frame's header gives it HEADER_ROOM there, but the header grows in canvas px as the camera
+ * zooms out (it is scaled by chromeScale): `trimStart` / `trimEnd` are how far that end moves in along the arrow per
+ * unit of chromeScale above 1, so the arrow stops above the header at any zoom. The canvas applies them in CSS
+ * (`--ed-chrome`), never through React; arrowEnds is the same sum.
+ */
 export interface ArrowPath {
   x: number;
   y: number;
   length: number;
   angle: number;
+  trimStart: number;
+  trimEnd: number;
+}
+
+/** Where an arrow's ends are drawn with the headers scaled by `chrome` (chromeScale of the zoom), in canvas px. */
+export function arrowEnds(p: ArrowPath, chrome: number) {
+  const k = Math.max(0, chrome - 1);
+  const cos = Math.cos(p.angle);
+  const sin = Math.sin(p.angle);
+  const s = Math.min(p.length, p.trimStart * k);
+  const e = Math.max(s, p.length - p.trimEnd * k);
+  return { x0: p.x + cos * s, y0: p.y + sin * s, x1: p.x + cos * e, y1: p.y + sin * e };
 }
 
 /** The gap between a frame's edge and the arrow's ends, in canvas px. */
@@ -185,6 +203,9 @@ export function arrowBetween(a: Box, b: Box): ArrowPath | null {
   const dx = bcx - acx;
   const dy = bcy - acy;
   let x0: number, y0: number, x1: number, y1: number;
+  // Which end sits above a frame's header (only one above the other).
+  let headAtStart = false;
+  let headAtEnd = false;
   if (Math.abs(dx) >= Math.abs(dy)) {
     const top = Math.max(a.y, b.y);
     const bottom = Math.min(a.y + a.h, b.y + b.h);
@@ -207,14 +228,19 @@ export function arrowBetween(a: Box, b: Box): ArrowPath | null {
     if (dy >= 0) {
       y0 = a.y + a.h + ARROW_GAP;
       y1 = b.y - HEADER_ROOM - ARROW_GAP;
+      headAtEnd = true;
     } else {
       y0 = a.y - HEADER_ROOM - ARROW_GAP;
       y1 = b.y + b.h + ARROW_GAP;
+      headAtStart = true;
     }
   }
   const length = Math.hypot(x1 - x0, y1 - y0);
   // Pointing back past where it starts means the frames overlap on that axis.
   const forward = Math.abs(dx) >= Math.abs(dy) ? Math.sign(x1 - x0) === Math.sign(dx || 1) : Math.sign(y1 - y0) === Math.sign(dy || 1);
   if (!forward || length < MIN_ARROW) return null;
-  return { x: x0, y: y0, length, angle: Math.atan2(y1 - y0, x1 - x0) };
+  const angle = Math.atan2(y1 - y0, x1 - x0);
+  // Along the arrow, the length that moves an end HEADER_ROOM up or down (more than HEADER_ROOM on a slant).
+  const trim = HEADER_ROOM / Math.max(0.1, Math.abs(Math.sin(angle)));
+  return { x: x0, y: y0, length, angle, trimStart: headAtStart ? trim : 0, trimEnd: headAtEnd ? trim : 0 };
 }
