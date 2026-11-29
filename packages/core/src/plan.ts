@@ -225,12 +225,20 @@ function scopeLines(context: EditContext): string[] {
   ];
 }
 
-/** Files that belong to the selection: the target file, plus the shared component's definition/call site. */
+/**
+ * Files that belong to the selection: the target file, plus the shared component's definition/call site.
+ * Flow-level options (#258): every other selected element (`also`, e.g. the other screens of a flow)
+ * and its component's files belong to it too, so a flow's option is told it may edit each screen and
+ * its other screens are never "also changed".
+ */
 export function scopeFiles(context: EditContext): Set<string> {
-  const files = new Set<string>([norm(context.target.file)]);
-  for (const loc of [context.scope?.definition, context.scope?.instance]) {
-    const m = loc ? /^(.+?):\d+(?::\d+)?$/.exec(loc) : null;
-    if (m) files.add(norm(m[1]!));
+  const files = new Set<string>();
+  for (const sel of [context, ...(context.also ?? [])]) {
+    files.add(norm(sel.target.file));
+    for (const loc of [sel.scope?.definition, sel.scope?.instance]) {
+      const m = loc ? /^(.+?):\d+(?::\d+)?$/.exec(loc) : null;
+      if (m) files.add(norm(m[1]!));
+    }
   }
   return files;
 }

@@ -82,15 +82,13 @@ describe("the live mark is the inspa mark (#133)", () => {
     expect(rule(css, ':root[data-theme="dark"] .ip-live')).toBe(dark);
   });
 
-  it("winds in the spark colours while busy, and only then; still under reduced motion", () => {
-    expect(rule(css, '.ip-live[data-state="busy"]::after')).toMatch(/^background: linear-gradient\(135deg, var\(--ip-spark-1\) [\d.]+%, var\(--ip-spark-2\) [\d.]+%, var\(--ip-spark-3\) [\d.]+%\);$/);
+  it("busy is a still spark spiral, and only then: the mark never spins as a whole (DS-Canvas, Rule 29 Nov, #570)", () => {
+    expect(rule(css, '.ip-live[data-state="busy"]::after')).toMatch(
+      /^background: linear-gradient\(135deg, var\(--ip-spark-1\) [\d.]+%, var\(--ip-spark-2\) [\d.]+%, var\(--ip-spark-3\) [\d.]+%\);$/,
+    );
     expect(css.match(/--ip-spark-/g)).toHaveLength(3);
-    const motion = mediaBlock(css, "(prefers-reduced-motion: no-preference)");
-    // POL-Motion › Agent working (#201): the spiral turns once per 2.4 s, slower than the comet's 1.6 s lap.
-    expect(rule(motion, '.ip-live[data-state="busy"]::after')).toBe("animation: ip-wind 2.4s linear infinite;");
-    // Nothing animates outside that block, so with reduced motion the spark spiral stays still.
-    expect(css.replace(motion, "")).not.toMatch(/animation:/);
-    expect(motion).not.toMatch(/::before/);
+    // The mask can't wind its line, so nothing animates or rotates, in any motion setting.
+    expect(css).not.toMatch(/animation:|ip-wind|rotate\(/);
   });
 
   it("keeps warn, unknown and error readable, and none of them moves", () => {
@@ -101,6 +99,8 @@ describe("the live mark is the inspa mark (#133)", () => {
   });
 
   it("puts the mark in the top bar at 24 px", () => {
-    expect(rule(read("inspa-home.css").replace(/\/\*[\s\S]*?\*\//g, ""), ".ip-inspa-home .ip-live")).toBe("width: var(--ip-space-24); height: var(--ip-space-24);");
+    expect(rule(read("inspa-home.css").replace(/\/\*[\s\S]*?\*\//g, ""), ".ip-inspa-home .ip-live")).toBe(
+      "width: var(--ip-space-24); height: var(--ip-space-24);",
+    );
   });
 });

@@ -47,6 +47,26 @@ async function renderApp(api: InspaApi = mockApi()) {
   return api;
 }
 
+/**
+ * Runs `start` and resolves with `read()` taken at the first commit that shows the error state: what is on
+ * screen in that frame. A failed edit puts back what it cleared in that same commit (#584); a later commit
+ * would show the error without it for a frame, and a plain waitFor would only catch that under load.
+ */
+async function atFirstError<T>(start: () => void, read: () => T): Promise<T> {
+  let seen: { value: T } | null = null;
+  const observer = new MutationObserver(() => {
+    if (!seen && screen.queryByRole("status")?.getAttribute("data-state") === "error") seen = { value: read() };
+  });
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  try {
+    start();
+    await waitFor(() => expect(seen).not.toBeNull());
+  } finally {
+    observer.disconnect();
+  }
+  return seen!.value;
+}
+
 const input = () => screen.getByLabelText("Describe the change") as HTMLInputElement;
 const submit = () => screen.getByRole("button", { name: /apply|editing/i }) as HTMLButtonElement;
 
@@ -169,8 +189,12 @@ describe("submit", () => {
     await renderApp(api);
     post(selectMsg());
     fireEvent.change(input(), { target: { value: "x" } });
-    fireEvent.click(submit());
-    await waitFor(() => expect(screen.getByRole("status").getAttribute("data-state")).toBe("error"));
+    expect(
+      await atFirstError(
+        () => fireEvent.click(submit()),
+        () => input().value,
+      ),
+    ).toBe("x");
     expect(screen.getByRole("status").textContent).toContain("agent crashed");
     expect(input().value).toBe("x");
   });
@@ -366,9 +390,9 @@ describe("first-run setup notices (#184)", () => {
   });
 
   it("setupNotices: the download line, and the skipped-screenshots warning", () => {
-    expect(setupNotices({ agent: "fake", signIn: null, browser: { state: "downloading", message: "Downloading the screenshot browser, one time, ~100 MB..." } })).toEqual([
-      { kind: "info", text: "Downloading the screenshot browser, one time, ~100 MB..." },
-    ]);
+    expect(
+      setupNotices({ agent: "fake", signIn: null, browser: { state: "downloading", message: "Downloading the screenshot browser, one time, ~100 MB..." } }),
+    ).toEqual([{ kind: "info", text: "Downloading the screenshot browser, one time, ~100 MB..." }]);
     expect(setupNotices({ agent: "fake", signIn: null, browser: { state: "unavailable", reason: "offline" } })[0]?.text).toBe(
       "Handoffs will skip screenshots: offline.",
     );
@@ -394,7 +418,12 @@ describe("design mode: pending changes (#190)", () => {
     openPanel("Inspector");
     fireEvent.click(screen.getByRole("button", { name: /^Design\s*Handles/ }));
     post(selectMsg({ ...button, source: { file: "src/components/Button.tsx", line: 9, column: 10 }, label: "<Button>" }));
-    post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...button, changes: [{ prop: "padding-left", value: "var(--space-5)", token: "--space-5" }] });
+    post({
+      type: "inspa:style-preview",
+      version: PROTOCOL_VERSION,
+      ...button,
+      changes: [{ prop: "padding-left", value: "var(--space-5)", token: "--space-5" }],
+    });
     const bar = screen.getByTestId("pending-changes");
     expect(bar.textContent).toContain("1 pending change");
     expect(bar.textContent).toContain("padding-left --space-5");
@@ -429,8 +458,8 @@ describe("design mode: pending changes (#190)", () => {
     });
     await renderApp(api);
     post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...button, changes: [{ prop: "width", value: "180px" }] });
-    fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
-    await waitFor(() => expect(screen.getByRole("status").getAttribute("data-state")).toBe("error"));
+    const apply = () => fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+    expect(await atFirstError(apply, () => screen.queryByTestId("pending-changes")?.textContent ?? "(no pending changes)")).toContain("width 180px");
     expect(screen.getByTestId("pending-changes").textContent).toContain("width 180px");
   });
 });

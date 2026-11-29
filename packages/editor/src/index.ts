@@ -3,7 +3,10 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
-export type { EditorCommands } from "./stores.js";
+export type { AgentConnection, ConnectionsInfo, EditorCommands, SettingsPatch } from "./stores.js";
+export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
+export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
+export { SHORTCUTS } from "./keys.js";
 export { readDepth, writeDepth } from "./depth.js";
 export {
   appStateLabel,
@@ -99,3 +102,8 @@ export {
 } from "./inspector/fieldModel.js";
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
 export type { DesignChange, DesignWrite } from "./inspector/commands.js";
+export { createToastQueue, MAX_TOASTS, toast, TOAST_MS, toasts, type Toast, type ToastClock, type ToastQueue } from "./surfaces/toasts.js";
+export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
+export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
+export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
+export { openMenu, surfaces } from "./surfaces/Surfaces.js";
