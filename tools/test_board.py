@@ -22,6 +22,56 @@ def fake_pr(n=40):
             "base": {"ref": "main"}, "head": {"sha": "abc123", "ref": "agent/40-x"}, "labels": [{"name": "qa-approved"}]}
 
 
+class NoQaGate(unittest.TestCase):
+    """29 Nov: no QA review. A green PR merges whatever its labels; conflict send-backs don't count toward needs-human."""
+
+    def test_unreviewed_p1_merges_on_green(self):
+        pr = dict(fake_pr(), labels=[{"name": "P1"}])
+        calls, out = [], io.StringIO()
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if method == "GET" and path.endswith("/pulls/40"):
+                return pr
+            if method == "GET" and "/rules/branches/main" in path:
+                return []
+            if method == "PUT" and path.endswith("/pulls/40/merge"):
+                return {"merged": True}
+            if method == "GET" and "/compare/" in path:
+                return {"ahead_by": 0, "files": []}
+            if method == "GET" and ("/actions/variables/" in path or "/comments" in path):
+                return None
+            raise AssertionError(f"unexpected gh {method} {path}")
+
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: ("abc123", dict(GREEN))), \
+                mock.patch.object(board, "comment", lambda n, text: None), contextlib.redirect_stdout(out):
+            board.cmd_pr_merge(argparse.Namespace(number=40, minutes=1))
+        self.assertNotIn("NEEDS_QA", out.getvalue())
+        self.assertIn("MERGED #40", out.getvalue())
+
+    def run_reject(self, reason, earlier):
+        posted, labels = [], []
+        with mock.patch.object(board, "gh", lambda *a, **k: fake_pr()), \
+                mock.patch.object(board, "ticket_of_pr", lambda pr: 128), \
+                mock.patch.object(board, "comments", lambda n: [{"body": b} for b in earlier]), \
+                mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
+                mock.patch.object(board, "set_labels", lambda n, add=(), remove=(): labels.append((n, tuple(add)))):
+            board.reject(40, reason)
+        return posted, labels
+
+    def test_conflicts_never_reach_needs_human(self):
+        c = "<!-- sent-back --><!-- conflict -->\nSent back"
+        posted, labels = self.run_reject(board.CONFLICT, [c, c, c])
+        self.assertIn("<!-- conflict -->", posted[0][1])
+        self.assertNotIn((128, ("needs-human",)), labels)
+
+    def test_three_real_send_backs_still_need_a_human(self):
+        r = "<!-- sent-back -->\nSent back"
+        _, labels = self.run_reject("the empty state is missing", [r, r, r])
+        self.assertIn((128, ("needs-human",)), labels)
+
+
 class PrMergeQueue(unittest.TestCase):
     def run_merge(self, rules, graphql_ok=True, ccr_ok=True):
         calls = []

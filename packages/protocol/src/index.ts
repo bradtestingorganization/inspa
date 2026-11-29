@@ -19,4 +19,5 @@ export * from "./fixtures.js";
 export * from "./frame-states.js";
 export * from "./events.js";
 export * from "./source.js";
+export * from "./explore.js";
 export * from "./frame-status.js";

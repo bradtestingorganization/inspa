@@ -51,7 +51,11 @@ export class HeldRunError extends Error {
   }
 }
 
-function git(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: string | Buffer; ok?: number[] } = {}): Promise<{ code: number; out: Buffer; err: string }> {
+function git(
+  cwd: string,
+  args: string[],
+  opts: { env?: Record<string, string>; input?: string | Buffer; ok?: number[] } = {},
+): Promise<{ code: number; out: Buffer; err: string }> {
   return new Promise((done, fail) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", ...args], {
       cwd,
@@ -179,6 +183,62 @@ export async function holdRun(root: string, info: HeldRunInfo, revert: () => Pro
   return ref;
 }
 
+/** Top-relative paths a `git diff` patch touches (`diff --git a/x b/x` headers). */
+function patchPaths(patch: Buffer): string[] {
+  const out = new Set<string>();
+  for (const m of patch.toString("utf8").matchAll(/^diff --git a\/(.+?) b\/(.+)$/gm)) out.add(m[2]!);
+  return [...out];
+}
+
+/**
+ * Hold a change that is not on disk yet (#239: a picked option, a kept component preview): `patch` (a `git diff
+ * --binary` of this repo, top-relative paths, as `variantPatch` makes it) is applied with `--3way` onto the files as
+ * they are now, and the result is kept on `refs/inspa/runs/<info.id>` like {@link holdRun}'s. The files, HEAD and the
+ * index are not touched. Throws `conflict` (with the files) when the patch does not apply, and holds nothing.
+ * Returns the ref and the root-relative files the held step changes.
+ */
+export async function holdPatch(root: string, info: Omit<HeldRunInfo, "files">, patch: Buffer): Promise<{ ref: string; files: string[] }> {
+  const ref = refOf(info.id);
+  if (!patch.length) throw new Error("Nothing to hold: the change has no files.");
+  const { top, prefix } = await repoPaths(root);
+  const parent = await head(top);
+  const before = await treeWith(top, parent, patchPaths(patch));
+  const dir = await mkdtemp(join(tmpdir(), "inspa-held-"));
+  let after: string;
+  try {
+    const env = { GIT_INDEX_FILE: join(dir, "index") };
+    await git(top, ["read-tree", before], { env });
+    const res = await git(top, ["apply", "--cached", "--3way", "-"], { env, input: patch, ok: [0, 1] });
+    if (res.code !== 0) {
+      const raw = (await git(top, ["ls-files", "-u", "-z"], { env })).out.toString();
+      const unmerged = [
+        ...new Set(
+          raw
+            .split("\0")
+            .filter(Boolean)
+            .map((l) => l.slice(l.indexOf("\t") + 1)),
+        ),
+      ];
+      const files = (unmerged.length ? unmerged : patchPaths(patch)).map((p) => p.slice(prefix.length)).sort();
+      throw new HeldRunError("conflict", `Can't apply it: ${files.join(", ")} changed since it was made, in the same places.`, files);
+    }
+    after = await text(top, ["write-tree"], { env });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  const files = (await changes(top, before, after))
+    .map((c) => c.path)
+    .filter((p) => p.startsWith(prefix))
+    .map((p) => p.slice(prefix.length))
+    .sort();
+  if (!files.length) throw new Error("Nothing to hold: the change is already in the files.");
+  const full: HeldRunInfo = { ...info, files };
+  const base = await text(top, ["commit-tree", before, ...(parent ? ["-p", parent] : [])], { env: IDENTITY, input: `inspa: before held run ${info.id}\n` });
+  const held = await text(top, ["commit-tree", after, "-p", base], { env: IDENTITY, input: `${SUBJECT} ${info.id}\n\n${JSON.stringify(full)}\n` });
+  await git(top, ["update-ref", ref, held]);
+  return { ref, files };
+}
+
 /** The held runs of `root`'s repo, oldest first. */
 export async function listHeldRuns(root: string): Promise<HeldRunInfo[]> {
   const { top } = await repoPaths(root);
@@ -214,9 +274,14 @@ export async function landHeldRun(root: string, id: string): Promise<{ info: Hel
   const { ref, sha, info } = await heldCommit(top, id);
   const base = `${sha}^`;
   const todo = (await changes(top, base, sha)).filter((c) => c.path.startsWith(prefix));
-  const now = await treeWith(top, base, todo.map((c) => c.path));
+  const now = await treeWith(
+    top,
+    base,
+    todo.map((c) => c.path),
+  );
   const moved = (await changes(top, base, now)).map((c) => c.path.slice(prefix.length));
-  if (moved.length) throw new HeldRunError("conflict", `Changed since the run was held: ${moved.join(", ")}. Reject it, or put the files back first.`, moved.sort());
+  if (moved.length)
+    throw new HeldRunError("conflict", `Changed since the run was held: ${moved.join(", ")}. Reject it, or put the files back first.`, moved.sort());
   await writeChanges(top, root, todo);
   await git(top, ["update-ref", "-d", ref, sha]);
   return { info, files: todo.map((c) => c.path.slice(prefix.length)).sort() };

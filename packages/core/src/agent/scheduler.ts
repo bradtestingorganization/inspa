@@ -12,9 +12,11 @@
  * leaves the session as it was and the run `conflict`, with both versions on its `merge` card, RN-7) → `landed`, the lease released and the next queued run
  * started.
  *
- * States: `queued` waits for a lease or a slot; `waiting` is kept for a run waiting on a person (approval, a
- * question) and is not set here yet; `failed` is a run whose work threw or whose lease expired (no heartbeat for
- * `leaseTtlMs`); `stopped` was stopped. Commits a run made stay on its ref whatever its end.
+ * States: `queued` waits for a lease or a slot; `waiting` is a run waiting on a person: a question it asked
+ * ({@link RunScheduler.ask}, the agent's `ask_designer`, RN-6) until {@link RunScheduler.answer}; it keeps its lease and
+ * its slot, and never goes on past the question; `failed` is a run whose work threw (its `failure` says which step was
+ * held back and what the designer may pick, RN-10: the session never moves onto it) or whose lease expired (no
+ * heartbeat for `leaseTtlMs`); `stopped` was stopped. Commits a run made stay on its ref whatever its end.
  *
  * Heartbeats: a run in this process (`heartbeat: "auto"`, the default) is alive while the scheduler drives it (its
  * `work`, then its last commit), and its lease is renewed on every sweep; a run driven from elsewhere (`"manual"`: an MCP agent's `claim_scope`) renews
@@ -34,13 +36,14 @@
  * Not here yet (the rest of #13, #14 and their follow-ups): `runEdit` and the local API going through this scheduler
  * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, lanes, the
  * per-session ceiling.
- * Core can't import `@inspa/protocol` yet, so {@link RunRecord} mirrors its `RunRecordSchema` by hand.
+ * {@link RunRecord} mirrors `@inspa/protocol`'s `RunRecordSchema` by hand; a question is checked with its `RunQuestionSchema`.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { RunQuestionSchema } from "@inspa/protocol";
 import type { NeedsApproval } from "../edit/events.js";
 import { repoPaths } from "../edit/git.js";
 import { RUN_REF_PREFIX } from "../edit/held-runs.js";
@@ -97,6 +100,10 @@ export interface RunRecord {
   landed?: { step: number; sha: string; how: "fast-forward" | "merge" };
   /** Scheduler only: for `conflict`, the files both the session and the run changed. */
   conflict?: { files: string[] };
+  /** While `waiting`: the question it asked, until it is answered. */
+  question?: RunQuestion;
+  /** For `failed` when its work threw: the step held back and the choices. */
+  failure?: RunFailure;
   /** Scheduler only: why it `failed` or was `stopped`. */
   error?: string;
   /** Why it was `stopped`: `budget` when it reached its ceiling; absent when a person (or the scheduler closing) stopped it. */
@@ -108,6 +115,38 @@ export interface RunRecord {
   startedAt?: string;
   endedAt?: string;
 }
+
+/** What a run asks the designer (`@inspa/protocol` `RunQuestionSchema`, RN-6). */
+export interface RunQuestion {
+  questionId: string;
+  text: string;
+  /** Shown as buttons beside the answer field. At most `@inspa/protocol` `MAX_QUICK_ANSWERS`. */
+  quickAnswers?: string[];
+  /** The element it is about, `file:line[:col]`. */
+  target?: string;
+}
+
+/** {@link RunScheduler.ask}: a question; its id is made up when absent. */
+export type RunQuestionInput = Omit<RunQuestion, "questionId"> & { questionId?: string };
+
+/** What a failure card offers (`@inspa/protocol` `RunFailureChoiceSchema`, RN-10). */
+export type RunFailureChoice = "fix" | "undo-step" | "retry-from-last-good";
+
+/** A step held back from the session because the run's work threw (`@inspa/protocol` `RunFailureSchema`, RN-10). */
+export interface RunFailure {
+  /** The step held back, 1-based. */
+  step: number;
+  error: { kind?: string; message: string; location?: string };
+  /** The agent already tried one fix itself. */
+  triedFix: boolean;
+  /** `retry-from-last-good` only when an earlier step was committed. */
+  choices: RunFailureChoice[];
+  /** Where the run's committed steps are kept (`refs/inspa/runs/<id>`), when it has any. */
+  ref?: string;
+}
+
+/** {@link RunScheduler.answer}: `ok`, no such run (404), or the run is not waiting on that question (409). */
+export type RunAnswerResult = "ok" | "not-found" | "not-asked";
 
 /** What the run's `work` gets. */
 export interface RunContext {
@@ -126,6 +165,11 @@ export interface RunContext {
    * up on the run's `usage`, and a run that reaches its budget stops there (its steps kept).
    */
   commit(summary?: string, usage?: AgentUsage): Promise<string | undefined>;
+  /**
+   * Ask the designer and wait (RN-6): the run is `waiting` until {@link RunScheduler.answer}, then `running` again.
+   * Resolves with the answer; rejects when the run ends first (stopped, or the scheduler closed).
+   */
+  ask(question: RunQuestionInput): Promise<string>;
   /** The run's record as it is now. */
   record(): RunRecord;
 }
@@ -207,6 +251,8 @@ interface Entry {
   /** Ended (or ending): nothing may commit or land any more. */
   over: boolean;
   steps: number;
+  /** The question it waits on: its id and how to hand the answer back. */
+  pending?: { questionId: string; answer: (a: string) => void; fail: (err: unknown) => void };
   resolve: (r: RunRecord) => void;
   done: Promise<RunRecord>;
 }
@@ -218,7 +264,11 @@ class RunEnded extends Error {
   }
 }
 
-function git(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: string; ok?: number[] } = {}): Promise<{ code: number; out: string; err: string }> {
+function git(
+  cwd: string,
+  args: string[],
+  opts: { env?: Record<string, string>; input?: string; ok?: number[] } = {},
+): Promise<{ code: number; out: string; err: string }> {
   return new Promise((done, fail) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", ...args], {
       cwd,
@@ -300,7 +350,16 @@ export class RunScheduler {
     };
     let resolveDone!: (r: RunRecord) => void;
     const done = new Promise<RunRecord>((r) => (resolveDone = r));
-    const entry: Entry = { run, req, scope: { write: files, read: reads }, controller: new AbortController(), over: false, steps: 0, resolve: resolveDone, done };
+    const entry: Entry = {
+      run,
+      req,
+      scope: { write: files, read: reads },
+      controller: new AbortController(),
+      over: false,
+      steps: 0,
+      resolve: resolveDone,
+      done,
+    };
     this.entries.set(id, entry);
     this.order.push(id);
     this.changed(entry);
@@ -383,6 +442,46 @@ export class RunScheduler {
   heartbeat(id: string): boolean {
     const e = this.entries.get(id);
     return !!e && !e.over && this.leases.renew(id);
+  }
+
+  /**
+   * A going run asks the designer (RN-6, the agent's `ask_designer`): it is `waiting`, with `question` on its record,
+   * until {@link answer}. Resolves with the answer; rejects when the run is not going, already waits on a question,
+   * the question is not one the card can show, or the run ends before it is answered.
+   */
+  ask(id: string, input: RunQuestionInput): Promise<string> {
+    const e = this.entries.get(id);
+    if (!e) return Promise.reject(new Error(`No run ${id}.`));
+    if (e.pending) return Promise.reject(new Error(`The run ${id} already waits on question ${e.pending.questionId}.`));
+    if (e.over || e.run.state !== "running") return Promise.reject(new Error(`The run ${id} is ${e.run.state}: only a running run asks.`));
+    let question: RunQuestion;
+    try {
+      question = checkQuestion(input);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return new Promise<string>((answer, fail) => {
+      e.pending = { questionId: question.questionId, answer, fail };
+      e.run.state = "waiting";
+      e.run.question = question;
+      this.leases.renew(id);
+      this.changed(e);
+    });
+  }
+
+  /** Answer the question a waiting run asked (`runs.answer`): the run is `running` again and goes on. */
+  answer(id: string, questionId: string, answer: string): RunAnswerResult {
+    const e = this.entries.get(id);
+    if (!e) return "not-found";
+    const p = e.pending;
+    if (e.over || !p || p.questionId !== questionId) return "not-asked";
+    e.pending = undefined;
+    delete e.run.question;
+    e.run.state = "running";
+    this.leases.renew(id);
+    this.changed(e);
+    p.answer(answer);
+    return "ok";
   }
 
   /** Stop a run: a queued one never starts; a going one is aborted. Its commits stay on its ref. */
@@ -487,8 +586,10 @@ export class RunScheduler {
   private sweep(): void {
     for (const e of this.entries.values()) {
       if (e.over) continue;
-      // An in-process run is alive while the scheduler drives it (its work, then its last commit and its landing).
-      if (e.run.state === "landing" || (e.run.state === "running" && (e.req.heartbeat ?? "auto") === "auto")) this.leases.renew(e.run.id);
+      // An in-process run is alive while the scheduler drives it (its work, then its last commit and its landing); a
+      // run waiting on a person is alive however long they take.
+      if (e.run.state === "landing" || e.run.state === "waiting" || (e.run.state === "running" && (e.req.heartbeat ?? "auto") === "auto"))
+        this.leases.renew(e.run.id);
     }
     for (const id of this.leases.expired()) {
       const e = this.entries.get(id);
@@ -504,11 +605,15 @@ export class RunScheduler {
   private end(e: Entry, state: RunState, extra: Partial<RunRecord> = {}): void {
     if (e.over) return;
     e.over = true;
+    const pending = e.pending;
+    e.pending = undefined;
+    delete e.run.question;
     Object.assign(e.run, extra, { state, endedAt: new Date().toISOString() });
     this.leases.release(e.run.id);
     if (!e.controller.signal.aborted) e.controller.abort(new RunEnded(state));
     this.changed(e);
     e.resolve(this.snapshot(e));
+    pending?.fail(new RunEnded(state));
     this.pump();
   }
 
@@ -539,9 +644,18 @@ export class RunScheduler {
           }
           return sha;
         },
+        ask: (q) => this.ask(run.id, q),
         record: () => this.snapshot(e),
       };
-      const result = await raceAbort(e.req.work(ctx), e.controller.signal);
+      let result: RunWorkResult | void;
+      try {
+        result = await raceAbort(e.req.work(ctx), e.controller.signal);
+      } catch (err) {
+        if (e.over) return;
+        // The step it was on is held back: the session stays where it was (RN-10).
+        this.end(e, "failed", { error: errorMessage(err), failure: failureOf(e, err) });
+        return;
+      }
       if (e.over) return;
       if (result?.usage) run.usage = result.usage;
       await this.commitStep(e, result?.summary);
@@ -552,7 +666,7 @@ export class RunScheduler {
       await this.serialLand(e, result ?? {});
     } catch (err) {
       if (e.over) return;
-      this.end(e, "failed", { error: err instanceof Error ? err.message : String(err) });
+      this.end(e, "failed", { error: errorMessage(err) });
     }
   }
 
@@ -711,12 +825,43 @@ async function threeWay(top: string, base: string, ours: string, theirs: string)
     await git(top, ["read-tree", "-i", "-m", "--aggressive", base, ours, theirs], { env });
     const unmerged = await git(top, ["ls-files", "-u", "-z"], { env });
     // `<mode> <sha> <stage>\t<path>`, one per stage of each unmerged path.
-    const conflict = unmerged.out.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1));
+    const conflict = unmerged.out
+      .split("\0")
+      .filter(Boolean)
+      .map((l) => l.slice(l.indexOf("\t") + 1));
     if (conflict.length) return { conflict };
     return { tree: await text(top, ["write-tree"], { env }) };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** The failure card of a run whose work threw: the step after its last commit, and what the designer may pick. */
+function failureOf(e: Entry, err: unknown): RunFailure {
+  const message = errorMessage(err).trim().slice(0, 2000) || "The agent's step failed.";
+  const kind = err instanceof Error && err.name && err.name !== "Error" ? err.name : undefined;
+  return {
+    step: e.steps + 1,
+    error: { ...(kind ? { kind } : {}), message },
+    triedFix: false,
+    choices: e.steps > 0 ? ["fix", "undo-step", "retry-from-last-good"] : ["fix", "undo-step"],
+    ...(e.run.head ? { ref: runRef(e.run.id) } : {}),
+  };
+}
+
+/** A question as the card can show it (`RunQuestionSchema`), or a throw saying why not. */
+function checkQuestion(q: RunQuestionInput): RunQuestion {
+  const parsed = RunQuestionSchema.safeParse({ ...q, questionId: q.questionId ?? `q-${randomUUID()}` });
+  if (!parsed.success) {
+    const why = parsed.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
+    throw new Error(`Not a question the card can show (${why}).`);
+  }
+  const { questionId, text, quickAnswers, target } = parsed.data;
+  return { questionId, text, ...(quickAnswers?.length ? { quickAnswers } : {}), ...(target ? { target } : {}) };
 }
 
 /** `p`, or a rejection as soon as `signal` aborts (the work may never settle: a hung agent). */

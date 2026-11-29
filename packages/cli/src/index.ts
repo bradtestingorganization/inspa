@@ -21,6 +21,7 @@ import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
+import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
 import type { EditApiOptions } from "./edit-api.js";
@@ -356,6 +357,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
+  // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
+  const shareSnapshotApi = createShareSnapshotApi({ root: opts.cwd });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -363,7 +366,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       appUrl,
       port: opts.port,
       edit: { root: opts.cwd, session, history, shots, ...opts.edit },
-      api: async (req, res) => (await frameStatusApi(req, res)) || variantsApi.handle(req, res),
+      api: async (req, res) => (await frameStatusApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       events,
