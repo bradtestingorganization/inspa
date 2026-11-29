@@ -40,10 +40,22 @@ class CountingAgent extends FakeAgent {
   }
 }
 
+/** A CountingAgent whose second call (the retry) fails, or waits to be stopped. */
+class FailingRetryAgent extends CountingAgent {
+  constructor(private readonly how: "throw" | "hang") {
+    super();
+  }
+  override run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+    if (!task.check) return super.run(task, opts);
+    this.tasks.push(task);
+    if (this.how === "throw") return Promise.reject(new Error("the model went away"));
+    return new Promise((_, reject) => opts.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+  }
+}
+
 const selection = { src: "src/App.tsx:6:7", component: "App" }; // <h1>Invoices</h1>
 
-async function edit(prompt: string, extra: Partial<RunEditOptions> = {}) {
-  const agent = new CountingAgent();
+async function edit(prompt: string, extra: Partial<RunEditOptions> = {}, agent: CountingAgent = new CountingAgent()) {
   const splits: unknown[] = [];
   const job = runEdit({ root: dir, selection, prompt, agent, checkPass: true, onSplit: (s) => splits.push(s), ...extra });
   const events: EditEvent[] = [];
@@ -94,6 +106,28 @@ describe("runEdit with the check pass", () => {
     expect(check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { raw: 1, share: 0 } } });
     expect(done.findings).toHaveLength(1);
     expect(done.summary).toContain("Check: 1 value off-token · on-system 0%. Landed marked: needs a look.");
+  });
+
+  it("lands the first result marked when the retry fails, without failing the step", async () => {
+    const agent = new FailingRetryAgent("throw");
+    const { events, done, app } = await edit(`make the title red\n- color: ${hex("4f46e6")}`, {}, agent);
+    expect(agent.tasks).toHaveLength(2);
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    expect(app).toContain(`color: "${hex("4f46e6")}"`);
+    expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
+    expect(done.summary).toContain("The retry after the check failed (the model went away); the first result lands.");
+  });
+
+  it("stops the step when it is cancelled during the retry", async () => {
+    const agent = new FailingRetryAgent("hang");
+    const job = runEdit({ root: dir, selection, prompt: `red\n- color: ${hex("4f46e6")}`, agent, checkPass: true, cancelGraceMs: 10 });
+    const seen: EditEvent[] = [];
+    for await (const e of job) {
+      seen.push(e);
+      if (e.type === "agent-output" && e.event.type === "status" && e.event.message.startsWith("Check:")) job.cancel("enough");
+    }
+    expect(agent.tasks).toHaveLength(2);
+    expect(await job.result).toMatchObject({ type: "error", reason: "cancelled" });
   });
 
   it("lands an on-system step after one look, with no retry", async () => {

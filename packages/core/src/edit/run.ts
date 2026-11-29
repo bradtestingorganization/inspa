@@ -856,15 +856,12 @@ async function execute(
       // The check pass (#444): look at the step before it lands. A blocking finding sends the agent back once, with
       // the findings (and screenshots) attached, in the same step: one commit, one Undo. Never a loop.
       if (checkPass && checkPass.retry !== false && baseline) {
-        const firstFiles = await changedSoFar();
+        // Only what the step will hold: not files outside the designer scope (put back below), nor someone else's save.
+        const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, await changedSoFar())]);
+        const firstFiles = (await changedSoFar()).filter((f) => !notOurs.has(f));
         const looked = await lookAt(1, firstFiles, baseline);
         throwIfCancelled(signal);
         if (looked && !looked.passed) {
-          firstCheck = looked;
-          emit({ type: "agent-output", jobId, event: { type: "status", message: `Check: ${checkLine(looked)}. Sending it back once with the findings.` } });
-          // The retry starts from the agent's first write: Inspa's own for this edit, so the landing check never takes
-          // it for someone else's save (which would split the step in two).
-          for (const f of firstFiles) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
           // The retry is shown its element as the first write left it: a fresh context, and a landing guard from it.
           let guard: LandingGuard | undefined;
           let retryContext: EditContext | undefined;
@@ -882,6 +879,11 @@ async function execute(
           }
           if (guard && retryContext) {
             guards.push(guard);
+            firstCheck = looked;
+            emit({ type: "agent-output", jobId, event: { type: "status", message: `Check: ${checkLine(looked)}. Sending it back once with the findings.` } });
+            // The retry starts from the agent's first write: Inspa's own for this edit, so the landing check never takes
+            // it for someone else's save (which would split the step in two).
+            for (const f of firstFiles) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
             const rewrote = new Set<string>();
             const retryTask: EditTask = {
               ...task,
