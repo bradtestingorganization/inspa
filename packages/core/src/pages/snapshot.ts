@@ -42,7 +42,7 @@ import type { Fixture } from "../fixtures.js";
 import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
 import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
 import { buildNextApp, isNextApp, nextBasePath } from "./next-export.js";
-import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot } from "./scan.js";
+import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot, withExtraBuiltEnv } from "./scan.js";
 import { type GitHubRepoRef, PAGES_BRANCH, type PagesSupport, pagesSiteUrl, snapshotUrl } from "./support.js";
 
 export interface SnapshotFrame {
@@ -329,11 +329,16 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
   const siteUrl = opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
   if (kind === "next" && !opts.build && !siteUrl)
     throw new SnapshotRefusedError("A Next app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.");
+  // What a Next config's `env` resolved to: inlined into the bundle whatever its names, so the scan looks for it.
+  let nextEnv: Record<string, string> = {};
   const build =
     opts.build ??
     (async (outDir: string) => {
       if (kind === "pages") return copyStaticSite(opts.root, outDir);
-      if (kind === "next") return buildNextApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) });
+      if (kind === "next") {
+        nextEnv = (await buildNextApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) })).env;
+        return;
+      }
       if (!isViteApp(opts.root))
         throw new SnapshotBuildError(
           "Snapshots build Vite and Next apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
@@ -352,7 +357,8 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
       ...(kind !== "spa" ? { kind } : {}),
     };
     const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures });
-    const findings = scanSnapshot(files, opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root)));
+    const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
+    const findings = scanSnapshot(files, withExtraBuiltEnv(builtEnv, nextEnv, (k) => `${k} (next.config env)`));
     if (findings.length) {
       const lines = findings.slice(0, 20).map(describeScanFinding);
       const more = findings.length > lines.length ? `\n…and ${findings.length - lines.length} more` : "";

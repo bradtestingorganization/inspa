@@ -169,6 +169,23 @@ export function readBuiltEnv(root: string, processEnv: Record<string, string | u
   return out;
 }
 
+/**
+ * `env` plus the values of `extra` that identify something (the rule {@link readBuiltEnv} keeps values by), each
+ * under `label(name)`: a Next config's `env`, which is inlined whatever its names (next-export.ts).
+ */
+export function withExtraBuiltEnv(
+  env: ReadonlyMap<string, string | readonly string[]>,
+  extra: Readonly<Record<string, string>>,
+  label: (name: string) => string = (n) => n,
+): Map<string, string | readonly string[]> {
+  const out = new Map(env);
+  for (const [k, v] of Object.entries(extra)) {
+    const value = v.trim();
+    if (identifies(value)) out.set(label(k), [value]);
+  }
+  return out;
+}
+
 /** `sk_l…` style: the first four characters, then an ellipsis. */
 export function maskSecret(value: string): string {
   return value.length <= 4 ? "…" : `${value.slice(0, 4)}…`;

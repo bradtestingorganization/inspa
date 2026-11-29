@@ -6,6 +6,7 @@
  * resolved. Pushed to a local bare remote; GitHub is never called.
  */
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,11 +38,11 @@ mkdirSync("out/about", { recursive: true });
 mkdirSync("out/_next/static", { recursive: true });
 writeFileSync("out/index.html", page("home"));
 writeFileSync("out/about/index.html", page("about"));
-writeFileSync("out/_next/static/app.js", "console.log('app')");
+writeFileSync("out/_next/static/app.js", "console.log(" + JSON.stringify(c.env ?? {}) + ")");
 writeFileSync("out/config.json", JSON.stringify(c));
 `;
 
-function nextApp(): string {
+function nextApp(config = 'export default { reactStrictMode: true, distDir: "build" };\n'): string {
   const root = mkdtempSync(path.join(tmpdir(), "inspa-next-snap-"));
   dirs.push(root);
   const pkgDir = path.join(root, "node_modules", "next");
@@ -50,7 +51,7 @@ function nextApp(): string {
   writeFileSync(path.join(pkgDir, "bin.mjs"), FAKE_NEXT_BIN);
   writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "app", private: true, dependencies: { next: "*" } }));
   // A distDir the export must not follow (with output: "export" it would move the export out of out/).
-  writeFileSync(path.join(root, "next.config.mjs"), 'export default { reactStrictMode: true, distDir: "build" };\n');
+  writeFileSync(path.join(root, "next.config.mjs"), config);
   // A root index.html too: it must not turn the Next app into an HTML/CSS project.
   writeFileSync(path.join(root, "index.html"), "<!doctype html><html><body>not the app</body></html>\n");
   writeFileSync(path.join(root, ".gitignore"), "node_modules\n");
@@ -128,6 +129,22 @@ describe("publishSnapshot for a Next app", () => {
     expect(r.ok).toBe(true);
     const config = JSON.parse(git(remote, "show", "inspa-pages:s/nextsnap2/app/config.json")) as Record<string, unknown>;
     expect(config.basePath).toBe("/shop/s/nextsnap2/app");
+  });
+
+  it("blocks a value the config's env puts in the bundle, whatever its name, and nothing is pushed", async () => {
+    // Next inlines config.env into the client bundle; a server-only name (no NEXT_PUBLIC_) still ships.
+    const value = `srv${randomBytes(12).toString("hex")}`;
+    const root = nextApp(`export default { env: { SERVER_TOKEN: ${JSON.stringify(value)}, MODE: "prod" } };\n`);
+    const remote = bareRemote();
+    const r = await publishSnapshot({ root, remote, title: "Shop", frames, publicAcknowledged: true, support: live, env: new Map() });
+    expect(r.ok).toBe(false);
+    if (r.ok || r.reason !== "scan") throw new Error("expected a scan block");
+    expect(r.findings.map((f) => f.file)).toContain("app/_next/static/app.js");
+    // Every hit is the token; a short value ("prod") identifies nothing and is not searched for.
+    expect(r.findings.every((f) => f.what === "built env value SERVER_TOKEN (next.config env)")).toBe(true);
+    expect(r.message).toContain("SERVER_TOKEN (next.config env)");
+    expect(r.message).not.toContain(value);
+    expect(() => git(remote, "rev-parse", "inspa-pages")).toThrow();
   });
 
   it("refuses before building when the site's address can't be known", async () => {
