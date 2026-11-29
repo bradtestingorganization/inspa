@@ -41,3 +41,20 @@
 .v-list:has(~ .v-pan-edge) > .ed-pan-group > .v-li { margin-right: 0; }
 .ed-pan-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed-rail .v-li .r { flex: none; }
+
+/* PN-10: a Decisions row's losing take and its Rejected chip (the kit's .v-dec has no chip yet). */
+.ed-dec-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-regular) 10.5px var(--mono);
+}
+button.ed-dec-chip { cursor: pointer; }
+button.ed-dec-chip:hover { background: var(--fill-hover); color: var(--ink); }
+button.ed-dec-chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+span.ed-dec-chip { color: var(--muted); }
