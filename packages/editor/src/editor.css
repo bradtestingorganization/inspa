@@ -604,4 +604,4 @@
 .ed-home-form { display: flex; gap: 6px; }
 .ed-home-form--doc { flex-direction: column; align-items: flex-start; }
 .ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
-.ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger, #b42318); }
+.ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }

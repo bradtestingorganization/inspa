@@ -57,13 +57,29 @@ export function homeEntries(info: HomeInfo): Entry[] {
     for (const d of p.designs) {
       const item: HomeItem = { kind: "design", project: p.id, design: d.id };
       const key = itemKey(item);
-      out.push({ key, item, name: d.name, kind: "Design", source: d.detail ? `${p.name} · ${d.detail}` : p.name, lastOpened: d.lastOpened, folder: filed.get(key) ?? null });
+      out.push({
+        key,
+        item,
+        name: d.name,
+        kind: "Design",
+        source: d.detail ? `${p.name} · ${d.detail}` : p.name,
+        lastOpened: d.lastOpened,
+        folder: filed.get(key) ?? null,
+      });
     }
   }
   for (const d of info.drafts) {
     const item: HomeItem = { kind: "draft", project: d.project, draft: d.id };
     const key = itemKey(item);
-    out.push({ key, item, name: d.name, kind: "Draft", source: d.detail ?? "Not linked to a project", lastOpened: d.lastOpened, folder: filed.get(key) ?? null });
+    out.push({
+      key,
+      item,
+      name: d.name,
+      kind: "Draft",
+      source: d.detail ?? "Not linked to a project",
+      lastOpened: d.lastOpened,
+      folder: filed.get(key) ?? null,
+    });
   }
   return out.sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? ""));
 }
@@ -206,7 +222,12 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
             />
             <span className="ed-kbd">⌘P</span>
           </label>
-          <button type="button" className="ed-home-row ed-press" aria-current={pick.kind === "all" ? "page" : undefined} onClick={() => setPick({ kind: "all" })}>
+          <button
+            type="button"
+            className="ed-home-row ed-press"
+            aria-current={pick.kind === "all" ? "page" : undefined}
+            onClick={() => setPick({ kind: "all" })}
+          >
             <span className="ed-home-row-t">Recent</span>
           </button>
 
@@ -214,7 +235,13 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
           <div className="ed-home-list" data-testid="editor-home-folders">
             {info?.folders.map((f) =>
               naming?.id === f.id ? (
-                <NameField key={f.id} value={naming.name} onChange={(name) => setNaming({ id: f.id, name })} onDone={saveName} onCancel={() => setNaming(null)} />
+                <NameField
+                  key={f.id}
+                  value={naming.name}
+                  onChange={(name) => setNaming({ id: f.id, name })}
+                  onDone={saveName}
+                  onCancel={() => setNaming(null)}
+                />
               ) : (
                 <div key={f.id} className="ed-home-folder" {...dropTarget(f.id)} data-testid={`editor-home-folder-${f.id}`}>
                   <button
@@ -517,7 +544,14 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
             if (url) void send({ kind: "link", name: linkName(url), url });
           }}
         >
-          <input type="url" aria-label="Link" placeholder="https://" value={text} onChange={(e) => setText(e.target.value)} data-testid="editor-home-context-url" />
+          <input
+            type="url"
+            aria-label="Link"
+            placeholder="https://"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            data-testid="editor-home-context-url"
+          />
           <button type="submit" className="ed-home-chip ed-press" disabled={busy || !text.trim()} data-testid="editor-home-context-add">
             Add
           </button>
