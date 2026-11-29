@@ -326,3 +326,5 @@ export function parseMediaStyles(prompt: string): MediaStyleEdit[] {
   }
   return out.filter((e) => e.styles.length);
 }
+
+// demo for #674 (throwaway draft PR, never merged)
