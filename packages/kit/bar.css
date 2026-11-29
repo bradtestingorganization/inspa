@@ -19,6 +19,14 @@
  *
  * The bar is centred with `translate`, not `transform`, so the hidden pose's transform composes with the centring.
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
+ *
+ * Replaced by the v2 composer (@inspa/kit/composer.css, #420, master doc › E10). These stay, unchanged, until the
+ * editor drops them (no package uses them today); new code uses the v- class:
+ *   .e-bar  -> .v-comp (48 px, 2 px gap)        .e-tool -> .v-comp .v-ib (base .v-ib from #417)
+ *   .e-vsep -> .v-div (#417)                    .e-cmd  -> .v-in (36 px, neutral inset on focus, no blue ring)
+ *   .e-x3   -> .v-mod (CM-7, not yet in the kit) .e-go   -> .v-send (28 px; .v-send--off instead of a dimmed send)
+ * The attached selection (the kit chip) becomes .v-chip2--sel. There is no .e-send: send was always .e-go.
+ *
  * Motion (docs/polish.md): the bar slides in 140 ms (--dur-2) ease-out and leaves 80 ms (--dur-1) ease-exit, as the
  * islands do. Only transform and opacity move, inside prefers-reduced-motion: no-preference.
  */
