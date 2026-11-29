@@ -23,9 +23,10 @@
  *                    rows with a .k2 shortcut slot and a .r detail; .v-li--on or [aria-selected="true"] is the
  *                    highlighted row (the prompt row, so Enter always sends).
  *
- * The .v-sugg rules are scoped and carry their own layout and type, so they work before the shared .v-li, .v-gh and
- * .v-sep primitives (@inspa/kit/menu.css, #418) land, and they set no colour or fill on .v-li itself, so menu.css's
- * modifiers (--on, --sel, --dim) still apply once it does.
+ * The .v-sugg rules are scoped and carry their own layout and type, so they work with or without the shared .v-li,
+ * .v-gh and .v-sep primitives (@inspa/kit/menu.css, #418). They set no colour or fill on .v-li itself, so menu.css's
+ * --sel and --dim modifiers still apply. They do own the row's hover, press and highlight, and set them so the result
+ * is the same whichever of the two files loads last.
  *
  * ×3 (CM-7) and the rule chip (CM-9) are drawn with .v-mod on E10, not .v-chip2: they are not in this file.
  *
@@ -186,6 +187,10 @@
 }
 .v-sugg .v-li:hover { background: var(--fill-hover); }
 .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill); font-weight: var(--fw-semibold); }
+/* Hover and press, whichever of menu.css and this file loads last (QA on #426): menu.css's row hover and press are
+   (0,3,0), the same as the two rules above, so these two are (0,4,0). Press comes last: a pressed row is fill-on. */
+.v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-hover); }
+.v-sugg .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background: var(--fill-on); }
 /* Dark (#297, as packages/ui/src/kit.css's menu highlight): --fill is only half a step above --float (1.05:1), so
    the highlighted row takes --fill-hover (1.18:1) and, hovered, --fill-on. OS dark, [data-theme=dark] and .e-dark. */
 @media (prefers-color-scheme: dark) {

@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -241,6 +242,12 @@ describe("@inspa/kit composer (#420)", () => {
     expect(decl(on, "font-weight")).toBe("var(--fw-semibold)");
     // The highlighted row stays highlighted under the pointer.
     expect(css.indexOf(".v-sugg .v-li:is(.v-li--on")).toBeGreaterThan(css.indexOf(".v-sugg .v-li:hover"));
+    // QA on #426: hover on the highlighted row and press on any row outrank menu.css's (0,3,0) row states, and press
+    // comes after, so a pressed row is fill-on whichever file loads last (the cascade itself is checked below).
+    expect(decl(rule('.v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover'), "background")).toBe("var(--fill-hover)");
+    const press = '.v-sugg .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active';
+    expect(decl(rule(press), "background")).toBe("var(--fill-on)");
+    expect(css.indexOf(press)).toBeGreaterThan(css.indexOf('.v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover'));
   });
 
   it("dark: the highlighted suggestion row steps up to --fill-hover (--fill-on hovered) in OS dark, [data-theme=dark] and .e-dark", () => {
@@ -332,6 +339,166 @@ describe("@inspa/kit composer (#420)", () => {
       expect(ratio(sheet, "--ink", "--float", "--fill")).toBeGreaterThanOrEqual(4.5);
       expect(ratio(sheet, "--muted", "--float", "--fill")).toBeGreaterThanOrEqual(4.5);
       expect(ratio(sheet, "--muted", "--float", "--fill-hover")).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});
+
+// QA on #426: #313 says a component loads menu.css (#418) first and its own sheet after, but nothing enforces it. The
+// suggestion rows' hover and press must not depend on that order, so this runs the cascade for `background` over both
+// sheets in both orders: each rule that sets it, matched with jsdom (hover and press as attributes, since jsdom never
+// hovers), then the highest specificity, then the later rule.
+type Spec = [number, number, number];
+/** Selector specificity: :is/:not/:has take their most specific argument, :where counts nothing. */
+function specificity(sel: string): Spec {
+  const s: Spec = [0, 0, 0];
+  let i = 0;
+  const args = (start: number) => {
+    let depth = 1;
+    let j = start;
+    while (depth) {
+      j++;
+      if (sel[j] === "(") depth++;
+      else if (sel[j] === ")") depth--;
+    }
+    return [sel.slice(start + 1, j), j + 1] as const;
+  };
+  while (i < sel.length) {
+    const c = sel[i]!;
+    if (c === "#") s[0]++;
+    else if (c === ".") s[1]++;
+    else if (c === "[") {
+      s[1]++;
+      i = sel.indexOf("]", i);
+    } else if (c === ":" && sel[i + 1] === ":") {
+      s[2]++;
+      i += 2;
+      while (i < sel.length && /[\w-]/.test(sel[i + 1]!)) i++;
+    } else if (c === ":") {
+      const name = sel.slice(i + 1).match(/^[\w-]+/)![0];
+      i += name.length + 1;
+      if (sel[i] === "(") {
+        const [inner, next] = args(i);
+        if (["is", "not", "has"].includes(name)) {
+          const best = selectors(inner)
+            .map((a) => specificity(a.trim().replace(/^[>+~]\s*/, "")))
+            .reduce((a, b) => ((a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) >= 0 ? a : b));
+          best.forEach((v, k) => (s[k] += v));
+        } else if (name !== "where") s[1]++;
+        i = next;
+        continue;
+      }
+      s[1]++;
+      continue;
+    } else if (/[a-z*]/i.test(c) && (i === 0 || /[\s>+~(,]/.test(sel[i - 1]!))) {
+      if (c !== "*") s[2]++;
+      while (i < sel.length && /[\w-]/.test(sel[i + 1]!)) i++;
+    }
+    if (c === "." || c === "#") while (i < sel.length && /[\w-]/.test(sel[i + 1]!)) i++;
+    i++;
+  }
+  return s;
+}
+type Css = { sel: string; background: string; darkOnly: boolean };
+/** Every rule that sets background, in source order, with whether it sits in the OS-dark media block. */
+function backgrounds(src: string, darkOnly = false): Css[] {
+  const out: Css[] = [];
+  let depth = 0;
+  let start = 0;
+  let open = 0;
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === "{" && depth++ === 0) open = i;
+    else if (src[i] === "}" && --depth === 0) {
+      const head = src.slice(start, open).trim().replace(/\s+/g, " ");
+      const body = src.slice(open + 1, i);
+      if (head === "@media (prefers-color-scheme: dark)") out.push(...backgrounds(body, true));
+      else if (head.startsWith("@media (prefers-reduced-motion")) out.push(...backgrounds(body, darkOnly));
+      else if (!head.startsWith("@")) {
+        const bg = decl(body, "background");
+        if (bg) for (const sel of selectors(head)) out.push({ sel, background: bg, darkOnly });
+      }
+      start = i + 1;
+    } else if (src[i] === ";" && depth === 0) start = i + 1;
+  }
+  return out;
+}
+/** A selector list split at its top-level commas. */
+function selectors(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let j = 0; j < list.length; j++) {
+    if ("([".includes(list[j]!)) depth++;
+    else if (")]".includes(list[j]!)) depth--;
+    else if (list[j] === "," && depth === 0) {
+      out.push(list.slice(from, j).trim());
+      from = j + 1;
+    }
+  }
+  return [...out, list.slice(from).trim()];
+}
+const menuCss = strip(readFileSync(join(kit, "menu.css"), "utf8"));
+const states = { rest: [], hover: ["hover"], pressed: ["hover", "active"] } as const;
+const scenes = {
+  light: { html: "", wrap: "", os: false },
+  "dark (OS)": { html: "", wrap: "", os: true },
+  "[data-theme=dark]": { html: 'data-theme="dark"', wrap: "", os: false },
+  ".e-dark": { html: "", wrap: "e-dark", os: false },
+} as const;
+/** The background token the cascade gives a suggestion row, with these sheets in this order. */
+function rowBackground(sheets: string[], scene: keyof typeof scenes, row: string, state: keyof typeof states): string {
+  const { html, wrap, os } = scenes[scene];
+  const flags = states[state].map((f) => ` data-t-${f}`).join("");
+  const dom = new JSDOM(
+    `<!doctype html><html ${html}><body><div class="${wrap}"><div class="v-sugg" role="listbox">${row.replace(">", `${flags}>`)}</div></div></body></html>`,
+  );
+  const el = dom.window.document.querySelector(".v-li")!;
+  let best: { spec: Spec; order: number; background: string } = { spec: [-1, 0, 0], order: -1, background: "" };
+  let order = 0;
+  for (const r of sheets.flatMap((s) => backgrounds(s))) {
+    order++;
+    if (r.darkOnly && !os) continue;
+    const probe = r.sel.replace(/:hover\b/g, "[data-t-hover]").replace(/:active\b/g, "[data-t-active]");
+    if (!el.matches(probe)) continue;
+    const spec = specificity(r.sel);
+    const cmp = spec[0] - best.spec[0] || spec[1] - best.spec[1] || spec[2] - best.spec[2];
+    if (cmp > 0 || (cmp === 0 && order > best.order)) best = { spec, order, background: r.background };
+  }
+  return best.background;
+}
+
+describe("@inspa/kit composer suggestions with menu.css (#420, QA on #426)", () => {
+  it("measures specificity the way the cascade does", () => {
+    expect(specificity('.v-sugg .v-li:is(.v-li--on, [aria-selected="true"])')).toEqual([0, 3, 0]);
+    expect(specificity(':is(button, a, [role^="menuitem"], [role="option"]).v-li:active')).toEqual([0, 3, 0]);
+    expect(specificity(':root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover')).toEqual([0, 6, 0]);
+    expect(specificity("button.v-li")).toEqual([0, 1, 1]);
+    expect(specificity(":where(.a, .b) .c")).toEqual([0, 1, 0]);
+  });
+
+  const rows = {
+    "button[role=option]": '<button class="v-li" role="option" type="button">Make component</button>',
+    "div[role=option]": '<div class="v-li" role="option">Make component</div>',
+    "highlighted button": '<button class="v-li v-li--on" role="option" type="button">Make overdue rows impossible to miss</button>',
+    "highlighted div[role=option]": '<div class="v-li v-li--on" role="option">Make overdue rows impossible to miss</div>',
+    "aria-selected div[role=option]": '<div class="v-li" role="option" aria-selected="true">Make overdue rows impossible to miss</div>',
+  } as const;
+  const expected = (scene: keyof typeof scenes, highlighted: boolean, state: keyof typeof states) => {
+    if (state === "pressed") return "var(--fill-on)";
+    if (!highlighted) return state === "hover" ? "var(--fill-hover)" : "transparent";
+    if (scene === "light") return state === "hover" ? "var(--fill-hover)" : "var(--fill)";
+    return state === "hover" ? "var(--fill-on)" : "var(--fill-hover)";
+  };
+  for (const scene of Object.keys(scenes) as (keyof typeof scenes)[]) {
+    it(`hover and press give the same fill whichever sheet loads last, in ${scene}`, () => {
+      for (const [name, row] of Object.entries(rows)) {
+        const highlighted = name.startsWith("highlighted") || name.startsWith("aria-selected");
+        for (const state of Object.keys(states) as (keyof typeof states)[]) {
+          const menuFirst = rowBackground([menuCss, css], scene, row, state);
+          const composerFirst = rowBackground([css, menuCss], scene, row, state);
+          expect.soft(menuFirst, `${name} ${state}, composer.css last`).toBe(expected(scene, highlighted, state));
+          expect.soft(composerFirst, `${name} ${state}, menu.css last`).toBe(expected(scene, highlighted, state));
+        }
+      }
     });
   }
 });
