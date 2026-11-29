@@ -143,7 +143,8 @@ describe("continueWithVariant keepRejected (#258)", () => {
   const branches = () => git(repo, "branch", "--list", "inspa/*");
   /** Nothing of the losers reaches the project: a clean status, no `inspa/`, and the pick's step is the option's own file. */
   const nothingInTheProject = async () => {
-    expect(git(repo, "status", "--porcelain")).toBe("");
+    // The pick changed src/App.tsx (the session keeps its steps on its own ref); nothing else is touched.
+    expect(git(repo, "status", "--porcelain", "--untracked-files=all")).toBe("M src/App.tsx");
     expect(existsSync(path.join(repo, "inspa"))).toBe(false);
     expect(await handEditedFiles(s)).toEqual([]);
     expect(await changedFiles(s, 0, s.cur)).toEqual(["src/App.tsx"]);
@@ -167,9 +168,9 @@ describe("continueWithVariant keepRejected (#258)", () => {
       ["C", "rejected", "summary-c"],
     ]);
     const losers = await rejectedOf(repo, s.id, "summary");
-    expect(losers.map((r) => [r.id, r.status, r.rejected?.option])).toEqual([
-      ["summary-a", "rejected", "A"],
-      ["summary-c", "rejected", "C"],
+    expect(losers.map((r) => [r.id, r.rejected?.option, r.rejected?.won])).toEqual([
+      ["summary-a", "A", "B"],
+      ["summary-c", "C", "B"],
     ]);
     // The pick's intent record lists every take and why it lost.
     const intent = (await readPickIntent(repo, s.id, "summary"))!;

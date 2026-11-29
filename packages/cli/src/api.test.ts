@@ -383,9 +383,9 @@ describe("POST /api/variants/continue (#208)", () => {
     expect(body.kept!.ref).toBe(`refs/inspa/explore/${s.id}`);
     expect(body.kept!.takes.map((t) => `${t.letter} ${t.verdict}`)).toEqual(["A rejected", "B picked", "C rejected"]);
     expect(body.draftImports).toBeUndefined();
-    expect((await rejectedOf(repo, s.id, "summary")).map((r) => [r.id, r.status])).toEqual([
-      ["summary-a", "rejected"],
-      ["summary-c", "rejected"],
+    expect((await rejectedOf(repo, s.id, "summary")).map((r) => [r.id, r.rejected?.won])).toEqual([
+      ["summary-a", "B"],
+      ["summary-c", "B"],
     ]);
     const intent = (await readPickIntent(repo, s.id, "summary"))!;
     expect(intent.takes.map((t) => `${t.letter} ${t.note}`)).toEqual([
@@ -394,7 +394,7 @@ describe("POST /api/variants/continue (#208)", () => {
       "C rejected · explore/summary-c",
     ]);
     // Never in the working tree, the pick's step or the session branch (master doc › Decisions › "Losing options").
-    expect(git(repo, "status", "--porcelain")).toBe("");
+    expect(git(repo, "status", "--porcelain", "--untracked-files=all")).toBe("M src/App.tsx");
     expect(existsSync(path.join(repo, "inspa"))).toBe(false);
     expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
     expect(s.checkpoints.map((c) => c.kind)).toEqual(["manual", "variant"]);

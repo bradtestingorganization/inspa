@@ -86,11 +86,7 @@ function flowOption(v: KeepableVariant): FlowOption | undefined {
  * (its code is the session's step) and picks the mix of sections it was built from. Undefined when
  * there is nothing to keep: no other option, or options without a letter, branch or base commit.
  */
-export function rejectedOptionsInput(
-  picked: KeepableVariant,
-  variants: KeepableVariant[],
-  input: KeepInput,
-): KeepRejectedOptionsInput | undefined {
+export function rejectedOptionsInput(picked: KeepableVariant, variants: KeepableVariant[], input: KeepInput): KeepRejectedOptionsInput | undefined {
   const mixed = picked.combinedFrom?.length ? mixParts(picked) : [];
   const listed = mixed.length ? variants.filter((v) => v.id !== picked.id) : variants;
   const options = listed.map(flowOption).filter((o): o is FlowOption => !!o);
