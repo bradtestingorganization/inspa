@@ -122,6 +122,32 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
     expect(body.match(/- \*\*Behaviour change\*\*/g)).toHaveLength(1);
   });
 
+  it("a step held by Ask first (#142) keeps its flag once approved, on the step and in the hand-off", async () => {
+    await mkdir(path.join(repo, ".inspa"), { recursive: true });
+    await writeFile(path.join(repo, ".inspa", "controls.json"), JSON.stringify({ approval: { maxFiles: 0 } }));
+
+    const held = await post("/api/edit", { selection: ROW, prompt: "overdue rows first fake:sort" });
+    expect(held.status).toBe(200);
+    const needs = held.body["needsApproval"] as { id: string; reasons: string[] } | undefined;
+    expect(needs).toMatchObject({ reasons: ["files"] });
+    expect(held.body["message"]).toContain("Held for your approval");
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
+
+    const ok = await post("/api/runs/approve", { id: needs!.id });
+    expect(ok).toMatchObject({ status: 200, body: { ok: true, id: needs!.id } });
+    expect(await readFile(path.join(repo, REL), "utf8")).toContain("const fakeOverdueFirst = ");
+
+    const last = (await steps()).at(-1)!;
+    expect(last).toMatchObject({ kind: "prompt", prompt: "overdue rows first fake:sort" });
+    expect(last.behaviourChange!.reasons).toEqual([expect.stringMatching(/^src\/InvoiceTable\.tsx: sorting\/logic: "const fakeOverdueFirst = /)]);
+
+    const handed = await post("/api/session/handoff", {});
+    expect(handed.status).toBe(200);
+    const body = (handed.body["handoff"] as { manualSteps: string }).manualSteps;
+    expect(body).toContain("**Behaviour change** in 1 of 1 step");
+    expect(body).toMatch(/1\. overdue rows first fake:sort\n {3}- \*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: /);
+  });
+
   it("a session of visual edits only hands off with no flag", async () => {
     expect((await post("/api/edit", { selection: TABLE_EL, prompt: "tint the table" })).status).toBe(200);
     const handed = await post("/api/session/handoff", {});
