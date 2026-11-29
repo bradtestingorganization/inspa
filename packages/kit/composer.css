@@ -439,3 +439,123 @@
 }
 .v-go:is(:hover, :active) { background: var(--ink-2); }
 .v-go:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/*
+ * #607 CM-3a to CM-3d, the input menus, and E10 state 7, dictating. Each menu is the shared .v-menu (menu.css) with
+ * .v-cmenu on it: 320 px, anchored above the 320 px .v-cbox--mini (or the 720 px box) and rising from it, so its origin
+ * is the bottom-left corner. Its rows are menu.css's 28 px .v-li, its heads .v-gh and its keys .k2; this file adds only
+ * what is the composer's:
+ *
+ *   .v-cmenu         on .v-menu: 320 px; opens with menu.css's popover motion (scale .97 and fade, --dur-1) plus a
+ *                    4 px rise from the composer; leaves on the exit curve in the same 80 ms, so Esc is never held.
+ *                    The keyboard highlight (.v-li--on, [aria-selected="true"], [data-highlighted]) is the fill, one
+ *                    step up in dark (as .v-sugg); a selected (blue) .v-li--sel row stays blue in every state, theme
+ *                    and load order.
+ *     .v-mi          a row's 14 px line icon in ink-2 (+ menu, the @ list's file and MCP rows).
+ *     .v-cmd         CM-3b a command or skill name, mono 500 11.5 in ink; .v-desc its one-line muted description
+ *                    (11.5, ellipsised), also the permission rows' second line.
+ *     .v-kind        CM-3c the @ list's type tag on the right (token, component, screen, file, agent, MCP): muted 11.
+ *     .v-glyph       CM-3c the ◇ component glyph, 14 px wide in --component.
+ *     .v-cfilter     CM-3c the kind prefix (@file:) narrowing the list, as a chip at the top of it: the .v-mention
+ *                    geometry (20 px, 4 px radius, mono 500 11.5) in --sel-text on --sel-soft with a --sel inset,
+ *                    because it is the active filter.
+ *     .v-two         CM-3d a two-line row: .v-ot stacks the name (b, semibold ink) over .v-desc; 6 / 8 px padding.
+ *                    .v-two--auto is Auto: its name in --warn-text, the amber of .v-mod--auto. .v-ck is the 14 px
+ *                    check on the selected mode (aria-checked="true"). The head's .r carries "⇧Tab cycles".
+ *     .v-mnote       CM-3d the footnote under a .v-sep: 11.5/16 muted ("a behaviour change is flagged in every mode").
+ *
+ *   .v-skill         CM-3b a picked skill in the text: the .v-mention geometry (20 px, 4 px radius, 5 px padding,
+ *                    mono 11.5) but distinct: semibold, on paper with an ink-2 hairline where a mention is fill with
+ *                    a line-strong one. A mention is context that travels; a skill is the verb the rest of the line feeds.
+ *   .v-cib--live     state 7 the mic while dictating: --on-danger on --danger (#607 adds --on-danger to the token
+ *                    sheets: white on the light red, ink on the dark theme's lighter red); hovered or pressed the same.
+ *   .v-level         state 7 the level meter: six 2 px bars in --danger, 16 px tall at most, each its own share of
+ *                    --level (0..1, written by the editor: no JS in the kit). The bars follow --level in --dur-1, the
+ *                    only thing that moves while dictating; under prefers-reduced-motion: reduce the meter holds a
+ *                    static half level. .v-heard (above) is the heard words, grey until settled; .v-chint carries
+ *                    "Listening · Esc drops it".
+ */
+.v-cmenu { width: 320px; transform-origin: bottom left; }
+.v-cmenu:is([data-starting-style], [data-ending-style]) { transform: translateY(4px) scale(0.97); }
+.v-cmenu .v-gh { padding: 6px 8px 2px; }
+.v-cmenu .v-gh:first-child { padding-top: 4px; }
+.v-cmenu .v-li:hover { background: var(--fill-hover); }
+.v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill); }
+.v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-hover); }
+.v-cmenu .v-li.v-li--sel { background: var(--sel-soft); }
+.v-cmenu .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background: var(--fill-on); }
+.v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+/* A row's muted parts (description, kind, key, detail) step up to ink-2 while it is pressed or, in dark, hovered
+   while highlighted: muted on --fill-on is under 4.5:1 (4.0 dark, 4.3 Neutral light). Highlighted at rest stays muted. */
+.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-kind, .k2, .r) { color: var(--ink-2); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-on); }
+  :root:not([data-theme="light"]) .v-cmenu .v-li.v-li--sel, :root:not([data-theme="light"]) .v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+}
+:root[data-theme="dark"] .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill-hover); }
+:root[data-theme="dark"] .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-on); }
+:root[data-theme="dark"] .v-cmenu .v-li.v-li--sel, :root[data-theme="dark"] .v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+.e-dark .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill-hover); }
+.e-dark .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-on); }
+.e-dark .v-cmenu .v-li.v-li--sel, .e-dark .v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+.v-mi { flex: none; width: 14px; height: 14px; color: var(--ink-2); }
+.v-cmd { flex: none; color: var(--ink); font: var(--fw-medium) 11.5px / 1 var(--mono); }
+.v-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
+.v-kind { flex: none; margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); }
+.v-glyph { flex: none; width: 14px; color: var(--component); font-size: var(--fs-small); text-align: center; }
+.v-cfilter {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--sel-soft);
+  box-shadow: inset 0 0 0 1px var(--sel);
+  color: var(--sel-text);
+  font: var(--fw-medium) 11.5px / 1 var(--mono);
+  white-space: nowrap;
+}
+.v-cmenu .v-li.v-two { height: auto; padding: 6px 8px; align-items: flex-start; white-space: normal; }
+.v-two .v-ot { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.v-two .v-ot b { color: var(--ink); font-weight: var(--fw-semibold); }
+.v-two .v-desc { white-space: normal; }
+.v-two--auto .v-ot b { color: var(--warn-text); }
+.v-ck { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--ink); }
+.v-mnote { padding: 4px 8px 6px; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
+
+/* CM-3b A picked skill */
+.v-skill {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--ink-2);
+  color: var(--ink);
+  font: var(--fw-semibold) 11.5px / 1 var(--mono);
+  white-space: nowrap;
+}
+
+/* State 7 Dictating */
+.v-cib.v-cib--live,
+.v-cib.v-cib--live:is(:hover, :active) { background: var(--danger); color: var(--on-danger); box-shadow: none; }
+.v-cib.v-cib--live:focus-visible { box-shadow: var(--focus-ring); }
+.v-level { --v-level: var(--level, 0); display: inline-flex; align-items: center; gap: 2px; flex: none; height: 16px; margin: 0 4px; }
+.v-level i { --f: 1; display: block; width: 2px; height: calc(2px + 14px * var(--f) * var(--v-level)); border-radius: 1px; background: var(--danger); }
+.v-level i:nth-child(6n + 1) { --f: 0.375; }
+.v-level i:nth-child(6n + 2) { --f: 0.75; }
+.v-level i:nth-child(6n + 4) { --f: 0.5625; }
+.v-level i:nth-child(6n + 5) { --f: 0.8125; }
+.v-level i:nth-child(6n) { --f: 0.3125; }
+@media (prefers-reduced-motion: no-preference) {
+  .v-level i { transition: height var(--dur-1) var(--ease-out); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v-level { --v-level: 0.5; }
+}
