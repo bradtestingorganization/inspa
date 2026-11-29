@@ -62,8 +62,9 @@ export const names = (body: string) => new Set([...body.matchAll(/(--[\w-]+)\s*:
 /** Every `var(--x)` a stylesheet reads. */
 export const used = (css: string) => new Set([...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]!));
 
-/** Tokens that are the same in both themes by design: the user's app is never recoloured. */
-export const SAME_IN_BOTH = new Set(["--white", "--app-ink"]);
+/** Tokens that are the same in both themes by design: the user's app is never recoloured, and measurements drawn
+ *  over it (--measure, tokens.css "Canvas kit") keep one colour. */
+export const SAME_IN_BOTH = new Set(["--white", "--app-ink", "--measure", "--measure-soft"]);
 
 /**
  * Problems with the tokens a stylesheet reads: each must be an inspa token (in tokens.css :root), and each that turns

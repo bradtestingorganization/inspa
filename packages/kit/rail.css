@@ -47,7 +47,8 @@
  *   .v-sp           a spacing row: .n the name, i a --measure bar at 50% whose width is the value (--v-w), .v the px
  *   .v-assets       PN-7 Library › Assets: a three-column grid of 56 px image tiles (img or a background, on app
  *                   white); .v-icons a six-column row of the icon library's .v-ib glyphs on --raised.
- *                   .v-drop (or [data-drop-over]) on the list: a dashed --sel ring while files are dragged over it
+ *                   .v-list--drop (or [data-drop-over] on the .v-list): a dashed --sel ring while files are dragged
+ *                   over the panel (not surfaces.css's .v-drop, the overlay drawn on a frame)
  *   .v-chk          PN-8 a 32 px Checks row: a severity glyph (.v-sev, --err danger, --warn; or a .v-sw swatch, a
  *                   .v-thumb, a .v-av), .t the text (code in mono; .m a muted second line), then a .v-tb--sm Fix.
  *                   Groups are .v-gh (Off-token, Contrast, Suggestions); .r--ok is a passing group's "all AA"
@@ -464,8 +465,7 @@ button.v-lock:hover { color: var(--ink); }
 .v-icons .v-ib { width: auto; background: var(--raised); }
 .v-icons .v-ib:hover { background: var(--fill-hover); }
 .v-icons .v-ib:active { background: var(--fill-on); }
-.v-drop,
-[data-drop-over] { border-radius: var(--r-3); background: var(--sel-soft); outline: 1.5px dashed var(--sel); outline-offset: -4px; }
+.v-list:is(.v-list--drop, [data-drop-over]) { border-radius: var(--r-3); background: var(--sel-soft); outline: 1.5px dashed var(--sel); outline-offset: -4px; }
 
 /* PN-8: Checks */
 .v-chk {

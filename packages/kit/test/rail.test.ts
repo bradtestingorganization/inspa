@@ -224,9 +224,9 @@ describe("@inspa/kit rail and panels (#461)", () => {
   it("every token it reads is an inspa token, and every one that turns dark turns dark under .e-dark too", () => {
     // --v-pan-w (the dragged width), --v-depth (a tree row's level) and --v-w (a skeleton bar's width) are set by the editor.
     // --v-c (a token swatch's colour, the user's value) too (#522). --measure is the canvas kit's measurement pink,
-    // the same in both themes by design (tokens.css "Canvas kit"): the spacing bar is that measurement, so it has no
-    // dark value to need.
-    expect(tokenProblems(css, ["--v-pan-w", "--v-depth", "--v-w", "--v-c", "--measure"])).toEqual([]);
+    // the same in both themes by design (tokens.css "Canvas kit"; SAME_IN_BOTH in css.ts): the spacing bar is that
+    // measurement, so it has no dark value to need.
+    expect(tokenProblems(css, ["--v-pan-w", "--v-depth", "--v-w", "--v-c"])).toEqual([]);
     expect(light).toMatch(/--measure:\s*#e2366f;/);
     expect(dark).not.toMatch(/--measure:/);
     expect(eDark).not.toMatch(/--measure:/);
@@ -355,7 +355,9 @@ describe("@inspa/kit panel bodies (#522)", () => {
     expect(decl(tile, "object-fit")).toBe("cover");
     expect(decl(rule(".v-icons"), "grid-template-columns")).toBe("repeat(6, minmax(0, 1fr))");
     expect(decl(rule(".v-icons .v-ib"), "background")).toBe("var(--raised)");
-    const drop = rule(".v-drop, [data-drop-over]");
+    const drop = rule(".v-list:is(.v-list--drop, [data-drop-over])");
+    // surfaces.css's .v-drop (the SF-8 overlay on a frame) stays its own.
+    expect(rules(css).has(".v-drop")).toBe(false);
     expect(decl(drop, "outline")).toBe("1.5px dashed var(--sel)");
     expect(decl(drop, "background")).toBe("var(--sel-soft)");
   });
