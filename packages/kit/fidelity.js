@@ -34,7 +34,10 @@ export const FIDELITY_ATTRIBUTE = "data-inspa-fidelity";
 export const FIDELITY_SHORTCUT = "⇧F";
 export const FIDELITY_ARIA_SHORTCUT = "Shift+F";
 
-/** @param {unknown} value */
+/**
+ * @param {unknown} value
+ * @returns {value is "lo-fi" | "mid" | "real"}
+ */
 export function isFidelity(value) {
   return typeof value === "string" && /** @type {readonly string[]} */ (FIDELITIES).includes(value);
 }
