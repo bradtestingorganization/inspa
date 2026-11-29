@@ -18,6 +18,11 @@
     "./motion": {
       "types": "./motion.d.ts",
       "default": "./motion.js"
+    },
+    "./reorder.css": "./reorder.css",
+    "./reorder": {
+      "types": "./reorder.d.ts",
+      "default": "./reorder.js"
     }
   },
   "files": [
@@ -27,7 +32,10 @@
     "canvas.css",
     "islands.css",
     "motion.js",
-    "motion.d.ts"
+    "motion.d.ts",
+    "reorder.css",
+    "reorder.js",
+    "reorder.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
