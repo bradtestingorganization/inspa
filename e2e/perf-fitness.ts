@@ -106,10 +106,7 @@ export function judge(metric: Metric, rounds: number[], machine: MachineReading[
  * made of) until the median of `rounds` is decided, with a reading of the machine before, between and
  * after them. A metric that is not enforced gets one round.
  */
-export async function measureMetric(
-  metric: Metric,
-  sample: () => Promise<{ value: number; samples: number; detail?: RoundDetail }>,
-): Promise<Result> {
+export async function measureMetric(metric: Metric, sample: () => Promise<{ value: number; samples: number; detail?: RoundDetail }>): Promise<Result> {
   const total = metric.enforce === false ? 1 : config.rounds;
   const limit = limitOf(metric);
   const rounds: number[] = [];

@@ -269,7 +269,13 @@ const longTasksStart = (doc: Doc) =>
           duration: Number(s.duration ?? 0),
           forcedStyleAndLayoutDuration: Number(s.forcedStyleAndLayoutDuration ?? 0),
         }));
-        return { ...base, blockingDuration: Number(x.blockingDuration ?? 0), renderStart: Number(x.renderStart ?? 0), styleAndLayoutStart: Number(x.styleAndLayoutStart ?? 0), scripts };
+        return {
+          ...base,
+          blockingDuration: Number(x.blockingDuration ?? 0),
+          renderStart: Number(x.renderStart ?? 0),
+          styleAndLayoutStart: Number(x.styleAndLayoutStart ?? 0),
+          scripts,
+        };
       }
       const a = (x.attribution as Array<Record<string, unknown>> | undefined)?.[0];
       return a ? { ...base, container: { type: String(a.containerType ?? ""), src: String(a.containerSrc ?? ""), name: String(a.containerName ?? "") } } : base;

@@ -52,7 +52,9 @@ const shortUrl = (url) => {
 
 /** One script of a long animation frame: duration, what invoked it, and where its code is. */
 export function scriptLine(s) {
-  const where = [s.sourceFunctionName || "(anonymous)", shortUrl(s.sourceURL) + (s.sourceCharPosition >= 0 ? `:${s.sourceCharPosition}` : "")].filter(Boolean).join(" ");
+  const where = [s.sourceFunctionName || "(anonymous)", shortUrl(s.sourceURL) + (s.sourceCharPosition >= 0 ? `:${s.sourceCharPosition}` : "")]
+    .filter(Boolean)
+    .join(" ");
   const forced = s.forcedStyleAndLayoutDuration > 0 ? `, forced style+layout ${r1(s.forcedStyleAndLayoutDuration)} ms` : "";
   return `${r1(s.duration)} ms ${s.invokerType || "?"} ${s.invoker || "?"} → ${where}${forced}`;
 }
