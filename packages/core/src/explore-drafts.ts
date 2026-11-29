@@ -22,11 +22,20 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { type ExploreDraftRecord, ExploreDraftRecordSchema, type ExploreParent, type Fidelity, FIDELITIES } from "@inspa/protocol";
+import {
+  type ExploreDraftRecord,
+  ExploreDraftRecordSchema,
+  type ExploreParent,
+  type ExploreRejected,
+  ExploreRejectedSchema,
+  type Fidelity,
+  FIDELITIES,
+} from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
 import { DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
+import { formatIntent, parseIntent, type IntentRecord } from "./draft-intent.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
-import { recordDraftAsked } from "./draft-record.js";
+import { recordDraftAsked, recordDraftTakes } from "./draft-record.js";
 import { promotePrototypeSource, promotionTarget, validPromotionFile, validPromotionRoute } from "./prototypes.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
@@ -34,6 +43,11 @@ import { checkpoint, type Checkpoint, type Session } from "./session/session.js"
 export const EXPLORE_REF_PREFIX = "refs/inspa/explore/";
 /** Each draft's record, beside its files in the ref's tree. */
 export const EXPLORE_RECORD_FILE = "explore.json";
+/**
+ * The folder of the explore ref that keeps each pick's intent record (`_picks/<name>/intent.md`, flow-level options,
+ * #594). `_` can't start a draft id, so it never meets an explore draft's folder, and listing skips it.
+ */
+export const EXPLORE_PICKS_DIR = "_picks";
 /** The fidelity a new explore draft starts at (PF-Explore: it "lands as a lo-fi explore draft"). */
 export const EXPLORE_DEFAULT_FIDELITY: Fidelity = "lo-fi";
 
@@ -233,6 +247,8 @@ export interface ExploreDraftInput {
   fidelity?: Fidelity;
   /** Its files, relative to the draft (`A.tsx`), written as if the draft lived in `inspa/drafts/<id>/`. */
   files: Readonly<Record<string, string | Uint8Array>>;
+  /** Set for an option that lost a pick (#594): the pick, the vote's reasons and the metrics the caller measured. */
+  rejected?: ExploreRejected;
 }
 
 /**
@@ -248,6 +264,12 @@ export async function createExploreDraft(root: string, sessionId: string, input:
   if (!(FIDELITIES as readonly string[]).includes(fidelity)) throw new ExploreDraftError("bad-input", `Not a fidelity: ${JSON.stringify(fidelity)}`);
   const asked = String(input.intent?.asked ?? "").trim();
   if (!asked) throw new ExploreDraftError("bad-input", "An explore draft needs what was asked");
+  let rejected: ExploreRejected | undefined;
+  if (input.rejected !== undefined) {
+    const r = ExploreRejectedSchema.safeParse(input.rejected);
+    if (!r.success) throw new ExploreDraftError("bad-input", `Not a rejected option: ${r.error.issues[0]?.message ?? "bad block"}`);
+    rejected = r.data;
+  }
   const top = await topOf(root);
   let record: ExploreDraftRecord | undefined;
   await commitChange(top, ref, "inspa explore: add", async (env, tip) => {
@@ -260,6 +282,7 @@ export async function createExploreDraft(root: string, sessionId: string, input:
       fidelity,
       createdAt: new Date().toISOString(),
       files: files.map(([f]) => f).sort(),
+      ...(rejected ? { rejected } : {}),
     };
     const parsed = ExploreDraftRecordSchema.safeParse(candidate);
     if (!parsed.success) throw new ExploreDraftError("bad-input", `Not an explore draft: ${parsed.error.issues[0]?.message ?? "bad record"}`);
@@ -286,6 +309,45 @@ export async function listExploreDrafts(root: string, sessionId: string): Promis
     if (r && r.id === id) records.push(r);
   }
   return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+
+/**
+ * The options that lost pick `pick` (the options run's name, `onboarding`), oldest first: the explore drafts whose
+ * `rejected.pick` is it. The canvas shows them with a Rejected chip; PN-10 searches their reasons.
+ */
+export async function rejectedOf(root: string, sessionId: string, pick: string): Promise<ExploreDraftRecord[]> {
+  return (await listExploreDrafts(root, sessionId)).filter((r) => r.rejected?.pick === pick);
+}
+
+// ---- a pick's intent record ---------------------------------------------
+
+/**
+ * Keep pick `name`'s intent record on the explore ref, at `_picks/<name>/intent.md`: the run's every take, the
+ * winner and why each loser lost. Like the losers, it is never in the working tree or a hand-off. Returns the record
+ * as written.
+ */
+export async function writePickIntent(root: string, sessionId: string, name: string, record: IntentRecord): Promise<IntentRecord> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(name)) throw new ExploreDraftError("bad-input", `Not a draft name: ${JSON.stringify(name)}`);
+  const top = await topOf(root);
+  const text = formatIntent({ ...record, draft: name });
+  await commitChange(top, ref, `inspa explore: pick ${name}`, async (env) => {
+    await addBlob(top, env, `${EXPLORE_PICKS_DIR}/${name}/intent.md`, text);
+    return true;
+  });
+  return parseIntent(text);
+}
+
+/** Pick `name`'s intent record from the explore ref, or undefined when the session has none. */
+export async function readPickIntent(root: string, sessionId: string, name: string): Promise<IntentRecord | undefined> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(name)) return undefined;
+  const top = await gitOk(path.resolve(root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return undefined;
+  const tip = await tipOf(top, ref);
+  if (!tip) return undefined;
+  const r = await run(top, ["cat-file", "blob", `${tip}:${EXPLORE_PICKS_DIR}/${name}/intent.md`]);
+  return r.code === 0 ? parseIntent(r.out.toString("utf8")) : undefined;
 }
 
 export interface ExploreDraft {
@@ -462,6 +524,9 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     if (made.name) {
       const takes = [...files.keys()].flatMap((f) => (TAKE_FILE.exec(f)?.[1] ? [{ letter: TAKE_FILE.exec(f)![1]! }] : []));
       recordDraftAsked(root, made.name, { prompt: record.intent.asked, by: record.intent.by, references: record.intent.references, takes });
+      // An option that lost a pick comes back as a plain draft: no Rejected status, a note of the pick it lost to.
+      if (record.rejected)
+        recordDraftTakes(root, made.name, [{ letter: record.rejected.option ?? "A", summary: record.intent.asked, note: lostToNote(record.rejected) }]);
       written.push(`${DRAFTS_PATH}/${made.name}/intent.md`);
       if (draftsLocation(root) === "side-branch") await syncDraftsToSideBranch(root, `inspa: make ${made.name} real`);
     }
@@ -485,4 +550,11 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     else for (const f of written) rmSync(path.join(root, f), { force: true });
     throw e;
   }
+}
+
+/** `lost to onboarding (B won): too busy; made real`: what a rejected option's take says once it is made real. */
+function lostToNote(r: ExploreRejected): string {
+  const won = r.won ? ` (${r.won} won)` : "";
+  const why = r.reasons.length ? `: ${r.reasons.join("; ")}` : "";
+  return `lost to ${r.pick}${won}${why}; made real`.replace(/\s+/g, " ").replace(/(^|\s)#(?=\s|$)/g, "$1no.");
 }

@@ -32,6 +32,8 @@ export function navigatorStep(zoom: number, dir: 1 | -1): number {
   return stepZoom(Math.round(zoom * 100) / 100, dir);
 }
 
+const noInput = () => {};
+
 /** M toggles the minimap; with the chrome hidden it brings the chrome back with the minimap open, as ⇧H does History. */
 export function pressMinimapKey(view: ViewStore): void {
   const s = view.getState();
@@ -52,7 +54,13 @@ export function useMinimapKey(view: ViewStore) {
   }, [view]);
 }
 
-export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObject<HTMLDivElement | null> }) {
+/**
+ * `onInput` hears the person move the camera from here (−, +, the zoom menu, the minimap), before the camera moves: the
+ * canvas stops a flight or an ease where it is (SH-2, "Any input stops the flight") and no longer restores a saved
+ * camera over it. `onFit` is the person's fit, so it does the same. Keep `onInput` stable (useCallback): the zoom
+ * handlers depend on it.
+ */
+export function Navigator({ onFit, onInput = noInput, canvas }: { onFit: () => void; onInput?: () => void; canvas: RefObject<HTMLDivElement | null> }) {
   const view = useViewApi();
   const pct = useView((s) => Math.round(s.camera.zoom * 100));
   const minimap = useView((s) => s.minimap);
@@ -65,17 +73,18 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
       const el = canvas.current;
       const c = view.getState().camera;
       if (!el) return;
+      onInput();
       view.getState().setCamera(zoomAt(c, zoom / c.zoom, el.clientWidth / 2, el.clientHeight / 2));
     },
-    [canvas, view],
+    [canvas, view, onInput],
   );
   const step = (dir: 1 | -1) => zoomTo(navigatorStep(view.getState().camera.zoom, dir));
   useMinimapKey(view);
 
   return (
     <>
-      {minimap && <Minimap canvas={canvas} hidden={hidden} />}
-      {menu && <ZoomMenu pct={pct} onFit={onFit} zoomTo={zoomTo} canvas={canvas} overMap={minimap} />}
+      {minimap && <Minimap canvas={canvas} hidden={hidden} onInput={onInput} />}
+      {menu && <ZoomMenu pct={pct} onFit={onFit} onInput={onInput} zoomTo={zoomTo} canvas={canvas} overMap={minimap} />}
       <div
         className="e-isl ed-br ed-isl ed-nav"
         role="group"
@@ -144,12 +153,14 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
 function ZoomMenu({
   pct,
   onFit,
+  onInput,
   zoomTo,
   canvas,
   overMap,
 }: {
   pct: number;
   onFit: () => void;
+  onInput: () => void;
   zoomTo: (z: number) => void;
   canvas: RefObject<HTMLDivElement | null>;
   overMap: boolean;
@@ -171,6 +182,7 @@ function ZoomMenu({
   const toSelection = () => {
     const el = canvas.current;
     if (!el || !frame) return;
+    onInput();
     view.getState().setCamera(fitCamera([frame], el.clientWidth, el.clientHeight));
   };
   const onKey = (e: ReactKeyboardEvent) => {

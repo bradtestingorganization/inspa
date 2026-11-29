@@ -9,13 +9,14 @@
  * `refs/inspa/runs/<id>`, from the session checkpoint the run started on: that base's tree with the run's leased
  * files as they are on disk) → **land** (`landing`, one run at a time: fast-forward the session to the run's head
  * when the session has not moved since the run's base, else a three-way merge ({@link threeWay}: `git merge-tree`, or `read-tree -m` on older git); a conflict
- * leaves the session as it was and the run `conflict`) → `landed`, the lease released and the next queued run
+ * leaves the session as it was and the run `conflict`, with both versions on its `merge` card, RN-7) → `landed`, the lease released and the next queued run
  * started.
  *
  * States: `queued` waits for a lease or a slot; `waiting` is a run waiting on a person: a question it asked
  * ({@link RunScheduler.ask}, the agent's `ask_designer`, RN-6) until {@link RunScheduler.answer}; it keeps its lease and
  * its slot, and never goes on past the question; `failed` is a run whose work threw (its `failure` says which step was
- * held back and what the designer may pick, RN-10: the session never moves onto it) or whose lease expired (no
+ * held back and what the designer may pick, RN-10: the session never moves onto it; the held step is kept on
+ * {@link heldStepRef} and the run's files go back to its last good step on disk, so no later run lands it) or whose lease expired (no
  * heartbeat for `leaseTtlMs`); `stopped` was stopped. Commits a run made stay on its ref whatever its end.
  *
  * Heartbeats: a run in this process (`heartbeat: "auto"`, the default) is alive while the scheduler drives it (its
@@ -40,9 +41,9 @@
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { RunQuestionSchema } from "@inspa/protocol";
 import type { NeedsApproval } from "../edit/events.js";
 import { repoPaths } from "../edit/git.js";
@@ -50,9 +51,11 @@ import { RUN_REF_PREFIX } from "../edit/held-runs.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
 import { ACTIVE_RUN_STATES, type RunState } from "./follow-up.js";
 import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "./leases.js";
+import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
 import type { AgentUsage, DrawnMark, MentionRefs } from "./types.js";
 
 export type { RunState } from "./follow-up.js";
+export type { RunMerge, RunMergeVersion } from "./merge-card.js";
 
 /** Runs at once on the main tree (master doc › AG-Runtime › Lease rules › Limits). */
 export const DEFAULT_MAX_RUNS = 3;
@@ -102,10 +105,14 @@ export interface RunRecord {
   question?: RunQuestion;
   /** For `failed` when its work threw: the step held back and the choices. */
   failure?: RunFailure;
+  /** Scheduler only: for `failed` when its work threw, the held-back step's commit on {@link heldStepRef}; absent when it changed nothing. */
+  heldStep?: string;
   /** Scheduler only: why it `failed` or was `stopped`. */
   error?: string;
   /** Why it was `stopped`: `budget` when it reached its ceiling; absent when a person (or the scheduler closing) stopped it. */
   stopReason?: "budget";
+  /** For `conflict`: both versions of the element the run and the session clashed on (RN-7); absent when they could not be read. */
+  merge?: RunMerge;
   /** Scheduler only: ISO times. */
   queuedAt: string;
   startedAt?: string;
@@ -137,7 +144,7 @@ export interface RunFailure {
   triedFix: boolean;
   /** `retry-from-last-good` only when an earlier step was committed. */
   choices: RunFailureChoice[];
-  /** Where the run's committed steps are kept (`refs/inspa/runs/<id>`), when it has any. */
+  /** Where the held step is kept ({@link heldStepRef}, `refs/inspa/held-steps/<id>`), when it changed a file. Its last good step is the run's `head`. */
   ref?: string;
 }
 
@@ -247,6 +254,8 @@ interface Entry {
   /** Ended (or ending): nothing may commit or land any more. */
   over: boolean;
   steps: number;
+  /** The tree of its leased files as they were on disk when it started (on its base): what a failure before its first step puts back. */
+  start?: string;
   /** The question it waits on: its id and how to hand the answer back. */
   pending?: { questionId: string; answer: (a: string) => void; fail: (err: unknown) => void };
   resolve: (r: RunRecord) => void;
@@ -264,7 +273,7 @@ function git(
   cwd: string,
   args: string[],
   opts: { env?: Record<string, string>; input?: string; ok?: number[] } = {},
-): Promise<{ code: number; out: string; err: string }> {
+): Promise<{ code: number; out: string; raw: Buffer; err: string }> {
   return new Promise((done, fail) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", ...args], {
       cwd,
@@ -278,7 +287,8 @@ function git(
     child.stderr?.on("data", (d: Buffer) => err.push(d));
     child.on("error", (e) => fail(new Error(`Could not run git: ${e.message}`)));
     child.on("close", (code) => {
-      const res = { code: code ?? -1, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString().trim() };
+      const raw = Buffer.concat(out);
+      const res = { code: code ?? -1, out: raw.toString(), raw, err: Buffer.concat(err).toString().trim() };
       if ((opts.ok ?? [0]).includes(res.code)) done(res);
       else fail(new Error(`git ${args[0]} failed: ${res.err}`));
     });
@@ -290,6 +300,15 @@ function git(
 }
 
 const text = async (cwd: string, args: string[], opts?: Parameters<typeof git>[2]) => (await git(cwd, args, opts)).out.trim();
+
+/** Where a failed run's held-back step is kept (RN-10): off the run's ref, off the session and off disk. */
+export const HELD_STEP_REF_PREFIX = "refs/inspa/held-steps/";
+
+/** The ref a failed run's held-back step is kept on. */
+export function heldStepRef(id: string): string {
+  if (!ID_RE.test(id)) throw new Error(`Not a run id: ${JSON.stringify(id)}`);
+  return `${HELD_STEP_REF_PREFIX}${id}`;
+}
 
 /** The ref a run's steps are committed on. */
 export function runRef(id: string): string {
@@ -622,6 +641,14 @@ export class RunScheduler {
       const cur = s.checkpoints[s.cur];
       if (!cur) throw new Error("The session has no current checkpoint.");
       run.base = cur.sha;
+      // A hand edit not yet on a checkpoint, or an untracked file, is part of where the run starts.
+      const { top, prefix } = await repoPaths(this.root);
+      e.start = await diskTree(
+        top,
+        cur.sha,
+        run.scope.files.map((f) => prefix + f),
+      );
+      if (e.over) return;
       this.leases.renew(run.id);
       this.changed(e);
 
@@ -648,8 +675,17 @@ export class RunScheduler {
         result = await raceAbort(e.req.work(ctx), e.controller.signal);
       } catch (err) {
         if (e.over) return;
-        // The step it was on is held back: the session stays where it was (RN-10).
-        this.end(e, "failed", { error: errorMessage(err), failure: failureOf(e, err) });
+        // The step it was on is held back (RN-10): the session stays where it was, and so do its files. Its lease is
+        // kept until they are put back, so no other run commits the broken files from disk.
+        let error = errorMessage(err);
+        let heldStep: string | undefined;
+        try {
+          heldStep = await this.holdBack(e);
+        } catch (holdErr) {
+          error += ` Its files could not be put back as they were: ${errorMessage(holdErr)}`;
+        }
+        if (e.over) return;
+        this.end(e, "failed", { error, failure: failureOf(e, err, heldStep), ...(heldStep ? { heldStep } : {}) });
         return;
       }
       if (e.over) return;
@@ -674,18 +710,11 @@ export class RunScheduler {
     this.heartbeat(run.id); // committing is a sign of life: the git work below must not outlast the lease
     const parent = run.head ?? run.base;
     const { top, prefix } = await repoPaths(this.root);
-    const dir = await mkdtemp(join(tmpdir(), "inspa-run-"));
-    const env = { GIT_INDEX_FILE: join(dir, "index") };
-    let tree: string;
-    try {
-      await git(top, ["read-tree", parent], { env });
-      // `--add --remove`: new files join, files the run deleted leave; git-ignored files are taken too (drafts).
-      const paths = run.scope.files.map((f) => prefix + f);
-      await git(top, ["update-index", "--add", "--remove", "-z", "--stdin"], { env, input: paths.join("\0") + "\0" });
-      tree = await text(top, ["write-tree"], { env });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const tree = await diskTree(
+      top,
+      parent,
+      run.scope.files.map((f) => prefix + f),
+    );
     if (e.over) throw new RunEnded(e.run.state);
     if (tree === (await text(top, ["rev-parse", `${parent}^{tree}`]))) return undefined;
     const n = e.steps + 1;
@@ -698,6 +727,43 @@ export class RunScheduler {
     run.head = sha;
     this.heartbeat(run.id);
     this.changed(e);
+    return sha;
+  }
+
+  /**
+   * Hold a failed step back (RN-10): its leased files as they are on disk become a commit on {@link heldStepRef} (on
+   * top of the run's last good step), and the files go back to that last good step: its head, else its base. A file
+   * the last good step does not have is removed. Returns the held step's sha, or nothing when the step changed nothing.
+   */
+  private async holdBack(e: Entry): Promise<string | undefined> {
+    const { run } = e;
+    if (!run.base) return undefined;
+    const parent = run.head ?? run.base;
+    this.leases.renew(run.id); // putting the files back must not outlast the lease
+    const { top, prefix } = await repoPaths(this.root);
+    // The last good step: its head, else the files as they were on disk when it started (never just the checkpoint,
+    // which would undo a hand edit made before the run).
+    const good = run.head ? await text(top, ["rev-parse", `${run.head}^{tree}`]) : (e.start ?? (await text(top, ["rev-parse", `${run.base}^{tree}`])));
+    const tree = await diskTree(
+      top,
+      parent,
+      run.scope.files.map((f) => prefix + f),
+    );
+    if (tree === good) return undefined;
+    const message = `inspa run ${run.id}: step ${e.steps + 1} held back, it failed\n`;
+    const sha = await text(top, ["commit-tree", tree, "-p", parent], { env: IDENTITY, input: message });
+    await git(top, ["update-ref", heldStepRef(run.id), sha]);
+    for (const f of run.scope.files) {
+      const file = join(this.root, f);
+      const was = await git(top, ["cat-file", "blob", `${good}:${prefix}${f}`], { ok: [0, 128] });
+      const now = await readFile(file).catch(() => undefined);
+      if (was.code !== 0) {
+        if (now !== undefined) await rm(file, { force: true });
+      } else if (!now?.equals(was.raw)) {
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, was.raw);
+      }
+    }
     return sha;
   }
 
@@ -738,7 +804,9 @@ export class RunScheduler {
         const m = await threeWay(top, run.base!, tip, run.head);
         if ("conflict" in m) {
           const files = [...new Set(m.conflict)].map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p)).sort();
-          this.end(e, "conflict", { conflict: { files } });
+          // The card is a courtesy: when it cannot be built, the run still ends in conflict, never failed.
+          const merge = await this.mergeCard(e, s, top, prefix, tip, files).catch(() => undefined);
+          this.end(e, "conflict", { conflict: { files }, ...(merge ? { merge } : {}) });
           return;
         }
         sha = await text(top, ["commit-tree", m.tree, "-p", tip, "-p", run.head], { env: IDENTITY, input: `inspa run ${run.id}: land\n` });
@@ -755,6 +823,41 @@ export class RunScheduler {
       return;
     }
     throw new Error(`The session kept moving while the run landed; its steps are on ${runRef(run.id)}.`);
+  }
+
+  /**
+   * The merge card of a run that ended in conflict (RN-7): the element in the run's target file (else the first
+   * file that clashed), as the run has it (`ours`) and as the session has it (`theirs`), with whose change each is.
+   */
+  private async mergeCard(e: Entry, s: Session, top: string, prefix: string, tip: string, files: string[]): Promise<RunMerge | undefined> {
+    const { run } = e;
+    const target = run.targets[0];
+    const file = files.find((f) => target?.startsWith(`${f}:`)) ?? files[0];
+    if (!file || !run.base || !run.head) return undefined;
+    const path = prefix + file;
+    const read = async (sha: string) => {
+      const r = await git(top, ["cat-file", "blob", `${sha}:${path}`], { ok: [0, 128] });
+      return r.code === 0 ? r.out : undefined;
+    };
+    const texts = { base: await read(run.base), ours: await read(run.head), theirs: await read(tip) };
+    const { element, ours, theirs } = mergeSnippets(file, texts, target);
+    // Whose the session's version is: the latest step since the run's base that changed the file. Leases keep other
+    // runs of this scheduler off the run's files, so it is a hand edit, a direct write or an edit made outside it.
+    let by: CheckpointInput["author"];
+    let after = texts.theirs;
+    for (let k = s.cur; k > 0 && s.checkpoints[k]!.sha !== run.base; k--) {
+      const before = await read(s.checkpoints[k - 1]!.sha);
+      if (before !== after) {
+        by = s.checkpoints[k]!.author;
+        break;
+      }
+      after = before;
+    }
+    return {
+      element,
+      ours: { who: whose(run.author.person, "This run's"), runId: run.id, ...ours },
+      theirs: { who: whose(by?.person, by?.agent ? "Another agent's" : "The session's"), ...theirs },
+    };
   }
 }
 
@@ -795,12 +898,26 @@ async function threeWay(top: string, base: string, ours: string, theirs: string)
   }
 }
 
+/** `parent`'s tree with `paths` (repo-relative) as they are on disk, written to the object store; its sha. */
+async function diskTree(top: string, parent: string, paths: string[]): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "inspa-run-"));
+  const env = { GIT_INDEX_FILE: join(dir, "index") };
+  try {
+    await git(top, ["read-tree", parent], { env });
+    // `--add --remove`: new files join, files the run deleted leave; git-ignored files are taken too (drafts).
+    await git(top, ["update-index", "--add", "--remove", "-z", "--stdin"], { env, input: paths.join("\0") + "\0" });
+    return await text(top, ["write-tree"], { env });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
 /** The failure card of a run whose work threw: the step after its last commit, and what the designer may pick. */
-function failureOf(e: Entry, err: unknown): RunFailure {
+function failureOf(e: Entry, err: unknown, heldStep?: string): RunFailure {
   const message = errorMessage(err).trim().slice(0, 2000) || "The agent's step failed.";
   const kind = err instanceof Error && err.name && err.name !== "Error" ? err.name : undefined;
   return {
@@ -808,7 +925,7 @@ function failureOf(e: Entry, err: unknown): RunFailure {
     error: { ...(kind ? { kind } : {}), message },
     triedFix: false,
     choices: e.steps > 0 ? ["fix", "undo-step", "retry-from-last-good"] : ["fix", "undo-step"],
-    ...(e.run.head ? { ref: runRef(e.run.id) } : {}),
+    ...(heldStep ? { ref: heldStepRef(e.run.id) } : {}),
   };
 }
 

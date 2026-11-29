@@ -9,29 +9,37 @@
  * the selection ring and the headers the same size on screen at any zoom. Only the zoom readout renders on a camera
  * change, and only when its rounded percentage does.
  *
- * Input (docs/polish.md, "Wheel/pinch zoom: camera about the pointer, direct"): the wheel pans, ⌘/Ctrl + wheel or a
- * pinch zooms about the pointer; Space-drag, a middle-button drag or a drag on the empty canvas pans; ⇧1 fits every
- * frame, ⌘/Ctrl + = and − zoom, ⌘/Ctrl + 0 goes to 100%. A press on a frame selects it, on the canvas clears the
- * selection, and so does Escape. Frames are shielded in this slice: the pointer and the wheel reach the canvas, not
- * the app inside (picking inside a frame comes with the inspector).
+ * Input (master doc › E03 Canvas, SH-1 and SH-2; docs/polish.md, "Wheel/pinch zoom: camera about the pointer,
+ * direct"): the wheel pans, ⌘/Ctrl + wheel or a pinch (a ⌘-wheel in Chromium, gesture events in WebKit) zooms about
+ * the pointer, 4% to 400%; Space-drag and a
+ * middle-button drag pan. ⌘/Ctrl + = and − step through the presets (camera.ts), ⌘/Ctrl + 0 goes to 100%, ⇧1 fits
+ * every frame, ⇧2 the selection, and F flies to the selected frame on spring.camera. Past the soft bounds (the
+ * content box plus one window) the camera eases back once the pan ends. Any input stops a flight or an ease where it
+ * is; reduced motion makes both a jump.
+ *
+ * On the empty canvas (SH-1): a click clears the selection (so does Escape), a drag marquee-selects the frames it
+ * touches, a double-click does nothing, and a right-click opens the canvas menu. A press on a frame selects it. Frames
+ * are shielded in this slice: the pointer and the wheel reach the canvas, not the app inside (picking inside a frame
+ * comes with the inspector).
+ *
+ * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
-import { memo, useCallback, useEffect, useRef } from "react";
-import { arrowBetween, chromeScale, fitCamera, zoomAt, type Camera, type Frame } from "./doc.js";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { arrowBetween, chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
-import { useDoc, useView, useViewApi } from "./stores.js";
+import { useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
+import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
+import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
+import { isTextField } from "./keys.js";
+import { CanvasMenu } from "./CanvasMenu.js";
 
-/** One step of ⌘= / ⌘−. */
-const ZOOM_STEP = 1.25;
-/** The dots of the canvas, every 20 canvas px at 100%; never closer than this on screen. */
-const GRID = 20;
-const MIN_GRID = 10;
-/** A press that moves less than this is a click (select), not a pan. */
+/** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
@@ -39,10 +47,37 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
+  const project = useSession((s) => s.project);
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  const marquee = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // The frames as the input handlers read them (the marquee, ⇧2, F, the soft bounds), without re-binding per change.
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
+  // Whether the person has moved the camera since the editor opened: a saved camera is restored only before that.
+  const touched = useRef(false);
+  const wasTouched = useCallback(() => touched.current, []);
 
   useCameraWriter(view, root, world);
+  useCameraMemory(view, project, wasTouched);
+  const motion = useMemo(
+    () =>
+      createCameraMotion(
+        view,
+        () => ({ w: root.current?.clientWidth ?? 0, h: root.current?.clientHeight ?? 0 }),
+        () => frameBounds(framesRef.current),
+        (flying) => {
+          const el = root.current;
+          if (!el) return;
+          if (flying) el.dataset.flying = "";
+          else delete el.dataset.flying;
+        },
+      ),
+    [view],
+  );
+  useEffect(() => () => motion.stop(), [motion]);
   // Level of detail (SH-3, lod.ts): which frames are blocks, snapshots or live, from the camera subscription.
   const lod = useLevelOfDetail(root, snapshots);
 
@@ -51,6 +86,16 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     if (!el) return;
     view.getState().setCamera(fitCamera(frames, el.clientWidth, el.clientHeight));
   }, [frames, view]);
+  // The person moved the camera from an island (the navigator, its zoom menu, the minimap) or the canvas menu: that
+  // is input, so it stops a flight or an ease where it is (SH-2), and a saved camera is no longer restored over it.
+  const personInput = useCallback(() => {
+    motion.stop();
+    touched.current = true;
+  }, [motion]);
+  const personFit = useCallback(() => {
+    personInput();
+    fit();
+  }, [personInput, fit]);
 
   // The frames' first arrival fits them in the window, once: after that the camera is the person's.
   useEffect(() => {
@@ -58,12 +103,14 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     fit();
   }, [loaded, frames, fit, view]);
 
-  useCanvasInput(view, root, fit);
+  useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: setMenu });
   useCanvasArrival(root);
 
   const byId = new Map(frames.map((f) => [f.id, f]));
   return (
     <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas">
+      <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
+      {menu && <CanvasMenu x={menu.x} y={menu.y} onFit={personFit} onClose={closeMenu} />}
       <div ref={world} className="ed-world" data-testid="editor-world">
         {arrows.map((a) => {
           const from = byId.get(a.from);
@@ -98,14 +145,14 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       </div>
       <OverlayLayer />
       <EmptyCanvas />
-      <Navigator onFit={fit} canvas={root} />
+      <Navigator onFit={personFit} onInput={personInput} canvas={root} />
     </div>
   );
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
 const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
-  const selected = useView((s) => s.selected === f.id);
+  const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
   return (
     <div
       className="ed-fr"
@@ -145,10 +192,13 @@ function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement |
       r.style.setProperty("--k-zoom", String(zoom));
       r.style.setProperty("--ed-px", `${1 / zoom}px`);
       r.style.setProperty("--ed-chrome", String(chromeScale(zoom)));
-      let g = GRID * zoom;
-      while (g < MIN_GRID) g *= 2;
-      r.style.backgroundSize = `${g}px ${g}px`;
-      r.style.backgroundPosition = `${x}px ${y}px`;
+      // The grid (SH-1): every 20 canvas px from 50%, every 40 from 25% to 50%, none below 25%.
+      const g = gridSpacing(zoom);
+      r.dataset.grid = g ? String(g) : "none";
+      if (g) {
+        r.style.backgroundSize = `${g * zoom}px ${g * zoom}px`;
+        r.style.backgroundPosition = `${x}px ${y}px`;
+      }
     };
     write();
     let last = view.getState().camera;
@@ -164,52 +214,93 @@ function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement |
   }, [view, root, world]);
 }
 
-function isTyping(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
-}
-
-/** The controls Space presses (a button, a menu item...): the canvas never takes that press from them. */
+/**
+ * The controls Space presses (a button, a menu item, a checkbox...): the canvas never takes that press from them. A
+ * text field never gets this far: it owns the keyboard (keys.ts `isTextField`, SY-1).
+ */
 const CONTROL =
-  "button, a[href], summary, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio]";
+  "button, a[href], summary, input, select, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio]";
 
 function isControl(t: EventTarget | null): boolean {
   return typeof Element !== "undefined" && t instanceof Element && !!t.closest(CONTROL);
 }
 
-/** Wheel, pinch, drag and the camera keys on the canvas. */
-function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | null>, fit: () => void) {
+/** The keys that are only ever held with another one: pressing one alone is not input that stops a flight. */
+const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "CapsLock", "Fn", "OS"]);
+
+interface CanvasInput {
+  view: ViewStore;
+  root: React.RefObject<HTMLDivElement | null>;
+  marquee: React.RefObject<HTMLDivElement | null>;
+  frames: React.RefObject<readonly Frame[]>;
+  fit: () => void;
+  motion: CameraMotion;
+  /** Set once the person moves the camera (a saved camera is restored only before that). */
+  touched: React.RefObject<boolean>;
+  openMenu: (at: { x: number; y: number }) => void;
+}
+
+/** Wheel, pinch, drag, the marquee, the canvas menu and the camera keys on the canvas. */
+function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, openMenu }: CanvasInput) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
     const cam = () => view.getState().camera;
-    const set = (c: Camera) => view.getState().setCamera(c);
+    const set = (c: Camera) => {
+      touched.current = true;
+      view.getState().setCamera(c);
+    };
+    const local = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
     let space = false;
     // Space went down on a focused control (it stays the control's: the browser presses it on keyup), and whether a
     // Space-drag has panned since, in which case the keyup is the canvas's and the control must not fire.
     let spaceOnControl = false;
     let spacePanned = false;
 
-    // Not passive: ⌘/Ctrl + wheel (and a pinch, which the browser sends as one) must not zoom the page.
+    // WebKit's pinch (Safari, and Tauri on macOS) comes as gesture events, not as a ⌘-wheel.
+    const pinch = listenPinch(el, {
+      zoomBy: (factor, clientX, clientY) => {
+        const p = local({ clientX, clientY });
+        set(zoomAt(cam(), factor, p.x, p.y));
+      },
+      stop: () => motion.stop(),
+      settleSoon: () => motion.settleSoon(),
+    });
+
+    // Not passive: ⌘/Ctrl + wheel (and a pinch, which Chromium and Firefox send as one) must not zoom the page.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      motion.stop();
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1;
       const dx = e.deltaX * unit;
       const dy = e.deltaY * unit;
       const c = cam();
       if (e.ctrlKey || e.metaKey) {
-        const r = el.getBoundingClientRect();
-        set(zoomAt(c, Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01), e.clientX - r.left, e.clientY - r.top));
+        // A WebKit pinch is zoomed by its gesture events; a ⌘-wheel during one would zoom it twice.
+        if (pinch.active()) return;
+        const p = local(e);
+        set(zoomAt(c, Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01), p.x, p.y));
       } else {
         set({ ...c, x: c.x - dx, y: c.y - dy });
       }
+      // Once the wheel (and a trackpad's momentum) is still, back inside the soft bounds.
+      motion.settleSoon();
     };
 
-    // A pan in progress: where it started, and whether it has moved past a click yet.
-    let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; clears: boolean } | null = null;
+    // A pan or a marquee in progress: where it started, and whether it has moved past a click yet.
+    let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; mode: "pan" | "marquee" } | null = null;
+    const hideMarquee = () => {
+      const m = marquee.current;
+      if (m) m.hidden = true;
+    };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
       if (!t || t.closest(".ed-isl, .ed-pop, button, a, input, textarea")) return;
+      // Any input stops a flight where it is.
+      motion.stop();
       const frame = t.closest<HTMLElement>("[data-frame]")?.dataset.frame ?? null;
       // jsdom sends pointer events without a button; a browser always says which.
       const button = e.button ?? 0;
@@ -221,14 +312,16 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
       if (button !== 0 && button !== 1) return;
       e.preventDefault();
       if (space) spacePanned = true;
-      // A plain press on the empty canvas that does not move clears the selection; Space and the middle button only pan.
-      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, clears: button === 0 && !space && !frame };
+      // Space and the middle button pan; a plain press on the empty canvas is a marquee (the Select tool), which
+      // clears the selection when it does not move.
+      const mode = button === 0 && !space ? "marquee" : "pan";
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, mode };
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
-        // No such pointer (a synthetic event): the pan still follows moves over the canvas.
+        // No such pointer (a synthetic event): the drag still follows moves over the canvas.
       }
-      el.dataset.panning = "";
+      if (mode === "pan") el.dataset.panning = "";
     };
     const onMove = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return;
@@ -236,22 +329,57 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
       const dy = e.clientY - drag.sy;
       if (!drag.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
       drag.moved = true;
-      set({ ...drag.cam, x: drag.cam.x + dx, y: drag.cam.y + dy });
+      if (drag.mode === "pan") {
+        set({ ...drag.cam, x: drag.cam.x + dx, y: drag.cam.y + dy });
+        return;
+      }
+      // The marquee, in canvas-element px, drawn outside React; the frames it touches are selected as it goes.
+      const a = local({ clientX: drag.sx, clientY: drag.sy });
+      const b = local(e);
+      const m = marquee.current;
+      if (m) {
+        m.hidden = false;
+        m.style.transform = `translate(${Math.min(a.x, b.x)}px, ${Math.min(a.y, b.y)}px)`;
+        m.style.width = `${Math.abs(b.x - a.x)}px`;
+        m.style.height = `${Math.abs(b.y - a.y)}px`;
+      }
+      const c = cam();
+      const p = toCanvas(c, a.x, a.y);
+      const q = toCanvas(c, b.x, b.y);
+      view.getState().selectMany(boxesInMarquee(frames.current, p.x, p.y, q.x, q.y));
     };
     const onUp = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return;
-      if (!drag.moved && drag.clears) view.getState().select(null);
+      const { moved, mode } = drag;
+      if (!moved && mode === "marquee") view.getState().select(null);
       drag = null;
+      hideMarquee();
       delete el.dataset.panning;
       try {
         el.releasePointerCapture(e.pointerId);
       } catch {
         // Not captured.
       }
+      // A pan past the soft bounds eases back once it is let go.
+      if (moved && mode === "pan") motion.settle();
+    };
+
+    // Double-click on the canvas: nothing (SH-1, "No accidental frames or notes").
+    const onDblClick = (e: MouseEvent) => e.preventDefault();
+
+    // Right-click on the empty canvas: the canvas menu at the pointer. A frame's own menu comes with its slice.
+    const onContextMenu = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (!t || t.closest(".ed-isl, .ed-pop, [data-frame]")) return;
+      e.preventDefault();
+      motion.stop();
+      openMenu(local(e));
     };
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isTyping(e.target)) return;
+      if (e.defaultPrevented || isTextField(e.target)) return;
+      // Any input stops a flight where it is (a modifier alone is not input yet).
+      if (!MODIFIER_KEYS.has(e.key)) motion.stop();
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === " " && !mod) {
         if (!space) {
@@ -265,19 +393,43 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
         if (!spaceOnControl) e.preventDefault();
         return;
       }
-      const centre = (c: Camera, f: number) => zoomAt(c, f, el.clientWidth / 2, el.clientHeight / 2);
-      if (e.shiftKey && !mod && (e.code === "Digit1" || e.key === "!")) {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      const selectedFrames = () => {
+        const ids = new Set(view.getState().selection);
+        const one = view.getState().selected;
+        if (one) ids.add(one);
+        return frames.current.filter((f) => ids.has(f.id));
+      };
+      if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit1" || e.key === "!")) {
         e.preventDefault();
+        touched.current = true;
         fit();
-      } else if (mod && (e.key === "=" || e.key === "+")) {
+      } else if (e.shiftKey && !mod && !e.altKey && (e.code === "Digit2" || e.key === "@")) {
+        // ⇧2: zoom to the selection; nothing selected, nothing to do.
         e.preventDefault();
-        set(centre(cam(), ZOOM_STEP));
-      } else if (mod && (e.key === "-" || e.key === "_")) {
+        const sel = selectedFrames();
+        if (sel.length) set(fitCamera(sel, w, h));
+      } else if (mod && !e.altKey && (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd")) {
         e.preventDefault();
-        set(centre(cam(), 1 / ZOOM_STEP));
-      } else if (mod && e.key === "0") {
+        set(stepCamera(cam(), 1, w / 2, h / 2));
+        motion.settle();
+      } else if (mod && !e.altKey && (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract")) {
         e.preventDefault();
-        set(centre(cam(), 1 / cam().zoom));
+        set(stepCamera(cam(), -1, w / 2, h / 2));
+        motion.settle();
+      } else if (mod && !e.altKey && !e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0")) {
+        e.preventDefault();
+        set(zoomCameraTo(cam(), 1, w / 2, h / 2));
+        motion.settle();
+      } else if (!mod && !e.altKey && !e.shiftKey && !e.repeat && (e.code === "KeyF" || e.key === "f" || e.key === "F")) {
+        // F: fly to the selected frame (SH-2); with nothing selected, nothing happens.
+        const id = view.getState().selected;
+        const frame = id ? frames.current.find((f) => f.id === id) : undefined;
+        if (!frame) return;
+        e.preventDefault();
+        touched.current = true;
+        motion.fly(fitCamera([frame], w, h));
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selected) {
         view.getState().select(null);
       }
@@ -299,18 +451,23 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointercancel", onUp);
+    el.addEventListener("dblclick", onDblClick);
+    el.addEventListener("contextmenu", onContextMenu);
     document.addEventListener("keydown", onKey);
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
+      pinch.detach();
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("dblclick", onDblClick);
+      el.removeEventListener("contextmenu", onContextMenu);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [view, root, fit]);
+  }, [view, root, marquee, frames, fit, motion, touched, openMenu]);
 }

@@ -1,5 +1,6 @@
 // Affected-only CI (#526): the map selects what the ticket promises; the projects map is computed, not committed (#680).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
@@ -11,8 +12,10 @@ import {
   computeProjects,
   configProjects,
   describe,
+  editorKitSheets,
   globToRegExp,
   kebab,
+  loadHandWritten,
   loadMap,
   select,
   workspaceTests,
@@ -77,7 +80,15 @@ group("e2e/affected.mjs", () => {
   it("maps every Playwright project, and every manual glob names a real file", () => {
     const map = loadMap();
     expect(Object.keys(map.projects)).toEqual(configProjects().map((p) => p.name));
-    for (const p of [...map.always, ...Object.keys(map.manual)]) expect(Object.keys(map.projects)).toContain(p);
+    for (const p of [...map.always, ...Object.keys(map.manual)]) {
+      // A glob key (`editor-*`, #514) names at least one project; a plain key is one.
+      if (/[*?]/.test(p))
+        expect(
+          Object.keys(map.projects).some((n) => globToRegExp(p).test(n)),
+          p,
+        ).toBe(true);
+      else expect(Object.keys(map.projects)).toContain(p);
+    }
     for (const globs of Object.values(map.manual)) for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
   });
 
@@ -202,6 +213,83 @@ group("e2e/affected.mjs", () => {
       const plan = ciPlan([f]);
       expect(plan.all, f).toBe(false);
       expect(plan.projects, f).toEqual(expect.arrayContaining(["editor-islands", "editor-shell"]));
+    }
+  });
+
+  it("ci plan: an @inspa/kit change runs every editor-* spec, not the whole suite; its shared sheets run it all (#514)", () => {
+    // Computed, not listed: a new editor-* spec is selected with no edit to affected.json.
+    const editorSpecs = configProjects()
+      .map((p) => p.name)
+      .filter((n) => n.startsWith("editor-"));
+    expect(editorSpecs).toEqual(expect.arrayContaining(["editor-shell", "editor-islands", "editor-lod", "editor-navigator", "editor-theme"]));
+    // Which kit sheets run everything is derived from the editor's imports (editorKitSheets), so the kit files that
+    // run only the editor specs are picked the same way: the test stays green when the editor imports a new sheet.
+    const editorSheets = editorKitSheets();
+    const kitOnly = ["runs.css", "bar.css", "frames.css", "tokens-dark.css", "composer.css", "inspector.css", "reorder.css"]
+      .map((s) => `packages/kit/${s}`)
+      .filter((f) => !editorSheets.includes(f));
+    expect(kitOnly.length).toBeGreaterThan(0);
+    for (const f of [...kitOnly, "packages/kit/motion.js", "packages/kit/reorder.d.ts", "packages/kit/fidelity.js"]) {
+      const sel = select([f]);
+      expect(sel.all, f).toBe(false);
+      expect(sel.unmapped, f).toEqual([]);
+      // fidelity.spec.ts reads kit sheets (tokens-dark.css, shell.css, frames.css) from disk: every kit file runs it.
+      expect(sel.projects.sort(), f).toEqual(["edit-loop", "fidelity", "full-loop", ...editorSpecs].sort());
+      const plan = ciPlan([f]);
+      expect(plan.all, f).toBe(false);
+      expect(plan.shards, f).toBeLessThan(CI_SHARDS);
+      expect(plan.projects, f).toEqual(expect.arrayContaining(editorSpecs));
+    }
+    // The old shell and the overlay import tokens, fonts and canvas.css (packages/ui/src/tokens.css, canvas-kit.css,
+    // overlay/src/kit-css.ts); the sheets the editor imports reach the old shell's built CSS through the @inspa/editor
+    // root (BlastRadiusStrip.tsx imports it); kit's exports resolve them all: every spec.
+    for (const f of ["packages/kit/tokens.css", "packages/kit/fonts.css", "packages/kit/canvas.css", "packages/kit/package.json", ...editorSheets]) {
+      expect(select([f]).all, f).toBe(true);
+      expect(ciPlan([f]).all, f).toBe(true);
+    }
+  });
+
+  it("the kit sheets @inspa/editor imports are found in its sources: packages/ui imports the editor root (#514)", () => {
+    // A regression in the scan would quietly stop these running everything; the editor imports them today
+    // (Editor.tsx, FrameBody.tsx), and tokens.css @imports fonts.css.
+    expect(editorKitSheets()).toEqual(
+      expect.arrayContaining(["packages/kit/tokens.css", "packages/kit/fonts.css", "packages/kit/islands.css", "packages/kit/canvas.css"]),
+    );
+  });
+
+  it("a kit sheet the editor starts importing runs everything with no edit to affected.json (#514)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "inspa-affected-"));
+    try {
+      const src = join(dir, "src");
+      const kit = join(dir, "kit");
+      mkdirSync(join(src, "panels"), { recursive: true });
+      mkdirSync(kit);
+      writeFileSync(
+        join(src, "Editor.tsx"),
+        [
+          "// Lays out @inspa/kit/composer.css's rows (a comment, not an import)",
+          'import "@inspa/kit/bar.css";',
+          "import {",
+          "  a,",
+          '} from "@inspa/kit/runs.css";',
+          'const lazy = () => "@inspa/kit/inspector.css";',
+        ].join("\n"),
+      );
+      writeFileSync(join(src, "panels", "panel.css"), '@import "@inspa/kit/menu.css";\n/* @import "@inspa/kit/surfaces.css"; */\n');
+      writeFileSync(join(src, "Editor.test.tsx"), 'import "@inspa/kit/frames.css";\n');
+      writeFileSync(join(kit, "menu.css"), '@import "./shell.css";\n');
+      writeFileSync(join(kit, "shell.css"), '@import url("@inspa/kit/rail.css");\n');
+      writeFileSync(join(kit, "rail.css"), '@import "./shell.css";\n');
+      const sheets = editorKitSheets(src, kit);
+      expect(sheets).toEqual(["bar.css", "menu.css", "rail.css", "runs.css", "shell.css"].map((s) => `packages/kit/${s}`));
+      const map = loadMap();
+      const withFixture = { ...map, shared: [...loadHandWritten().shared, ...sheets] };
+      expect(select(["packages/kit/bar.css"], withFixture).all).toBe(true);
+      expect(select(["packages/kit/rail.css"], withFixture).all).toBe(true);
+      expect(select(["packages/kit/composer.css"], withFixture).all).toBe(false);
+      expect(select(["packages/kit/frames.css"], withFixture).all).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

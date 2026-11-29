@@ -281,3 +281,20 @@ describe("canvas frames (#312, part 2)", () => {
     await waitFor(() => expect(screen.getByTestId("editor-canvas-empty")).toBeTruthy());
   });
 });
+
+describe("inspector (#545)", () => {
+  it("reads the project's breakpoints once for the scope chip; a refusal leaves the chip on its default screens", async () => {
+    const getBreakpoints = vi.fn(async () => ({ breakpoints: [{ width: 900, query: "min-width" as const, file: "src/app.css" }], rule: null }));
+    mount({ api: { ...canvasApi(), getBreakpoints } as unknown as InspaApi });
+    await waitFor(() => expect(getBreakpoints).toHaveBeenCalledWith(""));
+    expect(getBreakpoints).toHaveBeenCalledTimes(1);
+    cleanup();
+    const refused = vi.fn(async () => Promise.reject(new Error("409")));
+    mount({ api: { ...canvasApi(), getBreakpoints: refused } as unknown as InspaApi });
+    await waitFor(() => expect(refused).toHaveBeenCalled());
+    // A press on a frame opens the inspector on the Frame (no scope chip there), with nothing thrown.
+    const frame = await screen.findByRole("group", { name: "Dashboard, /" });
+    fireEvent.pointerDown(frame, { button: 0, pointerId: 1 });
+    expect(screen.getByTestId("editor-inspector").dataset.context).toBe("frame");
+  });
+});

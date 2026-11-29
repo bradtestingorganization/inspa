@@ -5,7 +5,7 @@
  * the component and swaps the markup as one step, Discard removes it.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -76,7 +76,14 @@ describe("component proposals API", () => {
     const body = (await res.json()) as { ok: boolean; proposal: Record<string, unknown>; files: string[]; step?: number };
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body).toMatchObject({ ok: true, files: [PROPOSAL], step: 1 });
-    expect(body.proposal).toMatchObject({ name: "StatusCell", from: cell(), target: NEW, route: "/__inspa/proposal/StatusCell", props: ["inv"], variants: ["Default"] });
+    expect(body.proposal).toMatchObject({
+      name: "StatusCell",
+      from: cell(),
+      target: NEW,
+      route: "/__inspa/proposal/StatusCell",
+      props: ["inv"],
+      variants: ["Default"],
+    });
     // Nothing in the app changed: the proposal is a draft, the only new files (#28).
     expect(read(TABLE)).toBe(original);
     expect(existsSync(join(dir, NEW))).toBe(false);
@@ -103,7 +110,9 @@ describe("component proposals API", () => {
     expect(read(NEW)).toContain('data-inspa-edit="a"'); // the iterated proposal is what lands
     expect(read(NEW)).not.toContain("proposalVariants");
     expect(existsSync(join(dir, PROPOSAL))).toBe(false);
-    expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false); // its emptied draft folder goes too
+    // Its draft folder keeps only the intent record, marked as promoted (#564: marked, not deleted).
+    expect(readdirSync(join(dir, "inspa/drafts/status-cell"))).toEqual(["intent.md"]);
+    expect(read("inspa/drafts/status-cell/intent.md")).toMatch(/^status: proposal$/m);
     expect(tasks).toHaveLength(1); // Promote itself runs no agent
     // The promote step lists the app files only.
     const s = (await (await get("/api/session")).json()) as { session: { steps: Array<{ kind: string; files?: string[]; prompt?: string }> } };
@@ -126,10 +135,22 @@ describe("component proposals API", () => {
     expect(git("status", "--porcelain")).toBe("?? inspa/\n");
   });
 
+  it("undo of Make component takes its intent record too, so the same name can be proposed again (#564)", async () => {
+    expect((await post("/api/proposals", { src: cell(), name: "StatusCell" })).status).toBe(200);
+    expect(existsSync(join(dir, "inspa/drafts/status-cell/intent.md"))).toBe(true);
+    expect((await post("/api/undo")).status).toBe(200);
+    expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false);
+    expect((await post("/api/proposals", { src: cell(), name: "StatusCell" })).status).toBe(200);
+  });
+
   it("rename, refusals and bad requests", async () => {
     await post("/api/proposals", { src: cell(), name: "StatusCell" });
     const r = await post("/api/proposals/rename", { name: "StatusCell", to: "PillCell" });
-    expect(((await r.json()) as { proposal: { name: string; target: string } }).proposal).toMatchObject({ name: "PillCell", target: "src/components/PillCell.tsx", proposalFile: "inspa/drafts/pill-cell/PillCell.tsx" });
+    expect(((await r.json()) as { proposal: { name: string; target: string } }).proposal).toMatchObject({
+      name: "PillCell",
+      target: "src/components/PillCell.tsx",
+      proposalFile: "inspa/drafts/pill-cell/PillCell.tsx",
+    });
     expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false);
     expect(await (await post("/api/proposals", { src: cell(), name: "StatusPill" })).json()).toMatchObject({ ok: false, reason: "exists" });
     expect(await (await post("/api/proposals", { src: cell(), name: "cell" })).json()).toMatchObject({ ok: false, reason: "invalid-name" });

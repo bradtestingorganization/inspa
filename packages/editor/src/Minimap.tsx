@@ -30,11 +30,14 @@ export function Minimap({
   canvas,
   views = NO_VIEWS,
   hidden = false,
+  onInput,
 }: {
   canvas: RefObject<HTMLDivElement | null>;
   views?: readonly MapView[];
   /** ⌘\ hid all chrome: the map stays open, but slides away with the islands and takes no input. */
   hidden?: boolean;
+  /** A press on the map, before it moves the camera: the canvas stops a flight or an ease where it is (SH-2). */
+  onInput?: () => void;
 }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
@@ -42,6 +45,9 @@ export function Minimap({
   const fit = useMemo(() => mapFit(frames), [frames]);
   const area = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLSpanElement>(null);
+  // Read through a ref, so a new callback never re-binds the pointer listeners (and drops a drag) mid-drag.
+  const input = useRef(onInput);
+  input.current = onInput;
 
   // Your view box, written outside React: on every camera change and when the window resizes.
   useEffect(() => {
@@ -120,6 +126,8 @@ export function Minimap({
     const onDown = (e: PointerEvent) => {
       if ((e.button ?? 0) !== 0) return;
       e.preventDefault();
+      // A press on the map is input: a flight or an ease back stops here, so neither pulls the camera off the map's.
+      input.current?.();
       const p = local(e);
       // Off the view box: jump there at once, and a drag goes on from there. On it: a drag moves it, and a press that
       // doesn't move still jumps (zoomed out, the view box can cover the whole map).
