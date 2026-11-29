@@ -23,8 +23,8 @@
 
 import { z } from "zod";
 import { AgentUsageSchema } from "./commands/agent-edit.js";
-import { RunAuthorSchema, RunIdRefSchema, RunStateSchema } from "./commands/run-follow-up.js";
-import { NeedsApprovalSchema } from "./commands/runs.js";
+import { RunAuthorSchema, RunStateSchema } from "./run.js";
+import { NeedsApprovalSchema, RunIdSchema } from "./commands/runs.js";
 
 /** The most plan steps a run shows (core's planner keeps at most 12). */
 export const MAX_RUN_PLAN_STEPS = 12;
@@ -69,7 +69,7 @@ export const RunPartsSchema = z
 /** What a queued run waits for: who holds the lease (`Maya`, `Claude Code`) and on what (`StatusPill`). */
 export const RunWaitSchema = z.object({
   /** The run that holds it, when it is a run. */
-  runId: RunIdRefSchema.optional(),
+  runId: RunIdSchema.optional(),
   holder: LineSchema,
   scope: LineSchema,
 });
@@ -81,11 +81,11 @@ export const RunSpendSchema = z.object({
 });
 
 const RunEventBase = {
-  runId: RunIdRefSchema,
+  runId: RunIdSchema,
   /** ISO timestamp. */
   at: z.string().min(1),
   /** A follow-up (#197): the run it follows. */
-  parentRunId: RunIdRefSchema.optional(),
+  parentRunId: RunIdSchema.optional(),
 };
 
 export const RunCreatedEventSchema = z.object({
@@ -144,8 +144,8 @@ export const RUN_EVENT_TYPES = ["run.created", "run.state", "run.progress", "run
 
 /** One run as its card and the inspector show it: the fold of its events. */
 export const RunCardSchema = z.object({
-  id: RunIdRefSchema,
-  parentRunId: RunIdRefSchema.optional(),
+  id: RunIdSchema,
+  parentRunId: RunIdSchema.optional(),
   prompt: z.string(),
   headline: LineSchema.optional(),
   author: RunAuthorSchema,
