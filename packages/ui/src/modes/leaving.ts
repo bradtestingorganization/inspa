@@ -15,6 +15,8 @@ export interface LeavingCopy {
   title(count: number): string;
   /** The heading once it is done. */
   doneTitle(outcome: LeavingOutcome): string;
+  /** The sticker on a result whose pull request opened. */
+  sticker: string;
   /** The line under the heading: what sending does. */
   note: string;
   /** The send button, and its label while sending. */
@@ -29,6 +31,7 @@ const COPY: Readonly<Record<DepthFlags["leaving"], LeavingCopy>> = {
     dialogLabel: "Make it real",
     title: (n) => `Make ${changes(n)} real`,
     doneTitle: (o) => (o === "pr" ? "Sent for review" : o === "pushed" ? "One click left" : "Almost there"),
+    sticker: "Sent",
     note: "A developer gets every ticked change to review and build. Your screens and this session stay as they are.",
     submit: "Make it real",
     pending: "Sending…",
@@ -37,6 +40,7 @@ const COPY: Readonly<Record<DepthFlags["leaving"], LeavingCopy>> = {
     dialogLabel: "Hand off this session",
     title: (n) => `Hand off ${changes(n)}`,
     doneTitle: (o) => (o === "pushed" ? "Branch pushed" : "Handed off"),
+    sticker: "Handed off",
     note: "One branch and a draft PR with every ticked step. Your files and the session stay as they are.",
     submit: "Hand off",
     pending: "Handing off…",

@@ -1,0 +1,164 @@
+/*
+ * inspa editor islands (#313): the surfaces of the E00 editor overhaul, from the master doc's project/editor.css
+ * (Canvas screens › E00 Editor overhaul). The canvas is the whole window; chrome floats over it.
+ *
+ *   .e-isl          an island: 12 px radius, sh-2, a row of controls; .e-tl / .e-tr pin it 12 px from the top corners
+ *   .e-mark .e-name .e-sep .e-live     the project island's mark, names, divider and Running pill
+ *   .e-panel        a floating panel under the islands; .e-panel--l the Screens panel (240), .e-panel--r the inspector (288)
+ *   .e-ph .e-sec .e-sec-t .e-kv        the panel's header, sections, section titles (.n a count) and key-value grid
+ *   .e-row          a 30 px list row (.r a mono value on the right); .e-row--on the current one, .e-row--sel the selected
+ *   .e-thumb .e-search .e-pills .e-pill   a row's screen thumbnail, the panel search field, state filter pills
+ *   .e-scrim        the scrim behind a sheet; .e-sheet the one modal surface (hand-off, connections, settings)
+ *   .e-sheet-h      the sheet's header with its h2
+ *
+ * State, set by script (Base UI sets the last two itself on Dialog's Backdrop and Popup):
+ *   [data-hidden]          Tab hid the islands: they slide 8 px toward their edge and fade, and take no input
+ *   [data-starting-style]  just mounted: drawn from the hidden pose, then slide in
+ *   [data-ending-style]    unmounting: slide out to the hidden pose
+ *
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
+ * Motion (docs/polish.md): islands and panels slide in 140 ms (--dur-2) ease-out and leave 80 ms ease-exit; a sheet
+ * rises 8 px and fades in 220 ms (--dur-3), closes in 140 ms, its scrim fades with it. Only transform and opacity
+ * move, inside prefers-reduced-motion: no-preference; reduced motion shows and hides at once.
+ */
+
+/* Islands: the only chrome */
+.e-isl {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-4);
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  white-space: nowrap;
+  --e-from: translateY(-8px);
+}
+.e-tl { left: 12px; top: 12px; }
+.e-tr { right: 12px; top: 12px; }
+.e-mark { width: 28px; height: 28px; border-radius: var(--r-3); display: inline-flex; align-items: center; justify-content: center; }
+.e-mark img, .e-mark svg { width: 22px; height: 22px; }
+.e-name { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: var(--fs-ui); color: var(--muted); }
+.e-name b { color: var(--ink); font-weight: var(--fw-semibold); }
+.e-sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+.e-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--live) 10%, transparent);
+  color: var(--live-text);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+}
+
+/* Floating panels: under the islands, 12 px from the side */
+.e-panel {
+  position: absolute;
+  top: 64px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-4);
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  overflow: hidden;
+}
+.e-panel--l { left: 12px; width: 240px; --e-from: translateX(-8px); }
+.e-panel--r { right: 12px; width: 288px; --e-from: translateX(8px); }
+.e-ph { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; }
+.e-ph b { font-size: var(--fs-small); font-weight: var(--fw-semibold); flex: 1; }
+.e-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px var(--pad-panel); border-top: 1px solid var(--line); }
+.e-sec-t { display: flex; align-items: center; gap: 6px; font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.e-sec-t .n { margin-left: auto; color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.e-kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); row-gap: 7px; column-gap: 8px; font-size: var(--fs-small); align-items: center; }
+.e-kv > .k { color: var(--muted); }
+.e-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control);
+  padding: 0 10px;
+  margin: 0 6px;
+  border-radius: 6px;
+  font-size: var(--fs-small);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.e-row .r { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.e-row--on { background: var(--fill); font-weight: var(--fw-semibold); }
+.e-row--sel { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); font-weight: var(--fw-semibold); }
+.e-thumb { width: 26px; height: 18px; flex: none; border-radius: var(--r-1); background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.e-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control);
+  margin: 0 10px 6px;
+  padding: 0 10px;
+  border-radius: var(--r-3);
+  background: var(--fill);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.e-pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 8px; }
+.e-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink-2);
+}
+.e-pill--on { background: var(--ink); color: var(--on-ink); }
+
+/* Sheets: one modal surface over the canvas, which stays visible behind the scrim */
+.e-scrim { position: absolute; inset: 0; background: var(--scrim); }
+.e-sheet {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  overflow: hidden;
+  --e-from: translateY(8px);
+}
+.e-sheet-h { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.e-sheet-h h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; flex: 1; }
+
+/* Hidden (Tab), mounting and unmounting: the pose each surface slides from and back to. Hidden islands take no input. */
+:is(.e-isl, .e-panel, .e-sheet):is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; transform: var(--e-from); }
+.e-scrim:is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; }
+:is(.e-isl, .e-panel, .e-sheet, .e-scrim)[data-hidden] { pointer-events: none; visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .e-isl, .e-panel {
+    transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s;
+  }
+  .e-sheet, .e-scrim {
+    transition: transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out), visibility 0s;
+  }
+  /* Leaving is quicker than arriving, on the exit curve; visibility waits for the fade. */
+  :is(.e-isl, .e-panel):is([data-hidden], [data-ending-style]) {
+    transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1);
+  }
+  :is(.e-sheet, .e-scrim):is([data-hidden], [data-ending-style]) {
+    transition: transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit), visibility 0s var(--dur-2);
+  }
+}
