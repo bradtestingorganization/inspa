@@ -71,9 +71,16 @@ describe("@inspa/kit canvas surface and level of detail (#769)", () => {
     expect(decl(b, "align-items")).toBe("center");
     expect(decl(b, "font")).toContain("calc(13 * var(--k-px))");
     expect(decl(rule('.k-surface[data-lod="block"] .k-lod > .k-lod-block'), "display")).toBe("flex");
-    expect(decl(rule('.k-surface[data-lod="block"] .k-lod > :is(.k-lod-tile, .k-lod-live),\n.k-surface[data-lod="block"] .k-lod::after'.replace(/\s+/g, " ")), "display")).toBe("none");
+    expect(
+      decl(
+        rule('.k-surface[data-lod="block"] .k-lod > :is(.k-lod-tile, .k-lod-live),\n.k-surface[data-lod="block"] .k-lod::after'.replace(/\s+/g, " ")),
+        "display",
+      ),
+    ).toBe("none");
     // Tile: never the live layer.
-    expect(css).toMatch(/\.k-surface\[data-lod="tile"\] \.k-lod > \.k-lod-live,\s*\.k-surface\[data-lod="tile"\] \.k-lod:has\(> \.k-lod-tile\)::after \{ display: none; \}/);
+    expect(css).toMatch(
+      /\.k-surface\[data-lod="tile"\] \.k-lod > \.k-lod-live,\s*\.k-surface\[data-lod="tile"\] \.k-lod:has\(> \.k-lod-tile\)::after \{ display: none; \}/,
+    );
   });
 
   it("SH-3 overlay: none below 15% but a frame selection; frame level only from 15 to 40%", () => {

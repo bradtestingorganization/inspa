@@ -33,7 +33,10 @@ async function open(page: Page, query = ""): Promise<void> {
 
 const shot = (name: string) => (process.env.KIT_SURFACE_SHOTS ? join(process.env.KIT_SURFACE_SHOTS, name) : test.info().outputPath(name));
 const style = (page: Page, sel: string, prop: string, pseudo?: string) =>
-  page.evaluate(([s, p, ps]) => getComputedStyle(document.querySelector(s as string) as Element, (ps as string) || null).getPropertyValue(p as string), [sel, prop, pseudo ?? ""]);
+  page.evaluate(
+    ([s, p, ps]) => getComputedStyle(document.querySelector(s as string) as Element, (ps as string) || null).getPropertyValue(p as string),
+    [sel, prop, pseudo ?? ""],
+  );
 
 const BANDS = [
   { zoom: 0.1, grid: "off", lod: "block" },
@@ -132,7 +135,7 @@ test.describe("first open and Arrange by flow (#769)", () => {
   test("first open: screens fly in one by one, 220 ms each, 40 ms apart, rising 8 px", async ({ page }) => {
     await open(page, "?zoom=0.5&fly");
     const anims = await page.evaluate(() =>
-      [...document.querySelectorAll(".k-lod")].map((f) => {
+      Array.from(document.querySelectorAll(".k-lod")).map((f) => {
         const a = f.getAnimations().find((x) => (x as CSSAnimation).animationName === "k-fly")!;
         const t = a.effect!.getTiming();
         const kf = (a.effect as KeyframeEffect).getKeyframes()[0]!;
@@ -149,15 +152,21 @@ test.describe("first open and Arrange by flow (#769)", () => {
 
   test("Arrange by flow: frames FLIP to their new places on transform only, and a second arrange interrupts", async ({ page }) => {
     await open(page, "?zoom=0.3");
-    const before = await page.evaluate(() => [...document.querySelectorAll(".k-lod")].map((f) => (f as HTMLElement).style.left));
+    const before = await page.evaluate(() => Array.from(document.querySelectorAll(".k-lod")).map((f) => (f as HTMLElement).style.left));
     await page.click("#arrange");
     const running = await page.evaluate(() =>
-      [...document.querySelectorAll(".k-lod")].map((f) => f.getAnimations().map((a) => Object.keys((a.effect as KeyframeEffect).getKeyframes()[0]!).filter((k) => !["offset", "easing", "composite", "computedOffset"].includes(k)))),
+      Array.from(document.querySelectorAll(".k-lod")).map((f) =>
+        f
+          .getAnimations()
+          .map((a) =>
+            Object.keys((a.effect as KeyframeEffect).getKeyframes()[0]!).filter((k) => !["offset", "easing", "composite", "computedOffset"].includes(k)),
+          ),
+      ),
     );
     // The first screen stays at the origin in both layouts; every other one moves, on transform alone.
     expect(running[0]).toEqual([]);
     for (const props of running.slice(1)) expect(props).toEqual([["transform"]]);
-    const after = await page.evaluate(() => [...document.querySelectorAll(".k-lod")].map((f) => (f as HTMLElement).style.left));
+    const after = await page.evaluate(() => Array.from(document.querySelectorAll(".k-lod")).map((f) => (f as HTMLElement).style.left));
     expect(after).not.toEqual(before);
     await page.waitForTimeout(120);
     // Interrupt mid-flight, in one task so nothing moves between the two measures.
@@ -187,10 +196,12 @@ test.describe("reduced motion (#769)", () => {
     expect(await style(page, ".k-lod .k-lod-live", "transition")).toBe("opacity 0.12s linear");
     await page.click("#arrange");
     const anims = await page.evaluate(() =>
-      [...document.querySelectorAll(".k-lod")].slice(1).map((f) => ({
-        arranging: f.classList.contains("k-arranging"),
-        names: f.getAnimations().map((a) => (a as CSSAnimation).animationName),
-      })),
+      Array.from(document.querySelectorAll(".k-lod"))
+        .slice(1)
+        .map((f) => ({
+          arranging: f.classList.contains("k-arranging"),
+          names: f.getAnimations().map((a) => (a as CSSAnimation).animationName),
+        })),
     );
     for (const a of anims) expect(a).toEqual({ arranging: true, names: ["k-lod-fade"] });
     await expect.poll(() => page.evaluate(() => document.querySelectorAll(".k-arranging").length)).toBe(0);
