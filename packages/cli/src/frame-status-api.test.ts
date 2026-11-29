@@ -8,6 +8,7 @@ import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, type FrameStatusTracker } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
+import { BAD_JSON_MESSAGE } from "./http.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
 
@@ -98,5 +99,19 @@ describe("POST /api/frames/status (FR-8, #442)", () => {
     const bad = await fetch(url(), { method: "POST", headers: { "content-type": "application/json", "x-inspa-token": server.token }, body: "{" });
     expect(bad.status).toBe(400);
     expect(events).toEqual([]);
+  });
+
+  it("never answers with a piece of the body (#1572)", async () => {
+    const marker = ["QA", "PASTED", "771a"].join("_");
+    for (const body of [`{"frameId":${marker}}`, `{"frameId":"${marker}`]) {
+      const res = await fetch(url(), { method: "POST", headers: { "content-type": "application/json", "x-inspa-token": server.token }, body });
+      expect(res.status).toBe(400);
+      const text = await res.text();
+      expect(JSON.parse(text).error).toBe(BAD_JSON_MESSAGE);
+      expect(text).not.toContain(marker.slice(0, 6));
+    }
+    const unknown = await report({ frameId: marker, status: CRASH });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).not.toContain(marker);
   });
 });

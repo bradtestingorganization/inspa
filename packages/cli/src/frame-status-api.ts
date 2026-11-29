@@ -7,8 +7,8 @@
  *
  * The POST is the editor relaying what a frame's page did: `crashed` (the overlay's `inspa:frame-error`) or `live`
  * (it loaded again). A body the schema refuses answers 400 `{ ok: false, reason: "invalid-request", error }`, a frame
- * that is not one of the canvas's screens 404, a body over {@link MAX_BODY} 413. Writes pass guard.ts first (same
- * origin or the session token), like every route.
+ * that is not one of the canvas's screens 404, a body over {@link MAX_BODY} 413; no reply quotes the body (#1572).
+ * Writes pass guard.ts first (same origin or the session token), like every route.
  *
  * Mounted through `startInspaServer`'s `api` option (index.ts), ahead of the variants API, so server.ts is unchanged.
  */
@@ -56,7 +56,7 @@ export function createFrameStatusApi(tracker: Pick<FrameStatusTracker, "all" | "
     }
     const status = await tracker.report(parsed.data);
     if (!status) {
-      sendJson(res, 404, { ok: false, reason: "unknown-frame", error: `No screen on the canvas has the id ${JSON.stringify(parsed.data.frameId)}.` });
+      sendJson(res, 404, { ok: false, reason: "unknown-frame", error: "No screen on the canvas has that id." });
       return true;
     }
     sendJson(res, 200, { ok: true, frameId: parsed.data.frameId, status });
