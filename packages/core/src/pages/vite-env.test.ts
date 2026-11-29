@@ -13,10 +13,7 @@ import { builtEnvOptions, readViteEnvConfig } from "./build.js";
 import { readBuiltEnv } from "./scan.js";
 import { publishSnapshot } from "./snapshot.js";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 /** A value that identifies nothing but itself, made at run time. */
 const token = (label: string) => `${label}-${randomBytes(6).toString("hex")}`;
 
@@ -33,23 +30,13 @@ describe("readBuiltEnv with the app's env config", () => {
     const inDir = token("envdir-value");
     const inRoot = token("root-value");
     const server = token("server-only");
-    writeFileSync(
-      path.join(root, "env", ".env.production"),
-      `APP_TOKEN=${inDir}\nSERVER_SECRET=${server}\nAPP_REF=$SERVER_SECRET\nOTHER=${token("o")}\n`,
-    );
-    writeFileSync(
-      path.join(root, ".env"),
-      `APP_OLD=${inRoot}\nVITE_STILL=${token("vite-default")}\n`,
-    );
+    writeFileSync(path.join(root, "env", ".env.production"), `APP_TOKEN=${inDir}\nSERVER_SECRET=${server}\nAPP_REF=$SERVER_SECRET\nOTHER=${token("o")}\n`);
+    writeFileSync(path.join(root, ".env"), `APP_OLD=${inRoot}\nVITE_STILL=${token("vite-default")}\n`);
 
     const before = readBuiltEnv(root, {});
     expect(before.has("APP_TOKEN")).toBe(false);
 
-    const env = readBuiltEnv(
-      root,
-      { APP_FROM_SHELL: token("shell-value") },
-      { prefixes: ["APP_"], envDirs: ["env"] },
-    );
+    const env = readBuiltEnv(root, { APP_FROM_SHELL: token("shell-value") }, { prefixes: ["APP_"], envDirs: ["env"] });
     expect(env.get("APP_TOKEN")).toEqual([inDir]);
     expect(env.get("APP_OLD")).toEqual([inRoot]);
     expect(env.get("APP_REF")).toContain(server);
@@ -69,23 +56,11 @@ describe("a Vite app with a custom envPrefix and envDir", () => {
     // Under examples/ (git-ignored `.e2e-*`) so the app resolves vite from the workspace.
     app = mkdtempSync(path.join(repoRoot, "examples", ".e2e-viteenv-"));
     secret = token("app-secret");
-    writeFileSync(
-      path.join(app, "package.json"),
-      JSON.stringify({ name: "viteenv", private: true, type: "module" }),
-    );
-    writeFileSync(
-      path.join(app, "vite.config.mjs"),
-      'export default { envPrefix: ["APP_", "VITE_"], envDir: "config/env", logLevel: "silent" };\n',
-    );
-    writeFileSync(
-      path.join(app, "index.html"),
-      '<!doctype html>\n<html><head><meta name="k" content="%APP_TOKEN%"></head><body>Hi</body></html>\n',
-    );
+    writeFileSync(path.join(app, "package.json"), JSON.stringify({ name: "viteenv", private: true, type: "module" }));
+    writeFileSync(path.join(app, "vite.config.mjs"), 'export default { envPrefix: ["APP_", "VITE_"], envDir: "config/env", logLevel: "silent" };\n');
+    writeFileSync(path.join(app, "index.html"), '<!doctype html>\n<html><head><meta name="k" content="%APP_TOKEN%"></head><body>Hi</body></html>\n');
     mkdirSync(path.join(app, "config", "env"), { recursive: true });
-    writeFileSync(
-      path.join(app, "config", "env", ".env.production"),
-      `APP_TOKEN=${secret}\n`,
-    );
+    writeFileSync(path.join(app, "config", "env", ".env.production"), `APP_TOKEN=${secret}\n`);
   });
   afterAll(() => rmSync(app, { recursive: true, force: true }));
 
@@ -108,8 +83,7 @@ describe("a Vite app with a custom envPrefix and envDir", () => {
       publicAcknowledged: true,
     });
     expect(result.ok).toBe(false);
-    if (result.ok || result.reason !== "scan")
-      throw new Error(`expected a scan block, got ${JSON.stringify(result)}`);
+    if (result.ok || result.reason !== "scan") throw new Error(`expected a scan block, got ${JSON.stringify(result)}`);
     expect(result.findings).toEqual([
       expect.objectContaining({
         file: "app/index.html",
@@ -118,27 +92,15 @@ describe("a Vite app with a custom envPrefix and envDir", () => {
         masked: `${secret.slice(0, 4)}…`,
       }),
     ]);
-    expect(result.message).toMatch(
-      /app\/index\.html:\d+:\d+: built env value APP_TOKEN/,
-    );
+    expect(result.message).toMatch(/app\/index\.html:\d+:\d+: built env value APP_TOKEN/);
     expect(result.message).not.toContain(secret);
   }, 60_000);
 
   it("says plainly when the config can't be read", async () => {
-    const broken = mkdtempSync(
-      path.join(repoRoot, "examples", ".e2e-viteenv-broken-"),
-    );
+    const broken = mkdtempSync(path.join(repoRoot, "examples", ".e2e-viteenv-broken-"));
     dirs.push(broken);
-    writeFileSync(
-      path.join(broken, "package.json"),
-      JSON.stringify({ name: "broken", private: true, type: "module" }),
-    );
-    writeFileSync(
-      path.join(broken, "vite.config.mjs"),
-      'throw new Error("config exploded");\n',
-    );
-    await expect(readViteEnvConfig(broken)).rejects.toThrow(
-      /Couldn't read the app's vite.config.*\n.*config exploded/s,
-    );
+    writeFileSync(path.join(broken, "package.json"), JSON.stringify({ name: "broken", private: true, type: "module" }));
+    writeFileSync(path.join(broken, "vite.config.mjs"), 'throw new Error("config exploded");\n');
+    await expect(readViteEnvConfig(broken)).rejects.toThrow(/Couldn't read the app's vite.config.*\n.*config exploded/s);
   }, 30_000);
 });

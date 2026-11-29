@@ -133,11 +133,7 @@ const identifies = (value: string) => value.length >= MIN_ENV_VALUE && !/^(?:tru
  * `processEnv` over them (the snapshot build runs with a bare env; the designer's own build may not). Values that
  * cannot identify anything are left out.
  */
-export function readBuiltEnv(
-  root: string,
-  processEnv: Record<string, string | undefined> = process.env,
-  opts: BuiltEnvOptions = {},
-): Map<string, string[]> {
+export function readBuiltEnv(root: string, processEnv: Record<string, string | undefined> = process.env, opts: BuiltEnvOptions = {}): Map<string, string[]> {
   const prefixes = [...new Set([...BUILT_ENV_PREFIXES, ...(opts.prefixes ?? [])].filter(Boolean))];
   const isBuilt = (name: string) => prefixes.some((p) => name.startsWith(p));
   const readDir = (dir: string) => {
