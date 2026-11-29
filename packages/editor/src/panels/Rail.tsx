@@ -1,0 +1,302 @@
+/**
+ * The rail and the panel it opens (master doc › E08 Panels, PN-1 and PN-2; E14 System, SY-1 and SY-2), behind
+ * INSPA_EDITOR=2. One island on the left edge, 12 px from the left and 64 px from the top: six 32 px buttons
+ * (Screens, Layers, Library, Checks, Comments, Decisions; Simple shows Pages, Library and Comments), and beside them
+ * the open panel, one at a time. ⌘1 to ⌘6 toggle each one and `\` closes it (panelKeys.ts). It is the "Panels"
+ * landmark, after the islands in the document (SY-2's F6 order: islands, rail panel, canvas, inspector, composer).
+ *
+ * The panel frame (PN-2) is 264 px wide, 220 to 400 by dragging its edge or with the arrow keys on it, remembered per
+ * person. It opens in 220 ms and closes in 140 ms (the kit's [data-starting-style] / [data-ending-style] poses, as
+ * the island popovers do); switching from one panel to another swaps its body in place. Each panel has an empty, a
+ * loading and an error state: the error state is a boundary round the panel's body, with Try again.
+ *
+ * Screens (PN-3) is the first real panel (ScreensPanel.tsx); the others show "Coming in the new editor" until their
+ * slices (#312 slice 5's follow-ups). Count badges (.v-count) are wired once their data exists: none does yet, so
+ * none show. When a panel opens over the selected frame, the camera eases the frame clear (E02 Geometry).
+ *
+ * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
+ * of the chrome.
+ */
+import {
+  Component,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import { useStore } from "zustand";
+import "@inspa/kit/shell.css";
+import "@inspa/kit/menu.css";
+import "@inspa/kit/rail.css";
+import "./rail.css";
+import { EditorContext, useView, useViewApi } from "../stores.js";
+import type { Depth } from "../session.js";
+import { createPanelCamera, type PanelCamera } from "./flights.js";
+import { clearOfPanel } from "./geometry.js";
+import { PanelGlyph } from "./icons.js";
+import { canvasSize, PanelHeader } from "./PanelHeader.js";
+import { usePanelKeys } from "./panelKeys.js";
+import { ScreensPanel } from "./ScreensPanel.js";
+import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
+
+/** The panel's element id, for the rail buttons' aria-controls. */
+export const PANEL_ELEMENT_ID = "ed-panel";
+/** How long a closing panel stays mounted: its 140 ms exit, and a little more (jsdom never ends a transition). */
+export const EXIT_MS = 160;
+/** One arrow press on the edge; with Shift, four. */
+export const EDGE_STEP = 8;
+
+export function Rail() {
+  const view = useViewApi();
+  const doc = useContext(EditorContext)!.doc;
+  const ref = useRef<HTMLElement>(null);
+  const [store] = useState(() => createPanelStore(view));
+  const [camera] = useState(() => createPanelCamera(view, () => canvasSize(ref.current)));
+  useEffect(() => () => camera.stop(), [camera]);
+  usePanelKeys(store, view);
+
+  const open = useStore(store, (s) => s.open);
+  const width = useStore(store, (s) => s.width);
+  const depth = useView((s) => s.depth);
+  const hidden = useView((s) => s.chromeHidden);
+  const { shown, closing } = usePanelPresence(open);
+
+  // E02 Geometry: "Selection never under chrome. When a panel opens over it, the camera eases it clear."
+  useEffect(
+    () =>
+      store.subscribe((s, prev) => {
+        if (!s.open || prev.open) return;
+        const v = view.getState();
+        const frame = v.selected ? doc.getState().frames.find((f) => f.id === v.selected) : undefined;
+        if (!frame) return;
+        const { w, h } = canvasSize(ref.current);
+        const to = clearOfPanel(v.camera, frame, w, h, s.width);
+        if (to) camera.shift(to);
+      }),
+    [store, view, doc, camera],
+  );
+
+  // Focus never stays on a hidden rail.
+  useEffect(() => {
+    if (!hidden) return;
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && ref.current?.contains(a)) a.blur();
+  }, [hidden]);
+
+  return (
+    <nav
+      ref={ref}
+      className="v-dock ed-rail"
+      aria-label="Panels"
+      data-testid="editor-rail"
+      data-open={shown ? "" : undefined}
+      data-hidden={hidden ? "" : undefined}
+      inert={hidden}
+    >
+      <div className="v-railcol">
+        {panelsFor(depth).map((p) => {
+          const label = panelLabel(p, depth);
+          const on = open === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className="v-ib"
+              aria-label={label}
+              title={`${label} (⌘${p.key})`}
+              aria-keyshortcuts={`Meta+${p.key} Control+${p.key}`}
+              aria-expanded={on}
+              aria-controls={on ? PANEL_ELEMENT_ID : undefined}
+              data-testid={`rail-${p.id}`}
+              onClick={() => store.getState().toggle(p.id)}
+            >
+              <PanelGlyph id={p.id} />
+            </button>
+          );
+        })}
+      </div>
+      {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+    </nav>
+  );
+}
+
+/**
+ * The panel that is shown: the open one, or the one closing for EXIT_MS after it closed (so its exit can play).
+ * Reopening while it closes keeps the same panel element, so nothing slides in again.
+ */
+function usePanelPresence(open: PanelId | null): { shown: PanelId | null; closing: boolean } {
+  const [shown, setShown] = useState(open);
+  if (open && open !== shown) setShown(open);
+  useEffect(() => {
+    if (open || !shown) return;
+    const t = setTimeout(() => setShown(null), EXIT_MS);
+    return () => clearTimeout(t);
+  }, [open, shown]);
+  return { shown: open ?? shown, closing: !open && !!shown };
+}
+
+function PanelFrame({
+  id,
+  closing,
+  width,
+  depth,
+  store,
+  camera,
+}: {
+  id: PanelId;
+  closing: boolean;
+  width: number;
+  depth: Depth;
+  store: PanelStore;
+  camera: PanelCamera;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  // Slides in from the kit's pose on mount: two frames, so the pose is drawn once before it is let go.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.setAttribute("data-starting-style", "");
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, []);
+  const title = panelLabel(panelDef(id), depth);
+  const close = () => store.getState().close();
+  return (
+    <section
+      ref={ref}
+      className="v-pan"
+      id={PANEL_ELEMENT_ID}
+      aria-label={title}
+      data-testid="editor-panel"
+      data-panel={id}
+      data-ending-style={closing ? "" : undefined}
+      inert={closing}
+      style={{ ["--v-pan-w" as string]: `${width}px` }}
+    >
+      <PanelBoundary key={id} title={title} onClose={close}>
+        {id === "screens" ? (
+          <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
+        ) : (
+          <ComingSoon id={id} title={title} onClose={close} />
+        )}
+      </PanelBoundary>
+      <PanelEdge store={store} width={width} />
+    </section>
+  );
+}
+
+/** What each panel without a body yet will hold, under "Coming in the new editor". */
+const COMING: Record<Exclude<PanelId, "screens">, string> = {
+  layers: "The selected screen's tree, as the code has it.",
+  library: "Your repo's components, tokens and assets, to drag onto a frame.",
+  checks: "Off-token values and contrast, each fixed in one step.",
+  comments: "Every thread on the canvas, and reviewers' requests.",
+  decisions: "What was picked, what it beat, and why.",
+};
+
+function ComingSoon({ id, title, onClose }: { id: Exclude<PanelId, "screens">; title: string; onClose: () => void }) {
+  return (
+    <>
+      <PanelHeader title={title} onClose={onClose} />
+      <div className="v-pstate" data-testid="editor-panel-coming">
+        <b>Coming in the new editor</b>
+        <span>{COMING[id]}</span>
+      </div>
+    </>
+  );
+}
+
+/** The error state every panel has: a panel's body that throws shows why, with Try again, and the rest keeps working. */
+class PanelBoundary extends Component<{ title: string; onClose: () => void; children: ReactNode }, { error: Error | null }> {
+  override state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error: error instanceof Error ? error : new Error(String(error)) };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`@inspa/editor: the ${this.props.title} panel failed`, error, info.componentStack);
+  }
+
+  override render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <>
+        <PanelHeader title={this.props.title} onClose={this.props.onClose} />
+        <div className="v-pstate v-pstate--err" role="alert" data-testid="editor-panel-error">
+          <b>{this.props.title} didn't load</b>
+          <code>{error.message || "Something went wrong"}</code>
+          <button type="button" className="v-tb v-tb--fill" onClick={() => this.setState({ error: null })}>
+            Try again
+          </button>
+        </div>
+      </>
+    );
+  }
+}
+
+/** PN-2: the drag edge, a separator: drag it, or Left and Right (Shift for more), Home and End. */
+function PanelEdge({ store, width }: { store: PanelStore; width: number }) {
+  const drag = useRef<{ id: number; x: number; w: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    drag.current = { id: e.pointerId, x: e.clientX, w: store.getState().width };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // A synthetic pointer: moves still reach the edge while over it.
+    }
+    setDragging(true);
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    store.getState().setWidth(d.w + (e.clientX - d.x));
+  };
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current || drag.current.id !== e.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? EDGE_STEP * 4 : EDGE_STEP;
+    const w = store.getState().width;
+    const next = e.key === "ArrowLeft" ? w - step : e.key === "ArrowRight" ? w + step : e.key === "Home" ? PANEL_MIN : e.key === "End" ? PANEL_MAX : null;
+    if (next === null) return;
+    e.preventDefault();
+    store.getState().setWidth(next);
+  };
+  return (
+    <div
+      className="v-pan-edge"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Panel width"
+      aria-valuenow={width}
+      aria-valuemin={PANEL_MIN}
+      aria-valuemax={PANEL_MAX}
+      tabIndex={0}
+      data-dragging={dragging ? "" : undefined}
+      data-testid="editor-panel-edge"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onKeyDown={onKeyDown}
+    />
+  );
+}

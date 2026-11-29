@@ -22,6 +22,56 @@ def fake_pr(n=40):
             "base": {"ref": "main"}, "head": {"sha": "abc123", "ref": "agent/40-x"}, "labels": [{"name": "qa-approved"}]}
 
 
+class NoQaGate(unittest.TestCase):
+    """29 Nov: no QA review. A green PR merges whatever its labels; conflict send-backs don't count toward needs-human."""
+
+    def test_unreviewed_p1_merges_on_green(self):
+        pr = dict(fake_pr(), labels=[{"name": "P1"}])
+        calls, out = [], io.StringIO()
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if method == "GET" and path.endswith("/pulls/40"):
+                return pr
+            if method == "GET" and "/rules/branches/main" in path:
+                return []
+            if method == "PUT" and path.endswith("/pulls/40/merge"):
+                return {"merged": True}
+            if method == "GET" and "/compare/" in path:
+                return {"ahead_by": 0, "files": []}
+            if method == "GET" and ("/actions/variables/" in path or "/comments" in path):
+                return None
+            raise AssertionError(f"unexpected gh {method} {path}")
+
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: ("abc123", dict(GREEN))), \
+                mock.patch.object(board, "comment", lambda n, text: None), contextlib.redirect_stdout(out):
+            board.cmd_pr_merge(argparse.Namespace(number=40, minutes=1))
+        self.assertNotIn("NEEDS_QA", out.getvalue())
+        self.assertIn("MERGED #40", out.getvalue())
+
+    def run_reject(self, reason, earlier):
+        posted, labels = [], []
+        with mock.patch.object(board, "gh", lambda *a, **k: fake_pr()), \
+                mock.patch.object(board, "ticket_of_pr", lambda pr: 128), \
+                mock.patch.object(board, "comments", lambda n: [{"body": b} for b in earlier]), \
+                mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
+                mock.patch.object(board, "set_labels", lambda n, add=(), remove=(): labels.append((n, tuple(add)))):
+            board.reject(40, reason)
+        return posted, labels
+
+    def test_conflicts_never_reach_needs_human(self):
+        c = "<!-- sent-back --><!-- conflict -->\nSent back"
+        posted, labels = self.run_reject(board.CONFLICT, [c, c, c])
+        self.assertIn("<!-- conflict -->", posted[0][1])
+        self.assertNotIn((128, ("needs-human",)), labels)
+
+    def test_three_real_send_backs_still_need_a_human(self):
+        r = "<!-- sent-back -->\nSent back"
+        _, labels = self.run_reject("the empty state is missing", [r, r, r])
+        self.assertIn((128, ("needs-human",)), labels)
+
+
 class PrMergeQueue(unittest.TestCase):
     def run_merge(self, rules, graphql_ok=True, ccr_ok=True):
         calls = []
@@ -469,6 +519,7 @@ class FakeRepo:
                 i = body["inputs"]
                 self.checks.append({"id": 500 + len(self.checks), "name": "merge-check", "status": "queued",
                                     "conclusion": None, "html_url": f"https://example.test/run/{500 + len(self.checks)}",
+                                    "head_branch": body["ref"],
                                     "display_title": board.check_title(int(i["pr"]), i["head"], i["base"])})
             return None
         if method == "GET" and "/actions/workflows/merge-check.yml/runs?event=workflow_dispatch" in path:
@@ -606,19 +657,63 @@ class PrMergeOverlap(unittest.TestCase):
         r.pr_merge()
         self.assertEqual(r.merged, [{"merge_method": "squash", "sha": "abc123"}])
 
-    def test_overlap_again_after_a_green_run_merges_without_a_second_run(self):
+    def test_overlap_again_after_a_green_run_runs_check_once_more_then_merges_on_the_budget(self):
         r = self.repo()
         self.dispatched(r)
         r.main = "main02"
         r.compare["main01"] = (3, [{"filename": "packages/protocol/src/run.ts"}])
         r.finish("success")
+        out = r.pr_merge()  # #516: a recheck is one job, so main plus this PR runs once more on the new main
+        self.assertEqual(r.merged, [])
+        self.assertEqual(r.dispatches[-1], {"pr": "40", "head": "abc123", "base": "main02"})
+        self.assertIn("main moved 3 commits since the main that check ran on", out)
+        r.main = "main03"
+        r.compare["main02"] = (2, [{"filename": "packages/protocol/src/run.ts"}])
+        r.finish("success")
         out = r.pr_merge()
-        self.assertEqual(len(r.dispatches), 1)  # no second run
+        self.assertEqual(len(r.dispatches), board.MAX_CHECKS)  # no third run
         self.assertEqual(r.merged, [{"merge_method": "squash", "sha": "abc123"}])
         self.assertIn("check budget used", out)
         path = [t for n, t in r.notes if n == 40 and "<!-- merge-path -->" in t][0]
-        self.assertIn("main moved 3 commits since the main that check ran on", path)
+        self.assertIn("main moved 2 commits since the main that check ran on", path)
+        self.assertIn("2 times already (at most 2 per head)", path)
         self.assertIn("not checked with it", path)
+
+    def test_two_prs_green_on_the_same_main_the_second_runs_again_after_the_first_lands(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("success")
+        r.main = "main02"  # another PR, checked on main01 too, merged first and overlaps this one
+        r.compare["main01"] = (1, [{"filename": "packages/core/src/agent/leases.ts"}])
+        out = r.pr_merge()
+        self.assertEqual(r.merged, [])
+        self.assertIn("PENDING: check runs on main main02 plus abc123", out)
+
+    def test_a_push_while_a_run_is_pending_is_checked_itself_not_merged_on_the_old_head_budget(self):
+        r = self.repo()
+        r.pr_comments += [(f"<!-- merge-check head=abc123 base=main0{k} -->\nRunning...", stamp(30 - k))
+                          for k in range(board.MAX_CHECKS)]  # the old head used its whole budget; its run is pending
+        r.head = "fff999"
+        r.runs["fff999"] = all_green_runs()
+        r.compare["fff999"] = r.compare["abc123"]  # the same overlapping compare
+        out = r.pr_merge()
+        self.assertEqual(r.merged, [])
+        self.assertNotIn("budget used", out)
+        self.assertEqual(r.dispatches, [{"pr": "40", "head": "fff999", "base": "main01"}])
+        self.assertIn("PENDING: check runs on main main01 plus fff999", out)
+        r.finish("success")
+        out = r.pr_merge()
+        self.assertIn("(checked on main plus this PR)", out)
+        self.assertEqual(r.merged, [{"merge_method": "squash", "sha": "fff999"}])
+
+    def test_a_run_of_the_same_name_on_another_branch_is_not_the_check(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("success")
+        r.checks[-1]["head_branch"] = "agent/40-x"  # dispatched on a branch, not main: not what pr-merge asked for
+        out = r.pr_merge()
+        self.assertEqual(r.merged, [])
+        self.assertIn("PENDING: check on main main01 plus abc123 has not started yet", out)
 
     def test_a_new_push_after_the_run_is_judged_afresh(self):
         r = self.repo()
@@ -754,6 +849,41 @@ class MergeCheckWorkflow(unittest.TestCase):
                          .replace("${{ inputs.base }}", "b1"), board.check_title(40, "h1", "b1"))
         self.assertIn("workflow_dispatch:", mine)
         self.assertNotIn("actions/cache@", mine)  # restore only: a PR's code never saves a cache main restores
+
+    def test_no_step_saves_a_cache_after_the_pr_code_ran(self):
+        mine = self.read("merge-check.yml")
+        steps = "\n".join(line for line in mine.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("cache: npm", steps)  # setup-node's post step saves ~/.npm in main's scope on a key miss (#516)
+        self.assertIn("actions/cache/restore@v4", mine)
+        self.assertNotIn("only restored, never saved", re.sub(r"\n# ", " ", mine))
+
+    def test_it_runs_only_on_main_and_only_onto_a_main_commit(self):
+        mine = self.read("merge-check.yml")
+        self.assertIn('[ "$GITHUB_REF" = refs/heads/main ]', mine)
+        self.assertIn('git merge-base --is-ancestor "$BASE_SHA" origin/main', mine)
+
+
+class CiLog(unittest.TestCase):
+    def test_ci_log_main_skips_merge_check_runs(self):
+        runs = [{"id": 1, "name": "main-e2e", "path": ".github/workflows/main-e2e.yml", "status": "completed",
+                 "conclusion": "failure", "html_url": "u1"},
+                {"id": 2, "name": "merge-check", "path": ".github/workflows/merge-check.yml", "status": "completed",
+                 "conclusion": "failure", "html_url": "u2"}]
+
+        def gh(method, path, body=None, ok404=False):
+            if path.endswith("commits/main"):
+                return {"sha": "main01"}
+            if "actions/runs?head_sha=main01" in path:
+                return {"workflow_runs": runs}
+            if re.search(r"actions/runs/\d+/jobs", path):
+                return {"jobs": []}
+            raise AssertionError(path)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                contextlib.redirect_stdout(out):
+            board.cmd_ci_log(argparse.Namespace(target="main", lines=10))
+        self.assertIn("run 1 main-e2e", out.getvalue())
+        self.assertNotIn("merge-check", out.getvalue())
 
 
 def issue(n, labels=("todo", "lane:platform"), body=""):
