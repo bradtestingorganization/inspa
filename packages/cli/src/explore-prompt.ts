@@ -11,6 +11,12 @@
  * One take by default (Decisions › "Defaults"); x3 gives three explore drafts beside each other, like "make this"
  * (#138's takes and pick model).
  *
+ * A prompt beside a real screen (`parent` with a `file`, FR-19, #775) starts each take from a copy of that screen's
+ * file as it is in the version the take runs on, placed at the draft's `A.tsx` with its relative imports rewritten to
+ * resolve from `inspa/drafts/<name>/` (the local modules it imports are already in the scratch copy, and stay where
+ * they are once the draft is made real). Its `intent.md` names the screen, its file and the version it started from;
+ * a parent with no file the copy has falls back to the placeholder page and says so in the intent.
+ *
  * A prompt on an explore draft (`from`) starts each take from that draft's own files instead of the placeholder page
  * (its kit and stylesheets too) and keeps the result as new explore drafts beside it (`<id>-2`, or `<id>-a` to
  * `<id>-c` for x3), with its screen and fidelity: the draft it started from never changes, so a pick can still
@@ -73,6 +79,63 @@ export function takeRootSrc(file: string, source: string): string | undefined {
   if (at < 0) return undefined;
   const before = source.slice(0, start + at).split("\n");
   return `${file}:${before.length}:${before[before.length - 1]!.length + 1}`;
+}
+
+/** Words in an explore draft's intent references that name the real screen a take started from. */
+const SEED_PREFIX = "started from screen ";
+
+/** The intent reference naming the screen a take started from, its file and the version of the project it was read at. */
+export function parentSeedReference(route: string, file: string, version: string): string {
+  return `${SEED_PREFIX}${route} (${file}, version ${version})`;
+}
+
+/** The screen a take started from, read back from its intent references; undefined when it started elsewhere. */
+export function parentSeedOf(references: readonly string[]): { route: string; file: string; version: string } | undefined {
+  for (const r of references) {
+    const m = /^started from screen (\/\S*) \((.+), version ([0-9a-f]{7,64})\)$/.exec(r);
+    if (m) return { route: m[1]!, file: m[2]!, version: m[3]! };
+  }
+  return undefined;
+}
+
+/** Relative module specifiers in a module: static and side-effect imports, re-exports and dynamic `import()`. */
+const RELATIVE_SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.{1,2}\/[^"'\n]*)\2/g;
+
+/**
+ * `source` (the module at `fromFile`) with every relative import rewritten so it resolves the same module from
+ * `toFile`. Both paths are `/`-separated and relative to the same folder; library imports are left alone.
+ */
+export function rewriteRelativeImports(source: string, fromFile: string, toFile: string): string {
+  const fromDir = path.posix.dirname(fromFile);
+  const toDir = path.posix.dirname(toFile);
+  return source.replace(RELATIVE_SPECIFIER, (_all, lead: string, q: string, spec: string) => {
+    let next = path.posix.relative(toDir, path.posix.join(fromDir, spec));
+    if (!next.startsWith(".")) next = `./${next}`;
+    if (spec.endsWith("/") && !next.endsWith("/")) next += "/";
+    return `${lead}${q}${next}${q}`;
+  });
+}
+
+/**
+ * Where the agent's edit starts in a take seeded from a real screen: its default export's first JSX element, or
+ * else the module's first JSX element (a screen exported as `export default Invoices` after its definition).
+ */
+function seedRootSrc(file: string, source: string): string | undefined {
+  const root = takeRootSrc(file, source);
+  if (root) return root;
+  const at = source.search(/<[A-Za-z]/);
+  if (at < 0) return undefined;
+  const before = source.slice(0, at).split("\n");
+  return `${file}:${before.length}:${before[before.length - 1]!.length + 1}`;
+}
+
+/** The parent screen's file, `/`-separated and relative to the project folder, when the scratch copy has it. */
+function parentFileIn(cwd: string, parent: ExploreParent | null | undefined): string | undefined {
+  if (!parent?.file) return undefined;
+  const rel = path.relative(cwd, path.resolve(cwd, parent.file)).split(path.sep).join("/");
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
+  if (!existsSync(path.join(cwd, ...rel.split("/")))) return undefined;
+  return rel;
 }
 
 /** The ask for a take that starts from an explore draft: change the screen already in `file`. */
@@ -151,7 +214,14 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       await rm(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       let task: EditTask;
-      if (seedFiles) {
+      const parentFile = !seedFiles ? parentFileIn(cwd, input.parent) : undefined;
+      const parentText = parentFile ? readFileSync(path.join(cwd, ...parentFile.split("/")), "utf8") : undefined;
+      const parentSrc = parentText !== undefined ? seedRootSrc(file, parentText) : undefined;
+      if (parentFile && parentText !== undefined && parentSrc) {
+        writeFileSync(path.join(cwd, file), rewriteRelativeImports(parentText, parentFile, file));
+        const context = toEditContext(buildContext({ root: cwd, src: parentSrc, prompt }));
+        task = { prompt: exploreRevisePrompt(file, prompt, false), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
+      } else if (seedFiles) {
         for (const [f, text] of Object.entries(seedFiles)) {
           mkdirSync(path.dirname(path.join(dir, ...f.split("/"))), { recursive: true });
           writeFileSync(path.join(dir, ...f.split("/")), text);
@@ -183,6 +253,13 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
         await agent.run({ ...task, check: { attempt: 2, findings } }, { cwd });
       }
       const files = filesUnder(dir);
+      const references = source
+        ? [...source.record.intent.references, `explore draft ${source.record.id}`]
+        : input.parent && parentFile && parentSrc
+          ? [parentSeedReference(input.parent.route, parentFile, head)]
+          : input.parent
+            ? [`screen ${input.parent.route} has no file to start from, so this started from a blank page`]
+            : undefined;
       made.push(
         await createExploreDraft(abs, sessionId, {
           name,
@@ -190,7 +267,7 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
           intent: {
             asked: takes > 1 ? `${prompt} (take ${letter})` : prompt,
             ...(input.by ? { by: input.by } : {}),
-            ...(source ? { references: [...source.record.intent.references, `explore draft ${source.record.id}`] } : {}),
+            ...(references ? { references } : {}),
           },
           ...(input.fidelity || source ? { fidelity: input.fidelity ?? source!.record.fidelity } : {}),
           files,
