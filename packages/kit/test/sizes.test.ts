@@ -1,7 +1,8 @@
 // E14 SY-5 window sizes and SY-2 targets, focus and reduced motion across the kit's v2 chrome (#658). Vitest stubs
 // CSS and jsdom does not evaluate viewport media queries, so this reads the stylesheets (test/css.ts) per media block,
 // as runs.test.ts reads the 760 px tray cap; the real-browser screenshots at each window size carry the visual proof.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { block, decl, kit, read, ruleOf, rules } from "./css";
 
@@ -50,6 +51,19 @@ describe("SY-5 window sizes", () => {
     expect(composer).not.toMatch(/left:\s*50%/);
   });
 
+  it("1024 to 1279: Share folds into the people island's overflow menu, a .v-menu under the island from its right edge", () => {
+    const shell = read("shell.css");
+    const more = ruleOf(shell)(".v-menu--more");
+    expect(decl(more, "position")).toBe("absolute");
+    expect(decl(more, "right")).toBe("12px");
+    expect(decl(more, "top")).toBe("60px");
+    expect(decl(more, "width")).toBe("220px");
+    expect(decl(ruleOf(shell)(".v-menu--more .v-li svg"), "width")).toBe("14px");
+    // It opens like the zoom menu, and only without reduced motion.
+    const noPref = rules(block(shell, "@media (prefers-reduced-motion: no-preference) {"));
+    expect(decl(noPref.get(".v-menu--more") ?? "", "animation")).toBe("v-open var(--dur-1) var(--ease-out)");
+  });
+
   it("height under 760: the inspector's folding header and the runs tray's 50% cap are in the kit", () => {
     const sh = ruleOf(insp)("button.v-sh");
     // a 29 px hit target: 17 px of line plus 6 px padding above and below
@@ -67,6 +81,22 @@ describe("SY-2 targets, focus and reduced motion", () => {
     expect(px(decl(ruleOf(insp)(".v-f"), "height"))).toBe(28);
     expect(decl(ruleOf(read("menu.css"))(".v-li"), "height")).toBe("var(--row)");
     expect(read("tokens.css")).toMatch(/--row:\s*28px;/);
+  });
+
+  it("the five landmarks, in F6 order, carry the markup E14 lists in the chrome fixture the editor copies", () => {
+    const html = readFileSync(join(kit, "test", "fixtures", "chrome.html"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+    const order = [
+      '<header aria-label="Islands">',
+      '<nav class="v-dock" aria-label="Panels">',
+      '<main aria-label="Canvas">',
+      '<aside class="v-insp" aria-label="Inspector"',
+      '<section class="v-comp" aria-label="Composer">',
+    ];
+    const at = order.map((tag) => html.indexOf(tag));
+    for (const [i, tag] of order.entries()) expect(at[i], tag).toBeGreaterThanOrEqual(0);
+    // DOM order is the F6 order
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html).toMatch(/<ul class="frames" role="list" aria-label="Screens">/);
   });
 
   it("focus ring: chrome only; the canvas and the overlay draw no :focus-visible ring (selection is the focus there)", () => {
