@@ -36,7 +36,7 @@ import { parseColour } from "./selection-colours.js";
 import { findJsxElement } from "./text.js";
 import { readResolved, resolveSource } from "../source-resolve.js";
 
-export type StyleRuleRefusal = "invalid" | "not-found" | "no-class" | "no-rule" | "ambiguous" | "shared" | "mismatch" | "unchanged";
+export type StyleRuleRefusal = "invalid" | "not-found" | "no-class" | "no-rule" | "ambiguous" | "shared" | "mismatch" | "unchanged" | "no-dark";
 
 export class StyleRuleError extends Error {
   readonly reason: StyleRuleRefusal;
@@ -60,6 +60,13 @@ export interface StyleRuleEditRequest {
   /** The element, `file:line:col` (its JSX start). */
   src: string;
   changes: StyleRuleChange[];
+  /**
+   * The inspector's scope chip (IN-3): a media condition (`(min-width: 768px)`) to write into
+   * `@media <media> { .class { … } }` instead of the element's own rule.
+   */
+  media?: string;
+  /** The themes the write is for. `dark` alone writes the project's dark rule; both also update a dark rule that sets the property. */
+  themes?: Array<"light" | "dark">;
 }
 
 export interface StyleRuleEditResult {
@@ -67,7 +74,7 @@ export interface StyleRuleEditResult {
   diffs: FileDiff[];
   tag: string;
   /** One per change: the rule it went into, and the declaration's value before (null: added) and after. */
-  changes: Array<{ prop: string; file: string; selector: string; before: string | null; after: string }>;
+  changes: Array<{ prop: string; file: string; selector: string; before: string | null; after: string; media?: string }>;
 }
 
 type TokenValues = ReadonlyArray<{ name: string; value: string }>;
@@ -363,6 +370,9 @@ function classUses(root: string, cls: string): number {
   return n;
 }
 
+/** A media condition the scope chip sends: `(min-width: 768px)`, `(min-width: 768px) and (max-width: 1023px)`. Letters, digits, spaces, `( ) : - . ,` only. */
+const MEDIA = /^[a-z0-9 ().:,-]+$/i;
+
 function validate(req: StyleRuleEditRequest): void {
   if (!req.changes.length) throw new StyleRuleError("invalid", "No changes to write.");
   const props = new Set<string>();
@@ -373,9 +383,14 @@ function validate(req: StyleRuleEditRequest): void {
     if (props.has(c.prop)) throw new StyleRuleError("invalid", `Two changes to ${c.prop}.`);
     props.add(c.prop);
   }
+  if (req.media !== undefined && (!req.media.trim() || req.media.length > 200 || !MEDIA.test(req.media))) {
+    throw new StyleRuleError("invalid", `Not a media condition this edit writes: ${req.media}`);
+  }
+  if (req.themes !== undefined && (!req.themes.length || req.themes.some((t) => t !== "light" && t !== "dark"))) {
+    throw new StyleRuleError("invalid", "`themes` lists `light` and / or `dark`.");
+  }
 }
 
-/** Write the changes into the element's own rule. Throws {@link StyleRuleError}; nothing is written on a refusal. */
 /**
  * The element's own rules: every top-level `.class { … }` rule of its static classes, in the
  * project's plain stylesheets. Throws the refusals that hold whatever property is asked for
@@ -435,25 +450,221 @@ export async function checkStyleRuleTarget(root: string, src: string): Promise<v
   if (candidates.every((c) => classUses(root, c.cls) > 1)) throw sharedError(candidates[0]!.cls);
 }
 
+export interface MediaBlock {
+  /** The condition as written, whitespace collapsed (`(min-width: 768px)`). */
+  raw: string;
+  /** The condition compared: lower case, one space after a colon, none inside the parentheses. */
+  condition: string;
+  bodyStart: number;
+  close: number;
+  /** The style rules directly inside, offsets in the whole stylesheet. */
+  rules: TopRule[];
+}
+
+/** A media condition as compared: `( MIN-WIDTH:768px )` and `(min-width: 768px)` are the same. */
+export function normalizeMedia(media: string): string {
+  return media
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
+    .replace(/\s*:\s*/g, ": ")
+    .trim();
+}
+
+/** The `@media` blocks at the top level of a stylesheet, with the rules directly inside them. */
+export function mediaBlocks(css: string): MediaBlock[] {
+  const mask = opaque(css);
+  const out: MediaBlock[] = [];
+  let depth = 0;
+  let start = 0;
+  let cur: { raw: string; bodyStart: number } | null = null;
+  for (let i = 0; i < css.length; i++) {
+    if (mask[i]) continue;
+    const c = css[i];
+    if (c === ";" && depth === 0) start = i + 1;
+    else if (c === "{") {
+      if (depth === 0) {
+        const prelude = css.slice(start, i).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+        const m = /^@media\s+(.+)$/i.exec(prelude);
+        cur = m ? { raw: m[1]!, bodyStart: i + 1 } : null;
+      }
+      depth++;
+    } else if (c === "}") {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) {
+        if (cur) {
+          const at = cur.bodyStart;
+          const rules = topLevelRules(css.slice(at, i)).map((r) => ({ ...r, bodyStart: r.bodyStart + at, close: r.close + at }));
+          out.push({ raw: cur.raw, condition: normalizeMedia(cur.raw), bodyStart: at, close: i, rules });
+        }
+        cur = null;
+        start = i + 1;
+      }
+    }
+  }
+  return out;
+}
+
+const DARK_MEDIA = "(prefers-color-scheme: dark)";
+/** A selector that means "in the dark theme": `.dark`, `html.dark`, `[data-theme=dark]`, `:root[data-theme="dark"]`. */
+const DARK_PREFIX = /^(?:html|:root|body)?(?:\.dark|\[data-theme=(["']?)dark\1\])$/i;
+
+type DarkKind = "class" | "attr" | "media";
+
+interface Sheet {
+  rel: string;
+  abs: string;
+  text: string;
+}
+
+/** The project's plain stylesheets (CSS modules are left out: their class names are rewritten). */
+function plainSheets(root: string): Sheet[] {
+  return [...tokenSourceFiles(root)]
+    .filter((f) => /\.css$/i.test(f.rel) && !/\.module\.css$/i.test(f.rel))
+    .map((f) => ({ rel: f.rel, abs: f.abs, text: f.text }));
+}
+
+/** How the project writes its dark theme, with the selector it uses (`.dark`, `[data-theme="dark"]`). */
+function darkConventions(sheets: Sheet[]): Map<DarkKind, string> {
+  const out = new Map<DarkKind, string>();
+  for (const s of sheets) {
+    for (const r of topLevelRules(s.text)) {
+      for (const part of r.selector.split(",")) {
+        const head = part.trim().split(" ")[0] ?? "";
+        if (DARK_PREFIX.test(head)) {
+          const kind: DarkKind = head.includes("[") ? "attr" : "class";
+          if (!out.has(kind)) out.set(kind, head);
+        }
+      }
+    }
+    if (mediaBlocks(s.text).some((b) => b.condition === DARK_MEDIA) && !out.has("media")) out.set("media", DARK_MEDIA);
+  }
+  return out;
+}
+
+/** A rule a write can go into, or a new one it adds. */
+interface Target {
+  key: string;
+  cls: string;
+  file: string;
+  abs: string;
+  css: string;
+  /** The rule's selector, as the result reports it. */
+  selector: string;
+  media?: string;
+  /** An existing rule, changed in place. */
+  rule: TopRule | null;
+  decls: Declaration[];
+  /** A new rule: where it goes, and its text from its declarations. */
+  insertAt?: number;
+  build?: (decls: string[]) => string;
+}
+
+function ruleTarget(sheet: Sheet, cls: string, rule: TopRule, selector: string, media?: string): Target {
+  return {
+    key: `${sheet.rel}:${rule.bodyStart}`,
+    cls,
+    file: sheet.rel,
+    abs: sheet.abs,
+    css: sheet.text,
+    selector,
+    ...(media ? { media } : {}),
+    rule,
+    decls: declarationsOf(sheet.text.slice(rule.bodyStart, rule.close)),
+  };
+}
+
+function candidateTarget(c: Candidate): Target {
+  return ruleTarget({ rel: c.file, abs: c.abs, text: c.css }, c.cls, c.rule, `.${c.cls}`);
+}
+
+/** The indentation a stylesheet's rule body uses. */
+function indentOf(css: string, rule: TopRule): string {
+  return /\n([ \t]+)\S/.exec(css.slice(rule.bodyStart, rule.close))?.[1] ?? "  ";
+}
+
+/** Rules for one of `classes` at the scope: inside `@media <condition>`, or the dark theme's (any form). */
+function scopedRules(sheets: Sheet[], classes: string[], scope: { media: string } | "dark"): Target[] {
+  const out: Target[] = [];
+  for (const s of sheets) {
+    if (!classes.some((c) => s.text.includes(`.${c}`))) continue;
+    if (scope === "dark") {
+      for (const r of topLevelRules(s.text)) {
+        const parts = r.selector.split(" ");
+        const cls = parts.length === 2 && DARK_PREFIX.test(parts[0]!) ? classes.find((c) => parts[1] === `.${c}`) : undefined;
+        if (cls) out.push(ruleTarget(s, cls, r, r.selector));
+      }
+    }
+    const condition = scope === "dark" ? DARK_MEDIA : normalizeMedia(scope.media);
+    for (const b of mediaBlocks(s.text)) {
+      if (b.condition !== condition) continue;
+      for (const r of b.rules) {
+        const cls = classes.find((c) => r.selector === `.${c}`);
+        if (cls) out.push(ruleTarget(s, cls, r, r.selector, b.raw));
+      }
+    }
+  }
+  return out;
+}
+
+/** A new rule for the class of `base` at the scope, after `base` (or at the end of a later block of the same `@media`). */
+function newScopedTarget(base: Target, scope: { media: string } | { prefix: string }): Target {
+  const ind = base.rule ? indentOf(base.css, base.rule) : "  ";
+  const decl = (d: string[], pad: string) => d.map((x) => `${pad}${x}`).join("\n");
+  const sel = `.${base.cls}`;
+  const common = { cls: base.cls, file: base.file, abs: base.abs, css: base.css, rule: null, decls: [] };
+  const after = base.rule!.close + 1;
+  if ("prefix" in scope) {
+    const selector = `${scope.prefix} ${sel}`;
+    return { ...common, key: `new:${base.file}:${selector}`, selector, insertAt: after, build: (d) => `\n\n${selector} {\n${decl(d, ind)}\n}` };
+  }
+  const condition = normalizeMedia(scope.media);
+  const later = mediaBlocks(base.css).filter((b) => b.condition === condition && b.bodyStart > after);
+  const block = later[later.length - 1];
+  if (block) {
+    const body = base.css.slice(block.bodyStart, block.close);
+    const at = block.bodyStart + body.replace(/\s*$/, "").length;
+    return { ...common, key: `new:${base.file}:${at}`, selector: sel, media: block.raw, insertAt: at, build: (d) => `\n${ind}${sel} {\n${decl(d, ind + ind)}\n${ind}}` };
+  }
+  const media = scope.media.replace(/\s+/g, " ").trim();
+  return {
+    ...common,
+    key: `new:${base.file}:@media ${media}`,
+    selector: sel,
+    media,
+    insertAt: after,
+    build: (d) => `\n\n@media ${media} {\n${ind}${sel} {\n${decl(d, ind + ind)}\n${ind}}\n}`,
+  };
+}
+
+/** Write the changes into the element's own rule, or the scope's (`media`, `themes`). Throws {@link StyleRuleError}; nothing is written on a refusal. */
 export async function editStyleRule(root: string, req: StyleRuleEditRequest, tokens: TokenValues): Promise<StyleRuleEditResult> {
   validate(req);
-  const { tag, candidates, lists } = await ownRules(root, req.src);
+  const { tag, classes, candidates, lists } = await ownRules(root, req.src);
+  const media = req.media?.trim() || undefined;
+  const dark = req.themes?.includes("dark") ?? false;
+  const light = !req.themes?.length || req.themes.includes("light");
+  if (media && dark && !light) {
+    throw new StyleRuleError("ambiguous", `A change for one size in the dark theme isn't written directly yet, so the agent will make this change.`);
+  }
+  const scope: { media: string } | "dark" | null = media ? { media } : dark && !light ? "dark" : null;
+  const sheets = scope || dark ? plainSheets(root) : [];
+  const scoped = scope ? scopedRules(sheets, classes, scope) : [];
+  const scopeName = scope === "dark" ? "the dark theme" : media ? `@media ${media}` : "";
+  if (scoped.length > 1) throw new StyleRuleError("ambiguous", `<${tag}> has more than one rule for ${scopeName}, so which one to change isn't certain.`);
+  const darkRules = dark && light ? scopedRules(sheets, classes, "dark") : [];
 
-  const plan: Array<{ change: StyleRuleChange; target: Candidate; decl: Declaration | null }> = [];
-  for (const change of req.changes) {
+  /** The element's own rule that sets the property (or takes it), checked against the page. */
+  const base = (change: StyleRuleChange): { target: Target; decl: Declaration | null } => {
     const names = namesFor(change.prop);
-    const long = longhandsOf(change.prop);
-    if (long && candidates.some((c) => c.decls.some((d) => long.test(d.prop)))) {
-      throw new StyleRuleError("mismatch", `<${tag}> sets ${change.prop} side by side (${change.prop}-…), so the agent will make this change.`);
-    }
     const setters = candidates.flatMap((c) => c.decls.filter((d) => names.includes(d.prop)).map((d) => ({ c, d })));
     if (!setters.length) {
       if (candidates.length > 1 || lists) throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
       if (!INHERITED.has(change.prop) && !isInitial(change.prop, change.from)) {
         throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does, so the agent will make this change.`);
       }
-      plan.push({ change, target: candidates[0]!, decl: null });
-      continue;
+      return { target: candidateTarget(candidates[0]!), decl: null };
     }
     const matching = setters.filter((s) => rendersAs(change.prop, s.d.value, change.from, tokens));
     if (!matching.length) {
@@ -463,38 +674,120 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     if (matching.length > 1 || setters.filter((s) => s.c === matching[0]!.c).length > 1) {
       throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} for <${tag}>, so which one to change isn't certain.`);
     }
-    const hit = matching[0]!;
-    if (hit.d.prop === "background" && valueParts(hit.d.value).length !== 1) {
+    return { target: candidateTarget(matching[0]!.c), decl: matching[0]!.d };
+  };
+
+  /** The declaration in a scoped rule that sets the property: one, matching the page when `check`. */
+  const scopedDecl = (t: Target, change: StyleRuleChange, check: boolean): Declaration | null => {
+    const set = t.decls.filter((d) => namesFor(change.prop).includes(d.prop));
+    if (!set.length) return null;
+    if (set.length > 1) throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} in ${t.selector}, so which one to change isn't certain.`);
+    if (check && !rendersAs(change.prop, set[0]!.value, change.from, tokens)) {
+      throw new StyleRuleError("mismatch", `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what ${t.selector} sets (${set[0]!.value}); something else styles it.`);
+    }
+    return set[0]!;
+  };
+
+  const plan: Array<{ change: StyleRuleChange; target: Target; decl: Declaration | null }> = [];
+  const targets = new Map<string, Target>();
+  const use = (t: Target): Target => {
+    const seen = targets.get(t.key);
+    if (seen) return seen;
+    targets.set(t.key, t);
+    return t;
+  };
+  const same = (a: string, b: string) => a.replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
+
+  for (const change of req.changes) {
+    const names = namesFor(change.prop);
+    const long = longhandsOf(change.prop);
+    if (long && [...candidates.map((c) => c.decls), ...scoped.map((t) => t.decls)].some((ds) => ds.some((d) => long.test(d.prop)))) {
+      throw new StyleRuleError("mismatch", `<${tag}> sets ${change.prop} side by side (${change.prop}-…), so the agent will make this change.`);
+    }
+    if (media) {
+      // Another size's rule (or, for both themes, a dark rule) that sets the property makes the outcome depend on the cascade.
+      const condition = normalizeMedia(media);
+      const sets = (s: Sheet, r: TopRule) => classes.some((c) => r.selector === `.${c}`) && declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop));
+      const rival = sheets.some((s) => mediaBlocks(s.text).some((b) => b.condition !== condition && b.rules.some((r) => sets(s, r))));
+      if (rival || darkRules.some((t) => t.decls.some((d) => names.includes(d.prop)))) {
+        throw new StyleRuleError("ambiguous", `Another rule for a size or theme of <${tag}> sets ${change.prop}, so the agent will make this change.`);
+      }
+    }
+
+    let target: Target;
+    let decl: Declaration | null;
+    const existing = scoped[0];
+    const own = existing ? scopedDecl(existing, change, true) : null;
+    if (existing && own) {
+      target = existing;
+      decl = own;
+    } else {
+      const b = base(change);
+      if (!scope) {
+        target = b.target;
+        decl = b.decl;
+      } else if (existing) {
+        // Same specificity as the element's own rule (`@media … { .card }`): it only wins when it comes after it.
+        if (!existing.selector.includes(" ") && (existing.file !== b.target.file || existing.rule!.bodyStart < b.target.rule!.close)) {
+          throw new StyleRuleError("ambiguous", `The ${scopeName} rule for <${tag}> comes before its own rule, so a change there wouldn't show; the agent will make this change.`);
+        }
+        target = existing;
+        decl = null;
+      } else if (scope === "dark") {
+        const forms = darkConventions(sheets);
+        if (!forms.size) {
+          throw new StyleRuleError("no-dark", `This project has no dark theme rule (.dark, [data-theme=dark] or @media (prefers-color-scheme: dark)), so there is nowhere to write a dark-only change.`);
+        }
+        if (forms.size > 1) {
+          throw new StyleRuleError("ambiguous", `This project writes its dark theme more than one way (${[...forms.values()].join(", ")}), so the agent will make this change.`);
+        }
+        const [kind, prefix] = [...forms][0]!;
+        target = newScopedTarget(b.target, kind === "media" ? { media: DARK_MEDIA } : { prefix });
+        decl = null;
+      } else {
+        target = newScopedTarget(b.target, { media: media! });
+        decl = null;
+      }
+      if (scope && b.decl && same(b.decl.value, change.value)) throw new StyleRuleError("unchanged", `${change.prop} is already ${change.value}.`);
+    }
+    if (decl?.prop === "background" && valueParts(decl.value).length !== 1) {
       throw new StyleRuleError("mismatch", `The background of <${tag}> is more than a colour, so the agent will make this change.`);
     }
-    if (hit.d.value.replace(/\s+/g, " ") === change.value.trim().replace(/\s+/g, " ")) throw new StyleRuleError("unchanged", `${change.prop} is already ${change.value}.`);
-    plan.push({ change, target: hit.c, decl: hit.d });
+    if (decl && same(decl.value, change.value)) throw new StyleRuleError("unchanged", `${change.prop} is already ${change.value}.`);
+    plan.push({ change, target: use(target), decl });
+
+    // Both themes: a dark rule that sets the property takes the new value too, or the change would show in light only.
+    for (const t of darkRules) {
+      const d = scopedDecl(t, change, false);
+      if (d && !same(d.value, change.value)) plan.push({ change, target: use(t), decl: d });
+    }
   }
 
   for (const cls of new Set(plan.map((p) => p.target.cls))) {
     if (classUses(root, cls) > 1) throw sharedError(cls);
   }
 
-  // Per file, rules bottom-up and values right to left, so earlier offsets stay valid.
-  const byFile = new Map<string, { abs: string; before: string; items: typeof plan }>();
-  for (const p of plan) {
-    const entry = byFile.get(p.target.file) ?? { abs: p.target.abs, before: p.target.css, items: [] };
-    entry.items.push(p);
-    byFile.set(p.target.file, entry);
-  }
-  const writes: Array<{ file: string; abs: string; before: string; after: string }> = [];
-  for (const [file, entry] of byFile) {
-    let css = entry.before;
-    const rules = [...new Set(entry.items.map((p) => p.target))].sort((a, b) => b.rule.bodyStart - a.rule.bodyStart);
-    for (const c of rules) {
-      let body = css.slice(c.rule.bodyStart, c.rule.close);
-      const mine = entry.items.filter((p) => p.target === c);
+  // Per file, every rule's new text as one splice, applied from the end so earlier offsets stay valid.
+  const byFile = new Map<string, { abs: string; before: string; splices: Array<{ start: number; end: number; text: string }> }>();
+  for (const t of targets.values()) {
+    const entry = byFile.get(t.file) ?? { abs: t.abs, before: t.css, splices: [] };
+    byFile.set(t.file, entry);
+    const mine = plan.filter((p) => p.target === t);
+    if (t.rule) {
+      let body = t.css.slice(t.rule.bodyStart, t.rule.close);
       for (const p of mine.filter((x) => x.decl).sort((a, b) => b.decl!.start - a.decl!.start)) {
         body = body.slice(0, p.decl!.start) + p.change.value.trim() + body.slice(p.decl!.end);
       }
       for (const p of mine.filter((x) => !x.decl)) body = appendDeclaration(body, p.change.prop, p.change.value.trim());
-      css = css.slice(0, c.rule.bodyStart) + body + css.slice(c.rule.close);
+      entry.splices.push({ start: t.rule.bodyStart, end: t.rule.close, text: body });
+    } else {
+      entry.splices.push({ start: t.insertAt!, end: t.insertAt!, text: t.build!(mine.map((p) => `${p.change.prop}: ${p.change.value.trim()};`)) });
     }
+  }
+  const writes: Array<{ file: string; abs: string; before: string; after: string }> = [];
+  for (const [file, entry] of byFile) {
+    let css = entry.before;
+    for (const s of entry.splices.sort((a, b) => b.start - a.start)) css = css.slice(0, s.start) + s.text + css.slice(s.end);
     if (css !== entry.before) writes.push({ file, abs: entry.abs, before: entry.before, after: css });
   }
   if (!writes.length) throw new StyleRuleError("unchanged", "Nothing to change.");
@@ -521,9 +814,10 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     changes: plan.map((p) => ({
       prop: p.decl?.prop ?? p.change.prop,
       file: p.target.file,
-      selector: `.${p.target.cls}`,
+      selector: p.target.selector,
       before: p.decl?.value ?? null,
       after: p.change.value.trim(),
+      ...(p.target.media ? { media: p.target.media } : {}),
     })),
   };
 }
@@ -531,7 +825,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
 /** The History / step line: `.card-title padding: var(--space-2) → var(--space-3) (Card.css)`. */
 export function styleRuleEditSummary(result: StyleRuleEditResult): string {
   return result.changes
-    .map((c) => `${c.selector} ${c.prop}: ${c.before === null ? "" : `${c.before} → `}${c.after} (${path.posix.basename(c.file)})`)
+    .map((c) => `${c.media ? `@media ${c.media} ` : ""}${c.selector} ${c.prop}: ${c.before === null ? "" : `${c.before} → `}${c.after} (${path.posix.basename(c.file)})`)
     .join("; ");
 }
 
@@ -547,7 +841,15 @@ export function parseStyleRuleEdit(raw: unknown): StyleRuleEditRequest {
     }
     return { prop: x.prop, value: x.value, from: x.from, ...(typeof x.token === "string" ? { token: x.token } : {}) };
   });
-  const req = { src: o.src, changes };
+  const req: StyleRuleEditRequest = { src: o.src, changes };
+  if (o.media !== undefined && o.media !== null) {
+    if (typeof o.media !== "string") throw new StyleRuleError("invalid", "`media` must be a string.");
+    req.media = o.media;
+  }
+  if (o.themes !== undefined && o.themes !== null) {
+    if (!Array.isArray(o.themes) || o.themes.some((t) => typeof t !== "string")) throw new StyleRuleError("invalid", "`themes` must be an array of strings.");
+    req.themes = o.themes as Array<"light" | "dark">;
+  }
   validate(req);
   return req;
 }
