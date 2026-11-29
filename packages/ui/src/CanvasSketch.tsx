@@ -13,7 +13,7 @@
  */
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { dropItems, type WorkspaceDoc } from "./canvasModel.js";
-import { arrowFrom, arrowHead, badgeAt, boxFrom, DRAW_TOOLS, type DrawTool, type Mark, MAX_NOTE_TEXT, penFrom, type Point } from "./drawModel.js";
+import { arrowFrom, arrowHead, badgeAt, boxFrom, DRAW_TOOLS, type DrawTool, type Mark, MAX_NOTE_TEXT, penFrom, type Point } from "@inspa/editor";
 import { Icon } from "./Icon.js";
 import { ghost } from "./motion.js";
 import { removeItem, type ScratchItem, updateItem, withScratch } from "./scratchModel.js";
@@ -240,7 +240,13 @@ export function useCanvasSketch(o: UseCanvasSketchOptions): CanvasSketchUi {
           ? `${target!.name ?? "Sketch"} · ${sum.marks} mark${sum.marks === 1 ? "" : "s"}${sum.boxes ? ` · ${sum.boxes === 1 ? "1 box becomes a block" : `${sum.boxes} boxes become blocks`}` : ""}`
           : "Draw on empty canvas: a sketch starts where you draw. Boxes become blocks."}
       </span>
-      <button type="button" className="ip-toggle" disabled={!items.some((i) => isSketch(i) && i.marks?.length)} onClick={() => undo()} title="Undo the last mark (⌘Z / Ctrl+Z)">
+      <button
+        type="button"
+        className="ip-toggle"
+        disabled={!items.some((i) => isSketch(i) && i.marks?.length)}
+        onClick={() => undo()}
+        title="Undo the last mark (⌘Z / Ctrl+Z)"
+      >
         Undo
       </button>
       <button type="button" className="ip-toggle" onClick={() => setTool(null)} title="Stop sketching (Esc)">
@@ -374,7 +380,15 @@ export function CanvasSketches({ items, zoom, active, onChange, onBuild, renderI
         const sum = sketchSummary(s);
         const marks = s.marks ?? [];
         return (
-          <div key={s.id} className="ip-sketch" data-testid="canvas-sketch-frame" data-scratch={s.id} data-marks={marks.length} data-active={active || undefined} style={{ ...at, width: s.w, height: s.h }}>
+          <div
+            key={s.id}
+            className="ip-sketch"
+            data-testid="canvas-sketch-frame"
+            data-scratch={s.id}
+            data-marks={marks.length}
+            data-active={active || undefined}
+            style={{ ...at, width: s.w, height: s.h }}
+          >
             <div className="ip-sketch-head" style={{ transform: `scale(${chrome})` }} onPointerDown={down(s.id)} onPointerMove={move} onPointerUp={up}>
               <Icon name="draw" />
               <input
@@ -398,7 +412,11 @@ export function CanvasSketches({ items, zoom, active, onChange, onBuild, renderI
                 className="ip-toggle"
                 data-testid="sketch-to-draft"
                 disabled={!sum.boxes}
-                title={sum.boxes ? `Turn the ${sum.boxes} closed shape${sum.boxes === 1 ? "" : "s"} into a draft's blocks, in the same places, to name them and Build` : "Draw a box (or circle an area) for each part of the screen first"}
+                title={
+                  sum.boxes
+                    ? `Turn the ${sum.boxes} closed shape${sum.boxes === 1 ? "" : "s"} into a draft's blocks, in the same places, to name them and Build`
+                    : "Draw a box (or circle an area) for each part of the screen first"
+                }
                 onPointerDown={stop}
                 onClick={() => onChange(items.map((i) => (i.id === s.id ? sketchToDraft(s) : i)))}
               >
@@ -419,14 +437,25 @@ export function CanvasSketches({ items, zoom, active, onChange, onBuild, renderI
                   className="ip-submit"
                   data-testid="sketch-build"
                   disabled={!sum.marks || building === s.id}
-                  title={sum.boxes ? `Build a screen from this sketch: ${sum.boxes} box${sum.boxes === 1 ? "" : "es"} become blocks, in the same places` : "Build a screen from this sketch"}
+                  title={
+                    sum.boxes
+                      ? `Build a screen from this sketch: ${sum.boxes} box${sum.boxes === 1 ? "" : "es"} become blocks, in the same places`
+                      : "Build a screen from this sketch"
+                  }
                   onPointerDown={stop}
                   onClick={() => build(s)}
                 >
                   Build
                 </button>
               )}
-              <button type="button" className="ip-icon-btn" aria-label={`Delete ${s.name ?? "the sketch"}`} data-testid="sketch-delete" onPointerDown={stop} onClick={() => onChange(removeItem(items, s.id))}>
+              <button
+                type="button"
+                className="ip-icon-btn"
+                aria-label={`Delete ${s.name ?? "the sketch"}`}
+                data-testid="sketch-delete"
+                onPointerDown={stop}
+                onClick={() => onChange(removeItem(items, s.id))}
+              >
                 <Icon name="close" />
               </button>
             </div>
@@ -504,7 +533,12 @@ function SketchThumb({ sketch, sceneKey, have, render, onDrawn }: SketchThumbPro
   const n = have.att.blocks.length;
   const name = sketch.name ?? "the sketch";
   return (
-    <span className="ip-thumb ip-sketch-thumb" data-testid="sketch-thumb" data-stale={fresh ? undefined : ""} title={`Build sends this picture of ${name}${n ? `, with its ${n} numbered block${n === 1 ? "" : "s"}` : ""}`}>
+    <span
+      className="ip-thumb ip-sketch-thumb"
+      data-testid="sketch-thumb"
+      data-stale={fresh ? undefined : ""}
+      title={`Build sends this picture of ${name}${n ? `, with its ${n} numbered block${n === 1 ? "" : "s"}` : ""}`}
+    >
       <img src={have.att.image.src} alt={`What Build sends: ${name} as an image`} draggable={false} />
     </span>
   );
