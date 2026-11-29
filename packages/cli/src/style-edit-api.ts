@@ -1,7 +1,7 @@
 /**
  * Direct write for CSS token projects (#1373), no agent:
  *
- *   POST /api/style-edit { src, changes: [{ prop, value, token?, from }], direct?, route? }
+ *   POST /api/style-edit { src, changes: [{ prop, value, token?, from }], media?, themes?, direct?, route? }
  *        →  { ok: true, files, diffs, changes, message, step? }
  *
  * A plain typed request the UI recognised ("more padding", "use color-danger") arrives as one
@@ -9,9 +9,11 @@
  * writes it into the element's own stylesheet rule when that is certain (see its header),
  * recorded as one `inspector` session step (History, one Undo). `direct` is the text the designer
  * typed: it becomes the step's headline and marks the step `direct` ("Direct write" in History).
+ * `media` and `themes` are the inspector's scope chip (IN-3, #703): the change goes into
+ * `@media <media> { .class { … } }` or the project's dark rule instead (core parses both).
  *
  * Refusals answer 422 `{ ok: false, reason, error, agent: true }` (`no-class`, `no-rule`,
- * `ambiguous`, `shared`, `mismatch`, `not-found`): the UI sends the typed request to the agent
+ * `ambiguous`, `shared`, `mismatch`, `not-found`, `no-dark`): the UI sends the typed request to the agent
  * instead. `unchanged` is 422 without `agent`. Bad requests 400, busy 409.
  *
  * Kept out of edit-api.ts: `edit-routes.ts` registers it with one line.

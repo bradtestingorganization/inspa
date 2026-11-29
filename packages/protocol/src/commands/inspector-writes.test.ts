@@ -51,9 +51,17 @@ describe("inspector write commands", () => {
     expect(style.request.safeParse({ src, changes: [{ ...change, prop: "Padding" }] }).success).toBe(false);
     expect(style.request.safeParse({ src, changes: [{ ...change, from: "" }] }).success).toBe(false);
     expect(style.request.safeParse({ src: "", changes: [change] }).success).toBe(false);
+    // The scope chip (IN-3, #703): a media condition and the themes.
+    expect(style.request.safeParse({ src, changes: [change], media: "(min-width: 768px) and (max-width: 1023px)", themes: ["light", "dark"] }).success).toBe(true);
+    for (const media of ["", "(min-width: 1px) { } body {", "screen; @import url(x)", "(min-width: 768px)/* x */"]) {
+      expect(style.request.safeParse({ src, changes: [change], media }).success, media).toBe(false);
+    }
+    expect(style.request.safeParse({ src, changes: [change], themes: [] }).success).toBe(false);
+    expect(style.request.safeParse({ src, changes: [change], themes: ["sepia"] }).success).toBe(false);
     const changes = [{ prop: "padding", file: css, selector: ".title", before: "8px", after: "var(--space-3)" }];
     expect(style.response.safeParse({ ...write, changes }).success).toBe(true);
     expect(style.response.safeParse({ ...write, step: undefined, changes: [{ ...changes[0], before: null }] }).success).toBe(true);
+    expect(style.response.safeParse({ ...write, changes: [{ ...changes[0], selector: ".card", media: "(min-width: 768px)" }] }).success).toBe(true);
     expect(style.response.safeParse(write).success).toBe(false);
   });
 

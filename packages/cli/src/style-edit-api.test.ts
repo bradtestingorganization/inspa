@@ -89,6 +89,32 @@ describe("POST /api/style-edit (#1373)", () => {
     expect(session.current()?.checkpoints.length ?? 1).toBe(1);
   });
 
+  it("the scope chip's size goes into an @media block as one step; one undo restores the file (IN-3, #703)", async () => {
+    const res = await post({ src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }], media: "(min-width: 768px)", themes: ["light"], route: "/" });
+    const body = (await res.json()) as { ok: boolean; files: string[]; step: number; message: string; changes: unknown[] };
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, files: ["src/Card.css"], step: 1 });
+    expect(body.changes).toEqual([{ prop: "padding", file: "src/Card.css", selector: ".card-title", media: "(min-width: 768px)", before: null, after: "var(--space-3)" }]);
+    expect(body.message).toBe("@media (min-width: 768px) .card-title padding: var(--space-3) (Card.css)");
+    expect(await css()).toBe(
+      CSS.replace("  color: var(--color-ink);\n}\n", "  color: var(--color-ink);\n}\n\n@media (min-width: 768px) {\n  .card-title {\n    padding: var(--space-3);\n  }\n}\n"),
+    );
+    expect(session.current()!.checkpoints[1]).toMatchObject({ kind: "inspector", summary: body.message, src: TITLE });
+
+    const undo = await fetch(base + "/api/session/undo", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect(undo.status).toBe(200);
+    expect(await css()).toBe(CSS);
+  });
+
+  it("dark only in a project without a dark rule is 422 no-dark for the agent; a bad media condition is 400", async () => {
+    const dark = await post({ src: TITLE, changes: [{ prop: "color", value: "var(--color-danger)", from: "rgb(14, 15, 18)" }], themes: ["dark"] });
+    expect(dark.status).toBe(422);
+    expect(await dark.json()).toMatchObject({ ok: false, reason: "no-dark", agent: true });
+    const bad = await post({ src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }], media: "(min-width: 1px) { } * {" });
+    expect(bad.status).toBe(400);
+    expect(await css()).toBe(CSS);
+  });
+
   it("an unchanged value is 422 without agent; bad bodies 400; GET 405", async () => {
     const same = await post({ src: TITLE, changes: [{ prop: "padding", value: "var(--space-2)", from: "8px" }] });
     expect(same.status).toBe(422);
