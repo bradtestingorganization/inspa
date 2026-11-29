@@ -17,6 +17,9 @@
  *   counted, never sent;
  * - the public notice: accepted once per project and remembered in `.inspa/share.json`.
  *
+ * Pages being off doesn't block: the snapshot is published (the first one creates the `inspa-pages` branch a repo
+ * admin then selects in Settings › Pages) with `url: null` and `pagesSetup`, the steps left.
+ *
  * A blocked publish (notice not accepted, Pages can't serve it, the scan found something) is a 200 with `ok: false`
  * and the plain message the Share popover shows; what can't work offers Live and Private links. Refusals: 400 a body
  * the schema refuses, 409 while another snapshot publishes, 413 too large, 422 a build or push that failed (its
@@ -250,12 +253,14 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
       // Core answers this before it builds or asks anything.
       if (!acknowledged) return sendJson(res, 200, await publish({ ...base, publicAcknowledged: false }));
       const { support, url } = await lookup();
-      if (!support.ok) return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
+      // Pages off still publishes (core `canPublish`): the first snapshot creates the branch the admin selects.
+      if (!support.ok && !("canPublish" in support && support.canPublish))
+        return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
       const fixtures = readSnapshotFixtures(opts.root);
       const result = await publish({
         ...base,
         publicAcknowledged: true,
-        support,
+        support: support as PagesSupport,
         fixtures: fixtures.synthetic,
         gitEnv: snapshotGitEnv(url, token(), env),
       });

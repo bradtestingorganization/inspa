@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ScreenshotsUnavailableError, type ScreenshotRequest, type Screenshotter } from "@inspa/core";
+import { parseIntent, ScreenshotsUnavailableError, type ScreenshotRequest, type Screenshotter } from "@inspa/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { afterPrototypeRun, DRAFT_IMPORT_SENTENCE, draftImportWarning, prototypeImportWarning, queuePrototypeShot } from "./prototypes.js";
+import { afterPrototypeRun, DRAFT_IMPORT_SENTENCE, draftImportWarning, prototypeImportWarning, queuePrototypeShot, recordPrototypeAsk } from "./prototypes.js";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -146,5 +147,49 @@ describe("draftImportWarning: the on-write draft import check (#392)", () => {
     expect(prototypeImportWarning(root, "pricing", "done")?.findings).toHaveLength(1);
     for (const status of ["error", "stopped", "running", undefined]) expect(prototypeImportWarning(root, "pricing", status)).toBeUndefined();
     expect(prototypeImportWarning(root, "../x", "done")).toBeUndefined();
+  });
+});
+
+describe("+ New screen writes the draft's intent.md (#564)", () => {
+  const intent = () => readFileSync(path.join(root, "inspa/drafts/pricing/intent.md"), "utf8");
+
+  it("records the typed prompt as ## Asked, take A, by, and the sketch as a reference", () => {
+    const r = recordPrototypeAsk(root, "pricing", {
+      prompt: "A pricing page with three tiers",
+      by: "Maya, with Claude Code",
+      sketch: ".inspa/sketches/pricing.png",
+    });
+    expect(r?.status).toBe("draft");
+    const text = intent();
+    expect(text).toMatch(/^status: draft$/m);
+    expect(text).toMatch(/^by: Maya, with Claude Code$/m);
+    expect(text).toMatch(/^references: \[\.inspa\/sketches\/pricing\.png\]$/m);
+    const back = parseIntent(text);
+    expect(back.asked).toBe("A pricing page with three tiers");
+    expect(back.takes).toEqual([{ letter: "A", summary: "A pricing page with three tiers" }]);
+    expect(back.references).toEqual([".inspa/sketches/pricing.png"]);
+  });
+
+  it("by comes from git's user name and the agent when no one is given", () => {
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["config", "user.name", "Maya"], { cwd: root });
+    const r = recordPrototypeAsk(root, "pricing", { prompt: "Pricing", agent: "Claude Code" });
+    expect(r?.by).toBe("Maya, with Claude Code");
+    expect(r?.references).toEqual([]);
+  });
+
+  it("afterPrototypeRun records the ask (even when no shot is taken); a missing draft folder records nothing", () => {
+    expect(afterPrototypeRun(root, "pricing", "error", undefined, { prompt: "Pricing page", by: "T" })).toBeUndefined();
+    expect(parseIntent(intent()).asked).toBe("Pricing page");
+    afterPrototypeRun(root, "gone", "done", undefined, { prompt: "Nothing", by: "T" });
+    expect(existsSync(path.join(root, "inspa/drafts/gone"))).toBe(false);
+  });
+
+  it("an intent.md that can't be written leaves the draft as it was and does not throw", () => {
+    mkdirSync(path.join(root, "inspa/drafts/pricing/intent.md"));
+    expect(recordPrototypeAsk(root, "pricing", { prompt: "Pricing", by: "T" })).toBeUndefined();
+    expect(readFileSync(path.join(root, "inspa/drafts/pricing/A.tsx"), "utf8")).toContain("export default function P()");
+    expect(recordPrototypeAsk(root, "../x", { prompt: "Pricing" })).toBeUndefined();
+    expect(recordPrototypeAsk(root, "pricing", { prompt: " " })).toBeUndefined();
   });
 });

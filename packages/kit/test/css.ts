@@ -51,11 +51,12 @@ export function ruleOf(src: string): (sel: string) => string {
 
 export const decl = (body: string, prop: string) => body.match(new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`))?.[1]?.trim();
 
-// The three token sets: light (:root), the tokens.css dark block, and `.e-dark`.
+// The token sets: light (:root), the tokens.css dark block, `.e-dark`, and Neutral light's `.e-neutral` (#463).
 export const tokens = read("tokens.css");
 export const light = block(tokens, ":root {");
 export const dark = block(block(tokens, "@media (prefers-color-scheme: dark) {"), ":root {");
 export const eDark = block(read("tokens-dark.css"), ".e-dark {");
+export const eNeutral = block(read("tokens-neutral.css"), ".e-neutral {");
 
 /** Custom properties declared in a block. */
 export const names = (body: string) => new Set([...body.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));

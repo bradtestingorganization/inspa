@@ -99,6 +99,15 @@
       ],
       "outputs": []
     },
+    // @inspa/kit's hand-written .d.ts checked against its .js (#514, scripts/kit-types/check.ts): a root task, so kit's
+    // package.json needs no script. Its key is the kit's .js and .d.ts and the check's own files (a root task's default
+    // inputs leave out packages/). Its outputs are the declarations it emits from the .js (a plain tsc run: an
+    // incremental one kept stale declarations when an option that only changes inferred types changed) and the
+    // check's tsc build info, so a cache hit restores them.
+    "//#typecheck:kit": {
+      "inputs": ["scripts/kit-types/**", "$TURBO_ROOT$/packages/kit/*.js", "$TURBO_ROOT$/packages/kit/*.d.ts", "$TURBO_ROOT$/packages/kit/package.json"],
+      "outputs": ["$TURBO_ROOT$/node_modules/.cache/kit-types/**", "$TURBO_ROOT$/node_modules/.cache/tsc/scripts-kit-types-tsconfig.check.tsbuildinfo"]
+    },
     // Each package's own tests, cached (#183): `npm run test:cached` = `turbo run test test:root`. A test task's key is
     // its package's files, the root vitest.config.ts and the builds it depends on (`^build`), so touching a package
     // re-runs its tests and its dependents' tests only. The overrides below add what a package's tests read from

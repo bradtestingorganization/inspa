@@ -1,0 +1,237 @@
+/*
+ * inspa overlay marks (#519, #313 SY-7 slice 2): every E06 overlay mark the canvas kit (@inspa/kit/canvas.css) does not
+ * already draw, for the v2 editor's overlay layer (packages/editor/src/overlay, #487 and #501 to #504). From the master
+ * doc › Canvas screens › E06 Overlay ("Direct edits you can feel", "One colour, one meaning", "Every overlay,
+ * specified"); E06's inline values are the spec (project/editor2.css has no OV classes). OV-1 hover (.k-hover), OV-2
+ * the selection box (.k-sel), OV-3 the chip (.k-selchip) and OV-5 measure (.k-measure, .k-pad) are canvas.css's and
+ * keep their names; this file adds modifiers to them and the marks below.
+ *
+ * Load order: @inspa/kit/tokens.css (and tokens-dark.css for .e-dark), @inspa/kit/canvas.css, then this file. It reads
+ * canvas.css's contract: --k-px is one device pixel (1px / --k-zoom; the editor's screen-space layer sets --k-zoom: 1)
+ * and --k-color is the mark's colour (--sel, or a teammate's data-person="1".."4"). Every mark is absolutely placed by
+ * the editor and never takes the pointer: the editor hit-tests from its cached box tree (OV-1), handles included.
+ *
+ * One colour, one meaning: blue (--sel, --k-color) is you; pink (--measure) measures, pads, gaps and guides; purple
+ * (--component) is a component boundary; orange (--note) is a sketch; grey (--ink-2, --muted) is locked.
+ *
+ * Markup, per ID:
+ *
+ *   OV-3 chip label crossfade (80 ms, linear; width changes at once)
+ *     <span class="k-selchip"><span class="k-label">◇ StatusPill</span></span>
+ *     When the name changes, key a new .k-label and keep the old one before it as .k-label-out until its animationend
+ *     (or at once under reduced motion: it is already invisible). The outgoing label is out of flow, so the chip takes
+ *     the new width in the same frame. A chip that appears from nothing does not fade.
+ *     Your own (blue) chip's text is --on-sel, so it reads in OS dark too (white on the lifted blue is 3.6:1).
+ *
+ *   OV-4 multi-selection: each box without handles, one chip with the count
+ *     <div class="k-sel k-sel--multi"></div> per element (handles, if any, are hidden)
+ *     <span class="k-selchip"><span class="k-label">2 · StatusPill</span></span> once, on the primary box
+ *
+ *   OV-6 spacing handles: padding bands are canvas.css's .k-pad; gaps are a 135° pink stripe
+ *     <span class="k-pad"></span> per padding side, <span class="k-gap"></span> per gap between children
+ *     <span class="k-measure">gap · space-3</span> the label
+ *     [data-drag] on the .k-gap or .k-pad being dragged: stronger, with a one-pixel pink edge
+ *
+ *   OV-7 resize handles: four edge bars after the four corner handles, and the size readout
+ *     <div class="k-sel"><i></i><i></i><i></i><i></i>
+ *       <b class="k-edge" data-edge="n"></b><b class="k-edge" data-edge="e"></b>
+ *       <b class="k-edge" data-edge="s"></b><b class="k-edge" data-edge="w"></b></div>
+ *     <span class="k-measure k-readout">W Hug → 160</span>
+ *     The bars take the box's --k-color (a teammate's box, their colour). The corner <i>s stay the first four children
+ *     (canvas.css places them by :nth-child). Draw only the handles the element can be resized by (OV-2).
+ *
+ *   OV-8 reorder: the insertion line between two children, with a dot at each end
+ *     <span class="k-insert"></span> across a column (set its width); .k-insert--v down a row (set its height)
+ *     The lifted item and the neighbours making room are @inspa/kit/reorder (reorder.js, reorder.css: 180 ms
+ *     --ease-out, sh-2 on [data-lifted]), not redone here.
+ *
+ *   OV-9 text editing: a 1.5 px box and the caret, no handles while typing
+ *     <span class="k-textedit"></span> in place of the .k-sel (set its height to the text box)
+ *     <span class="k-caret"></span> (set its height to the line)
+ *     <span class="k-selchip"><span class="k-label">Editing text · Esc keeps</span></span>
+ *
+ *   OV-10 component boundary: a purple edge, its chip, and everything else in that frame dimmed to 35%
+ *     <div class="k-boundary-clip">  at the frame's rect: it clips the dim to that one frame
+ *       <span class="k-boundary"></span>  at the instance's box
+ *     </div>
+ *     <span class="k-selchip k-selchip--component"><span class="k-label">◇ InvoiceTable · inside</span></span>
+ *     The dim is a --white scrim at 65% round the instance (its box-shadow), so the app outside reads at 35% on the
+ *     frame's --white ground; the canvas outside the frame is not dimmed.
+ *
+ *   OV-11 lock mark: a grey outline and a grey chip with the lock glyph, on hover and on selection
+ *     <div class="k-hover k-hover--lock"></div>
+ *     <span class="k-selchip k-selchip--lock"><svg viewBox="0 0 16 16" aria-hidden="true">…</svg>
+ *       <span class="k-label">PageHeader · locked</span></span>
+ *     The selection box itself stays blue: a locked element is still yours to edit.
+ *
+ *   OV-12 sketch marks: 2 px note strokes and a handwritten word; faded to 40% outside Sketch
+ *     <svg class="k-sketch" viewBox="…"><path d="…"/></svg> an arrow or scribble (strokes stay 2 px at any scale)
+ *     <span class="k-sketch k-sketch--ring"></span> a circle round an element
+ *     <span class="k-sketch k-sketch-word">louder</span> a word
+ *     .k-sketch--faded on every mark while the Sketch tool is off
+ *
+ *   OV-13 alignment guides: one-pixel pink lines and the gap label
+ *     <span class="k-guide k-guide--h"></span> a horizontal edge or gap line (set its width)
+ *     <span class="k-guide k-guide--v"></span> a vertical one (set its height)
+ *     <span class="k-measure k-readout">80</span>
+ *
+ *   OV-14 Interact mode: no new class. The quiet banner is @inspa/kit/surfaces.css's .v-banner--quiet ("Interact ·
+ *     clicks go to the app · ⌘-click selects"), screen-space chrome.
+ *
+ * Deviations from E06, deliberate (#519):
+ *  - Readouts: E06 draws white on --measure, 4.2:1. .k-readout (the OV-7 size readout, the OV-6 and OV-13 gap labels;
+ *    OV-5's labels may take it too) mixes 15% --ink into the pink under --on-ink text: 5.0:1 in light, and in dark,
+ *    where ink is light, a lifted pink under dark text, 4.8:1.
+ *  - Lock chip: E06 draws the chip on --ink-2 (the ticket said --muted / --fill) with the hover outline in --muted;
+ *    the board wins. Its text is --on-sel like your own chip: white in light, deep blue in dark, 9:1 and over.
+ *  - Edge bars are centred on the same line as the corner handles; the board's bar sits 2 px further out by hand.
+ *  - Nothing in E06 draws a gap being dragged: [data-drag] is the kit's (stripes 36% / 14% and a one-pixel edge).
+ *
+ * Motion (docs/polish.md): only the chip's label crossfade moves (--dur-1, linear, opacity), inside no-preference;
+ * OV-8's neighbours move in reorder.js. Hover, handles, the caret, the dim and the sketch fade never animate. Under
+ * reduced motion nothing here moves: the outgoing label is invisible at rest.
+ */
+:where(.k-gap, .k-edge, .k-insert, .k-textedit, .k-caret, .k-boundary-clip, .k-boundary, .k-sketch, .k-guide) {
+  --k-px: calc(1px / var(--k-zoom, 1));
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+:where(.k-insert, .k-textedit, .k-caret) { --k-color: var(--sel); }
+:where(.k-insert, .k-textedit, .k-caret)[data-person="1"] { --k-color: var(--person-1); }
+:where(.k-insert, .k-textedit, .k-caret)[data-person="2"] { --k-color: var(--person-2); }
+:where(.k-insert, .k-textedit, .k-caret)[data-person="3"] { --k-color: var(--person-3); }
+:where(.k-insert, .k-textedit, .k-caret)[data-person="4"] { --k-color: var(--person-4); }
+
+/* OV-3: the chip. Your own chip's text is --on-sel (canvas.css draws --white, 3.6:1 on the dark blue). */
+.k-selchip:not([data-person]) { color: var(--on-sel); }
+.k-selchip:has(> .k-label-out) { overflow: hidden; }
+.k-selchip > .k-label-out {
+  position: absolute;
+  left: 6px;
+  top: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  opacity: 0;
+}
+
+/* OV-4: multi-selection boxes carry no handles. */
+.k-sel--multi > :is(i, .k-edge) { display: none; }
+
+/* OV-6: gap stripes, 135°, --measure at 22% and 8%, 3 px each, the same on screen at any zoom. */
+.k-gap {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--measure) 22%, transparent) 0 calc(3 * var(--k-px)),
+    color-mix(in srgb, var(--measure) 8%, transparent) calc(3 * var(--k-px)) calc(6 * var(--k-px))
+  );
+}
+.k-gap[data-drag] {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--measure) 36%, transparent) 0 calc(3 * var(--k-px)),
+    color-mix(in srgb, var(--measure) 14%, transparent) calc(3 * var(--k-px)) calc(6 * var(--k-px))
+  );
+  box-shadow: inset 0 0 0 var(--k-px) var(--measure);
+}
+.k-pad[data-drag] {
+  background: color-mix(in srgb, var(--measure) 24%, transparent);
+  box-shadow: inset 0 0 0 var(--k-px) var(--measure);
+}
+
+/* OV-7: edge bars, 4 × 16 px, 2 px radius, white with a 1.5 px ring in the box's colour. */
+.k-sel > .k-edge {
+  width: calc(4 * var(--k-px));
+  height: calc(16 * var(--k-px));
+  border-radius: calc(2 * var(--k-px));
+  background: var(--white);
+  box-shadow: 0 0 0 calc(1.5 * var(--k-px)) var(--k-color);
+}
+.k-sel > .k-edge:is([data-edge="n"], [data-edge="s"]) { width: calc(16 * var(--k-px)); height: calc(4 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="n"] { top: calc(-2.5 * var(--k-px)); left: calc(50% - 8 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="s"] { bottom: calc(-2.5 * var(--k-px)); left: calc(50% - 8 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="e"] { right: calc(-2.5 * var(--k-px)); top: calc(50% - 8 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="w"] { left: calc(-2.5 * var(--k-px)); top: calc(50% - 8 * var(--k-px)); }
+
+/* OV-7, OV-6, OV-13: a readout on the measure label (.k-measure: mono, tabular), at 4.5:1 in both themes. */
+.k-measure.k-readout {
+  background: color-mix(in srgb, var(--measure) 85%, var(--ink));
+  color: var(--on-ink);
+  white-space: nowrap;
+}
+
+/* OV-8: the 2 px insertion line with an 8 px dot at each end. */
+.k-insert { height: calc(2 * var(--k-px)); background: var(--k-color); }
+.k-insert--v { width: calc(2 * var(--k-px)); height: auto; }
+.k-insert::before, .k-insert::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  width: calc(8 * var(--k-px));
+  height: calc(8 * var(--k-px));
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: 0 0 0 calc(2 * var(--k-px)) var(--k-color);
+}
+.k-insert:not(.k-insert--v)::before, .k-insert:not(.k-insert--v)::after { top: calc(50% - 4 * var(--k-px)); }
+.k-insert:not(.k-insert--v)::before { left: calc(-3 * var(--k-px)); }
+.k-insert:not(.k-insert--v)::after { right: calc(-3 * var(--k-px)); }
+.k-insert--v::before, .k-insert--v::after { left: calc(50% - 4 * var(--k-px)); }
+.k-insert--v::before { top: calc(-3 * var(--k-px)); }
+.k-insert--v::after { bottom: calc(-3 * var(--k-px)); }
+
+/* OV-9: the text box (1.5 px, 2 px radius, no handles) and the 1.5 px caret. The caret does not blink. */
+.k-textedit { border: calc(1.5 * var(--k-px)) solid var(--k-color); border-radius: calc(2 * var(--k-px)); }
+.k-caret { width: calc(1.5 * var(--k-px)); height: 14px; background: var(--k-color); }
+
+/* OV-10: the component boundary, a one-pixel purple edge; the frame outside it dims to 35% under a 65% --white scrim
+   (the box-shadow's spread), clipped to the frame by .k-boundary-clip. */
+.k-boundary-clip { overflow: hidden; }
+.k-boundary {
+  border: var(--k-px) solid var(--component);
+  border-radius: calc(3 * var(--k-px));
+  box-shadow: 0 0 0 calc(10000 * var(--k-px)) color-mix(in srgb, var(--white) 65%, transparent);
+}
+.k-selchip--component { --k-color: var(--component); }
+
+/* OV-11: the lock mark, grey: a --muted outline and an --ink-2 chip with an 11 px lock glyph. */
+.k-hover--lock { --k-color: var(--muted); }
+.k-selchip--lock { --k-color: var(--ink-2); gap: 4px; }
+.k-selchip--lock > svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+/* Its outgoing label sits after the glyph (6 px padding, 11 px glyph, 4 px gap), never over it. */
+.k-selchip--lock > .k-label-out { left: 21px; }
+
+/* OV-12: sketch marks in note orange, 2 px strokes whatever the scale; the word in the serif italic. */
+.k-sketch { color: var(--note); overflow: visible; }
+.k-sketch :is(path, line, polyline, circle, ellipse, rect) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: calc(2 * var(--k-px));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.k-sketch--ring { border: calc(2 * var(--k-px)) solid currentColor; border-radius: 50%; }
+.k-sketch-word { font: italic var(--fw-regular) 18px / 1 var(--serif); white-space: nowrap; }
+.k-sketch--faded { opacity: 0.4; }
+
+/* OV-13: alignment guides, one-pixel pink lines. */
+.k-guide { background: var(--measure); }
+.k-guide--h { height: var(--k-px); }
+.k-guide--v { width: var(--k-px); }
+
+/* Motion: the chip's label crossfades over --dur-1, linear; nothing else here moves. */
+@media (prefers-reduced-motion: no-preference) {
+  .k-selchip:has(> .k-label-out) > .k-label { animation: k-ov-in var(--dur-1) linear both; }
+  .k-selchip > .k-label-out { animation: k-ov-out var(--dur-1) linear both; }
+}
+@keyframes k-ov-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes k-ov-out { from { opacity: 1; } to { opacity: 0; } }

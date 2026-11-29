@@ -1,0 +1,88 @@
+/*
+ * Neutral light (#463, master doc › Canvas screens › E14 System › SY-4 "Three themes"): the light theme with its grounds,
+ * fills and lines re-mixed to greys, for colour work, where a warm ground skews judgement. Ink, the signals, shadows,
+ * the scrim and --white are the warm light theme's, unchanged: only what sits behind and around the user's app goes grey.
+ *
+ *   :root[data-theme="light"][data-canvas="neutral"]   the whole editor window (kit/appearance.ts writes both)
+ *   .e-neutral                                          one subtree, whatever the OS or an `.e-dark` above it says
+ *                                                       (previews, the Settings › Appearance swatches)
+ *
+ * The three themes, as attributes on the editor's own <html> (never on a frame: the user's app is not themed):
+ *   Warm light     data-theme="light"                           (or no attribute on a light OS: System)
+ *   Neutral light  data-theme="light" data-canvas="neutral"     (always pinned light: neutral has no dark form)
+ *   Dark           data-theme="dark"                            (or no attribute on a dark OS: System)
+ * Neutral rides on data-theme="light" so every rule that tells light from dark (theme-force.css, and the
+ * `:root:not([data-theme="light"])` rules under an OS-dark query) already treats it as light.
+ *
+ * The values: E14 draws the islands #fafafa and the canvas #e6e6e4, and uses them as drawn. Every other ground and
+ * line is the grey (R = G = B) of the same OKLCH lightness as its warm value, so each text pair keeps its warm
+ * contrast (#fafafa is that grey for --paper too). packages/kit/test/tokens-neutral.test.ts checks the key set, the
+ * values and the text pairs.
+ *
+ * The key set is the tokens.css dark block's (every token that differs between themes), key for key, so the block
+ * holds on a dark OS and under `.e-dark`: grounds and lines take the greys above, everything else its light :root
+ * value. The :root aliases that read a changed token are declared again (custom properties resolve where they are
+ * declared): --float reads the neutral --paper here, never the dark block's var(--raised). On <html> the selector is
+ * (0,3,0), so it beats theme-force.css's :root[data-theme] (0,2,0) whatever the load order. Load after tokens.css.
+ */
+:root[data-theme="light"][data-canvas="neutral"],
+.e-neutral {
+  /* Grounds and lines: greys. */
+  --paper: #fafafa;
+  --raised: #f2f2f2;
+  --canvas: #e6e6e4;
+  --float: var(--paper);
+  --line: #dddddd;
+  --line-strong: #cbcbcb;
+  --fill: #eeeeee;
+  --fill-hover: #e5e5e5;
+  --fill-on: #dadada;
+  /* Ink: the light theme's. */
+  --ink: #1c1b18;
+  --ink-2: #4a4740;
+  --muted: #67635a;
+  --on-ink: #fbfaf6;
+  /* Signals: the light theme's, each still meaning one thing. */
+  --sel: #2f5bff;
+  --sel-soft: rgba(47, 91, 255, 0.11);
+  --sel-text: #2448d8;
+  --on-sel: #ffffff;
+  --spark-1: #7c3aed;
+  --spark-2: #0891b2;
+  --spark-3: #db2777;
+  --agent: #be185d;
+  --live: #0e9f6e;
+  --ok: #1e7a4a;
+  --ok-soft: rgba(30, 122, 74, 0.11);
+  --warn: #9a5b00;
+  --warn-soft: rgba(154, 91, 0, 0.11);
+  --danger: #b42318;
+  --danger-soft: rgba(180, 35, 24, 0.1);
+  --note: #c2410c;
+  --note-soft: rgba(194, 65, 12, 0.1);
+  --on-note: #ffffff;
+  --component: #6d28d9;
+  --ok-text: #1a6940;
+  --warn-text: #864f00;
+  --note-text: #a5370a;
+  --live-text: #0a7350;
+  /* Elevation: the light theme's. */
+  --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
+  --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
+  --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
+  /* Code blocks (#543): the dark well greyed like the other grounds (light's #1c1b18 at the same lightness), its
+     ink and syntax colours the light theme's. */
+  --code-bg: #1b1b1b;
+  --code-line: #1b1b1b;
+  --code-ink: #e9e6dc;
+  --code-comment: #8f8a7c;
+  --code-hl: #9fb4ff;
+  --code-add: #7bd88f;
+  --code-del: #f0a6d4;
+  /* The :root aliases that read changed tokens, resolved again here against the neutral --paper. */
+  --focus-ring: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel);
+  --focus-ring-inset: inset 0 0 0 2px var(--sel), inset 0 0 0 3px var(--paper);
+
+  color-scheme: light;
+  color: var(--ink);
+}

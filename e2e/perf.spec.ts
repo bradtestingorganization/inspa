@@ -8,7 +8,7 @@
 // an agent is working (prompt sent → run strip on screen). And (#416, master doc › E14-System › SY-6, E03-Canvas › Done
 // when) any click to a visible change, the longest main-thread task during hover, drag and camera moves (E03's
 // frame-timing check), and the daemon's start; and the same pan/zoom and long tasks on the new editor's canvas of 40
-// frames with 8 live (SY-6, SH-3 level of detail). Each metric gets warm-up runs that are thrown away, then `samples`
+// frames with 8 live (SY-6, SH-3 level of detail), and the first frame after opening Ledgerly there (SY-6, SH-6). Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -209,8 +209,39 @@ function screenReady() {
 }
 
 /**
+ * `firstFrame` (#416, SY-6 "first frame after opening Ledgerly: 1.5 s"; E03-Canvas › SH-6), installed before the new
+ * editor loads: in the page's own clock (0 = the tab's navigation start), when the first live frame's iframe was put in
+ * (`live`), when a frame skeleton first showed (`skeleton`), whether any snapshot tile showed (`snapshot`), and the
+ * animation frame after the first live app loaded (`shown`: its 120 ms crossfade starts in that frame).
+ */
+function firstFrameProbe() {
+  if (window.top !== window) return;
+  const f: { live?: number; skeleton?: number; snapshot?: boolean; loaded?: number; shown?: number } = {};
+  (window as unknown as { __ff: typeof f }).__ff = f;
+  const look = () => {
+    if (f.live === undefined && document.querySelector("iframe.ed-app")) f.live = performance.now();
+    if (f.skeleton === undefined && document.querySelector('[data-testid="editor-frame-skeleton"]')) f.skeleton = performance.now();
+    if (!f.snapshot && document.querySelector('[data-testid="editor-snapshot"]')) f.snapshot = true;
+    if (f.loaded === undefined && document.querySelector("iframe.ed-app[data-loaded]")) {
+      f.loaded = performance.now();
+      requestAnimationFrame(() => {
+        f.shown = performance.now();
+        obs.disconnect();
+      });
+    }
+  };
+  const obs = new MutationObserver(look);
+  obs.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-loaded"] });
+}
+/** SH-6's skeleton, checked on each open: a frame that took this much longer than its 300 ms to load showed one. */
+const SKELETON_MS = 300;
+const SKELETON_MARGIN = 200;
+
+/**
  * `longTask` (#416, SY-6 "no main-thread task during hover, drag or camera < 50 ms"): start a `longtask`
  * PerformanceObserver in `doc`. The browser reports only tasks over 50 ms, so what it collects is the long tasks.
+ * Where the browser has it, the same observer also takes `long-animation-frame` entries (frames over 50 ms, counting
+ * the style, layout and paint a `longtask` leaves out; QA's note on #437), and the reading is the longest of both.
  */
 const longTasksStart = (doc: Doc) =>
   doc.evaluate(() => {
@@ -223,6 +254,7 @@ const longTasksStart = (doc: Doc) =>
       }),
     };
     state.obs.observe({ type: "longtask" });
+    if (PerformanceObserver.supportedEntryTypes.includes("long-animation-frame")) state.obs.observe({ type: "long-animation-frame" });
     w.__lt = state;
   });
 /**
@@ -448,8 +480,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       }
       return (await durations(frame, "inspa:hover")).slice(-SAMPLES);
     });
-    // The same moves, counted in animation frames (#416, SY-6 "1 frame"). Not enforced until main's perf runs give
-    // it a baseline.
+    // The same moves, counted in animation frames (#416, SY-6 "1 frame"). Enforced since main's perf runs gave it a
+    // baseline (#416, part 5).
     await metric("hoverFrames", async () => {
       await hoverFramesStart(frame);
       try {
@@ -841,6 +873,43 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     }
   });
 
+  // First frame after opening Ledgerly within 1.5 s (#416, master doc › E14-System › SY-6; E03-Canvas › SH-6 and Done
+  // when): the new editor (`?editor=2`) opened on the demo by this file's `inspa`, whose app is already running, in a
+  // fresh tab each time (its own context: a cold cache, as opening the project is). From the tab's navigation start to
+  // the animation frame after the first live frame's app has loaded; the median of a few opens, like `devToCanvas`.
+  // Each open also checks "a skeleton appears at 300 ms if it hasn't": a live frame with no snapshot that took well
+  // over 300 ms to load showed its skeleton first. Not enforced until main's perf runs give it a baseline.
+  await test.step("first frame after opening Ledgerly (new editor)", async () => {
+    await metric(
+      "firstFrame",
+      async () => {
+        const out: number[] = [];
+        for (let i = 0; i < DEV_WARMUP + DEV_STARTS; i++) {
+          const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+          try {
+            await tab.addInitScript(firstFrameProbe);
+            await tab.goto(new URL("/?editor=2", baseUrl).toString());
+            await tab.waitForFunction(() => (window as unknown as { __ff: { shown?: number } }).__ff.shown !== undefined, null, {
+              timeout: 60_000,
+            });
+            const f = await tab.evaluate(
+              () => (window as unknown as { __ff: { live: number; skeleton?: number; snapshot?: boolean; loaded: number; shown: number } }).__ff,
+            );
+            if (!f.snapshot && f.loaded - f.live > SKELETON_MS + SKELETON_MARGIN) {
+              expect(f.skeleton, `a frame that took ${Math.round(f.loaded - f.live)} ms to load showed its skeleton (SH-6)`).toBeDefined();
+              expect(f.skeleton!, "the skeleton showed before the app").toBeLessThan(f.loaded);
+            }
+            out.push(Math.round(f.shown));
+          } finally {
+            await tab.close();
+          }
+        }
+        return out.slice(-DEV_STARTS);
+      },
+      median,
+    );
+  });
+
   // Pan and zoom with 40 frames, 8 live, at 60 fps, and no task over 50 ms during a camera move (#416, master doc ›
   // E14-System › SY-6; E03-Canvas › Done when, both bullets of its first column): the new editor (`?editor=2`), whose
   // level of detail (SH-3) keeps at most 8 frames live, on its own `inspa` and copy of the demo seeded with the same 40
@@ -849,8 +918,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // reach and 8 are live, and every live frame has loaded before anything is timed. `frame40x8` is the p95 of the rAF
   // intervals of a pan there and back and a zoom out and in (as `frame`); `longTask40x8` is the longest task of 40 of
   // those gestures in turn, each watched by a `longtask` observer in the editor's page (as `longTask`), which also
-  // sees the live frames' tasks: checked first, so a 0 is a real "none over 50 ms". Not enforced until main's perf
-  // runs give them a baseline.
+  // sees the live frames' tasks: checked first, so a 0 is a real "none over 50 ms". `frame40x8` is enforced since
+  // main's perf runs gave it a baseline (#416, part 5); `longTask40x8` is not until they give it one.
   await test.step("canvas pan/zoom with 40 frames, 8 live (new editor)", async () => {
     const dir = makeDemoCopy(".e2e-perf-40x8-");
     let child: ChildProcess | undefined;
