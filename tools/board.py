@@ -1006,6 +1006,11 @@ def note_flake(n: int, run: dict) -> None:
                           f"the PR went on as green. What failed:\n\n```\n{what}\n```")
     comment(n, f"{FLAKE_NOTED.format(run.get('id'))}\nThe rerun of {MERGE_CHECK} passed, so this PR goes on as green; "
                f"the flake is noted on #{FLAKE_TICKET}.")
+    try:  # #749: the first attempt's failing vitest names go into the flake ledger's rows too
+        import flake_ledger
+        flake_ledger.record_rerun(run)
+    except Exception as e:  # noqa: BLE001 - the ledger only reports; it never stops a merge
+        print(f"flake ledger: not updated: {str(e)[:200]}", file=sys.stderr)
 
 
 def workspace_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
