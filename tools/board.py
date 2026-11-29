@@ -1004,7 +1004,11 @@ def names_conflict(text: str) -> bool:
     characters. It catches the send-backs posted before the conflict mark existed and hand-written ones such as
     "CONFLICT with main: merge origin/main in"."""
     head = (text or "")[:400]
-    return bool(re.search(r"conflict", head, re.IGNORECASE) and re.search(r"\bmain\b", head, re.IGNORECASE))
+    # "no conflicts with main" / "merges without conflict" report a clean merge, not a conflict.
+    named = [m for m in re.finditer(r"conflict", head, re.IGNORECASE)
+             if not re.search(r"\b(no|not|without|zero)\s+(merge\s+)?$", head[max(0, m.start() - 16):m.start()],
+                              re.IGNORECASE)]
+    return bool(named and re.search(r"\bmain\b", head, re.IGNORECASE))
 
 
 def is_conflict_back(body: str) -> bool:

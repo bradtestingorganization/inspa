@@ -101,6 +101,8 @@ class NoQaGate(unittest.TestCase):
     def test_conflict_with_main_in_capitals_is_a_conflict(self):
         posted, _ = self.run_reject("CONFLICT with main: merge origin/main in, keep both sides", [])
         self.assertIn("<!-- conflict -->", posted[0][1])
+        posted, _ = self.run_reject("Merges with main with no conflicts; the empty state is missing", [])
+        self.assertNotIn("<!-- conflict -->", posted[0][1])
 
     def test_a_legacy_unmarked_conflict_send_back_is_not_counted(self):
         r = "<!-- sent-back -->\nSent back"
