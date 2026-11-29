@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listHeldRuns } from "../edit/held-runs.js";
 import { checkpoint, createSession, type Session } from "../session/session.js";
 import { FakeAgent } from "./fake.js";
@@ -329,5 +329,99 @@ describe("RunScheduler (#13)", () => {
     expect(() => s.submit({ ...ask("A", async () => undefined), id: "../x" })).toThrow(/Not a run id/);
     expect(() => s.submit({ ...ask("A", async () => undefined), scope: { files: [] } })).toThrow(/at least one file/);
     expect(() => s.submit({ ...ask("A", async () => undefined), scope: { files: ["../outside.ts"] } })).toThrow(/root-relative/);
+  });
+});
+
+/**
+ * Landing on the gits the product supports (MIN_GIT_VERSION 2.23, packages/cli/src/launcher/git-preflight.ts). A `git`
+ * shim first on PATH acts like an older git: a `merge-tree` call that carries a denied flag exits 129, as an unknown
+ * option does. `--merge-base` is git 2.40 (stock macOS git is 2.39.5); `--write-tree` is git 2.38.
+ */
+describe.skipIf(process.platform === "win32")("RunScheduler landing on older git (#13)", () => {
+  let shim: string;
+  let log: string;
+  beforeEach(() => {
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    shim = mkdtempSync(join(tmpdir(), "inspa-git-shim-"));
+    log = join(shim, "merge-tree.log");
+    writeFileSync(
+      join(shim, "git"),
+      [
+        "#!/bin/sh",
+        'for a in "$@"; do',
+        '  if [ "$a" = merge-tree ]; then',
+        '    printf "%s\\n" "$*" >> "$INSPA_TEST_GIT_LOG"',
+        '    for b in "$@"; do for d in $INSPA_TEST_GIT_DENY; do',
+        '      if [ "$b" = "$d" ]; then echo "error: unknown option $d" >&2; exit 129; fi',
+        "    done; done",
+        "  fi",
+        "done",
+        `exec "${real}" "$@"`,
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${shim}:${process.env.PATH ?? ""}`);
+    vi.stubEnv("INSPA_TEST_GIT_LOG", log);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(shim, { recursive: true, force: true });
+  });
+  const calls = () => readFileSync(log, "utf8").trim().split("\n");
+
+  async function threeRuns(): Promise<void> {
+    const s = scheduler();
+    const gates = ["A", "B", "C"].map(() => gate());
+    const handles = ["A", "B", "C"].map((n, i) => s.submit(ask(n, fakeWork(n, gates[i]!.promise))));
+    await until(() => s.list().every((r) => r.state === "running" && r.base), "3 running runs");
+    for (const i of [1, 2, 0]) gates[i]!.open();
+    const done = await Promise.all(handles.map((h) => h.done));
+    expect(states(done)).toEqual(["landed", "landed", "landed"]);
+    expect(done.map((r) => r.landed?.how).sort()).toEqual(["fast-forward", "merge", "merge"]);
+    expect(session.checkpoints).toHaveLength(4);
+    for (const n of ["A", "B", "C"]) expect(onSession(`src/${n}.tsx`)).toContain('data-inspa-edit="a"');
+    expect(onSession("src/D.tsx")).toBe(component("D").trim());
+    expect(s.heldLeases()).toEqual([]);
+  }
+
+  it("lands merges without merge-tree --merge-base (git 2.38-2.39, stock macOS)", async () => {
+    vi.stubEnv("INSPA_TEST_GIT_DENY", "--merge-base");
+    await threeRuns();
+    // The flags landing calls are pinned: nothing newer than git 2.38's merge-tree.
+    expect(calls()).toHaveLength(2);
+    for (const c of calls()) expect(c).toMatch(/ merge-tree --write-tree --name-only --no-messages [0-9a-f]{40} [0-9a-f]{40}$/);
+  });
+
+  it("lands merges without merge-tree --write-tree (git older than 2.38), through read-tree", async () => {
+    vi.stubEnv("INSPA_TEST_GIT_DENY", "--write-tree");
+    await threeRuns();
+    expect(calls()).toHaveLength(2); // tried, refused, fell back
+  });
+
+  it("still ends a run in conflict on a git older than 2.38", async () => {
+    vi.stubEnv("INSPA_TEST_GIT_DENY", "--write-tree");
+    const s = scheduler();
+    const wrote = gate();
+    const go = gate();
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
+        await ctx.commit();
+        wrote.open();
+        await go.promise;
+        writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
+        return { summary: "run" };
+      }),
+    );
+    await wrote.promise;
+    writeFileSync(join(root, "src/A.tsx"), component("A").replace(">A<", ">by hand<"));
+    const hand = await checkpoint(session, { kind: "manual", summary: "hand" });
+    go.open();
+    const r = await h.done;
+    expect(r.state).toBe("conflict");
+    expect(r.conflict).toEqual({ files: ["src/A.tsx"] });
+    expect(git(top, "rev-parse", session.ref)).toBe(hand.sha);
+    expect(calls()).toHaveLength(1);
   });
 });

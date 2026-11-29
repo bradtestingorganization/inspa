@@ -8,7 +8,7 @@
  * which writes the run's files in place; `ctx.commit()` records a step) → **commit** (each step a commit on
  * `refs/inspa/runs/<id>`, from the session checkpoint the run started on: that base's tree with the run's leased
  * files as they are on disk) → **land** (`landing`, one run at a time: fast-forward the session to the run's head
- * when the session has not moved since the run's base, else a three-way merge with `git merge-tree`; a conflict
+ * when the session has not moved since the run's base, else a three-way merge ({@link threeWay}: `git merge-tree`, or `read-tree -m` on older git); a conflict
  * leaves the session as it was and the run `conflict`) → `landed`, the lease released and the next queued run
  * started.
  *
@@ -493,14 +493,13 @@ export class RunScheduler {
         sha = run.head;
         how = "fast-forward";
       } else {
-        const r = await git(top, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base", run.base!, tip, run.head], { ok: [0, 1] });
-        const [tree = "", ...rest] = r.out.split("\n");
-        if (r.code === 1) {
-          const files = [...new Set(rest.map((l) => l.trim()).filter(Boolean))].map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p)).sort();
+        const m = await threeWay(top, run.base!, tip, run.head);
+        if ("conflict" in m) {
+          const files = [...new Set(m.conflict)].map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p)).sort();
           this.end(e, "conflict", { conflict: { files } });
           return;
         }
-        sha = await text(top, ["commit-tree", tree.trim(), "-p", tip, "-p", run.head], { env: IDENTITY, input: `inspa run ${run.id}: land\n` });
+        sha = await text(top, ["commit-tree", m.tree, "-p", tip, "-p", run.head], { env: IDENTITY, input: `inspa run ${run.id}: land\n` });
         how = "merge";
       }
       if (e.over) return;
@@ -514,6 +513,40 @@ export class RunScheduler {
       return;
     }
     throw new Error(`The session kept moving while the run landed; its steps are on ${runRef(run.id)}.`);
+  }
+}
+
+/**
+ * The three-way merge of `ours` and `theirs` from `base`: a tree, or the repo paths that conflict. It works on every
+ * git the product supports (`MIN_GIT_VERSION` in packages/cli/src/launcher/git-preflight.ts, 2.23):
+ * - When `base` is an ancestor of `ours`, `git merge-tree --write-tree` (git 2.38) without `--merge-base` (git 2.40,
+ *   newer than stock macOS git 2.39.5): `theirs` is the run's commits on `base`, so git finds `base` as the merge base.
+ * - Otherwise (the session was undone behind the run's base), or on a git older than 2.38 (merge-tree exits 129 on
+ *   `--write-tree`), a tree-level merge with `read-tree -m` into a temporary index from the explicit `base`. Leases
+ *   keep two runs off the same file, so a tree-level merge is enough for runs; a file both sides changed differently
+ *   (a hand edit under a run's lease) is a conflict there, where merge-tree would try a content merge.
+ */
+async function threeWay(top: string, base: string, ours: string, theirs: string): Promise<{ tree: string } | { conflict: string[] }> {
+  const ancestor = await git(top, ["merge-base", "--is-ancestor", base, ours], { ok: [0, 1] });
+  if (ancestor.code === 0) {
+    const r = await git(top, ["merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs], { ok: [0, 1, 129] });
+    if (r.code !== 129) {
+      const [tree = "", ...rest] = r.out.split("\n");
+      if (r.code === 1) return { conflict: rest.map((l) => l.trim()).filter(Boolean) };
+      return { tree: tree.trim() };
+    }
+  }
+  const dir = await mkdtemp(join(tmpdir(), "inspa-land-"));
+  const env = { GIT_INDEX_FILE: join(dir, "index") };
+  try {
+    await git(top, ["read-tree", "-i", "-m", "--aggressive", base, ours, theirs], { env });
+    const unmerged = await git(top, ["ls-files", "-u", "-z"], { env });
+    // `<mode> <sha> <stage>\t<path>`, one per stage of each unmerged path.
+    const conflict = unmerged.out.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1));
+    if (conflict.length) return { conflict };
+    return { tree: await text(top, ["write-tree"], { env }) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 
