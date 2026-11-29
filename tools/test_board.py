@@ -848,6 +848,10 @@ class PrMergeOverlap(unittest.TestCase):
         out = r.pr_merge()
         self.assertIn("RERUN_FAILED", out)
         self.assertIn("SENT_BACK", out)
+        sent_back = [t for n, t in r.notes if n == 40 and "<!-- sent-back -->" in t]
+        self.assertEqual(len(sent_back), 1)
+        self.assertIn("the automatic rerun was refused: HTTP 403", sent_back[0])
+        self.assertNotIn("twice", sent_back[0])
 
     def test_green_check_merges_the_same_head_and_says_so(self):
         r = self.repo([p for p in PR_340 if "lock" not in p], behind=2)

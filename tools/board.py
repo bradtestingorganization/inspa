@@ -639,10 +639,9 @@ def red_after_check(n: int, sha: str, base: str, k: dict, run: dict, hist: dict)
     first = rerun_once(n, sha, base, k, run, logs)
     if first is None:
         return False
-    reject(n, f"check on {base} plus this PR failed twice: {MERGE_CHECK} merged `{sha[:7]}` onto {base} "
-              f"`{k['base'][:7]}` and ran check ({run.get('conclusion')}; first run {first}, rerun "
-              f"{run.get('html_url')}). The PR is green on its own and breaks "
-              f"together with {base}: merge origin/main into the branch, fix what {base} plus this PR breaks, push."
+    reject(n, f"check on {base} plus this PR failed: {MERGE_CHECK} merged `{sha[:7]}` onto {base} "
+              f"`{k['base'][:7]}` and ran check ({run.get('conclusion')}; {first}). The PR is green on its own and "
+              f"breaks together with {base}: merge origin/main into the branch, fix what {base} plus this PR breaks, push."
               f"\n\n```\n{logs or 'no failed job log found'}\n```")
     print(f"SENT_BACK: check on {base} plus this PR failed ({run.get('conclusion')})")
     return False
@@ -662,7 +661,7 @@ def rerun_once(n: int, sha: str, base: str, k: dict, run: dict, logs: str) -> st
     """A red merge-check gets one automatic rerun of its failed jobs per (head, base) before a send-back (#675): a lone
     flake must not cost a feature a send-back. It does not count against MAX_CHECKS (no new dispatch). Returns None
     when the PR waits (rerun started, or the rerun has not registered yet: GitHub still shows the old attempt), else
-    the first run's link for the send-back. A rerun GitHub refuses falls through to the send-back."""
+    the runs' links for the send-back. A rerun GitHub refuses falls through to the send-back."""
     attempt = int(run.get("run_attempt") or 1)
     done = [m for c in comments(n) for m in RERUN_MARK.findall(c.get("body") or "")
             if (m[2], m[3]) == (k["head"], k["base"])]
@@ -670,12 +669,12 @@ def rerun_once(n: int, sha: str, base: str, k: dict, run: dict, logs: str) -> st
         if attempt <= int(done[-1][1]):
             print(f"PENDING: the rerun of {MERGE_CHECK} ({run.get('html_url')}) has not started yet; run pr-merge again")
             return None
-        return attempt_url(run, int(done[-1][1]))
+        return f"first run {attempt_url(run, int(done[-1][1]))}, rerun {run.get('html_url')}: red twice"
     try:
         gh("POST", R(f"actions/runs/{run['id']}/rerun-failed-jobs"))
     except (RuntimeError, KeyError) as e:
         print(f"RERUN_FAILED: {str(e)[:200]}; sending back")
-        return attempt_url(run, attempt)
+        return f"{attempt_url(run, attempt)}; the automatic rerun was refused: {str(e)[:200]}"
     failed = [line.strip() for line in logs.splitlines() if FAILED_LINE.search(line)][-10:]
     comment(n, f"<!-- merge-check-rerun run={run['id']} attempt={attempt} head={k['head']} base={k['base']} -->\n"
                f"check on {base} `{k['base'][:7]}` plus `{sha[:7]}` failed ({attempt_url(run, attempt)}). Rerunning "
