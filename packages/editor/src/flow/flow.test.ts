@@ -20,7 +20,7 @@ import {
   strokeOf,
   targetEntry,
 } from "./connectors.js";
-import { addNote, frameOpacity, newFlow, notePosition, noteToComment, noteToPrompt, playStep, readFlows, screensFor, stepNumbers } from "./flows.js";
+import { addNote, frameOpacity, newFlow, notePosition, noteToComment, noteToPrompt, playStep, readFlows, screensFor, stepNumbers, writeFlow } from "./flows.js";
 
 const pt = <T>(a: readonly T[], i: number): T => a[i] as T;
 const A = { x: 0, y: 0, w: 400, h: 300 };
@@ -183,8 +183,11 @@ describe("flows and notes (FR-14, FR-16)", () => {
     expect(playStep(fl, 0, "ArrowRight")).toBe(1);
   });
   it("reads flows from canvas.json, dropping bad ones", () => {
-    expect(readFlows({ flows: [{ id: "f", name: "F", steps: ["a", 3, "gone"] }, { id: 1 }] }, new Set(["a"]))).toEqual([{ id: "f", name: "F", steps: ["a"] }]);
+    expect(readFlows({ flows: [{ id: "f", name: "F", screens: ["a", 3, "gone"] }, { id: 1 }] }, new Set(["a"]))).toEqual([
+      { id: "f", name: "F", steps: ["a"] },
+    ]);
     expect(readFlows(null)).toEqual([]);
+    expect(readFlows({ flows: [writeFlow(newFlow("g", "Get paid", ["a", "b"]))] })[0]?.steps).toEqual(["a", "b"]);
   });
   it("anchors a note to the frame under it and moves with it", () => {
     const frames = [{ id: "a", ...A }];

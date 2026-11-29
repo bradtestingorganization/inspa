@@ -49,18 +49,24 @@ export function recordStep(steps: readonly string[], frameId: string): string[] 
   return steps[steps.length - 1] === frameId ? [...steps] : [...steps, frameId];
 }
 
-/** Reads the `flows` of `inspa/canvas.json`, dropping anything malformed and steps for frames that no longer exist. */
+/**
+ * Reads the `flows` of `inspa/canvas.json` (`@inspa/protocol`'s WorkspaceFlow: `{ id, name, screens }`), dropping
+ * anything malformed and steps for frames that no longer exist.
+ */
 export function readFlows(json: unknown, frameIds?: ReadonlySet<string>): Flow[] {
   const raw = (json as { flows?: unknown } | null)?.flows;
   if (!Array.isArray(raw)) return [];
   const out: Flow[] = [];
   for (const f of raw) {
-    if (!f || typeof f.id !== "string" || typeof f.name !== "string" || !Array.isArray(f.steps)) continue;
-    const steps = (f.steps as unknown[]).filter((s): s is string => typeof s === "string" && (!frameIds || frameIds.has(s)));
+    if (!f || typeof f.id !== "string" || typeof f.name !== "string" || !Array.isArray(f.screens)) continue;
+    const steps = (f.screens as unknown[]).filter((s): s is string => typeof s === "string" && (!frameIds || frameIds.has(s)));
     out.push({ id: f.id, name: f.name, steps });
   }
   return out;
 }
+
+/** A flow as `inspa/canvas.json` stores it (WorkspaceFlow). */
+export const writeFlow = (f: Flow): { id: string; name: string; screens: string[] } => ({ id: f.id, name: f.name, screens: [...f.steps] });
 
 /** A canvas note. With an anchor it sits at (dx, dy) from that frame's top-left and moves with it; without, at (x, y). */
 export interface CanvasNote {
