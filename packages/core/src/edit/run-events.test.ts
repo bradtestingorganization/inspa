@@ -15,6 +15,37 @@ const created = (runId: string, extra: Partial<Extract<RunEvent, { type: "run.cr
 const fold = (events: readonly RunEvent[], from: readonly RunCard[] = []) => events.reduce(applyRunEvent, from);
 const held = { id: "r1", ref: "refs/inspa/runs/r1", reasons: ["files" as const], maxFiles: 5 };
 
+describe("the cards that need the designer (#443)", () => {
+  it("holds a question on the card while the run waits, and drops it once the run goes on", () => {
+    const asked = fold([
+      created("r1"),
+      { type: "run.progress", runId: "r1", at: "t1", activity: "Editing useInvoices.ts" },
+      { type: "run.question", runId: "r1", at: "t2", questionId: "q1", text: "Every tab, or only All?", quickAnswers: ["Every tab", "Only All"] },
+    ]);
+    expect(RunCardSchema.safeParse(asked[0]).success).toBe(true);
+    expect(asked[0]).toMatchObject({ state: "waiting", question: { questionId: "q1", quickAnswers: ["Every tab", "Only All"] } });
+    expect(asked[0]?.activity).toBeUndefined();
+    const answered = fold([{ type: "run.state", runId: "r1", at: "t3", state: "running" }], asked);
+    expect(answered[0]?.state).toBe("running");
+    expect(answered[0]?.question).toBeUndefined();
+  });
+
+  it("keeps both versions while in conflict, and the failure with its choices once failed", () => {
+    const version = (who: string) => ({ who, source: "<Pill />", location: "src/StatusPill.tsx:8" });
+    const merge = { element: "StatusPill", ours: version("Yours"), theirs: version("Maya's") };
+    const clashed = fold([created("r1"), { type: "run.state", runId: "r1", at: "t1", state: "conflict", merge }]);
+    expect(clashed[0]).toMatchObject({ state: "conflict", merge });
+    expect(fold([{ type: "run.state", runId: "r1", at: "t2", state: "landing" }], clashed)[0]?.merge).toBeUndefined();
+    const failure = { step: 2, error: { message: "TypeError at InvoiceTable.tsx:42" }, triedFix: true, choices: ["fix" as const, "undo-step" as const] };
+    const failed = fold([{ type: "run.state", runId: "r1", at: "t3", state: "failed", failure }], clashed);
+    expect(RunCardSchema.safeParse(failed[0]).success).toBe(true);
+    expect(failed[0]).toMatchObject({ state: "failed", failure });
+    expect(failed[0]?.merge).toBeUndefined();
+    // An ended run's card no longer takes a question.
+    expect(fold([{ type: "run.question", runId: "r1", at: "t4", questionId: "q1", text: "Still there?" }], failed)).toBe(failed);
+  });
+});
+
 describe("run events (#314)", () => {
   it("folds a run into its card: step, agent and running cost, then landed", () => {
     const cards = fold([
@@ -100,7 +131,11 @@ describe("today's edit stream as run events (#314)", () => {
       { type: "context" as const, jobId: "job-1", summary: "<InvoiceTable>", context: { target: { file: "src/InvoiceTable.tsx", line: 42 } } },
       { type: "agent-output" as const, jobId: "job-1", event: { type: "text" as const, message: "Let me look at the table." } },
       { type: "agent-output" as const, jobId: "job-1", event: { type: "tool" as const, tool: "Read", message: "Reading InvoiceTable.tsx" } },
-      { type: "agent-output" as const, jobId: "job-1", event: { type: "file-changed" as const, file: "src/InvoiceTable.tsx", message: "Edited InvoiceTable.tsx" } },
+      {
+        type: "agent-output" as const,
+        jobId: "job-1",
+        event: { type: "file-changed" as const, file: "src/InvoiceTable.tsx", message: "Edited InvoiceTable.tsx" },
+      },
       { type: "files-changed" as const, jobId: "job-1", files: ["src/InvoiceTable.tsx"] },
       { ...done, headline: "Overdue rows louder", usage: { provider: "fake", costUsd: 0.04 }, history: 0 },
     ];
@@ -141,9 +176,16 @@ describe("today's edit stream as run events (#314)", () => {
       elements: 1,
       state,
     });
-    const events = [started, group(0, "queued"), group(1, "queued"), group(2, "queued"), group(2, "running"), group(0, "running"), group(2, "done"), group(0, "failed")].flatMap(
-      (item) => toRun(item, "t"),
-    );
+    const events = [
+      started,
+      group(0, "queued"),
+      group(1, "queued"),
+      group(2, "queued"),
+      group(2, "running"),
+      group(0, "running"),
+      group(2, "done"),
+      group(0, "failed"),
+    ].flatMap((item) => toRun(item, "t"));
     const progress = events.filter((e) => e.type === "run.progress");
     expect(progress.at(-1)).toMatchObject({ parts: { of: 3, done: 1, failed: 1 } });
     expect(progress.find((e) => e.file === "src/F2.tsx")).toBeDefined();
@@ -154,7 +196,9 @@ describe("today's edit stream as run events (#314)", () => {
   it("holds an ask-first run as waiting with needsApproval, and maps errors to stopped or failed", () => {
     const toRun = (item: Parameters<ReturnType<typeof editRunEvents>>[0]) => editRunEvents({ parentRunId: "job-0" })(item, "t");
     const heldEvents = toRun({ ...done, needsApproval: { ...held, id: "job-1" } });
-    expect(heldEvents).toEqual([{ type: "run.state", runId: "job-1", at: "t", parentRunId: "job-0", state: "waiting", needsApproval: { ...held, id: "job-1" } }]);
+    expect(heldEvents).toEqual([
+      { type: "run.state", runId: "job-1", at: "t", parentRunId: "job-0", state: "waiting", needsApproval: { ...held, id: "job-1" } },
+    ]);
     const error = { type: "error" as const, jobId: "job-1", files: [], durationMs: 5 };
     expect(toRun({ ...error, reason: "cancelled", message: "Stopped." })[0]).toMatchObject({ state: "stopped", message: "Stopped." });
     expect(toRun({ ...error, reason: "agent-failed", message: "The agent could not sign in." })[0]).toMatchObject({ state: "failed" });

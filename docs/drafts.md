@@ -235,6 +235,17 @@ Part 2 (#222) writes the tree as the draft's code (`packages/core/src/draft-blan
 - Styling (`blankDraftStyling(root)`): `tailwind` when the project uses Tailwind (`flex flex-col gap-6 p-6 items-start`, `grid grid-cols-3 gap-4`; the layout snaps to the Tailwind spacing scale, so every space is a class); else `css-modules` (Vite, Next.js, Create React App, or a `*.module.css` in the project) with a co-located `A.module.css`; else plain `A.css` with `inspa-draft-<name>__*` classes. Stylesheets use `var(--space-*)` only. No inline styles, no px, no colours.
 - The result passes `checkDraftImports` with no findings and the design check (`checkDiff`) with 0 off-token values (`draft-blank.test.ts`, a Tailwind and a CSS-variables fixture).
 
+### Sketch to lo-fi draft (#449)
+
+"Make this" on selected sketch marks and notes (`sketchDraft(root, marks, library, { name?, takes? })` in `draft-sketch.ts`) gives lo-fi takes built only from the library you pass, plus an intent record. Nothing is written; saving the takes as an explore draft (#446) is the caller's step.
+
+- Each box is one component. A note inside a box labels it (the smallest box wins); other notes are notes on the whole sketch.
+- The component is the library entry named by a word of the label (`Continue button` → `Button`), else the best fit for the box's shape: short and narrow → button, short and wide → input, a thin wide band → heading, else card. A label goes into the entry's `textProp` when it has one; otherwise no props are made up.
+- Arrows between two boxes are kept as a flow (`Card → Button`); freehand strokes as a count. Neither becomes code.
+- One take by default; ×3 when asked (at most 3). Take N uses each box's N-th best component.
+- The layout goes through `inferDraftLayout` and `blankDraftSource`, so every gap is a spacing token: 0 off-token values and no findings from `checkDraftImports`.
+- The intent's status is `sketch`, `asked` is `make this: 4 boxes, 2 arrows (Card → Button, Card → Button), notes: "…"`, and each take line says what it's made of. The marks themselves stay in the canvas document next to the draft.
+
 ## The ladder
 
 Sketch (marks and notes in the canvas document) → draft (`inspa/drafts/`) → proposal (promoted into the app on the session branch) → hand-off (a pull request; the intent record goes into its summary).

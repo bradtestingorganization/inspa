@@ -1,0 +1,161 @@
+# The real-world apps (#229): every app in scripts/compat/real-world.json, once a day and on demand, on
+# GitHub's hosted runners. It is not part of `ci` and never a required check: the apps are other
+# people's code at pinned commits, installed from the network, so a red run here says "look at this
+# app", not "this PR broke Inspa".
+#
+# What a run does (scripts/compat/matrix.mjs --real-world): for each app, fetches its pinned commit
+# into the harness cache (never into this checkout), installs it with its own package manager, runs
+# its setup, starts its own dev server on a free port and opens every route it lists. The table
+# (<out>/real-world/report.md) goes to the job summary; the per-app results are uploaded. Opening the
+# canvas on each app is the next part of #229, and joins this job when it lands.
+#
+# It needs no `npm ci` or build: --real-world uses only Node's own modules (fetch for the routes).
+#
+# Triggers:
+#   - daily at 04:37 UTC (off the hour, and before the fixture matrix at 05:23);
+#   - workflow_dispatch: `apps` = all, or app names separated by commas (* matches anything).
+#     gh workflow run compat-real-world.yml -f apps=excalidraw
+#
+# Its own workflow, not a job in compat.yml: its own concurrency group, so it never waits behind the
+# fixture matrix (an hour or more), and its own time limit.
+#
+# No cache between runs: every run installs the apps from scratch. Six apps' node_modules would compete
+# with the fixture matrix's compat-installs-* under the repository's 10 GB cache limit.
+#
+# Red on a full run of main (every app, on main), or a scheduled run that was cancelled (its time
+# limit): opens an issue "compat real-world apps failing on main" with the table, or comments on the
+# one still open, as a platform-lane board ticket (`bug`, `todo`, `P3`, `lane:platform`).
+#
+# Stopping: the run step `exec`s matrix.mjs, so a cancel or the time limit signals it directly; it
+# stops the running dev server and its process group before it exits.
+#
+# Permissions: the job that runs code can read the repository and nothing else, and the token is not
+# left in the checkout. Only the `notify` job, which runs no code from the repository, may write issues.
+name: compat-real-world
+run-name: "${{ github.event_name == 'schedule' && 'compat real-world main' || format('compat real-world {0} ({1})', github.ref_name, inputs.apps) }}"
+
+on:
+  schedule:
+    - cron: "37 4 * * *"
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: "all, or app names from scripts/compat/real-world.json separated by commas (* matches anything)"
+        required: true
+        default: "all"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-real-world
+  cancel-in-progress: false
+
+jobs:
+  apps:
+    runs-on: ubuntu-latest
+    # Every app is installed cold; a dev server's start is limited by --cell-timeout (600 s each).
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+    env:
+      # Inputs reach the shell only through the environment, never pasted into a script.
+      APPS: ${{ github.event_name == 'schedule' && 'all' || inputs.apps }}
+    steps:
+      - name: check the inputs
+        id: plan
+        run: |
+          # The whole value must match (a pattern test, not grep: grep would pass one good line of several).
+          names='^[a-z0-9*-]+(,[a-z0-9*-]+)*$'
+          [[ "$APPS" =~ $names ]] || { echo "apps must be all or app names separated by commas, got '$APPS'" >&2; exit 2; }
+          # Only every app, on main, is a run whose failure opens an issue.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$APPS" = all ]; then full=true; else full=false; fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          { echo "OUT=$RUNNER_TEMP/compat-real-world"; echo "INSPA_COMPAT_CACHE=$HOME/.cache/inspa-compat"; } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: the apps
+        run: |
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          node --version && npm --version
+          node scripts/compat/matrix.mjs --real-world "$APPS" --out "$OUT" --dry-run
+          # `exec`: the shell steps aside, so the runner's cancel and time limit signal matrix.mjs itself
+          # (no orphan dev server).
+          exec node scripts/compat/matrix.mjs --real-world "$APPS" --out "$OUT"
+      # The table is written after the last app: a run stopped part way has only the per-app results.
+      - name: the table
+        if: always() && steps.plan.outcome == 'success'
+        run: |
+          if [ -s "$OUT/real-world/report.md" ]; then
+            cat "$OUT/real-world/report.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No table: the run stopped before the last app. Read the log and the uploaded result.json files." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outcome == 'success'
+        with:
+          name: compat-real-world-results
+          path: ${{ runner.temp }}/compat-real-world
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The issue for a red full run of main. No checkout and no code from the repository here: it reads
+  # the table the run wrote and posts it. A scheduled run (always a full run of main) is reported when
+  # it ends in any way but success, cancelled included (the job's own time limit ends as cancelled).
+  # An on-demand full run that a person cancelled is not reported.
+  notify:
+    needs: apps
+    if: always() && needs.apps.result != 'skipped' && needs.apps.result != 'success' && (github.event_name == 'schedule' || (needs.apps.outputs.full == 'true' && needs.apps.result != 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.apps.result }}
+      BUG_TITLE: "compat real-world apps failing on main"
+    steps:
+      - name: the folder
+        run: echo "FILES=$RUNNER_TEMP/compat-real-world" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: compat-real-world-results
+          path: ${{ runner.temp }}/compat-real-world
+      - name: open or update the bug issue
+        run: |
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          BODY="$RUNNER_TEMP/compat-real-world-bug.md"
+          {
+            echo "**The real-world apps are red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
+            echo
+            if [ "$RESULT" = cancelled ]; then
+              echo "The job was **cancelled**: it hit its time limit, or a person cancelled it (GitHub reports both the same way)."
+              echo
+            fi
+            if [ -s "$FILES/real-world/report.md" ]; then
+              cat "$FILES/real-world/report.md"
+            else
+              echo "The job ended ($RESULT) before the table was written: read the run's log and its uploaded result.json files."
+            fi
+            echo
+            echo "Reproduce one app with \`node scripts/compat/matrix.mjs --real-world <app>\`."
+            echo "Close this when a full \`compat-real-world\` run on main is green: \`gh workflow run compat-real-world.yml\`."
+          } > "$BODY"
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.BUG_TITLE)][0].number // empty")
+          if [ -n "$NUM" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$BODY" --jq .html_url
+            echo "real-world apps still red: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+          else
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$BODY" \
+              -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P3" -f "labels[]=lane:platform" --jq .html_url)
+            echo "real-world apps red: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+          fi
