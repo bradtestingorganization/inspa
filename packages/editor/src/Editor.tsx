@@ -13,16 +13,22 @@
 import { useEffect, useMemo, useState } from "react";
 import "@inspa/kit/tokens.css";
 import "@inspa/kit/islands.css";
+import "@inspa/kit/surfaces.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
 import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
+import { Inspector } from "./inspector/Inspector.js";
+import { InspectorProvider } from "./inspector/InspectorProvider.js";
 import { useEditorKeys } from "./keys.js";
 import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import type { Depth, SessionStore } from "./session.js";
+import { readShipCode } from "./settings/shipCode.js";
+import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
+import { Sheets } from "./sheets/Sheets.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { createViewStore, type ViewStore } from "./view.js";
@@ -39,12 +45,25 @@ export interface EditorProps {
   depth?: Depth;
   /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
   snapshots?: SnapshotSource;
+  /** Sections the host adds to Settings after the editor's own (#278's Client). */
+  settingsSections?: ExtraSettingsSection[];
+  /** The widths the project's CSS declares (`/api/breakpoints`), for the inspector's scope chip (IN-3). */
+  breakpoints?: readonly number[];
 }
 
 const NO_COMMANDS: EditorCommands = {};
 
-export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", snapshots }: EditorProps) {
-  const [ownView] = useState(() => viewProp ?? createViewStore({ depth }));
+export function Editor({
+  session,
+  doc: docProp,
+  view: viewProp,
+  commands = NO_COMMANDS,
+  depth = "pro",
+  snapshots,
+  settingsSections,
+  breakpoints,
+}: EditorProps) {
+  const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
@@ -53,14 +72,18 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <div className="ed" data-testid="editor" data-editor="2">
-        {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-        <Canvas snapshots={snapshots} />
-        <ProjectIsland />
-        <PeopleIsland />
-        <Rail />
-        <Popovers />
-      </div>
+      <InspectorProvider>
+        <div className="ed" data-testid="editor" data-editor="2">
+          {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+          <Canvas snapshots={snapshots} />
+          <ProjectIsland />
+          <PeopleIsland />
+          <Rail />
+          <Inspector breakpoints={breakpoints} />
+          <Popovers />
+          <Sheets settingsSections={settingsSections} />
+        </div>
+      </InspectorProvider>
     </EditorContext.Provider>
   );
 }
