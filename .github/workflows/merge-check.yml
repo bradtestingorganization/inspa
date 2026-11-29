@@ -14,13 +14,16 @@
 # run is green and nothing overlapping has landed on main since `base`.
 #
 # Keep the steps after the merge the same as ci.yml's `check` job (tools/test_board.py checks that every `run:` line of
-# that job is here too). Two differences on purpose: the caches are only restored, never saved (a PR's code does not
-# write a cache that main's runs restore), and the job is named `merge-check`, not `check`: a dispatched run's check
-# runs land on main's tip commit, and a `check` there would read as main's own verdict.
+# that job is here too). Two differences on purpose: no step saves a cache (a PR's code does not write a cache that
+# main's runs restore; the run is in main's cache scope), so setup-node has no `cache: npm`, whose post step saves
+# ~/.npm on a key miss, and ~/.npm and the incremental caches go through actions/cache/restore only (#516); and the job
+# is named `merge-check`, not `check`: a dispatched run's check runs land on main's tip commit, and a `check` there
+# would read as main's own verdict.
 #
-# Inputs reach the shell only through the environment and are validated there. Only an open PR whose branch is in this
-# repository (not a fork's) and whose head is still `head` is run. One run per PR at a time: a newer dispatch for the
-# same PR cancels the older one (board.py dispatches again for a cancelled run it is waiting on).
+# Inputs reach the shell only through the environment and are validated there. Only a run dispatched on main, onto a
+# `base` that is a commit of main, for an open PR whose branch is in this repository (not a fork's) and whose head is
+# still `head`, is run. One run per PR at a time: a newer dispatch for the same PR cancels the older one (board.py
+# dispatches again for a cancelled run it is waiting on).
 name: merge-check
 run-name: "merge-check #${{ inputs.pr }} ${{ inputs.head }} onto ${{ inputs.base }}"
 
@@ -64,6 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha='^[0-9a-f]{40}$'
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "dispatch this on main, not $GITHUB_REF" >&2; exit 2; }
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "pr must be a PR number, got '$PR'" >&2; exit 2; }
           [[ "$HEAD_SHA" =~ $sha ]] || { echo "head must be a full commit sha, got '$HEAD_SHA'" >&2; exit 2; }
           [[ "$BASE_SHA" =~ $sha ]] || { echo "base must be a full commit sha, got '$BASE_SHA'" >&2; exit 2; }
@@ -80,12 +84,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      # ci.yml's npm download cache, restored only: the same path and key setup-node's `cache: npm` uses there
+      # (node-cache-<os>-<arch>-npm-<lockfile hash>; ubuntu-latest is x64), so it hits what ci.yml saved on main.
+      - id: npm-cache
+        run: echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.npm-cache.outputs.dir }}
+          key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles('package-lock.json') }}
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - run: git config --global user.name ci && git config --global user.email ci@localhost
       - name: merge the PR's head onto main
         run: |
           git cat-file -e "$HEAD_SHA^{commit}" || { echo "the PR's head $HEAD_SHA is not on any branch here" >&2; exit 2; }
+          git merge-base --is-ancestor "$BASE_SHA" origin/main \
+            || { echo "base $BASE_SHA is not a commit of main" >&2; exit 2; }
           if ! git merge --no-ff --no-edit -m "Merge $HEAD_SHA into $BASE_SHA" "$HEAD_SHA"; then
             git merge --abort || true
             echo "#$PR conflicts with main at $BASE_SHA: merge origin/main into the branch" >&2
