@@ -1,5 +1,7 @@
 export { DEPTHS, DEPTH_KEY, createDepthStore, depthFlags, depthStore, isDepth, projectDepth } from "./depth.js";
 export type { Depth, DepthFlags, DepthStore } from "./depth.js";
+export { draftImportNotice, draftImportText, readDraftImports } from "./draftImports.js";
+export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
 export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags } from "./DepthSwitch.js";
 export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
 export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";

@@ -182,7 +182,8 @@ async function attempt(opts: PushSnapshotOptions, branch: string, limit: number)
     const commit = (await gitOk(cwd, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-F", "-"], { ...base, ...who }, message)).trim();
     const push = await git(cwd, ["push", "--quiet", remote, `${commit}:${remoteRef}`], base);
     if (push.code !== 0) {
-      if (/non-fast-forward|fetch first|rejected|stale info/i.test(push.stderr)) return "retry";
+      // Only "someone else moved the branch" is retried; `[remote rejected]` (a hook, a protected branch) is said as is.
+      if (/non-fast-forward|fetch first|stale info/i.test(push.stderr)) return "retry";
       throw new PagesPushError(`Couldn't push to ${branch}: ${push.stderr.trim()}`);
     }
     return { commit, branch, pruned, siteBytes: total };
