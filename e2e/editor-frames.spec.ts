@@ -118,16 +118,34 @@ async function zoomTo(page: Page, want: number): Promise<number> {
   return at;
 }
 
+/** ⌃-wheel about the window's centre until the camera's zoom is in [lo, hi]; returns it in percent. */
+async function wheelTo(page: Page, lo: number, hi: number): Promise<number> {
+  const zoomOf = () => page.getByTestId("editor-world").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+  const target = (lo + hi) / 2;
+  await page.mouse.move(720, 450);
+  for (let i = 0; i < 40; i++) {
+    const z = await zoomOf();
+    if (z >= lo && z <= hi) return z * 100;
+    // The canvas zooms by exp(-deltaY / 100) per event, and takes at most 50 a time.
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, Math.max(-50, Math.min(50, Math.log(z / target) * 100)));
+    await page.keyboard.up("Control");
+    await expect.poll(zoomOf).not.toBe(z);
+  }
+  throw new Error(`could not reach a zoom in [${lo}, ${hi}]`);
+}
+
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
-test("the header is 22 px tall, 6 px above its frame, at 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
+test("the header is 22 px tall, 6 px above its frame, at 20%, 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
   await open(page);
-  for (const want of [100, 200, 25]) {
-    const at = await zoomTo(page, want);
+  for (const want of [100, 200, 25, 20]) {
+    // The zoom keys step 25 → 10, so 20% (between --ed-chrome's 25% floor and SH-3's 15%) is a ⌃-wheel zoom.
+    const at = want === 20 ? await wheelTo(page, 0.17, 0.22) : await zoomTo(page, want);
     await settle(page);
-    // On the step nearest the zoom asked for, and never under 25%, where the chrome stops keeping its size (doc.ts).
-    expect(Math.abs(at - want) / want).toBeLessThan(0.1);
-    expect(at).toBeGreaterThanOrEqual(25);
+    // On the step nearest the zoom asked for, and never under 15%, where SH-3's block takes over from the header.
+    expect(Math.abs(at - want) / want).toBeLessThan(0.15);
+    expect(at).toBeGreaterThanOrEqual(15);
     const f = await box(frame(page, "s1").locator(".ed-frame"));
     const h = await box(frame(page, "s1").getByTestId("editor-frame-header"));
     expect(Math.abs(h.height - 22), `header height at ${at}%`).toBeLessThan(0.6);
@@ -261,6 +279,14 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
   await expect(draft.getByTestId("editor-frame-draft")).toHaveText("Draft");
   await expect(draft.getByTestId("editor-frame-draft")).toHaveClass(/v-chip--draft/);
   await expect(draft.getByTestId("editor-frame-draft-empty")).toHaveText("Drag components here, or describe it");
+  // FR-9: the empty draft's words are drawn at screen size, so they read at fit zoom (13 px body type, 1.4 line).
+  const line = await draft.getByTestId("editor-frame-draft-empty").evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return r.getClientRects()[0]!.height;
+  });
+  expect(line, "empty-draft line height on screen").toBeGreaterThan(15);
+  expect(line).toBeLessThan(22);
 
   const ring = (id: string) =>
     frame(page, id)
