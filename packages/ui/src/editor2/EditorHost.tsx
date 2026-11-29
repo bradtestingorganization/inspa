@@ -5,8 +5,9 @@
  * while the tab is visible and whenever it comes back to it) and who is here (the presence room), and turns the
  * editor's commands into the calls they stand for. The editor itself reads none of this API.
  *
- * Styles: the classic sheet (styles.css) is not loaded; the editor brings the tokens and the kit's islands, and this
- * host adds the kit's controls (kit.css, the buttons and avatars the islands hold) with the Ink aliases they use.
+ * Styles: the classic sheet (styles.css) is loaded too, because main.tsx imports Home statically, so the new editor
+ * must not lean on it or be broken by it. The editor brings the tokens and the kit's islands, and this host adds the
+ * kit's controls (kit.css, the buttons and avatars the islands hold) with the Ink aliases they use.
  */
 import { createSessionStore, Editor, type EditorCommands, type Person, type SessionData, type SessionStore, type Step } from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";

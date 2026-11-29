@@ -154,7 +154,25 @@ inspa/drafts/onboarding/
 
 ### `shots/`
 
-A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files yet; whoever first writes them (#28, #29) records the naming here.
+A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files; #305 does (`packages/core/src/draft-shots.ts`):
+
+- Take `A` (`A.tsx`) is shot to `shots/A.png`, take `B` to `shots/B.png`, and so on, at desktop width (1280 by 800, the whole page). A phone frame, when a draft has one, goes to `shots/A@phone.png`. `draftShotPath(name, letter, size?)` gives the root-relative path (named so beside the session's `shotPath`).
+- A shot is stale when it is missing or older than its take's file (`staleShots(root, name)`). Only stale takes are shot.
+- Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`). Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
+- `shots/` is part of the draft, so a hand-off leaves it out with the rest of an unpromoted draft.
+
+### Blank drafts (#217)
+
+From the master doc's PANEL-Actions board (P0-7, gate test 5: six library components dragged into an empty draft become on-system flex/grid code with 0 off-token values). A designer drops components anywhere in an empty draft; `inferDraftLayout(placements, spacingTokens)` (`packages/core/src/draft-layout.ts`, public from `@inspa/core`) turns that free arrangement into a layout tree. It is pure; writing the draft's code from the tree is part 2.
+
+- A `DraftPlacement` is `{ id, component, importPath, props?, x, y, width, height }`, in px from the draft's top-left corner. The tree's nodes are `flex` (`direction` row or column, `gap`, `padding?`, `align`, `justify`, `children`), `grid` (`columns`, `gap`, `padding?`, `children` row-major) and `item` (`placement`).
+- Placements split recursively: into bands stacked top to bottom (a column) where their vertical extents don't overlap, else into bands side by side (a row) where their horizontal extents don't overlap.
+- Equal-sized items (within 2px or 5%) in 2+ rows and 2+ columns become a `grid`, at any depth: a heading above 2×3 tiles is a column of [heading, grid], and a sidebar beside 2×2 tiles is a row of [sidebar, grid].
+- Boxes that overlap so that neither split separates them are stacked in reading order (top-left first, ties by id) in a column with no gap. Nothing is dropped.
+- A gap is the median space between neighbours; the root's padding is the content's inset from the draft's corner (the smaller of left and top). Each snaps to the nearest spacing token through `nearestSpaceToken` (`--space-*`, `--spacing-*`, …; the same reader Wrap uses), so the tree holds token names (`--space-4`), never px. For a Tailwind project, pass its scale as tokens (`tailwindTokens(theme)`, `--spacing-4: 16px`).
+- A space with no token to snap to is left out of the tree and listed in `offToken` (`{ path, property, px }`, `path` being child indexes from the root). It is empty whenever the project has any spacing scale. Spaces of 0.5px or less are no gap at all.
+- `align` is the cross-axis edge the children share (start, then centre, then end; start otherwise). `justify` is always `start`: the gaps carry the spacing.
+- Deterministic: the same placements, in any order, give the same tree.
 
 ## The ladder
 
