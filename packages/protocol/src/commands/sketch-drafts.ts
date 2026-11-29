@@ -15,7 +15,7 @@
  */
 
 import { z } from "zod";
-import { ExploreDraftIdSchema, ExploreDraftRecordSchema } from "../explore.js";
+import { ExploreDraftIdSchema, ExploreDraftRecordSchema, ExploreParentSchema } from "../explore.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 
 /** Cli `MAX_SKETCH_MARKS`, `MAX_STROKE_POINTS`, `MAX_NOTE_TEXT`; core `MAX_SKETCH_TAKES`. */
@@ -79,6 +79,8 @@ export const sketchDraftCommand = defineCommand({
     /** A draft folder name (core `isDraftName`); default `sketch`. */
     name: ExploreDraftIdSchema.optional(),
     takes: z.number().int().min(1).max(MAX_SKETCH_TAKES).optional(),
+    /** The real screen the marks were drawn over (FR-19, #775): each take starts from its file. */
+    parent: ExploreParentSchema.nullable().optional(),
   }),
   response: z.object({
     ok: z.literal(true),
@@ -107,8 +109,11 @@ export const sketchDraftCommand = defineCommand({
       notes: z.array(z.string()),
       strokes: z.number().int().min(0),
     }),
-    /** What the takes are built from: the project's own components, or the inspa starter kit (P0-12). */
-    library: z.enum(["repo", "starter"]),
+    /**
+     * What the takes are built from: the project's own components, the inspa starter kit (P0-12), or the real screen
+     * the marks were drawn over (`screen`, FR-19: each take is that screen changed where the marks are).
+     */
+    library: z.enum(["repo", "starter", "screen"]),
     /** The explore drafts the takes were kept as, one per take; empty with no design open. */
     explore: z.array(ExploreDraftRecordSchema),
   }),

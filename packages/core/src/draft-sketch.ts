@@ -255,6 +255,61 @@ export function sketchDraft(
   };
 }
 
+/** What "make this" over a real screen asks the agent for (FR-19 / OV-12, #775). */
+export interface ScreenSketchAsk {
+  /** What the intent keeps of the sketch; flows name boxes by number (`box 1 → box 2`). */
+  sketch: SketchSummary;
+  /** `make this: 2 boxes, notes: "filters here"`: the intent's asked line. */
+  asked: string;
+  /** The change to make to the screen, one line per mark, for the agent. */
+  prompt: string;
+}
+
+/**
+ * "Make this" with the marks drawn over a real screen (FR-19, OV-12 / FR-16, #775): no library layout, the take is the
+ * screen itself, changed by the agent where the marks are. Boxes are numbered in reading order and placed relative to
+ * the sketch's top-left corner; a note inside a box labels it, other notes are notes on the whole sketch; arrows
+ * between two boxes are a flow. Throws {@link SketchDraftError} when the selection has no box.
+ */
+export function screenSketchAsk(marks: readonly SketchMark[]): ScreenSketchAsk {
+  const boxes = marks.filter((m): m is Box => m.kind === "box").sort((a, b) => readingOrder(a, b));
+  if (boxes.length === 0) throw new SketchDraftError("Draw at least one box to make a draft from.");
+  const labels: Array<string[]> = boxes.map(() => []);
+  const loose: string[] = [];
+  const noteMarks = marks.filter((m): m is Extract<SketchMark, { kind: "note" }> => m.kind === "note").sort((a, b) => readingOrder(a.at, b.at));
+  for (const n of noteMarks) {
+    const text = n.text.trim().replace(/\s+/g, " ");
+    if (!text) continue;
+    const into = labels[boxAt(n.at, boxes)];
+    if (into) into.push(text);
+    else loose.push(text);
+  }
+  const flows: string[] = [];
+  for (const m of marks) {
+    if (m.kind !== "arrow") continue;
+    const from = boxAt(m.from, boxes);
+    const to = boxAt(m.to, boxes);
+    if (from >= 0 && to >= 0 && from !== to) flows.push(`box ${from + 1} → box ${to + 1}`);
+  }
+  const strokes = marks.filter((m) => m.kind === "pen").length;
+  const labelled = labels.flatMap((ls, i) => (ls.length ? [`box ${i + 1}: ${ls.join(" ")}`] : []));
+  const sketch: SketchSummary = { boxes: boxes.length, flows, notes: [...labelled, ...loose], strokes };
+  const originX = Math.min(...boxes.map((b) => b.x));
+  const originY = Math.min(...boxes.map((b) => b.y));
+  const round = (v: number): number => Math.round(v);
+  const lines = [
+    `The designer sketched over this screen and asked to make it. Change the screen so it has what the sketch shows, built from the app's own components and tokens, and keep the rest of the screen as it is.`,
+    ...boxes.map((b, i) => {
+      const label = labels[i]?.length ? `, labelled "${labels[i]!.join(" ")}"` : "";
+      return `- Box ${i + 1}: ${round(b.w)}×${round(b.h)} px at ${round(b.x - originX)}, ${round(b.y - originY)} from the sketch's top-left${label}.`;
+    }),
+    ...flows.map((f) => `- Arrow: ${f}.`),
+    ...loose.map((n) => `- Note: "${n}".`),
+    ...(strokes ? [`- ${strokes} freehand ${strokes === 1 ? "stroke" : "strokes"}.`] : []),
+  ];
+  return { sketch, asked: [SKETCH_DRAFT_ASKED, describeSketch(sketch)].join(": "), prompt: lines.join("\n") };
+}
+
 /** `3 boxes, 2 arrows (Card → Button), notes: "pick a plan"`, in the designer's terms. */
 export function describeSketch(s: SketchSummary): string {
   const parts = [`${s.boxes} ${s.boxes === 1 ? "box" : "boxes"}`];

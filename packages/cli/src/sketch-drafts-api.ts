@@ -22,12 +22,26 @@
  * the working tree or the session branch; with no design session open, nothing is kept and `explore` is empty. The
  * marks stay in the canvas document either way.
  *
+ * Over a real screen (FR-19, OV-12 / FR-16, #775): `parent: { route, file }` names the screen the marks were drawn on.
+ * With a design open and the screen's file in the project, each take starts from a copy of that screen (as
+ * `exploreFromPrompt` seeds a prompt beside a screen) and the agent changes it where the marks are (core
+ * `screenSketchAsk`), instead of a blank lo-fi page; the explore drafts carry the parent, and Make it real onto the
+ * route puts the pick back on that screen. The reply's `library` is `screen`, `takes` are each take's code. A screen
+ * with no file falls back to the lo-fi takes, kept beside the screen, and the intent says so. With no design open,
+ * a sketch over a screen is refused (409 `no-design`): there is nowhere to keep it.
+ *
  * Refusals are plain sentences with no file or git words (explore projects show them as they are): 400
  * `invalid-request` for a malformed body, 422 `nothing-to-make` when the selection has no box.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { existsSync } from "node:fs";
+import nodePath from "node:path";
 import {
   createExploreDraft,
+  ExploreDraftError,
+  getAgentFor,
+  readExploreDraft,
+  screenSketchAsk,
   isDraftName,
   MAX_SKETCH_TAKES,
   type Session,
@@ -38,8 +52,10 @@ import {
   type SketchMark,
   type SketchPoint,
 } from "@inspa/core";
-import type { ExploreDraftRecord } from "@inspa/protocol";
+import type { ExploreDraftRecord, ExploreParent } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
+import { exploreFailure } from "./explore-drafts-api.js";
+import { exploreFromPrompt } from "./explore-prompt.js";
 import { EXPLORE_KIT_DIR, exploreStarterSketchDraft } from "./prototypes.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
 
@@ -90,6 +106,8 @@ export interface SketchDraftRequest {
   marks: SketchMark[];
   name?: string;
   takes?: number;
+  /** The real screen the marks were drawn over (FR-19). */
+  parent?: ExploreParent;
 }
 
 /** The body of `POST /api/sketch-drafts`, checked. Throws `BadRequest` with a sentence the designer can read. */
@@ -109,6 +127,13 @@ export function parseSketchDraftRequest(raw: unknown): SketchDraftRequest {
     }
     out.takes = o.takes;
   }
+  if (o.parent !== undefined && o.parent !== null) {
+    const p = o.parent as Record<string, unknown>;
+    const short = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 500;
+    if (typeof p !== "object" || Array.isArray(p) || !short(p.route) || !p.route.startsWith("/") || (p.file !== undefined && !short(p.file)))
+      throw new BadRequest("parent must be a screen { route, file? }");
+    out.parent = { route: p.route, ...(p.file !== undefined ? { file: p.file as string } : {}) };
+  }
   return out;
 }
 
@@ -127,7 +152,12 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
    * so once made real it is listed and served like any draft, and Make it real onto a route takes it by default. The
    * take it was stays in its ask (`... (take B)`), which is what a pick reads. Plus, from the starter kit, the kit.
    */
-  async function keepAsExploreDrafts(name: string, draft: ReturnType<typeof sketchDraft>, files: Record<string, string>): Promise<ExploreDraftRecord[]> {
+  async function keepAsExploreDrafts(
+    name: string,
+    draft: ReturnType<typeof sketchDraft>,
+    files: Record<string, string>,
+    parent?: ExploreParent,
+  ): Promise<ExploreDraftRecord[]> {
     const s = await currentSession();
     if (!s) return [];
     const kit = Object.entries(files).filter(([f]) => f.startsWith(`${EXPLORE_KIT_DIR}/`));
@@ -152,12 +182,60 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
             ...(draft.intent.by ? { by: draft.intent.by } : {}),
             references: draft.intent.references,
           },
+          ...(parent ? { parent } : {}),
           fidelity: "lo-fi",
           files: own,
         }),
       );
     }
     return out;
+  }
+
+  /** True when `file` is a file inside the project folder. */
+  function fileInProject(file: string): boolean {
+    const top = nodePath.resolve(opts.root);
+    const abs = nodePath.resolve(top, file);
+    const rel = nodePath.relative(top, abs);
+    return !!rel && !rel.startsWith("..") && !nodePath.isAbsolute(rel) && existsSync(abs);
+  }
+
+  /**
+   * "Make this" over a real screen: each take starts from the screen's file and the agent changes it where the marks
+   * are, kept as explore drafts beside the screen (`exploreFromPrompt` with the parent). Throws `ExploreDraftError`.
+   */
+  async function overScreen(res: ServerResponse, request: SketchDraftRequest, name: string, parent: ExploreParent & { file: string }): Promise<void> {
+    const ask = screenSketchAsk(request.marks);
+    const s = await currentSession();
+    if (!s) return sendJson(res, 409, { ok: false, error: "Open a design first to make this over a screen.", reason: "no-design" });
+    const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
+    const takes = request.takes ?? 1;
+    const explore = await exploreFromPrompt(opts.root, s.id, { prompt: ask.prompt, asked: ask.asked, name, takes, parent }, agent);
+    const files: Record<string, string> = {};
+    const out: Array<{ letter: string; summary: string; components: string[]; code: string }> = [];
+    for (const [i, record] of explore.entries()) {
+      const letter = String.fromCharCode(65 + i);
+      const found = await readExploreDraft(opts.root, s.id, record.id);
+      const code = found?.files.get("A.tsx")?.toString("utf8") ?? "";
+      files[`${letter}.tsx`] = code;
+      out.push({ letter, summary: `From the screen ${parent.route}, changed where the sketch is`, components: [], code });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      name,
+      takes: out,
+      files,
+      intent: {
+        draft: name,
+        status: "sketch",
+        references: explore[0]?.intent.references ?? [],
+        asked: ask.asked,
+        takes: out.map((t) => ({ letter: t.letter, summary: t.summary })),
+        offSystem: [],
+      },
+      sketch: ask.sketch,
+      library: "screen",
+      explore,
+    });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
@@ -180,14 +258,38 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Bad request", reason: "invalid-request" });
     }
     const name = request.name ?? "sketch";
+    const parent = request.parent;
+    const screenFile = parent?.file && fileInProject(parent.file) ? parent.file : undefined;
+    if (parent && screenFile) {
+      try {
+        return await overScreen(res, request, name, { ...parent, file: screenFile });
+      } catch (e) {
+        if (e instanceof SketchDraftError) return sendJson(res, 422, { ok: false, error: e.message, reason: "nothing-to-make" });
+        if (e instanceof ExploreDraftError) {
+          const { status, body } = exploreFailure(e);
+          return sendJson(res, status, body);
+        }
+        throw e;
+      }
+    }
     try {
       const library = sketchLibrary(opts.root);
       const takes = request.takes ? { takes: request.takes } : {};
       // No component library: the starter kit (P0-12), never a 422.
       const starter = library.length === 0 ? exploreStarterSketchDraft(opts.root, request.marks, { name, ...takes }) : undefined;
-      const draft = starter ?? sketchDraft(opts.root, request.marks, library, { name, ...takes });
+      const built = starter ?? sketchDraft(opts.root, request.marks, library, { name, ...takes });
+      // A screen with no file to start from: the lo-fi takes, beside the screen, and the intent says why.
+      const draft = parent
+        ? {
+            ...built,
+            intent: {
+              ...built.intent,
+              references: [...built.intent.references, `screen ${parent.route} has no file to start from, so this started from a blank page`],
+            },
+          }
+        : built;
       const files = starter ? starter.files : sketchTakeFiles(draft);
-      const explore = await keepAsExploreDrafts(name, draft, files);
+      const explore = await keepAsExploreDrafts(name, draft, files, parent);
       return sendJson(res, 200, {
         ok: true,
         name,
