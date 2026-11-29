@@ -256,6 +256,28 @@ Part 2 (#222) writes the tree as the draft's code (`packages/core/src/draft-blan
 - The layout goes through `inferDraftLayout` and `blankDraftSource`, so every gap is a spacing token: 0 off-token values and no findings from `checkDraftImports`.
 - The intent's status is `sketch`, `asked` is `make this: 4 boxes, 2 arrows (Card → Button, Card → Button), notes: "…"`, and each take line says what it's made of. The marks themselves stay in the canvas document next to the draft.
 
+## Explore drafts (#446)
+
+From the master doc's Explore without Figma page (PF-Explore) and E15 (FR-19): loose work beside a screen that commits no code. `packages/core/src/explore-drafts.ts`, public from `@inspa/core`; the record is `@inspa/protocol`'s `ExploreDraftRecord` (`packages/protocol/src/explore.ts`).
+
+| Kind | Lives in | Reaches a PR |
+| --- | --- | --- |
+| Explore draft | `refs/inspa/explore/<session>`, outside the working tree | never, until Make it real |
+| Draft | `inspa/drafts/<name>/`, committed (above) | as a draft |
+| Screen | a route in the app | as a code change |
+
+- Kept on `refs/inspa/explore/<session>` (`exploreRef(sessionId)`), one commit per change, written through plumbing on a temporary index (`read-tree` of the tip, `hash-object`, `update-index --cacheinfo`, `write-tree`, `commit-tree`, compare-and-swap `update-ref`, redone from the new tip when another writer moved it). The working tree, HEAD, the real index and the session's ref are never touched, so `git status` stays clean, no session step holds an explore draft, and no hand-off includes one. Hand-offs push only their branch (and the screenshots ref), never `refs/inspa/explore/`.
+- The ref's tree has one folder per draft: `<id>/explore.json` (the record) and the draft's own files (`<id>/A.tsx`, ...), relative to the draft and written as if it lived in `inspa/drafts/<id>/`, so relative imports still resolve once it is made real.
+- The record: `id` (a draft name, from the name or the ask: `exploreDraftId`, then `-2`, `-3` ... within the session), `parent` (the screen it sits beside, `{ route, file? }`, or null in an explore project with no route yet), `intent` (`asked`, `by?`, `references`), `fidelity` (`lo-fi` by default, `mid`, `real`: the FR-18 dial's settings, `FIDELITIES`), `createdAt`, `files`.
+- `createExploreDraft(root, sessionId, { name?, parent?, intent, fidelity?, files })`, `listExploreDrafts(root, sessionId)` (oldest first; none without git), `readExploreDraft(root, sessionId, id)` (the record and its files). Unlimited: there is no cap.
+- `deleteExploreDraft(root, sessionId, id)` throws one away in one call; `restoreExploreDraft(root, sessionId, id)` undoes it, bringing the folder back from the newest change that still had it (up to `EXPLORE_UNDO_DEPTH` changes back).
+- `makeExploreDraftReal(session, id, target?)` is Make it real, one session step (`manual`, a direct write, its summary `Make it real: <name>` and the ask as its prompt):
+  - `{ to: "draft", name? }` (the default) writes the files into `inspa/drafts/<name>/` and its `intent.md` (`## Asked`, `by`, `references`, a `## Takes` line per `A.tsx`, `B.tsx` ...; status `draft`). With no name, the draft's id or the next free one; a name whose folder has files is refused and nothing is written. Under `side-branch` the drafts are synced to `inspa/workspace` as usual.
+  - `{ to: "route", take?, file?, route? }` writes one take as a page (`promotionTarget` picks the file; relative imports re-pointed by `promotePrototypeSource`). Refused when the page file exists, or when the draft holds more than its takes (make it real as a draft instead).
+  - The step lands first, then the draft is cleared from the explore ref (`cleared: false` when that fails; it is still listed). The session's other explore drafts stay. Files written for a step that fails are removed again.
+- Errors are `ExploreDraftError` (`no-history`, `bad-input`, `not-found`, `taken`, `busy`), in the designer's words, with no git words (SY-3: Simple says "Make it real").
+- Not done here (#446 continues): the daemon's routes and agent-made explore drafts (a prompt that writes into an explore draft instead of the working tree), rendering an explore draft on the canvas (its files served from a git-ignored `.inspa/` copy or straight from the ref), clearing a session's explore ref when the session is deleted (engine's `deleteSession`), and the canvas side (the Explore badge, filter and frame menu, editor #312).
+
 ## The ladder
 
 Sketch (marks and notes in the canvas document) → draft (`inspa/drafts/`) → proposal (promoted into the app on the session branch) → hand-off (a pull request; the intent record goes into its summary).
