@@ -1,0 +1,18 @@
+/* Check in Chrome's notice (#235): the kit's quiet banner (SF-6), top centre between the islands, level with them
+   (a 34 px pill in the 40 px island row). It comes in from above and fades (docs/polish.md, "Menus, popovers"); with
+   reduced motion it only appears. */
+.ed-chrome-notice {
+  position: absolute;
+  top: 15px;
+  left: 50%;
+  z-index: 3;
+  max-width: calc(100% - 32px);
+  translate: -50% 0;
+  transition: opacity var(--dur-2) var(--ease-out), translate var(--dur-2) var(--ease-out);
+}
+@starting-style {
+  .ed-chrome-notice { opacity: 0; translate: -50% -4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-chrome-notice { transition: none; }
+}

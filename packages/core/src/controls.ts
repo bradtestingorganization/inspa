@@ -10,7 +10,8 @@
  *    `true` holds everything, as before; old files with only this boolean keep working.
  *  - `visualOnly` (#239, default true): every edit prompt carries the Visual only rule (`describeHouseRules` in
  *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`): a step that changes
- *    behaviour is held for approval like an `approval` one (reason `"behaviour"`). False turns the rule and the hold
+ *    behaviour is held for approval like an `approval` one (reason `"behaviour"`), and so is a picked option or a kept
+ *    component preview that changes behaviour (`edit/hold-step.ts`). False turns the rule and the hold
  *    off; the step is still flagged "Behaviour change" in the hand-off.
  *  - `approval` (#142, master doc › Ask first): which agent runs stop for approval before they land: more than
  *    `maxFiles` files changed, a new dependency in `package.json`, a change to a locked element, or (with
