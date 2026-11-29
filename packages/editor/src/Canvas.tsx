@@ -42,6 +42,7 @@ import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } f
 import { isTextField } from "./keys.js";
 import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
+import { Guides } from "./frames/Guides.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
@@ -126,6 +127,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         </LodProvider>
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
         <ConnectorLayer frames={frames} arrows={arrows} />
+        <Guides />
       </div>
       <OverlayLayer />
       <BuildBanner />
