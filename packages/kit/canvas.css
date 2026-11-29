@@ -273,9 +273,11 @@
 @keyframes k-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scaleY(0); } }
 @keyframes k-shimmer { to { transform: translateX(100%); } }
 
-/* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. A landing or an
-   undo draws no wash, only the still outline, for as long as script keeps the class on. */
+/* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. A landing keeps its
+   blue wash and outline, still, for as long as script keeps the class on, and the comet goes at once instead of
+   collapsing into it (E11 RN-9: "the wash without the collapse", #608). An undo draws only the still outline. */
 @media (prefers-reduced-motion: reduce) {
   .k-agent::before { background: linear-gradient(135deg, var(--spark-1), var(--spark-2) 50%, var(--spark-3)); }
-  .k-landed::after, .k-undone::after { background: none; opacity: 1; }
+  .k-landed::after { opacity: 1; }
+  .k-undone::after { background: none; opacity: 1; }
 }

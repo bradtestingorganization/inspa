@@ -186,8 +186,13 @@ describe("@inspa/kit canvas kit (#24)", () => {
     for (const [, , anim] of landing) expect(anim).toMatch(/^k-settle var\(--dur-(settle|2|3)\) var\(--ease-out\) both$/);
   });
 
-  it("reduced motion (#268): a landing or an undo draws no wash, only the still outline, so 'this changed' still reads", () => {
-    expect(reduce).toMatch(/\.k-landed::after, \.k-undone::after \{ background: none; opacity: 1; \}/);
+  it("reduced motion (E11 RN-9, #608): a landing keeps the still wash and outline without the comet's collapse; an undo the outline only", () => {
+    // The wash stays drawn (no `background: none`) at full opacity while the class is on; nothing animates.
+    expect(reduce).toMatch(/\.k-landed::after \{ opacity: 1; \}/);
+    expect(reduce).toMatch(/\.k-undone::after \{ background: none; opacity: 1; \}/);
+    expect(reduce).not.toMatch(/animation/);
+    // The comet goes at once (opacity 0 outside every media query), so there is no collapse to watch.
+    expect(decl(rule(".k-agent.k-landed::before"), "opacity")).toBe("0");
   });
 
   it("teammate cursors and comment pins: the master doc's arrow, name label and Note-orange pin", () => {
@@ -217,9 +222,9 @@ describe("@inspa/kit canvas kit (#24)", () => {
     });
 
     it("is a canvas kit piece: absolute, out of the pointer's way, pinned to the top-right corner", () => {
-      expect(rule(":where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state)")).toMatch(
-        /--k-px: calc\(1px \/ var\(--k-zoom, 1\)\);[\s\S]*position: absolute;[\s\S]*pointer-events: none;/,
-      );
+      expect(
+        rule(":where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state)"),
+      ).toMatch(/--k-px: calc\(1px \/ var\(--k-zoom, 1\)\);[\s\S]*position: absolute;[\s\S]*pointer-events: none;/);
       const base = rule(".k-state");
       expect(decl(base, "top")).toBe("calc(6 * var(--k-px))");
       expect(decl(base, "right")).toBe("calc(6 * var(--k-px))");
