@@ -32,12 +32,27 @@ describe("@inspa/kit frame (#518)", () => {
     expect(decl(f, "position")).toBe("absolute");
     expect(decl(f, "box-sizing")).toBe("border-box");
     expect(decl(f, "border-radius")).toBe("4px");
-    expect(decl(f, "background")).toBe("var(--white)");
+    expect(decl(rule(":where(.v-frame)"), "background")).toBe("var(--white)");
     expect(decl(f, "box-shadow")).toBe("var(--sh-frame)");
     expect(decl(f, "overflow")).toBe("hidden");
     // The user's app is never recoloured: --white is the one colour the dark themes leave alone.
     expect(dark).not.toMatch(/--white:/);
     expect(eDark).not.toMatch(/--white:/);
+  });
+
+  it("the frame's --white never beats canvas.css's loading grounds, in either load order (FR-8, no white flash)", () => {
+    // canvas.css paints the loading frame from --k-last on single-class rules (specificity 0,1,0).
+    const canvas = ruleOf(read("canvas.css"));
+    expect(decl(canvas(".k-frame-ready"), "background")).toBe("var(--k-last, var(--white))");
+    expect(decl(canvas(".k-frame-loading"), "background")).toBe("transparent");
+    expect(decl(canvas(".k-frame-loading::after"), "background")).toBe("var(--k-last, var(--white))");
+    // So the frame's own ground has to have no specificity at all: the .v-frame rule sets none, and every rule here that
+    // grounds the frame is wholly a :where(), which loses to those classes whether frame.css loads before or after.
+    expect(decl(rule(".v-frame"), "background")).toBeUndefined();
+    expect(decl(rule(".v-frame"), "background-color")).toBeUndefined();
+    const grounds = [...rules(css)].filter(([sel, body]) => sel.includes(".v-frame") && /(?:^|[;{\s])background(?:-color)?\s*:/.test(body));
+    expect(grounds.map(([sel]) => sel)).toEqual([":where(.v-frame)"]);
+    for (const [sel] of grounds) expect(sel).toMatch(/^:where\([^()]*\)$/);
   });
 
   it("selected is a 1.5 px --sel ring and hover a 1 px --line-strong ring, each with the drop under it; no handles", () => {
@@ -174,6 +189,45 @@ describe("@inspa/kit frame (#518)", () => {
     expect(decl(rule(".v-edge:focus-visible::before"), "box-shadow")).toBe("var(--focus-ring)");
     // The grip reads against the canvas around the frame (3:1, non-text) in every theme.
     for (const [name, theme] of Object.entries(THEMES)) expect(contrast(colour(theme, "--sel"), colour(theme, "--canvas")), name).toBeGreaterThanOrEqual(3);
+  });
+
+  it("bottom viewport edge (.v-edge--b): a 24 px strip over the bottom edge, 8 px in, the frame's width, ns-resize", () => {
+    const b = rule(".v-edge--b");
+    // Every placement .v-edge sets is reset, so the strip lies along the bottom, not in a corner.
+    expect(decl(b, "top")).toBe("100%");
+    expect(decl(b, "right")).toBe("0");
+    expect(decl(b, "bottom")).toBe("auto");
+    expect(decl(b, "left")).toBe("0");
+    expect(decl(b, "width")).toBe("auto");
+    expect(px(decl(b, "height"))).toBeGreaterThanOrEqual(24);
+    expect(decl(b, "margin-left")).toBe("0");
+    expect(px(decl(b, "margin-top"))).toBe(-8);
+    expect(decl(b, "cursor")).toBe("ns-resize");
+    // It keeps .v-edge's position, layer, focus outline and touch handling: written as "v-edge v-edge--b".
+    expect(decl(b, "position")).toBeUndefined();
+    expect(decl(b, "touch-action")).toBeUndefined();
+    // Equal specificity to the rules it overrides, so it must come after them.
+    expect(css.indexOf(".v-edge--b {")).toBeGreaterThan(css.indexOf(".v-edge {"));
+    expect(css.indexOf(".v-edge--b::before {")).toBeGreaterThan(css.indexOf(".v-edge::before {"));
+  });
+
+  it("bottom edge grip and readout: a 60 x 6 px --sel pill just below the frame, the readout 8 px under it, centred", () => {
+    const g = rule(".v-edge--b::before");
+    expect(decl(g, "left")).toBe("50%");
+    expect(px(decl(g, "top"))).toBe(8);
+    expect(decl(g, "translate")).toBe("-50% 0");
+    expect(decl(g, "width")).toBe("min(calc(60 * var(--v-px)), 50%)");
+    expect(px(decl(g, "height"))).toBe(6);
+    // The pill's look and its show rules are .v-edge's, shared: hover, keyboard focus and dragging, at once.
+    for (const prop of ["content", "position", "border-radius", "background", "opacity"]) expect(decl(g, prop), prop).toBeUndefined();
+    expect(decl(rule(".v-edge::before"), "background")).toBe("var(--sel)");
+    expect(decl(rule(".v-edge:is(:hover, :focus-visible, .v-edge--drag)::before"), "opacity")).toBe("1");
+    const r = rule(".v-edge--b > .v-edge-readout");
+    expect(decl(r, "left")).toBe("50%");
+    expect(px(decl(r, "top"))).toBe(8 + 6 + 8);
+    expect(decl(r, "translate")).toBe("-50% 0");
+    // Still hidden unless dragging: that rule matches on .v-edge.
+    expect(decl(rule(".v-edge:not(.v-edge--drag) > .v-edge-readout"), "display")).toBe("none");
   });
 
   it("viewport edge readout: an ink pill 8 px past the grip, mono with tabular figures, only while dragging", () => {
