@@ -36,6 +36,42 @@ export const ExploreIntentSchema = z.object({
 });
 export type ExploreIntent = z.infer<typeof ExploreIntentSchema>;
 
+/**
+ * What the check pass measured for an option (E15 › RN-13): the caller supplies them, never the agent; drafts only
+ * keeps them. `onSystem` is the share of values on the design system (0 to 1), `contrastIssues` a count, the deltas
+ * against the screen before.
+ */
+export const OptionMetricsSchema = z.object({
+  onSystem: z.number().finite().optional(),
+  contrastIssues: z.number().int().nonnegative().optional(),
+  bundleDeltaKb: z.number().finite().optional(),
+  lcpDeltaMs: z.number().finite().optional(),
+});
+export type OptionMetrics = z.infer<typeof OptionMetricsSchema>;
+
+/**
+ * An option that lost a pick (master doc › Decisions › "Losing options", P1-2, RN-8): which pick it lost to, the
+ * reasons from the vote, and its metrics. The canvas shows such a draft with a Rejected chip.
+ */
+export const ExploreRejectedSchema = z.object({
+  /** The pick it lost: the name of the options run (`onboarding`). */
+  pick: z.string().min(1),
+  /** Its letter in that run (`A`). */
+  option: z
+    .string()
+    .regex(/^[A-Z]$/)
+    .optional(),
+  /** What won: the letter (`B`) or the mix (`header from A, table from B`). */
+  won: z.string().min(1).optional(),
+  /** The vote's reasons it lost (`too busy`). */
+  reasons: z.array(z.string()).default([]),
+  votes: z.number().int().nonnegative().optional(),
+  /** The criteria the pick was judged on. */
+  criteria: z.array(z.string()).optional(),
+  metrics: OptionMetricsSchema.optional(),
+});
+export type ExploreRejected = z.infer<typeof ExploreRejectedSchema>;
+
 /** One explore draft. `files` are its own files, relative to the draft (`A.tsx`), written as if it lived in `inspa/drafts/<id>/`. */
 export const ExploreDraftRecordSchema = z.object({
   id: ExploreDraftIdSchema,
@@ -45,5 +81,7 @@ export const ExploreDraftRecordSchema = z.object({
   /** ISO time it was made. */
   createdAt: z.string(),
   files: z.array(z.string().min(1)),
+  /** Set when the draft is an option that lost a pick. Older records have none. */
+  rejected: ExploreRejectedSchema.optional(),
 });
 export type ExploreDraftRecord = z.infer<typeof ExploreDraftRecordSchema>;
