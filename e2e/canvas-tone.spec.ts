@@ -1,6 +1,7 @@
 // E2E for the neutral canvas (#249; master doc > Designer panel actions > P1-7): Settings > Appearance > Canvas:
 // Neutral -> reload the canvas home -> its ground is #e7e7e7 in light and #131313 in dark, and the very first time
 // the canvas ground is in the DOM it is already grey (no warm first frame). Warm puts #e9e7e0 back.
+// Also Settings > Appearance > Theme: a Dark pick holds from the first frame after a reload; System follows the OS.
 import { type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
@@ -84,4 +85,45 @@ test("Settings > Canvas: Neutral is grey behind the frames after a reload, light
     await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
     expect(await ground(page)).toBe("rgb(233, 231, 224)");
   });
+});
+
+// Settings > Appearance > Theme (#249; master doc > DS-Dark > Rules > 'System by default'): Dark picked in Settings
+// paints the dark --paper from the first frame after a reload on a light OS; System hands it back to the OS.
+test("Settings > Theme: Dark holds from the first frame after a reload, System follows the OS again", async ({ page }) => {
+  test.setTimeout(120_000);
+  const DARK_PAPER = "rgb(33, 31, 28)";
+  const LIGHT_PAPER = "rgb(251, 250, 246)";
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() => {
+    if (window.top !== window) return; // the app frame is not ours
+    const w = window as unknown as { __bgFrames: string[] };
+    w.__bgFrames = [];
+    let n = 0;
+    const sample = () => {
+      if (document.body) w.__bgFrames.push(getComputedStyle(document.body).backgroundColor);
+      if (++n < 60) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  const frames = () => page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames);
+
+  await page.goto(editorUrl);
+  await page.getByTestId("settings-open").click({ timeout: 30_000 });
+  const theme = page.getByTestId("settings-appearance").getByRole("group", { name: "Theme" });
+  await expect(theme.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true");
+  await theme.getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+  await page.goto(editorUrl);
+  await expect.poll(async () => (await frames()).length).toBeGreaterThan(5);
+  const after = await frames();
+  expect(after[0], "the first frame with a body").toBe(DARK_PAPER);
+  expect(after.filter((bg) => bg === LIGHT_PAPER), "no light frame").toEqual([]);
+  await page.getByTestId("settings-open").click({ timeout: 30_000 });
+  const again = page.getByTestId("settings-appearance").getByRole("group", { name: "Theme" });
+  await expect(again.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
+
+  await again.getByRole("button", { name: "System" }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(LIGHT_PAPER);
 });

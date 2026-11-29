@@ -4,7 +4,7 @@ import { CursorAgent } from "./cursor.js";
 import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
 import { OpenAIAgent } from "./openai.js";
 import type { AgentAdapter } from "./types.js";
-import type { AgentProviderConfig, ProviderConfigError } from "./provider.js";
+import type { AgentProviderConfig, ProviderConfigError } from "@inspa/agents";
 import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
 import { readAgentProvider } from "../user-settings.js";
 

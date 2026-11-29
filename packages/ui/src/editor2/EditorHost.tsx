@@ -5,16 +5,35 @@
  * while the tab is visible and whenever it comes back to it) and who is here (the presence room), and turns the
  * editor's commands into the calls they stand for. The editor itself reads none of this API.
  *
+ * It also feeds the editor's doc store from the canvas layout (`/api/workspace`): each screen becomes a free frame and
+ * each flow's consecutive screens an arrow, and the layout's sections are left out (master doc › E00: no screen groups
+ * on the canvas). Scratch drafts are frames with a Draft badge. The new editor only reads the layout in this slice:
+ * the classic shell still owns the file and its sections, so nothing here writes it.
+ *
  * Styles: the classic sheet (styles.css) is loaded too, because main.tsx imports Home statically, so the new editor
  * must not lean on it or be broken by it. The editor brings the tokens and the kit's islands, and this host adds the
  * kit's controls (kit.css, the buttons and avatars the islands hold) with the Ink aliases they use.
  */
-import { createSessionStore, Editor, type EditorCommands, type Person, type SessionData, type SessionStore, type Step } from "@inspa/editor";
+import {
+  createDocStore,
+  createSessionStore,
+  Editor,
+  type Arrow,
+  type DocData,
+  type DocStore,
+  type EditorCommands,
+  type Frame,
+  type Person,
+  type SessionData,
+  type SessionStore,
+  type Step,
+} from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";
 import "../tokens.css";
 import "../kit.css";
 import { createApi, resolveAppUrl, type InspaApi, type SessionInfo } from "../api.js";
 import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
+import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
@@ -31,6 +50,54 @@ export interface EditorHostProps {
   room?: PresenceRoom;
   /** The session store to feed (tests). Default: a new one per mount. */
   store?: SessionStore;
+  /** The doc store to feed (tests). Default: a new one per mount. */
+  doc?: DocStore;
+}
+
+/** A screen's URL in the app (its route resolved against the app's URL), or null when there is no app. */
+function frameSrc(appUrl: string | null, route: string): string | null {
+  if (!appUrl) return null;
+  try {
+    return new URL(route, appUrl).toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The canvas layout as the editor's frames and arrows (#312, part 2). Frames come in flow order: each flow's screens
+ * in turn, then the screens in no flow, then the drafts. Sections are dropped (no screen groups), and so is
+ * everything else that is not a screen or a draft (notes, sketches, component nodes) until the slices that draw them.
+ */
+export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "frames" | "arrows"> {
+  const byId = new Map(ws.screens.map((s) => [s.id, s]));
+  const order: string[] = [];
+  const seen = new Set<string>();
+  for (const id of [...(ws.flows ?? []).flatMap((f) => f.screens), ...ws.screens.map((s) => s.id)]) {
+    if (seen.has(id) || !byId.has(id)) continue;
+    seen.add(id);
+    order.push(id);
+  }
+  const frames: Frame[] = order.map((id) => {
+    const s = byId.get(id)!;
+    return { id: s.id, name: screenTitle(s), route: s.route, x: s.x, y: s.y, w: s.w, h: s.h, src: frameSrc(appUrl, screenRoute(s, null)) };
+  });
+  for (const d of ws.scratch ?? []) {
+    if (d.kind !== "draft") continue;
+    frames.push({ id: d.id, name: d.name?.trim() || "New screen", route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
+  }
+  const arrows: Arrow[] = [];
+  const pairs = new Set<string>();
+  for (const f of ws.flows ?? []) {
+    const ids = f.screens.filter((id) => byId.has(id));
+    for (let i = 1; i < ids.length; i++) {
+      const key = `${ids[i - 1]}>${ids[i]}`;
+      if (pairs.has(key)) continue;
+      pairs.add(key);
+      arrows.push({ from: ids[i - 1]!, to: ids[i]! });
+    }
+  }
+  return { frames, arrows };
 }
 
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
@@ -60,11 +127,25 @@ export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "pe
   return { you, people: presence.peers.map((p) => ({ id: p.id, name: p.name })) };
 }
 
-export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp }: EditorHostProps) {
+export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp, doc: docProp }: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [own] = useState(() => storeProp ?? createSessionStore());
   const store = storeProp ?? own;
+  const [ownDoc] = useState(() => docProp ?? createDocStore());
+  const doc = docProp ?? ownDoc;
   const query = search ?? window.location.search;
+
+  // The canvas layout, once the app's URL is known (the frames load the app).
+  useEffect(() => {
+    let live = true;
+    void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace().then((r) => r.workspace) : Promise.resolve(null)]).then(
+      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [] }), loaded: true }),
+      () => live && doc.getState().mirror({ loaded: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, query, doc]);
 
   useEffect(() => {
     let live = true;
@@ -140,5 +221,5 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     [go, store],
   );
 
-  return <Editor session={store} commands={commands} />;
+  return <Editor session={store} doc={doc} commands={commands} />;
 }

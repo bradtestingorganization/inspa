@@ -26,4 +26,21 @@ export {
   type SessionStore,
   type Step,
 } from "./session.js";
+export {
+  arrowBetween,
+  chromeScale,
+  createDocStore,
+  DOC_EMPTY,
+  fitCamera,
+  frameBounds,
+  zoomAt,
+  type Arrow,
+  type ArrowPath,
+  type Box,
+  type Camera,
+  type DocData,
+  type DocState,
+  type DocStore,
+  type Frame,
+} from "./doc.js";
 export { createViewStore, type Popover, type ViewData, type ViewState, type ViewStore } from "./view.js";

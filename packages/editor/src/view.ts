@@ -1,10 +1,13 @@
 /**
  * The view store (docs/architecture.md, "The editor's three stores"): what this window shows, local and never
- * synced, holding nothing about the project. The shell's slice so far is which island popover is open, whether the
- * chrome is hidden (⌘\) and the depth (Simple or Pro); the camera, panels and hover join it with the slices that need
- * them (#312).
+ * synced, holding nothing about the project: which island popover is open, the camera, the selected frame, whether
+ * the chrome is hidden (⌘\) and the depth (Simple or Pro). Panels and hover join it with the slices that need them
+ * (#312). The camera changes on every wheel event, so nothing in React reads it whole: the canvas writes it to the DOM
+ * from a subscription (docs/polish.md, "camera ... write transforms outside React"), and the zoom readout reads it
+ * rounded.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { Camera } from "./doc.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands). One at a time. */
@@ -12,6 +15,12 @@ export type Popover = "menu" | "project" | "status" | "session" | "history" | "s
 
 export interface ViewData {
   popover: Popover | null;
+  /** The canvas camera. */
+  camera: Camera;
+  /** True once the camera was set by a person or by fitting the frames: the canvas fits itself only before that. */
+  placed: boolean;
+  /** The selected frame's id, or null. */
+  selected: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
   reducedMotion: boolean;
   /** ⌘\ hid all chrome (master doc › E14 System, SY-1): the islands, the navigator and the minimap read it. */
@@ -25,6 +34,10 @@ export interface ViewState extends ViewData {
   open: (p: Popover | null) => void;
   /** Opens `p`, or closes it when it is the one open. */
   toggle: (p: Popover) => void;
+  /** Moves the camera (and marks it placed). */
+  setCamera: (c: Camera) => void;
+  /** Selects a frame, or nothing with null. */
+  select: (id: string | null) => void;
   /** ⌘\: hides all chrome, or brings it back. Hiding closes any open popover. */
   toggleChrome: () => void;
   setDepth: (d: Depth) => void;
@@ -43,12 +56,17 @@ export function readReducedMotion(): boolean {
 export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
   return createStore<ViewState>((set) => ({
     popover: null,
+    camera: { x: 0, y: 0, zoom: 1 },
+    placed: false,
+    selected: null,
     reducedMotion: readReducedMotion(),
     chromeHidden: false,
     depth: "pro",
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
+    setCamera: (c) => set((s) => (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom ? s : { camera: c, placed: true })),
+    select: (id) => set((s) => (s.selected === id ? s : { selected: id })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
   }));

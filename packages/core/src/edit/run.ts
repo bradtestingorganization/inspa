@@ -12,8 +12,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type SourceLocation } from "../index.js";
-import { resolveInside } from "../agent/paths.js";
-import { AgentError, type AgentErrorKind } from "../agent/errors.js";
+import { resolveInside } from "@inspa/agents";
+import { AgentError, type AgentErrorKind } from "@inspa/agents";
 import type { AgentAdapter, AgentMark, AlsoTarget, DrawnMark, EditContext, EditHistoryStep, EditImage, EditResult } from "../agent/types.js";
 import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
@@ -35,7 +35,7 @@ import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type 
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
 import { confineParts, elementScope, groupResults, groupsSummary, MAX_PARALLEL_GROUPS, partPrompt, planGroups, runParts, timingGroups, type EditGroup, type PartOutcome, type PartRun } from "./groups.js";
-import { sumUsage } from "../agent/usage.js";
+import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
 

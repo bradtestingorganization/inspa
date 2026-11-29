@@ -6,6 +6,8 @@
 //   4. Tab walks mark → name → status → session → History → depth → Share → Hand off (solo: no presence).
 //   5. ⌘\ hides both islands and brings them back.
 //   6. The mark winds with a (fake) working agent, and is still with reduced motion.
+//   7. Over #376's free frames: with a frame selected the keys still work, ⌘\ hides the zoom island too, a space typed
+//      in the Share email stays (the canvas's Space pan leaves text fields alone), and popovers sit above the frames.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -130,6 +132,52 @@ test("⌘\\ hides both islands and brings them back", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+Backslash");
   await expect(page.getByTestId("project-island")).toBeVisible();
   await expect(page.getByTestId("people-island")).toBeVisible();
+});
+
+test("over the frames: the keys work with a frame selected, a space stays in the Share email, popovers sit on top", async ({ page }) => {
+  await open(page);
+  const frames = page.getByTestId("editor-frame");
+  // The seeded workspace has one screen: one frame, fitted to the window.
+  await expect(frames.first()).toBeVisible({ timeout: 30_000 });
+  const first = await box(frames.nth(0));
+  await page.mouse.click(first.x + first.width / 2, first.y + first.height / 2);
+  await expect(frames.nth(0)).toHaveAttribute("data-selected", "");
+
+  await page.keyboard.press("Shift+H");
+  await expect(page.getByTestId("editor-history")).toBeVisible();
+  await page.keyboard.press("Shift+H");
+  await expect(page.getByTestId("editor-history")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Shift+M");
+  await expect(page.getByTestId("editor-depth-simple")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ControlOrMeta+Shift+M");
+  await expect(page.getByTestId("editor-depth-pro")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ControlOrMeta+Backslash");
+  for (const id of ["project-island", "people-island", "editor-zoom"]) await expect(page.getByTestId(id), id).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+Backslash");
+  for (const id of ["project-island", "people-island", "editor-zoom"]) await expect(page.getByTestId(id), id).toBeVisible();
+  await expect(frames.nth(0)).toHaveAttribute("data-selected", "");
+
+  // Zoom in until the frames run under the people island, then open Share over them.
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ControlOrMeta+Equal");
+  await page.getByTestId("editor-share").click();
+  const pop = page.getByTestId("editor-share-pop");
+  await expect(pop).toBeVisible();
+  const email = page.getByTestId("editor-share-email");
+  await email.click();
+  await page.keyboard.type("a b");
+  await expect(email).toHaveValue("a b");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-space", "");
+
+  const onTop = await pop.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const under = [...document.querySelectorAll("[data-testid=editor-frame]")].some((f) => {
+      const b = f.getBoundingClientRect();
+      return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+    });
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { under, hit: !!hit && el.contains(hit) };
+  });
+  expect(onTop).toEqual({ under: true, hit: true });
 });
 
 const spiral = (page: Page) =>

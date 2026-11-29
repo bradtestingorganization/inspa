@@ -1,10 +1,11 @@
 /**
- * The editor's stores in React: one context carries the session store, the view store and the host's commands; the
+ * The editor's stores in React: one context carries the session, doc and view stores and the host's commands; the
  * hooks read each store in slices, so a component renders again only when what it reads changes. A selector returns
  * a value from the state or a primitive, never a new object per call.
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
+import type { DocState, DocStore } from "./doc.js";
 import type { SessionState, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 
@@ -52,6 +53,7 @@ export interface EditorCommands {
 
 interface EditorContextValue {
   session: SessionStore;
+  doc: DocStore;
   view: ViewStore;
   commands: EditorCommands;
 }
@@ -67,6 +69,11 @@ function useEditorContext(): EditorContextValue {
 /** A slice of the session mirror. */
 export function useSession<U>(selector: (s: SessionState) => U): U {
   return useStore(useEditorContext().session, selector);
+}
+
+/** A slice of the canvas document. */
+export function useDoc<U>(selector: (s: DocState) => U): U {
+  return useStore(useEditorContext().doc, selector);
 }
 
 /** A slice of the view state. */

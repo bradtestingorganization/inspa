@@ -4,10 +4,13 @@
  * (`critDeckModel.ts`), and **Paste comments back** turns a reviewer's copied Markdown into designer notes.
  *
  * The sheet does no I/O itself: the caller gives it the screenshots (`loadShots`), saves the file (`onDownload`) and
- * adds the notes (`onPasteBack`).
+ * adds the notes (`onPasteBack`). Keyboard and focus follow the master doc's sheets (E12 SF-1, `./useDialogFocus.ts`):
+ * focus starts on the deck title and stays inside, Esc closes it (not while it is busy) and nothing else, and focus
+ * goes back to what opened it.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type CritDeck as Deck, critCommentsMarkdown, type CritNoteBack, type CritShots, parseCritComments, reviewPageHtml } from "./critDeckModel.js";
+import { useDialogFocus } from "./useDialogFocus.js";
 
 /** What paste back did: how many notes it added, and the comments it could not place (they stay in the box). */
 export interface CritPasteResult {
@@ -27,6 +30,8 @@ export interface CritDeckProps {
   /** Add the pasted comments as designer notes; resolves with how many were added (and any it could not place). */
   onPasteBack?: (notes: CritNoteBack[]) => Promise<number | CritPasteResult>;
   onClose: () => void;
+  /** Where focus goes back to on close (the button that opened the sheet); by default what had focus when it opened. */
+  returnFocus?: HTMLElement | null;
 }
 
 /** `Overdue polish` → `overdue-polish-crit.html`. */
@@ -39,7 +44,7 @@ export function critFilename(title: string): string {
   return `${slug || "crit"}-crit.html`;
 }
 
-export function CritDeck({ deck, loadShots, onDownload, onPasteBack, onClose }: CritDeckProps) {
+export function CritDeck({ deck, loadShots, onDownload, onPasteBack, onClose, returnFocus }: CritDeckProps) {
   const [title, setTitle] = useState(deck.title);
   const [order, setOrder] = useState(() => deck.slides.map((s) => s.key));
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
@@ -52,6 +57,8 @@ export function CritDeck({ deck, loadShots, onDownload, onPasteBack, onClose }: 
   const byKey = new Map(deck.slides.map((s) => [s.key, s]));
   const slides = order.map((k) => byKey.get(k)!).filter(Boolean);
   const kept = slides.filter((s) => !off.has(s.key));
+  const dialog = useRef<HTMLElement>(null);
+  useDialogFocus(dialog, { onClose, canClose: !busy, returnTo: returnFocus ?? null });
 
   const move = (key: string, to: number) =>
     setOrder((o) => {
@@ -110,7 +117,7 @@ export function CritDeck({ deck, loadShots, onDownload, onPasteBack, onClose }: 
 
   return (
     <div className="ip-compare-backdrop" onClick={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <section className="ip-compare ip-sheet ip-crit" role="dialog" aria-modal="true" aria-label="Crit deck" data-testid="crit-deck">
+      <section ref={dialog} tabIndex={-1} className="ip-compare ip-sheet ip-crit" role="dialog" aria-modal="true" aria-label="Crit deck" data-testid="crit-deck">
         <div className="ip-compare-bar">
           <strong className="ip-compare-title">Crit deck</strong>
           <button type="button" className="ip-compare-close" onClick={onClose} disabled={busy} aria-label="Close">
@@ -120,7 +127,7 @@ export function CritDeck({ deck, loadShots, onDownload, onPasteBack, onClose }: 
         <label className="ip-tile-noteslabel" htmlFor="ip-crit-title">
           Deck title
         </label>
-        <input id="ip-crit-title" className="ip-tile-notes" value={title} onChange={(e) => setTitle(e.target.value)} data-testid="crit-title" />
+        <input id="ip-crit-title" className="ip-tile-notes" data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} data-testid="crit-title" />
         <p className="ip-note">
           {kept.length} of {slides.length} slides. Drag to reorder, untick to leave one out.
         </p>

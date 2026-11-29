@@ -73,6 +73,18 @@ describe("top islands (E07)", () => {
     expect(view.getState().popover).toBe("share");
   });
 
+  it("a space typed in the Share email stays there: the canvas's Space pan leaves text fields alone", () => {
+    mount();
+    fireEvent.click(screen.getByTestId("editor-share"));
+    const email = screen.getByTestId("editor-share-email");
+    let kept = false;
+    act(() => {
+      kept = fireEvent.keyDown(email, { key: " ", code: "Space", bubbles: true });
+    });
+    expect(kept).toBe(true);
+    expect(screen.getByTestId("editor-canvas").hasAttribute("data-space")).toBe(false);
+  });
+
   it("⌘⇧M switches Simple and Pro, remembered per project; Simple hides the session chip and the count", () => {
     const { view } = mount({ session: "invoices-polish", cur: 3, handoff: { ready: 3, available: true } });
     key("KeyM", { ctrlKey: true, shiftKey: true });

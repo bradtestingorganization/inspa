@@ -1,8 +1,9 @@
 /*
  * The new editor's own layout (master doc › E07 Islands and E01 Editor; the visual spec is project/editor2.css, its
  * v- classes, over project/editor.css). The surfaces themselves (island, floating panel, sheet) are the kit's
- * (@inspa/kit/islands.css); this sheet sizes the islands to E07 and lays out their controls and popovers.
- * Colours come only from the inspa tokens. Prefix ed-.
+ * (@inspa/kit/islands.css); this sheet sizes the islands to E07 and lays out their controls and popovers, then the
+ * infinite canvas under them: its frames, flow arrows and the zoom island (C03 Canvas, #312 part 2). Islands (z 3) and
+ * popovers (z 2) sit above the frames. Colours come only from the inspa tokens. Prefix ed-.
  */
 
 /* The window: nothing but the canvas, with the islands over it. */
@@ -223,3 +224,111 @@
   .ed-mark[data-working] .ed-mark-spiral { animation: ed-turn 2.4s linear infinite; }
 }
 @keyframes ed-turn { to { transform: rotate(360deg); } }
+
+/*
+ * The infinite canvas (#312, part 2; C03 Canvas). The camera is written by Canvas.tsx outside React: the world
+ * layer's transform, and --k-zoom, --ed-px (one screen pixel in canvas px) and --ed-chrome (the scale that keeps a
+ * header its size on screen, down to 25%). The dots pan and scale with the camera.
+ */
+.ed-canvas { overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
+.ed-canvas[data-space] { cursor: grab; }
+.ed-canvas[data-panning] { cursor: grabbing; }
+.ed-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+.ed-canvas-empty {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* A frame: the header above it, the app (or the draft) in it. Free on the canvas: nothing groups frames. */
+.ed-fr { position: absolute; box-sizing: border-box; }
+.ed-frame {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--white);
+  box-shadow: var(--sh-1);
+}
+.ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+/* Shielded in this slice: the pointer and the wheel are the canvas's. The app fades in once it has loaded (never a
+   white flash: the frame under it is the app's white). */
+.ed-app { display: block; border: 0; pointer-events: none; opacity: 0; }
+.ed-app[data-loaded] { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-app { transition: opacity 120ms linear; }
+}
+/* A draft (the master doc's k-draft): the app's white with a dashed box inside, no app behind it yet. */
+.ed-draft::before {
+  content: "";
+  position: absolute;
+  inset: 20px;
+  border: calc(1.5 * var(--ed-px, 1px)) dashed var(--line-strong);
+  border-radius: 4px;
+}
+
+/* The frame header: name and route (or a Draft badge), the same size on screen at any zoom, as wide as the frame. */
+.ed-fh {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding-bottom: 6px;
+  max-width: calc(var(--ed-w, 240) * 1px / var(--ed-chrome, 1));
+  overflow: hidden;
+  transform: scale(var(--ed-chrome, 1));
+  transform-origin: 0 100%;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  white-space: nowrap;
+}
+.ed-fh b { color: var(--ink); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; }
+.ed-fh .m { font-family: var(--mono); font-size: var(--fs-label); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.ed-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+}
+.ed-badge--draft { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* A flow arrow: from where it starts, its length wide, turned to point at the next frame; 1.5 px on screen. An end at
+   a frame's header moves in along the arrow as the header grows (--ed-t0 / --ed-t1 per unit of --ed-chrome above 1,
+   doc.ts arrowEnds), so the arrowhead stops above the header at any zoom. */
+.ed-flow {
+  --ed-k: max(0, var(--ed-chrome, 1) - 1);
+  position: absolute;
+  width: max(0px, calc((var(--ed-len, 0) - (var(--ed-t0, 0) + var(--ed-t1, 0)) * var(--ed-k)) * 1px));
+  transform: rotate(var(--ed-a, 0rad)) translateX(calc(var(--ed-t0, 0) * var(--ed-k) * 1px));
+  height: 0;
+  border-top: calc(1.5 * var(--ed-px, 1px)) solid var(--muted);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.ed-flow::after {
+  content: "";
+  position: absolute;
+  right: calc(-1 * var(--ed-px, 1px));
+  top: calc(-4.5 * var(--ed-px, 1px));
+  border: calc(4 * var(--ed-px, 1px)) solid transparent;
+  border-left: calc(6 * var(--ed-px, 1px)) solid var(--muted);
+  border-right: 0;
+}
+
+/* The zoom island, bottom right: the zoom in percent and Fit. ⌘\ hides it with the rest of the chrome, toward its edge. */
+.ed-br { right: 12px; bottom: 12px; --e-from: translateY(8px); }
+.ed-zoom { font-family: var(--mono); font-size: var(--fs-small); font-variant-numeric: tabular-nums; min-width: 4ch; justify-content: flex-end; }
