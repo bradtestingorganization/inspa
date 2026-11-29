@@ -21,8 +21,19 @@
  * only through `ctx.heartbeat()`. Once a run has ended, its `ctx.commit()` refuses, so a run that wakes up after its
  * lease expired can neither commit nor land.
  *
- * Not here yet (the rest of #13 and its follow-ups): `runEdit` and the local API going through this scheduler instead
- * of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, lanes, budgets.
+ * The queue (#14, master doc › AG-Features › Many prompts): {@link RunScheduler.enqueue} asks one prompt over many
+ * targets, one run per target; {@link RunScheduler.reorder} moves queued runs ahead of others (running and ended runs
+ * keep their place); {@link RunScheduler.subscribeQueue} hears the queued ids after every change of the queue.
+ *
+ * Budgets (#14, master doc › AG-Features › Staying in control › Budgets per run): a run's `budget` is a ceiling on its
+ * tokens (`inputTokens + outputTokens`) and dollars (`costUsd`, only when the provider reports it). The usage a step
+ * records (`ctx.commit(summary, usage)`, that step's share) adds up on `usage`; `work`'s own `usage`, when it hands one
+ * back, is the run's total. Once the usage reaches the ceiling the run is `stopped` with `stopReason: "budget"`: its
+ * steps stay on its ref and it does not land, also when only its final usage crossed the ceiling.
+ *
+ * Not here yet (the rest of #13, #14 and their follow-ups): `runEdit` and the local API going through this scheduler
+ * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, lanes, the
+ * per-session ceiling.
  * Core can't import `@inspa/protocol` yet, so {@link RunRecord} mirrors its `RunRecordSchema` by hand.
  */
 import { spawn } from "node:child_process";
@@ -86,6 +97,8 @@ export interface RunRecord {
   conflict?: { files: string[] };
   /** Scheduler only: why it `failed` or was `stopped`. */
   error?: string;
+  /** Why it was `stopped`: `budget` when it reached its ceiling; absent when a person (or the scheduler closing) stopped it. */
+  stopReason?: "budget";
   /** Scheduler only: ISO times. */
   queuedAt: string;
   startedAt?: string;
@@ -105,9 +118,10 @@ export interface RunContext {
   heartbeat(): void;
   /**
    * Record a step: a commit on `refs/inspa/runs/<id>` of the run's files as they are on disk. Undefined when they are
-   * as the last step (or the base) left them. Throws once the run has ended.
+   * as the last step (or the base) left them. Throws once the run has ended. `usage` is what this step cost: it adds
+   * up on the run's `usage`, and a run that reaches its budget stops there (its steps kept).
    */
-  commit(summary?: string): Promise<string | undefined>;
+  commit(summary?: string, usage?: AgentUsage): Promise<string | undefined>;
   /** The run's record as it is now. */
   record(): RunRecord;
 }
@@ -139,6 +153,19 @@ export interface RunRequest {
   heartbeat?: "auto" | "manual";
   work: RunWork;
 }
+
+/** One target of {@link RunScheduler.enqueue}: the element asked about and the files its run writes. */
+export interface RunTarget {
+  id?: string;
+  /** The element asked about, `file:line[:col]`. */
+  target: string;
+  scope: RunRequest["scope"];
+  reads?: string[];
+  work: RunWork;
+}
+
+/** {@link RunScheduler.enqueue}: one prompt (and author, marks, budget) over many targets. */
+export type RunEnqueueRequest = Omit<RunRequest, "id" | "targets" | "scope" | "reads" | "work"> & { targets: RunTarget[] };
 
 export interface RunHandle {
   readonly id: string;
@@ -227,6 +254,8 @@ export class RunScheduler {
   private readonly entries = new Map<string, Entry>();
   private readonly order: string[] = [];
   private readonly listeners = new Set<(run: RunRecord) => void>();
+  private readonly queueListeners = new Set<(queued: string[]) => void>();
+  private lastQueue = "";
   private readonly sweeper: ReturnType<typeof setInterval>;
   private landing: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -275,6 +304,56 @@ export class RunScheduler {
     return { id, record: () => this.snapshot(entry), done, stop: (reason) => this.stop(id, reason) };
   }
 
+  /**
+   * One prompt over many targets: one run per target, asked in the order given, each with its own scope and work.
+   * Every target is checked before any run is asked, so a bad one asks none.
+   */
+  enqueue(req: RunEnqueueRequest): RunHandle[] {
+    const { targets, ...shared } = req;
+    if (this.closed) throw new Error("The run scheduler is closed.");
+    if (!targets.length) throw new Error("Enqueue needs at least one target.");
+    const ids = new Set<string>();
+    for (const t of targets) {
+      if (!t.scope.files.length) throw new Error(`The run for ${t.target} needs at least one file in its scope.`);
+      if (t.id === undefined) continue;
+      runRef(t.id);
+      if (this.entries.has(t.id) || ids.has(t.id)) throw new Error(`A run ${t.id} already exists.`);
+      ids.add(t.id);
+    }
+    return targets.map((t) =>
+      this.submit({ ...shared, ...(t.id ? { id: t.id } : {}), targets: [t.target], scope: t.scope, ...(t.reads ? { reads: t.reads } : {}), work: t.work }),
+    );
+  }
+
+  /** The queued runs' ids, in the order they will start. */
+  queued(): string[] {
+    return this.order.filter((id) => {
+      const e = this.entries.get(id)!;
+      return !e.over && e.run.state === "queued";
+    });
+  }
+
+  /**
+   * Put queued runs in a new order: `ids` (queued runs only) go first, in that order, then the other queued runs as
+   * they were. Running and ended runs keep their place. False, and nothing moves, when an id is not a queued run.
+   */
+  reorder(ids: string[]): boolean {
+    const queued = this.queued();
+    if (new Set(ids).size !== ids.length || ids.some((id) => !queued.includes(id))) return false;
+    const next = [...ids, ...queued.filter((id) => !ids.includes(id))];
+    let i = 0;
+    for (let k = 0; k < this.order.length; k++) if (queued.includes(this.order[k]!)) this.order[k] = next[i++]!;
+    this.queueChanged();
+    this.pump();
+    return true;
+  }
+
+  /** Listen to the queue: the queued ids in order, after every change of it. Returns the unsubscribe. */
+  subscribeQueue(fn: (queued: string[]) => void): () => void {
+    this.queueListeners.add(fn);
+    return () => this.queueListeners.delete(fn);
+  }
+
   get(id: string): RunRecord | undefined {
     const e = this.entries.get(id);
     return e && this.snapshot(e);
@@ -310,8 +389,14 @@ export class RunScheduler {
     return true;
   }
 
-  stopAll(reason = "Stopped"): void {
-    for (const id of [...this.order]) this.stop(id, reason);
+  /** Stop all: every queued and going run (runs landing finish landing). The ids it stopped. */
+  stopAll(reason = "Stopped"): string[] {
+    return [...this.order].filter((id) => this.stop(id, reason));
+  }
+
+  /** Cancel a run (`runs.cancel`): the same as {@link stop}, with its own reason. */
+  cancel(id: string): boolean {
+    return this.stop(id, "Cancelled");
   }
 
   /** Stop every run and the lease sweep. */
@@ -334,6 +419,41 @@ export class RunScheduler {
         // A listener never breaks the scheduler.
       }
     }
+    this.queueChanged();
+  }
+
+  /** Tell queue listeners when the queued ids (or their order) changed. */
+  private queueChanged(): void {
+    const queued = this.queued();
+    const key = queued.join(",");
+    if (key === this.lastQueue) return;
+    this.lastQueue = key;
+    for (const fn of this.queueListeners) {
+      try {
+        fn([...queued]);
+      } catch {
+        // A listener never breaks the scheduler.
+      }
+    }
+  }
+
+  /** Why the run's usage reached its ceiling, if it did. */
+  private overBudget(run: RunRecord): string | undefined {
+    const { budget, usage } = run;
+    if (!budget || !usage) return undefined;
+    const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+    if (budget.tokens !== undefined && tokens >= budget.tokens) return `It reached its budget of ${budget.tokens} tokens (${tokens} used).`;
+    if (budget.usd !== undefined && usage.costUsd !== undefined && usage.costUsd >= budget.usd)
+      return `It reached its budget of $${budget.usd} ($${usage.costUsd.toFixed(4)} used).`;
+    return undefined;
+  }
+
+  /** Stop the run at its ceiling, its steps kept on its ref. True when it stopped. */
+  private stopAtBudget(e: Entry): boolean {
+    const why = this.overBudget(e.run);
+    if (!why || e.over) return false;
+    this.end(e, "stopped", { error: why, stopReason: "budget" });
+    return true;
   }
 
   private going(): number {
@@ -406,14 +526,22 @@ export class RunScheduler {
         base: cur.sha,
         signal: e.controller.signal,
         heartbeat: () => void this.heartbeat(run.id),
-        commit: (summary) => this.commitStep(e, summary),
+        commit: async (summary, usage) => {
+          const sha = await this.commitStep(e, summary);
+          if (usage) {
+            run.usage = addUsage(run.usage, usage);
+            this.changed(e);
+            this.stopAtBudget(e);
+          }
+          return sha;
+        },
         record: () => this.snapshot(e),
       };
       const result = await raceAbort(e.req.work(ctx), e.controller.signal);
       if (e.over) return;
       if (result?.usage) run.usage = result.usage;
       await this.commitStep(e, result?.summary);
-      if (e.over) return;
+      if (e.over || this.stopAtBudget(e)) return;
       run.state = "landing";
       this.leases.renew(run.id);
       this.changed(e);
@@ -567,6 +695,21 @@ function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
       },
     );
   });
+}
+
+/** Two usages summed (the provider `a+b` when they differ). */
+function addUsage(a: AgentUsage | undefined, b: AgentUsage): AgentUsage {
+  if (!a) return { ...b };
+  const sum = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
+  const out: AgentUsage = { provider: a.provider === b.provider ? a.provider : `${a.provider}+${b.provider}` };
+  if (a.model !== undefined && a.model === b.model) out.model = a.model;
+  const input = sum(a.inputTokens, b.inputTokens);
+  const output = sum(a.outputTokens, b.outputTokens);
+  const cost = sum(a.costUsd, b.costUsd);
+  if (input !== undefined) out.inputTokens = input;
+  if (output !== undefined) out.outputTokens = output;
+  if (cost !== undefined) out.costUsd = cost;
+  return out;
 }
 
 export function isRunEnded(state: RunState): boolean {

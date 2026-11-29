@@ -11,7 +11,7 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rm } from "node:fs/prom
 import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "./agent/types.js";
-import { sumUsage } from "./agent/usage.js";
+import { sumUsage } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";

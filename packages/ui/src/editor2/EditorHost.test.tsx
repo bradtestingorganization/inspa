@@ -4,11 +4,12 @@
 // The people island shows who is here, Share and Hand off with the number of changes ready. One popover at a time;
 // Escape closes it and gives focus back to its button.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createSessionStore } from "@inspa/editor";
+import { createDocStore, createSessionStore, createViewStore, Editor } from "@inspa/editor";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InspaApi, SessionInfo } from "../api.js";
 import type { PresenceRoom, PresenceState } from "../app/usePresence.js";
-import { EditorHost, peopleOf, stepsOf } from "./EditorHost.js";
+import type { WorkspaceDoc } from "../canvasModel.js";
+import { docOf, EditorHost, peopleOf, stepsOf } from "./EditorHost.js";
 import { NEW_EDITOR_KEY } from "./flag.js";
 
 afterEach(() => {
@@ -191,5 +192,80 @@ describe("host mapping", () => {
   it("people: you first, then the others", () => {
     expect(peopleOf(PRESENCE)).toEqual({ you: { id: "me", name: "Ana Lima" }, people: [{ id: "p1", name: "Maya Chen" }, { id: "p2", name: "Ben Howard" }] });
     expect(peopleOf(EMPTY_PRESENCE)).toEqual({ you: null, people: [] });
+  });
+});
+
+// #312, part 2: free frames on the infinite canvas, joined by flow arrows, and no screen groups.
+const WORKSPACE: WorkspaceDoc = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800, label: "Dashboard" },
+    { id: "s2", route: "/invoices", viewport: "desktop", x: 1400, y: 0, w: 1280, h: 800 },
+    { id: "s3", route: "/customers", viewport: "desktop", x: 0, y: 1000, w: 1280, h: 800 },
+    { id: "s4", route: "/invoices/1", viewport: "desktop", x: 2800, y: 0, w: 1280, h: 800 },
+  ],
+  sections: [{ id: "g1", name: "Billing flow", x: -80, y: -80, w: 4300, h: 1000, screens: ["s1", "s2", "s4"] }],
+  flows: [{ id: "flow1", name: "Pay", screens: ["s2", "s4"] }],
+  scratch: [{ id: "d1", kind: "draft", x: 1400, y: 1000, w: 600, h: 400, name: "Empty state idea", blocks: [] }],
+};
+
+function canvasApi(ws: WorkspaceDoc = WORKSPACE): InspaApi {
+  return { ...fakeApi(), getWorkspace: vi.fn(async () => ({ workspace: ws })) } as unknown as InspaApi;
+}
+
+describe("canvas frames (#312, part 2)", () => {
+  it("docOf: one free frame per screen in flow order, an arrow per flow step, drafts as frames, and no sections", () => {
+    const { frames, arrows } = docOf(WORKSPACE, "http://localhost:5173/");
+    expect(frames.map((f) => f.id)).toEqual(["s2", "s4", "s1", "s3", "d1"]);
+    expect(frames[0]).toEqual({ id: "s2", name: "/invoices", route: "/invoices", x: 1400, y: 0, w: 1280, h: 800, src: "http://localhost:5173/invoices" });
+    expect(frames.find((f) => f.id === "s1")!.name).toBe("Dashboard");
+    expect(frames.at(-1)).toMatchObject({ id: "d1", name: "Empty state idea", draft: true, src: null, route: "" });
+    expect(arrows).toEqual([{ from: "s2", to: "s4" }]);
+    expect(JSON.stringify({ frames, arrows })).not.toContain("Billing flow");
+    expect(docOf(WORKSPACE, null).frames.every((f) => f.src === null)).toBe(true);
+  });
+
+  it("draws each frame with its header (name and route), the flow arrows, and no section on the canvas", async () => {
+    mount({ api: canvasApi() });
+    await waitFor(() => expect(screen.getAllByTestId("editor-frame")).toHaveLength(5));
+    const headers = screen.getAllByTestId("editor-frame-header").map((h) => h.textContent);
+    expect(headers).toEqual(["/invoices/invoices", "/invoices/1/invoices/1", "Dashboard/", "/customers/customers", "Empty state ideaDraft"]);
+    const frame = screen.getByRole("group", { name: "Dashboard, /" });
+    expect(frame.querySelector("iframe")?.getAttribute("src")).toBe("http://localhost:5173/");
+    expect(screen.getByRole("group", { name: "Empty state idea, draft" }).querySelector("iframe")).toBeNull();
+    const flows = screen.getAllByTestId("editor-flow");
+    expect(flows.map((a) => `${a.dataset.from}>${a.dataset.to}`)).toEqual(["s2>s4"]);
+    expect(document.body.textContent).not.toContain("Billing flow");
+  });
+
+  it("fits the frames when they arrive, and the zoom island says the zoom", async () => {
+    const view = createViewStore({ reducedMotion: false });
+    const doc = createDocStore();
+    render(<Editor session={createSessionStore()} doc={doc} view={view} />);
+    expect(screen.getByTestId("editor-zoom-pct").textContent).toBe("100%");
+    act(() => doc.getState().mirror({ loaded: true, frames: docOf(WORKSPACE, null).frames }));
+    expect(view.getState().placed).toBe(true);
+    // jsdom has no layout (a 0 × 0 window), so fit goes to the smallest zoom; what matters here is that it ran once.
+    expect(screen.getByTestId("editor-zoom-pct").textContent).toBe(`${Math.round(view.getState().camera.zoom * 100)}%`);
+  });
+
+  it("a press on a frame selects it; a press on the empty canvas or Escape clears it", async () => {
+    mount({ api: canvasApi() });
+    const frame = await screen.findByRole("group", { name: "Dashboard, /" });
+    fireEvent.pointerDown(frame, { button: 0, pointerId: 1 });
+    expect(frame.hasAttribute("data-selected")).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(frame.hasAttribute("data-selected")).toBe(false);
+    fireEvent.pointerDown(frame, { button: 0, pointerId: 1 });
+    expect(frame.hasAttribute("data-selected")).toBe(true);
+    const canvas = screen.getByTestId("editor-canvas");
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 2, clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(canvas, { button: 0, pointerId: 2, clientX: 5, clientY: 5 });
+    expect(frame.hasAttribute("data-selected")).toBe(false);
+  });
+
+  it("an empty layout says there are no screens yet", async () => {
+    mount({ api: canvasApi({ schemaVersion: 2, screens: [] }) });
+    await waitFor(() => expect(screen.getByTestId("editor-canvas-empty")).toBeTruthy());
   });
 });

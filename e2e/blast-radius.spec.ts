@@ -1,4 +1,4 @@
-// Playwright project `blast-radius` (derived from this file, see e2e/projects.mjs): blast radius (#233): on a canvas of Ledgerly's four routes, focus Invoices, select <PageHeader> (rendered on every screen; its edits write PageHeader.tsx) → the Design panel shows "Changes 4 screens" with a thumbnail each, still there while a Fill is previewed → a click focuses Settings; <Button> (Invoices only) at either Applies to, and <StatusPill> (Invoices only), show no strip; Plan first on <PageHeader> → the plan sheet shows "Changes 4 screens" (view only) before it runs, on <StatusPill> none; starts `inspa` itself
+// Playwright project `blast-radius` (derived from this file, see e2e/projects.mjs): blast radius (#233): on a canvas of Ledgerly's four routes, focus Invoices, select <PageHeader> (rendered on every screen; its edits write PageHeader.tsx) → the Design panel's Used on shows "Used on 4 screens" with a thumbnail each, all four outlined as changed, still there while a Fill is previewed → a click focuses Settings; <Button> (Invoices only) at either Applies to, and <StatusPill> (Invoices only), show no Used on; Plan first on <PageHeader> → the plan sheet shows "Changes 4 screens" (view only) before it runs, on <StatusPill> none; starts `inspa` itself
 //
 // E2E for the blast radius (#233; master doc › Designer panel P0-8), with the fake agent. In Ledgerly
 // (examples/invoices) PageHeader renders on all four routes and StatusPill only on /invoices, so PageHeader is the
@@ -80,14 +80,17 @@ test("a shared component's edit shows the screens it changes; a single-screen on
     await expect(strip).toHaveCount(0);
   });
 
-  await test.step("<PageHeader> (on every screen; its edits write PageHeader.tsx) → Changes 4 screens, a thumbnail and a plain name each", async () => {
+  await test.step("<PageHeader> (on every screen; its edits write PageHeader.tsx) → Used on 4 screens, a thumbnail and a plain name each, every one changed", async () => {
     await selectInApp(page, app.locator("header.page-header"), "PageHeader");
     await expect(page.getByTestId("design-src")).toContainText("PageHeader.tsx");
     await expect(strip).toBeVisible({ timeout: 15_000 });
-    await expect(strip.getByRole("heading")).toHaveText("Changes 4 screens");
+    await expect(strip.getByRole("heading")).toHaveText("Used on 4 screens");
+    await expect(strip.getByTestId("blast-note")).toHaveText("This edit changes all 4 screens. Click one to focus it.");
     const items = strip.getByTestId("blast-screen");
     await expect(items).toHaveCount(4);
     await expect(items.locator("figcaption")).toHaveText(["/invoices", "/dashboard", "/customers", "/settings"]);
+    // Every one is outlined as changed (E09 IN-11): the edit writes PageHeader.tsx itself.
+    await expect(strip.locator('[data-testid="blast-screen"][data-changes]')).toHaveCount(4);
     await expect(strip).not.toContainText(".tsx");
     if (process.env.INSPA_E2E_SHOT_DIR) {
       await expect(items.locator('img[data-loaded="true"]')).toHaveCount(4, { timeout: 30_000 });
@@ -108,7 +111,7 @@ test("a shared component's edit shows the screens it changes; a single-screen on
   });
 
   await test.step("a thumbnail focuses its screen", async () => {
-    await strip.getByRole("button", { name: "Focus /settings" }).click();
+    await strip.getByRole("button", { name: "Focus /settings, changes" }).click();
     await expect(page.getByTestId("current-route")).toHaveText("/settings", { timeout: 30_000 });
     await expectInApp(page, () => expect(app.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible({ timeout: 30_000 }), 60_000);
   });

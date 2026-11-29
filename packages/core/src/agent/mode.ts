@@ -17,8 +17,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { isInside, resolveInside } from "./paths.js";
-import { sumUsage } from "./usage.js";
+import { isInside, resolveInside } from "@inspa/agents";
+import { sumUsage } from "@inspa/agents";
 import type { AgentEvent, AgentMode, AgentUsage, EditResult, EditTask } from "./types.js";
 
 /** Tools a scoped run may use. (`MultiEdit` only exists in older Claude Code builds.) */

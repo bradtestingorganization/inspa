@@ -332,6 +332,114 @@ describe("RunScheduler (#13)", () => {
   });
 });
 
+describe("RunScheduler queue and budgets (#14)", () => {
+  it("asks one prompt over many targets: one run per target, each landing as its own step", async () => {
+    const s = scheduler();
+    const runs = s.enqueue({
+      author: { agent: "fake" },
+      prompt: "make it pop",
+      targets: ["A", "B", "C"].map((n) => ({ target: `src/${n}.tsx:3`, scope: { files: [`src/${n}.tsx`] }, work: fakeWork(n) })),
+    });
+    expect(runs).toHaveLength(3);
+    const done = await Promise.all(runs.map((r) => r.done));
+    expect(done.map((r) => [r.state, r.prompt, r.targets, r.scope.files])).toEqual(
+      ["A", "B", "C"].map((n) => ["landed", "make it pop", [`src/${n}.tsx:3`], [`src/${n}.tsx`]]),
+    );
+    expect(session.checkpoints).toHaveLength(4);
+    for (const n of ["A", "B", "C"]) expect(onSession(`src/${n}.tsx`)).toContain("data-inspa-edit");
+  });
+
+  it("asks none of the targets when one of them is bad", () => {
+    const s = scheduler();
+    const t = (n: string, files = [`src/${n}.tsx`], id?: string) => ({ ...(id ? { id } : {}), target: `src/${n}.tsx:3`, scope: { files }, work: async () => undefined });
+    expect(() => s.enqueue({ author: { agent: "fake" }, prompt: "p", targets: [t("A"), t("B", [])] })).toThrow(/at least one file/);
+    expect(() => s.enqueue({ author: { agent: "fake" }, prompt: "p", targets: [t("A", undefined, "x"), t("B", undefined, "x")] })).toThrow(/already exists/);
+    expect(() => s.enqueue({ author: { agent: "fake" }, prompt: "p", targets: [] })).toThrow(/at least one target/);
+    expect(s.list()).toEqual([]);
+  });
+
+  it("reorders the queue: the run moved to the front starts next; running runs keep their place", async () => {
+    const s = scheduler({ maxRuns: 1 });
+    const queues: string[][] = [];
+    s.subscribeQueue((q) => queues.push(q));
+    const hold = gate();
+    const started: string[] = [];
+    const work = (n: string, h?: Promise<void>): RunWork => async (ctx) => {
+      started.push(n);
+      return fakeWork(n, h)(ctx);
+    };
+    const first = s.submit({ ...ask("A", work("A", hold.promise)), id: "run-a" });
+    s.submit({ ...ask("B", work("B")), id: "run-b" });
+    s.submit({ ...ask("C", work("C")), id: "run-c" });
+    s.submit({ ...ask("D", work("D")), id: "run-d" });
+    await until(() => s.get(first.id)?.state === "running", "the first run");
+    expect(s.queued()).toEqual(["run-b", "run-c", "run-d"]);
+    expect(s.reorder(["run-a"])).toBe(false); // running, not queued
+    expect(s.reorder(["run-d", "run-d"])).toBe(false);
+    expect(s.reorder(["run-d"])).toBe(true);
+    expect(s.queued()).toEqual(["run-d", "run-b", "run-c"]);
+    expect(s.list().map((r) => r.id)).toEqual(["run-a", "run-d", "run-b", "run-c"]);
+    hold.open();
+    await until(() => s.list().every((r) => r.state === "landed"), "every run to land");
+    expect(started).toEqual(["A", "D", "B", "C"]);
+    expect(queues).toContainEqual(["run-d", "run-b", "run-c"]);
+    expect(queues.at(-1)).toEqual([]);
+  });
+
+  it("cancels one run and stops all the others, saying which it stopped", async () => {
+    const s = scheduler({ maxRuns: 1 });
+    const hold = gate();
+    const a = s.submit({ ...ask("A", fakeWork("A", hold.promise)), id: "run-a" });
+    s.submit({ ...ask("B", fakeWork("B")), id: "run-b" });
+    s.submit({ ...ask("C", fakeWork("C")), id: "run-c" });
+    await until(() => s.get(a.id)?.state === "running", "the first run");
+    expect(s.cancel("run-b")).toBe(true);
+    expect(s.cancel("run-b")).toBe(false);
+    expect(s.get("run-b")).toMatchObject({ state: "stopped", error: "Cancelled" });
+    expect(s.stopAll()).toEqual(["run-a", "run-c"]);
+    expect(s.list().map((r) => r.state)).toEqual(["stopped", "stopped", "stopped"]);
+    expect(s.queued()).toEqual([]);
+    hold.open();
+    expect(session.checkpoints).toHaveLength(1);
+  });
+
+  it("stops a run at its token ceiling using the usage its steps recorded; its steps stay on its ref", async () => {
+    const s = scheduler();
+    let thirdStep = false;
+    const r = await s.submit({
+      ...ask("A", async (ctx) => {
+        writeFileSync(join(root, "src/A.tsx"), component("A").replace("A</div>", "A1</div>"));
+        await ctx.commit("step 1", { provider: "fake", inputTokens: 100, outputTokens: 20 });
+        writeFileSync(join(root, "src/A.tsx"), component("A").replace("A</div>", "A2</div>"));
+        await ctx.commit("step 2", { provider: "fake", inputTokens: 100, outputTokens: 20 });
+        thirdStep = true;
+        return { summary: "never" };
+      }),
+      budget: { tokens: 200 },
+    }).done;
+    expect([r.state, r.stopReason]).toEqual(["stopped", "budget"]);
+    expect(r.error).toMatch(/budget of 200 tokens \(240 used\)/);
+    expect(r.usage).toMatchObject({ inputTokens: 200, outputTokens: 40 });
+    expect(thirdStep).toBe(false);
+    expect(git(top, "show", `${runRef(r.id)}:app/src/A.tsx`)).toContain("A2</div>");
+    expect(git(top, "rev-list", "--count", `${r.base}..${runRef(r.id)}`)).toBe("2");
+    expect(session.checkpoints).toHaveLength(1);
+    expect(s.heldLeases()).toEqual([]);
+  });
+
+  it("does not land a run whose final usage crossed its dollar ceiling; one under it lands", async () => {
+    const s = scheduler();
+    const over = await s.submit({ ...ask("A", fakeWork("A")), budget: { usd: 0.001 } }).done;
+    expect([over.state, over.stopReason]).toEqual(["stopped", "budget"]);
+    expect(over.head).toBeDefined();
+    expect(session.checkpoints).toHaveLength(1);
+    const under = await s.submit({ ...ask("B", fakeWork("B")), budget: { usd: 1, tokens: 1000 } }).done;
+    expect(under.state).toBe("landed");
+    expect(under.stopReason).toBeUndefined();
+    expect(session.checkpoints).toHaveLength(2);
+  });
+});
+
 /**
  * Landing on the gits the product supports (MIN_GIT_VERSION 2.23, packages/cli/src/launcher/git-preflight.ts). A `git`
  * shim first on PATH acts like an older git: a `merge-tree` call that carries a denied flag exits 129, as an unknown
