@@ -9,5 +9,6 @@ export * from "./overlay/index.js";
 export * from "./commands/index.js";
 export * from "./history.js";
 export * from "./run.js";
+export * from "./run-events.js";
 export * from "./mcp/index.js";
 export * from "./fixtures.js";
