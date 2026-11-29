@@ -1,28 +1,51 @@
 /**
  * The connectors on the canvas (master doc › E05 Flow, FR-12 and FR-13): one SVG in the world layer, under the frames,
  * with an orthogonal route per arrow (connectors.ts), a white source dot and an arrowhead. The kind sets the stroke
- * (editor.css: solid, dashed, dotted, half strength); the selected frame's connectors are at full strength and the
- * rest at 35%, all at full with ⇧C. Labels show for the selected frame's connectors and with ⇧C.
+ * (editor.css: solid, dashed, dotted, half strength); the selected or hovered frame's connectors are at full strength
+ * and the rest at 35%, all at full with ⇧C. Labels show for the selected frame's connectors, on a hovered connector
+ * and with ⇧C.
+ *
+ * A press on a connector selects it (Canvas.tsx reads `data-connector`): it turns blue and its popover gives From, To
+ * and Found, with Hide; hidden connectors come back from the canvas menu (Show hidden connectors). While a frame is
+ * dragged the routes follow it live (the view store's `dragging`), before the document has the move.
  *
  * Routes are computed from the frames whenever the document moves them, never stored. Zoom never renders this:
  * strokes and dashes are sized with --ed-px in CSS; only crossing 15% (straight, unlabelled) or a step of the headers'
  * scale re-renders.
  */
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
-import { useView } from "../stores.js";
-import { labelShown, labelText, layoutConnectors, STRAIGHT_BELOW_ZOOM, strengthOf } from "./connectors.js";
+import { useView, useViewApi } from "../stores.js";
+import { labelShown, labelText, layoutConnectors, STRAIGHT_BELOW_ZOOM, strengthOf, type ConnectorLayout } from "./connectors.js";
 
 export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: { frames: readonly Frame[]; arrows: readonly Arrow[] }) {
+  const view = useViewApi();
   const straightLines = useView((s) => s.camera.zoom < STRAIGHT_BELOW_ZOOM);
   // The headers' height in canvas px, rounded up to a whole step of their scale: a re-route only when the zoom crosses
   // 100%, 50%, 33% or 25%, and never a route through a header that grew.
   const headerStep = useView((s) => Math.ceil(chromeScale(s.camera.zoom) - 1e-6));
   const selected = useView((s) => s.selected);
+  const hoveredFrame = useView((s) => s.hoveredFrame);
   const showAll = useView((s) => s.allConnectors);
-  const layouts = useMemo(() => layoutConnectors(frames, arrows, straightLines, HEADER_ROOM * headerStep), [frames, arrows, straightLines, headerStep]);
+  const dragging = useView((s) => s.dragging);
+  const selectedConnector = useView((s) => s.selectedConnector);
+  const hidden = useView((s) => s.hiddenConnectors);
+  const [hoveredConnector, setHoveredConnector] = useState<string | null>(null);
+  // A dragged frame where it is now; once the document has it there too, the drag position is let go.
+  const placed = useMemo(
+    () => (dragging ? frames.map((f) => (f.id === dragging.id ? { ...f, x: dragging.x, y: dragging.y } : f)) : frames),
+    [frames, dragging],
+  );
+  useEffect(() => {
+    if (!dragging) return;
+    const f = frames.find((fr) => fr.id === dragging.id);
+    if (f && f.x === dragging.x && f.y === dragging.y) view.getState().setDragging(null);
+  }, [frames, dragging, view]);
+  const all = useMemo(() => layoutConnectors(placed, arrows, straightLines, HEADER_ROOM * headerStep), [placed, arrows, straightLines, headerStep]);
+  const layouts = useMemo(() => (hidden.length ? all.filter((c) => !hidden.includes(c.id)) : all), [all, hidden]);
   if (!layouts.length) return null;
-  const ctx = { selectedFrame: selected, showAll, zoom: straightLines ? 0 : 1 };
+  const ctx = { selectedFrame: selected, hoveredFrame, showAll, zoom: straightLines ? 0 : 1, hoveredConnector };
+  const picked = selectedConnector ? layouts.find((c) => c.id === selectedConnector) : undefined;
   return (
     <>
       <svg className="ed-conn" aria-hidden="true" data-testid="editor-connectors" data-all={showAll ? "" : undefined}>
@@ -31,27 +54,88 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
           <marker id="ed-conn-head" viewBox="0 0 6 8" refX="6" refY="4" markerWidth="4" markerHeight="5.33" orient="auto" markerUnits="strokeWidth">
             <path className="ed-conn-head" d="M0 0 L6 4 L0 8 Z" />
           </marker>
+          <marker id="ed-conn-head-sel" viewBox="0 0 6 8" refX="6" refY="4" markerWidth="4" markerHeight="5.33" orient="auto" markerUnits="strokeWidth">
+            <path className="ed-conn-head ed-conn-head--sel" d="M0 0 L6 4 L0 8 Z" />
+          </marker>
         </defs>
         {layouts.map((c) => {
+          const isSel = c.id === selectedConnector;
           // Strength needs only from, to and kind; an arrow without a kind is a flow step, as strong as a link.
-          const strength = strengthOf({ ...c, kind: c.kind ?? "link" }, ctx);
+          const strength = isSel || c.id === hoveredConnector ? 1 : strengthOf({ ...c, kind: c.kind ?? "link" }, ctx);
           const start = c.points[0];
           return (
-            <g key={c.id} className="ed-conn-c" data-kind={c.kind ?? undefined} style={{ opacity: strength }}>
+            <g key={c.id} className="ed-conn-c" data-kind={c.kind ?? undefined} data-selected={isSel ? "" : undefined} style={{ opacity: strength }}>
               <path className="ed-conn-line" d={c.d} data-testid="editor-flow" data-from={c.from} data-to={c.to} data-strength={strength} />
               {start && !straightLines && <circle className="ed-conn-dot" cx={start.x} cy={start.y} />}
+              {/* A wider, invisible stroke to hover and press: the line itself is 1.5 px. */}
+              <path
+                className="ed-conn-hit"
+                d={c.d}
+                data-connector={c.id}
+                data-testid="editor-connector-hit"
+                onPointerEnter={() => setHoveredConnector(c.id)}
+                onPointerLeave={() => setHoveredConnector((h) => (h === c.id ? null : h))}
+              />
             </g>
           );
         })}
       </svg>
       {!straightLines &&
         layouts.map((c) =>
-          c.kind && labelShown(c, ctx) ? (
-            <span key={c.id} className="ed-conn-label" data-testid="editor-connector-label" style={{ left: c.label.x, top: c.label.y }}>
+          c.kind && (labelShown(c, ctx) || c.id === selectedConnector) ? (
+            <span
+              key={c.id}
+              className="ed-conn-label"
+              data-testid="editor-connector-label"
+              data-selected={c.id === selectedConnector ? "" : undefined}
+              style={{ left: c.label.x, top: c.label.y }}
+            >
               {labelText({ text: c.text, kind: c.kind })}
             </span>
           ) : null,
         )}
+      {picked && !straightLines && <ConnectorPopover c={picked} frames={frames} onHide={() => view.getState().hideConnector(picked.id)} />}
     </>
   );
 });
+
+const KIND_NAME = { link: "Link", redirect: "Redirect", opens: "Opens", seen: "Seen" } as const;
+
+/**
+ * The selected connector's popover (E05 › Select): From (the element, or the frame), To (the route), Found, and Hide.
+ * Go to source and Play from here need the engine's source line and Interact mode (#314): they hold their place,
+ * disabled, until then.
+ */
+function ConnectorPopover({ c, frames, onHide }: { c: ConnectorLayout; frames: readonly Frame[]; onHide: () => void }) {
+  const from = frames.find((f) => f.id === c.from);
+  const to = frames.find((f) => f.id === c.to);
+  const found = !c.kind ? "A step of a flow" : c.kind === "seen" ? "Seen in Interact mode" : "In the code";
+  const soon = "Comes with the engine's link data";
+  return (
+    <div className="ed-conn-pop" role="dialog" aria-label="Connector" data-testid="editor-connector-popover" style={{ left: c.label.x, top: c.label.y }}>
+      <div className="ed-conn-pop-h">
+        <b>Connector</b>
+        <span className="ed-conn-pop-kind">{c.kind ? KIND_NAME[c.kind] : "Flow"}</span>
+      </div>
+      <dl className="ed-conn-pop-spec">
+        <dt>From</dt>
+        <dd>{c.text ? `${c.text} · ${from?.name ?? c.from}` : (from?.name ?? c.from)}</dd>
+        <dt>To</dt>
+        <dd className="ed-conn-pop-code">{to?.route || to?.name || c.to}</dd>
+        <dt>Found</dt>
+        <dd>{found}</dd>
+      </dl>
+      <div className="ed-conn-pop-actions">
+        <button type="button" className="ed-conn-pop-btn" aria-disabled="true" title={soon}>
+          Go to source
+        </button>
+        <button type="button" className="ed-conn-pop-btn" aria-disabled="true" title={soon}>
+          Play from here
+        </button>
+        <button type="button" className="ed-conn-pop-btn ed-conn-pop-btn--ghost" data-testid="editor-connector-hide" onClick={onHide}>
+          Hide
+        </button>
+      </div>
+    </div>
+  );
+}

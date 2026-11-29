@@ -35,6 +35,8 @@
 .ed-run-word { color: var(--ink-2); }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
+/* RN-10: the whole error under See error, scrolled in its own box so a long stack never stretches the card. */
+.ed-failure-whole { max-height: 160px; margin: 0; overflow: auto; white-space: pre-wrap; }
 .ed-run-checks { align-self: flex-start; }
 .ed-run-steps { margin: 0; padding: 0; list-style: none; }
 /* RN-5 the approval card (kit .v-card--need), in the tray under Needs you and pinned next to the held element. */

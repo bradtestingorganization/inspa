@@ -51,8 +51,10 @@ import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames } from "./hostFrames.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
+import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
+import { type AgentSetup, useHostComposer } from "./hostComposer.js";
 import { decisionsCommands } from "./decisionsHost.js";
 import { homeCommands } from "./homeHost.js";
 import { shareCommands } from "./shareHost.js";
@@ -172,6 +174,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const doc = docProp ?? ownDoc;
   const query = search ?? window.location.search;
+  const [agentSetup, setAgentSetup] = useState<AgentSetup | null>(null);
 
   // The canvas layout, once the app's URL is known (the frames load the app).
   useEffect(() => {
@@ -193,7 +196,12 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       () => undefined,
     );
     api.getSetup?.().then(
-      (s) => live && store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } }),
+      (s) => {
+        if (!live) return;
+        store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } });
+        // The composer's connected state (#609) comes from this one request, not a second one of its own.
+        setAgentSetup({ agent: s.agent, signIn: s.signIn });
+      },
       () => undefined,
     );
     api.getWorkspaces?.().then(
@@ -248,6 +256,10 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const presence = usePeople(room ?? presenceRoom());
   useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
 
+  const runs = useHostRuns(api, store);
+  // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
+  const composer = useHostComposer(api, doc, runs, agentSetup);
+
   const commands = useMemo<EditorCommands>(
     () => ({
       home: () => {
@@ -267,10 +279,13 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...homeCommands(store),
       // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
       ...decisionsCommands(),
+      ...composer,
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
       ...propsCommands(api),
+      // IN-4 Applies to: Component's count, the component's uses across the app.
+      ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
       ...(api.styleEdit || api.tailwindEdit
         ? {
             writeStyle: async (req: DesignWrite) => {
@@ -295,14 +310,13 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
           }
         : {}),
     }),
-    [go, store, api],
+    [go, store, api, composer],
   );
 
-  const frames = useHostFrameMenu(useHostFrames(api, doc), doc);
+  const frames = useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc);
   useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
-  const runs = useHostRuns(api, store);
   const overlay = useHostMeasure(api, useHostLocks(api));
 
   return <Editor session={store} doc={doc} commands={commands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;

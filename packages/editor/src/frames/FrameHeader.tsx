@@ -111,6 +111,8 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       ({ x, y } = snap.move(x, y, ev));
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
+      // The connectors re-route live (E05 FR-12): they read where the frame is now, not where the document has it.
+      view.getState().setDragging({ id: f.id, x, y });
     };
     const onUp = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId === id) end(true);
@@ -133,8 +135,15 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       }
       delete el.dataset.moving;
       snap.end();
-      if (commit && moved && (x !== f.x || y !== f.y)) move(f.id, x, y);
-      else if (moved) {
+      if (commit && moved && (x !== f.x || y !== f.y)) {
+        move(f.id, x, y);
+        // The routes keep the dropped place until the document says it too (ConnectorLayer clears it), or a second.
+        const left = view.getState().dragging;
+        setTimeout(() => {
+          if (view.getState().dragging === left) view.getState().setDragging(null);
+        }, 1000);
+      } else if (moved) {
+        view.getState().setDragging(null);
         // React would not put back a style whose props did not change.
         el.style.left = `${f.x}px`;
         el.style.top = `${f.y}px`;

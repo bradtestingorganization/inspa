@@ -16,6 +16,7 @@
  */
 import {
   createRunsStore,
+  fixPrompt,
   parseApproval,
   SOLO,
   type Approval,
@@ -35,12 +36,14 @@ export const PROMPT_EVENT = "inspa:prompt";
 export interface PromptDetail {
   prompt: string;
   selection: EditRequest["selection"];
+  /** What the agent reads after the prompt but the card doesn't show (the composer's screen and mentions, #609). */
+  context?: string;
+  /** The app route the prompt was made on (#264): the step records it and is shot there. */
+  route?: string;
 }
 
 /** What the queue needs to send a run again (Resume, Retry). */
-interface Pending {
-  selection: EditRequest["selection"];
-}
+type Pending = Omit<PromptDetail, "prompt">;
 
 /** The held-run calls (RN-5): `/api/runs/approve` and `/api/runs/reject` (protocol `runs.approve`, `runs.reject`). */
 export interface HeldRunsApi {
@@ -131,7 +134,7 @@ export function createRunsController(
     let approval = null as Approval | null;
     try {
       await api.edit(
-        { prompt: run.prompt, selection: p.selection },
+        { prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, selection: p.selection, ...(p.route ? { route: p.route } : {}) },
         {
           onEvent: (e) => {
             const a = activityOf(e);
@@ -162,7 +165,17 @@ export function createRunsController(
       if (reason === "cancelled" || stopping.has(run.id)) {
         patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
       } else {
-        patch(run.id, { state: "failed", endedAt: Date.now(), activity: undefined, error: (err as Error).message || "The edit failed" });
+        // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
+        const { hint, files } = err as { hint?: unknown; files?: unknown };
+        const left = Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
+        patch(run.id, {
+          state: "failed",
+          endedAt: Date.now(),
+          activity: undefined,
+          error: (err as Error).message || "The edit failed",
+          hint: typeof hint === "string" && hint.trim() ? hint : undefined,
+          left: left.length ? left : undefined,
+        });
         store.getState().say(`${run.prompt} failed`);
       }
     } finally {
@@ -172,10 +185,11 @@ export function createRunsController(
     }
   };
 
-  const queue = (prompt: string, selection: EditRequest["selection"]): string => {
+  const queue = ({ prompt, ...rest }: PromptDetail): string => {
+    const { selection } = rest;
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
-    pending.set(id, { selection });
+    pending.set(id, rest);
     store.getState().add({ id, prompt, state: "queued", by: me?.id ?? SOLO, ...(me?.name ? { byName: me.name } : {}), src: selection.src, at: Date.now() });
     pump();
     return id;
@@ -186,7 +200,7 @@ export function createRunsController(
     if (!r || !pending.has(id)) return;
     // Back of the queue, as a fresh card in the same place in the list.
     store.getState().remove(id);
-    store.getState().add({ ...r, state: "queued", error: undefined, endedAt: undefined, at: Date.now() });
+    store.getState().add({ ...r, state: "queued", error: undefined, hint: undefined, left: undefined, endedAt: undefined, at: Date.now() });
     pump();
   };
 
@@ -206,6 +220,13 @@ export function createRunsController(
     },
     resume: requeue,
     retry: requeue,
+    // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
+    fix: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const p = pending.get(id);
+      if (r?.state !== "failed" || !p) return;
+      queue({ ...p, prompt: fixPrompt(r) });
+    },
     approve: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
       if (!r?.needs) return;
@@ -262,7 +283,7 @@ export function createRunsController(
   return {
     store,
     commands,
-    send: ({ prompt, selection }) => queue(prompt, selection),
+    send: queue,
     dispose: () => {
       disposed = true;
       unsub();
@@ -277,7 +298,12 @@ export function useHostRuns(api: InspaApi, session: SessionStore): RunsHost {
     const on = (e: Event) => {
       const d = (e as CustomEvent<unknown>).detail as Partial<PromptDetail> | null;
       if (!d || typeof d.prompt !== "string" || !d.prompt.trim() || !d.selection || typeof d.selection.src !== "string") return;
-      controller.send({ prompt: d.prompt.trim(), selection: d.selection });
+      controller.send({
+        prompt: d.prompt.trim(),
+        selection: d.selection,
+        ...(typeof d.context === "string" && d.context ? { context: d.context } : {}),
+        ...(typeof d.route === "string" && d.route.startsWith("/") ? { route: d.route } : {}),
+      });
     };
     window.addEventListener(PROMPT_EVENT, on);
     return () => window.removeEventListener(PROMPT_EVENT, on);

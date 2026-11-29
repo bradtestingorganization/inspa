@@ -163,8 +163,24 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
 });
 
-test("a failing run shows its failed card with the error", async ({ page }) => {
-  test.setTimeout(120_000);
+/** The step the session's files are at (`GET /api/session`'s `session.cur`); 0 before the first edit. */
+async function sessionSteps(): Promise<number> {
+  const res = await fetch(new URL("/api/session", baseUrl));
+  expect(res.ok).toBe(true);
+  const body = (await res.json()) as { session?: { cur?: unknown } | null };
+  if (!body.session) return 0;
+  expect(typeof body.session.cur).toBe("number");
+  return body.session.cur as number;
+}
+
+// RN-10 / AC6: the failure card with its error, the session left on the last good step, and Fix it sending a new run
+// with the error attached that lands once the agent works again.
+test("RN-10: a failing run shows the failure card; the session stays on the last good step; Fix it sends the error", async ({ page }) => {
+  test.setTimeout(150_000);
+  const before = readFileSync(join(app, REL), "utf8");
+  const steps = await sessionSteps();
+  // The first test's landing is a real step, so this reads a live session rather than a default 0.
+  expect(steps).toBeGreaterThan(0);
   writeFileSync(failFile, "crash");
   try {
     await open(page);
@@ -173,15 +189,26 @@ test("a failing run shows its failed card with the error", async ({ page }) => {
     await expect(pill).toHaveText(/1 failed/, { timeout: 60_000 });
     await pill.click();
     await page.getByTestId("runs-group-ended").click();
-    const card = page.getByTestId("runs-tray").getByTestId("run-card");
+    const card = page.getByTestId("runs-tray").getByTestId("run-failure");
     await expect(card).toHaveAttribute("data-state", "failed");
-    await expect(card.getByTestId("run-retry")).toBeVisible();
-    await card.getByTestId("run-see-error").click();
-    await expect(card.locator(".ed-run-error")).not.toBeEmpty();
+    await expect(card).toContainText("This step didn't land");
+    await expect(card.getByTestId("run-failure-error")).toContainText("exited with code 1");
+    await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed. You're still on the last good step.");
+    await expect(card.getByTestId("run-retry")).toHaveText("Retry from last good step");
+    // Nothing to put back: no Undo the step; the file and the session's steps are as they were.
+    await expect(card.getByTestId("run-undo-step")).toHaveCount(0);
+    expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+    expect(await sessionSteps()).toBe(steps);
     expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
   } finally {
     rmSync(failFile, { force: true });
   }
+
+  // Fix it: a new run whose prompt carries the error; with the agent working again it lands.
+  const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+  await card.getByTestId("run-fix").click();
+  await expect(page.getByTestId("runs-live")).toHaveText(/^Fix this error from "Break the table": .*exited with code 1 landed$/, { timeout: 60_000 });
+  await expect(card).toHaveCount(1);
 });
 
 // RN-11 / RN-12: the server doesn't turn the check pass on yet (#444), so this adds a check to the real fake run's

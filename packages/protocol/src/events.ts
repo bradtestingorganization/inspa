@@ -27,7 +27,11 @@
  * last N events. A client that reconnects passes the `boot` and the last `seq` it saw (`?boot=…&after=…`) and gets
  * the events it missed, then the live ones, with none twice. The first frame is always `hello`:
  * - `replay: "none"`: no `after` was sent; live events follow.
- * - `replay: "complete"`: every event after `after` follows (`replayed` of them), then the live ones.
+ * - `replay: "complete"`: every event after `after` follows (`replayed` of them), then the live ones. Presence is
+ *   state, so its replay is coalesced: of a member's `presence.update`s only the newest is kept (none once it left), and
+ *   joins and leaves are all kept. Fold presence as upsert on join or update, delete on leave; an update can come for a
+ *   member whose join was before `after`. Live frames are never coalesced. So the `seq`s of a replay can skip: a
+ *   skipped `seq` is a superseded presence update, not a lost event; only `gap` means something was lost.
  * - `replay: "gap"`: some events after `after` are no longer kept; nothing is replayed. Read the state again with
  *   commands and go on from `latest`.
  * - `replay: "reset"`: `boot` is another daemon process (it restarted), so its `seq` started over; as for `gap`.

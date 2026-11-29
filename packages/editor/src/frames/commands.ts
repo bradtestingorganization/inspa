@@ -20,7 +20,9 @@ export interface FrameCommands {
   switchState?: (id: string, state: string) => void;
   /** FR-10: pin the app's current state as a frame. */
   pinState?: (id: string) => void;
-  /** FR-6 */
+  /** FR-5: ⌥-pick in the size menu: a sibling frame of the same screen at this viewport, beside this one. */
+  addSized?: (id: string, w: number, h: number) => void;
+  /** FR-6: the app's theme in this frame (never inspa's own, SY-4). */
   setTheme?: (id: string, theme: FrameTheme) => void;
   /** FR-11 and FR-19 */
   makeReal?: (id: string) => void;

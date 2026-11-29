@@ -2,6 +2,7 @@
 import { createSessionStore } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { EditStreamEvent, InspaApi } from "../api.js";
+import { ApiError } from "../api/http.js";
 import { createRunsController } from "./hostRuns.js";
 
 const selection = { src: "src/App.tsx:3:5", component: "App", tag: "div", text: "" } as never;
@@ -37,6 +38,24 @@ describe("hostRuns check pass", () => {
   it("draws nothing when the server ran no check, or sent a malformed one", async () => {
     expect((await land(apiDone({}))).check).toBeUndefined();
     expect((await land(apiDone({ check: { result: { passed: true } } }))).check).toBeUndefined();
+  });
+});
+
+describe("hostRuns context and route (#609)", () => {
+  it("sends the context after the prompt and the route, while the card shows the prompt only", async () => {
+    const reqs: Array<{ prompt: string; route?: string }> = [];
+    const api = {
+      getConfig: async () => ({}),
+      edit: async (req: { prompt: string; route?: string }) => {
+        reqs.push(req);
+        return { ok: true };
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore());
+    c.send({ prompt: "tint the row", selection, context: "Screen: Invoices (/invoices)", route: "/invoices" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reqs).toEqual([expect.objectContaining({ prompt: "tint the row\n\nScreen: Invoices (/invoices)", route: "/invoices" })]);
+    expect(c.store.getState().runs[0]!.prompt).toBe("tint the row");
   });
 });
 
@@ -124,5 +143,46 @@ describe("hostRuns approval (RN-5)", () => {
     const run = c.store.getState().runs[0]!;
     expect(run.needs?.id).toBe("j1");
     expect(run.needsError).toBe("Another run is going. Try again when it lands.");
+  });
+});
+
+describe("hostRuns failure (RN-10)", () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("keeps the error, its fix and what it changed; Fix it sends the error on the same element; Retry clears them", async () => {
+    const sent: { prompt: string; src: string }[] = [];
+    let fail = true;
+    const api = {
+      getConfig: async () => ({}),
+      edit: async (req: { prompt: string; selection: { src: string } }) => {
+        sent.push({ prompt: req.prompt, src: req.selection.src });
+        if (fail) throw new ApiError("TypeError: x is undefined\n  at App.tsx:3", 500, "agent-failed", ["src/App.tsx"], "Sign in to your agent");
+        return { ok: true };
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore(), undefined, { approve: async () => {}, reject: async () => {} });
+    const id = c.send({ prompt: "tint the row", selection });
+    await tick();
+    const failed = c.store.getState().runs.find((r) => r.id === id)!;
+    expect(failed.state).toBe("failed");
+    expect(failed.hint).toBe("Sign in to your agent");
+    expect(failed.left).toEqual(["src/App.tsx"]);
+
+    fail = false;
+    c.commands.fix!(id);
+    await tick();
+    expect(sent[1]).toEqual({ prompt: 'Fix this error from "tint the row": TypeError: x is undefined', src: "src/App.tsx:3:5" });
+    // The failed card stays as it was; the fix is its own run.
+    expect(c.store.getState().runs.find((r) => r.id === id)?.state).toBe("failed");
+    expect(c.store.getState().runs.filter((r) => r.state === "landed")).toHaveLength(1);
+
+    fail = true;
+    const again = c.send({ prompt: "second", selection });
+    await tick();
+    expect(c.store.getState().runs.find((r) => r.id === again)?.left).toEqual(["src/App.tsx"]);
+    c.commands.retry!(again);
+    const queued = c.store.getState().runs.find((r) => r.id === again)!;
+    expect(queued.hint).toBeUndefined();
+    expect(queued.left).toBeUndefined();
   });
 });

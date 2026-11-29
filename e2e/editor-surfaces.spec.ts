@@ -1,6 +1,7 @@
 // Playwright project `editor-surfaces`: the new editor's transient surfaces (#585, master doc › E12 Surfaces) on
 // examples/ledgerly, behind `?editor=2`:
-//   1. A right-click on the empty canvas opens the menu at the pointer, with only what the canvas can do (Fit all ⇧1);
+//   1. A right-click on the empty canvas opens the menu at the pointer, with only what the canvas can do (Show all connectors ⇧C,
+//      Show hidden connectors, Fit all ⇧1);
 //      typing filters it, ↵ runs the item, and ⇧1 does the same without the menu (SF-3).
 //   2. Esc closes only the top surface: with an island popover open under the menu, Esc closes the menu and the
 //      popover stays; a second Esc closes the popover and focus goes back to its button (keyboard only).
@@ -75,7 +76,7 @@ test("right-click on empty canvas: menu at the pointer, type to filter, ↵ runs
   expect(b && Math.abs(b.x - at.x) <= 1 && Math.abs(b.y - at.y) <= 1, `menu at ${JSON.stringify(b)} vs ${JSON.stringify(at)}`).toBeTruthy();
   expect(Math.round(b!.width)).toBe(248);
   // Only items the canvas can do: none shown disabled.
-  await expect(menu.getByRole("menuitem")).toHaveText(["Fit all⇧1"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Show all connectors⇧C", "Show hidden connectors", "Fit all⇧1"]);
   await expect(menu.locator("[aria-disabled], :disabled")).toHaveCount(0);
   await expect(menu).not.toContainText(/\b(commit|branch|PR|main|push|pull)\b/i);
   const row = await page.getByTestId("editor-ctx-fit").boundingBox();
@@ -104,6 +105,7 @@ test("right-click on empty canvas: menu at the pointer, type to filter, ↵ runs
   await expect.poll(transform).not.toBe(fitted);
   await contextAt(page, at.x, at.y);
   await expect(menu).toBeVisible();
+  await page.keyboard.type("fit");
   await page.keyboard.press("Enter");
   await expect.poll(transform).toBe(fitted);
   await page.mouse.wheel(0, 300);
