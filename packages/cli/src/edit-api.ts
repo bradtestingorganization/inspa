@@ -83,14 +83,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionState } from "./session-state.js";
 import { progressLine, Thread } from "./thread.js";
 import {
-  freePrototypeSlug,
   listPrototypes,
   MAX_PROTOTYPE_NAME,
   nameFromPrompt,
-  prototypeFile,
   prototypePrompt,
-  prototypeRoute,
   prototypeSeed,
+  prototypeTakePrompt,
+  prototypeTarget,
   type PrototypeInfo,
   type PrototypeSketch,
   parseSketchBlocks,
@@ -327,9 +326,15 @@ export function createEditApi(opts: EditApiOptions) {
     let name: string;
     /** Build from a sketch (H3): its picture (checked as a reference image) and its numbered boxes. */
     let sketch: { image: EditImage; blocks: PrototypeSketch["blocks"] } | undefined;
+    /** More takes (#138): `slug` names the screen draft that gets one more take (the next letter) from this ask. */
+    let moreOf: string | undefined;
     try {
       const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
+      if (raw.slug !== undefined) {
+        if (typeof raw.slug !== "string") throw new BadRequest("slug must be the screen draft's name");
+        moreOf = raw.slug;
+      }
       if (typeof raw.prompt !== "string" || !raw.prompt.trim()) throw new BadRequest("Describe the screen (prompt is required)");
       description = raw.prompt;
       name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, MAX_PROTOTYPE_NAME) : nameFromPrompt(description);
@@ -357,8 +362,10 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
-    const slug = freePrototypeSlug(opts.root, name);
-    const file = prototypeFile(slug);
+    // One take by default (a new screen's A); with `slug`, the next take of that draft, or a plain refusal past Z (#138).
+    const target = prototypeTarget(opts.root, name, moreOf);
+    if (!("slug" in target)) return sendJson(res, target.reason === "invalid-request" ? 400 : 422, target);
+    const { slug, file, take } = target;
     const seed = prototypeSeed(name);
     const selection: Selection = { src: seed.src(file), component: "Prototype" };
     // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
@@ -373,8 +380,10 @@ export function createEditApi(opts: EditApiOptions) {
         kept = undefined; // not kept on disk: the agent still gets the picture itself
       }
     }
-    const prompt = prototypePrompt(file, description, sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined);
-    const route = prototypeRoute(slug);
+    const sketchInfo = sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined;
+    const prompt =
+      moreOf === undefined ? prototypePrompt(file, description, sketchInfo) : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
+    const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
     const controller = new AbortController();
@@ -382,7 +391,7 @@ export function createEditApi(opts: EditApiOptions) {
     const session = await opts.session?.ensure().catch(() => undefined);
     const images = sketch ? [sketch.image] : [];
     const entry = thread.start({
-      prompt: `New screen: ${description.trim()}`,
+      prompt: moreOf === undefined ? `New screen: ${description.trim()}` : `Take ${take} of ${slug}: ${description.trim()}`,
       selection,
       ...(session ? { session: session.id } : {}),
       ...(images.length ? { images } : {}),
