@@ -1,0 +1,166 @@
+/**
+ * Daemon events (#12, docs/architecture.md › Processes and wires: "editor ⇄ daemon = commands (RPC) + events on one
+ * WebSocket"; master doc › ARCH-Target). What the daemon tells the editor happened, on one socket
+ * (`GET /api/events`, upgraded), so the editor's session store is fed by events and changed only by commands.
+ *
+ * ## Events ({@link DaemonEventSchema}), each a `type` and its fields
+ * - `run.*`: an agent run (`runId`). Typed loosely here ({@link RunSocketEventSchema}) until the run events of #314
+ *   (`RunEventSchema`: `run.created`, `run.state`, `run.progress`, `run.cost`) are on main; the union then takes those
+ *   in its place.
+ * - `step.added` / `step.moved`: the design session's History. A step was added (the whole step, as `GET /api/session`
+ *   sends it), or the files moved to another step (undo, redo, goto, switch) and `files` changed on disk.
+ * - `file.changed`: files under the project root changed, by inspa (`inspa`) or by someone else (`outside`: an editor,
+ *   an outside agent, git).
+ * - `hmr.applied`: the app frames picked up a change (the dev server's hot update reached the page).
+ * - `presence.join` / `presence.update` / `presence.leave`: who else is in the editor (the members of `GET
+ *   /api/presence`, Inspa Cloud's room).
+ *
+ * ## The socket ({@link EventSocketFrameSchema}): the daemon sends, the editor only listens
+ * Every event gets a `seq` (1, 2, 3, … for one daemon process, `boot`) and the time it was sent. The daemon keeps the
+ * last N events. A client that reconnects passes the `boot` and the last `seq` it saw (`?boot=…&after=…`) and gets
+ * the events it missed, then the live ones, with none twice. The first frame is always `hello`:
+ * - `replay: "none"`: no `after` was sent; live events follow.
+ * - `replay: "complete"`: every event after `after` follows (`replayed` of them), then the live ones.
+ * - `replay: "gap"`: some events after `after` are no longer kept; nothing is replayed. Read the state again with
+ *   commands and go on from `latest`.
+ * - `replay: "reset"`: `boot` is another daemon process (it restarted), so its `seq` started over; as for `gap`.
+ * A client that reads events too slowly is closed with code {@link EVENT_SOCKET_TOO_SLOW}; it reconnects with `after`.
+ */
+
+import { z } from "zod";
+import { PresenceMemberSchema } from "./commands/presence.js";
+import { SessionStepSchema } from "./commands/session.js";
+
+/** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
+export const EVENT_SOCKET_PATH = "/api/events";
+/** The frames' version; `hello.v`. Raised when a frame changes in a way an older editor can't read. */
+export const EVENT_SOCKET_VERSION = 1;
+/** How many events the daemon keeps for clients that reconnect, unless it is told otherwise. */
+export const EVENT_REPLAY_CAPACITY = 500;
+/** The close code for a client that fell too far behind (an application code, 4000–4999). */
+export const EVENT_SOCKET_TOO_SLOW = 4008;
+
+/** A root-relative file path. */
+const FilePath = z.string().min(1).max(1000);
+const FileList = z.array(FilePath).min(1).max(1000);
+
+// ── run.* ──
+
+/**
+ * A run event, until #314's `RunEventSchema` replaces it in {@link DaemonEventSchema}: a `run.<what>` type about one
+ * run (`runId`); its other fields are carried as they are.
+ */
+export const RunSocketEventSchema = z.looseObject({
+  type: z.string().regex(/^run\.[a-z][a-z-]*$/),
+  runId: z.string().min(1),
+});
+
+// ── step.* ──
+
+export const StepAddedEventSchema = z.object({
+  type: z.literal("step.added"),
+  sessionId: z.string().min(1),
+  step: SessionStepSchema,
+});
+
+export const StepMovedEventSchema = z.object({
+  type: z.literal("step.moved"),
+  sessionId: z.string().min(1),
+  /** The step the files are at now (0 is the session's start). */
+  cur: z.number().int().min(0),
+  /** What changed on disk; empty when the move changed no file. */
+  files: z.array(FilePath).max(1000),
+});
+
+// ── file.changed, hmr.applied ──
+
+export const FileChangedEventSchema = z.object({
+  type: z.literal("file.changed"),
+  files: FileList,
+  /** `inspa`: the daemon wrote them (an edit, a step). `outside`: anyone else. */
+  by: z.enum(["inspa", "outside"]),
+});
+
+export const HmrAppliedEventSchema = z.object({
+  type: z.literal("hmr.applied"),
+  /** The files the update was for, when the dev server said. */
+  files: FileList.optional(),
+  /** The app route of the frame that applied it, `/invoices`. */
+  route: z.string().max(2000).regex(/^\/(?!\/)/).optional(),
+  /** From the write to the update applied, when known. */
+  ms: z.number().nonnegative().optional(),
+});
+
+// ── presence.* ──
+
+export const PresenceJoinEventSchema = z.object({ type: z.literal("presence.join"), member: PresenceMemberSchema });
+export const PresenceUpdateEventSchema = z.object({ type: z.literal("presence.update"), member: PresenceMemberSchema });
+export const PresenceLeaveEventSchema = z.object({
+  type: z.literal("presence.leave"),
+  id: z.string().min(1),
+  reason: z.enum(["closed", "timeout"]),
+});
+
+/** Every event but `run.*`, by `type`. */
+export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
+  StepAddedEventSchema,
+  StepMovedEventSchema,
+  FileChangedEventSchema,
+  HmrAppliedEventSchema,
+  PresenceJoinEventSchema,
+  PresenceUpdateEventSchema,
+  PresenceLeaveEventSchema,
+]);
+
+/** One event the daemon sends on the event socket. */
+export const DaemonEventSchema = z.union([KnownDaemonEventSchema, RunSocketEventSchema]);
+export type DaemonEvent = z.infer<typeof DaemonEventSchema>;
+export type DaemonEventType = DaemonEvent["type"];
+
+// ── the socket ──
+
+/** A daemon process: its `seq` numbers start over when it restarts. */
+const Boot = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const Seq = z.number().int().positive();
+
+export const EventReplaySchema = z.enum(["none", "complete", "gap", "reset"]);
+export type EventReplay = z.infer<typeof EventReplaySchema>;
+
+/** The first frame on every connection. */
+export const EventHelloFrameSchema = z.object({
+  kind: z.literal("hello"),
+  v: z.literal(EVENT_SOCKET_VERSION),
+  boot: Boot,
+  /** The newest event's `seq`; 0 before the first. */
+  latest: z.number().int().min(0),
+  replay: EventReplaySchema,
+  /** How many events are replayed right after this frame (`complete` only; 0 otherwise). */
+  replayed: z.number().int().min(0),
+});
+export type EventHelloFrame = z.infer<typeof EventHelloFrameSchema>;
+
+/** One event, numbered. */
+export const EventFrameSchema = z.object({
+  kind: z.literal("event"),
+  seq: Seq,
+  /** ISO time the daemon sent it. */
+  at: z.string().min(1),
+  event: DaemonEventSchema,
+});
+export type EventFrame = z.infer<typeof EventFrameSchema>;
+
+/** Any frame the daemon sends on the event socket (JSON text frames). */
+export const EventSocketFrameSchema = z.discriminatedUnion("kind", [EventHelloFrameSchema, EventFrameSchema]);
+export type EventSocketFrame = z.infer<typeof EventSocketFrameSchema>;
+
+/**
+ * The socket's query string: `boot` and `after` from the last connection to resume it, both or neither. Every value
+ * a string, as `URLSearchParams` gives it.
+ */
+export const EventSocketQuerySchema = z
+  .object({
+    boot: Boot.optional(),
+    after: z.string().regex(/^(0|[1-9]\d{0,15})$/).optional(),
+  })
+  .refine((q) => (q.boot === undefined) === (q.after === undefined), "send boot and after together");
+export type EventSocketQuery = z.infer<typeof EventSocketQuerySchema>;
