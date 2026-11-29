@@ -7,3 +7,5 @@ export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";
 export type { MadeRealProps } from "./MadeReal.js";
 export { leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
+export { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
+export type { OptionFrame, OptionFrameHeader, RunLine, ShellDepth } from "./shell.js";
