@@ -1,0 +1,86 @@
+/*
+ * The fidelity layer (#447, FR-18, P0-12): how an app frame looks at Lo-fi and Mid, drawn over the running app with no
+ * change to its code. Master doc › Canvas screens › E15 › FR-18: "Lo-fi draws the frame through a wireframe layer:
+ * greys, system type, boxes for images, no shadows. Mid keeps real type and layout in greyscale. Real is the app as it
+ * ships. A view only: the code never changes."
+ *
+ * This sheet goes INSIDE the user's app (the frame's own document), not into the editor. Load it with fidelity.js's
+ * applyFidelity(doc, level, css), which puts it in one <style> and sets `data-inspa-fidelity` on the root:
+ *   :root[data-inspa-fidelity="lofi"]   Lo-fi
+ *   :root[data-inspa-fidelity="mid"]    Mid
+ *   no attribute                        Real: the sheet matches nothing
+ *
+ * It works on any app, light or dark, because it reads nothing from it:
+ *   - No inspa tokens: inside the app they are undefined, or the app has its own --fill or --sans and they would clash.
+ *   - No literal colours: image boxes are drawn in the element's own currentColor (mixed down), so a dark app gets
+ *     light lines on dark and a light app dark lines on light.
+ *   - Greys come from one fixed veil, `:root::after`, with backdrop-filter: grayscale(1). It sits one under the inspa
+ *     overlay's layer (z-index 2147483647, packages/overlay), so the selection, hover and spark keep their colours
+ *     (blue means selected only). A filter on <html> or <body> would grey the overlay too, or turn every position:fixed
+ *     element in the app into one that scrolls. The veil never takes a click (pointer-events: none).
+ *   - Lo-fi's resets (system type, no shadows, image boxes) reach only <body>'s descendants and never an inspa overlay
+ *     node (`[data-inspa-overlay]` and its subtree), which the overlay appends to <html>.
+ *
+ * Kept as the app draws it, on purpose: layout, sizes, spacing, borders, radii, background gradients (a gradient button
+ * keeps its ground, so its text stays readable) and the app's own filters (an icon's invert()). CSS background-image
+ * photos turn grey with the rest but are not boxed: CSS can't tell a photo from a texture.
+ *
+ * Known limit: content in the browser's top layer (<dialog> opened with showModal(), the popover API, fullscreen) is
+ * painted above every z-index, so above the veil: it keeps its colours at Lo-fi and Mid (its type and shadows still
+ * follow Lo-fi).
+ *
+ * Nothing here moves: switching levels is instant (docs/polish.md: input is answered at once), so there is no
+ * reduced-motion variant.
+ */
+
+/* Greys, at Lo-fi and Mid: a still veil over the whole viewport, under the overlay. */
+:root:is([data-inspa-fidelity="lofi"], [data-inspa-fidelity="mid"])::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  pointer-events: none;
+  -webkit-backdrop-filter: grayscale(1);
+  backdrop-filter: grayscale(1);
+}
+
+/* Lo-fi: system type, on the app's own elements only. Not on ::before and ::after: those inherit it, unless they set
+   their own family, which is how icon fonts draw their glyphs (they would turn into letters). */
+:root[data-inspa-fidelity="lofi"] body,
+:root[data-inspa-fidelity="lofi"] body :not([data-inspa-overlay], [data-inspa-overlay] *) {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  letter-spacing: normal !important;
+}
+/* Lo-fi: no shadows, boxes or text, on the app's elements and their ::before and ::after. */
+:root[data-inspa-fidelity="lofi"] body,
+:root[data-inspa-fidelity="lofi"] body :not([data-inspa-overlay], [data-inspa-overlay] *),
+:root[data-inspa-fidelity="lofi"] body :not([data-inspa-overlay], [data-inspa-overlay] *)::before,
+:root[data-inspa-fidelity="lofi"] body :not([data-inspa-overlay], [data-inspa-overlay] *)::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+/* Lo-fi: boxes for images. The picture moves out of its own box (object-position), which keeps its size and place, and
+   the box shows a soft fill crossed corner to corner, outlined by an inset ring (no layout change). */
+:root[data-inspa-fidelity="lofi"] body :is(img, video):not([data-inspa-overlay] *) {
+  object-position: -100000px -100000px !important;
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 0.5px),
+      color-mix(in srgb, currentColor 30%, transparent) calc(50% - 0.5px) calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom right,
+      transparent calc(50% - 0.5px),
+      color-mix(in srgb, currentColor 30%, transparent) calc(50% - 0.5px) calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    color-mix(in srgb, currentColor 8%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent) !important;
+}
+/* What object-position can't move (a canvas, an embedded page or plugin): flattened to one light grey box. */
+:root[data-inspa-fidelity="lofi"] body :is(canvas, iframe, embed, object):not([data-inspa-overlay] *) {
+  filter: contrast(0) brightness(1.75) !important;
+}
