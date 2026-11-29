@@ -28,6 +28,17 @@ function fly() {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true }));
 }
 
+/** The ⋯ glyph, drawn (not typed) so the header's text stays the name and route. 16-unit grid, in currentColor. */
+function More() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+      <circle cx="3.5" cy="8" r="1.25" />
+      <circle cx="8" cy="8" r="1.25" />
+      <circle cx="12.5" cy="8" r="1.25" />
+    </svg>
+  );
+}
+
 export function FrameMenuChip({ frame }: { frame: Frame }) {
   const chip = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -69,7 +80,7 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => (at ? close(false) : openUnderChip())}
       >
-        <span aria-hidden="true">⋯</span>
+        <More />
       </button>
       {at && <FrameMenu frame={frame} at={at} onClose={close} host={chip.current?.closest<HTMLElement>("[data-editor]") ?? document.body} />}
     </>
