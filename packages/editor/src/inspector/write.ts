@@ -24,6 +24,16 @@ export function scopedClasses(cls: string, scope: Scope, size: SizeAt, theme: Th
   return [theme === "dark" ? `${sp}dark:${cls}` : `${sp}${cls}`];
 }
 
+/**
+ * The Tailwind variants a write sends as each change's `state` (`/api/tailwind-edit`, core `ClassChange.state`), one
+ * per class {@link scopedClasses} writes: `["md"]`, `["md:max-lg"]`, `["", "dark"]` for "Light and dark". "" is the
+ * plain class (no `state`). core puts the variant on the utility and replaces only the utility with the same
+ * variants, so an `md:` write leaves the base class alone.
+ */
+export function tailwindStates(scope: Scope, size: SizeAt, theme: Theme): string[] {
+  return scopedClasses("", scope, size, theme).map((v) => v.replace(/:$/, ""));
+}
+
 export interface CssScope {
   /** The media query's condition, or null for every size. */
   media: string | null;
@@ -48,7 +58,7 @@ export function splitVariants(cls: string): { variants: string[]; utility: strin
 }
 
 /** Tailwind's size variants, and the max- ones the "only" scope writes. */
-const SIZE_VARIANT = /^(max-)?(sm|md|lg|xl|2xl|\[\d+px\]|\d+)$/;
+const SIZE_VARIANT = /^(min-|max-)?(sm|md|lg|xl|2xl|\[\d+px\]|\d+)$/;
 
 /**
  * Whether an All-sizes write of the utility family `family` ("px-", "bg-") would flatten a value the element sets
