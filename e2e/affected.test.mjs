@@ -1,5 +1,5 @@
 // Affected-only CI (#526): the map selects what the ticket promises; the projects map is computed, not committed (#680).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
@@ -77,7 +77,15 @@ group("e2e/affected.mjs", () => {
   it("maps every Playwright project, and every manual glob names a real file", () => {
     const map = loadMap();
     expect(Object.keys(map.projects)).toEqual(configProjects().map((p) => p.name));
-    for (const p of [...map.always, ...Object.keys(map.manual)]) expect(Object.keys(map.projects)).toContain(p);
+    for (const p of [...map.always, ...Object.keys(map.manual)]) {
+      // A glob key (`editor-*`, #514) names at least one project; a plain key is one.
+      if (/[*?]/.test(p))
+        expect(
+          Object.keys(map.projects).some((n) => globToRegExp(p).test(n)),
+          p,
+        ).toBe(true);
+      else expect(Object.keys(map.projects)).toContain(p);
+    }
     for (const globs of Object.values(map.manual)) for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
   });
 
@@ -203,6 +211,64 @@ group("e2e/affected.mjs", () => {
       expect(plan.all, f).toBe(false);
       expect(plan.projects, f).toEqual(expect.arrayContaining(["editor-islands", "editor-shell"]));
     }
+  });
+
+  it("ci plan: an @inspa/kit change runs every editor-* spec, not the whole suite; its shared sheets run it all (#514)", () => {
+    // Computed, not listed: a new editor-* spec is selected with no edit to affected.json.
+    const editorSpecs = configProjects()
+      .map((p) => p.name)
+      .filter((n) => n.startsWith("editor-"));
+    expect(editorSpecs).toEqual(expect.arrayContaining(["editor-shell", "editor-islands", "editor-lod", "editor-navigator", "editor-theme"]));
+    for (const f of ["packages/kit/runs.css", "packages/kit/bar.css", "packages/kit/motion.js", "packages/kit/reorder.d.ts"]) {
+      const sel = select([f]);
+      expect(sel.all, f).toBe(false);
+      expect(sel.unmapped, f).toEqual([]);
+      // fidelity.spec.ts reads kit sheets (tokens-dark.css, shell.css, frames.css) from disk: every kit file runs it.
+      expect(sel.projects.sort(), f).toEqual(["edit-loop", "fidelity", "full-loop", ...editorSpecs].sort());
+      const plan = ciPlan([f]);
+      expect(plan.all, f).toBe(false);
+      expect(plan.shards, f).toBeLessThan(CI_SHARDS);
+      expect(plan.projects, f).toEqual(expect.arrayContaining(editorSpecs));
+    }
+    for (const f of ["packages/kit/fidelity.js", "packages/kit/tokens-dark.css", "packages/kit/frames.css"]) {
+      expect(select([f]).projects, f).toEqual(expect.arrayContaining(["fidelity", ...editorSpecs]));
+    }
+    // The old shell and the overlay import these (packages/ui/src/tokens.css, canvas-kit.css, overlay/src/kit-css.ts),
+    // islands, surfaces, shell, menu and rail.css reach the old shell's built CSS through the @inspa/editor root (BlastRadiusStrip.tsx imports it),
+    // and kit's exports resolve them all: every spec.
+    for (const f of [
+      "packages/kit/tokens.css",
+      "packages/kit/fonts.css",
+      "packages/kit/canvas.css",
+      "packages/kit/islands.css",
+      "packages/kit/surfaces.css",
+      "packages/kit/shell.css",
+      "packages/kit/menu.css",
+      "packages/kit/rail.css",
+      "packages/kit/package.json",
+    ]) {
+      expect(select([f]).all, f).toBe(true);
+      expect(ciPlan([f]).all, f).toBe(true);
+    }
+  });
+
+  it("every @inspa/kit sheet that @inspa/editor imports is shared: packages/ui imports the editor root (#514)", () => {
+    // packages/ui imports @inspa/editor (BlastRadiusStrip.tsx, editor2/EditorHost.tsx), so a kit sheet the editor's
+    // sources import lands in the classic shell's built CSS that the classic-shell specs load. A new import fails here.
+    const { shared } = loadMap();
+    const sheets = new Set();
+    const scan = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) scan(p);
+        else if (/\.(tsx?|css)$/.test(e.name))
+          for (const m of readFileSync(p, "utf8").matchAll(/(?:^|\n)\s*(?:@?import)\s[^;\n]*["']@inspa\/kit\/([\w.-]+\.css)["']/g))
+            sheets.add(`packages/kit/${m[1]}`);
+      }
+    };
+    scan(join(product, "packages", "editor", "src"));
+    expect([...sheets]).toEqual(expect.arrayContaining(["packages/kit/tokens.css", "packages/kit/islands.css", "packages/kit/canvas.css"]));
+    for (const s of sheets) expect(shared, s).toContain(s);
   });
 
   it("ci plan: shared files, CI files and unmapped sources run all 4 shards (#322)", () => {
