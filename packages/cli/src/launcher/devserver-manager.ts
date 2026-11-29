@@ -7,6 +7,7 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createServer } from "node:net";
 import { getFreePort, waitForHttp } from "@inspa/core";
+import { kitEnv } from "../kit-dir.js";
 import { ENV_TARGET } from "./env.js";
 import { recordGroup } from "./owned.js";
 
@@ -274,7 +275,8 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
       detached: !isWindows,
       shell: viaShell,
       windowsHide: true,
-      env: { ...process.env, FORCE_COLOR: "0", BROWSER: "none", PORT: String(port), ...options.env },
+      // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
+      env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0", BROWSER: "none", PORT: String(port), ...options.env },
     };
     const after = Date.now();
     const child: ChildProcess = spawn(viaShell && /\s/.test(bin) ? `"${bin}"` : bin, argv.slice(1), spawnOptions);

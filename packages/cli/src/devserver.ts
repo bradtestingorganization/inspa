@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { npmDevServer, type DevServerStarter } from "@inspa/core";
+import { kitEnv } from "./kit-dir.js";
 import { recordGroup } from "./launcher/owned.js";
 
 const VITE_CONFIGS = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((ext) => `vite.config.${ext}`);
@@ -132,7 +133,8 @@ export function spawnDevServer(opts: SpawnOptions): Promise<DevServer> {
     detached: !isWindows,
     shell: isWindows,
     windowsHide: true,
-    env: { ...process.env, FORCE_COLOR: "0" },
+    // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (./kit-dir.ts).
+    env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0" },
   });
   recordGroup(child, after, "dev server");
 
