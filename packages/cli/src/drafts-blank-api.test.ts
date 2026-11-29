@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, type DraftPlacement } from "@inspa/core";
+import { findCommand } from "@inspa/protocol";
 import { createSessionState, startInspaServer, type InspaServer } from "./index.js";
 import { blankDraftLibrary, isLibraryComponent, MAX_BLANK_PLACEMENTS, parseBlankPlacements } from "./prototypes.js";
 import { useLedgerlyRepo } from "../test/fixtures/ledgerly-repo.js";
@@ -80,6 +81,7 @@ describe("blank drafts API (#227)", () => {
     const c = await json(created);
     expect(created.status, JSON.stringify(c)).toBe(200);
     expect(c).toMatchObject({ ok: true, name: "blank", href: "/__inspa/proto/blank", file: "inspa/drafts/blank/A.tsx", step: 1 });
+    expect(findCommand("POST", "/api/drafts/blank")!.response.safeParse(c).success).toBe(true);
     expect(existsSync(join(dir, "inspa/drafts/blank/A.tsx"))).toBe(true);
     // A second one without a name gets the next free name.
     expect(await json(await call("POST", "/api/drafts/blank"))).toMatchObject({ ok: true, name: "blank-2", href: "/__inspa/proto/blank-2", step: 2 });
@@ -88,12 +90,17 @@ describe("blank drafts API (#227)", () => {
     const p = await json(put);
     expect(put.status, JSON.stringify(p)).toBe(200);
     expect(p).toMatchObject({ ok: true, name: "blank", file: "inspa/drafts/blank/A.tsx", offToken: [], step: 3 });
+    const arrange = findCommand("PUT", "/api/drafts/blank/arrangement")!;
+    expect(arrange.request.safeParse({ placements: SIX }).success).toBe(true);
+    expect(arrange.response.safeParse(p).error).toBeUndefined();
     expect((p.layout as { root: { kind: string } }).root.kind).toBeTruthy();
     expect(p.files).toEqual(expect.arrayContaining(["inspa/drafts/blank/A.tsx", "inspa/drafts/blank/arrangement.json"]));
 
     const got = await call("GET", "/api/drafts/blank/arrangement");
     expect(got.status).toBe(200);
-    expect(await got.json()).toEqual({ name: "blank", placements: SIX });
+    const stored = await got.json();
+    expect(stored).toEqual({ name: "blank", placements: SIX });
+    expect(findCommand("GET", "/api/drafts/blank/arrangement")!.response.safeParse(stored).success).toBe(true);
 
     const code = read("inspa/drafts/blank/A.tsx");
     for (const name of ["Button", "Card", "StatusPill", "StateMessage", "InfoIcon", "DownloadIcon"]) {
@@ -133,6 +140,7 @@ describe("blank drafts API (#227)", () => {
       w: width,
       h: height,
     }));
+    expect(findCommand("PUT", "/api/drafts/welcome/arrangement")!.request.safeParse({ draft: "welcome", items }).success).toBe(true);
     const r = await call("PUT", "/api/drafts/welcome/arrangement", { draft: "welcome", items });
     expect(r.status, JSON.stringify(await r.clone().json())).toBe(200);
     const got = (await (await call("GET", "/api/drafts/welcome/arrangement")).json()) as { placements: DraftPlacement[] };

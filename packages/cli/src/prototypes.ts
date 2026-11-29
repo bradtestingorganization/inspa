@@ -433,7 +433,8 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  * a 400 with a plain sentence, a name that is not a draft name a 400, an unknown blank draft a 404, a taken name or
  * a busy server a 409. No reply quotes the request body: messages name a placement by its number, never by its content.
  */
-export const BLANK_DRAFTS_PATH = "/api/drafts";
+/** The prefix of the blank-draft routes, with its slash: nothing is served at `/api/drafts` itself. */
+export const BLANK_DRAFTS_PATH = "/api/drafts/";
 export const MAX_BLANK_PLACEMENTS = 200;
 /** The name a blank draft gets when none is given (`blank`, `blank-2`, ...). */
 export const BLANK_DRAFT_NAME = "blank";
@@ -632,7 +633,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, p: string): Promise<void> {
-    if (p === `${BLANK_DRAFTS_PATH}/blank`) {
+    if (p === `${BLANK_DRAFTS_PATH}blank`) {
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const o = await body(req, {});
       if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
@@ -685,7 +686,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
-    if (p !== `${BLANK_DRAFTS_PATH}/blank` && !(p.startsWith(`${BLANK_DRAFTS_PATH}/`) && p.endsWith("/arrangement"))) return false;
+    if (p !== `${BLANK_DRAFTS_PATH}blank` && !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))) return false;
     handle(req, res, p).catch((e: unknown) => {
       if (res.headersSent) return;
       if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });
