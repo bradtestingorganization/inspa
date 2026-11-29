@@ -281,3 +281,4 @@ From the master doc's Explore without Figma page (PF-Explore) and E15 (FR-19): l
 ## The ladder
 
 Sketch (marks and notes in the canvas document) → draft (`inspa/drafts/`) → proposal (promoted into the app on the session branch) → hand-off (a pull request; the intent record goes into its summary).
+
