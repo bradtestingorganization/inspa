@@ -113,7 +113,7 @@ export type BasePreviewFn = (root: string, commit: string) => Promise<BasePrevie
 /** What POST /api/handoff passes to `handoff()` from @inspa/core. */
 export type HandoffRequest = Pick<
   HandoffOptions,
-  "root" | "branch" | "baseRef" | "beforeUrl" | "afterUrl" | "prompt" | "notes" | "selector" | "source" | "sourceRoot" | "summary" | "option"
+  "root" | "branch" | "baseRef" | "beforeUrl" | "afterUrl" | "prompt" | "notes" | "selector" | "source" | "sourceRoot" | "summary" | "option" | "behaviourChange"
 >;
 
 export type HandoffFn = (req: HandoffRequest) => Promise<unknown>;
@@ -236,6 +236,7 @@ function publicVariant(v: Variant) {
     outsideScope: v.outsideScope ?? [],
     diffs: v.diffs ?? [],
     ...(v.findings ? { findings: v.findings } : {}),
+    ...(v.behaviourChange ? { behaviourChange: v.behaviourChange } : {}),
     ...(v.model ? { model: v.model } : {}),
     ...(v.elapsedMs !== undefined ? { elapsedMs: v.elapsedMs } : {}),
   };
@@ -714,6 +715,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       sourceRoot: picked.appDir,
       summary: picked.summary,
       option: picked.letter,
+      // Visual only (#239): an option that changes logic is flagged "Behaviour change" in its PR.
+      ...(picked.behaviourChange ? { behaviourChange: picked.behaviourChange } : {}),
     });
     // Picked branch stays; everything else (servers, worktrees, other branches) goes.
     const all = variants;
