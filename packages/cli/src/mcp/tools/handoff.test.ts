@@ -6,10 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunner, PR_FOOTER, type CommandRunner, type Screenshotter } from "@inspa/core";
 import { createHandoffTool, NOTHING_TO_HAND_OFF, routeUrl, tool } from "./handoff.js";
 
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 function sh(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -85,7 +82,7 @@ describe("mcp tool: handoff", () => {
   });
 
   it("commits the changes on inspa/<slug>, screenshots before/after per route, opens a draft PR", async () => {
-    writeFileSync(path.join(root, "App.tsx"), "export const App = () => <h1 style={{ color: \"#ff0000\" }}>Hi</h1>;\n");
+    writeFileSync(path.join(root, "App.tsx"), 'export const App = () => <h1 style={{ color: "#ff0000" }}>Hi</h1>;\n');
     writeFileSync(path.join(root, "New.css"), ".x { color: var(--color-primary); }\n");
     const m = mockRunner();
     const t = createHandoffTool({ run: m.run, screenshot: stubShots });
@@ -131,6 +128,42 @@ describe("mcp tool: handoff", () => {
     expect(body).toContain("## Design-system check");
     expect(body).toContain("`App.tsx:1` color `#ff0000`");
     expect(body.trimEnd().endsWith(PR_FOOTER)).toBe(true);
+    // Visual only (#239): a style and a stylesheet change is visual, so no flag.
+    expect(body).not.toContain("Behaviour change");
+    expect(textOf(res, 1)).not.toContain("Behaviour change");
+  });
+
+  it("flags a logic change: the PR body leads with **Behaviour change** and the answer says so (#239)", async () => {
+    writeFileSync(
+      path.join(root, "App.tsx"),
+      [
+        'import { sortBy } from "./sort";',
+        "const invoices = [{ overdue: true }];",
+        "export const App = () => {",
+        "  const rows = sortBy(invoices, (i) => !i.overdue);",
+        "  return <h1>Hi {rows.length}</h1>;",
+        "};",
+        "",
+      ].join("\n"),
+    );
+    const m = mockRunner();
+    const res = await createHandoffTool({ run: m.run, screenshot: stubShots }).run({ title: "Overdue first" }, { root });
+    expect(res.isError, textOf(res)).toBeFalsy();
+    const body = m.body();
+    const flag = body.indexOf("**Behaviour change**: App.tsx: ");
+    expect(flag).toBeGreaterThan(0);
+    expect(flag).toBeLessThan(body.indexOf("**Prompt**"));
+    expect(body).toContain("Review it as code");
+    expect(textOf(res, 1)).toMatch(/^Behaviour change \(flagged in the PR\): App\.tsx: /m);
+    expect(JSON.parse(textOf(res))).toEqual({ prUrl: "https://github.com/acme/app/pull/7", branch: "inspa/overdue-first", base: "main" });
+  });
+
+  it("flags a new dependency in package.json (#239)", async () => {
+    writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "app", dependencies: { "left-pad": "1.3.0" } }, null, 2));
+    const m = mockRunner();
+    const res = await createHandoffTool({ run: m.run, screenshot: stubShots }).run({ title: "Pad" }, { root });
+    expect(res.isError, textOf(res)).toBeFalsy();
+    expect(m.body()).toMatch(/\*\*Behaviour change\*\*: package\.json: .*left-pad/);
   });
 
   it("skips screenshots with a note when no url is given, and picks a free branch name", async () => {

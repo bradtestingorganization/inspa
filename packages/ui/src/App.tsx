@@ -2,7 +2,15 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
   type FormEvent,
-  type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { HostedFrame } from "./Canvas.js";
 import type { AddFontRequest } from "./FontLibrary.js";
 import {
@@ -48,21 +56,10 @@ import { AgentOnlyLabel, DirectChip, useAgentOnly, useDirectPlan, writeDirect } 
 import type { DirectPlan } from "./directWrite.js";
 import { selectionEdited } from "./writeTarget.js";
 import { WriteFooter } from "./WriteFooter.js";
-import {
-  uploadRequest,
-  type DroppedAsset,
-} from "./assets.js";
+import { uploadRequest, type DroppedAsset } from "./assets.js";
 import { findFigmaLink } from "./figma.js";
 import { IMAGE_TYPES, MAX_IMAGES, imageFiles, imageProblem, readImageFile, requestImages, type PromptImage } from "./images.js";
-import {
-  eventAction,
-  hasRunning,
-  promptHistory,
-  rerunMove,
-  type ThreadEntry,
-  type ThreadSelection,
-  walkHistory,
-} from "./threadModel.js";
+import { eventAction, hasRunning, promptHistory, rerunMove, type ThreadEntry, type ThreadSelection, walkHistory } from "./threadModel.js";
 import { VisualCompare } from "./VisualCompare.js";
 import {
   chipLabel,
@@ -151,6 +148,7 @@ import { type ViewportId } from "./viewport.js";
 import { useWorkspaceKeys } from "./Workspace.js";
 import { Shell } from "./shell/Shell.js";
 import { TopBar, UndoRedo } from "./shell/TopBar.js";
+import { useLand } from "./shell/LandWash.js";
 import { useControls } from "./app/useControls.js";
 import { useProposalMarkers } from "./app/useProposals.js";
 import type { ProposalInfo } from "./api/proposals.js";
@@ -207,7 +205,15 @@ import { useDataStates } from "./app/useDataStates.js";
 import { useThemes } from "./app/useThemes.js";
 import { useVerbWheel } from "./app/useVerbWheel.js";
 import { useTokens } from "./app/useTokens.js";
-import { collectSlices, dispatchMessage, frameReadyHandlers, runShortcutHandler, type FrameReadyHandler, type MessageHandlers, type ShortcutHandlers } from "./app/dispatch.js";
+import {
+  collectSlices,
+  dispatchMessage,
+  frameReadyHandlers,
+  runShortcutHandler,
+  type FrameReadyHandler,
+  type MessageHandlers,
+  type ShortcutHandlers,
+} from "./app/dispatch.js";
 import type { CatalogComponent } from "./components.js";
 import { useMockOverlay } from "./MockOverlay.js";
 import { recordRecent } from "./recentTokensModel.js";
@@ -265,7 +271,6 @@ export type BoardState =
       uncommittedNote?: string;
       highlight: HighlightTarget | null;
     } & Comparison);
-
 
 function modeMessage(mode: CanvasMode): UiToOverlayMessage {
   // Plain `on` for Select/Interact so older overlays understand it; `design` falls back to edit there.
@@ -373,7 +378,35 @@ export function App(props: AppProps) {
   );
 }
 
-function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRoute, initialViewport, onCanvas, focused, focusLabel, onCanvasAction, initialSelect, initialComponent, onAddToCanvas, onProposal, board: boardProp, onBoard, host, onHostSrc, onHostViewport, hostZoom, onHostZoom, initialPick, pickRequest, optionsView, onOptionsView, initialAppUrl, full = false, onFull }: AppProps) {
+function Editor({
+  api: apiProp,
+  variantsClient: variantsProp,
+  search,
+  initialRoute,
+  initialViewport,
+  onCanvas,
+  focused,
+  focusLabel,
+  onCanvasAction,
+  initialSelect,
+  initialComponent,
+  onAddToCanvas,
+  onProposal,
+  board: boardProp,
+  onBoard,
+  host,
+  onHostSrc,
+  onHostViewport,
+  hostZoom,
+  onHostZoom,
+  initialPick,
+  pickRequest,
+  optionsView,
+  onOptionsView,
+  initialAppUrl,
+  full = false,
+  onFull,
+}: AppProps) {
   /** Focused on the canvas (Ink v8): a screen's options are frames above it on the canvas, not a board over the editor. */
   const optionsOnCanvas = !!onHostSrc;
   /** The editor's view store (#15): panels and menus; its setters never change. */
@@ -420,7 +453,10 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const [projectName, setProjectName] = useState<string | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    api.getConfig?.().then((c) => live && setProjectName(c.project), () => {});
+    api.getConfig?.().then(
+      (c) => live && setProjectName(c.project),
+      () => {},
+    );
     return () => {
       live = false;
     };
@@ -593,10 +629,42 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const loadPrototypesForHandoff = useCallback(() => (api.listPrototypes ? api.listPrototypes() : Promise.resolve([])), [api]);
   const history = useSessionHistory({ api, commands: session$, pending, setEdit, tickets });
   const {
-    chain, setChain, sessionApi, session, historyBusy, setHistoryBusy, historyNote, setHistoryNote, sessions,
-    setUndoable, undoing, undoNote, setUndoNote, refreshSession, compare, setCompare, handoffOpen, setHandoffOpen,
-    stepDiff, setStepDiff, viewStepDiff, moveSession, undoEdit, canHandoffSession, canUndo, canRedo, undoAny, redoAny, tryUndo, tryRedo,
-    sessionsOpen, setSessionsOpen, starStep, sessionsChanged, startFromIssue, actOnSession,
+    chain,
+    setChain,
+    sessionApi,
+    session,
+    historyBusy,
+    setHistoryBusy,
+    historyNote,
+    setHistoryNote,
+    sessions,
+    setUndoable,
+    undoing,
+    undoNote,
+    setUndoNote,
+    refreshSession,
+    compare,
+    setCompare,
+    handoffOpen,
+    setHandoffOpen,
+    stepDiff,
+    setStepDiff,
+    viewStepDiff,
+    moveSession,
+    undoEdit,
+    canHandoffSession,
+    canUndo,
+    canRedo,
+    undoAny,
+    redoAny,
+    tryUndo,
+    tryRedo,
+    sessionsOpen,
+    setSessionsOpen,
+    starStep,
+    sessionsChanged,
+    startFromIssue,
+    actOnSession,
   } = history;
 
   /** Prompt thread (#256): re-read the server's list (it outlives this tab). */
@@ -620,7 +688,10 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** Peek before (#1369): the held state, for the message handler. */
   const peekRef = useRef<{ release: () => void }>({ release: () => {} });
   /** The wheel (#1360): `Q` held with focus inside the app reaches it through `inspa:key`. */
-  const wheelRef = useRef<{ hold: (at?: { x: number; y: number } | null, hint?: KeyPointer) => void; release: () => void }>({ hold: () => {}, release: () => {} });
+  const wheelRef = useRef<{ hold: (at?: { x: number; y: number } | null, hint?: KeyPointer) => void; release: () => void }>({
+    hold: () => {},
+    release: () => {},
+  });
   /** Delete (#381) just cleared the selection: the overlay's `inspa:deselect` echo keeps the result. */
   const deletedRef = useRef(false);
   const promptForm = useRef<HTMLFormElement>(null);
@@ -656,7 +727,11 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const multiSig = multiOn ? multi.map(groupKey).join(",") : "";
   useEffect(() => setMultiScope("instances"), [multiSig]); // a new multi-selection starts at "These instances"
   const multiByComponent = multiOn && multiScope === "components" && multiComps.length > 0;
-  const target = multiOn ? multiScopeTarget(multi, multiByComponent ? "components" : "instances", multiUses) : selection ? editTarget(selection, scope, uses) : null;
+  const target = multiOn
+    ? multiScopeTarget(multi, multiByComponent ? "components" : "instances", multiUses)
+    : selection
+      ? editTarget(selection, scope, uses)
+      : null;
   /** Why options can't be made for this multi-selection (its elements are in several files), or null. */
   const multiBlocked = multiOn ? multiOptionsBlocked(target) : null;
   // Draw on the page (#734): marks over the single canvas, sent with the next prompt.
@@ -696,8 +771,6 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const canvasView = useViewport({ initialViewport, appUrl, bpOn, broadcast, sendTo });
   const { viewport, setViewport, zoom, setZoom, grid, chooseGrid, breakpoints, setBreakpointWidth, singleCanvas } = canvasView;
   /** Ink v8: a new step landed in the session (its count went up): the frame gets one foil sweep. */
-  const [landKey, setLandKey] = useState(0);
-  const lastCur = useRef<number | null>(null);
   /**
    * Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand (the view store's `zoomAuto`,
    * which CanvasArea reads itself). Picking a zoom or a viewport turns it off.
@@ -738,9 +811,25 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const pages = usePages({ api, initialRoute, appUrl, componentView, bpOnRef, frameWindows, sendTo, send, broadcast, appHref, keepDataState, showLeft });
   const { nav, routes, visited, route, routeRef, routeField, seenUrl, frameRoutes, syncRoute, openRoute, goBack, goForward, protoSlug } = pages;
   const canvasTools = useCanvasTools({ api, appUrl, componentView, broadcast, sendTo });
-  const { focusOrder, toggleFocusOrder, auditOpen, setAuditOpen, replaceOpen, setReplaceOpen, contrastOpen, setContrastOpen, exportOpen, setExportOpen } = canvasTools;
+  const { focusOrder, toggleFocusOrder, auditOpen, setAuditOpen, replaceOpen, setReplaceOpen, contrastOpen, setContrastOpen, exportOpen, setExportOpen } =
+    canvasTools;
   const shotsUi = useShots({
-    api, variantsClient, session, setCompare, iframeRef, themeRef, theme, routeField, route, appUrl, bpOn, view, viewport, zoom, setup, singleCanvas,
+    api,
+    variantsClient,
+    session,
+    setCompare,
+    iframeRef,
+    themeRef,
+    theme,
+    routeField,
+    route,
+    appUrl,
+    bpOn,
+    view,
+    viewport,
+    zoom,
+    setup,
+    singleCanvas,
   });
   const { viewField, boardClient, openCompare, changeShots, peekTarget, peek } = shotsUi;
   peekRef.current = peek;
@@ -785,7 +874,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
         // Select matching (#445): its answer says so. A hot reload or a re-send of the same
         // selection (e.g. for the Inspector) keeps it; any other selection ends it.
         const sig = selectionSignature(msg);
-        if (msg.matching) setMatching({ scope: msg.matching.scope === "component" ? "component" : "line", total: Number(msg.matching.total) || 1, seed: groupKey(msg), sig });
+        if (msg.matching)
+          setMatching({ scope: msg.matching.scope === "component" ? "component" : "line", total: Number(msg.matching.total) || 1, seed: groupKey(msg), sig });
         else if (!msg.restored) setMatching((m) => (m && m.sig === sig ? m : null));
       }
       setSelectionLost(false);
@@ -960,7 +1050,6 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const recipesUi = useRecipes({ api, prompt, setPrompt, historyAt, setRightTab, setRightCollapsed, inputRef });
   const { recipes, pickRecipe, saveRecipe } = recipesUi;
 
-
   // Alt+ArrowUp / Alt+ArrowDown walk the selection to its parent / back to the
   // child (#129); with ⌘/Ctrl too they move it among its siblings (#340). The overlay handles the keys when the app has focus; when focus
   // is in this window, forward them. Text fields keep their own Alt+Arrow behaviour.
@@ -1039,7 +1128,6 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasSelection, !!onCanvas]);
-
 
   // Keyboard nudge (#305): arrows step margin, Shift+arrows step size, Enter applies (see nudge.ts).
   // Text fields, selects, buttons' own keys and open dialogs keep their arrows and Enter.
@@ -1157,9 +1245,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     const slug = slugify(text);
     // What the designer clicked, outlined in each option when opened full screen (#187).
     const t = compare.inspect;
-    const highlight: HighlightTarget | null = t
-      ? { src: t.src, ...(t.usage ? { usage: t.usage } : {}), component: t.component ?? "", tag: t.tag ?? "" }
-      : null;
+    const highlight: HighlightTarget | null = t ? { src: t.src, ...(t.usage ? { usage: t.usage } : {}), component: t.component ?? "", tag: t.tag ?? "" } : null;
     const optionsOf = sel.component ? `<${sel.component}>` : sel.tag ? `<${sel.tag}>` : null;
     setBoard({
       kind: "pending",
@@ -1233,7 +1319,13 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
 
   // Component scope (#260): run the edit in a scratch worktree, then Keep (one step) or Discard.
   // Several elements (#1368): the preview covers every selected component and the usages of each.
-  const previewNames = multiOn ? (multiByComponent && target ? targetComponents(target) : []) : scope === "component" && shared?.usage ? [shared.component] : [];
+  const previewNames = multiOn
+    ? multiByComponent && target
+      ? targetComponents(target)
+      : []
+    : scope === "component" && shared?.usage
+      ? [shared.component]
+      : [];
   const previewLabel = previewNames.map((n) => `<${n}>`).join(", ");
   const canPreview = !!variantsClient.previewComponent && previewNames.length > 0 && optionCount === 1 && canSubmit && !pending && !!target;
   const runPreview = async () => {
@@ -1320,8 +1412,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     }
   };
   const planFiles = multiOn ? multi.map((s) => s.src.replace(/:\d+(?::\d+)?$/, "")) : selection ? [selection.src.replace(/:\d+(?::\d+)?$/, "")] : [];
-  const planHint =
-    variantsClient.planEdit && !planOn && !rerunOf && !pending ? suggestPlan(prompt, { selected: !!selection, files: planFiles }) : null;
+  const planHint = variantsClient.planEdit && !planOn && !rerunOf && !pending ? suggestPlan(prompt, { selected: !!selection, files: planFiles }) : null;
 
   /** Direct write (#1373): set by `sendToAgent` for the submit it starts, so that one goes to the agent. */
   const forceAgent = useRef(false);
@@ -1525,7 +1616,10 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
         setHistoryNote(null);
         void refreshSession();
       }
-      recordRecent(sessionId, groups.flatMap((g) => g.changes)); // Recent tokens (#392)
+      recordRecent(
+        sessionId,
+        groups.flatMap((g) => g.changes),
+      ); // Recent tokens (#392)
       return "done";
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1581,7 +1675,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     const others = multiOn ? groups.filter((g) => g.key !== groupKey(sel) && (g.changes.length || g.move)).map(alsoTarget) : [];
     const editSel = others.length ? { ...single, also: others } : single;
     const prompt = asComponent
-      ? designPrompt(groups, { component: { key: groupKey(sel), ...(uses !== undefined ? { uses } : {}) }, rules: stateRules, bases: stateBases, ...(lead ? { lead } : {}) })
+      ? designPrompt(groups, {
+          component: { key: groupKey(sel), ...(uses !== undefined ? { uses } : {}) },
+          rules: stateRules,
+          bases: stateBases,
+          ...(lead ? { lead } : {}),
+        })
       : text;
     // Breakpoint scope (#395): only the selection's own changes, which the found rule styles.
     const scoped =
@@ -1605,7 +1704,11 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     // #1754: refused because the element's location no longer holds of its file (the preview was behind):
     // the change is dropped, not kept for that old location; the designer makes it again on the element as it is now.
     if (!ok && failure.reason !== STALE_SOURCE) setPendingDesign(groups);
-    else recordRecent(sessionId, groups.flatMap((g) => g.changes)); // Recent tokens (#392)
+    else
+      recordRecent(
+        sessionId,
+        groups.flatMap((g) => g.changes),
+      ); // Recent tokens (#392)
     if (ok && made) setTokensRev((n) => n + 1);
     return ok;
   };
@@ -1624,10 +1727,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     return applyDesign({ groups, token });
   };
   const makeTokenApi = useMemo<MakeTokenApi | null>(
-    () =>
-      api.checkToken
-        ? { check: (q) => api.checkToken!(q), make: (req) => makeTokenRef.current(req) }
-        : null,
+    () => (api.checkToken ? { check: (q) => api.checkToken!(q), make: (req) => makeTokenRef.current(req) } : null),
     [api],
   );
 
@@ -1675,12 +1775,16 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** ⇧⌘H: hide the selection, or show it when the (first) selected element is hidden. */
   const toggleSelectionHidden = (): boolean => {
     if (!selection || pending || !appUrl) return false;
-    const els = (multiOn ? multi : [selection]).map((el) => ({ src: el.src, ...(el.usage ? { usage: el.usage } : {}), component: el.component, tag: el.tag, hidden: hiddenNow(el) }));
+    const els = (multiOn ? multi : [selection]).map((el) => ({
+      src: el.src,
+      ...(el.usage ? { usage: el.usage } : {}),
+      component: el.component,
+      tag: el.tag,
+      hidden: hiddenNow(el),
+    }));
     void setHidden(els, !els[0]!.hidden);
     return true;
   };
-
-
 
   /** Force an interaction state on the selection in every frame, or null to restore it (#265). */
   const forceState = (st: ForcedState | null) => {
@@ -1774,7 +1878,6 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     setInspectorOwned((o) => [...o, ...keys.filter((k) => !o.includes(k))]);
     return true;
   };
-
 
   const sharedMulti = multiOn ? sharedStyles(multi.map((s) => computed[groupKey(s)])) : null;
   const inspectedStyle = multiOn ? (sharedMulti?.style ?? null) : selection ? (computed[groupKey(selection)] ?? null) : null;
@@ -2122,7 +2225,19 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** What an edit that writes the code directly sets when it starts, lands or fails. */
   const landing: EditLanding = { setEdit, setAnchor, setUndoable, setUndoNote, setChain, setHistoryNote, refreshSession };
   const textEditing = useTextEditing({
-    api, pending, stressRef, setMoveNote, send, target, runEdit, routeField, landing, setRightTab, setRightCollapsed, setPrompt, inputRef,
+    api,
+    pending,
+    stressRef,
+    setMoveNote,
+    send,
+    target,
+    runEdit,
+    routeField,
+    landing,
+    setRightTab,
+    setRightCollapsed,
+    setPrompt,
+    inputRef,
   });
   const { textNote, setTextNote, textSource, textChoice, textThisOne, textEverywhere, textCancelChoice, textToPrompt } = textEditing;
   // Drag to reorder (#340): a drop (or ⌘/Ctrl+Alt+↑/↓) moves the JSX in the source right away, as one
@@ -2188,7 +2303,6 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     setRightCollapsed(false);
     requestAnimationFrame(() => inputRef.current?.focus());
   };
-
 
   // Components tab (#210): the catalog, and selecting a call site in the canvas.
   const [missingSite, setMissingSite] = useState<string | null>(null);
@@ -2280,22 +2394,63 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const [libraryFocus, setLibraryFocus] = useState<{ name: string; file: string; n: number } | null>(null);
   const tokensUi = useTokens({ api, send, canvasUrl, refreshSession, forcedProps, showLeft, themes: themesUi });
   const {
-    tokenFocus, setTokenFocus, tokenUsage, whereUsed, selectTokenUses, loadTokenRefs, setTokensRev, loadTokens,
-    previewToken, keepToken, planTokenRename, renameToken, addToken, inspectorTokens,
+    tokenFocus,
+    setTokenFocus,
+    tokenUsage,
+    whereUsed,
+    selectTokenUses,
+    loadTokenRefs,
+    setTokensRev,
+    loadTokens,
+    previewToken,
+    keepToken,
+    planTokenRename,
+    renameToken,
+    addToken,
+    inspectorTokens,
   } = tokensUi;
 
   const clipboard = useStyleClipboard({
-    selection, multi, multiOn, computed, pending, pendingDesign, pendingDesignRef, setPendingDesign, setInspectorOwned, editState, inspectorTokens, showRight,
+    selection,
+    multi,
+    multiOn,
+    computed,
+    pending,
+    pendingDesign,
+    pendingDesignRef,
+    setPendingDesign,
+    setInspectorOwned,
+    editState,
+    inspectorTokens,
+    showRight,
   });
-  const { styleClip, setPaste, clipNote, selectedKeys, pasteNow, siteLabel, copyStyleNow, pasteStyleNow, isPasteChecked, togglePaste, pasteSuggestion } = clipboard;
+  const { styleClip, setPaste, clipNote, selectedKeys, pasteNow, siteLabel, copyStyleNow, pasteStyleNow, isPasteChecked, togglePaste, pasteSuggestion } =
+    clipboard;
 
   const insert = useInsert({ api, pending, historyBusy, send, broadcast, routeField, runEdit, landing });
   const { inserting, beginInsert, cancelInsert, selectInserted, insertSelectRef } = insert;
   // Component proposals (Ink's Scratch rule): the "proposed <Name>" outlines on the screen, and Make component's proposals.
   const proposalMarkers = useProposalMarkers({ api, broadcast, sendTo, componentView: !!componentView });
   const structure = useStructureEdits({
-    api, pending, historyBusy, editingRef, selection, selectionRef, multi, multiOn, shared, componentView, catalog, setCatalog,
-    routeField, send, clearSelection, deletedRef, selectInserted, setStructureNote, landing,
+    api,
+    pending,
+    historyBusy,
+    editingRef,
+    selection,
+    selectionRef,
+    multi,
+    multiOn,
+    shared,
+    componentView,
+    catalog,
+    setCatalog,
+    routeField,
+    send,
+    clearSelection,
+    deletedRef,
+    selectInserted,
+    setStructureNote,
+    landing,
     onProposal: (p) => {
       proposalMarkers.refresh();
       onProposal?.(p);
@@ -2346,10 +2501,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
 
   // Font library (#341): the Inspector's Add font…, when the server has /api/fonts.
   const fontApi = useMemo(
-    () =>
-      api.searchFonts && api.addFont
-        ? { search: (q: string) => api.searchFonts!(q), add: (req: AddFontRequest) => api.addFont!(req) }
-        : null,
+    () => (api.searchFonts && api.addFont ? { search: (q: string) => api.searchFonts!(q), add: (req: AddFontRequest) => api.addFont!(req) } : null),
     [api],
   );
   // Direct write (#1373): what the composer's text would write itself on the selected element, shown
@@ -2361,8 +2513,19 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const directPlan = useDirectPlan({
     text: prompt,
     on:
-      !!selection && !multiOn && !pending && !rerunOf && optionCount === 1 && !planOn && !hasDrawing && !attached.length && !stressText && !agentOnly &&
-      !forcedState && !(selection.usage && scope !== "component") && !(scopeBp && sizeScope === "below") &&
+      !!selection &&
+      !multiOn &&
+      !pending &&
+      !rerunOf &&
+      optionCount === 1 &&
+      !planOn &&
+      !hasDrawing &&
+      !attached.length &&
+      !stressText &&
+      !agentOnly &&
+      !forcedState &&
+      !(selection.usage && scope !== "component") &&
+      !(scopeBp && sizeScope === "below") &&
       (tailwind ? !!api.tailwindEdit : !!api.styleEdit),
     element: selection,
     style: selection ? computed[groupKey(selection)] : undefined,
@@ -2411,18 +2574,13 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     void runEdit(item.selection, item.prompt, undefined, item.images ?? []);
   };
   // The stop question holds the queue: this runs again when it is answered, as an effect with `stopAsk` in its deps.
-  useViewEffect(
-    (s) => !s.stopAsk,
-    () => {
-      if (pending || historyBusy || variantsRunning || editingRef.current) return;
-      const t = takeNext(queue);
-      if (!t) return;
-      setQueue(t.rest);
-      runQueued.current(t.next);
-    },
-    [pending, historyBusy, variantsRunning, queue],
-  );
-
+  useViewEffect((s) => !s.stopAsk, () => {
+    if (pending || historyBusy || variantsRunning || editingRef.current) return;
+    const t = takeNext(queue);
+    if (!t) return;
+    setQueue(t.rest);
+    runQueued.current(t.next);
+  }, [pending, historyBusy, variantsRunning, queue]);
 
   const boardShown = view === "board" && board.kind !== "none";
   boardShownRef.current = boardShown;
@@ -2437,13 +2595,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     }
   }, [appUrl, route]);
   const boardCount =
-    board.kind === "ready"
-      ? board.variants.length
-      : board.kind === "plan"
-        ? board.directions.length
-        : board.kind === "pending"
-          ? board.branches.length
-          : 0;
+    board.kind === "ready" ? board.variants.length : board.kind === "plan" ? board.directions.length : board.kind === "pending" ? board.branches.length : 0;
 
   useWorkspaceKeys({
     toggleSelect: () => appUrl && chooseMode(modeRef.current === "edit" ? "off" : "edit"),
@@ -2452,7 +2604,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   });
 
   const compareMainUi = useCompareMain({ api, bpOn, componentView });
-  const { compareMain, compareView, setCompareView, compareOpacity, setCompareOpacity, compareDiff, setCompareDiff, compareBlocked, compareOn, toggleCompare } = compareMainUi;
+  const { compareMain, compareView, setCompareView, compareOpacity, setCompareOpacity, compareDiff, setCompareDiff, compareBlocked, compareOn, toggleCompare } =
+    compareMainUi;
   const sessionWindow = useCallback(() => iframeRef.current?.contentWindow ?? null, []);
   // Mock overlay (#485): the designer's reference image over the canvas, per route; view only.
   const mockOverlay = useMockOverlay(route, { breakpoints: bpOn, compare: compareOn, componentView: !!componentView });
@@ -2497,16 +2650,16 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     "toggle-hidden": () => {
       return toggleSelectionHidden();
     },
-    "palette": () => {
+    palette: () => {
       perfMark("inspa:palette-key"); // speed budget (#742): ⌘K → palette shown
       setOverlayUi((o) => (o === "palette" ? null : "palette"));
       return true;
     },
-    "cheatsheet": () => {
+    cheatsheet: () => {
       setOverlayUi((o) => (o === "cheatsheet" ? null : "cheatsheet"));
       return true;
     },
-    "undo": () => {
+    undo: () => {
       if (draw.on) {
         draw.undo(); // Draw on the page (#734): undo the last mark while drawing
         return true;
@@ -2514,7 +2667,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       tryUndo();
       return true;
     },
-    "redo": () => {
+    redo: () => {
       if (draw.on) {
         draw.redo();
         return true;
@@ -2522,12 +2675,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       tryRedo();
       return true;
     },
-    "draw": () => {
+    draw: () => {
       if (!canDraw && !draw.on) return false;
       draw.toggle();
       return true;
     },
-    "frame": () => {
+    frame: () => {
       // Focused on the canvas, F is full screen (focusFull.ts) instead of a new frame on the canvas.
       if (onFull && hosted) {
         onFull(!full);
@@ -2542,7 +2695,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       draw.setTool("note");
       return true;
     },
-    "send": () => {
+    send: () => {
       if (!canSubmit) return false;
       sendToAgent(); // ⌘/Ctrl+Enter always asks the agent (#1373)
       return true;
@@ -2562,22 +2715,34 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   keyRef.current = useShortcuts((id) => (!menuOpen() || id === "palette" || id === "cheatsheet" ? runShortcut(id) : false));
   // The catalog, for "open a component", once the palette first opens.
   // Also once something is selected: "Show in library" needs to know the components (#338).
-  useViewEffect(
-    (s) => (s.menu === "palette" || hasSelection) && !catalog && !!loadComponents,
-    () => {
-      let live = true;
-      loadComponents!().then(
-        (list) => live && setCatalog(list),
-        () => live && setCatalog([]),
-      );
-      return () => {
-        live = false;
-      };
-    },
-    [catalog, loadComponents, hasSelection],
-  );
+  useViewEffect((s) => (s.menu === "palette" || hasSelection) && !catalog && !!loadComponents, () => {
+    let live = true;
+    loadComponents!().then(
+      (list) => live && setCatalog(list),
+      () => live && setCatalog([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [catalog, loadComponents, hasSelection]);
   const notesUi = useNotes({
-    api, sessionId, handoffOpen, appUrl, componentView, route, routeField, send, sendTo, broadcast, mode, chooseMode, showRight, selection, multiOn, openRoute, selectSite,
+    api,
+    sessionId,
+    handoffOpen,
+    appUrl,
+    componentView,
+    route,
+    routeField,
+    send,
+    sendTo,
+    broadcast,
+    mode,
+    chooseMode,
+    showRight,
+    selection,
+    multiOn,
+    openRoute,
+    selectSite,
     onTask: (text) => {
       setPrompt(text);
       requestAnimationFrame(() => inputRef.current?.focus());
@@ -2621,8 +2786,22 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   // Simple names the selection plainly here too (#31: "Stat card"), as the chip and the Inspector do.
   const selectionLabel = multiOn ? `${multi.length} elements` : target ? selectionName(target, filePaths) : undefined;
   const omnibar = useOmnibar({
-    session, componentView, route, selectionLabel, target, multiOn, layerTree, multiBlocked, variantsRunning, stressText, pending, queueing,
-    submitPrompt, setRightCollapsed, setPrompt, thread,
+    session,
+    componentView,
+    route,
+    selectionLabel,
+    target,
+    multiOn,
+    layerTree,
+    multiBlocked,
+    variantsRunning,
+    stressText,
+    pending,
+    queueing,
+    submitPrompt,
+    setRightCollapsed,
+    setPrompt,
+    thread,
   });
   const { omniChips, omniBlocked, askFromOmnibar, recentPrompts } = omnibar;
   // The composer's screen-level send (nothing selected): the omnibar's screen ask; the text stays when it can't run yet.
@@ -2632,12 +2811,41 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     if (!blocked) setPrompt("");
   };
   const ticketDraft = useTicketDraft({
-    api, tickets, selection, viewport, iframeRef, route, theme, dataState, session, singleCanvas, routeField, view,
+    api,
+    tickets,
+    selection,
+    viewport,
+    iframeRef,
+    route,
+    theme,
+    dataState,
+    session,
+    singleCanvas,
+    routeField,
+    view,
   });
   const { setCheckItems, openTicket, verbKeysOn } = ticketDraft;
   const verbWheel = useVerbWheel({
-    selection, multiOn, selectedNode, selectNode, view, setOverlayUi, openTicket, verbKeysOn, setNoteDraft, noteToolOn, showRight, showComponent,
-    onCanvas, variantsRunning, stressText, pending, queueing, componentView, appUrl, route,
+    selection,
+    multiOn,
+    selectedNode,
+    selectNode,
+    view,
+    setOverlayUi,
+    openTicket,
+    verbKeysOn,
+    setNoteDraft,
+    noteToolOn,
+    showRight,
+    showComponent,
+    onCanvas,
+    variantsRunning,
+    stressText,
+    pending,
+    queueing,
+    componentView,
+    appUrl,
+    route,
   });
   const { omni, setOmni, checkOpenRequest, wheel } = verbWheel;
   wheelRef.current = { hold: (at, hint) => verbKeysOn() && wheel.hold(at, hint), release: wheel.release };
@@ -2649,24 +2857,12 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     <fieldset className="ip-scope" data-testid="scope-choice" disabled={pending}>
       <legend className="ip-scope-legend">Edit</legend>
       <label className="ip-scope-option" title={shared.usage}>
-        <input
-          type="radio"
-          name="ip-scope"
-          value="instance"
-          checked={scope === "instance"}
-          onChange={() => setScope("instance")}
-        />
+        <input type="radio" name="ip-scope" value="instance" checked={scope === "instance"} onChange={() => setScope("instance")} />
         <span className="ip-scope-word">This </span>
         <span className="ip-scope-cap">instance</span> <span className="ip-scope-where">({shortLocation(shared.usage)})</span>
       </label>
       <label className="ip-scope-option" title={shared.src}>
-        <input
-          type="radio"
-          name="ip-scope"
-          value="component"
-          checked={scope === "component"}
-          onChange={() => setScope("component")}
-        />
+        <input type="radio" name="ip-scope" value="component" checked={scope === "component"} onChange={() => setScope("component")} />
         <span className="ip-scope-word">The </span>
         <code>{`<${shared.component}>`}</code>
         <span className="ip-scope-word"> component</span>
@@ -2687,8 +2883,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   ) : null;
 
   // Contrast guardrail (#281): the edited element's contrast before the edit vs now.
-  const contrastRegression =
-    edit.kind === "done" && edit.files.length > 0 && selection ? regression(editA11y, a11y[groupKey(selection)]) : null;
+  const contrastRegression = edit.kind === "done" && edit.files.length > 0 && selection ? regression(editA11y, a11y[groupKey(selection)]) : null;
 
   // The last edit's files and diffs: under the prompt, and under the Inspector after Apply styles.
   const editResult = (
@@ -2734,7 +2929,15 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const changeDetail = (n: number) => {
     const e = stepEntry.get(n);
     return e ? (
-      <ThreadEntryItem e={e} compact busy={pending || historyBusy} onRetry={retry} onEditRerun={editAndRerun} onKeepPartial={keepPartial} onDiscardPartial={discardPartial} />
+      <ThreadEntryItem
+        e={e}
+        compact
+        busy={pending || historyBusy}
+        onRetry={retry}
+        onEditRerun={editAndRerun}
+        onKeepPartial={keepPartial}
+        onDiscardPartial={discardPartial}
+      />
     ) : null;
   };
   const threadView = (
@@ -2758,14 +2961,9 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     </ViewSlice>
   );
 
-
   // Ink v8: what the selection is and how far an edit reaches sit at the top of the Design tab, as in the design;
   // the dock's composer stays one line.
-  useEffect(() => {
-    const cur = session?.cur ?? null;
-    if (cur !== null && lastCur.current !== null && cur > lastCur.current) setLandKey((k) => k + 1);
-    lastCur.current = cur;
-  }, [session?.cur]);
+  const land = useLand(session);
   const selectionHead = target ? (
     <div className="ip-design-scope" data-testid="design-scope">
       {/* Ink v8: the selection heads the Design tab (its name opens the elements around it), then its file:line. */}
@@ -2811,398 +3009,406 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const libraryEntry = selection && !multiOn ? libraryMatch(selection, catalog ?? []) : undefined;
   // Ink v8: a running edit is the strip above the dock (the step, the time, what waits, Cancel); the composer carries the comet.
   const runStrip = pending ? (
-    <RunStrip step={edit.kind === "pending" && edit.progress ? edit.progress : "Starting…"} queued={queue.length} onCancel={!variantsRunning && api.cancelEdit ? requestStop : undefined} />
+    <RunStrip
+      step={edit.kind === "pending" && edit.progress ? edit.progress : "Starting…"}
+      queued={queue.length}
+      onCancel={!variantsRunning && api.cancelEdit ? requestStop : undefined}
+    />
   ) : null;
   const composer = (
     <>
-    <form
-      className="ip-promptbar"
-      onSubmit={onSubmit}
-      ref={promptForm}
-      onDragOver={(ev) => {
-        if (Array.from(ev.dataTransfer?.types ?? []).includes("Files")) ev.preventDefault();
-      }}
-      onDrop={onPromptDrop}
-    >
-      {target && multiOn ? (
-        <div className="ip-multi" data-testid="selection-multi">
-          <span className="ip-chip" data-testid="selection-chip" title="Shift-click to add or remove elements; Esc clears">
-            <span className="ip-chip-text">{multiChipLabel(multi, !!matching)}</span>
-            <button type="button" className="ip-chip-x" aria-label="Clear selection" onClick={clearSelection}>
-              ×
-            </button>
-          </span>
-          <ul className="ip-multi-list" data-testid="selection-list">
-            {multi.map((s, i) => (
-              <li key={`${groupKey(s)}#${i}`} title={s.label}>
-                {multiItemLabel(s)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : target ? (
-        <div className="ip-composer-head">
-          <span className="ip-chip" data-testid="selection-chip" title={filePaths ? `${target.label} (double-click its text in the app to edit it)` : "Double-click its text in the app to edit it"}>
-            <span className="ip-chip-text">{chipLabel(target, filePaths)}</span>
-            <button type="button" className="ip-chip-x" aria-label="Clear selection" onClick={clearSelection}>
-              ×
-            </button>
-          </span>
-          {(libraryEntry || (api.createComponent && createLabel)) && (
-            <Menu label="More for this element" testId="chip-more" plain align="end" closeOnSelect triggerClass="ip-icon-btn" value={<Icon name="more" />}>
-          {libraryEntry && (
-            <button
-              type="button"
-              className="ip-link-btn ip-show-in-library"
-              onClick={() => {
-                showLeft("library");
-                setLibraryFocus((cur) => ({ name: libraryEntry.name, file: libraryEntry.file, n: (cur?.n ?? 0) + 1 }));
-              }}
-            >
-              Show in library
-            </button>
-          )}
-          {api.createComponent && createLabel && (
-            <button type="button" className="ip-link-btn ip-create-component-btn" disabled={!canCreateComponent} onClick={openCreateComponent}>
-              Create component…
-            </button>
-          )}
-            </Menu>
-          )}
-        </div>
-      ) : (
-        <span className={`ip-chip ip-chip--empty${selectionLost ? " ip-chip--lost" : ""}`} data-testid="selection-chip">
-          {selectionLost ? SELECTION_LOST_HINT : "Click an element in your app"}
-        </span>
-      )}
-      <div className="ip-composer-card" data-running={pending || undefined}>
-      <PromptInput
-        ref={inputRef}
-        className="ip-input"
-        aria-label="Describe the change"
-        // Simple spells the selection plainly here too, the same as the element chip beside it ("Change Status pill").
-        placeholder={multiOn ? `Change ${multi.length} elements` : target ? `Change ${!filePaths ? selectionName(target, false) : target.usageOf ? target.usageOf.component : `<${target.component}>`}` : "Describe the change…"}
-        value={prompt}
-        // Perf: the field shows each key itself; the editor re-renders for the prompt in a transition (PromptInput.tsx).
-        onText={setPrompt}
-        onChange={(e) => {
-          historyAt.current = null;
-          syncMention(e.target.value, e.target.selectionStart);
+      <form
+        className="ip-promptbar"
+        onSubmit={onSubmit}
+        ref={promptForm}
+        onDragOver={(ev) => {
+          if (Array.from(ev.dataTransfer?.types ?? []).includes("Files")) ev.preventDefault();
         }}
-        onSelect={(e) => syncMention(e.currentTarget.value, e.currentTarget.selectionStart)}
-        onBlur={() => setMention(null)}
-        onKeyDown={onPromptKey}
-        onPaste={onPromptPaste}
-        disabled={(!selection && !rerunOf && !hasDrawing) || (pending && !queueing)}
-        aria-autocomplete="list"
-        {...(mention && mentionItems.length
-          ? { "aria-controls": MENTION_LIST_ID, "aria-activedescendant": mentionOptionId(Math.min(mentionActive, mentionItems.length - 1)) }
-          : {})}
-      />
-      {mention && (!pending || queueing) && (
-        <MentionPopup
-          items={mentionItems}
-          active={Math.min(mentionActive, Math.max(0, mentionItems.length - 1))}
-          loading={!mentionTokens || !catalog}
-          onPick={pickMention}
-          onHover={setMentionActive}
-        />
-      )}
-      <Recipes
-        recipes={recipes}
-        prompt={prompt}
-        onPick={pickRecipe}
-        {...(saveRecipe ? { onSave: saveRecipe } : {})}
-        disabled={pending}
-        level={selection ? "element" : "screen"}
-      />
-      {directPlan && <DirectChip plan={directPlan} mac={mac} />}
-      {agentOnly && !directPlan && <AgentOnlyLabel why={agentOnly.why} />}
-      {hasDrawing && !rerunOf && (
-        <div className="ip-refining ip-draw-chip" data-testid="draw-chip" title="The marks and an annotated screenshot go with this prompt">
-          <span className="ip-refining-label">Drawing:</span> <span className="ip-refining-prompt">{drawingChip(draw.targets, draw.marks.length)}</span>
-          <button type="button" className="ip-chip-x" aria-label="Clear the drawing" onClick={draw.clear} disabled={pending}>
-            ×
-          </button>
-        </div>
-      )}
-      <div className="ip-attach">
-        {figmaLink && (
-          <span
-            className="ip-figma-chip"
-            data-testid="figma-chip"
-            title="The agent reads this frame through your project's Figma MCP server if one is set up, otherwise from an image of it you attach"
-          >
-            Figma frame {figmaLink.nodeId ?? figmaLink.fileKey}
-            {attached.length === 0 && <span className="ip-figma-hint"> · attach a PNG of it if your agent has no Figma MCP server</span>}
+        onDrop={onPromptDrop}
+      >
+        {target && multiOn ? (
+          <div className="ip-multi" data-testid="selection-multi">
+            <span className="ip-chip" data-testid="selection-chip" title="Shift-click to add or remove elements; Esc clears">
+              <span className="ip-chip-text">{multiChipLabel(multi, !!matching)}</span>
+              <button type="button" className="ip-chip-x" aria-label="Clear selection" onClick={clearSelection}>
+                ×
+              </button>
+            </span>
+            <ul className="ip-multi-list" data-testid="selection-list">
+              {multi.map((s, i) => (
+                <li key={`${groupKey(s)}#${i}`} title={s.label}>
+                  {multiItemLabel(s)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : target ? (
+          <div className="ip-composer-head">
+            <span
+              className="ip-chip"
+              data-testid="selection-chip"
+              title={filePaths ? `${target.label} (double-click its text in the app to edit it)` : "Double-click its text in the app to edit it"}
+            >
+              <span className="ip-chip-text">{chipLabel(target, filePaths)}</span>
+              <button type="button" className="ip-chip-x" aria-label="Clear selection" onClick={clearSelection}>
+                ×
+              </button>
+            </span>
+            {(libraryEntry || (api.createComponent && createLabel)) && (
+              <Menu label="More for this element" testId="chip-more" plain align="end" closeOnSelect triggerClass="ip-icon-btn" value={<Icon name="more" />}>
+                {libraryEntry && (
+                  <button
+                    type="button"
+                    className="ip-link-btn ip-show-in-library"
+                    onClick={() => {
+                      showLeft("library");
+                      setLibraryFocus((cur) => ({ name: libraryEntry.name, file: libraryEntry.file, n: (cur?.n ?? 0) + 1 }));
+                    }}
+                  >
+                    Show in library
+                  </button>
+                )}
+                {api.createComponent && createLabel && (
+                  <button type="button" className="ip-link-btn ip-create-component-btn" disabled={!canCreateComponent} onClick={openCreateComponent}>
+                    Create component…
+                  </button>
+                )}
+              </Menu>
+            )}
+          </div>
+        ) : (
+          <span className={`ip-chip ip-chip--empty${selectionLost ? " ip-chip--lost" : ""}`} data-testid="selection-chip">
+            {selectionLost ? SELECTION_LOST_HINT : "Click an element in your app"}
           </span>
         )}
-        {attached.length > 0 && (
-          <ul className="ip-thumbs" data-testid="composer-images" aria-label="Attached images">
-            {attached.map((img, i) => (
-              <li key={i} className="ip-thumb">
-                {img.src ? <img src={img.src} alt={img.name ?? `Attached image ${i + 1}`} /> : <span>?</span>}
+        <div className="ip-composer-card" data-running={pending || undefined}>
+          <PromptInput
+            ref={inputRef}
+            className="ip-input"
+            aria-label="Describe the change"
+            // Simple spells the selection plainly here too, the same as the element chip beside it ("Change Status pill").
+            placeholder={
+              multiOn
+                ? `Change ${multi.length} elements`
+                : target
+                  ? `Change ${!filePaths ? selectionName(target, false) : target.usageOf ? target.usageOf.component : `<${target.component}>`}`
+                  : "Describe the change…"
+            }
+            value={prompt}
+            // Perf: the field shows each key itself; the editor re-renders for the prompt in a transition (PromptInput.tsx).
+            onText={setPrompt}
+            onChange={(e) => {
+              historyAt.current = null;
+              syncMention(e.target.value, e.target.selectionStart);
+            }}
+            onSelect={(e) => syncMention(e.currentTarget.value, e.currentTarget.selectionStart)}
+            onBlur={() => setMention(null)}
+            onKeyDown={onPromptKey}
+            onPaste={onPromptPaste}
+            disabled={(!selection && !rerunOf && !hasDrawing) || (pending && !queueing)}
+            aria-autocomplete="list"
+            {...(mention && mentionItems.length
+              ? { "aria-controls": MENTION_LIST_ID, "aria-activedescendant": mentionOptionId(Math.min(mentionActive, mentionItems.length - 1)) }
+              : {})}
+          />
+          {mention && (!pending || queueing) && (
+            <MentionPopup
+              items={mentionItems}
+              active={Math.min(mentionActive, Math.max(0, mentionItems.length - 1))}
+              loading={!mentionTokens || !catalog}
+              onPick={pickMention}
+              onHover={setMentionActive}
+            />
+          )}
+          <Recipes
+            recipes={recipes}
+            prompt={prompt}
+            onPick={pickRecipe}
+            {...(saveRecipe ? { onSave: saveRecipe } : {})}
+            disabled={pending}
+            level={selection ? "element" : "screen"}
+          />
+          {directPlan && <DirectChip plan={directPlan} mac={mac} />}
+          {agentOnly && !directPlan && <AgentOnlyLabel why={agentOnly.why} />}
+          {hasDrawing && !rerunOf && (
+            <div className="ip-refining ip-draw-chip" data-testid="draw-chip" title="The marks and an annotated screenshot go with this prompt">
+              <span className="ip-refining-label">Drawing:</span> <span className="ip-refining-prompt">{drawingChip(draw.targets, draw.marks.length)}</span>
+              <button type="button" className="ip-chip-x" aria-label="Clear the drawing" onClick={draw.clear} disabled={pending}>
+                ×
+              </button>
+            </div>
+          )}
+          <div className="ip-attach">
+            {figmaLink && (
+              <span
+                className="ip-figma-chip"
+                data-testid="figma-chip"
+                title="The agent reads this frame through your project's Figma MCP server if one is set up, otherwise from an image of it you attach"
+              >
+                Figma frame {figmaLink.nodeId ?? figmaLink.fileKey}
+                {attached.length === 0 && <span className="ip-figma-hint"> · attach a PNG of it if your agent has no Figma MCP server</span>}
+              </span>
+            )}
+            {attached.length > 0 && (
+              <ul className="ip-thumbs" data-testid="composer-images" aria-label="Attached images">
+                {attached.map((img, i) => (
+                  <li key={i} className="ip-thumb">
+                    {img.src ? <img src={img.src} alt={img.name ?? `Attached image ${i + 1}`} /> : <span>?</span>}
+                    <button
+                      type="button"
+                      className="ip-thumb-x"
+                      aria-label={`Remove image ${i + 1}`}
+                      onClick={() => setAttached((a) => a.filter((_, j) => j !== i))}
+                      disabled={pending && !queueing}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              hidden
+              accept={IMAGE_TYPES.join(",")}
+              multiple
+              data-testid="image-picker"
+              onChange={(ev) => {
+                void attachFiles(imageFiles(ev.target.files));
+                ev.target.value = "";
+              }}
+            />
+            {imageNote && (
+              <span className="ip-attach-note" role="alert" data-testid="image-note">
+                {imageNote}
+              </span>
+            )}
+          </div>
+          {rerunOf && (
+            <div className="ip-refining" data-testid="rerun-chip" title="Submitting replaces that prompt's step">
+              <span className="ip-refining-label">Rerunning:</span> <span className="ip-refining-prompt">{rerunOf.prompt}</span>
+              {rerunOf.step !== undefined && <span className="ip-refining-count"> (replaces step {rerunOf.step})</span>}
+              <button
+                type="button"
+                className="ip-chip-x"
+                aria-label="Cancel rerun"
+                onClick={() => {
+                  setRerunOf(null);
+                  setPrompt("");
+                  setAttached([]);
+                }}
+                disabled={pending}
+              >
+                ×
+              </button>
+            </div>
+          )}
+          <div className="ip-promptrow">
+            {/* Ink v8: the rarer ways to ask live in one menu; the bar is chip, field, scope, ×3, send. */}
+            <Menu label="More ways to ask" testId="composer-more" plain align="end" triggerClass="ip-attach-btn" value={<Icon name="more" />}>
+              <div className="ip-composer-more">
                 <button
                   type="button"
-                  className="ip-thumb-x"
-                  aria-label={`Remove image ${i + 1}`}
-                  onClick={() => setAttached((a) => a.filter((_, j) => j !== i))}
-                  disabled={pending && !queueing}
+                  className="ip-live-pop-item"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={(!selection && !rerunOf) || (pending && !queueing) || attached.length >= MAX_IMAGES || optionCount > 1}
+                  title={optionCount > 1 ? "Reference images go with single edits" : "Attach a screenshot or mock (PNG, JPEG, WebP), or paste / drop one"}
                 >
-                  ×
+                  <Icon name="attach" />
+                  <span>Add an image</span>
                 </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <input
-          ref={fileRef}
-          type="file"
-          hidden
-          accept={IMAGE_TYPES.join(",")}
-          multiple
-          data-testid="image-picker"
-          onChange={(ev) => {
-            void attachFiles(imageFiles(ev.target.files));
-            ev.target.value = "";
-          }}
-        />
-        {imageNote && (
-          <span className="ip-attach-note" role="alert" data-testid="image-note">
-            {imageNote}
-          </span>
-        )}
-      </div>
-      {rerunOf && (
-        <div className="ip-refining" data-testid="rerun-chip" title="Submitting replaces that prompt's step">
-          <span className="ip-refining-label">Rerunning:</span>{" "}
-          <span className="ip-refining-prompt">{rerunOf.prompt}</span>
-          {rerunOf.step !== undefined && <span className="ip-refining-count"> (replaces step {rerunOf.step})</span>}
-          <button
-            type="button"
-            className="ip-chip-x"
-            aria-label="Cancel rerun"
-            onClick={() => {
-              setRerunOf(null);
-              setPrompt("");
-              setAttached([]);
-            }}
-            disabled={pending}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      <div className="ip-promptrow">
-        {/* Ink v8: the rarer ways to ask live in one menu; the bar is chip, field, scope, ×3, send. */}
-        <Menu label="More ways to ask" testId="composer-more" plain align="end" triggerClass="ip-attach-btn" value={<Icon name="more" />}>
-          <div className="ip-composer-more">
-        <button
-          type="button"
-          className="ip-live-pop-item"
-          onClick={() => fileRef.current?.click()}
-          disabled={(!selection && !rerunOf) || (pending && !queueing) || attached.length >= MAX_IMAGES || optionCount > 1}
-          title={optionCount > 1 ? "Reference images go with single edits" : "Attach a screenshot or mock (PNG, JPEG, WebP), or paste / drop one"}
-        >
-          <Icon name="attach" />
-          <span>Add an image</span>
-        </button>
-        <button
-          type="button"
-          className="ip-live-pop-item"
-          data-testid="mention-btn"
-          title="Mention a component or token (@)"
-          disabled={(!selection && !rerunOf) || (pending && !queueing)}
-          onClick={() => {
-            const el = inputRef.current;
-            const next = `${prompt}${prompt && !/\s$/.test(prompt) ? " " : ""}@`;
-            historyAt.current = null;
-            setPrompt(next);
-            el?.focus();
-            syncMention(next, next.length);
-          }}
-        >
-          <Icon name="mention" />
-          <span>Mention a component or token</span>
-        </button>
-        {api.addAsset && (
-          <button
-            type="button"
-            className="ip-live-pop-item"
-            data-testid="asset-pick"
-            onClick={() => assetPickRef.current?.click()}
-            disabled={pending}
-            title="Add an icon or image to your app's assets folder (or drop one on the canvas)"
-          >
-            <Icon name="image" />
-            <span>Add an asset to your app</span>
-          </button>
-        )}
-        {variantsClient.planEdit && !rerunOf && (
-          <label className="ip-review" title="The agent proposes a short plan and asks up to 3 questions before it edits anything">
-            <input
-              type="checkbox"
-              checked={planOn}
-              onChange={(e) => setPlanOn(e.target.checked)}
-              disabled={pending}
-              data-testid="plan-toggle"
-            />
-            Plan
-          </label>
-        )}
-        {optionCount > 1 && variantsClient.plan && !planOn && (
-          <label className="ip-review" title="Plan the directions, let you edit them, then create the options">
-            <input
-              type="checkbox"
-              checked={reviewFirst}
-              onChange={(e) => setReviewFirst(e.target.checked)}
-              disabled={pending}
-              data-testid="review-first"
-            />
-            Review first
-          </label>
-        )}
-        {variantsClient.previewComponent && previewNames.length > 0 && optionCount === 1 && (
-          <button
-            type="button"
-            className="ip-preview-btn"
-            data-testid="preview-component"
-            title="Run the change in a preview copy and see it across the component's usages before keeping it"
-            disabled={!canPreview}
-            onClick={() => void runPreview()}
-          >
-            Preview across usages
-          </button>
-        )}
+                <button
+                  type="button"
+                  className="ip-live-pop-item"
+                  data-testid="mention-btn"
+                  title="Mention a component or token (@)"
+                  disabled={(!selection && !rerunOf) || (pending && !queueing)}
+                  onClick={() => {
+                    const el = inputRef.current;
+                    const next = `${prompt}${prompt && !/\s$/.test(prompt) ? " " : ""}@`;
+                    historyAt.current = null;
+                    setPrompt(next);
+                    el?.focus();
+                    syncMention(next, next.length);
+                  }}
+                >
+                  <Icon name="mention" />
+                  <span>Mention a component or token</span>
+                </button>
+                {api.addAsset && (
+                  <button
+                    type="button"
+                    className="ip-live-pop-item"
+                    data-testid="asset-pick"
+                    onClick={() => assetPickRef.current?.click()}
+                    disabled={pending}
+                    title="Add an icon or image to your app's assets folder (or drop one on the canvas)"
+                  >
+                    <Icon name="image" />
+                    <span>Add an asset to your app</span>
+                  </button>
+                )}
+                {variantsClient.planEdit && !rerunOf && (
+                  <label className="ip-review" title="The agent proposes a short plan and asks up to 3 questions before it edits anything">
+                    <input type="checkbox" checked={planOn} onChange={(e) => setPlanOn(e.target.checked)} disabled={pending} data-testid="plan-toggle" />
+                    Plan
+                  </label>
+                )}
+                {optionCount > 1 && variantsClient.plan && !planOn && (
+                  <label className="ip-review" title="Plan the directions, let you edit them, then create the options">
+                    <input
+                      type="checkbox"
+                      checked={reviewFirst}
+                      onChange={(e) => setReviewFirst(e.target.checked)}
+                      disabled={pending}
+                      data-testid="review-first"
+                    />
+                    Review first
+                  </label>
+                )}
+                {variantsClient.previewComponent && previewNames.length > 0 && optionCount === 1 && (
+                  <button
+                    type="button"
+                    className="ip-preview-btn"
+                    data-testid="preview-component"
+                    title="Run the change in a preview copy and see it across the component's usages before keeping it"
+                    disabled={!canPreview}
+                    onClick={() => void runPreview()}
+                  >
+                    Preview across usages
+                  </button>
+                )}
+              </div>
+            </Menu>
+            <RefSlot slot={controlsMenuRef} />
+            <button
+              type="button"
+              className="ip-x3"
+              data-testid="options-x3"
+              aria-label="3 options"
+              aria-pressed={optionCount > 1}
+              data-value={optionCount}
+              title={
+                multiBlocked
+                  ? multiBlocked
+                  : promptOptions
+                    ? `Set by your prompt: ${optionCount} options`
+                    : "Ask for 3 options instead of one edit (Shift+Enter)"
+              }
+              onClick={() => setOptions(optionCount > 1 ? 1 : 3)}
+              disabled={pending || promptOptions !== undefined || !!multiBlocked}
+            >
+              ×{optionCount > 1 ? optionCount : 3}
+            </button>
+            <button type="submit" className="ip-submit ip-send" disabled={!canSubmit} title={stressText ? STRESS_TEXT_REASON : undefined}>
+              <Icon name="send" />
+              <span className="ip-sr-only">
+                {pending
+                  ? variantsRunning
+                    ? "Creating…"
+                    : queueing && prompt.trim()
+                      ? "Queue"
+                      : "Editing…"
+                  : planOn && variantsClient.planEdit && !rerunOf
+                    ? "Plan"
+                    : optionCount > 1
+                      ? reviewFirst && variantsClient.plan
+                        ? `Plan ${optionCount}`
+                        : `Create ${optionCount}`
+                      : "Apply"}
+              </span>
+            </button>
           </div>
-        </Menu>
-        <RefSlot slot={controlsMenuRef} />
-        <button
-          type="button"
-          className="ip-x3"
-          data-testid="options-x3"
-          aria-label="3 options"
-          aria-pressed={optionCount > 1}
-          data-value={optionCount}
-          title={multiBlocked ? multiBlocked : promptOptions ? `Set by your prompt: ${optionCount} options` : "Ask for 3 options instead of one edit (Shift+Enter)"}
-          onClick={() => setOptions(optionCount > 1 ? 1 : 3)}
-          disabled={pending || promptOptions !== undefined || !!multiBlocked}
-        >
-          ×{optionCount > 1 ? optionCount : 3}
-        </button>
-        <button type="submit" className="ip-submit ip-send" disabled={!canSubmit} title={stressText ? STRESS_TEXT_REASON : undefined}>
-          <Icon name="send" />
-          <span className="ip-sr-only">
-          {pending
-            ? variantsRunning
-              ? "Creating…"
-              : queueing && prompt.trim()
-                ? "Queue"
-                : "Editing…"
-            : planOn && variantsClient.planEdit && !rerunOf
-              ? "Plan"
-              : optionCount > 1
-              ? reviewFirst && variantsClient.plan
-                ? `Plan ${optionCount}`
-                : `Create ${optionCount}`
-              : "Apply"}
-          </span>
-        </button>
-      </div>
-      </div>
-      {planHint && (
-        <div className="ip-plan-hint" role="status" data-testid="plan-suggest">
-          <span>{planHint}: let the agent plan it and ask first?</span>{" "}
-          <button type="button" className="ip-link-btn" onClick={() => setPlanOn(true)}>
-            Plan first
-          </button>
         </div>
+        {planHint && (
+          <div className="ip-plan-hint" role="status" data-testid="plan-suggest">
+            <span>{planHint}: let the agent plan it and ask first?</span>{" "}
+            <button type="button" className="ip-link-btn" onClick={() => setPlanOn(true)}>
+              Plan first
+            </button>
+          </div>
+        )}
+        {chain.length > 0 && (
+          <div className="ip-refining" data-testid="refining-chip" title="Your next prompt builds on this session's earlier edits">
+            <span className="ip-refining-label">Refining:</span> <span className="ip-refining-prompt">{chain[chain.length - 1]}</span>
+            {chain.length > 1 && <span className="ip-refining-count"> (+{chain.length - 1} earlier)</span>}
+            <button
+              type="button"
+              className="ip-chip-x"
+              aria-label="Start fresh"
+              title="Start fresh: the next prompt won't build on earlier edits"
+              onClick={() => setChain([])}
+              disabled={pending}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        {textSource && !textChoice && (
+          <div className="ip-text-note" data-testid="text-source">
+            <span className="ip-text-note-msg">
+              {"agent" in textSource ? (
+                <>
+                  <strong>Agent edit:</strong> {textSource.agent}
+                </>
+              ) : (
+                <>
+                  Editing text in <code>{textWhere(textSource.info)}</code>
+                  {textSource.info.via ? ` (${textSource.info.via})` : ""}
+                  {textSource.count > 1 ? ` · used by ${textSource.count} elements` : ""}
+                </>
+              )}
+            </span>
+          </div>
+        )}
+        {textChoice && (
+          <div className="ip-text-note" role="group" aria-label="Change shared text" data-testid="text-choice">
+            <span className="ip-text-note-msg">
+              "{textChoice.before}" is shared
+              {textSource && !("agent" in textSource) ? (
+                <>
+                  {" "}
+                  (<code>{textWhere(textSource.info)}</code>)
+                </>
+              ) : null}
+              . Change it to "{textChoice.text}":
+            </span>
+            <button type="button" onClick={textThisOne} disabled={pending || !target}>
+              This one only
+            </button>
+            <button type="button" onClick={textEverywhere} disabled={pending}>
+              Everywhere ({textSource?.count ?? 2})
+            </button>
+            <button type="button" className="ip-chip-x" aria-label="Cancel" onClick={textCancelChoice}>
+              ×
+            </button>
+          </div>
+        )}
+        {textNote && (
+          <div className="ip-text-note" role="status" data-testid="text-note">
+            <span className="ip-text-note-msg">{textNote.message}</span>{" "}
+            <button type="button" data-testid="text-note-prompt" onClick={textToPrompt} disabled={!selection || pending}>
+              Use the prompt
+            </button>
+            <button type="button" className="ip-chip-x" aria-label="Dismiss" onClick={() => setTextNote(null)}>
+              ×
+            </button>
+          </div>
+        )}
+      </form>
+      {editPlan && (
+        <EditPlanSheet
+          key={`${editPlan.prompt}|${editPlan.plan.steps.join("|")}`}
+          prompt={editPlan.prompt}
+          plan={editPlan.plan}
+          n={editPlan.n}
+          maxOptions={multiBlocked ? 1 : MAX_OPTIONS}
+          busy={pending}
+          onRun={(plan, n) => void runEditPlan(plan, n)}
+          onCancel={() => setEditPlan(null)}
+        />
       )}
-      {chain.length > 0 && (
-        <div
-          className="ip-refining"
-          data-testid="refining-chip"
-          title="Your next prompt builds on this session's earlier edits"
-        >
-          <span className="ip-refining-label">Refining:</span>{" "}
-          <span className="ip-refining-prompt">{chain[chain.length - 1]}</span>
-          {chain.length > 1 && <span className="ip-refining-count"> (+{chain.length - 1} earlier)</span>}
-          <button
-            type="button"
-            className="ip-chip-x"
-            aria-label="Start fresh"
-            title="Start fresh: the next prompt won't build on earlier edits"
-            onClick={() => setChain([])}
-            disabled={pending}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      {textSource && !textChoice && (
-        <div className="ip-text-note" data-testid="text-source">
-          <span className="ip-text-note-msg">
-            {"agent" in textSource ? (
-              <>
-                <strong>Agent edit:</strong> {textSource.agent}
-              </>
-            ) : (
-              <>
-                Editing text in <code>{textWhere(textSource.info)}</code>
-                {textSource.info.via ? ` (${textSource.info.via})` : ""}
-                {textSource.count > 1 ? ` · used by ${textSource.count} elements` : ""}
-              </>
-            )}
-          </span>
-        </div>
-      )}
-      {textChoice && (
-        <div className="ip-text-note" role="group" aria-label="Change shared text" data-testid="text-choice">
-          <span className="ip-text-note-msg">
-            "{textChoice.before}" is shared
-            {textSource && !("agent" in textSource) ? (
-              <>
-                {" "}
-                (<code>{textWhere(textSource.info)}</code>)
-              </>
-            ) : null}
-            . Change it to "{textChoice.text}":
-          </span>
-          <button type="button" onClick={textThisOne} disabled={pending || !target}>
-            This one only
-          </button>
-          <button type="button" onClick={textEverywhere} disabled={pending}>
-            Everywhere ({textSource?.count ?? 2})
-          </button>
-          <button type="button" className="ip-chip-x" aria-label="Cancel" onClick={textCancelChoice}>
-            ×
-          </button>
-        </div>
-      )}
-      {textNote && (
-        <div className="ip-text-note" role="status" data-testid="text-note">
-          <span className="ip-text-note-msg">{textNote.message}</span>{" "}
-          <button type="button" data-testid="text-note-prompt" onClick={textToPrompt} disabled={!selection || pending}>
-            Use the prompt
-          </button>
-          <button type="button" className="ip-chip-x" aria-label="Dismiss" onClick={() => setTextNote(null)}>
-            ×
-          </button>
-        </div>
-      )}
-    </form>
-    {editPlan && (
-      <EditPlanSheet
-        key={`${editPlan.prompt}|${editPlan.plan.steps.join("|")}`}
-        prompt={editPlan.prompt}
-        plan={editPlan.plan}
-        n={editPlan.n}
-        maxOptions={multiBlocked ? 1 : MAX_OPTIONS}
-        busy={pending}
-        onRun={(plan, n) => void runEditPlan(plan, n)}
-        onCancel={() => setEditPlan(null)}
-      />
-    )}
     </>
   );
   // The dock's Ask tray (DockAsk.tsx): the omnibar's Ask options over the dock while you write in the composer. On
@@ -3350,7 +3556,9 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       target={board.kind === "pending" || board.kind === "ready" ? (board.target ?? null) : null}
       prompt={board.kind === "pending" || board.kind === "ready" ? (board.prompt ?? null) : null}
       // While More like this runs, the options it replaces are being written again.
-      options={moreRun && board.kind === "ready" ? optionFrames.map((o, i) => (moreRun.ids.includes(board.variants[i]!.id) ? { ...o, url: null } : o)) : optionFrames}
+      options={
+        moreRun && board.kind === "ready" ? optionFrames.map((o, i) => (moreRun.ids.includes(board.variants[i]!.id) ? { ...o, url: null } : o)) : optionFrames
+      }
       {...(optionsView && onOptionsView ? { view: optionsView, onView: onOptionsView } : {})}
       busy={keeping || !!moreRun}
       note={optionsNote}
@@ -3386,7 +3594,10 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
    * context fields have one owner each (a second one throws here), so their merge doesn't depend on it.
    */
   // Try the loop (Ink v8): each step ticks when it really happens.
-  const tourSelected = !!selection, tourEdited = edit.kind === "done", tourOptions = board.kind === "ready", tourDesign = mode === "design";
+  const tourSelected = !!selection,
+    tourEdited = edit.kind === "done",
+    tourOptions = board.kind === "ready",
+    tourDesign = mode === "design";
   const tourNoted = notes.length > 0;
   useEffect(() => {
     if (tourSelected) tour.tick("select");
@@ -3488,76 +3699,167 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       notices={notices}
       topBar={
         <>
-        <ViewSlice select={(s) => s.activityOpen}>{(activityOpen) => (
-        <TopBar
-          activityOpen={activityOpen}
-          onCanvas={onCanvas} sessionName={session?.name ?? null} appUrl={appUrl} setup={setup}
-          onSessions={api.sessionCards && api.sessionAction ? () => setSessionsOpen(true) : undefined}
-          componentView={!!componentView}
-          route={route} canBack={canBack(nav)} canForward={canForward(nav)} onBack={goBack} onForward={goForward} onPages={() => showLeft("pages")}
-          selectionLabel={selectionLabel} edited={edited}
-          project={projectName}
-          changeCount={session?.cur ?? 0}
-          history={historyCtl}
-          boardReady={board.kind === "ready"} canHandoffSession={canHandoffSession} onHandOff={handOff}
-          settings={settingsUi.gear}
-          onPalette={() => setOverlayUi("palette")} onShortcuts={() => setOverlayUi("cheatsheet")}
-          onActivity={() => setActivityOpen((o) => !o)}
-          share={
-            <>
-              <People people={presenceUi.people} route={componentView ? null : route} onFollow={(r, p) => { openRoute(r); setUndoNote(`On ${p.name}\u2019s screen: ${r}`); }} />
-              <SendToEngineers api={api} />
-              <ShareMenu api={api} />
-            </>
-          }
-          failure={failed ? { failure: failed.failure, busy: pending || historyBusy, onRetry: () => retry(failed.retry), onDismiss: agentFailure.clear } : undefined}
-        />
-        )}</ViewSlice>
-        <AgentFailureBanner shown={failed} busy={pending || historyBusy} onRetry={() => failed && retry(failed.retry)} onClose={agentFailure.closeBanner} after={composerField} />
+          <ViewSlice select={(s) => s.activityOpen}>
+            {(activityOpen) => (
+              <TopBar
+                activityOpen={activityOpen}
+                onCanvas={onCanvas}
+                sessionName={session?.name ?? null}
+                appUrl={appUrl}
+                setup={setup}
+                onSessions={api.sessionCards && api.sessionAction ? () => setSessionsOpen(true) : undefined}
+                componentView={!!componentView}
+                route={route}
+                canBack={canBack(nav)}
+                canForward={canForward(nav)}
+                onBack={goBack}
+                onForward={goForward}
+                onPages={() => showLeft("pages")}
+                selectionLabel={selectionLabel}
+                edited={edited}
+                project={projectName}
+                changeCount={session?.cur ?? 0}
+                history={historyCtl}
+                boardReady={board.kind === "ready"}
+                canHandoffSession={canHandoffSession}
+                onHandOff={handOff}
+                settings={settingsUi.gear}
+                onPalette={() => setOverlayUi("palette")}
+                onShortcuts={() => setOverlayUi("cheatsheet")}
+                onActivity={() => setActivityOpen((o) => !o)}
+                share={
+                  <>
+                    <People
+                      people={presenceUi.people}
+                      route={componentView ? null : route}
+                      onFollow={(r, p) => {
+                        openRoute(r);
+                        setUndoNote(`On ${p.name}\u2019s screen: ${r}`);
+                      }}
+                    />
+                    <SendToEngineers api={api} />
+                    <ShareMenu api={api} />
+                  </>
+                }
+                failure={
+                  failed
+                    ? { failure: failed.failure, busy: pending || historyBusy, onRetry: () => retry(failed.retry), onDismiss: agentFailure.clear }
+                    : undefined
+                }
+              />
+            )}
+          </ViewSlice>
+          <AgentFailureBanner
+            shown={failed}
+            busy={pending || historyBusy}
+            onRetry={() => failed && retry(failed.retry)}
+            onClose={agentFailure.closeBanner}
+            after={composerField}
+          />
         </>
       }
       left={
         <LeftPanel
           footer={leftFooter}
-          api={api}          appUrl={appUrl} hasSelection={!!selection} componentView={componentView} onShowComponent={showComponent}
-          loadComponents={loadComponents} loadComponent={loadComponent} onSelectSite={selectSite} missingSite={missingSite}
-          loadTokens={loadTokens} onPickToken={pickToken} tokenFocus={tokenFocus} onWhereUsed={whereUsed} tokenUsage={tokenUsage}
-          onSelectTokenUses={selectTokenUses} loadTokenRefs={loadTokenRefs} previewToken={previewToken} keepToken={keepToken}
-          planTokenRename={planTokenRename} renameToken={renameToken} addToken={addToken} libraryFocus={libraryFocus}
+          api={api}
+          appUrl={appUrl}
+          hasSelection={!!selection}
+          componentView={componentView}
+          onShowComponent={showComponent}
+          loadComponents={loadComponents}
+          loadComponent={loadComponent}
+          onSelectSite={selectSite}
+          missingSite={missingSite}
+          loadTokens={loadTokens}
+          onPickToken={pickToken}
+          tokenFocus={tokenFocus}
+          onWhereUsed={whereUsed}
+          tokenUsage={tokenUsage}
+          onSelectTokenUses={selectTokenUses}
+          loadTokenRefs={loadTokenRefs}
+          previewToken={previewToken}
+          keepToken={keepToken}
+          planTokenRename={planTokenRename}
+          renameToken={renameToken}
+          addToken={addToken}
+          libraryFocus={libraryFocus}
           onLibraryToken={(name) => {
             showLeft("components");
             setTokenFocus((cur) => ({ name, n: (cur?.n ?? 0) + 1 }));
           }}
-          onInsert={beginInsert} inserting={inserting?.name ?? null} onAddVariant={addVariant} {...(onAddToCanvas ? { onAddToCanvas } : {})}
-          layerTree={layerTree} selectedNode={selectedNode} selectedNodes={selectedNodes} onSelectNode={selectNode} onHoverNode={hoverNode}
-          findRequest={findRequest} layersHidden={layersHidden} onMoveLayer={(msg) => reorderRef.current(msg)}
-          onToggleHidden={toggleNodeHidden} onSelectMatching={() => void selectMatching()}
-          routes={routes} visited={visited} route={route} onOpenRoute={openRoute} onReplaceText={() => setReplaceOpen(true)}
-          checkCount={ticketDraft.checkItems?.length ?? null} onOpenCheck={openScreenCheck}
+          onInsert={beginInsert}
+          inserting={inserting?.name ?? null}
+          onAddVariant={addVariant}
+          {...(onAddToCanvas ? { onAddToCanvas } : {})}
+          layerTree={layerTree}
+          selectedNode={selectedNode}
+          selectedNodes={selectedNodes}
+          onSelectNode={selectNode}
+          onHoverNode={hoverNode}
+          findRequest={findRequest}
+          layersHidden={layersHidden}
+          onMoveLayer={(msg) => reorderRef.current(msg)}
+          onToggleHidden={toggleNodeHidden}
+          onSelectMatching={() => void selectMatching()}
+          routes={routes}
+          visited={visited}
+          route={route}
+          onOpenRoute={openRoute}
+          onReplaceText={() => setReplaceOpen(true)}
+          checkCount={ticketDraft.checkItems?.length ?? null}
+          onOpenCheck={openScreenCheck}
         />
       }
       center={
         <CanvasArea
           activity={
-            <ViewSlice select={(s) => s.activityOpen}>{(open) =>
-              open ? (
-                <Activity
-                  entries={thread.entries}
-                  agent={setup?.agent || "agent"}
-                  onClose={() => setActivityOpen(false)}
-                  onSend={(text) => void submitPrompt({ text, count: 1 })}
-                  blocked={target ? null : "Select an element in your app first"}
-                />
-              ) : null
-            }</ViewSlice>
+            <ViewSlice select={(s) => s.activityOpen}>
+              {(open) =>
+                open ? (
+                  <Activity
+                    entries={thread.entries}
+                    agent={setup?.agent || "agent"}
+                    onClose={() => setActivityOpen(false)}
+                    onSend={(text) => void submitPrompt({ text, count: 1 })}
+                    blocked={target ? null : "Select an element in your app first"}
+                  />
+                ) : null
+              }
+            </ViewSlice>
           }
-          composer={composer} undoRedo={<UndoRedo history={historyCtl} />} strips={<>{runStrip}{controlsUi.strip}{dockAsk}</>}
-          api={api} variantsClient={boardClient} appUrl={appUrl} appOrigin={appOrigin} route={route} routeField={routeField}
-          dataStates={dataStates} dataState={dataState} onDataState={chooseDataState} designCheck={designCheck}
-          frameTickets={<TicketChips tickets={ticketsOnRoute(tickets.list, route)} />} onCheckItems={setCheckItems} checkOpenRequest={checkOpenRequest}
-          hasBoard={board.kind !== "none"} boardCount={boardCount} onToggleBoard={() => setView((v) => (v === "board" ? "app" : "board"))}
-          send={send} broadcast={broadcast} busy={pending}
-          board={board} boardShown={boardShown} originalUrl={originalUrl} onPlanCancel={closeBoard} onPicked={pickedOption}
+          composer={composer}
+          undoRedo={<UndoRedo history={historyCtl} />}
+          strips={
+            <>
+              {runStrip}
+              {controlsUi.strip}
+              {dockAsk}
+            </>
+          }
+          api={api}
+          variantsClient={boardClient}
+          appUrl={appUrl}
+          appOrigin={appOrigin}
+          route={route}
+          routeField={routeField}
+          dataStates={dataStates}
+          dataState={dataState}
+          onDataState={chooseDataState}
+          designCheck={designCheck}
+          frameTickets={<TicketChips tickets={ticketsOnRoute(tickets.list, route)} />}
+          onCheckItems={setCheckItems}
+          checkOpenRequest={checkOpenRequest}
+          hasBoard={board.kind !== "none"}
+          boardCount={boardCount}
+          onToggleBoard={() => setView((v) => (v === "board" ? "app" : "board"))}
+          send={send}
+          broadcast={broadcast}
+          busy={pending}
+          board={board}
+          boardShown={boardShown}
+          originalUrl={originalUrl}
+          onPlanCancel={closeBoard}
+          onPicked={pickedOption}
           onPlanCreate={(directions) => {
             if (board.kind !== "plan") return;
             void runVariants(board.sel, board.prompt, directions.length, directions, {
@@ -3566,129 +3868,335 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
               ...(board.beforeA11y ? { beforeA11y: board.beforeA11y } : {}),
             });
           }}
-          mode={mode} onMode={chooseMode} notesApi={notesApi} noteTool={noteTool} noteToolOn={noteToolOn} onNoteTool={toggleNoteTool}
+          mode={mode}
+          onMode={chooseMode}
+          notesApi={notesApi}
+          noteTool={noteTool}
+          noteToolOn={noteToolOn}
+          onNoteTool={toggleNoteTool}
           {...(onCanvasAction ? { onFrameTool: () => onCanvasAction("draft"), onStickyTool: () => onCanvasAction("note") } : {})}
           onInsertTool={() => showLeft("library")}
-          eyedropper={eyedropper} onEyedropper={toggleEyedropper} draw={draw} canDraw={canDraw} focusOrder={focusOrder} onFocusOrder={toggleFocusOrder}
-          auditOpen={auditOpen} onAudit={setAuditOpen} stressOpen={stressOpen} stressModes={stressModes} onStress={toggleStress} onStressModes={setStress}
-          landKey={landKey} viewport={viewport} onViewport={(v: typeof viewport) => { setZoomAuto(false); setZoom(100); setViewport(v); if (hosted) onHostViewport?.(v); }} zoom={hosted && hostZoom ? hostZoom : zoom} onZoom={(z: number) => { setZoomAuto(false); setZoom(z); if (hosted) onHostZoom?.(z); }} {...(focused && !hosted ? { autoFit: setZoom } : {})} {...(hosted && host ? { host } : {})} {...(onHostSrc && !host && !bpOn ? { awaitingHost: true } : {})} {...(initialPick ? { pickLetter: initialPick } : {})} {...(focused && onCanvas ? { onExitFocus: onCanvas, focusLabel } : {})} {...(hosted && onFull ? { full, onFull } : {})} bpOn={bpOn} onBpOn={setBpOn} grid={grid} onGrid={chooseGrid}
-          compareOn={compareOn} compareBlocked={compareBlocked} onCompare={toggleCompare} mockOverlay={mockOverlay}
-          themes={themeChoices} theme={theme} onTheme={forceTheme} selection={selection}
+          eyedropper={eyedropper}
+          onEyedropper={toggleEyedropper}
+          draw={draw}
+          canDraw={canDraw}
+          focusOrder={focusOrder}
+          onFocusOrder={toggleFocusOrder}
+          auditOpen={auditOpen}
+          onAudit={setAuditOpen}
+          stressOpen={stressOpen}
+          stressModes={stressModes}
+          onStress={toggleStress}
+          onStressModes={setStress}
+          {...(land ? { land } : {})}
+          viewport={viewport}
+          onViewport={(v: typeof viewport) => {
+            setZoomAuto(false);
+            setZoom(100);
+            setViewport(v);
+            if (hosted) onHostViewport?.(v);
+          }}
+          zoom={hosted && hostZoom ? hostZoom : zoom}
+          onZoom={(z: number) => {
+            setZoomAuto(false);
+            setZoom(z);
+            if (hosted) onHostZoom?.(z);
+          }}
+          {...(focused && !hosted ? { autoFit: setZoom } : {})}
+          {...(hosted && host ? { host } : {})}
+          {...(onHostSrc && !host && !bpOn ? { awaitingHost: true } : {})}
+          {...(initialPick ? { pickLetter: initialPick } : {})}
+          {...(focused && onCanvas ? { onExitFocus: onCanvas, focusLabel } : {})}
+          {...(hosted && onFull ? { full, onFull } : {})}
+          bpOn={bpOn}
+          onBpOn={setBpOn}
+          grid={grid}
+          onGrid={chooseGrid}
+          compareOn={compareOn}
+          compareBlocked={compareBlocked}
+          onCompare={toggleCompare}
+          mockOverlay={mockOverlay}
+          themes={themeChoices}
+          theme={theme}
+          onTheme={forceTheme}
+          selection={selection}
           eyedropperTarget={selection ? siteLabel(selection) + (multiOn ? ` +${multi.length - 1} more` : "") : null}
-          loadTokens={inspectorTokens} onEyedropperPick={takeEyedropperPick} onCloseEyedropper={() => setEyedropper(false)}
-          onShowInspector={() => showRight("inspector")} onAuditFix={applyAuditFix}
-          swapOpen={swapOpen} swapTarget={swapTarget} catalog={catalog} onCloseSwap={() => setSwapOpen(false)} onSwapped={selectInserted}
-          exportOpen={exportOpen} onCloseExport={() => setExportOpen(null)} iframeRef={iframeRef}
-          imageOpen={imageOpen} imageTarget={imageTarget} onCloseImage={() => setImageOpen(false)} iconPicker={iconSwap.picker}
-          contrastOpen={contrastOpen} onCloseContrast={() => setContrastOpen(false)} onWhereUsed={whereUsed} tokenUsage={tokenUsage}
-          replaceOpen={replaceOpen} onCloseReplace={() => setReplaceOpen(false)} onLanded={landEdit}
-          compareMain={compareMain} compareView={compareView} onCompareView={setCompareView} compareOpacity={compareOpacity}
-          onCompareOpacity={setCompareOpacity} compareDiff={compareDiff} onCompareDiff={setCompareDiff}
-          inserting={inserting} onCancelInsert={cancelInsert} componentView={componentView} onLeaveComponentView={() => setComponentView(null)}
-          requests={requests} onStopRequests={() => chooseRequestHold(null)}
-          layerTree={layerTree} selectedNode={selectedNode} onSelectNode={selectNode} assetSheet={assetSheet}
-          fileDrag={fileDrag} onCanvasDrop={onCanvasDrop} canvasUrl={canvasUrl} frameUrl={frameUrl} breakpoints={breakpoints}
-          onBreakpointWidth={setBreakpointWidth} setFrame={setFrame} activeFrame={activeFrame} sessionWindow={sessionWindow}
-          peekLayer={peek.on && "src" in peekTarget && singleCanvas ? <PeekLayer shot={peekTarget} frameStyle={hosted && host ? { width: `${host.w}px`, height: `${host.h}px` } : frameLayout(viewport, zoom).frame} sessionWindow={sessionWindow} sessionOrigin={appOrigin} crop={!!selection} /> : null}
+          loadTokens={inspectorTokens}
+          onEyedropperPick={takeEyedropperPick}
+          onCloseEyedropper={() => setEyedropper(false)}
+          onShowInspector={() => showRight("inspector")}
+          onAuditFix={applyAuditFix}
+          swapOpen={swapOpen}
+          swapTarget={swapTarget}
+          catalog={catalog}
+          onCloseSwap={() => setSwapOpen(false)}
+          onSwapped={selectInserted}
+          exportOpen={exportOpen}
+          onCloseExport={() => setExportOpen(null)}
+          iframeRef={iframeRef}
+          imageOpen={imageOpen}
+          imageTarget={imageTarget}
+          onCloseImage={() => setImageOpen(false)}
+          iconPicker={iconSwap.picker}
+          contrastOpen={contrastOpen}
+          onCloseContrast={() => setContrastOpen(false)}
+          onWhereUsed={whereUsed}
+          tokenUsage={tokenUsage}
+          replaceOpen={replaceOpen}
+          onCloseReplace={() => setReplaceOpen(false)}
+          onLanded={landEdit}
+          compareMain={compareMain}
+          compareView={compareView}
+          onCompareView={setCompareView}
+          compareOpacity={compareOpacity}
+          onCompareOpacity={setCompareOpacity}
+          compareDiff={compareDiff}
+          onCompareDiff={setCompareDiff}
+          inserting={inserting}
+          onCancelInsert={cancelInsert}
+          componentView={componentView}
+          onLeaveComponentView={() => setComponentView(null)}
+          requests={requests}
+          onStopRequests={() => chooseRequestHold(null)}
+          layerTree={layerTree}
+          selectedNode={selectedNode}
+          onSelectNode={selectNode}
+          assetSheet={assetSheet}
+          fileDrag={fileDrag}
+          onCanvasDrop={onCanvasDrop}
+          canvasUrl={canvasUrl}
+          frameUrl={frameUrl}
+          breakpoints={breakpoints}
+          onBreakpointWidth={setBreakpointWidth}
+          setFrame={setFrame}
+          activeFrame={activeFrame}
+          sessionWindow={sessionWindow}
+          peekLayer={
+            peek.on && "src" in peekTarget && singleCanvas ? (
+              <PeekLayer
+                shot={peekTarget}
+                frameStyle={hosted && host ? { width: `${host.w}px`, height: `${host.h}px` } : frameLayout(viewport, zoom).frame}
+                sessionWindow={sessionWindow}
+                sessionOrigin={appOrigin}
+                crop={!!selection}
+              />
+            ) : null
+          }
           elementBar={
             // The element bar (in-place editing): the Design tab's options next to the selection, applied at once.
             // An open menu hides it; only this reads the menu (#15).
             selection && singleCanvas && !componentView ? (
-              <ViewSlice select={(s) => s.menu !== null}>{(menuShown) => (
-              <ElementBar
-                selection={selection} computed={inspectedStyle} zoom={hosted ? 100 : zoom} loadTokens={inspectorTokens} busy={pending}
-                hidden={pending || multiOn || mode === "off" || noteTool || draw.on || menuShown || peek.on || selectionLost || !!inserting || !!textSource}
-                onPick={(c) => {
-                  setInspected(c.prop, c);
-                  setApplySoon((n) => n + 1);
-                }}
-                onSelectParent={() => send({ type: "inspa:navigate", version: PROTOCOL_VERSION, to: "parent" })} composer={inputRef} sessionWindow={sessionWindow} sessionOrigin={appOrigin}
-                {...(api.readText && api.editText ? { onEditText: () => send({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src: selection.src }) } : {})}
-                {...(canReplaceImage ? { onReplaceImage: () => setImageOpen(true) } : {})}
-                {...(readProps && api.editProp && scope === "instance" ? { props: { loadDetail: loadComponent, readProps, onSet: setProp, version: `${propsVersion}:${session?.cur ?? 0}` } } : {})}
-                {...(selection.usage ? { onGoToComponent: showComponent, editComponent: { on: scope === "component", toggle: () => setScope(scope === "component" ? "instance" : "component") } } : {})}
-                onCommand={(cmd) => void runShortcutHandler(shortcutHandlers, cmd)} locked={controlsUi.selectionLocked}
-                {...(canCreateComponent ? { onMakeComponent: openCreateComponent } : {})}
-              />
-              )}</ViewSlice>
+              <ViewSlice select={(s) => s.menu !== null}>
+                {(menuShown) => (
+                  <ElementBar
+                    selection={selection}
+                    computed={inspectedStyle}
+                    zoom={hosted ? 100 : zoom}
+                    loadTokens={inspectorTokens}
+                    busy={pending}
+                    hidden={pending || multiOn || mode === "off" || noteTool || draw.on || menuShown || peek.on || selectionLost || !!inserting || !!textSource}
+                    onPick={(c) => {
+                      setInspected(c.prop, c);
+                      setApplySoon((n) => n + 1);
+                    }}
+                    onSelectParent={() => send({ type: "inspa:navigate", version: PROTOCOL_VERSION, to: "parent" })}
+                    composer={inputRef}
+                    sessionWindow={sessionWindow}
+                    sessionOrigin={appOrigin}
+                    {...(api.readText && api.editText
+                      ? { onEditText: () => send({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src: selection.src }) }
+                      : {})}
+                    {...(canReplaceImage ? { onReplaceImage: () => setImageOpen(true) } : {})}
+                    {...(readProps && api.editProp && scope === "instance"
+                      ? { props: { loadDetail: loadComponent, readProps, onSet: setProp, version: `${propsVersion}:${session?.cur ?? 0}` } }
+                      : {})}
+                    {...(selection.usage
+                      ? {
+                          onGoToComponent: showComponent,
+                          editComponent: { on: scope === "component", toggle: () => setScope(scope === "component" ? "instance" : "component") },
+                        }
+                      : {})}
+                    onCommand={(cmd) => void runShortcutHandler(shortcutHandlers, cmd)}
+                    locked={controlsUi.selectionLocked}
+                    {...(canCreateComponent ? { onMakeComponent: openCreateComponent } : {})}
+                  />
+                )}
+              </ViewSlice>
             ) : null
           }
-          pendingDesign={pendingDesign} onApplyDesign={() => void applyDesign()} onDiscardDesign={discardDesign}
-          structureNote={structureNote} onDismissStructureNote={() => setStructureNote(null)}
-          moveNote={moveNote} onMoveToPrompt={moveToPrompt} onDismissMoveNote={() => setMoveNote(null)}
+          pendingDesign={pendingDesign}
+          onApplyDesign={() => void applyDesign()}
+          onDiscardDesign={discardDesign}
+          structureNote={structureNote}
+          onDismissStructureNote={() => setStructureNote(null)}
+          moveNote={moveNote}
+          onMoveToPrompt={moveToPrompt}
+          onDismissMoveNote={() => setMoveNote(null)}
         />
       }
       right={
         <RightPanel
-          api={api}          edit={edit} undoNote={undoNote} variantsRunning={variantsRunning} thread={threadView} changeDetail={changeDetail} {...(changeShots ? { changeShots } : {})}
-          appUrl={appUrl} appOrigin={appOrigin} send={send} routeField={routeField} busy={pending} historyBusy={historyBusy}
-          session={session} selection={selection} multi={multi} componentView={componentView} scopeChoice={selectionHead} scope={scope} uses={uses}
-          protoSlug={protoSlug} loadPrototypes={loadPrototypesForHandoff} onLink={linkTo}
-          readProps={readProps} loadComponent={loadComponent} loadTokens={inspectorTokens} onSetProp={setProp} {...(api.detachInstance ? { onDetach: () => void detachNow() } : {})} propsVersion={propsVersion}
+          api={api}
+          edit={edit}
+          undoNote={undoNote}
+          variantsRunning={variantsRunning}
+          thread={threadView}
+          changeDetail={changeDetail}
+          {...(changeShots ? { changeShots } : {})}
+          appUrl={appUrl}
+          appOrigin={appOrigin}
+          send={send}
+          routeField={routeField}
+          busy={pending}
+          historyBusy={historyBusy}
+          session={session}
+          selection={selection}
+          multi={multi}
+          componentView={componentView}
+          scopeChoice={selectionHead}
+          scope={scope}
+          uses={uses}
+          protoSlug={protoSlug}
+          loadPrototypes={loadPrototypesForHandoff}
+          onLink={linkTo}
+          readProps={readProps}
+          loadComponent={loadComponent}
+          loadTokens={inspectorTokens}
+          onSetProp={setProp}
+          {...(api.detachInstance ? { onDetach: () => void detachNow() } : {})}
+          propsVersion={propsVersion}
           {...(selection ? { onAskAgent: (text: string) => void runEdit(selection, text) } : {})}
-          usagesFor={usagesFor} usageDetail={usageDetail} onSelectSite={selectSite} onShowComponent={showComponent}
-          target={target} computed={inspectedStyle} mixed={sharedMulti?.mixed} changes={selectedChanges} onSetStyle={setInspected}
+          usagesFor={usagesFor}
+          usageDetail={usageDetail}
+          onSelectSite={selectSite}
+          onShowComponent={showComponent}
+          target={target}
+          computed={inspectedStyle}
+          mixed={sharedMulti?.mixed}
+          changes={selectedChanges}
+          onSetStyle={setInspected}
           quickDesign={
             <>
-            {/* Ink v8 (H4): while there are sketch marks, the Design tab says what they are, with Build and Delete. */}
-            {hasDrawing && (
-              <section className="ip-quick ip-quick-section" aria-label="Sketch" data-testid="sketch-section">
-                <h3>Sketch</h3>
-                <p className="ip-quick-meta">{draw.marks.length === 1 ? "One mark" : `${draw.marks.length} marks`} on the page. Build sends them to your agent with the prompt.</p>
-                <div className="ip-quick-more">
-                  <button type="button" className="ip-submit" disabled={pending} onClick={() => {
-                      if (!prompt.trim()) setPrompt("Build this from the sketch");
-                      setBuildSoon((n) => n + 1);
-                    }}>
-                    Build
-                  </button>
-                  <button type="button" className="ip-toggle" disabled={pending} onClick={draw.clear}>
-                    Delete
-                  </button>
-                </div>
-              </section>
-            )}
-            {selection && !multiOn ? (
-              <QuickDesign
-                computed={inspectedStyle}
-                loadTokens={inspectorTokens}
-                busy={pending}
-                onPick={(c) => {
-                  setInspected(c.prop, c);
-                  setApplySoon((n) => n + 1);
-                }}
-                onOptions={() => {
-                  setOptions(3);
-                  inputRef.current?.focus();
-                }}
-                onTicket={() => void runShortcutHandler(shortcutHandlers, "ticket")}
-                onComment={toggleNoteTool}
-                handles={{ on: mode === "design", toggle: () => chooseMode(mode === "design" ? "edit" : "design") }}
-              />
-            ) : null}
+              {/* Ink v8 (H4): while there are sketch marks, the Design tab says what they are, with Build and Delete. */}
+              {hasDrawing && (
+                <section className="ip-quick ip-quick-section" aria-label="Sketch" data-testid="sketch-section">
+                  <h3>Sketch</h3>
+                  <p className="ip-quick-meta">
+                    {draw.marks.length === 1 ? "One mark" : `${draw.marks.length} marks`} on the page. Build sends them to your agent with the prompt.
+                  </p>
+                  <div className="ip-quick-more">
+                    <button
+                      type="button"
+                      className="ip-submit"
+                      disabled={pending}
+                      onClick={() => {
+                        if (!prompt.trim()) setPrompt("Build this from the sketch");
+                        setBuildSoon((n) => n + 1);
+                      }}
+                    >
+                      Build
+                    </button>
+                    <button type="button" className="ip-toggle" disabled={pending} onClick={draw.clear}>
+                      Delete
+                    </button>
+                  </div>
+                </section>
+              )}
+              {selection && !multiOn ? (
+                <QuickDesign
+                  computed={inspectedStyle}
+                  loadTokens={inspectorTokens}
+                  busy={pending}
+                  onPick={(c) => {
+                    setInspected(c.prop, c);
+                    setApplySoon((n) => n + 1);
+                  }}
+                  onOptions={() => {
+                    setOptions(3);
+                    inputRef.current?.focus();
+                  }}
+                  onTicket={() => void runShortcutHandler(shortcutHandlers, "ticket")}
+                  onComment={toggleNoteTool}
+                  handles={{ on: mode === "design", toggle: () => chooseMode(mode === "design" ? "edit" : "design") }}
+                />
+              ) : null}
             </>
           }
-          onApplyDesign={() => void applyDesign()} onDiscardDesign={discardDesign} onOptions={styleOptions} note={nudgeNote ?? clipNote}
-          clip={styleClip ? { source: styleClip.source } : null} onCopyStyle={() => void copyStyleNow()} onPasteStyle={() => void pasteStyleNow()}
+          onApplyDesign={() => void applyDesign()}
+          onDiscardDesign={discardDesign}
+          onOptions={styleOptions}
+          note={nudgeNote ?? clipNote}
+          clip={styleClip ? { source: styleClip.source } : null}
+          onCopyStyle={() => void copyStyleNow()}
+          onPasteStyle={() => void pasteStyleNow()}
           paste={pasteNow ? { source: pasteNow.source, empty: pasteNow.empty, items: pasteNow.items.map((i) => ({ ...i, checked: isPasteChecked(i) })) } : null}
-          onPasteToggle={togglePaste} onPasteSuggest={pasteSuggestion} a11y={a11y} stateRules={stateRules} ariaStates={ariaStates}
-          onLanded={landEdit} onLabelLanded={rereadA11y} forcedState={forcedState} onForceState={forceState}
-          dataStates={dataStates} dataState={dataState} onDataState={chooseDataState}
-          requests={requests} requestMatch={requestMatch} onRequestMatch={setRequestMatch} requestErrorMode={requestErrorMode}
-          onRequestErrorMode={setRequestErrorMode} onRequestHold={chooseRequestHold}
-          fontApi={fontApi} onFontAdded={() => void refreshSession()} makeToken={makeTokenApi} sessionId={sessionId}
-          onSwap={canSwap ? () => setSwapOpen(true) : null} onReplaceImage={canReplaceImage ? () => setImageOpen(true) : null}
-          editState={editState} extraActions={<>{revertEl.action}{iconSwap.action}</>} stateTarget={stateTargetNow} stateScope={stateScope} onStateScope={setStateScope}
-          scopeBp={scopeBp} sizeScope={sizeScope} scopeRule={scopeInfo?.rule ?? null} onSizeScope={setSizeScope}
-          tidy={tidyOk} tidyIn={tidyIn} tidyToken={tidyToken} onTidyToken={(token) => setTidyPick({ sel: selectedKeys, token })} onTidy={() => void tidyUp()}
+          onPasteToggle={togglePaste}
+          onPasteSuggest={pasteSuggestion}
+          a11y={a11y}
+          stateRules={stateRules}
+          ariaStates={ariaStates}
+          onLanded={landEdit}
+          onLabelLanded={rereadA11y}
+          forcedState={forcedState}
+          onForceState={forceState}
+          dataStates={dataStates}
+          dataState={dataState}
+          onDataState={chooseDataState}
+          requests={requests}
+          requestMatch={requestMatch}
+          onRequestMatch={setRequestMatch}
+          requestErrorMode={requestErrorMode}
+          onRequestErrorMode={setRequestErrorMode}
+          onRequestHold={chooseRequestHold}
+          fontApi={fontApi}
+          onFontAdded={() => void refreshSession()}
+          makeToken={makeTokenApi}
+          sessionId={sessionId}
+          onSwap={canSwap ? () => setSwapOpen(true) : null}
+          onReplaceImage={canReplaceImage ? () => setImageOpen(true) : null}
+          editState={editState}
+          extraActions={
+            <>
+              {revertEl.action}
+              {iconSwap.action}
+            </>
+          }
+          stateTarget={stateTargetNow}
+          stateScope={stateScope}
+          onStateScope={setStateScope}
+          scopeBp={scopeBp}
+          sizeScope={sizeScope}
+          scopeRule={scopeInfo?.rule ?? null}
+          onSizeScope={setSizeScope}
+          tidy={tidyOk}
+          tidyIn={tidyIn}
+          tidyToken={tidyToken}
+          onTidyToken={(token) => setTidyPick({ sel: selectedKeys, token })}
+          onTidy={() => void tidyUp()}
           editResult={editResult}
-          writeFooter={selection && !multiOn && (
-            <WriteFooter api={api} src={selection.src} tailwind={!!tailwind} rule={scopeInfo?.rule} agentOnly={agentOnly}
-              componentView={!!componentView} name={selectionName(selection, false)} />
-          )}
-          sessionApi={sessionApi} notesSection={notesSection} historyNote={historyNote}
-          onMoveSession={(action, n, id) => void moveSession(action, n, id)} sessions={sessions} route={route} onOpenRoute={openRoute}
-          onViewDiff={(n) => void viewStepDiff(n)} {...(api.sessionAction ? { onSessionAct: actOnSession } : {})}
+          writeFooter={
+            selection &&
+            !multiOn && (
+              <WriteFooter
+                api={api}
+                src={selection.src}
+                tailwind={!!tailwind}
+                rule={scopeInfo?.rule}
+                agentOnly={agentOnly}
+                componentView={!!componentView}
+                name={selectionName(selection, false)}
+              />
+            )
+          }
+          sessionApi={sessionApi}
+          notesSection={notesSection}
+          historyNote={historyNote}
+          onMoveSession={(action, n, id) => void moveSession(action, n, id)}
+          sessions={sessions}
+          route={route}
+          onOpenRoute={openRoute}
+          onViewDiff={(n) => void viewStepDiff(n)}
+          {...(api.sessionAction ? { onSessionAct: actOnSession } : {})}
           onStarStep={api.sessionAction ? (n, reason) => void starStep(n, reason) : undefined}
           optionsTab={optionsTab}
         />
@@ -3696,9 +4204,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     >
       {settingsUi.sheet}
       {compare && <VisualCompare view={compare} onClose={() => setCompare(null)} />}
-      {preview && (
-        <ComponentPreviewSheet state={preview} appUrl={appUrl} onKeep={() => void keepPreview()} onDiscard={() => void discardPreview()} />
-      )}
+      {preview && <ComponentPreviewSheet state={preview} appUrl={appUrl} onKeep={() => void keepPreview()} onDiscard={() => void discardPreview()} />}
       <PaletteLayer
         commands={() => appCommands(commandContext)}
         mac={mac}

@@ -63,6 +63,16 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice). Below.
 
+## Explore projects from the starter kit (#448)
+
+From the master doc's Explore without Figma page (PF-Explore, P0-12): an explore project starts from the repo's design system before any route exists, or from the inspa starter kit when the repo has no component library. In the starter case each explore draft carries its own copy of the kit (`packages/cli/src/prototypes.ts`):
+
+- `exploreStarterKitFiles()`: `kit/tokens.css`, `kit/Button.tsx` and `kit/Card.tsx`, relative to the draft's folder. They are the launcher's `kit` starter (`packages/cli/src/launcher/starter.ts`, `starterFiles`), so there is one copy of the kit's source.
+- `EXPLORE_STARTER_LIBRARY`: the kit's Button and Card as a sketch library, imported as `./kit/Button` and `./kit/Card`; a box's label is their `children`.
+- `exploreStarterSketchDraft(root, marks, { name?, takes?, styling? })`: "make this" (`sketchDraft`, below) with the kit as the library. It returns the takes, the sketch, the intent, and `files`: every file of the explore draft (`A.tsx`, `A.module.css` or `A.css`, the kit), which is what an explore draft stores (#446). Each take starts with `import "./kit/tokens.css";` so the kit's `var(--space-*)` resolve, and every gap is a kit spacing token. Styling follows the repo (`blankDraftStyling`), except that a Tailwind repo gets CSS Modules, because the kit's spaces are `--space-*` and not Tailwind's scale.
+- It writes nothing to the repo. The layout is worked out in a scratch folder that is removed before it returns, with the kit inside the draft's own folder there, so the imports always point at the draft's `kit/`, even when the repo has a `kit/` folder of its own.
+- Made real as a draft (`inspa/drafts/<name>/`), the kit comes along in `kit/`, and `checkDraftImports` finds nothing, because a draft may import its own files. Made real onto a route, a take would need the kit in the app's source first. #446's Make it real refuses a route for a draft that holds more than its takes, so a starter draft is made real as a draft for now.
+
 ## Where drafts live (#393)
 
 `packages/core/src/draft-location.ts`, public from `@inspa/core`. Settings labels (`DRAFT_LOCATION_LABELS`): "With the project", "On a side branch", "On this computer only".

@@ -4,6 +4,7 @@ import { FrameErrorMessageSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayContext } from "../context.js";
 import type { OverlayToUiMessage } from "../protocol.js";
+import { HOT_UPDATE_EVENT } from "../style-sync.js";
 import { appFrame, type FrameErrorOptions, installFrameErrorWith, MAX_FRAME_ERRORS, SOURCE_LOOKUP_MS, WAIT_FOR_HELLO_MAX_MS } from "./frame-error.js";
 
 const ORIGIN = "http://localhost:5173";
@@ -97,6 +98,20 @@ describe("the page crashed (FR-8, #442)", () => {
     uncaught(typeError(57));
     await flush();
     expect(posted).toHaveLength(2);
+  });
+
+  it("posts the same error again after a hot update, once", async () => {
+    install();
+    uncaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(1);
+    // The updated code throws the same error from the same place: news, since the daemon may have cleared the crash.
+    window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
+    uncaught(typeError());
+    uncaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(2);
+    expect(posted[1]!.message).toMatchObject({ type: "inspa:frame-error", message: "TypeError: items is undefined" });
   });
 
   it("adds the file and line the resolver found, from the project's first frame", async () => {
@@ -261,6 +276,19 @@ describe("errors a React error boundary caught (FR-8, #442)", () => {
       source: { file: "src/billing/InvoiceTable.tsx", line: 42 },
     });
     expect(FrameErrorMessageSchema.safeParse(posted[0]!.message).success).toBe(true);
+  });
+
+  it("posts the same boundary error again after a hot update, once", async () => {
+    install();
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(1);
+    window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
+    reactCaught(typeError());
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(2);
+    expect(posted[1]!.message).toMatchObject({ type: "inspa:frame-error", via: "boundary" });
   });
 
   it("posts once when the window already reported the same error (React 18 in development)", async () => {

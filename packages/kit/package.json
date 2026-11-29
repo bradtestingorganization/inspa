@@ -14,6 +14,7 @@
   "exports": {
     "./package.json": "./package.json",
     "./bar.css": "./bar.css",
+    "./composer.css": "./composer.css",
     "./inspector.css": "./inspector.css",
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
@@ -43,6 +44,7 @@
   },
   "files": [
     "bar.css",
+    "composer.css",
     "inspector.css",
     "tokens.css",
     "fonts.css",
