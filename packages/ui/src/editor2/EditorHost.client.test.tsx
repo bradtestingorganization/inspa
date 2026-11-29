@@ -92,6 +92,13 @@ describe("client in the new editor (#278)", () => {
     expect(client.textContent).toContain("Agentclaude · opus");
     expect(client.textContent).toContain("House rulesVisual only; no new colours");
     expect(screen.getByTestId("editor-project-pop").textContent).toContain("Runs here use Acme's agent and house rules.");
+    // With the facts shown (Pro), one Agent row: the client's, not the project's own beside it.
+    fireEvent.click(screen.getByTestId("editor-project"));
+    fireEvent.click(screen.getByTestId("editor-depth-pro"));
+    fireEvent.click(screen.getByTestId("editor-project"));
+    const pop = screen.getByTestId("editor-project-pop");
+    expect(within(pop).getByTestId("editor-facts").textContent).toContain("Framework");
+    expect([...pop.querySelectorAll(".ed-kv-row .k")].filter((k) => k.textContent === "Agent")).toHaveLength(1);
   });
 
   it("a project under no client draws no client, even when the user has clients", async () => {

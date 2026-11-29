@@ -274,7 +274,8 @@ function ProjectPop({ animate }: { animate: boolean }) {
       {!simple && (
         <>
           <div className="ed-kv" data-testid="editor-facts">
-            {FACTS.map(({ key, label, mono }) => (
+            {/* A client that sets the agent says so above: one Agent row, not two that disagree. */}
+            {FACTS.filter(({ key }) => !(key === "agent" && client?.agent)).map(({ key, label, mono }) => (
               <span key={key} className="ed-kv-row">
                 <span className="k">{label}</span>
                 {facts[key] ? <span className={mono ? "ed-mono" : undefined}>{facts[key]}</span> : <span className="ed-nf">not found</span>}
