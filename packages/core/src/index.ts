@@ -51,6 +51,7 @@ export * from "./edit/extract-component.js";
 export * from "./edit/git.js";
 export * from "./edit/groups.js";
 export * from "./edit/held-runs.js";
+export * from "./edit/hold-step.js";
 export * from "./edit/history.js";
 export * from "./edit/insert.js";
 export * from "./edit/link.js";

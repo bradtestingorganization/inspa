@@ -7,7 +7,6 @@
  * server can start it and stream it later. Only one job runs per root.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -29,12 +28,26 @@ import { checkRebuilt, componentsWithSource, sortFindings } from "../guardrails/
 import { applyHouseRules, readHouseRules } from "../rules.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
-import { classifyChanges, type BehaviourChange, type FileChange } from "../guardrails/visual-only.js";
+import type { BehaviourChange } from "../guardrails/visual-only.js";
+import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
 import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit } from "./landing.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
-import { confineParts, elementScope, groupResults, groupsSummary, MAX_PARALLEL_GROUPS, partPrompt, planGroups, runParts, timingGroups, type EditGroup, type PartOutcome, type PartRun } from "./groups.js";
+import {
+  confineParts,
+  elementScope,
+  groupResults,
+  groupsSummary,
+  MAX_PARALLEL_GROUPS,
+  partPrompt,
+  planGroups,
+  runParts,
+  timingGroups,
+  type EditGroup,
+  type PartOutcome,
+  type PartRun,
+} from "./groups.js";
 import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
@@ -303,7 +316,9 @@ function summarize(ctx: EditContext): string {
 /** The context line of a change that runs as several calls (#1367): its files, and what `summarize` says of the first. */
 function summarizeParts(parts: readonly PartRun[], context: EditContext): string {
   const names = parts.map((p) => `${p.group.file.split("/").pop()}${p.group.elements > 1 ? ` (${p.group.elements} elements)` : ""}`);
-  const rest = summarize({ ...context, also: [] }).split(" · ").slice(1);
+  const rest = summarize({ ...context, also: [] })
+    .split(" · ")
+    .slice(1);
   return [`${parts.length} files at the same time: ${names.join(", ")}`, ...rest].join(" · ");
 }
 
@@ -464,7 +479,8 @@ async function execute(
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
     const controls = readAgentControls(root);
     const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)]);
-    if (locked) throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
+    if (locked)
+      throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
 
     try {
       before = await snapshotTree(root);
@@ -536,7 +552,8 @@ async function execute(
     let context: EditContext;
     try {
       const build = opts.buildContext ?? projectContext;
-      const contextOf = (t: SourceLocation, selection: Selection) => withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection), prompt })), signal);
+      const contextOf = (t: SourceLocation, selection: Selection) =>
+        withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection), prompt })), signal);
       for (const group of groups) {
         const t = plainLocation(resolveSource(root, group.selection.src));
         if (group.selection.component) t.component = group.selection.component;
@@ -569,7 +586,10 @@ async function execute(
     /** What files held before the agent ran, for the landing check: undefined when it is not known. */
     const beforeEdit = async (files: string[]): Promise<Map<string, string | null | undefined>> => {
       const out = new Map<string, string | null | undefined>();
-      const head = await headBaseline(root, files.filter((f) => !baseline?.has(f))).catch(() => undefined);
+      const head = await headBaseline(
+        root,
+        files.filter((f) => !baseline?.has(f)),
+      ).catch(() => undefined);
       for (const f of files) {
         const was = baseline?.has(f) ? baseline.get(f) : head?.get(f);
         out.set(f, was === undefined || was === "too-big" ? undefined : was === null ? null : was.toString("utf8"));
@@ -599,7 +619,9 @@ async function execute(
     // Timing (#1372): everything is measured from when the edit was queued.
     const queuedAt = opts.queuedAt !== undefined && opts.queuedAt <= started ? opts.queuedAt : started;
     const since = () => Date.now() - queuedAt;
-    const stamps: { agentStartedMs: number; firstToolMs?: number; firstWriteMs?: number; agentReadyMs?: number; firstOutputMs?: number } = { agentStartedMs: since() };
+    const stamps: { agentStartedMs: number; firstToolMs?: number; firstWriteMs?: number; agentReadyMs?: number; firstOutputMs?: number } = {
+      agentStartedMs: since(),
+    };
     /** Start, broken down (#1701): what the agent told about the start of its run. The first of each is kept. */
     const startDetail: StartDetail = {};
     const onMark = (mark: AgentMark): void => {
@@ -817,7 +839,9 @@ async function execute(
         throw agentFailure(`The ${opts.agent.name} agent could not change any of the ${outcomes.length} files. ${why}`, failed[0]!.error);
       }
       const said = groupsSummary(outcomes);
-      agentResult.summary = stuck.length ? `${said.summary}\nCould not put back ${stuck.join(", ")}; undo this step to restore ${stuck.length === 1 ? "it" : "them"}.` : said.summary;
+      agentResult.summary = stuck.length
+        ? `${said.summary}\nCould not put back ${stuck.join(", ")}; undo this step to restore ${stuck.length === 1 ? "it" : "them"}.`
+        : said.summary;
       if (said.headline) agentResult.headline = said.headline;
       timing.groups = timingGroups(outcomes);
     }
@@ -896,7 +920,10 @@ async function execute(
       if (verdict.needsApproval) {
         const note = askFirstNote(verdict, change, controls.approval);
         const summary = [...said, note].join("\n\n");
-        const extra = { ...(change.locked?.length ? { locked: [...change.locked] } : {}), ...(change.dependencies?.length ? { dependencies: [...change.dependencies] } : {}) };
+        const extra = {
+          ...(change.locked?.length ? { locked: [...change.locked] } : {}),
+          ...(change.dependencies?.length ? { dependencies: [...change.dependencies] } : {}),
+        };
         const info: HeldRunInfo = {
           id: jobId,
           at: new Date().toISOString(),
@@ -924,7 +951,9 @@ async function execute(
           needsApproval = { id: jobId, ref, reasons: verdict.reasons, maxFiles: controls.approval.maxFiles, ...extra };
           said.push(note);
         } catch (err) {
-          said.push(`This change needed your approval (${verdict.reasons.join(", ")}) but Inspa could not hold it: ${errMessage(err)}. It has landed; review it in History.`);
+          said.push(
+            `This change needed your approval (${verdict.reasons.join(", ")}) but Inspa could not hold it: ${errMessage(err)}. It has landed; review it in History.`,
+          );
         }
       }
     }
@@ -962,16 +991,7 @@ async function execute(
  * is visual. A file that is gone was deleted; one that is there but was not read is too large to read.
  */
 async function behaviourOf(root: string, files: string[], baseline: DiffBaseline): Promise<BehaviourChange | undefined> {
-  const { before, after } = await fileContents(root, files, baseline);
-  const changes: FileChange[] = files.map((file) =>
-    file in after
-      ? { file, before: before[file] ?? null, after: after[file]! }
-      : existsSync(resolve(root, file))
-        ? { file, before: null, after: null, unread: true }
-        : { file, before: "", after: null },
-  );
-  const verdict = classifyChanges(changes);
-  return verdict.kind === "behaviour" ? { reasons: verdict.reasons } : undefined;
+  return behaviourChangeOf(root, files, await fileContents(root, files, baseline));
 }
 
 /**
@@ -983,7 +1003,10 @@ export async function stepChangeSet(root: string, files: string[], baseline: Dif
   const lockFiles = [...new Set(locks.map((l) => l.replace(/:\d+$/, "")))].filter((f) => files.includes(f));
   const want = [...new Set([...pkgs, ...lockFiles])];
   if (!want.length) return { files };
-  const head = await headBaseline(root, want.filter((f) => !baseline?.has(f)));
+  const head = await headBaseline(
+    root,
+    want.filter((f) => !baseline?.has(f)),
+  );
   const wasOf = (f: string) => (baseline?.has(f) ? baseline.get(f) : head.get(f)) ?? null;
   const nowOf = (f: string) => readFile(resolve(root, f)).catch(() => null);
   const dependencies: string[] = [];
@@ -1017,7 +1040,8 @@ export async function stepChangeSet(root: string, files: string[], baseline: Dif
 export function scopeRevertNote(r: ScopeRevert): string {
   const list = (fs: string[]) => fs.join(", ");
   const parts: string[] = [];
-  if (r.reverted.length) parts.push(`Reverted ${r.reverted.length} change${r.reverted.length === 1 ? "" : "s"} outside the designer scope: ${list(r.reverted)}.`);
+  if (r.reverted.length)
+    parts.push(`Reverted ${r.reverted.length} change${r.reverted.length === 1 ? "" : "s"} outside the designer scope: ${list(r.reverted)}.`);
   if (r.kept.length) parts.push(`Could not revert ${list(r.kept)} (outside the designer scope); undo this step or ask an engineer.`);
   return parts.join(" ");
 }

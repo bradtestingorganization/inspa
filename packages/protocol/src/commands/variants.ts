@@ -10,15 +10,10 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
-import {
-  DesignFindingSchema,
-  ElementSelectionSchema,
-  FileDiffSchema,
-  PageRouteSchema,
-  ReadyContextSchema,
-} from "./shapes.js";
+import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema } from "./shapes.js";
 import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
+import { NeedsApprovalSchema } from "./runs.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
 export const OptionDirectionSchema = z.object({
@@ -107,8 +102,7 @@ export const createOptionsCommand = defineCommand({
   group: "variants",
   method: "POST",
   path: "/api/variants",
-  summary:
-    "Make a set of options, replacing the live one. With `directions`, runs those as given; with an approved `plan`, runs it N ways; else plans first.",
+  summary: "Make a set of options, replacing the live one. With `directions`, runs those as given; with an approved `plan`, runs it N ways; else plans first.",
   request: z
     .object({
       ...TargetShape,
@@ -164,7 +158,7 @@ export const continueWithOptionCommand = defineCommand({
   method: "POST",
   path: "/api/variants/continue",
   summary:
-    "Continue with this option: apply its diff as a `variant` session step and remove every option. Nothing is pushed. 404 no such option, 501 no sessions.",
+    "Continue with this option: apply its diff as a `variant` session step and remove every option. Nothing is pushed. With Visual only on, an option that changes behaviour is held for approval instead (`needsApproval`). 404 no such option, 501 no sessions.",
   request: z.object({
     id: z.string().min(1),
     /** Typed on the picked tile: kept as a session note on the selected element. */
@@ -173,13 +167,25 @@ export const continueWithOptionCommand = defineCommand({
     route: PageRouteSchema.optional(),
     view: z.object({ width: z.number(), height: z.number(), theme: z.string().optional() }).optional(),
   }),
-  response: z.object({
-    ok: z.literal(true),
-    step: AddedStepSchema,
-    session: SessionSnapshotSchema,
-    /** The session note made from `notes`, pinned to the selected element (else the option's first changed file). */
-    note: SessionNoteSchema.optional(),
-  }),
+  response: z.union([
+    z.object({
+      ok: z.literal(true),
+      step: AddedStepSchema,
+      session: SessionSnapshotSchema,
+      /** The session note made from `notes`, pinned to the selected element (else the option's first changed file). */
+      note: SessionNoteSchema.optional(),
+    }),
+    /**
+     * Visual only (#239): with it on, an option that changes behaviour is held for approval (reason `behaviour`),
+     * not applied: no step yet, the files are untouched and the options are removed. `runs.approve` lands it.
+     */
+    z.object({
+      ok: z.literal(true),
+      needsApproval: NeedsApprovalSchema,
+      session: SessionSnapshotSchema,
+      note: SessionNoteSchema.optional(),
+    }),
+  ]),
 });
 
 export const variantsCommands = [

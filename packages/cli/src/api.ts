@@ -16,6 +16,7 @@
  * reviewed and edited the plan), it runs those as given and `n` is their count.
  *   POST /api/handoff   { id, notes?, prompt?, selector?, beforeUrl? } → { handoff, kept }
  *   POST /api/variants/continue { id, notes? } → { ok: true, step, session, note? }  (#208, #335)
+ *     With Visual only on, an option that changes behaviour is held instead (#239): { ok: true, needsApproval, session, note? }
  *   POST /api/variants/regenerate { id, mode: "retry" | "more" } → { variants, replaced, failures, plan }  (#444)
  *   POST /api/variants/combine { picks: [{ id, hunks }], note? } → { variants, combined, plan }  (#472)
  *
@@ -46,7 +47,7 @@
  *   POST /api/component-preview { prompt, selection | context, pagePath? } → { preview }
  *   GET  /api/component-preview                              → { preview | null }
  *   GET  /api/component-preview/shot/<i>/<before|after>      → image/png (usage close-up)
- *   POST /api/component-preview/keep                         → { ok: true, step, session }
+ *   POST /api/component-preview/keep                         → { ok: true, step, session } (held: { ok: true, needsApproval, session }, #239)
  *   POST /api/component-preview/discard                      → { ok: true }
  * Keep applies the preview as one session step (409 conflict like continue, preview stays);
  * Discard removes the worktree, branch and server and never touches the working tree.
@@ -113,7 +114,19 @@ export type BasePreviewFn = (root: string, commit: string) => Promise<BasePrevie
 /** What POST /api/handoff passes to `handoff()` from @inspa/core. */
 export type HandoffRequest = Pick<
   HandoffOptions,
-  "root" | "branch" | "baseRef" | "beforeUrl" | "afterUrl" | "prompt" | "notes" | "selector" | "source" | "sourceRoot" | "summary" | "option" | "behaviourChange"
+  | "root"
+  | "branch"
+  | "baseRef"
+  | "beforeUrl"
+  | "afterUrl"
+  | "prompt"
+  | "notes"
+  | "selector"
+  | "source"
+  | "sourceRoot"
+  | "summary"
+  | "option"
+  | "behaviourChange"
 >;
 
 export type HandoffFn = (req: HandoffRequest) => Promise<unknown>;
@@ -273,11 +286,7 @@ function contextFromSelection(root: string, raw: unknown): EditContext {
 }
 
 function gitOut(cwd: string, args: string[]): Promise<{ code: number; out: string }> {
-  return new Promise((ok) =>
-    execFile("git", args, { cwd, windowsHide: true }, (err, stdout) =>
-      ok({ code: err ? 1 : 0, out: String(stdout ?? "").trim() }),
-    ),
-  );
+  return new Promise((ok) => execFile("git", args, { cwd, windowsHide: true }, (err, stdout) => ok({ code: err ? 1 : 0, out: String(stdout ?? "").trim() })));
 }
 
 /**
@@ -287,7 +296,12 @@ function gitOut(cwd: string, args: string[]): Promise<{ code: number; out: strin
  */
 export function worktreePreview(start: DevServerStarter = frameworkDevServer()): BasePreviewFn {
   return async (root, commit) => {
-    const prefix = (await core.repoPaths(root).then((r) => r.prefix, () => "")).replace(/\/+$/, "");
+    const prefix = (
+      await core.repoPaths(root).then(
+        (r) => r.prefix,
+        () => "",
+      )
+    ).replace(/\/+$/, "");
     const dir = join(root, ".inspa", "worktrees", `session-base-${commit.slice(0, 10)}-${process.pid}`);
     await core.ensureScratchDir(root);
     await mkdir(join(root, ".inspa", "worktrees"), { recursive: true });
@@ -442,10 +456,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
 
   function readRequest(body: Record<string, unknown>) {
     const prompt = str(body, "prompt", true)!;
-    const context =
-      body["selection"] !== undefined
-        ? contextFromSelection(opts.root, body["selection"])
-        : (body["context"] as EditContext | undefined);
+    const context = body["selection"] !== undefined ? contextFromSelection(opts.root, body["selection"]) : (body["context"] as EditContext | undefined);
     if (!context || typeof context !== "object" || !context.target?.file || !context.target.line) {
       throw new HttpError(400, `"context.target" with file and line (or a "selection" with src) is required`);
     }
@@ -631,6 +642,23 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     const pickRoute = parseRoute(body.route);
     const pickConditions = shotConditions(parseShotView(body.view), pickRoute);
     try {
+      // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
+      const controls = core.readAgentControls(opts.root);
+      if (core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange)) {
+        const needsApproval = await core.holdOption({
+          session,
+          variant: picked,
+          variants,
+          prompt: lastPrompt,
+          ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
+          ...(lastSource?.component ? { component: lastSource.component } : {}),
+          rules: controls.approval,
+        });
+        variants = [];
+        lastPlan = undefined;
+        const note = await keepPickNote(session, picked, str(body, "notes"));
+        return { ok: true, needsApproval, session: publicSession(session), ...(note ? { note } : {}) };
+      }
       const step = await core.continueWithVariant({
         session,
         variant: picked,
@@ -847,7 +875,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     await state.ready();
     const session = state.current();
     if (!session || session.cur < 1) throw new HttpError(409, "This session has no steps yet; make an edit before handing off.");
-    const raw = (query.get("exclude") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    const raw = (query.get("exclude") ?? "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
     if (raw.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > session.cur))
       throw new HttpError(400, `exclude lists steps 1..${session.cur} (comma-separated).`);
     let check: core.DesignCheck;
@@ -927,10 +958,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
 
   async function postPreview(body: Record<string, unknown>) {
     const prompt = str(body, "prompt", true)!;
-    const context =
-      body["selection"] !== undefined
-        ? contextFromSelection(opts.root, body["selection"])
-        : (body["context"] as EditContext | undefined);
+    const context = body["selection"] !== undefined ? contextFromSelection(opts.root, body["selection"]) : (body["context"] as EditContext | undefined);
     if (!context || typeof context !== "object" || !context.target?.file || !context.target.line) {
       throw new HttpError(400, `"context.target" with file and line (or a "selection" with src) is required`);
     }
@@ -995,6 +1023,13 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       throw new HttpError(500, `Couldn't start a design session: ${e instanceof Error ? e.message : String(e)}`);
     }
     try {
+      // Visual only (#239): a preview whose edit changes behaviour is held for approval, not kept (approve lands it).
+      const controls = core.readAgentControls(opts.root);
+      if (core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange)) {
+        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval });
+        preview = undefined;
+        return { ok: true, needsApproval, session: publicSession(session) };
+      }
       const step = await core.keepComponentPreview({ session, preview: p });
       preview = undefined;
       opts.history?.add(

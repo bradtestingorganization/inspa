@@ -228,6 +228,7 @@ With `fake:sort` in the prompt (`FAKE_SORT_HINT`), the FakeAgent makes its usual
 `const fakeOverdueFirst = (rows: Array<{ overdue?: boolean }>) => [...rows].sort(…);` (untyped in a `.js`/`.jsx` file), never called, so the app still renders.
 Its summary ends ` and sorted overdue rows first in <file>`.
 The Visual only check (`src/guardrails/visual-only.ts`) reads that line as `sorting/logic`, so the step carries `behaviourChange` and the session hand-off PR marks it "**Behaviour change**".
+With Visual only on (the default), such a step is held for approval (reason `behaviour`), and so is a `fake:sort` option picked with `POST /api/variants/continue` or a `fake:sort` component preview kept: their answer carries `needsApproval` and no step until `POST /api/runs/approve`.
 Its usual edit (`style` plus `data-inspa-edit`) is visual: `data-inspa-*` are Inspa's own markers.
 
 **Several files at once (#1367).**
