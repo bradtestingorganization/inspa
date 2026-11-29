@@ -106,6 +106,23 @@ export function queuePrototypeShot(root: string, slug: string, appUrl: string, s
   return prototypeShots;
 }
 
+/**
+ * The one call `POST /api/prototypes` makes once its run is over (#305): `status` is the thread
+ * entry's (`done`, `error`, `stopped`, or `running`/undefined if it never finished) and `shots` the
+ * edit API's (`EditApiOptions.shots`: the app URL and, in tests, a screenshotter). Only a run that
+ * finished (`done`) on a server that takes screenshots queues the take's shot; anything else
+ * queues nothing. Returns at once (the queue, when a shot was queued).
+ */
+export function afterPrototypeRun(
+  root: string,
+  slug: string,
+  status: string | undefined,
+  shots: { url: string; screenshot?: Screenshotter } | undefined,
+): DraftShotQueue | undefined {
+  if (status !== "done" || !shots?.url) return undefined;
+  return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter);
+}
+
 /** A short name from the description: its first few words. */
 export function nameFromPrompt(prompt: string): string {
   const words = prompt.replace(/\s+/g, " ").trim().split(" ").slice(0, 5).join(" ");

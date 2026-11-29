@@ -35,11 +35,14 @@
   "dependencies": {
     "@hono/node-server": "2.1.6",
     "@inspa/core": "0.2.0",
+    "@inspa/protocol": "0.2.0",
     "@inspa/ui": "0.2.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "hono": "4.13.17"
+    "hono": "4.13.17",
+    "ws": "8.22.1"
   },
   "devDependencies": {
-    "@inspa/overlay": "0.2.0"
+    "@inspa/overlay": "0.2.0",
+    "@types/ws": "8.18.2"
   }
 }

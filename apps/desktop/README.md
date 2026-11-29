@@ -267,6 +267,27 @@ d=$(mktemp -d) && mkdir $d/src && printf '[package]\nname = "chrome-tests"\nvers
 
 On a Mac, `cargo test --locked --lib chrome` runs the same tests in the app's crate; CI's `desktop` job runs `cargo test --locked`.
 
+## Chromium frames on macOS
+
+The shell stays on Tauri. Its frames on macOS are WebKit; Chromium-identical frames there come through Tauri's CEF runtime (the `tauri-runtime-cef` crate, which embeds the Chromium Embedded Framework) once it is stable.
+Until then **Check in Chrome** (above) stays the pixel check on macOS, and Windows frames are already Chromium (WebView2).
+
+**Who notices.** `scripts/desktop/cef-watch.mjs` asks crates.io (no token) for the newest non-prerelease, non-yanked `tauri-runtime-cef` and the Tauri major that version depends on. It says `stable: <version>` only when that major is the `tauri` major in `src-tauri/Cargo.toml`; otherwise `not stable yet` (with why), or `unknown` when crates.io can't be reached:
+
+```sh
+node scripts/desktop/cef-watch.mjs --dry-run
+```
+
+The weekly `cef-watch` workflow (`.github/workflows/cef-watch.yml`) runs it and, the first time it says stable, opens the issue "Tauri CEF runtime is stable: try Chromium frames on macOS" for the platform lane; after that it comments only when the version changes.
+
+**What the switch involves**, in one PR when the watch fires:
+
+- **The runtime feature.** Uncomment the `cef` feature in `src-tauri/Cargo.toml`, point it at Tauri's CEF runtime (the `tauri` crate's runtime feature plus the `tauri-runtime-cef` dependency, under the names that release documents), and build the macOS app with `--features cef`. The default build (Wry: WebKit on macOS, WebView2 on Windows) stays as it is until the CEF build passes the manual smoke below.
+- **The Tauri major.** As of 29 Nov 2026 the crate exists only as prereleases (`3.0.0-alpha.7`), and those depend on `tauri` 3, while the shell is on `tauri` 2. A stable release for Tauri 3 only makes the watch say `not stable yet` with "needs tauri 3"; switching then also means moving the shell to Tauri 3, which is its own PR first.
+- **Bundle size.** CEF ships a Chromium framework inside `Inspa.app`, so the download and the update archive grow by far more than the shell's own binary. Measure the `.dmg` and `Inspa.app.tar.gz` before and after, and say the numbers on the PR.
+- **Signing and updates.** The CEF framework and its helper apps are signed and notarized with the app (Release builds, above); the auto-update archive carries them.
+- **Check in Chrome stays** until CEF frames ship in a release; after that it is still the way to see a frame in the person's own browser.
+
 ## Manual smoke
 
 What a script cannot do: WebKit opens a `target="_blank"` link only on a real click, and selecting in the editor needs the overlay's click.

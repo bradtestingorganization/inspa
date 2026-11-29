@@ -1,0 +1,115 @@
+# The Tauri CEF watch (#226): once a week, is Tauri's CEF runtime stable for the shell's `tauri` major?
+# The shell keeps Tauri, and Chromium frames on macOS come through that runtime once it is stable (master
+# doc, ARCH-Target › Choices › Desktop; Designer panel P0-5). Until then Check in Chrome is the pixel check.
+#
+# What a run does: `node scripts/desktop/cef-watch.mjs --json` asks crates.io (REST, no token, no secret)
+# for the newest non-prerelease `tauri-runtime-cef` and the Tauri major it depends on, and compares it with
+# apps/desktop/src-tauri/Cargo.toml. "unknown" (crates.io unreachable) and "not stable yet" only write the
+# job summary; the run stays green either way.
+#
+# When it says stable: the first time, the notify job opens one issue "Tauri CEF runtime is stable: try
+# Chromium frames on macOS" as a platform-lane ticket (`todo`, `P2`, `lane:platform`) with the version and
+# its release link. After that it comments on that issue (found by its title with the search API, open or closed, so it is
+# never opened twice) only when the version changes: each body carries a `cef-watch version: <v>` line.
+#
+# Triggers: Mondays at 06:41 UTC (off the hour), and on demand: `gh workflow run cef-watch.yml`.
+#
+# Permissions: nothing at the top. The watch job runs the checkout's code and can only read the
+# repository (actions/checkout needs `contents: read`); the token is not left in the checkout. The notify
+# job runs no code from the repository and may only write issues.
+name: cef-watch
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cef-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.check.outputs.status }}
+      version: ${{ steps.check.outputs.version }}
+      link: ${{ steps.check.outputs.link }}
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/desktop
+            apps/desktop/src-tauri/Cargo.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: ask crates.io
+        id: check
+        run: |
+          node scripts/desktop/cef-watch.mjs --json > "$RUNNER_TEMP/cef.json"
+          cat "$RUNNER_TEMP/cef.json"
+          node -e '
+            const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const one = (s) => String(s ?? "").replace(/[\r\n]+/g, " ");
+            const out = ["status", "version", "link", "reason"].map((k) => `${k}=${one(v[k])}`).join("\n");
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, out + "\n");
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Tauri CEF runtime: **${one(v.line)}**: ${one(v.reason)}\n`);
+          ' "$RUNNER_TEMP/cef.json"
+
+  notify:
+    needs: watch
+    if: needs.watch.outputs.status == 'stable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "Tauri CEF runtime is stable: try Chromium frames on macOS"
+      VERSION: ${{ needs.watch.outputs.version }}
+      LINK: ${{ needs.watch.outputs.link }}
+      REASON: ${{ needs.watch.outputs.reason }}
+    steps:
+      - name: open the issue, or say the new version on it
+        run: |
+          MARKER="cef-watch version: $VERSION"
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          BODY="$RUNNER_TEMP/cef-body.md"
+          {
+            echo "**Tauri's CEF runtime has a stable release for the shell's Tauri major:** \`tauri-runtime-cef\` $VERSION ([release]($LINK), [watch run]($RUN_URL))."
+            echo
+            echo "$REASON."
+            echo
+            echo "Chromium frames on macOS (master doc, ARCH-Target › Choices › Desktop; Designer panel P0-5) can now be tried:"
+            echo "follow \"Chromium frames on macOS\" in \`apps/desktop/README.md\`: the \`cef\` feature in \`apps/desktop/src-tauri/Cargo.toml\`,"
+            echo "the bundle size before and after, signing. Check in Chrome stays the pixel check until CEF frames ship."
+            echo
+            echo "$MARKER"
+          } > "$BODY"
+          # Open or closed, however old: the search API, then the exact title.
+          NUM=$(gh api -X GET search/issues -f "q=repo:$GITHUB_REPOSITORY is:issue in:title \"$TITLE\"" -f per_page=100 \
+            --jq "[.items[] | select(.title == env.TITLE)][0].number // empty")
+          if [ -z "$NUM" ]; then
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$TITLE" -F "body=@$BODY" \
+              -f "labels[]=todo" -f "labels[]=P2" -f "labels[]=lane:platform" --jq .html_url)
+            echo "Tauri CEF runtime stable ($VERSION): opened $URL" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # What the issue already says, read whole before it is searched (no pipe to close early).
+          SEEN=$( { gh api "repos/$GITHUB_REPOSITORY/issues/$NUM" --jq .body; gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUM/comments?per_page=100" --jq '.[].body'; } 2>/dev/null || true)
+          case "$SEEN" in
+            *"$MARKER"*) echo "Tauri CEF runtime stable ($VERSION): already said on #$NUM" >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$BODY" --jq .html_url
+              echo "Tauri CEF runtime stable ($VERSION): commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac

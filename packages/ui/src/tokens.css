@@ -178,14 +178,15 @@
   --ip-shadow-sm: var(--sh-1);
   --ip-shadow-md: var(--sh-2);
   --ip-shadow-lg: var(--sh-3);
-  /* Focus (#777): a two-tone ring, an inner band of ground then an outer band of high-contrast accent, so it
-     reads on gradients, glass and selected rows alike. --ip-focus-outer keeps 3:1 against --ip-bg, --ip-bg-raised,
-     --ip-canvas and the inner band in every theme (tokens.accents.test.ts). The inset variant draws inside the
-     box for controls in tight rows (Layers, Tokens) where an outer ring would be clipped or hit the neighbours. */
+  /* Focus (#777, #295): the Ink ring names are the inspa ring (@inspa/kit/tokens.css --focus-ring: 1 px --paper, then
+     2 px --sel; the inset form for controls in tight rows, Layers and Tokens, where an outer ring would be clipped or
+     hit the neighbours). Every rule keeps var(--ip-focus-ring*). --sel keeps 3:1 against --ip-bg, --ip-bg-raised,
+     --ip-canvas and the paper band in every theme (tokens.accents.test.ts). --ip-focus-inner/outer stay until #26
+     retires them; the rings no longer read them. */
   --ip-focus-inner: var(--ip-bg);
   --ip-focus-outer: var(--ip-accent);
-  --ip-focus-ring: 0 0 0 2px var(--ip-focus-inner), 0 0 0 4px var(--ip-focus-outer);
-  --ip-focus-ring-inset: inset 0 0 0 2px var(--ip-focus-outer), inset 0 0 0 3px var(--ip-focus-inner);
+  --ip-focus-ring: var(--focus-ring);
+  --ip-focus-ring-inset: var(--focus-ring-inset);
   /* Motion (#744): the Ink easing names, folded into the one easing family (polish: no bounce in the tools).
      --dur-fast and --dur-base are defined with the motion tokens above. */
   --ease-standard: var(--ease-out);
@@ -319,12 +320,14 @@
   --ip-text-2: var(--ink-2);
   --ip-muted: var(--muted);
   --ip-hover: var(--ip-gray-a3);
-  /* The ring tokens are computed on :root, so the always-dark stage redeclares them with its own ground and DS-Dark's
-     focus ring, the dark --sel. */
+  /* The ring tokens are computed on :root, so the always-dark stage redeclares them with its own paper and DS-Dark's
+     focus ring, the dark --sel (#295: the same 1 px paper, 2 px blue ring). --sel itself is not redeclared here. */
   --ip-focus-inner: var(--ip-bg);
   --ip-focus-outer: #5b7dff;
-  --ip-focus-ring: 0 0 0 2px var(--ip-focus-inner), 0 0 0 4px var(--ip-focus-outer);
-  --ip-focus-ring-inset: inset 0 0 0 2px var(--ip-focus-outer), inset 0 0 0 3px var(--ip-focus-inner);
+  --focus-ring: 0 0 0 1px var(--paper), 0 0 0 3px var(--ip-focus-outer);
+  --focus-ring-inset: inset 0 0 0 2px var(--ip-focus-outer), inset 0 0 0 3px var(--paper);
+  --ip-focus-ring: var(--focus-ring);
+  --ip-focus-ring-inset: var(--focus-ring-inset);
   color-scheme: dark;
 }
 

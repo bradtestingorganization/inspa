@@ -198,4 +198,27 @@ describe("DraftShotQueue", () => {
     await queue.idle();
     expect(shoot.calls).toHaveLength(1);
   });
+
+  it("a takeUrl that throws skips that job and never stops the jobs after it (#305 QA)", async () => {
+    writeTake("one", "A", 1000);
+    writeTake("two", "A", 1000);
+    const results: Array<[string, DraftShotsResult]> = [];
+    const queue = new DraftShotQueue((name, result) => results.push([name, result]));
+    const shoot = fakeShooter();
+    queue.enqueue({
+      root,
+      name: "one",
+      takeUrl: () => {
+        throw new Error("boom");
+      },
+      screenshot: shoot,
+    });
+    queue.enqueue({ root, name: "two", takeUrl, screenshot: shoot });
+    await expect(queue.idle()).resolves.toBeUndefined();
+    expect(results).toEqual([
+      ["one", { written: [], skipped: "boom" }],
+      ["two", { written: ["inspa/drafts/two/shots/A.png"] }],
+    ]);
+    expect(shoot.calls).toHaveLength(1);
+  });
 });

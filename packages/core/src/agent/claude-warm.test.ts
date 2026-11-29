@@ -337,6 +337,47 @@ describe("the warm Claude agent (#1371)", () => {
     pool.closeAll();
   });
 
+  it("a follow-up to a run this conversation carried out continues it: the parent is not resent as history (#197)", async () => {
+    const sdk = fakeSdk();
+    const pool = new WarmPool();
+    const agent = warmAgent(sdk, pool);
+    agent.prepare({ cwd: dir });
+    await agent.run(task({ prompt: "make the header calmer" }), { cwd: dir, runId: "run-a" });
+    expect(pool.ran(dir, "run-a")).toBe(true);
+    expect(pool.ran(dir, "run-z")).toBe(false);
+    const history = [{ prompt: "make the header calmer", src: "src/App.tsx:7", files: ["src/App.tsx"], summary: "Softer header colour" }];
+    await agent.run(task({ prompt: "tighter", followsRun: "run-a", history }), { cwd: dir, runId: "run-b" });
+    // A follow-up to a run this session did not carry out gets the parent as history, in the same conversation.
+    await agent.run(task({ prompt: "now the footer too", followsRun: "run-z", history }), { cwd: dir, runId: "run-c" });
+    expect(sdk.startups()).toBe(1);
+    const [, p2, p3] = sdk.sessions[0]!.prompts as [string, string, string];
+    expect(p2.startsWith("Next request in this design session.")).toBe(true);
+    expect(p2).toContain("Designer's request: tighter");
+    expect(p2).not.toContain("Earlier in this design session");
+    expect(p2).not.toContain("Softer header colour");
+    expect(p2).not.toContain("Design tokens:"); // unchanged tokens are not resent either
+    expect(p3).toContain("Earlier in this design session");
+    expect(p3).toContain('1. "make the header calmer" on src/App.tsx:7');
+    expect(p3).toContain("Result: Softer header colour");
+    expect(pool.ran(dir, "run-b")).toBe(true);
+    pool.closeAll();
+    expect(pool.ran(dir, "run-a")).toBe(false);
+  });
+
+  it("a follow-up on a fresh warm session (the parent's one is gone) carries the parent's prompt and step summary (#197)", async () => {
+    const sdk = fakeSdk();
+    const pool = new WarmPool();
+    const agent = warmAgent(sdk, pool);
+    agent.prepare({ cwd: dir });
+    const history = [{ prompt: "make the header calmer", src: "src/App.tsx:7", files: ["src/App.tsx"], summary: "Softer header colour" }];
+    await agent.run(task({ prompt: "tighter", followsRun: "run-a", history }), { cwd: dir, runId: "run-b" });
+    const [p1] = sdk.sessions[0]!.prompts as [string];
+    expect(p1).toContain("Designer's request: tighter");
+    expect(p1).toContain('1. "make the header calmer" on src/App.tsx:7');
+    expect(p1).toContain("Result: Softer header colour");
+    pool.closeAll();
+  });
+
   it("holds the same allow-list and path guard on every message, and the scoped limits per edit", async () => {
     const seen: boolean[][] = [];
     const sdk = fakeSdk(async function* ({ gate }) {

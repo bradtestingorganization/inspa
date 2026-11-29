@@ -11,6 +11,7 @@ import { canvasCommands } from "./canvas.js";
 import { compareMainCommands } from "./compare-main.js";
 import { componentsCommands } from "./components.js";
 import { directEditCommands } from "./direct-edits.js";
+import { eventsCommands } from "./events.js";
 import { inspectorWriteCommands } from "./inspector-writes.js";
 import { inspectorAssetCommands } from "./inspector-assets.js";
 import { intentionalCommands } from "./intentional.js";
@@ -48,9 +49,11 @@ export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
 export * from "./intentional.js";
 export * from "./runs.js";
+export * from "./guests.js";
 export * from "./run-follow-up.js";
 export * from "./proposals.js";
 export * from "./scratch-images.js";
+export * from "./events.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -74,6 +77,7 @@ export const COMMANDS: readonly Command[] = [
   ...runsCommands,
   ...proposalsCommands,
   ...scratchImageCommands,
+  ...eventsCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

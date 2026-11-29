@@ -33,9 +33,8 @@ import { ResolutionPicker } from "./ResolutionPicker.js";
 
 export const PANEL_MIN = 200;
 export const PANEL_MAX = 520;
-/** Default side-panel widths (#898); tokens.css --ip-panel-left / --ip-panel-right hold the same values. */
-export const PANEL_LEFT = 248;
-export const PANEL_RIGHT = 304;
+/** Default side-panel widths (#898): they live with the view store (#15), which stands alone. */
+export { PANEL_LEFT, PANEL_RIGHT } from "./stores/viewTypes.js";
 
 export interface TabDef<T extends string> {
   id: T;

@@ -9,11 +9,12 @@ import { useDepthFlags } from "../modes/index.js";
 import { PagesPanel, type PagesPanelProps } from "../PagesPanel.js";
 import type { LayerNode } from "../protocol.js";
 import { useView, useViewApi } from "../stores/viewStore.js";
+import type { LeftTab } from "../stores/viewTypes.js";
 import { type ComponentAction, SystemView } from "../SystemView.js";
 import type { TokensPanelProps } from "../TokensPanel.js";
 import { Panel, type TabDef } from "../Workspace.js";
 
-export type LeftTab = "layers" | "components" | "library" | "pages";
+export type { LeftTab } from "../stores/viewTypes.js";
 /**
  * Two tabs (ui-revamp §10.6): the outline of the screen (Layers) and the design system (System: tokens and
  * components, with the Library as its second view). "library" and "pages" stay as ids: the Library shows under
