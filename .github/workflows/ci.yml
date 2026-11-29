@@ -79,7 +79,15 @@ jobs:
         run: node scripts/draft-imports-all.mjs
       - run: npm run lint
       - run: npm run typecheck:built
-      - run: npx vitest run
+      # Affected-only unit tests (#674): vitest for the workspaces the PR touches (HEAD^1..HEAD), the ones whose tests
+      # import or read them (unitGraph in e2e/affected.mjs), and e2e/ and scripts/ (their tests scan the whole tree).
+      # A .github/ change, a root config, vitest.config.ts, the lockfile, scripts/, a test-setup file or a path in no
+      # workspace (docs/) runs the whole suite; a PR with no product file (tools/, .claude/, a root *.md) runs none.
+      # Any planning error runs it all, and a merge group always does. The plan is in the job summary. main runs the
+      # whole suite every 2 hours (main-e2e.yml's `unit` job). merge-check.yml runs the same line.
+      - run: node e2e/affected.mjs --vitest
+        env:
+          INSPA_UNIT_ALL: ${{ github.event_name == 'merge_group' && '1' || '' }}
       # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
 
@@ -204,23 +212,60 @@ jobs:
   # passed it was green every time, every metric under 85% of its fail line. A lone red on a PR that changes nothing
   # on these paths can be the runner (it was once in its first 42 PR runs): read the table, then rerun the job
   # (`gh api -X POST repos/{owner}/{repo}/actions/jobs/<job id>/rerun`) before chasing it.
+  # Affected-only (#674): `node e2e/affected.mjs --perf-plan` (perfPlan, from the same changed paths and map as the e2e
+  # shards' plan) runs perf when a path it measures changed (affected.json's `perfPaths`: every package the editor,
+  # the daemon and the demo are built from, the perf spec and its helpers, the configs, the lockfile, scripts/), or a
+  # shared file, a .github/ file or a source no project maps changed. Otherwise it skips its steps and succeeds in
+  # seconds, like an unneeded shard, so the required check exists and passes; the job summary says why. A merge
+  # group and any planning error run it. main runs the whole perf project every 2 hours (main-e2e.yml's `perf` job).
   perf:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       INSPA_AGENT: fake
     steps:
+      # The merge commit and its first parent, for the PR's changed paths (as the e2e shards plan).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: git config --global user.name ci && git config --global user.email ci@localhost
-      - run: npm ci --no-audit --no-fund
+      - name: plan perf
+        id: plan
+        run: |
+          set -uo pipefail
+          plan="$RUNNER_TEMP/perf-plan.txt"
+          : > "$RUNNER_TEMP/changed.txt"
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            printf 'run=true\nsummary=perf: run (merge group)\n' > "$plan"
+          elif git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" \
+            && node e2e/affected.mjs --perf-plan "$RUNNER_TEMP/changed.txt" > "$plan" && grep -qxE 'run=(true|false)' "$plan"; then
+            :
+          else
+            printf 'run=true\nsummary=perf: run (the plan failed)\n' > "$plan"
+          fi
+          cat "$plan" >> "$GITHUB_OUTPUT"
+          cat "$plan"
+          {
+            echo "### perf plan"
+            grep '^summary=' "$plan" | cut -d= -f2-
+            echo
+            echo "<details><summary>changed paths</summary>"
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/changed.txt"
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.plan.outputs.run == 'true'
+        run: git config --global user.name ci && git config --global user.email ci@localhost
+      - if: steps.plan.outputs.run == 'true'
+        run: npm ci --no-audit --no-fund
       # The same read-only restores as the e2e shards (#322): the `check-*` Turborepo cache, so the build rebuilds only
       # what changed since main's `warm` entry, and the Playwright browser main-e2e.yml saves in main's scope. A
       # Turborepo hit restores a build's exact output, so the perf numbers measure the same code either way.
-      - uses: actions/cache/restore@v4
+      - if: steps.plan.outputs.run == 'true'
+        uses: actions/cache/restore@v4
         with:
           path: |
             node_modules/.cache
@@ -230,17 +275,22 @@ jobs:
           restore-keys: |
             check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             check-${{ runner.os }}-
-      - run: npm run build
-      - id: pw
+      - if: steps.plan.outputs.run == 'true'
+        run: npm run build
+      - if: steps.plan.outputs.run == 'true'
+        id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - if: steps.plan.outputs.run == 'true'
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --project perf --reporter=list
+      - if: steps.plan.outputs.run == 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.plan.outputs.run == 'true'
+        run: npx playwright test --project perf --reporter=list
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.plan.outputs.run == 'true'
         with:
           name: perf-results
           path: test-results/

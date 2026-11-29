@@ -164,6 +164,8 @@ jobs:
       - run: npm run build
       - run: npm run lint
       - run: npm run typecheck:built
-      - run: npx vitest run
+      # ci.yml's affected-only unit tests (#674), on the merged diff: HEAD^1 is main at `base`, so the plan is the PR's
+      # change onto that main.
+      - run: node e2e/affected.mjs --vitest
       # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
       - run: python3 -m unittest discover -s tools -p 'test_*.py'

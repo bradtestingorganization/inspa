@@ -18,9 +18,13 @@ import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
+import { useOverlayCommands } from "./commands.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
+import { HoverLockChip, LockLabel } from "./LockMark.js";
+import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
+import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useStore } from "zustand";
 
 /** A frame's boxes are asked again when the pointer comes into it, unless they were asked this recently. */
@@ -91,6 +95,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useBoundaryKeys(store, boundary, simple);
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLDivElement>(null);
+  // OV-11: the host's locks (from agents), L toggles the selection's, and the live region says so.
+  const commands = useOverlayCommands();
+  const locks = useLocks(commands);
+  const locksRef = useRef({ locks, keyOf: commands.lockKeyOf });
+  locksRef.current = { locks, keyOf: commands.lockKeyOf };
+  const [announceLock] = useState(() => (text: string) => {
+    if (live.current) live.current.textContent = text;
+  });
+  useLockKeys(store, commands, locks, announceLock);
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
   const trees = useRef(new Map<string, FrameBoxes>());
@@ -124,6 +137,28 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (hr) {
         place(hover, hr);
         hover.dataset.name = s.hover!.name;
+      }
+      // OV-11: a locked element's hover is grey, with its lock chip (unless the selection's own chip is on it).
+      const { locks: lk, keyOf } = locksRef.current;
+      const hoverLocked = !!hr && isLocked(lk, s.hover!.src, keyOf);
+      hover.classList.toggle("k-hover--lock", hoverLocked);
+      const lockChipEl = el.querySelector<HTMLElement>("[data-testid=editor-lockchip-hover]");
+      if (lockChipEl) {
+        const onSel =
+          hoverLocked &&
+          s.selection.length > 0 &&
+          s.selection[0]!.frameId === s.hover!.frameId &&
+          s.selection[0]!.src === s.hover!.src &&
+          s.selection[0]!.nth === s.hover!.nth;
+        // The chip is display: inline-flex, which [hidden] alone would not hide.
+        lockChipEl.hidden = !hoverLocked || onSel;
+        lockChipEl.style.display = lockChipEl.hidden ? "none" : "";
+        if (hr && hoverLocked && !onSel) {
+          const label = lockChipEl.querySelector<HTMLElement>(".k-label");
+          if (label) label.textContent = lockChip(s.hover!.name);
+          const p = chipPlacement(hr, lockChipEl.offsetHeight || 20);
+          lockChipEl.style.transform = `translate(${hr.x}px, ${p.y}px)`;
+        }
       }
       const boxes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel]");
       let first: { x: number; y: number; width: number; height: number } | null = null;
@@ -174,6 +209,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       schedule.current = () => {};
     };
   }, [view, store, boundary]);
+  useEffect(() => schedule.current(), [locks]);
 
   // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
   const prevSel = useRef<readonly ElementRef[]>([]);
@@ -427,6 +463,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
 
   const multi = selection.length > 1;
   const first = selection[0];
+  const chipLocked = !!first && isLocked(locks, first.src, commands.lockKeyOf);
   const chipInside = !!inside && !simple && !!first && !multi && first.frameId === inside.frameId && first.src === inside.src && first.nth === inside.nth;
   return (
     <>
@@ -445,11 +482,17 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           </div>
         ))}
         <BoundaryMark inside={simple ? null : inside} />
-        {selection.length > 0 && (
-          <div className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"} data-testid="editor-selchip">
-            {chipInside ? insideChip(inside) : chipText(selection, simple)}
-          </div>
-        )}
+        <HoverLockChip />
+        {selection.length > 0 &&
+          (chipLocked && !chipInside ? (
+            <div className="k-selchip k-selchip--lock ed-ov-at" data-testid="editor-selchip" data-locked="">
+              <LockLabel label={lockChip(multi ? chipText(selection, simple) : first!.name)} />
+            </div>
+          ) : (
+            <div className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"} data-testid="editor-selchip">
+              {chipInside ? insideChip(inside) : chipText(selection, simple)}
+            </div>
+          ))}
       </div>
       <div ref={live} className="ed-ov-live" role="status" aria-live="polite" data-testid="editor-overlay-live" />
     </>

@@ -47,6 +47,7 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
 import { homeCommands } from "./homeHost.js";
 import { propsCommands } from "./hostProps.js";
@@ -283,8 +284,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
   const runs = useHostRuns(api, store);
+  const overlay = useHostLocks(api);
 
-  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} runs={runs} />;
+  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
 }
 
 /**
