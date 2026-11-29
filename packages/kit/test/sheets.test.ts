@@ -186,6 +186,125 @@ describe("@inspa/kit sheets (#636)", () => {
     expect(tokenProblems(css, [])).toEqual([]);
   });
 
+  it("Home nav (C02): a 232 px column with a hairline, the on row filled, mono tabular counts, the hint", () => {
+    expect(decl(rule(".v-home"), "display")).toBe("flex");
+    const nav = rule(".v-home-nav");
+    expect(decl(nav, "width")).toBe("232px");
+    expect(decl(nav, "flex")).toBe("none");
+    expect(decl(nav, "border-right")).toBe("1px solid var(--line)");
+    const on = rule('.v-home-nav .v-li:is([aria-current]:not([aria-current="false"]), .v-li--on)');
+    expect(decl(on, "background")).toBe("var(--fill)");
+    expect(decl(on, "font-weight")).toBe("var(--fw-semibold)");
+    expect(decl(rule(".v-home-nav .v-li .r"), "font-variant-numeric")).toBe("tabular-nums");
+    expect(decl(rule(".v-home-nav .v-li > svg"), "width")).toBe("14px");
+    expect(decl(rule(".v-home-hint"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-home-hint"), "font")).toBe("var(--fw-regular) 11.5px / 16px var(--sans)");
+  });
+
+  it("Home search focus (fix from #586): one two-tone ring outside it (1 px paper, 2 px sel), no browser outline", () => {
+    expect(decl(rule(".v-home .v-search:focus-within"), "box-shadow")).toBe("var(--focus-ring)");
+    expect(tokens).toMatch(/--focus-ring:\s*0 0 0 1px var\(--paper\), 0 0 0 3px var\(--sel\);/);
+    expect(decl(rule(".v-home .v-search input:focus-visible"), "outline")).toBe("none");
+  });
+
+  it("the folder drag-over and the drop panel's drag-over use .v-drop's ring tokens; the panel rests dashed", () => {
+    const drop = ruleOf(read("surfaces.css"))(".v-drop");
+    const fill = decl(drop, "background");
+    expect(fill).toBe("linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper)");
+    const row = rule(".v-home-nav .v-li[data-drop-over]");
+    expect(decl(row, "background")).toBe(fill);
+    expect(decl(row, "box-shadow")).toBe("inset 0 0 0 1.5px var(--sel)");
+    expect(decl(row, "color")).toBe(decl(drop, "color"));
+    const panel = rule(".v-home-add[data-drop-over]");
+    expect(decl(panel, "background")).toBe(fill);
+    expect(decl(panel, "box-shadow")).toBe(decl(drop, "box-shadow"));
+    expect(decl(panel, "color")).toBe("var(--sel-text)");
+    expect(decl(panel, "border-color")).toBe("transparent");
+    expect(decl(rule(".v-home-add"), "border")).toBe("1.5px dashed var(--line-strong)");
+  });
+
+  it("Home body: the header, the 2 : 1 blocks that stack in a narrow sheet, the project block on raised", () => {
+    const body = rule(".v-home-body");
+    expect(decl(body, "overflow")).toBe("auto");
+    expect(decl(body, "container")).toBe("v-home / inline-size");
+    expect(decl(rule(".v-home-hd h2"), "font")).toBe("var(--fw-semibold) var(--fs-heading) / var(--lh-heading) var(--sans)");
+    expect(decl(rule(".v-home-hd .sub"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-home-blocks"), "grid-template-columns")).toBe("minmax(0, 2fr) minmax(0, 1fr)");
+    expect(css).toMatch(/@container v-home \(max-width: 760px\) \{\s*\.v-home-blocks \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+    const proj = rule(".v-home-proj");
+    expect(decl(proj, "background")).toBe("var(--raised)");
+    expect(decl(proj, "border-radius")).toBe("14px");
+    expect(decl(proj, "box-shadow")).toBe("inset 0 0 0 1px var(--line)");
+    expect(decl(rule(".v-home-proj-h .m"), "font")).toBe("var(--fw-regular) 11px / 16px var(--mono)");
+    expect(decl(rule(".v-home-ctx .n"), "font-variant-numeric")).toBe("tabular-nums");
+    expect(decl(rule(".v-home-fix"), "color")).toBe("var(--sel-text)");
+  });
+
+  it("design cards: a 16:10 thumbnail, a responsive grid, hover is the fill and sh-2, press fill-on, tabular meta", () => {
+    expect(decl(rule(".v-home-cards"), "grid-template-columns")).toBe("repeat(auto-fill, minmax(200px, 1fr))");
+    expect(decl(rule(".v-home-card > .v-thumb"), "aspect-ratio")).toBe("16 / 10");
+    expect(decl(rule(".v-home-card > .v-thumb"), "width")).toBe("100%");
+    const card = rule(".v-home-card");
+    expect(decl(card, "background")).toBe("var(--paper)");
+    expect(decl(card, "box-shadow")).toBe("var(--sh-1), inset 0 0 0 1px var(--line)");
+    expect(decl(rule(".v-home-card:hover"), "background")).toBe("var(--fill)");
+    expect(decl(rule(".v-home-card:hover"), "box-shadow")).toBe("var(--sh-2)");
+    expect(decl(rule(".v-home-card:active"), "background")).toBe("var(--fill-on)");
+    expect(decl(rule(".v-home-card .d"), "font-variant-numeric")).toBe("tabular-nums");
+    expect(decl(rule(".v-home-card .d .m"), "font-family")).toBe("var(--mono)");
+    expect(decl(rule(".v-home-card:is(:hover, :active) .d"), "color")).toBe("var(--ink-2)");
+    expect(decl(rule(".v-home-tag--draft"), "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
+  });
+
+  it("Recent table: 32 px rows with a hairline between, mono tabular Source and Last opened, right-aligned time", () => {
+    const tr = rule(".v-home-tr");
+    expect(decl(tr, "height")).toBe("32px");
+    expect(decl(tr, "display")).toBe("grid");
+    expect(decl(tr, "grid-template-columns")?.split(/\s(?![^(]*\))/)).toHaveLength(6);
+    expect(decl(rule(".v-home-tr + .v-home-tr"), "border-top")).toBe("1px solid var(--line)");
+    const cells = rule(".v-home-tr :is(.src, .when)");
+    expect(decl(cells, "font")).toBe("var(--fw-regular) 11px / 16px var(--mono)");
+    expect(decl(cells, "font-variant-numeric")).toBe("tabular-nums");
+    expect(decl(rule(".v-home-tr .when"), "text-align")).toBe("right");
+    expect(decl(rule(":is(a, button).v-home-tr:hover"), "background")).toBe("var(--fill-hover)");
+  });
+
+  it("Start something new and the empty folder: cards on paper with a muted line, a dashed empty box", () => {
+    expect(decl(rule(".v-home-start"), "grid-template-columns")).toBe("repeat(auto-fill, minmax(180px, 1fr))");
+    expect(decl(rule(".v-home-new"), "box-shadow")).toBe("var(--sh-1), inset 0 0 0 1px var(--line)");
+    expect(decl(rule(".v-home-new .d, .v-home-add .d"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-home-new:hover"), "background")).toBe("var(--fill)");
+    expect(decl(rule(".v-home-empty"), "border")).toBe("1.5px dashed var(--line-strong)");
+  });
+
+  it("Home text reads at 4.5:1 on paper and raised in light, the dark block, .e-dark and Neutral light", () => {
+    for (const [name, theme] of Object.entries(THEMES)) {
+      const c = (t: string) => colour(theme, t);
+      const selSoft = over(c("--sel-soft"), c("--paper"));
+      const live = over(c("--live"), c("--raised"), 0.1);
+      const ratios: Record<string, number> = {
+        name: contrast(c("--ink"), c("--paper")),
+        metaOnPaper: contrast(c("--muted"), c("--paper")),
+        metaOnRaised: contrast(c("--muted"), c("--raised")),
+        nameOnRaised: contrast(c("--ink"), c("--raised")),
+        liveLabel: contrast(c("--live-text"), live),
+        navOn: contrast(c("--ink"), c("--fill")),
+        navHover: contrast(c("--ink"), c("--fill-hover")),
+        navPress: contrast(c("--ink"), c("--fill-on")),
+        countOnRow: contrast(c("--muted"), c("--fill")),
+        dropRow: contrast(c("--sel-text"), selSoft),
+        cardHover: contrast(c("--ink"), c("--fill")),
+        cardHoverMeta: contrast(c("--ink-2"), c("--fill")),
+        cardPressMeta: contrast(c("--ink-2"), c("--fill-on")),
+        tag: contrast(c("--ink-2"), c("--fill")),
+        rowHoverMeta: contrast(c("--ink-2"), c("--fill-hover")),
+        fix: contrast(c("--sel-text"), c("--raised")),
+        searchPlaceholder: contrast(c("--muted"), c("--fill")),
+      };
+      for (const [what, ratio] of Object.entries(ratios)) expect(ratio, `${name} ${what}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("nothing animates: sections, filters, the copied state and a selected step change at once", () => {
     expect(css).not.toMatch(/\b(?:transition|animation)\s*:/);
     expect(css).not.toMatch(/@keyframes/);

@@ -348,3 +348,298 @@
 .v-here::after { content: ""; flex: 1; height: 1.5px; background: var(--sel); }
 .v-history-f { display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 10px 8px; border-top: 1px solid var(--line); }
 .v-history-f .v-sb { padding: 0 8px; }
+
+/*
+ * Home (#747; E12 SF-1 Full, drawn on C02): the body of .e-sheet--full under its .e-sheet-h. The editor mounts it
+ * (packages/editor/src/home/HomeSheet.tsx); behaviour (filing, search, the drops) is the editor's. Reused, not forked:
+ * menu.css's .v-li and .v-gh, rail.css's .v-search, .v-thumb and .v-thumb--draft, shell.css's .v-seg, .v-status--live
+ * and .v-dot, surfaces.css's .v-drop look and .v-sb above.
+ *
+ *   .v-home           the body: the nav column beside the scrolling folder view; fills the sheet
+ *     .v-home-nav       a 232 px column, a hairline on its right: h2 the Home title, the .v-search ("Search designs,
+ *                       projects, context", its <kbd>⌘P</kbd> on the right), then .v-gh groups (Folders, Projects with
+ *                       .r "one per repo") of <button class="v-li"> rows, each a 14 px muted glyph (or a .v-dot, or a
+ *                       small .v-thumb--draft for Drafts), the name and .r the mono count ("3", "2 designs",
+ *                       "3 · no repo"). The on row is [aria-current] (or .v-li--on): the fill and semibold. New folder
+ *                       is a .v-li--dim row; .v-home-hint the muted line "Drag a design or draft onto a folder to file
+ *                       it." with a 12 px grip glyph.
+ *       [data-drop-over] on a folder row while a design is dragged over it: .v-drop's look at row scale (sel-soft over
+ *                       paper, a 1.5 px sel ring, sel-text). It changes in the same frame; nothing moves.
+ *     .v-home-body      the folder view, a 16 px column that scrolls, 16 px 24 px 24 px in; a size container, so the
+ *                       blocks and grids answer the sheet's width, not the window's
+ *   .v-home-hd        the header: .t (h2 the folder's name, .sub "Folder · 2 designs on Ledgerly · 1 draft"), then the
+ *                     Cards / List .v-seg and .v-home-sort (a .v-sb.g: .m the muted "Sort", then "Last opened")
+ *   .v-home-blocks    the project blocks and the folder's drafts side by side (2 : 1); stacked under 760 px
+ *   .v-home-proj      a block on raised, 14 px radius, a hairline ring: .v-home-proj-h (b the name, a .v-status--live
+ *                     "Running", .m the mono line "localhost:5173 · Vite + React · Tailwind", .sp, then .v-home-ctx (a
+ *                     .v-sb.g, "Context" and .n "· 4") and a .v-sb "New design") over a .v-home-cards grid
+ *     .v-home-proj--off  the app isn't running: .v-status--off "Stopped", the thumbnails faded, and .v-home-fix the
+ *                       way to fix it ("Start it") in sel-text
+ *   .v-home-cards     a grid of cards, as many 200 px columns as fit
+ *   .v-home-card      a design or draft, an <a> or <button>: a 16:10 .v-thumb (--draft for drafts), .t the name and
+ *                     .v-home-tag (Design; .v-home-tag--draft Draft), .d the meta with .m mono parts
+ *                     ("invoices-polish · 12 steps · 2 hours ago"). Hover is the fill and sh-2 in place of sh-1; press
+ *                     is fill-on back at sh-1, in the same frame.
+ *   .v-home-sec       a section ("Recent", "Start something new"): h3 13 / 18 semibold, .n the muted aside
+ *   .v-home-tbl       a table (role="table"), the Recent list and a folder's List view: a .v-home-tr--h header row
+ *                     then .v-home-tr rows, 32 px, a hairline between; columns: a .v-thumb, Name (b), Kind (a
+ *                     .v-home-tag), Source (.src, mono), Folder and Last opened (.when, mono, right)
+ *   .v-home-start     Start something new: .v-home-new cards (Blank draft, From a prompt, Import an AI-built app,
+ *                     Open your app), each a 14 px glyph and a title in .t, then one muted line in .d
+ *   .v-home-add       the Add context drop panel: .t ("Add context", .n "or drop files here"), .d ("Saved to a project
+ *                     (Ledgerly here). Every agent run can read it."), .v-home-chips of .v-sb (Upload a file, Paste a
+ *                     link, Meeting transcript, Doc). At rest a 1.5 px dashed line-strong edge; [data-drop-over] is
+ *                     .v-drop's (sel-soft over paper, a 2 px sel ring, sel-text) in the same box, so nothing shifts.
+ *   .v-home-empty     a folder with nothing in it: a dashed box, b a title, a muted line and a .v-sb
+ *
+ * Deviations from C02, deliberate (#747): C02 puts the Home title and the search in top-bar islands over a dock; in
+ * the sheet they head the nav column (SF-1 Full has one header, the sheet's). C02's .i-badge and .i-btn are not in the
+ * kit: .v-home-tag and .v-sb draw them. The Running pill keeps .v-status--live's own fill (C02 sets ok on paper).
+ * Text under a name is --muted on paper and raised (4.5:1); on a card's or row's hover and press fills it steps up to
+ * --ink-2. The search's focus is one two-tone ring outside it (1 px paper, 2 px sel: --focus-ring, SY-2), never the
+ * browser's outline inside it. Nothing here moves: hover, press and both drag-overs change in the same frame.
+ */
+.v-home { display: flex; flex: 1 1 auto; min-height: 0; }
+.v-home-nav {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 232px;
+  padding: 12px 0;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.v-home-nav h2 { margin: 0 14px 8px; color: var(--ink); font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
+.v-home-nav .v-search { margin: 0 8px 6px; }
+.v-home .v-search input:focus-visible { outline: none; }
+.v-home .v-search:focus-within { box-shadow: var(--focus-ring); }
+.v-home-nav .v-gh { padding-top: 12px; }
+.v-home-nav .v-li { border: 0; font: inherit; font-size: var(--fs-small); text-align: left; width: auto; }
+.v-home-nav .v-li > svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.v-home-nav .v-li > .v-thumb { width: 14px; height: 10px; }
+.v-home-nav .v-li .r { font-variant-numeric: tabular-nums; }
+.v-home-nav .v-li:hover { background: var(--fill-hover); }
+.v-home-nav .v-li:active { background: var(--fill-on); }
+.v-home-nav .v-li:is([aria-current]:not([aria-current="false"]), .v-li--on) { background: var(--fill); font-weight: var(--fw-semibold); }
+.v-home-nav .v-li:is([aria-current]:not([aria-current="false"]), .v-li--on) > svg { color: var(--ink); }
+.v-home-nav .v-li--dim { color: var(--muted); }
+.v-home-nav .v-li:focus-visible { box-shadow: var(--focus-ring-inset); }
+.v-home-nav .v-li[data-drop-over] {
+  background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--sel);
+  color: var(--sel-text);
+}
+.v-home-nav .v-li[data-drop-over] :is(svg, .r) { color: var(--sel-text); }
+.v-home-hint {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 14px 4px;
+  color: var(--muted);
+  font: var(--fw-regular) 11.5px / 16px var(--sans);
+}
+.v-home-hint svg { flex: none; width: 12px; height: 12px; margin-top: 2px; }
+
+/* The folder view */
+.v-home-body {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px 24px 24px;
+  overflow: auto;
+  container: v-home / inline-size;
+}
+.v-home-hd { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 12px; }
+.v-home-hd .t { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.v-home-hd h2 { margin: 0; overflow: hidden; color: var(--ink); font: var(--fw-semibold) var(--fs-heading) / var(--lh-heading) var(--sans); text-overflow: ellipsis; white-space: nowrap; }
+.v-home-hd .sub { color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); }
+.v-home-sort .m { color: var(--muted); font-weight: var(--fw-regular); }
+.v-home-blocks { display: grid; flex: none; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@container v-home (max-width: 760px) {
+  .v-home-blocks { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* A project block */
+.v-home-proj {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.v-home-proj-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
+.v-home-proj-h b { color: var(--ink); font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
+.v-home-proj-h .m { min-width: 0; overflow: hidden; color: var(--muted); font: var(--fw-regular) 11px / 16px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.v-home-proj-h .sp { flex: 1; }
+.v-home-ctx .n { color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.v-home-proj--off .v-home-card > .v-thumb { opacity: 0.55; }
+.v-home-fix { color: var(--sel-text); font: var(--fw-medium) var(--fs-small) / 16px var(--sans); text-decoration: none; }
+.v-home-fix:hover { text-decoration: underline; }
+.v-home-fix:focus-visible { border-radius: 3px; outline: none; box-shadow: var(--focus-ring); }
+
+/* Cards */
+.v-home-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.v-home-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--sh-1), inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: default;
+  outline: none;
+}
+.v-home-card > .v-thumb { width: 100%; height: auto; aspect-ratio: 16 / 10; border-radius: 6px; }
+.v-home-card .t { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 4px; font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
+.v-home-card .t > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-home-card .d { padding: 0 4px 2px; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.v-home-card .d .m { font-family: var(--mono); font-size: 11px; }
+.v-home-card:hover { background: var(--fill); box-shadow: var(--sh-2); }
+.v-home-card:active { background: var(--fill-on); box-shadow: var(--sh-1); }
+.v-home-card:is(:hover, :active) .d { color: var(--ink-2); }
+.v-home-card:focus-visible { box-shadow: var(--sh-1), var(--focus-ring); }
+.v-home-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-semibold) 10.5px / 16px var(--sans);
+}
+.v-home-tag--draft { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* Sections, the Recent table and the folder's List view */
+.v-home-sec { display: flex; flex: none; flex-direction: column; gap: 10px; margin-top: 8px; }
+.v-home-sec > header { display: flex; align-items: center; gap: 12px; }
+.v-home-sec h3 { margin: 0; color: var(--ink); font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
+.v-home-sec > header .n { flex: 1; color: var(--muted); font-size: var(--fs-small); }
+.v-home-tbl {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 6px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-1), inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.v-home-tr {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 2fr) 84px minmax(0, 3fr) minmax(0, 1.4fr) 96px;
+  gap: 8px;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--ink);
+  font: var(--fw-regular) 12.5px / 16px var(--sans);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+}
+.v-home-tr > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v-home-tr + .v-home-tr { border-top: 1px solid var(--line); }
+.v-home-tr b { font-weight: var(--fw-semibold); }
+.v-home-tr .v-home-tag { justify-self: start; }
+.v-home-tr :is(.src, .when) { color: var(--muted); font: var(--fw-regular) 11px / 16px var(--mono); font-variant-numeric: tabular-nums; }
+.v-home-tr .when { text-align: right; }
+.v-home-tr--h { height: 28px; color: var(--muted); font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans); }
+.v-home-tr--h :is(.src, .when) { font: inherit; }
+:is(a, button).v-home-tr:hover { background: var(--fill-hover); }
+:is(a, button).v-home-tr:active { background: var(--fill-on); }
+:is(a, button).v-home-tr:is(:hover, :active) :is(.src, .when) { color: var(--ink-2); }
+.v-home-tr:focus-visible { box-shadow: var(--focus-ring-inset); }
+@container v-home (max-width: 760px) {
+  .v-home-tr { grid-template-columns: 26px minmax(0, 2fr) 84px minmax(0, 1fr) 84px; }
+  .v-home-tr > .src { display: none; }
+}
+
+/* Start something new and Add context */
+.v-home-start { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.v-home-new {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-1), inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  text-align: left;
+  cursor: default;
+  outline: none;
+}
+.v-home-new .t, .v-home-add .t { display: flex; align-items: center; gap: 8px; font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
+.v-home-new .t svg, .v-home-add .t svg { flex: none; width: 14px; height: 14px; }
+.v-home-new .d, .v-home-add .d { color: var(--muted); }
+.v-home-new:hover { background: var(--fill); box-shadow: var(--sh-2); }
+.v-home-new:active { background: var(--fill-on); box-shadow: var(--sh-1); }
+.v-home-new:is(:hover, :active) .d { color: var(--ink-2); }
+.v-home-new:focus-visible { box-shadow: var(--sh-1), var(--focus-ring); }
+.v-home-add {
+  box-sizing: border-box;
+  display: flex;
+  grid-column: span 2;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+}
+.v-home-add .t .n { margin-left: auto; color: var(--muted); font-size: var(--fs-small); font-weight: var(--fw-medium); }
+.v-home-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-home-add[data-drop-over] {
+  border-color: transparent;
+  background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper);
+  box-shadow: inset 0 0 0 2px var(--sel);
+  color: var(--sel-text);
+}
+.v-home-add[data-drop-over] :is(.d, .t .n) { color: var(--sel-text); }
+@container v-home (max-width: 420px) {
+  .v-home-add { grid-column: auto; }
+}
+
+/* Empty */
+.v-home-empty {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 160px;
+  padding: 24px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  text-align: center;
+}
+.v-home-empty b { color: var(--ink); font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
