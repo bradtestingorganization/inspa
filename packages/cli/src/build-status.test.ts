@@ -18,7 +18,7 @@ describe("build status from the dev server's hot-reload messages (FR-8, #442)", 
     const status = buildStatusOf(
       "vite",
       viteError({
-        message: "\u001b[31mTransform failed with 1 error:\u001b[39m\nExpected \";\" but found \"items\"",
+        message: '\u001b[31mTransform failed with 1 error:\u001b[39m\nExpected ";" but found "items"',
         id: path.join(root, "src/billing/InvoiceTable.tsx"),
         plugin: "vite:esbuild",
         loc: { file: path.join(root, "src/billing/InvoiceTable.tsx"), line: 42, column: 12 },
@@ -33,7 +33,11 @@ describe("build status from the dev server's hot-reload messages (FR-8, #442)", 
   });
 
   it("finds the place in the message when Vite's error has no loc, and leaves a dependency's out", () => {
-    const inText = buildStatusOf("vite", viteError({ message: `Failed to resolve import "./nope" from "src/billing/InvoiceTable.tsx:3:20". Does the file exist?` }), root);
+    const inText = buildStatusOf(
+      "vite",
+      viteError({ message: `Failed to resolve import "./nope" from "src/billing/InvoiceTable.tsx:3:20". Does the file exist?` }),
+      root,
+    );
     expect(inText).toMatchObject({ ok: false, source: { file: "src/billing/InvoiceTable.tsx", line: 3, column: 20 } });
     const dep = buildStatusOf("vite", viteError({ message: "boom", loc: { file: path.join(root, "node_modules/lib/index.js"), line: 1, column: 0 } }), root);
     expect(dep).toEqual({ ok: false, message: "boom" });
@@ -63,7 +67,11 @@ describe("build status from the dev server's hot-reload messages (FR-8, #442)", 
       root,
     );
     expect(swc).toMatchObject({ ok: false, source: { file: "src/billing/InvoiceTable.tsx", line: 7, column: 1 } });
-    const stats = buildStatusOf("next", { action: "built", errors: [{ message: "Module parse failed", moduleName: "./src/billing/InvoiceTable.tsx", loc: "9:4-10" }] }, root);
+    const stats = buildStatusOf(
+      "next",
+      { action: "built", errors: [{ message: "Module parse failed", moduleName: "./src/billing/InvoiceTable.tsx", loc: "9:4-10" }] },
+      root,
+    );
     expect(stats).toMatchObject({ ok: false, message: "Module parse failed", source: { file: "src/billing/InvoiceTable.tsx", line: 9, column: 4 } });
     expect(buildStatusOf("next", { action: "built", errors: [], warnings: [] }, root)).toEqual({ ok: true });
     expect(buildStatusOf("next", { action: "building" }, root)).toBeNull();

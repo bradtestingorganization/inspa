@@ -58,7 +58,17 @@ class FakeApp {
       socket.on("error", () => socket.destroy());
       const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}${WS_GUID}`).digest("base64");
       const protocol = (req.headers["sec-websocket-protocol"] ?? "").split(",")[0]!.trim();
-      socket.write(["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", `Sec-WebSocket-Accept: ${accept}`, ...(protocol ? [`Sec-WebSocket-Protocol: ${protocol}`] : []), "", ""].join("\r\n"));
+      socket.write(
+        [
+          "HTTP/1.1 101 Switching Protocols",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Accept: ${accept}`,
+          ...(protocol ? [`Sec-WebSocket-Protocol: ${protocol}`] : []),
+          "",
+          "",
+        ].join("\r\n"),
+      );
       socket.write(textFrame(JSON.stringify({ type: "connected" })));
       // A page's close frame is answered with one and the socket is closed, as a WebSocket server does.
       socket.on("data", (chunk: Buffer) => {
@@ -109,7 +119,8 @@ async function viteSocket(proxy: ProxyHandle): Promise<WebSocket> {
 }
 
 /** A frame's navigation through the proxy (no redirect following, as the browser sees each hop). */
-const navigate = (proxy: ProxyHandle, route: string, dest = "iframe") => fetch(`${proxy.url}${route}`, { redirect: "manual", headers: { "sec-fetch-dest": dest } });
+const navigate = (proxy: ProxyHandle, route: string, dest = "iframe") =>
+  fetch(`${proxy.url}${route}`, { redirect: "manual", headers: { "sec-fetch-dest": dest } });
 
 let app: FakeApp;
 let proxy: ProxyHandle;
@@ -147,7 +158,13 @@ beforeEach(async () => {
   events = [];
   bus.subscribe((f) => events.push(f.event));
   const target = app.origin;
-  tracker = createFrameStatus({ events: bus, root, takenAt: (route) => (routePath(route) === "/invoices" ? TAKEN : undefined), probe: () => probeTcp(target), probeDelayMs: 50 });
+  tracker = createFrameStatus({
+    events: bus,
+    root,
+    takenAt: (route) => (routePath(route) === "/invoices" ? TAKEN : undefined),
+    probe: () => probeTcp(target),
+    probeDelayMs: 50,
+  });
   proxy = await startProxy({ target, root, overlayDir, onAppSignal: tracker.signal });
 });
 
@@ -165,7 +182,9 @@ describe("sign-in (FR-8, #442)", () => {
     expect(res.status).toBe(302);
     await until(() => frameEvents().length > 0, "a frame status");
     await tracker.idle();
-    expect(frameEvents()).toEqual([{ type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings", to: "/login?next=%2Fsettings" } }]);
+    expect(frameEvents()).toEqual([
+      { type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings", to: "/login?next=%2Fsettings" } },
+    ]);
     for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
     // The login page itself is not the frame's route; signing in and loading /settings again is.
     await navigate(proxy, "/login?next=%2Fsettings");
@@ -198,7 +217,11 @@ describe("snapshot (FR-8, #442)", () => {
     await app.start();
     await navigate(proxy, "/invoices");
     await until(() => frameEvents().length >= 4, "live again");
-    expect(frameEvents().slice(2).map((e) => e.type === "frames.status.changed" && [e.frameId, e.status.kind])).toEqual([
+    expect(
+      frameEvents()
+        .slice(2)
+        .map((e) => e.type === "frames.status.changed" && [e.frameId, e.status.kind]),
+    ).toEqual([
       ["settings", "live"],
       ["invoices", "live"],
     ]);
@@ -216,7 +239,11 @@ describe("snapshot (FR-8, #442)", () => {
     const ws = await viteSocket(proxy);
     for (const s of app.hmr) s.destroy();
     await until(() => frameEvents().length >= 2, "snapshots");
-    expect(frameEvents()[1]).toEqual({ type: "frames.status.changed", frameId: "invoices", status: { kind: "snapshot", reason: "relay-lost", takenAt: TAKEN } });
+    expect(frameEvents()[1]).toEqual({
+      type: "frames.status.changed",
+      frameId: "invoices",
+      status: { kind: "snapshot", reason: "relay-lost", takenAt: TAKEN },
+    });
     ws.close();
   });
 
@@ -237,11 +264,22 @@ describe("build broken (FR-8, #442)", () => {
     const got: string[] = [];
     a.addEventListener("message", (e) => got.push(String(e.data)));
     await until(() => app.hmr.size === 2, "two sockets");
-    const payload = { type: "error", err: { message: "Transform failed: Expected \";\"", stack: "", id: path.join(root, "src/InvoiceTable.tsx"), frame: "", loc: { file: path.join(root, "src/InvoiceTable.tsx"), line: 42, column: 7 } } };
+    const payload = {
+      type: "error",
+      err: {
+        message: 'Transform failed: Expected ";"',
+        stack: "",
+        id: path.join(root, "src/InvoiceTable.tsx"),
+        frame: "",
+        loc: { file: path.join(root, "src/InvoiceTable.tsx"), line: 42, column: 7 },
+      },
+    };
     app.broadcast(payload);
     await until(() => buildEvents().length > 0 && got.some((m) => m.includes('"error"')), "the build event");
     await new Promise((r) => setTimeout(r, 50));
-    expect(buildEvents()).toEqual([{ type: "project.build.changed", ok: false, message: 'Transform failed: Expected ";"', source: { file: "src/InvoiceTable.tsx", line: 42, column: 8 } }]);
+    expect(buildEvents()).toEqual([
+      { type: "project.build.changed", ok: false, message: 'Transform failed: Expected ";"', source: { file: "src/InvoiceTable.tsx", line: 42, column: 8 } },
+    ]);
     expect(frameEvents()).toEqual([]);
     // The page still got Vite's payload byte for byte.
     expect(JSON.parse(got.find((m) => m.includes('"error"'))!)).toEqual(payload);
@@ -257,7 +295,8 @@ describe("build broken (FR-8, #442)", () => {
 
 describe("routes and frames", () => {
   it("knows sign-in routes by a path segment, and a configured one", () => {
-    for (const r of ["/login", "/log-in", "/signin", "/sign-in", "/users/sign_in", "/auth", "/auth/callback?code=1", "/oauth2/start", "/sso"]) expect(isSignInRoute(r), r).toBe(true);
+    for (const r of ["/login", "/log-in", "/signin", "/sign-in", "/users/sign_in", "/auth", "/auth/callback?code=1", "/oauth2/start", "/sso"])
+      expect(isSignInRoute(r), r).toBe(true);
     for (const r of ["/", "/settings", "/author/5", "/blog/login-tips"]) expect(isSignInRoute(r), r).toBe(false);
     expect(isSignInRoute("/account/enter", ["/account/enter/"])).toBe(true);
   });

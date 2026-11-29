@@ -103,7 +103,12 @@ function refuse(socket: Duplex, status: number, reason: string, body: string): v
  * Forward every `Upgrade` request `server` gets to the dev server at `target` and pipe the two
  * sockets together. Call `close()` on the result when the proxy stops.
  */
-export function forwardUpgrades(server: Server, target: URL, onError: (line: string) => void = (line) => console.error(line), onSignal?: AppSignalListener): UpgradeHandle {
+export function forwardUpgrades(
+  server: Server,
+  target: URL,
+  onError: (line: string) => void = (line) => console.error(line),
+  onSignal?: AppSignalListener,
+): UpgradeHandle {
   const sockets = new Set<Duplex>();
   let closing = false;
   const track = (socket: Duplex): void => {
@@ -160,7 +165,12 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
     upstream.on("error", (err: NodeJS.ErrnoException) => {
       if (!connected && (err.code === "ECONNREFUSED" || err.code === "ECONNRESET")) safeSignal(onSignal, { kind: "unreachable", code: err.code });
       if (!connected) {
-        refuse(client, 502, "Bad Gateway", `Inspa proxy: could not reach the dev server at ${target.origin} (${err.code ?? err.message}). Is it still running?\n`);
+        refuse(
+          client,
+          502,
+          "Bad Gateway",
+          `Inspa proxy: could not reach the dev server at ${target.origin} (${err.code ?? err.message}). Is it still running?\n`,
+        );
       } else {
         client.destroy();
       }

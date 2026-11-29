@@ -32,10 +32,12 @@ import { isStaticProject } from "./static/project.js";
 import { startStaticServer } from "./static/server.js";
 
 /** Options, compare-with-main and base previews of an HTML/CSS project: its own static server per worktree. */
-export const staticDevServer = (): DevServerStarter => async ({ cwd }) => {
-  const served = await startStaticServer({ root: cwd });
-  return { url: served.url, stop: served.close };
-};
+export const staticDevServer =
+  (): DevServerStarter =>
+  async ({ cwd }) => {
+    const served = await startStaticServer({ root: cwd });
+    return { url: served.url, stop: served.close };
+  };
 
 /** The packages whose import in the project's config means "the overlay is already in the page". */
 const PLUGIN_PACKAGES = /["'`]@inspa\/(?:vite-plugin|next)["'`]/;
@@ -153,7 +155,16 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
   /** Per proxy: takes back what `noteRuntimeSession` said about its root. */
   const sessions = new Map<ProxyHandle, () => void>();
   const front = async (target: string, root: string, onAppSignal?: AppSignalListener): Promise<ProxyHandle> => {
-    const proxy = await startProxy({ target, root, overlayDir, keepHeaders: options.keepHeaders, onHeadersAdjusted, onRuntimeEditsOff, uiPort: () => uiPort, ...(onAppSignal ? { onAppSignal } : {}) });
+    const proxy = await startProxy({
+      target,
+      root,
+      overlayDir,
+      keepHeaders: options.keepHeaders,
+      onHeadersAdjusted,
+      onRuntimeEditsOff,
+      uiPort: () => uiPort,
+      ...(onAppSignal ? { onAppSignal } : {}),
+    });
     open.add(proxy);
     // No plugin in this project's config: the page's source locations are read at run time, and the
     // edit routes then take no location on trust (./source-rev.ts, #1422).

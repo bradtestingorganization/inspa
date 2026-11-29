@@ -244,6 +244,10 @@ describe("prune", () => {
       utimesSync(f, new Date(), new Date(Date.now() + i * 1000));
     }
     await prune(dir, 2);
-    expect(readdirSync(dir).filter((n) => n.endsWith(".png")).sort()).toEqual(["3.png", "4.png"]);
+    expect(
+      readdirSync(dir)
+        .filter((n) => n.endsWith(".png"))
+        .sort(),
+    ).toEqual(["3.png", "4.png"]);
   });
 });

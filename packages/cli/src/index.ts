@@ -243,11 +243,7 @@ export class CliError extends Error {}
 /** Open `url` in the default browser without blocking or failing loudly. */
 export function openBrowser(url: string): void {
   const [cmd, args] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["cmd", ["/c", "start", '""', url]]
-        : ["xdg-open", [url]];
+    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", '""', url]] : ["xdg-open", [url]];
   try {
     const child = spawn(cmd, args, { stdio: "ignore", detached: true, windowsHide: true });
     child.on("error", () => {});
@@ -349,7 +345,14 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
-  const variantsApi = createVariantsApi({ root: opts.cwd, beforeUrl: appUrl, session, history, optionShots: {}, ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}) });
+  const variantsApi = createVariantsApi({
+    root: opts.cwd,
+    beforeUrl: appUrl,
+    session,
+    history,
+    optionShots: {},
+    ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}),
+  });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -375,7 +378,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   app.frameUi(inspa.port);
   await lock.update({ port: inspa.port, url: inspa.url }).catch(() => undefined);
   // MCP discovery (#591): `.inspa/server.json` tells `get_selection` where this server is (and `record_step` its token, #990).
-  const dropServerInfo = await writeServerInfo(opts.cwd, { url: inspa.url.replace(/\/$/, ""), pid: process.pid, token: inspa.token }).catch(() => () => undefined);
+  const dropServerInfo = await writeServerInfo(opts.cwd, { url: inspa.url.replace(/\/$/, ""), pid: process.pid, token: inspa.token }).catch(
+    () => () => undefined,
+  );
   process.once("exit", dropServerInfo);
   if (inspa.port !== opts.port && opts.port !== 0) io.out(`Port ${opts.port} is busy, using ${inspa.port}.\n`);
   io.out(`\nInspa is running at ${inspa.url}\nPress Ctrl+C to stop.\n`);
@@ -399,12 +404,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
  * Run the CLI. Resolves with the exit code: immediately for --help/--version/errors,
  * or after Ctrl+C (SIGINT/SIGTERM) or the dev server exiting when running.
  */
-export async function run(
-  argv: readonly string[],
-  io: CliIO,
-  cwd: string = process.cwd(),
-  runOptions: RunOptions = {},
-): Promise<number> {
+export async function run(argv: readonly string[], io: CliIO, cwd: string = process.cwd(), runOptions: RunOptions = {}): Promise<number> {
   if (argv[0] === "check") return runCheck(argv.slice(1), io, cwd);
   // HAR → inspa/fixtures/<name>.json (#242). Lazy, like the other one-off commands.
   if (argv[0] === "fixtures") return (await import("./fixtures-cli.js")).runFixtures(argv.slice(1), io, cwd);

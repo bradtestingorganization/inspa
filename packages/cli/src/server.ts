@@ -115,12 +115,20 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const projectRoot = opts.projectRoot ?? opts.edit?.root;
   // Cached screenshots of off-screen / zoomed-out canvas screens (#415).
   // Kept on disk under the project's .inspa/ (load perf): a restarted Inspa opens on its last shots.
-  const canvasShots = createCanvasShotApi({ appUrl: opts.appUrl, ...(projectRoot ? { root: projectRoot } : {}), ...(opts.mainUrl ? { mainUrl: opts.mainUrl } : {}), ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}) });
+  const canvasShots = createCanvasShotApi({
+    appUrl: opts.appUrl,
+    ...(projectRoot ? { root: projectRoot } : {}),
+    ...(opts.mainUrl ? { mainUrl: opts.mainUrl } : {}),
+    ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
+  });
   const routes = createRoutes({ appUrl: opts.appUrl, projectRoot, editEnabled: !!editRoutes, ...(opts.setup ? { setup: opts.setup } : {}) });
   // MCP read selection (#591): GET/PUT /api/selection. A selection also starts the edit agent (#1371),
   // so it is warm by the time the designer sends a prompt.
   const editOpts = opts.edit;
-  const selectionApi = createSelectionApi({ ...(editOpts ? { onSelect: () => prepareEditAgent(editOpts) } : {}), ...(projectRoot ? { root: projectRoot } : {}) });
+  const selectionApi = createSelectionApi({
+    ...(editOpts ? { onSelect: () => prepareEditAgent(editOpts) } : {}),
+    ...(projectRoot ? { root: projectRoot } : {}),
+  });
   const token = newSessionToken();
   const events = opts.events ?? createEventBus();
   const eventSocket = createEventSocket(events);
@@ -209,5 +217,13 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     });
     await canvasShots.close();
   };
-  return { server, port, url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`, token, events, shotTakenAt: (route) => canvasShots.takenAt(route), close };
+  return {
+    server,
+    port,
+    url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`,
+    token,
+    events,
+    shotTakenAt: (route) => canvasShots.takenAt(route),
+    close,
+  };
 }

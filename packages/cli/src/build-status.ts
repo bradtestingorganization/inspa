@@ -58,7 +58,8 @@ export function projectFile(file: string, root: string): string | null {
   return f;
 }
 
-const line = (n: unknown): number | undefined => (typeof n === "number" && Number.isInteger(n) && n >= 1 ? n : typeof n === "string" && /^\d+$/.test(n) && Number(n) >= 1 ? Number(n) : undefined);
+const line = (n: unknown): number | undefined =>
+  typeof n === "number" && Number.isInteger(n) && n >= 1 ? n : typeof n === "string" && /^\d+$/.test(n) && Number(n) >= 1 ? Number(n) : undefined;
 
 function source(file: string | null, ln: number | undefined, column: number | undefined): FrameSource | undefined {
   if (!file || ln === undefined) return undefined;
@@ -107,7 +108,7 @@ function viteStatus(msg: Record<string, unknown>, root: string): ProjectBuildSta
 function webpackError(e: unknown, root: string): { text: string; at: FrameSource | undefined } {
   if (typeof e === "string") return { text: e, at: sourceInText(clean(e), root) };
   const o = record(e) ?? {};
-  const text = typeof o.message === "string" ? o.message : JSON.stringify(e) ?? "The build failed";
+  const text = typeof o.message === "string" ? o.message : (JSON.stringify(e) ?? "The build failed");
   const name = typeof o.moduleName === "string" ? o.moduleName : typeof o.file === "string" ? o.file : null;
   const loc = typeof o.loc === "string" ? LINE_COL.exec(o.loc) : null;
   const at = source(name ? projectFile(name, root) : null, loc ? line(Number(loc[1])) : undefined, loc ? Number(loc[2]) : undefined);
