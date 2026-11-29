@@ -93,7 +93,7 @@
 .ip-replace-row:hover { background: var(--fill-hover); }
 .ip-replace-row label { display: flex; align-items: baseline; gap: var(--space-8); cursor: pointer; }
 .ip-replace-text { overflow-wrap: anywhere; }
-.ip-replace-text mark { background: var(--ip-highlight); color: inherit; border-radius: var(--r-1); }
+.ip-replace-text mark { background: var(--highlight); color: inherit; border-radius: var(--r-1); }
 .ip-replace-row .ip-audit-where { padding-left: var(--space-24); }
 .ip-replace-open { display: block; margin: var(--space-8) var(--space-12) var(--space-4); }
 

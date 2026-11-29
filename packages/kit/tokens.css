@@ -57,6 +57,10 @@
   --spark-2: #0891b2;
   --spark-3: #db2777;
   --agent: #be185d;
+  /* The agent's soft fill (#562): a working tile or option's chip, the spark's resting ring. The master doc draws no
+     agent soft, so this is Ink's value carried over unchanged (spark-3 at 10%); dark follows DS-Dark's soft-fill rule,
+     the lifted colour at 14%. */
+  --agent-soft: rgba(219, 39, 119, 0.1);
   --live: #0e9f6e;
   --ok: #1e7a4a;
   --ok-soft: rgba(30, 122, 74, 0.11);
@@ -66,6 +70,8 @@
   --danger-soft: rgba(180, 35, 24, 0.1);
   --note: #c2410c;
   --note-soft: rgba(194, 65, 12, 0.1);
+  /* Text-search highlights (#562; Find and replace's matches): Ink's value carried over, the same in both themes. */
+  --highlight: rgba(255, 200, 0, 0.35);
   /* Text or an icon on solid --note (pins, badges; #201, DS-Dark). White here; dark lifts --note, so it takes ink. */
   --on-note: #ffffff;
   --on-danger: #ffffff;
@@ -268,6 +274,7 @@
     --spark-2: #22d3ee;
     --spark-3: #f472b6;
     --agent: #f472b6;
+    --agent-soft: rgba(244, 114, 182, 0.14);
     --live: #34d399;
     --ok: #5fcf8f;
     --ok-soft: rgba(95, 207, 143, 0.14);
