@@ -79,12 +79,16 @@ export function safeSignal(listener: AppSignalListener | undefined, signal: AppS
  * byte): it skips the `101` answer, then calls `onText` with every whole text message (fragments joined). It gives up
  * (and reads nothing more) on an answer that is not `101`, a head over 16 KB, or a close frame. Binary messages,
  * compressed ones (`RSV1`, permessage-deflate) and messages over `max` bytes are skipped without being kept.
- * `onOpen` hears the answer's status once.
+ * `onOpen` hears the answer's status once, `onClose` a close frame. With `noHead` it reads frames from the first byte:
+ * the page's side (masked frames), where only its close frame matters.
  */
-export function createWsTextTap(onText: (text: string) => void, opts: { max?: number; onOpen?: (status: number) => void } = {}): (chunk: Buffer) => void {
+export function createWsTextTap(
+  onText: (text: string) => void,
+  opts: { max?: number; onOpen?: (status: number) => void; onClose?: () => void; noHead?: boolean } = {},
+): (chunk: Buffer) => void {
   const max = opts.max ?? MAX_HMR_MESSAGE;
   let done = false;
-  let headRead = false;
+  let headRead = opts.noHead === true;
   let buf: Buffer = Buffer.alloc(0);
   /** Bytes of a skipped frame still to come. */
   let skip = 0;
@@ -148,6 +152,7 @@ export function createWsTextTap(onText: (text: string) => void, opts: { max?: nu
         // Control frames: a close ends the reading; ping and pong carry nothing for us.
         if (opcode === 8) {
           done = true;
+          opts.onClose?.();
           return;
         }
         if (buf.length < at + length) return;

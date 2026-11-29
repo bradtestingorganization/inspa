@@ -32,7 +32,8 @@
  * - Frame status (FR-8, #442, ./app-signals.ts): with `onSignal`, the dev server refusing the connection is
  *   `unreachable`, and on a hot-reload socket (Vite's `vite-hmr`, Next's `/_next/webpack-hmr`, webpack-dev-server's
  *   `/ws`) its `101` is `reachable`, each JSON text message it sends is `hmr`, and its side closing while the page's
- *   is open is `relay-lost`. The messages are read off a copy of what is piped; nothing sent changes.
+ *   is open (and the page sent no close frame) is `relay-lost`. The messages are read off what is piped; nothing sent
+ *   changes.
  *
  * ## Event streams: `isEventStream(contentType)`
  * A `text/event-stream` response needs no special route: the proxy already relays a body chunk by
@@ -150,7 +151,10 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
     const upstream: Socket = net.connect({ host: target.hostname.replace(/^\[|\]$/g, ""), port: Number(target.port) || 80 });
     track(upstream);
     let connected = false;
+    // Frame status (FR-8): the dev server accepted the socket, and whether the page went first (left, or asked to close).
+    let opened = false;
     let clientGone = false;
+    let pageClosed = false;
     const hmr = onSignal ? hmrKind(req) : null;
 
     upstream.on("error", (err: NodeJS.ErrnoException) => {
@@ -165,7 +169,7 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
     // Either side gone: the other must go too, so the app's client notices and reconnects.
     upstream.on("close", () => {
       // The dev server let go of a hot-reload socket the page still had open (FR-8): the frame gets no more updates.
-      if (hmr && connected && !clientGone && !closing) safeSignal(onSignal, { kind: "relay-lost", via: hmr });
+      if (hmr && opened && !clientGone && !pageClosed && !closing) safeSignal(onSignal, { kind: "relay-lost", via: hmr });
       if (connected) client.destroy();
     });
     client.on("close", () => {
@@ -203,9 +207,19 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
             }
             safeSignal(onSignal, { kind: "hmr", via, message });
           },
-          { onOpen: (status) => status === 101 && safeSignal(onSignal, { kind: "reachable" }) },
+          {
+            onOpen: (status) => {
+              if (status !== 101) return;
+              opened = true;
+              safeSignal(onSignal, { kind: "reachable" });
+            },
+          },
         );
         upstream.on("data", tap);
+        // The page's side: only whether it asked to close (then the dev server closing after is no loss).
+        const pageTap = createWsTextTap(() => undefined, { noHead: true, max: 0, onClose: () => (pageClosed = true) });
+        if (head.length) pageTap(head);
+        client.on("data", pageTap);
       }
       upstream.write(upgradeHead(req, target));
       // Bytes the browser sent right behind the request head.
