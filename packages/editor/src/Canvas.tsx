@@ -417,12 +417,15 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       } else if (mod && !e.altKey && (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd")) {
         e.preventDefault();
         set(stepCamera(cam(), 1, w / 2, h / 2));
+        motion.settle();
       } else if (mod && !e.altKey && (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract")) {
         e.preventDefault();
         set(stepCamera(cam(), -1, w / 2, h / 2));
+        motion.settle();
       } else if (mod && !e.altKey && !e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0")) {
         e.preventDefault();
         set(zoomCameraTo(cam(), 1, w / 2, h / 2));
+        motion.settle();
       } else if (!mod && !e.altKey && !e.shiftKey && !e.repeat && (e.code === "KeyF" || e.key === "f" || e.key === "F")) {
         // F: fly to the selected frame (SH-2); with nothing selected, nothing happens.
         const id = view.getState().selected;

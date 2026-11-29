@@ -317,6 +317,22 @@ test.describe("with motion", () => {
     // back to the window's left edge, and no further.
     await expect.poll(async () => Math.abs((await box(frame(page, "Customers"))).x + past.width), { timeout: 3_000 }).toBeLessThan(1.5);
   });
+
+  test("a key zoom that leaves the camera past the bounds eases it back too", async ({ page }) => {
+    await open(page);
+    // At 4% the bound is half a window of 4% wide (18,000 canvas px): pan to it, far right of the content.
+    await page.keyboard.press("Control+0");
+    for (let n = 0; n < 6; n++) await page.keyboard.press("Control+-");
+    await expect(pct(page)).toHaveText("4%");
+    await page.mouse.move(emptyAt.x, emptyAt.y);
+    for (let n = 0; n < 12; n++) await page.mouse.wheel(1200, 0);
+    await page.waitForTimeout(800);
+    // ⌘0 about the window's centre: at 100% that centre is far past the bound, and the camera comes back to it.
+    await page.keyboard.press("Control+0");
+    await expect(pct(page)).toHaveText("100%");
+    const customers = frame(page, "Customers");
+    await expect.poll(async () => Math.abs((await box(customers)).x + (await box(customers)).width), { timeout: 3_000 }).toBeLessThan(1.5);
+  });
 });
 
 test("the camera is this person's: it survives a reload, and the shared canvas document never holds it", async ({ page }) => {
@@ -389,11 +405,12 @@ test("frame timing: no main-thread task over 50 ms during a pan and zoom over th
   await expect(page.locator("iframe.ed-app[data-loaded]")).toHaveCount(3, { timeout: 30_000 });
   await page.waitForTimeout(800);
   expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask")), "this browser reports long tasks").toBe(true);
+  // Each long task with whose it is: "self" is the editor's own document, a "-descendant" one the app in a frame.
   await page.evaluate(() => {
-    const w = window as unknown as { __long: number[] };
+    const w = window as unknown as { __long: string[] };
     w.__long = [];
     new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(Math.round(e.duration));
+      for (const e of list.getEntries()) w.__long.push(`${Math.round(e.duration)} ms (${e.name})`);
     }).observe({ type: "longtask" });
   });
   await page.mouse.move(720, 450);
@@ -404,6 +421,6 @@ test("frame timing: no main-thread task over 50 ms during a pan and zoom over th
   await page.keyboard.press("Control+=");
   await page.keyboard.press("Control+-");
   await page.waitForTimeout(400);
-  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
+  const long = await page.evaluate(() => (window as unknown as { __long: string[] }).__long);
   expect(long, `long tasks (ms): ${long.join(", ")}`).toEqual([]);
 });
