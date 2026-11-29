@@ -24,8 +24,9 @@
 .ed-ctx {
   position: fixed;
   z-index: 60;
-  outline: none;
 }
+/* The menu holds focus for its keys; blue means selected only, so the menu itself never shows a ring (its rows do). */
+.ed-ctx:is(:focus, :focus-visible) { outline: none; box-shadow: var(--sh-3); }
 .ed-ctx-q { font-family: var(--mono); }
 
 @media (prefers-reduced-motion: no-preference) {
