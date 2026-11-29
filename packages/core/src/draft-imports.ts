@@ -5,7 +5,9 @@
  *
  * {@link checkDraftImports} is the check itself, so the lint rule (platform) and `inspa check` /
  * the design check (engine) call one function and agree. It only reads: a project with no
- * `inspa/` folder has no findings and nothing is written.
+ * `inspa/` folder has no findings and nothing is written. Its callers (#392): the on-write check
+ * after a draft is written (cli `draftImportWarning`, prototypes.ts, called from proposals-api.ts),
+ * and `node packages/core/dist/draft-imports-cli.js <root>` for lint.
  *
  * - `app-imports-draft`: a source file outside `inspa/` whose import (a relative path, or a
  *   tsconfig `paths` / `baseUrl` alias) resolves into `inspa/`.
@@ -21,7 +23,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import ts from "typescript";
-import { DESIGN_DRAFTS_DIR, findDesignWorkspace } from "./design-workspace.js";
+import { DESIGN_DRAFTS_DIR, findDesignWorkspace, isDraftName } from "./design-workspace.js";
 import { SCRATCH_DIR } from "./scratch.js";
 
 export type DraftImportRule = "app-imports-draft" | "draft-imports-outside";
@@ -45,15 +47,37 @@ const NO_GIT_SKIP_DIRS = new Set([".next", ".turbo", ".svelte-kit", "build", "co
 const PROBE_EXT = ["", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
 const BUILTINS = new Set(builtinModules);
 
+/** Each rule in one line, as `inspa`'s CLI and a Pro step warning print it after the finding. */
+export const DRAFT_IMPORT_RULE_TEXT: Readonly<Record<DraftImportRule, string>> = {
+  "app-imports-draft": "the app never imports a draft",
+  "draft-imports-outside": "a draft imports only what the app could: its own files and declared packages",
+};
+
+/** One finding as one line: `file:line specifier (rule: why)`. */
+export function formatDraftImportFinding(f: DraftImportFinding): string {
+  return `${f.file}:${f.line} ${f.specifier} (${f.rule}: ${DRAFT_IMPORT_RULE_TEXT[f.rule]})`;
+}
+
+export interface CheckDraftImportsOptions {
+  /**
+   * Only the findings about this one draft (a folder name under `inspa/drafts/`): its own files'
+   * imports, and app files whose import resolves into its folder. The on-write check after a take or
+   * a proposal is written uses it (#392). A name that isn't a draft name finds nothing.
+   */
+  draft?: string;
+}
+
 /**
  * Every import across the draft boundary under `root`, sorted by file and line. Reads only; returns
  * `[]` when the project has no `inspa/` folder.
  */
-export function checkDraftImports(root: string): DraftImportFinding[] {
+export function checkDraftImports(root: string, options: CheckDraftImportsOptions = {}): DraftImportFinding[] {
   const top = path.resolve(root);
   const workspace = findDesignWorkspace(top);
   if (!workspace) return [];
+  if (options.draft !== undefined && !isDraftName(options.draft)) return [];
   const draftsDir = path.join(workspace, DESIGN_DRAFTS_DIR);
+  const only = options.draft === undefined ? undefined : path.join(draftsDir, options.draft);
   const aliases = readAliases(top);
   const declared = declaredPackages(top);
 
@@ -64,6 +88,8 @@ export function checkDraftImports(root: string): DraftImportFinding[] {
     const inDraft = isWithin(abs, draftsDir);
     // Workspace files outside drafts/ (a README, canvas.json) hold no code; nothing to check.
     if (inWorkspace && !inDraft) continue;
+    // One draft: its own files, and the app's (their imports into it are kept below). Other drafts are skipped.
+    if (only && inDraft && !isWithin(abs, only)) continue;
     let text: string;
     try {
       text = readFileSync(abs, "utf8");
@@ -80,7 +106,7 @@ export function checkDraftImports(root: string): DraftImportFinding[] {
         } else if (!isAllowedPackage(specifier, declared)) {
           rule = "draft-imports-outside";
         }
-      } else if (target && isWithin(target, workspace)) {
+      } else if (target && isWithin(target, workspace) && (!only || isWithin(target, only))) {
         rule = "app-imports-draft";
       }
       if (rule) findings.push({ file: rel, line: lineOf(text, ref.pos), specifier, rule });

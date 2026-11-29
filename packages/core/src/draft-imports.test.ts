@@ -123,6 +123,34 @@ describe("checkDraftImports", () => {
   });
 });
 
+describe("checkDraftImports with { draft } (#392: the on-write check)", () => {
+  beforeEach(() => {
+    app();
+    write("inspa/drafts/welcome/B.tsx", 'import pad from "left-pad";\nexport default pad;\n');
+    write("inspa/drafts/pricing/A.tsx", 'import chalk from "chalk";\nexport default chalk;\n');
+    write("src/pages/Home.tsx", 'import W from "../../inspa/drafts/welcome/A";\nimport P from "../../inspa/drafts/pricing/A";\nexport default [W, P];\n');
+  });
+
+  it("keeps only that draft's own files and the app's imports into its folder", () => {
+    expect(checkDraftImports(root, { draft: "welcome" })).toEqual([
+      { file: "inspa/drafts/welcome/B.tsx", line: 1, specifier: "left-pad", rule: "draft-imports-outside" },
+      { file: "src/pages/Home.tsx", line: 1, specifier: "../../inspa/drafts/welcome/A", rule: "app-imports-draft" },
+    ]);
+    expect(checkDraftImports(root, { draft: "pricing" })).toEqual([
+      { file: "inspa/drafts/pricing/A.tsx", line: 1, specifier: "chalk", rule: "draft-imports-outside" },
+      { file: "src/pages/Home.tsx", line: 2, specifier: "../../inspa/drafts/pricing/A", rule: "app-imports-draft" },
+    ]);
+    // Unfiltered, it is both drafts' findings.
+    expect(checkDraftImports(root)).toHaveLength(4);
+  });
+
+  it("a draft with no findings, or a name that isn't a draft name, finds nothing", () => {
+    expect(checkDraftImports(root, { draft: "missing" })).toEqual([]);
+    expect(checkDraftImports(root, { draft: "../.." })).toEqual([]);
+    expect(checkDraftImports(root, { draft: "" })).toEqual([]);
+  });
+});
+
 function git(...args: string[]): void {
   execFileSync("git", args, { cwd: root, stdio: "ignore" });
 }
