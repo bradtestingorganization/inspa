@@ -1,0 +1,205 @@
+<!doctype html>
+<!-- Flow-level options (#768) as C06 lays them out (the look is E11 RN-8 and E15 RN-13), on @inspa/kit/flow-options.css
+     and the parts it builds on: four option rows (Original, A, B, C still writing) of two screens each, and the Options
+     panel open. Open it from disk or through e2e/kit-flow-options.spec.ts; ?dark adds .e-dark. Pick A votes (a teammate
+     follows, live), a mix field cycles its option, Keep the mix folds the takes and FLIPs the mix into place. A polish
+     fixture, not product code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit flow options fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../canvas.css">
+<link rel="stylesheet" href="../../frames.css">
+<link rel="stylesheet" href="../../connectors.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../runs.css">
+<link rel="stylesheet" href="../../inspector.css">
+<link rel="stylesheet" href="../../options.css">
+<link rel="stylesheet" href="../../flow-options.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .stage { display: flex; gap: 24px; align-items: flex-start; padding: 20px 24px; }
+  .set { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+  .v-optframe { width: 200px; height: 136px; }
+  .app { display: flex; flex-direction: column; gap: 7px; padding: 12px; }
+  .app i { display: block; height: 8px; border-radius: 2px; background: var(--fill); }
+  .app i.h { width: 45%; height: 11px; background: var(--fill-on); }
+  .app i.late { background: var(--danger-soft); }
+  .app i.big { height: 30px; }
+  .app i.tag { width: 30%; height: 12px; background: var(--danger-soft); }
+  .k-generating { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+  .panel { box-sizing: border-box; flex: none; width: 288px; border-radius: 12px; background: var(--paper); box-shadow: var(--sh-2); overflow: hidden; }
+  .panel .v-sec:first-of-type { border-top: 0; }
+  [hidden] { display: none !important; }
+</style>
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");</script>
+</head>
+<body>
+<div class="stage">
+  <div class="set" data-testid="set">
+    <div class="v-flowask"><span class="v-chip">Invoices → Detail</span><span class="ask">"Make late invoices obvious across the flow"</span><span class="x">×3, flow level</span></div>
+
+    <div class="v-optrow k-option-in" style="--k-i: 0" data-row="O">
+      <div class="v-fh"><b>Original</b><span class="m">main</span><span class="v-optsum">What ships today</span></div>
+      <div class="v-optscreens">
+        <div class="v-optframe" data-screen="Invoices"><div class="app"><i class="h"></i><i></i><i></i><i></i><i></i><i></i></div></div>
+        <div class="v-optlink" aria-hidden="true"><span class="v-ch"></span><span class="v-head"></span></div>
+        <div class="v-optframe" data-screen="Detail"><div class="app"><i class="h"></i><i class="big"></i><i></i><i></i></div></div>
+      </div>
+      <div class="v-optmet"><span>on-system 100%</span><span>contrast 0 issues</span><span>+0 KB</span></div>
+    </div>
+
+    <div class="v-optrow k-option-in" style="--k-i: 1" data-row="A">
+      <div class="v-fh"><span class="v-opt">A</span><span class="m">late-a</span><span class="v-optsum">Red row tint, late badge on detail</span></div>
+      <div class="v-optscreens">
+        <div class="v-optframe" data-screen="Invoices"><div class="app"><i class="h"></i><i class="late"></i><i></i><i></i><i class="late"></i><i></i></div></div>
+        <div class="v-optlink" aria-hidden="true"><span class="v-ch"></span><span class="v-head"></span></div>
+        <div class="v-optframe" data-screen="Detail"><div class="app"><i class="h"></i><i class="tag"></i><i class="big"></i><i></i></div></div>
+      </div>
+      <div class="v-optvote"><span class="v-avs" data-voters><span class="v-av" data-person="3">DP</span></span><button type="button" class="v-act" data-pick="A">Pick A</button></div>
+      <div class="v-optmet"><span>on-system 100%</span><span>contrast 0 issues</span><span>+0.4 KB</span></div>
+    </div>
+
+    <div class="v-optrow v-optrow--picked k-option-in" style="--k-i: 2" data-row="B">
+      <div class="v-fh"><span class="v-opt">B</span><span class="m">late-b</span><span class="v-optsum">Overdue section on top, headline amount</span></div>
+      <div class="v-optscreens">
+        <div class="v-optframe" data-screen="Invoices"><div class="app"><i class="h"></i><i class="late big"></i><i></i><i></i><i></i></div></div>
+        <div class="v-optlink" aria-hidden="true"><span class="v-ch"></span><span class="v-head"></span></div>
+        <div class="v-optframe" data-screen="Detail"><div class="app"><i class="h"></i><i class="big"></i><i class="late"></i><i></i></div></div>
+      </div>
+      <div class="v-optvote"><span class="v-avs" data-voters><span class="v-av" data-person="1">MC</span><span class="v-av" data-person="4">JL</span></span><button type="button" class="v-act v-act--primary" data-pick="B">Pick B</button></div>
+      <div class="v-optmet"><span>on-system 94%</span><span class="bad">contrast 1 issue</span><span>+0.1 KB</span></div>
+    </div>
+
+    <div class="v-optrow v-optrow--writing k-option-in" style="--k-i: 3" data-row="C">
+      <div class="v-fh"><span class="v-opt">C</span><span class="m">late-c</span><span class="v-optsum">Writing…</span></div>
+      <div class="v-optscreens">
+        <div class="v-optframe k-generating k-agent"><i class="k-skel" style="height: 12px; width: 50%"></i><i class="k-skel" style="height: 40px"></i><i class="k-skel" style="height: 10px"></i></div>
+        <div class="v-optlink" aria-hidden="true"><span class="v-ch"></span><span class="v-head"></span></div>
+        <div class="v-optframe k-generating"><i class="k-skel" style="height: 12px; width: 40%"></i><i class="k-skel" style="height: 60px"></i></div>
+      </div>
+      <div class="v-optvote"><span class="v-avs" data-voters></span><button type="button" class="v-act" data-pick="C">Pick C</button></div>
+    </div>
+
+    <div class="v-optrow" data-row="mix" hidden>
+      <div class="v-fh"><span class="v-opt">Mix</span><span class="v-optsum" data-mixsum></span></div>
+      <div class="v-optscreens">
+        <div class="v-optframe" data-screen="Invoices"><span class="v-from" data-from="Invoices"></span><div class="app"><i class="h"></i><i class="late big"></i><i></i><i></i><i></i></div></div>
+        <div class="v-optlink" aria-hidden="true"><span class="v-ch"></span><span class="v-head"></span></div>
+        <div class="v-optframe" data-screen="Detail"><span class="v-from" data-from="Detail"></span><div class="app"><i class="h"></i><i class="tag"></i><i class="big"></i><i></i></div></div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="panel" aria-label="Options" data-testid="panel">
+    <div class="v-optph"><b>Options</b><span class="n">3 for one flow</span></div>
+    <div class="v-sec"><span class="v-sh">Compare</span>
+      <div class="v-cmp" role="tablist" aria-label="Compare"><button type="button" role="tab" aria-selected="true">Side by side</button><button type="button" role="tab" aria-selected="false">Click through</button><button type="button" role="tab" aria-selected="false">Phone</button></div>
+    </div>
+    <div class="v-sec"><span class="v-sh">Votes <span class="n" style="color: var(--muted); font-weight: 400">live</span></span>
+      <div class="v-votes" data-testid="votes"></div>
+    </div>
+    <div class="v-sec"><span class="v-sh">Mix and match</span>
+      <div class="v-mix"><span class="k">Invoices</span><button type="button" class="v-mixf" data-mix="Invoices">from B</button><span class="k">Detail</span><button type="button" class="v-mixf" data-mix="Detail">from A</button></div>
+    </div>
+    <div class="v-sec v-keep"><button type="button" class="v-act v-act--primary" data-keep>Keep the mix</button><span class="note" data-note>Lands as one step. A, B and C stay as explore drafts marked Rejected, outside the code, with why in the intent record.</span></div>
+  </aside>
+</div>
+<script type="module">
+  import { flipTo } from "../../motion.js";
+
+  const votes = { A: ["DP"], B: ["MC", "JL"], C: [] };
+  const people = { DP: 3, MC: 1, JL: 4, You: 2, JO: 5 };
+  const reasons = { A: "\"scans fastest\"", B: "" };
+  const mix = { Invoices: "B", Detail: "A" };
+  const order = ["A", "B", "C"];
+  const box = document.querySelector("[data-testid=votes]");
+
+  function render() {
+    const max = Math.max(...order.map((o) => votes[o].length));
+    const lead = order.find((o) => votes[o].length === max && max > 0);
+    const total = order.reduce((n, o) => n + votes[o].length, 0) || 1;
+    box.replaceChildren();
+    for (const o of order) {
+      const n = votes[o].length;
+      const row = document.createElement("div");
+      row.className = `v-vote${o === lead ? " v-vote--lead" : ""}`;
+      row.dataset.vote = o;
+      row.innerHTML = `<span class="v-opt">${o}</span><span class="bar"><i style="--v-share: ${n / total}"></i></span><span class="n">${n || "-"}</span>`;
+      box.append(row);
+      if (reasons[o]) {
+        const why = document.createElement("span");
+        why.className = "v-why";
+        why.textContent = reasons[o];
+        box.append(why);
+      }
+      const opt = document.querySelector(`[data-row="${o}"]`);
+      opt.querySelector("[data-voters]").innerHTML = votes[o].map((p) => `<span class="v-av" data-person="${people[p]}">${p === "You" ? "Y" : p}</span>`).join("");
+      const pick = opt.querySelector("[data-pick]");
+      pick.classList.toggle("v-act--primary", o === lead);
+      opt.classList.toggle("v-optrow--picked", o === lead);
+    }
+  }
+
+  function vote(o) {
+    for (const k of order) votes[k] = votes[k].filter((p) => p !== "You");
+    votes[o].push("You");
+    render();
+    // A teammate's vote arrives live a moment later (Cloud sends it; here a timer).
+    setTimeout(() => { if (!votes[o].includes("JO")) { votes[o].push("JO"); render(); } }, 300);
+  }
+
+  function showMix() {
+    const row = document.querySelector('[data-row="mix"]');
+    for (const [screen, from] of Object.entries(mix)) {
+      row.querySelector(`[data-from="${screen}"]`).textContent = `from ${from}`;
+      document.querySelector(`[data-mix="${screen}"]`).textContent = `from ${from}`;
+    }
+    row.querySelector("[data-mixsum]").textContent = `Invoices from ${mix.Invoices}, Detail from ${mix.Detail}`;
+    if (row.hidden) {
+      row.hidden = false;
+      row.style.setProperty("--k-i", "0");
+      row.classList.add("k-option-in");
+    }
+  }
+
+  function keep() {
+    const row = document.querySelector('[data-row="mix"]');
+    showMix();
+    const losers = order.map((o) => document.querySelector(`[data-row="${o}"]`));
+    const from = row.getBoundingClientRect();
+    const done = () => {
+      for (const l of losers) l.hidden = true;
+      row.classList.remove("k-option-in");
+      row.classList.add("v-optrow--picked");
+      row.querySelector(".v-opt").textContent = "Kept";
+      flipTo(row, from);
+      document.querySelector("[data-note]").textContent = "Kept as one step. A, B and C are explore drafts marked Rejected.";
+      document.querySelector("[data-keep]").setAttribute("aria-disabled", "true");
+      document.body.dataset.kept = "true";
+    };
+    for (const l of losers) l.classList.add("k-option-out");
+    const running = losers.flatMap((l) => l.getAnimations());
+    if (running.length) Promise.all(running.map((a) => a.finished)).then(done, done);
+    else done();
+  }
+
+  for (const b of document.querySelectorAll("[data-pick]")) b.addEventListener("click", () => vote(b.dataset.pick));
+  for (const b of document.querySelectorAll("[data-mix]"))
+    b.addEventListener("click", () => {
+      const seq = ["A", "B", "C"];
+      mix[b.dataset.mix] = seq[(seq.indexOf(mix[b.dataset.mix]) + 1) % seq.length];
+      showMix();
+    });
+  for (const t of document.querySelectorAll(".v-cmp > button"))
+    t.addEventListener("click", () => { for (const x of t.parentElement.children) x.setAttribute("aria-selected", String(x === t)); });
+  document.querySelector("[data-keep]").addEventListener("click", keep);
+  render();
+  document.body.dataset.ready = "true";
+</script>
+</body>
+</html>
