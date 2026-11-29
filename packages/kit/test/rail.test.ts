@@ -77,6 +77,9 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(l, "min-height")).toBe("0");
     expect(decl(l, "overflow-y")).toBe("auto");
     expect(decl(l, "overscroll-behavior")).toBe("contain");
+    // The list's scrollbar stays clear of the 6 px drag edge; its rows keep their 6 px inset.
+    expect(decl(rule(".v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)"), "margin-right")).toBe("6px");
+    expect(decl(rule(":is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-dec, .v-sep)"), "margin-right")).toBe("0");
   });
 
   it("header: 40 px, 12 px in, a 12.5 px semibold title, a muted mono count and 26 px buttons", () => {
@@ -144,6 +147,9 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(decl(tw, "width")).toBe("10px");
     expect(decl(tw, "color")).toBe("var(--muted)");
     expect(decl(tw, "font-size")).toBe("9px");
+    // As a button: 10 px drawn, 24 px to hit.
+    expect(decl(rule("button.v-tw::before"), "inset")).toBe("0 -7px");
+    expect(10 + 7 + 7).toBeGreaterThanOrEqual(24);
     expect(decl(rule(".v-kind"), "border")).toBe("1.5px solid var(--muted)");
     expect(decl(rule(".v-kind--comp"), "border-color")).toBe("var(--component)");
     expect(decl(rule(".v-li .r--err"), "color")).toBe("var(--danger)");

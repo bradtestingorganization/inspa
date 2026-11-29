@@ -18,7 +18,7 @@
  *   .v-list         the list under them: it takes the rest of the height and scrolls; its rows are .v-li (28 px)
  *     .v-tree         a Layers tree: each row indents 12 px per --v-depth
  *   .v-thumb        a screen's 26 x 18 thumbnail on app white; .v-thumb--draft hatched, .v-thumb--err a danger ring
- *   .v-tw           a tree twisty (▸ ▾), 10 px, muted; may be a <button>
+ *   .v-tw           a tree twisty (▸ ▾), 10 px, muted; as a <button> it takes a 24 px hit area
  *   .v-kind         a Layers element glyph (□); .v-kind--comp a component (◇, --component)
  *   .v-li .r--err   a row's detail in danger (a screen that can't render: "sign in")
  *   mark            a search hit inside a row, on the soft note fill
@@ -208,6 +208,10 @@
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
+/* The list stops 6 px short of the panel's right side, so its scrollbar never sits under the drag edge; its rows keep
+   their 6 px inset from the panel by dropping their own right margin. */
+.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge) { margin-right: 6px; }
+:is(.v-pan-edge ~ .v-list, .v-list:has(~ .v-pan-edge)) > :is(.v-li, .v-dec, .v-sep) { margin-right: 0; }
 .v-pan .v-li { min-height: var(--row); }
 .v-tree > .v-li { padding-left: calc(8px + var(--v-depth, 0) * 12px); }
 .v-li .r--err { color: var(--danger); }
@@ -235,7 +239,9 @@
   font-size: 9px;
   line-height: 1;
 }
-button.v-tw { align-self: stretch; }
+button.v-tw { position: relative; align-self: stretch; }
+/* 10 px drawn, 24 px to hit (docs/polish.md: hit targets of 24 px or more). */
+button.v-tw::before { content: ""; position: absolute; inset: 0 -7px; }
 .v-kind { box-sizing: border-box; flex: none; width: 9px; height: 9px; border: 1.5px solid var(--muted); border-radius: 2px; }
 .v-kind--comp { width: 8px; height: 8px; border-color: var(--component); border-radius: 0; transform: rotate(45deg); }
 
