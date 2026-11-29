@@ -54,6 +54,10 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
     const top = Math.max(GAP, Math.min(r.top - 8, window.innerHeight - 420));
     setPos({ left: Math.max(GAP, right - WIDTH - GAP), top });
   }, [anchor]);
+  // The highlighted row stays in view as ↑ ↓ move it.
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("[data-highlighted]")?.scrollIntoView?.({ block: "nearest" });
+  }, [at, pos]);
   // Focus starts in the search once the picker is placed (a hidden input can't take focus).
   const placed = pos !== null;
   useEffect(() => {

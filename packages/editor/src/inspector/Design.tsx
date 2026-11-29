@@ -261,11 +261,9 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
         </div>
       </div>
       <div className="v-sec" data-testid="editor-design-border" data-open={borderOpen ? "" : undefined}>
-        <span className="v-sh">
-          <button type="button" className="n" aria-expanded={borderOpen} onClick={() => setFold(!borderOpen)} data-testid="editor-design-border-toggle">
-            Border, radius, effects
-          </button>
-        </span>
+        <button type="button" className="v-sh" aria-expanded={borderOpen} onClick={() => setFold(!borderOpen)} data-testid="editor-design-border-toggle">
+          Border, radius, effects
+        </button>
         {borderOpen && (
           <div className="v-g2">
             {field({ ...simpleProp("radius", "R", "Radius", "border-radius", "space", radius, false, "border-top-left-radius"), group: "Radius" }, radius)}

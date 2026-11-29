@@ -3,3 +3,5 @@
 .ed-tokpick-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ed-tokpick-none { margin: 0; padding: 6px 8px; color: var(--muted); font-size: var(--fs-label); }
 .ed-tokpick-foot { margin: 4px 0 0; padding: 4px 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-label); }
+/* The kit rings .q around the search (.v-tokpick .q:has(> :focus-visible)); the editor's own ring on the input would double it. */
+.ed .ed-tokpick .q > input:focus-visible { outline: none; box-shadow: none; }
