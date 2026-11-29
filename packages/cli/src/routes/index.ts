@@ -12,6 +12,7 @@ import { createPresenceRoutes } from "./presence.js";
 import { createScratchImageRoutes } from "./scratch-images.js";
 import { createRecipesRoutes } from "./recipes.js";
 import { createSettingsRoutes } from "./settings.js";
+import { createStaticExportRoutes } from "./static-export.js";
 import { createStaticHandoffRoutes } from "./static-handoff.js";
 import { createTicketsRoutes } from "./tickets.js";
 import { createBreakpointsRoutes, createTokensRoutes } from "./tokens.js";
@@ -51,6 +52,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createAgentProviderRoutes, // GET/PUT /api/agent-provider (#241: Bedrock, Vertex, Azure OpenAI; per user, not per project)
   createAppViewportsRoutes, // GET /api/app/viewports (#441: breakpoints and dark mode for the size and theme chips)
   createDraftsLocationRoutes, // GET/PUT /api/settings/drafts-location (#431: where drafts live, #393)
+  createStaticExportRoutes, // GET/POST /api/static/export (#381: HTML/CSS projects: Export → Zip and the other targets)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */
