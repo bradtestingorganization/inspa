@@ -70,6 +70,11 @@ describe("build-plugin (demo predev)", () => {
       writeFileSync(join(plugin, "dist", "index.js"), "");
       utimesSync(join(plugin, "dist", "index.js"), old(), old());
       utimesSync(join(plugin, "tsconfig.json"), old(), old());
+      // src is newer than dist but clearly older than the build: the stamp is Date.now() in whole
+      // milliseconds, and a src/index.ts written in that same millisecond has a fractional mtime past
+      // it, so it read as saved during the build and the next start rebuilt (#322, merge-check #654).
+      const saved = new Date(Date.now() - 30_000);
+      utimesSync(join(plugin, "src", "index.ts"), saved, saved);
       return plugin;
     }
 
