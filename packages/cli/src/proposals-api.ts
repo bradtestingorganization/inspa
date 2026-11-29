@@ -17,6 +17,11 @@
  * tracks `inspa/drafts/` like any file, and the handoff leaves every draft out), so Undo
  * works; only Promote's step changes the app. Refusals answer 422 `{ ok: false, reason, error }`
  * (`invalid-name`, `exists`, `not-found`, `moved`, `unsafe`, `invalid`); busy is 409.
+ *
+ * Create and rename then check the draft import boundary for that proposal's draft (#392): when the
+ * draft imports something the app couldn't, or an app file imports the draft, the reply also carries
+ * `draftImports: { findings, lines, sentence }` (`DraftImportWarning`, prototypes.ts) and the step's
+ * summary ends with the plain sentence. A clean proposal's reply and step are as before.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -28,6 +33,7 @@ import {
   isEditRunning,
   listProposals,
   promoteProposal,
+  proposalDraftName,
   proposalMatches,
   ProposalError,
   recordEdit,
@@ -37,9 +43,23 @@ import {
 import type { EditApiOptions } from "./edit-api.js";
 import { parseRoute } from "./edit-routes/request.js";
 import { BadRequest, editState, readBody, sendJson } from "./edit-routes/shared.js";
+import { draftImportWarning, type DraftImportWarning } from "./prototypes.js";
 import { failure } from "./scope-refusal.js";
 
 const MAX_ALSO = 50;
+
+/**
+ * The draft import check after a proposal is written (#392): the proposal's draft folder and the app
+ * files that import it. Clean: nothing (no `draftImports`, the step's summary as it was). Otherwise the
+ * step's summary gets Simple's plain sentence and the reply carries `draftImports` (Pro's lines too).
+ */
+function checkWritten(root: string, meta: { summary: string }, proposalName: string): { draftImports?: DraftImportWarning } {
+  const draft = proposalDraftName(proposalName);
+  const warning = draft ? draftImportWarning(root, draft) : undefined;
+  if (!warning) return {};
+  meta.summary = `${meta.summary}. ${warning.sentence}`;
+  return { draftImports: warning };
+}
 
 export function createProposalsApi(opts: EditApiOptions) {
   const st = editState(opts);
@@ -71,7 +91,15 @@ export function createProposalsApi(opts: EditApiOptions) {
         if (e instanceof ProposalError) return sendJson(res, 422, { ok: false, error: e.message, reason: e.reason });
         throw e;
       }
-      st.history.add(historyStep({ prompt: meta.prompt, ...(meta.src ? { src: meta.src } : {}), ...(meta.component ? { component: meta.component } : {}), files: result.files, diffs: (result as { diffs?: never[] }).diffs ?? [] }));
+      st.history.add(
+        historyStep({
+          prompt: meta.prompt,
+          ...(meta.src ? { src: meta.src } : {}),
+          ...(meta.component ? { component: meta.component } : {}),
+          files: result.files,
+          diffs: (result as { diffs?: never[] }).diffs ?? [],
+        }),
+      );
       let n: number | undefined;
       if (session) {
         try {
@@ -139,17 +167,24 @@ export function createProposalsApi(opts: EditApiOptions) {
       if (path === "/api/proposals") {
         const src = str(o, "src");
         const name = str(o, "name");
-        return step(res, { prompt: `Proposed <${name}> (a draft, not in the app)`, summary: `Proposal ${name} in inspa/drafts; the app's source is unchanged`, component: name, ...(route ? { route } : {}) }, async () => {
+        const meta = {
+          prompt: `Proposed <${name}> (a draft, not in the app)`,
+          summary: `Proposal ${name} in inspa/drafts; the app's source is unchanged`,
+          component: name,
+          ...(route ? { route } : {}),
+        };
+        return step(res, meta, async () => {
           const proposal = await createProposal(opts.root, { src, name });
-          return { proposal, files: [proposal.proposalFile] };
+          return { proposal, files: [proposal.proposalFile], ...checkWritten(opts.root, meta, proposal.name) };
         });
       }
       if (path === "/api/proposals/rename") {
         const name = str(o, "name");
         const to = str(o, "to");
-        return step(res, { prompt: `Renamed proposal <${name}> to <${to}>`, summary: "Drafts only", component: to }, async () => {
+        const meta = { prompt: `Renamed proposal <${name}> to <${to}>`, summary: "Drafts only", component: to };
+        return step(res, meta, async () => {
           const proposal = await renameProposal(opts.root, name, to);
-          return { proposal, files: [proposal.proposalFile] };
+          return { proposal, files: [proposal.proposalFile], ...checkWritten(opts.root, meta, proposal.name) };
         });
       }
       if (path === "/api/proposals/discard") {
@@ -162,7 +197,8 @@ export function createProposalsApi(opts: EditApiOptions) {
       if (path === "/api/proposals/promote") {
         const name = str(o, "name");
         const also = o.also === undefined ? [] : o.also;
-        if (!Array.isArray(also) || also.length > MAX_ALSO || also.some((s) => typeof s !== "string" || !s)) throw new BadRequest(`also must be a list of at most ${MAX_ALSO} file:line:col spots`);
+        if (!Array.isArray(also) || also.length > MAX_ALSO || also.some((s) => typeof s !== "string" || !s))
+          throw new BadRequest(`also must be a list of at most ${MAX_ALSO} file:line:col spots`);
         const meta: { prompt: string; summary: string; src?: string; component: string; route?: string } = {
           prompt: `Promoted <${name}> to a component`,
           summary: "Wrote the component and used it in place",
