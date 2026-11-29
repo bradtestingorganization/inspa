@@ -77,7 +77,8 @@ export interface StyleRuleEditResult {
   changes: Array<{ prop: string; file: string; selector: string; before: string | null; after: string; media?: string }>;
 }
 
-type TokenValues = ReadonlyArray<{ name: string; value: string }>;
+/** The project's tokens; `themes.dark` is a token's value in the dark theme, when one overrides it (cli `readTokens`). */
+type TokenValues = ReadonlyArray<{ name: string; value: string; themes?: Readonly<Record<string, string>> }>;
 
 /** Class-merging helpers whose string arguments are class lists (as the Tailwind edits read them). */
 const CLASS_FNS = /^(cn|clsx|cx|classnames|classNames|twMerge|twJoin)$/;
@@ -654,6 +655,11 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   const scopeName = scope === "dark" ? "the dark theme" : media ? `@media ${media}` : "";
   if (scoped.length > 1) throw new StyleRuleError("ambiguous", `<${tag}> has more than one rule for ${scopeName}, so which one to change isn't certain.`);
   const darkRules = dark && light ? scopedRules(sheets, classes, "dark") : [];
+  // `from` is read on the frame in the theme it shows: a dark-only write checks it with the tokens' dark values,
+  // a both-themes write (the frame may show either) with either theme's.
+  const darkTokens = dark ? tokens.map((t) => ({ name: t.name, value: t.themes?.dark ?? t.value })) : tokens;
+  const fits = (prop: string, declared: string, from: string) =>
+    (light && rendersAs(prop, declared, from, tokens)) || (dark && rendersAs(prop, declared, from, darkTokens));
 
   /** The element's own rule that sets the property (or takes it), checked against the page. */
   const base = (change: StyleRuleChange): { target: Target; decl: Declaration | null } => {
@@ -666,7 +672,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       }
       return { target: candidateTarget(candidates[0]!), decl: null };
     }
-    const matching = setters.filter((s) => rendersAs(change.prop, s.d.value, change.from, tokens));
+    const matching = setters.filter((s) => fits(change.prop, s.d.value, change.from));
     if (!matching.length) {
       throw new StyleRuleError("mismatch", `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what its rule sets (${setters[0]!.d.value}); something else styles it.`);
     }
@@ -682,7 +688,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     const set = t.decls.filter((d) => namesFor(change.prop).includes(d.prop));
     if (!set.length) return null;
     if (set.length > 1) throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} in ${t.selector}, so which one to change isn't certain.`);
-    if (check && !rendersAs(change.prop, set[0]!.value, change.from, tokens)) {
+    if (check && !fits(change.prop, set[0]!.value, change.from)) {
       throw new StyleRuleError("mismatch", `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what ${t.selector} sets (${set[0]!.value}); something else styles it.`);
     }
     return set[0]!;

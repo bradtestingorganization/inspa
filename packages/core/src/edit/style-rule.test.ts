@@ -314,9 +314,15 @@ describe("editStyleRule at the scope chip's size and theme (IN-3, #703)", () => 
     expect(parseStyleRuleEdit({ src: CARD, changes: [pad], media: "(min-width: 768px)", themes: ["dark"] })).toMatchObject({ media: "(min-width: 768px)", themes: ["dark"] });
   });
 
-  it("dark only: a new `.dark .class` rule when the project themes with a .dark class", async () => {
+  it("dark only: a new `.dark .class` rule when the project themes with a .dark class, checked with the tokens' dark values", async () => {
     const root = await project({ "src/tokens.css": ":root { --color-ink: #0e0f12; }\n.dark { --color-ink: #f4f4f5; }\n" });
-    const res = await editStyleRule(root, { src: TITLE, changes: [red], themes: ["dark"] }, TOKENS);
+    // On a dark frame `.card-title { color: var(--color-ink) }` computes to the token's dark value.
+    const themed = TOKENS.map((t) => (t.name === "--color-ink" ? { ...t, themes: { dark: "#f4f4f5" } } : t));
+    const onDark = { ...red, from: "rgb(244, 244, 245)" };
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [onDark], themes: ["dark"] }, TOKENS))).toBe("mismatch");
+    // Light only still checks with the light values.
+    expect(await reason(editStyleRule(root, { src: TITLE, changes: [onDark], themes: ["light"] }, themed))).toBe("mismatch");
+    const res = await editStyleRule(root, { src: TITLE, changes: [onDark], themes: ["dark"] }, themed);
     expect(res.changes[0]).toMatchObject({ selector: ".dark .card-title", before: null, after: "var(--color-danger)" });
     expect(await css(root)).toBe(
       CARD_CSS.replace("  font-weight: var(--font-weight-medium);\n}\n", "  font-weight: var(--font-weight-medium);\n}\n\n.dark .card-title {\n  color: var(--color-danger);\n}\n"),
@@ -348,6 +354,9 @@ describe("editStyleRule at the scope chip's size and theme (IN-3, #703)", () => 
   it("both themes: the element's rule and a dark rule that sets the property take the value; light alone is the plain write", async () => {
     const dark = "\n.dark .card-title {\n  color: #f4f4f5;\n}\n";
     const root = await project({ "src/Card.css": CARD_CSS + dark });
+    // The frame may show either theme: its `from` is checked against both.
+    const themed = TOKENS.map((t) => (t.name === "--color-ink" ? { ...t, themes: { dark: "#f4f4f5" } } : t));
+    expect(await reason(editStyleRule(await project({ "src/Card.css": CARD_CSS + dark }), { src: TITLE, changes: [{ ...red, from: "rgb(244, 244, 245)" }], themes: ["light", "dark"] }, themed))).toBe("written");
     const res = await editStyleRule(root, { src: TITLE, changes: [red], themes: ["light", "dark"] }, TOKENS);
     expect(res.changes.map((c) => [c.selector, c.before])).toEqual([
       [".card-title", "var(--color-ink)"],

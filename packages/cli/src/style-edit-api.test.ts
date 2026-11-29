@@ -106,6 +106,16 @@ describe("POST /api/style-edit (#1373)", () => {
     expect(await css()).toBe(CSS);
   });
 
+  it("dark only on a dark frame: the rule's token is checked with its dark value, and a .dark rule is added", async () => {
+    await writeFile(path.join(dir, "src/tokens.css"), TOKENS + ".dark {\n  --color-ink: #f4f4f5;\n}\n");
+    const res = await post({ src: TITLE, changes: [{ prop: "color", value: "var(--color-danger)", from: "rgb(244, 244, 245)" }], themes: ["dark"] });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { changes: unknown[] }).changes).toEqual([
+      { prop: "color", file: "src/Card.css", selector: ".dark .card-title", before: null, after: "var(--color-danger)" },
+    ]);
+    expect(await css()).toContain("  color: var(--color-ink);\n}\n\n.dark .card-title {\n  color: var(--color-danger);\n}\n\n.note");
+  });
+
   it("dark only in a project without a dark rule is 422 no-dark for the agent; a bad media condition is 400", async () => {
     const dark = await post({ src: TITLE, changes: [{ prop: "color", value: "var(--color-danger)", from: "rgb(14, 15, 18)" }], themes: ["dark"] });
     expect(dark.status).toBe(422);
