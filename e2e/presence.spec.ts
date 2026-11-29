@@ -101,7 +101,8 @@ test.describe("with motion", () => {
       await expect(maya.locator("span")).toHaveText("Maya");
       await expect(maya.locator("svg path")).toHaveCSS("fill", "rgb(14, 159, 110)");
       await expect(maya.locator("span")).toHaveCSS("background-color", "rgb(14, 159, 110)");
-      await expect(maya.locator("span")).toHaveCSS("color", "rgb(255, 255, 255)");
+      // The name takes --on-person-1, ink on the green (#219, #637): white there is 3.4:1, under the 4.5:1 a name needs.
+      await expect(maya.locator("span")).toHaveCSS("color", "rgb(28, 27, 24)");
       await expect(maya).toHaveCSS("pointer-events", "none");
       const people = ["rgb(14, 159, 110)", "rgb(14, 116, 144)", "rgb(180, 83, 9)", "rgb(109, 40, 217)"];
       expect(people).toContain(await dev.locator("svg path").evaluate((p) => getComputedStyle(p).fill));

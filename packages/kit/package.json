@@ -54,7 +54,8 @@
     "./wireframe": {
       "types": "./wireframe.d.ts",
       "default": "./wireframe.js"
-    }
+    },
+    "./people.css": "./people.css"
   },
   "files": [
     "bar.css",
@@ -88,7 +89,8 @@
     "follow.d.ts",
     "wireframe.css",
     "wireframe.js",
-    "wireframe.d.ts"
+    "wireframe.d.ts",
+    "people.css"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
