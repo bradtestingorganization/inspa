@@ -79,7 +79,7 @@ describe("new editor shell (#312)", () => {
     expect(within(island).getByRole("button", { name: "inspa menu" })).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("editor-project").textContent).toBe("Ledgerly"));
     await waitFor(() => expect(screen.getByTestId("editor-app-state").textContent).toBe("Running"));
-    await waitFor(() => expect(screen.getByTestId("editor-steps").textContent).toBe("2 steps"));
+    await waitFor(() => expect(screen.getByTestId("editor-steps").getAttribute("aria-label")).toBe("History, 2 steps"));
     expect(screen.getByTestId("editor-app-state").getAttribute("data-state")).toBe("running");
   });
 
@@ -87,13 +87,13 @@ describe("new editor shell (#312)", () => {
     const api = { getConfig: vi.fn(async () => Promise.reject(new Error("no config"))), getSession: vi.fn(async () => null) } as unknown as InspaApi;
     mount({ api });
     await waitFor(() => expect(screen.getByTestId("editor-app-state").textContent).toBe("No app"));
-    expect(screen.getByTestId("editor-steps").textContent).toBe("No steps");
+    expect(screen.getByTestId("editor-steps").getAttribute("aria-label")).toBe("History, no steps");
     expect(screen.getByTestId("editor-project").textContent).toBe("This project");
   });
 
   it("the step counter opens History: newest first, the current step marked, undone steps after it", async () => {
     mount();
-    const counter = await screen.findByText("2 steps", { selector: "[data-testid=editor-steps]" });
+    const counter = await screen.findByRole("button", { name: "History, 2 steps" });
     fireEvent.click(counter);
     const history = screen.getByRole("dialog", { name: "History" });
     expect(counter.getAttribute("aria-expanded")).toBe("true");
@@ -135,7 +135,7 @@ describe("new editor shell (#312)", () => {
     mount({ go });
     fireEvent.click(screen.getByTestId("editor-mark"));
     const classic = screen.getByRole("menuitem", { name: "Use the classic editor" });
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Your projects" }));
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /^Home/ }));
     fireEvent.click(classic);
     expect(localStorage.getItem(NEW_EDITOR_KEY)).toBe("1");
     expect(go).toHaveBeenCalledTimes(1);
@@ -147,17 +147,21 @@ describe("new editor shell (#312)", () => {
     mount({ room: fakeRoom(PRESENCE) });
     const island = screen.getByTestId("people-island");
     const avatars = within(island).getByRole("group", { name: "3 people here" });
-    expect(within(avatars).getAllByRole("img").map((a) => a.textContent)).toEqual(["AL", "MC", "BH"]);
-    expect(within(avatars).getByRole("img", { name: "Ana Lima (you)" }).getAttribute("data-person")).toBe("1");
+    expect(
+      within(avatars)
+        .getAllByTestId("editor-avatar")
+        .map((a) => a.textContent),
+    ).toEqual(["AL", "MC", "BH"]);
+    expect(within(avatars).getByRole("button", { name: "Ana Lima (you)" }).getAttribute("data-person")).toBe("1");
     expect(within(island).getByRole("button", { name: "Share" })).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId("editor-handoff").textContent).toBe("Hand off 2"));
+    await waitFor(() => expect(screen.getByTestId("editor-handoff").textContent).toBe("Hand off2"));
   });
 
   it("alone and before any change: no avatars, Hand off has no count", async () => {
     mount({ api: fakeApi(null) });
     expect(screen.queryByTestId("editor-people")).toBeNull();
     expect(screen.getByTestId("editor-handoff").textContent).toBe("Hand off");
-    expect((screen.getByTestId("editor-handoff") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("editor-handoff").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("reads the session again on a timer, so a new step shows without a reload", async () => {
@@ -166,12 +170,12 @@ describe("new editor shell (#312)", () => {
       let session: SessionInfo = { ...SESSION, cur: 1, steps: SESSION.steps.slice(0, 2) };
       const api = { getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5173" })), getSession: vi.fn(async () => session) } as unknown as InspaApi;
       mount({ api });
-      await waitFor(() => expect(screen.getByTestId("editor-steps").textContent).toBe("1 step"));
+      await waitFor(() => expect(screen.getByTestId("editor-steps").getAttribute("aria-label")).toBe("History, 1 step"));
       session = SESSION;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3100);
       });
-      await waitFor(() => expect(screen.getByTestId("editor-steps").textContent).toBe("2 steps"));
+      await waitFor(() => expect(screen.getByTestId("editor-steps").getAttribute("aria-label")).toBe("History, 2 steps"));
     } finally {
       vi.useRealTimers();
     }
@@ -190,7 +194,13 @@ describe("host mapping", () => {
   });
 
   it("people: you first, then the others", () => {
-    expect(peopleOf(PRESENCE)).toEqual({ you: { id: "me", name: "Ana Lima" }, people: [{ id: "p1", name: "Maya Chen" }, { id: "p2", name: "Ben Howard" }] });
+    expect(peopleOf(PRESENCE)).toEqual({
+      you: { id: "me", name: "Ana Lima" },
+      people: [
+        { id: "p1", name: "Maya Chen" },
+        { id: "p2", name: "Ben Howard" },
+      ],
+    });
     expect(peopleOf(EMPTY_PRESENCE)).toEqual({ you: null, people: [] });
   });
 });

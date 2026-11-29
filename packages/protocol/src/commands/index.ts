@@ -27,6 +27,7 @@ import { systemCommands } from "./system.js";
 import { ticketsCommands } from "./tickets.js";
 import { tokensCommands } from "./tokens.js";
 import { variantsCommands } from "./variants.js";
+import { appViewportsCommands } from "./app.js";
 
 export * from "./command.js";
 export * from "./setup.js";
@@ -38,6 +39,7 @@ export * from "./shapes.js";
 export * from "./components.js";
 export * from "./canvas.js";
 export * from "./variants.js";
+export * from "./plan-shapes.js";
 export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
 export * from "./presence.js";
@@ -55,6 +57,7 @@ export * from "./run-queue.js";
 export * from "./proposals.js";
 export * from "./scratch-images.js";
 export * from "./events.js";
+export * from "./app.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -79,6 +82,7 @@ export const COMMANDS: readonly Command[] = [
   ...proposalsCommands,
   ...scratchImageCommands,
   ...eventsCommands,
+  ...appViewportsCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

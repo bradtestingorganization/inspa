@@ -22,7 +22,9 @@ export function collectResults(dir) {
     }
   };
   if (existsSync(dir)) walk(dir);
-  return out.sort((a, b) => a.fixture.localeCompare(b.fixture) || a.mode.localeCompare(b.mode) || (a.browser ?? "chromium").localeCompare(b.browser ?? "chromium"));
+  return out.sort(
+    (a, b) => a.fixture.localeCompare(b.fixture) || a.mode.localeCompare(b.mode) || (a.browser ?? "chromium").localeCompare(b.browser ?? "chromium"),
+  );
 }
 
 // The matrix report (#1459): node scripts/compat/report.mjs [dir] --trend [--previous <dir>] [--budgets <file>]
@@ -38,7 +40,8 @@ export function collectResults(dir) {
 // writes nothing: it prints the plan of the full matrix, checks budgets.json against it, and the
 // table of whatever results exist.
 // Both end with the WebKit-only bugs (#223, lib/webkit-only.mjs): each open one with its age, and
-// the verdict of gate 10 (none older than a week). --issues is the open `webview-rendering` issues as
+// the verdict of gate 10 (none older than a week). Each WebKit-only difference of the render-diff
+// checks (#225, the section above it) is one of them. --issues is the open `webview-rendering` issues as
 // the GitHub REST API returns them (the workflow fetches them; the report itself never goes to the
 // network); without it, or when it cannot be read, only the WebKit cells are counted and the section
 // says so. A cell's age comes from the trend history: the last full run's `not-passing-since.json`
@@ -71,7 +74,8 @@ export function readRun(dir) {
       if (entry.isDirectory()) walk(file);
       else if (entry.name === "result.json") {
         const r = parse(file);
-        if (isObject(r) && typeof r.fixture === "string" && typeof r.mode === "string" && (r.browser === undefined || typeof r.browser === "string")) results.push(r);
+        if (isObject(r) && typeof r.fixture === "string" && typeof r.mode === "string" && (r.browser === undefined || typeof r.browser === "string"))
+          results.push(r);
         else unreadable.push(relative(dir, file));
       } else if (entry.name === "check.json") {
         const c = parse(file);
@@ -122,7 +126,18 @@ const TREND_FLAGS = ["--trend", "--dry-run", "--previous", "--budgets", "--summa
 export const isTrendRun = (argv) => argv.some((arg) => TREND_FLAGS.includes(arg));
 
 export function parseTrendArgs(argv) {
-  const opts = { dir: null, previous: null, budgets: null, summary: null, regressions: null, flips: null, issues: null, gate: null, history: null, dryRun: false };
+  const opts = {
+    dir: null,
+    previous: null,
+    budgets: null,
+    summary: null,
+    regressions: null,
+    flips: null,
+    issues: null,
+    gate: null,
+    history: null,
+    dryRun: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -170,10 +185,24 @@ export function readIssues(file) {
 }
 
 const fence = "```";
-const tail = (text, lines) => String(text ?? "").trimEnd().split("\n").slice(-lines).join("\n");
+const tail = (text, lines) =>
+  String(text ?? "")
+    .trimEnd()
+    .split("\n")
+    .slice(-lines)
+    .join("\n");
 
 /** The matrix report. Returns the exit code: 0, 1 (a required cell regressed) or 2 (usage, or nothing to report). */
-export function trendMain(argv, { out = (text) => console.log(text), err = (text) => console.error(text), defaultDir = join(dirname(fileURLToPath(import.meta.url)), ".results"), root = undefined, now = () => new Date() } = {}) {
+export function trendMain(
+  argv,
+  {
+    out = (text) => console.log(text),
+    err = (text) => console.error(text),
+    defaultDir = join(dirname(fileURLToPath(import.meta.url)), ".results"),
+    root = undefined,
+    now = () => new Date(),
+  } = {},
+) {
   let opts;
   let budgets;
   try {
@@ -206,9 +235,13 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
       err(`budgets.json sets \`required\` for ${plan.unknownOverrides.length} check(s) the harness does not have: ${plan.unknownOverrides.join(", ")}`);
       return 2;
     }
-    if (results.length) out(`\nThe results under ${dir}:\n\n${buildReport({ results, budgets, plan: matrix?.plan ?? null, checks: current.checks, hadPreviousRun: false }).markdown}`);
-    // The WebKit-only bugs over the full plan of this checkout and whatever results exist.
-    out(`\n${webkitOnly({ results, plan, budgets, at: now().toISOString(), ...readIssues(opts.issues) }).markdown}`);
+    if (results.length)
+      out(
+        `\nThe results under ${dir}:\n\n${buildReport({ results, budgets, plan: matrix?.plan ?? null, checks: current.checks, hadPreviousRun: false }).markdown}`,
+      );
+    // The WebKit-only bugs over the full plan of this checkout and whatever results (and render-diffs) exist.
+    const { differences, notShot } = webkitOnlyDifferences(collectRenderDiffs(dir));
+    out(`\n${webkitOnly({ results, plan, budgets, at: now().toISOString(), differences, notShot, ...readIssues(opts.issues) }).markdown}`);
     out("\ndry run: nothing was started and nothing was written");
     return 0;
   }
@@ -229,12 +262,33 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
       : !hadPreviousRun
         ? `Compared with: nothing. The previous run could not be read (${before.unreadable.length} file(s) unreadable: ${before.unreadable.slice(0, 5).join(", ")}).`
         : `Compared with: the previous run (${previous.length} cell(s), ${previousChecks.length} check(s)${before.unreadable.length ? `; ${before.unreadable.length} file(s) of it unreadable and left out: ${before.unreadable.slice(0, 5).join(", ")}` : ""}).`;
-  const headNotes = [compared, ...(current.unreadable.length ? [`This run: ${current.unreadable.length} file(s) unreadable and left out: ${current.unreadable.slice(0, 5).join(", ")}.`] : [])];
-  const report = buildReport({ results, previous, hadPreviousRun, budgets, plan: matrix?.plan ?? null, full: Boolean(matrix?.full), checks: current.checks, previousChecks, notes: headNotes });
+  const headNotes = [
+    compared,
+    ...(current.unreadable.length
+      ? [`This run: ${current.unreadable.length} file(s) unreadable and left out: ${current.unreadable.slice(0, 5).join(", ")}.`]
+      : []),
+  ];
+  const report = buildReport({
+    results,
+    previous,
+    hadPreviousRun,
+    budgets,
+    plan: matrix?.plan ?? null,
+    full: Boolean(matrix?.full),
+    checks: current.checks,
+    previousChecks,
+    notes: headNotes,
+  });
   const commit = matrix?.environment?.commit ?? results[0]?.environment?.commit ?? "unknown";
-  const notes = [...(matrix?.notes ?? []), ...(matrix?.stopped ? [matrix.stopped] : []), ...(matrix && !matrix.full ? ["a part of the matrix, not all of it"] : [])];
+  const notes = [
+    ...(matrix?.notes ?? []),
+    ...(matrix?.stopped ? [matrix.stopped] : []),
+    ...(matrix && !matrix.full ? ["a part of the matrix, not all of it"] : []),
+  ];
   const body = [report.markdown, ...(notes.length ? ["", ...notes.map((n) => `- ${n}`)] : [])].join("\n");
   const at = instantOf(matrix?.startedAt) ?? now().toISOString();
+  // The render-diff checks' WebKit-only differences (#225): each counts as a WebKit-only bug of gate 10.
+  const renderDiffs = webkitOnlyDifferences(collectRenderDiffs(dir));
   const gate = webkitOnly({
     results,
     plan: matrix?.plan ?? null,
@@ -244,25 +298,35 @@ export function trendMain(argv, { out = (text) => console.log(text), err = (text
     history: opts.previous ? readHistory(readJson(join(opts.previous, HISTORY_FILE))) : {},
     previous,
     previousAt: opts.previous ? instantOf(readMatrix(opts.previous)?.startedAt) : null,
+    differences: renderDiffs.differences,
+    notShot: renderDiffs.notShot,
+    previousDifferences: opts.previous ? webkitOnlyDifferences(collectRenderDiffs(opts.previous)).differences : [],
     ...readIssues(opts.issues),
   });
-  // The render-diff checks' WebKit-only differences (#225): reported here; they change no exit code.
-  const renderDiffs = webkitOnlyDifferences(collectRenderDiffs(dir));
   out(`${body}\n\n${renderDiffs.markdown}\n\n${gate.markdown}`);
 
-  if (opts.summary) appendFileSync(opts.summary, `## Compat matrix at \`${commit}\`: ${report.ok ? "no required cell regressed" : `${report.regressions.length} regressed`}\n\n${body}\n\n${renderDiffs.markdown}\n\n${gate.markdown}\n`);
+  if (opts.summary)
+    appendFileSync(
+      opts.summary,
+      `## Compat matrix at \`${commit}\`: ${report.ok ? "no required cell regressed" : `${report.regressions.length} regressed`}\n\n${body}\n\n${renderDiffs.markdown}\n\n${gate.markdown}\n`,
+    );
   if (opts.gate && !gate.holds) writeFileSync(opts.gate, staleIssueBody(gate, commit));
   if (opts.history) writeFileSync(opts.history, `${JSON.stringify(historyFile(gate.history, at), null, 2)}\n`);
   if (opts.regressions && !report.ok) {
     const lines = [body, ""];
-    for (const r of report.regressions.filter((x) => x.log).slice(0, 3)) lines.push(`<details><summary>${r.id}: the end of its output</summary>`, "", fence, tail(r.log, 25), fence, "", "</details>", "");
+    for (const r of report.regressions.filter((x) => x.log).slice(0, 3))
+      lines.push(`<details><summary>${r.id}: the end of its output</summary>`, "", fence, tail(r.log, 25), fence, "", "</details>", "");
     writeFileSync(opts.regressions, lines.join("\n"));
   }
   if (opts.flips && (report.unexpectedPasses.length || report.waivedPasses.length)) {
-    const lines = [flipMarker(report.unexpectedPasses, report.waivedPasses), `At \`${commit}\` these passed although they are marked as failing. Take each mark off, and close the ticket if nothing else holds it open.`];
+    const lines = [
+      flipMarker(report.unexpectedPasses, report.waivedPasses),
+      `At \`${commit}\` these passed although they are marked as failing. Take each mark off, and close the ticket if nothing else holds it open.`,
+    ];
     if (report.unexpectedPasses.length) {
-      lines.push("", "Marked `expected: \"fail\"` in the fixture's `compat.json` (take `expected` and `ticket` off the mode):");
-      for (const u of report.unexpectedPasses) lines.push(`- \`${u.id}\`${u.ticket ? ` (#${u.ticket})` : ""}${u.path ? `: \`${u.path}/compat.json\`, \`modes.${u.mode}\`` : ""}`);
+      lines.push("", 'Marked `expected: "fail"` in the fixture\'s `compat.json` (take `expected` and `ticket` off the mode):');
+      for (const u of report.unexpectedPasses)
+        lines.push(`- \`${u.id}\`${u.ticket ? ` (#${u.ticket})` : ""}${u.path ? `: \`${u.path}/compat.json\`, \`modes.${u.mode}\`` : ""}`);
     }
     if (report.waivedPasses.length) {
       lines.push("", "Marked `required: false` in `scripts/compat/budgets.json` (delete the entry):");

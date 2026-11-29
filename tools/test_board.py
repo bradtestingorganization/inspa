@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime as dt
 import io
 import os
 import re
@@ -93,6 +94,117 @@ class PrMergeQueue(unittest.TestCase):
         self.assertIn("QUEUE_UNAVAILABLE", out)
         self.assertIn("path: direct merge on main", out)
         self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
+
+
+class PagedComments:
+    """An issue whose comments the fake API pages at 100 like GitHub (`page`, `since` on updated_at), oldest first."""
+
+    def __init__(self, n, bodies, start=None, step=dt.timedelta(seconds=30)):
+        start = start or board.now() - step * len(bodies)
+        self.n, self.calls, self.labels = n, [], []
+        self.items = [self.item(b, start + step * k) for k, b in enumerate(bodies)]
+
+    @staticmethod
+    def item(body, t):
+        stamp = t.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"body": body, "created_at": stamp, "updated_at": stamp, "user": {"login": "x"}}
+
+    def gh(self, method, path, body=None, ok404=False):
+        self.calls.append((method, path))
+        base = f"repos/o/r/issues/{self.n}"
+        if method == "POST" and path == f"{base}/comments":
+            self.items.append(self.item(body["body"], board.now()))
+            return {}
+        if method == "GET" and path.startswith(f"{base}/comments?"):
+            q = dict(kv.split("=", 1) for kv in path.split("?", 1)[1].split("&"))
+            got = self.items
+            if "since" in q:
+                since = board.parse_time(q["since"])
+                got = [c for c in got if board.parse_time(c["updated_at"]) >= since]
+            page, per = int(q.get("page", 1)), int(q.get("per_page", 30))
+            return got[(page - 1) * per:page * per]
+        if path.startswith(f"{base}/labels"):
+            self.labels.append((method, path))
+            return {}
+        if method == "GET" and path.startswith(f"{base}/events?"):
+            return []  # no label events: try_claim goes by the markers alone (#464)
+        raise AssertionError(f"unexpected gh {method} {path}")
+
+    def run(self, fn, agent="me"):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": agent}), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board.time, "sleep", lambda s: None), \
+                mock.patch.object(board, "status_issue", lambda: {"number": self.n, "labels": []}), \
+                contextlib.redirect_stdout(out):
+            result = fn()
+        return out.getvalue(), result
+
+
+class CommentPages(unittest.TestCase):
+    """#470: comments() reads every page, so locks and claims past comment 100 count."""
+
+    def lock(self, issue, lane="platform", slot=1):
+        out, _ = issue.run(lambda: board.cmd_lock(argparse.Namespace(action="acquire", lane=lane, slot=slot, note=None)))
+        return out.strip()
+
+    def test_comments_returns_every_page_in_order(self):
+        issue = PagedComments(1, [f"c{k}" for k in range(250)])
+        _, cs = issue.run(lambda: board.comments(1))
+        self.assertEqual([c["body"] for c in cs], [f"c{k}" for k in range(250)])
+        gets = [p for m, p in issue.calls if m == "GET"]
+        self.assertEqual(gets, ["repos/o/r/issues/1/comments?per_page=100",
+                                "repos/o/r/issues/1/comments?per_page=100&page=2",
+                                "repos/o/r/issues/1/comments?per_page=100&page=3"])
+
+    def test_exactly_one_full_page_reads_one_empty_page_more(self):
+        issue = PagedComments(1, [f"c{k}" for k in range(100)])
+        _, cs = issue.run(lambda: board.comments(1))
+        self.assertEqual(len(cs), 100)
+        self.assertEqual(len([m for m, _ in issue.calls if m == "GET"]), 2)
+
+    def test_fresh_lock_at_the_end_of_250_comments_is_busy(self):
+        bodies = ["chatter"] * 249 + ["<!-- lock lane=platform slot=1 agent=orch-1 -->\nRun started (orch-1)."]
+        issue = PagedComments(1, bodies)
+        self.assertEqual(self.lock(issue), "BUSY orch-1")
+        self.assertFalse([c for c in issue.calls if c[0] == "POST"])
+
+    def test_lock_reads_only_recent_comments(self):
+        # 250 comments, all but the last hours old: the lock read asks with `since` and gets one short page.
+        old = board.now() - dt.timedelta(hours=10)
+        issue = PagedComments(1, ["chatter"] * 249, start=old)
+        issue.items.append(issue.item("<!-- lock lane=platform slot=1 agent=orch-1 -->", board.now()))
+        self.assertEqual(self.lock(issue), "BUSY orch-1")
+        gets = [p for m, p in issue.calls if m == "GET"]
+        self.assertEqual(len(gets), 1)
+        self.assertIn("&since=", gets[0])
+
+    def test_lock_released_or_expired_or_other_slot_is_acquired(self):
+        lock = "<!-- lock lane=platform slot=1 agent=orch-1 -->"
+        cases = {
+            "released": ["chatter"] * 200 + [lock, "<!-- unlock lane=platform slot=1 -->"],
+            "other slot": ["chatter"] * 200 + ["<!-- lock lane=platform slot=2 agent=orch-2 -->"],
+            "other lane": ["chatter"] * 200 + ["<!-- lock lane=engine slot=1 agent=orch-3 -->"],
+        }
+        for name, bodies in cases.items():
+            with self.subTest(name):
+                issue = PagedComments(1, bodies)
+                self.assertEqual(self.lock(issue), "ACQUIRED")
+                self.assertIn("<!-- lock lane=platform slot=1 agent=me -->", issue.items[-1]["body"])
+        expired = PagedComments(1, ["chatter"] * 200 + [lock], start=board.now() - dt.timedelta(hours=5))
+        self.assertEqual(self.lock(expired), "ACQUIRED")
+
+    def test_a_claim_at_comment_150_wins(self):
+        issue = PagedComments(470, ["chatter"] * 120 + ["<!-- release agent=x -->"] + ["chatter"] * 28)
+        _, won = issue.run(lambda: board.try_claim({"number": 470}), agent="me")
+        self.assertEqual(len(issue.items), 150)
+        self.assertTrue(won)
+        self.assertIn(("POST", "repos/o/r/issues/470/labels"), issue.labels)
+
+    def test_an_earlier_claim_past_comment_100_still_beats_a_later_one(self):
+        issue = PagedComments(470, ["chatter"] * 140 + ["<!-- claim agent=other -->"])
+        _, won = issue.run(lambda: board.try_claim({"number": 470}), agent="me")
+        self.assertFalse(won)
+        self.assertFalse(issue.labels)
 
 
 def run(id_, name, status, conclusion=None):
