@@ -3,7 +3,7 @@
  * (`.inspa/workspace.json`, `scratch`) and never in the repo. A draft is blocked out with named boxes and Build asks the
  * agent for a real route from them (`draftPrompt`, the same words as core's). Pure; unit-tested.
  */
-import { type Mark, parseMarks } from "./drawModel.js";
+import { type Mark, parseMarks } from "@inspa/editor";
 
 export interface ScratchBlock {
   id: string;
@@ -61,7 +61,15 @@ export function parseScratch(v: unknown): ScratchItem[] {
   for (const raw of v) {
     if (!raw || typeof raw !== "object") continue;
     const o = raw as Record<string, unknown>;
-    if (typeof o.id !== "string" || (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") || !finite(o.x) || !finite(o.y) || !finite(o.w) || !finite(o.h)) continue;
+    if (
+      typeof o.id !== "string" ||
+      (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") ||
+      !finite(o.x) ||
+      !finite(o.y) ||
+      !finite(o.w) ||
+      !finite(o.h)
+    )
+      continue;
     if (out.some((x) => x.id === o.id)) continue;
     const item: ScratchItem = { id: o.id, kind: o.kind, x: o.x, y: o.y, w: o.w, h: o.h };
     if (o.kind === "note") item.text = typeof o.text === "string" ? o.text : "";
@@ -71,15 +79,19 @@ export function parseScratch(v: unknown): ScratchItem[] {
     } else if (o.kind === "sketch") {
       item.name = typeof o.name === "string" && o.name.trim() ? o.name : "Sketch";
       item.marks = parseMarks(o.marks, MAX_SKETCH_MARKS);
-    }
-    else if (o.kind === "image") {
+    } else if (o.kind === "image") {
       if (typeof o.image !== "string" || !IMAGE_NAME.test(o.image)) continue;
       item.image = o.image;
       if (typeof o.text === "string" && o.text) item.text = o.text;
     } else {
       item.name = typeof o.name === "string" ? o.name : "New screen";
       item.blocks = (Array.isArray(o.blocks) ? o.blocks : []).filter(
-        (b): b is ScratchBlock => !!b && typeof b === "object" && typeof (b as ScratchBlock).id === "string" && typeof (b as ScratchBlock).label === "string" && [b.x, b.y, b.w, b.h].every(finite),
+        (b): b is ScratchBlock =>
+          !!b &&
+          typeof b === "object" &&
+          typeof (b as ScratchBlock).id === "string" &&
+          typeof (b as ScratchBlock).label === "string" &&
+          [b.x, b.y, b.w, b.h].every(finite),
       );
     }
     out.push(item);
@@ -91,7 +103,12 @@ let seq = 0;
 const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** A reference image centred on `at`, its longest side at most IMAGE_MAX, its shape kept. */
-export function addImage(items: readonly ScratchItem[], at: { x: number; y: number }, image: string, natural: { w: number; h: number }): { items: ScratchItem[]; id: string } {
+export function addImage(
+  items: readonly ScratchItem[],
+  at: { x: number; y: number },
+  image: string,
+  natural: { w: number; h: number },
+): { items: ScratchItem[]; id: string } {
   const scale = Math.min(1, IMAGE_MAX / Math.max(natural.w, natural.h, 1));
   const w = Math.max(40, Math.round(natural.w * scale));
   const h = Math.max(40, Math.round(natural.h * scale));
@@ -104,7 +121,10 @@ export function addProposal(items: readonly ScratchItem[], at: { x: number; y: n
   const have = items.find((i) => i.kind === "proposal" && i.name === name);
   if (have) return { items: [...items], id: have.id };
   const id = newId("p");
-  return { items: [...items, { id, kind: "proposal", x: Math.round(at.x - PROPOSAL_SIZE.w / 2), y: Math.round(at.y - PROPOSAL_SIZE.h / 2), ...PROPOSAL_SIZE, name }], id };
+  return {
+    items: [...items, { id, kind: "proposal", x: Math.round(at.x - PROPOSAL_SIZE.w / 2), y: Math.round(at.y - PROPOSAL_SIZE.h / 2), ...PROPOSAL_SIZE, name }],
+    id,
+  };
 }
 
 /** Scratch without the proposal sheets of proposals that are gone (`names`: the proposals that exist). */
@@ -116,7 +136,10 @@ export function pruneProposals(items: readonly ScratchItem[], names: ReadonlySet
 export function scratchLeftOut(items: readonly Pick<ScratchItem, "kind">[]): string | null {
   const proposals = items.filter((i) => i.kind === "proposal").length;
   const notes = items.filter((i) => i.kind === "note").length;
-  const parts = [proposals ? `${proposals} ${proposals === 1 ? "proposal" : "proposals"}` : "", notes ? `${notes} ${notes === 1 ? "note" : "notes"}` : ""].filter(Boolean);
+  const parts = [
+    proposals ? `${proposals} ${proposals === 1 ? "proposal" : "proposals"}` : "",
+    notes ? `${notes} ${notes === 1 ? "note" : "notes"}` : "",
+  ].filter(Boolean);
   return parts.length ? `Not included: ${parts.join(" and ")} in Scratch` : null;
 }
 
@@ -127,7 +150,10 @@ export function addNote(items: readonly ScratchItem[], at: { x: number; y: numbe
 
 export function addDraft(items: readonly ScratchItem[], at: { x: number; y: number }, name = "New screen"): { items: ScratchItem[]; id: string } {
   const id = newId("d");
-  return { items: [...items, { id, kind: "draft", x: Math.round(at.x - DRAFT_SIZE.w / 2), y: Math.round(at.y - DRAFT_SIZE.h / 2), ...DRAFT_SIZE, name, blocks: [] }], id };
+  return {
+    items: [...items, { id, kind: "draft", x: Math.round(at.x - DRAFT_SIZE.w / 2), y: Math.round(at.y - DRAFT_SIZE.h / 2), ...DRAFT_SIZE, name, blocks: [] }],
+    id,
+  };
 }
 
 /** A new block under the draft's last one, full width; past the bottom it starts a second column. */
@@ -138,13 +164,24 @@ export function addBlock(items: readonly ScratchItem[], draftId: string, label =
     const bottom = blocks.reduce((m, b) => Math.max(m, b.y + b.h), DRAFT_PAD - BLOCK_GAP);
     const y = bottom + BLOCK_GAP;
     const fits = y + BLOCK_H <= d.h - DRAFT_PAD;
-    const block: ScratchBlock = { id: newId("b"), label, x: DRAFT_PAD, y: fits ? y : DRAFT_PAD, w: fits ? d.w - DRAFT_PAD * 2 : (d.w - DRAFT_PAD * 3) / 2, h: BLOCK_H };
+    const block: ScratchBlock = {
+      id: newId("b"),
+      label,
+      x: DRAFT_PAD,
+      y: fits ? y : DRAFT_PAD,
+      w: fits ? d.w - DRAFT_PAD * 2 : (d.w - DRAFT_PAD * 3) / 2,
+      h: BLOCK_H,
+    };
     if (!fits) block.x = DRAFT_PAD * 2 + block.w;
     return { ...d, blocks: [...blocks, block] };
   });
 }
 
-export function updateItem(items: readonly ScratchItem[], id: string, patch: Partial<Pick<ScratchItem, "text" | "name" | "x" | "y" | "w" | "h" | "marks">>): ScratchItem[] {
+export function updateItem(
+  items: readonly ScratchItem[],
+  id: string,
+  patch: Partial<Pick<ScratchItem, "text" | "name" | "x" | "y" | "w" | "h" | "marks">>,
+): ScratchItem[] {
   return items.map((i) => (i.id === id ? { ...i, ...patch } : i));
 }
 
@@ -162,7 +199,10 @@ export function removeItem(items: readonly ScratchItem[], id: string): ScratchIt
 
 /** The prompt that builds a draft: its name and its named blocks, top to bottom (core's `draftPrompt`). */
 export function draftPrompt(d: Pick<ScratchItem, "name" | "blocks">): string {
-  const blocks = [...(d.blocks ?? [])].sort((a, b) => a.y - b.y || a.x - b.x).map((b) => b.label.trim()).filter(Boolean);
+  const blocks = [...(d.blocks ?? [])]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((b) => b.label.trim())
+    .filter(Boolean);
   const name = d.name?.trim() || "New screen";
   return blocks.length
     ? `${name}: a new screen with, from top to bottom: ${blocks.join("; ")}. Use the app's existing components and tokens.`

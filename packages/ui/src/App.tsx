@@ -200,7 +200,7 @@ import { useMockOverlay } from "./MockOverlay.js";
 import { recordRecent } from "./recentTokensModel.js";
 import { MENTION_LIST_ID, MentionPopup, mentionOptionId } from "./MentionPopup.js";
 import { isClientBoundary } from "./diff.js";
-import { drawingChip, drawSelection, type DrawnMark } from "./drawModel.js";
+import { drawingChip, drawSelection, type DrawnMark } from "@inspa/editor";
 import { useDrawing } from "./useDrawing.js";
 import type { BoardState } from "./editorBoardState.js";
 import { hiddenIn, isOtherCanvasFrame, modeMessage, openScreenCheck, originOf, RefSlot } from "./editorHelpers.js";

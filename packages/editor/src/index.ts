@@ -172,4 +172,30 @@ export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, 
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
 export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
+export {
+  addMark,
+  arrowFrom,
+  arrowHead,
+  badgeAt,
+  boxFrom,
+  DRAW_TOOLS,
+  drawingChip,
+  drawnMarks,
+  drawSelection,
+  EMPTY_DRAWING,
+  isClosed,
+  markRect,
+  MAX_NOTE_TEXT,
+  MIN_DRAG,
+  parseMarks,
+  penFrom,
+  redoMark,
+  undoMark,
+  type DrawnMark,
+  type DrawState,
+  type DrawTool,
+  type Mark,
+  type Point,
+  type Rect,
+} from "./overlay/drawModel.js";
 export type { OverlayCommands, OverlayFeed, OverlayTarget } from "./overlay/commands.js";
