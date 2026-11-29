@@ -643,6 +643,45 @@ mod tests {
         environment(pid).is_none_or(|env| env.is_empty())
     }
 
+    /// Wait until `pid` runs `exe` (the kernel's path of its executable). `sh` prints a background job's pid (`$!`)
+    /// as soon as it has forked, before the child has exec'd its program.
+    #[cfg(target_os = "macos")]
+    fn wait_image(pid: i32, exe: &str) -> bool {
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        for _ in 0..200 {
+            let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
+            if n > 0 && buf[..n as usize] == *exe.as_bytes() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// Elsewhere `snapshot()` is empty: nothing to wait for.
+    #[cfg(not(target_os = "macos"))]
+    fn wait_image(_pid: i32, _exe: &str) -> bool {
+        true
+    }
+
+    /// `apple_env_hidden` once the kernel's answer has settled. While a child is still exec'ing, the kernel can
+    /// show no environment even where it does show Apple binaries' (#316: on CI's runner the test read "hidden",
+    /// then the sweep a moment later read the run id and signalled the sleep). So: wait for the exec, then call the
+    /// environment hidden only if it stays hidden; where it is shown, it shows within microseconds of the exec.
+    fn settled_env_hidden(pid: i32, exe: &str) -> bool {
+        assert!(wait_image(pid, exe), "process {pid} never ran {exe}");
+        let until = Instant::now() + Duration::from_millis(500);
+        loop {
+            if !apple_env_hidden(pid) {
+                return false;
+            }
+            if Instant::now() >= until {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn wait_gone(pid: i32) -> bool {
         for _ in 0..100 {
             if !alive(pid) {
@@ -819,7 +858,8 @@ mod tests {
         let pgid = leader.id() as i32;
         let member: i32 = String::from_utf8_lossy(&leader.wait_with_output().unwrap().stdout).trim().parse().unwrap();
         write_record(&dir, &format!("{pgid}.json"), &rec(pgid, after, now_ms())).unwrap();
-        let hidden = apple_env_hidden(member);
+        // Judged once the sleep has exec'd and the kernel's answer has settled, so the sweep below sees the same.
+        let hidden = settled_env_hidden(member, "/bin/sleep");
         let report = sweep(&dir, RUN, Duration::from_millis(200));
         if hidden {
             // The rule under test: unprovable, so left running and reported, never signalled.

@@ -13,6 +13,8 @@
  *   put under a client runs with that client's agent and house rules: its provider, model and a line about its rules
  *   show read-only ("Set by Acme") and the Provider and Models rows are locked until "None" is picked. No keys here:
  *   they stay with the daemon (Connections). A server without `/api/workspaces` (404) shows no Client section.
+ * - **Appearance** (#249): Canvas Warm / Neutral (appearance/CanvasToneControl.tsx, kit/appearance.ts). It needs no
+ *   server, so it shows while the agent settings load; it is saved per viewer in the browser, not in settings.json.
  *
  * Every change is saved at once to `.inspa/settings.json` (git-ignored), which the server reads
  * on every run: no restart. The fake agent ignores the model.
@@ -24,6 +26,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AgentSettingsInfo, AgentSettingsPatch, InspaApi } from "./api.js";
 import { currentClient, useClientName, useClientWorkspaces, type WorkspacesClient } from "./clientWorkspaces.js";
 import type { Command } from "./commands.js";
+import { CanvasToneControl } from "./appearance/CanvasToneControl.js";
 
 /** `48s`, `2m 05s`; under a second rounds up to `1s` (0 = `0s`). */
 export function formatElapsed(ms: number): string {
@@ -65,7 +68,7 @@ export function useSettingsSheet(api: SettingsClient): SettingsSheetUi {
     id: "settings",
     title: "Settings",
     group: "Session",
-    keywords: "preferences agent provider model opus sonnet haiku claude openai codex options speed",
+    keywords: "preferences agent provider model opus sonnet haiku claude openai codex options speed appearance canvas neutral grey gray warm",
     disabled: !available,
     run: () => setOpen(true),
   };
@@ -192,6 +195,16 @@ export function SettingsSheet({ api, onClose }: { api: SettingsClient; onClose: 
             Close
           </button>
         </div>
+        <fieldset className="ip-sheet-steps" data-testid="settings-appearance">
+          <legend>Appearance</legend>
+          <div className="ip-settings-row">
+            <span className="ip-settings-label">Canvas</span>
+            <div>
+              <CanvasToneControl />
+            </div>
+            <p className="ip-note">The ground behind your frames. Neutral grey keeps it from tinting how colours read. Saved on this computer.</p>
+          </div>
+        </fieldset>
         {!info && !error && <p className="ip-note">Loading…</p>}
         {info && (
           <>

@@ -76,6 +76,8 @@
   --on-person-2: #ffffff;
   --on-person-3: #ffffff;
   --on-person-4: #ffffff;
+  /* The scrim under a sheet (master doc › E00 editor.css .e-scrim): warm ink at 20%, the same in both themes. */
+  --scrim: rgba(28, 27, 24, 0.2);
 
   /* Type: Studio. Sans for everything, the serif italic for one word of emphasis in marketing only, mono for code,
      paths, tokens and numbers that line up. Each step: size / line height (and tracking where the doc sets one). */
