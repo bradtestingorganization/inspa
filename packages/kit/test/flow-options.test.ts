@@ -36,9 +36,7 @@ describe("@inspa/kit flow-level options (#768)", () => {
     expect(decl(row, "display")).toBe("grid");
     expect(decl(rule(".v-optrow > .v-fh"), "grid-column")).toBe("1 / -1");
     expect(decl(rule(".v-optrow > .v-optvote"), "grid-column")).toBe("2");
-    expect(decl(rule('.v-optrow:hover, .v-optrow:is(.v-optrow--picked, [aria-current="true"])'), "box-shadow")).toBe(
-      "inset 0 0 0 1.5px var(--sel)",
-    );
+    expect(decl(rule('.v-optrow:hover, .v-optrow:is(.v-optrow--picked, [aria-current="true"])'), "box-shadow")).toBe("inset 0 0 0 1.5px var(--sel)");
     expect(css).not.toMatch(/transition|animation/);
     expect(decl(rule(".v-optrow:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
     // The frames are joined by the connector kit: .v-ch and .v-head placed inside a 32 px link.

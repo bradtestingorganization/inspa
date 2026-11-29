@@ -43,6 +43,11 @@ const token = (page: Page, name: string) =>
     return c;
   }, name);
 
+const shot = async (page: Page, path: string) => {
+  await page.screenshot({ path, fullPage: true });
+  return path;
+};
+
 async function voteMixKeep(page: Page): Promise<void> {
   // Vote: B leads (2 to 1); Pick A, and a teammate follows live, so A leads 3 to 2.
   expect(await barColour(page, "B")).toBe(await token(page, "--sel"));
@@ -53,11 +58,14 @@ async function voteMixKeep(page: Page): Promise<void> {
   expect(await barColour(page, "B")).toBe(await token(page, "--muted"));
   await expect(page.locator('[data-vote="C"] .n')).toHaveText("-");
   await expect(page.locator('[data-pick="A"]')).toHaveClass(/v-act--primary/);
-  // Mix: Detail from A → from B; the mix row shows where each screen came from.
+  // Mix: Invoices from B → from A, Detail from A → from B; the mix row shows where each screen came from.
+  await page.click('[data-mix="Invoices"]');
   await page.click('[data-mix="Detail"]');
+  await expect(page.locator('[data-mix="Invoices"]')).toHaveText("from A");
   await expect(page.locator('[data-mix="Detail"]')).toHaveText("from B");
-  await expect(page.locator('[data-row="mix"] [data-from="Invoices"]')).toHaveText("from B");
+  await expect(page.locator('[data-row="mix"] [data-from="Invoices"]')).toHaveText("from A");
   await expect(page.locator('[data-row="mix"] [data-from="Detail"]')).toHaveText("from B");
+  await expect(page.locator('[data-row="mix"] [data-mixsum]')).toHaveText("Invoices from A, Detail from B");
   // Keep: the takes fold, the mix lands in their place, picked.
   await page.click("[data-keep]");
   await expect(page.locator("body")).toHaveAttribute("data-kept", "true");
@@ -76,7 +84,7 @@ for (const theme of ["light", "dark"] as const) {
       const delays = await page.$$eval(".v-optrow:not([hidden])", (rows) => rows.map((r) => getComputedStyle(r).animationDelay));
       expect(delays).toEqual(["0s", "0.04s", "0.08s", "0.12s"]);
       await page.waitForTimeout(500);
-      await info.attach(`options-${theme}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+      await info.attach(`options-${theme}.png`, { path: await shot(page, info.outputPath(`options-${theme}.png`)), contentType: "image/png" });
 
       // Panel targets are 28 px; the tabs read the kit's segmented look.
       for (const sel of [".v-cmp > button", ".v-mixf", "[data-keep]"])
@@ -94,7 +102,7 @@ for (const theme of ["light", "dark"] as const) {
 
       await voteMixKeep(page);
       await page.waitForTimeout(600);
-      await info.attach(`kept-${theme}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+      await info.attach(`kept-${theme}.png`, { path: await shot(page, info.outputPath(`kept-${theme}.png`)), contentType: "image/png" });
     });
   });
 }
@@ -102,9 +110,10 @@ for (const theme of ["light", "dark"] as const) {
 test.describe("reduced motion (#768)", () => {
   test.use({ contextOptions: { reducedMotion: "reduce" } });
 
-  test("rows arrive, the takes fold and the mix lands with no animation", async ({ page }) => {
+  test("rows arrive, the takes fold and the mix lands with no animation", async ({ page }, info) => {
     await open(page);
     expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+    await info.attach("options-reduced.png", { path: await shot(page, info.outputPath("options-reduced.png")), contentType: "image/png" });
     await voteMixKeep(page);
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   });
@@ -114,11 +123,28 @@ test("polish video: vote → mix → keep (#768)", async ({ browser }, info) => 
   const dir = info.outputPath("video");
   const context = await browser.newContext({ reducedMotion: "no-preference", recordVideo: { dir, size: { width: 1040, height: 900 } } });
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    const w = window as unknown as { longTasks: number[] };
+    w.longTasks = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.longTasks.push(e.duration);
+    }).observe({ type: "longtask", buffered: true });
+  });
   await open(page);
   await page.waitForTimeout(600);
   await voteMixKeep(page);
   await page.waitForTimeout(800);
+  // POL-Feel: no task over 50 ms while the rows arrive, the vote lands, the mix changes and the keep FLIPs.
+  expect(await page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.filter((d) => d > 50))).toEqual([]);
   const video = page.video();
   await context.close();
   if (video) await info.attach("vote-mix-keep.webm", { path: await video.path(), contentType: "video/webm" });
+
+  // The same screen at deviceScaleFactor 2 (hairlines, the 4 px bars and the chevron stay crisp).
+  const hi = await browser.newContext({ reducedMotion: "no-preference", deviceScaleFactor: 2 });
+  const hiPage = await hi.newPage();
+  await open(hiPage);
+  await hiPage.waitForTimeout(600);
+  await info.attach("options-light@2x.png", { path: await shot(hiPage, info.outputPath("options-light@2x.png")), contentType: "image/png" });
+  await hi.close();
 });

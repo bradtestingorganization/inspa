@@ -2,7 +2,7 @@
 <!-- Flow-level options (#768) as C06 lays them out (the look is E11 RN-8 and E15 RN-13), on @inspa/kit/flow-options.css
      and the parts it builds on: four option rows (Original, A, B, C still writing) of two screens each, and the Options
      panel open. Open it from disk or through e2e/kit-flow-options.spec.ts; ?dark adds .e-dark. Pick A votes (a teammate
-     follows, live), a mix field cycles its option, Keep the mix folds the takes and FLIPs the mix into place. A polish
+     follows, live), a mix field cycles through the finished options (A, B), Keep the mix folds the takes and FLIPs the mix into place. A polish
      fixture, not product code. -->
 <html lang="en">
 <head>
@@ -26,8 +26,9 @@
   .set { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
   .v-optframe { width: 200px; height: 136px; }
   .app { display: flex; flex-direction: column; gap: 7px; padding: 12px; }
-  .app i { display: block; height: 8px; border-radius: 2px; background: var(--fill); }
-  .app i.h { width: 45%; height: 11px; background: var(--fill-on); }
+  /* The user's app keeps its own colours in every editor theme (--white, --app-ink), so the stand-in art does too. */
+  .app i { display: block; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--app-ink) 8%, var(--white)); }
+  .app i.h { width: 45%; height: 11px; background: color-mix(in srgb, var(--app-ink) 16%, var(--white)); }
   .app i.late { background: var(--danger-soft); }
   .app i.big { height: 30px; }
   .app i.tag { width: 30%; height: 12px; background: var(--danger-soft); }
@@ -82,7 +83,7 @@
         <div class="v-optlink" aria-hidden="true"><span class="v-ch"></span><span class="v-head"></span></div>
         <div class="v-optframe k-generating"><i class="k-skel" style="height: 12px; width: 40%"></i><i class="k-skel" style="height: 60px"></i></div>
       </div>
-      <div class="v-optvote"><span class="v-avs" data-voters></span><button type="button" class="v-act" data-pick="C">Pick C</button></div>
+      <div class="v-optvote"><span class="v-avs" data-voters></span><button type="button" class="v-act" data-pick="C" aria-disabled="true">Pick C</button></div>
     </div>
 
     <div class="v-optrow" data-row="mix" hidden>
@@ -156,7 +157,10 @@
   function showMix() {
     const row = document.querySelector('[data-row="mix"]');
     for (const [screen, from] of Object.entries(mix)) {
-      row.querySelector(`[data-from="${screen}"]`).textContent = `from ${from}`;
+      const tag = row.querySelector(`[data-from="${screen}"]`);
+      tag.textContent = `from ${from}`;
+      const art = document.querySelector(`[data-row="${from}"] [data-screen="${screen}"] .app`);
+      tag.parentElement.querySelector(".app").replaceWith(art.cloneNode(true));
       document.querySelector(`[data-mix="${screen}"]`).textContent = `from ${from}`;
     }
     row.querySelector("[data-mixsum]").textContent = `Invoices from ${mix.Invoices}, Detail from ${mix.Detail}`;
@@ -191,7 +195,7 @@
   for (const b of document.querySelectorAll("[data-pick]")) b.addEventListener("click", () => vote(b.dataset.pick));
   for (const b of document.querySelectorAll("[data-mix]"))
     b.addEventListener("click", () => {
-      const seq = ["A", "B", "C"];
+      const seq = ["A", "B"]; // C is still writing: only finished options can be mixed in
       mix[b.dataset.mix] = seq[(seq.indexOf(mix[b.dataset.mix]) + 1) % seq.length];
       showMix();
     });
