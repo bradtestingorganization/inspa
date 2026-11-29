@@ -12,7 +12,7 @@
 //      adds nothing, a right-click opens the canvas menu (only Fit all works yet).
 //   5. Past the soft bounds the camera eases back once the wheel is still.
 //   6. The camera is this person's: it survives a reload, and the shared canvas document has no camera in it.
-//   7. The ground follows Settings › Appearance: Warm, Neutral, Dark.
+//   7. The ground follows Settings › Appearance: Light (neutral) or Dark (#596).
 //   8. The frame-timing check (SY-6): no main-thread task over 50 ms during a pan and zoom over the demo's frames.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -534,9 +534,9 @@ test("the camera is this person's: it survives a reload, and the shared canvas d
 
 test.describe("the ground follows Settings › Appearance", () => {
   const cases = [
-    { name: "Warm", tone: null, theme: "light", bg: "rgb(233, 231, 224)" },
-    // Neutral is the kit's token, E14 SY-4's canvas #e6e6e4 as drawn (#532).
-    { name: "Neutral", tone: "neutral", theme: "light", bg: "rgb(230, 230, 228)" },
+    // Two themes (#596, E14 SY-4): Light is the neutral set, canvas #e6e6e4 as drawn; the old tone migrates to it.
+    { name: "Light", tone: null, theme: "light", bg: "rgb(230, 230, 228)" },
+    { name: "Light (old neutral tone)", tone: "neutral", theme: "light", bg: "rgb(230, 230, 228)" },
     { name: "Dark", tone: null, theme: "dark", bg: "rgb(20, 19, 17)" },
   ] as const;
   for (const c of cases) {

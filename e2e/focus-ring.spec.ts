@@ -34,12 +34,12 @@ test.afterAll(async () => {
 
 // --paper and --sel (DS-Foundations; DS-Dark lifts both), as Chromium computes a box-shadow.
 const RING = {
-  light: "rgb(251, 250, 246) 0px 0px 0px 1px, rgb(47, 91, 255) 0px 0px 0px 3px",
+  light: "rgb(250, 250, 250) 0px 0px 0px 1px, rgb(47, 91, 255) 0px 0px 0px 3px",
   dark: "rgb(33, 31, 28) 0px 0px 0px 1px, rgb(91, 125, 255) 0px 0px 0px 3px",
 } as const;
 /** The same two colours as [r, g, b], for reading screenshot pixels. */
 const BANDS = {
-  light: { paper: [251, 250, 246], sel: [47, 91, 255] },
+  light: { paper: [250, 250, 250], sel: [47, 91, 255] },
   dark: { paper: [33, 31, 28], sel: [91, 125, 255] },
 } as const;
 type Rgb = readonly [number, number, number];

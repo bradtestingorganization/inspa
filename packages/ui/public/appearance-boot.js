@@ -16,9 +16,8 @@
   } catch (_e) {
     /* storage blocked: System */
   }
-  var lights = { light: 1, neutral: 1, warm: 1, "warm-light": 1, "neutral-light": 1 };
-  var choice =
-    theme === "dark" ? "dark" : theme !== null && lights.hasOwnProperty(theme) ? "light" : tone === "neutral" ? "light" : "system";
+  var lights = ["light", "neutral", "warm", "warm-light", "neutral-light"];
+  var choice = theme === "dark" ? "dark" : lights.indexOf(theme) >= 0 ? "light" : tone === "neutral" ? "light" : "system";
   var stored = choice === "system" ? null : choice;
   if (tone !== null || theme !== stored) {
     try {

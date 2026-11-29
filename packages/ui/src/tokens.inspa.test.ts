@@ -16,17 +16,19 @@ const light = rootTokens("light");
 const darkOnly = rootTokens("dark");
 const reduce = rootTokens("reduce");
 
-/** The master doc's tokens (project/inspa.css of the founder's design canvas), with their values. */
+/** The master doc's tokens (project/inspa.css of the founder's design canvas), with their values. The grounds and
+ * lines are Neutral light's (#596, E14 SY-4 "Two themes", Decisions › Themes, 29 Nov, which wins over inspa.css): the
+ * warm values in inspa.css are the brand's, no longer the editor's. */
 const MASTER: Record<string, string> = {
-  "--paper": "#fbfaf6",
-  "--raised": "#f4f2ec",
-  "--canvas": "#e9e7e0",
+  "--paper": "#fafafa",
+  "--raised": "#f2f2f2",
+  "--canvas": "#e6e6e4",
   "--white": "#ffffff",
-  "--line": "#e0ddd3",
-  "--line-strong": "#cfcbbf",
-  "--fill": "#f0eee7",
-  "--fill-hover": "#e8e5dc",
-  "--fill-on": "#dedad0",
+  "--line": "#dddddd",
+  "--line-strong": "#cbcbcb",
+  "--fill": "#eeeeee",
+  "--fill-hover": "#e5e5e5",
+  "--fill-on": "#dadada",
   "--ink": "#1c1b18",
   "--ink-2": "#4a4740",
   "--muted": "#67635a",
