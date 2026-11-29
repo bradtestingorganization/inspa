@@ -126,6 +126,28 @@ importers:
         specifier: 0.2.0
         version: link:../overlay
 
+  packages/editor:
+    dependencies:
+      '@inspa/kit':
+        specifier: 0.2.0
+        version: link:../kit
+      zustand:
+        specifier: 5.0.16
+        version: 5.0.16(@types/react@19.3.0)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.2.0
+        version: 19.3.0(@types/react@19.3.0)
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
+
   packages/kit:
     dependencies:
       '@fontsource/ibm-plex-mono':
@@ -171,6 +193,9 @@ importers:
       '@fontsource/geist-pixel':
         specifier: ^5.3.0
         version: 5.3.0
+      '@inspa/editor':
+        specifier: 0.2.0
+        version: link:../editor
       '@inspa/kit':
         specifier: 0.2.0
         version: link:../kit
