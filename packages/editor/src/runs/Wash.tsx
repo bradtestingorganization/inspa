@@ -16,7 +16,7 @@ import type { Frame } from "../doc.js";
 import { OverlayContext, sameElement, type ElementRef } from "../overlay/selection.js";
 import { useDoc, useViewApi } from "../stores.js";
 import type { RunsStore } from "./store.js";
-import { wasHeld } from "./hold.js";
+import { wasHeld } from "./hold-geometry.js";
 import { newlyLanded, WASH_MS, washTargets } from "./landed.js";
 
 interface Wash {

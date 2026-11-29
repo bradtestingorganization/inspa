@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ElementRef } from "../overlay/selection.js";
-import { holdChip, holds, holdsNow, wasHeld } from "./hold.js";
+import { holdChip, holds, holdsNow, wasHeld } from "./hold-geometry.js";
 import type { Run } from "./store.js";
 
 const SRC = "src/T.tsx:4:11";

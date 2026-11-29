@@ -2,7 +2,7 @@
  * RN-4 the canvas hold (#610, master doc › Canvas screens › E11 Runs): the kit's agent aura (`.k-agent`) on everything
  * a run holds, and its chip (`.k-agentchip`) naming whose run, the agent, the file and the step. Clicking the chip
  * opens the run (RN-3's open). Teammates' runs look the same, with their initial on the chip. Locked elements are
- * never held. The pure reads are in hold.ts.
+ * never held. The pure reads are in hold-geometry.ts.
  *
  * A screen-space layer over the canvas, under the islands, like RN-9's wash: each box is placed from the camera, the
  * frame and the element's box, written outside React once per animation frame while anything is held. When the run
@@ -18,7 +18,7 @@ import { useOverlayCommands } from "../overlay/commands.js";
 import { OverlayContext, sameElement, type ElementRef } from "../overlay/selection.js";
 import { useLocks } from "../overlay/useLockKeys.js";
 import { useDoc, useSession, useViewApi } from "../stores.js";
-import { holdChip, holds } from "./hold.js";
+import { holdChip, holds } from "./hold-geometry.js";
 import type { RunsHost } from "./Runs.js";
 import { SOLO } from "./store.js";
 
