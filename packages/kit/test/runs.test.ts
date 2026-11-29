@@ -163,11 +163,12 @@ describe("@inspa/kit run cards (#313)", () => {
     expect(tokens).toMatch(/--dur-1:\s*80ms;/);
   });
 
-  it("agent working: the ring turns linearly, 1.6 s a lap like the canvas comet, and only with motion allowed", () => {
+  it("agent working: the ring turns linearly, 1.6 s a lap, and only with motion allowed (the canvas aura replaced the comet)", () => {
     expect(decl(rule(".e-ring", noPref), "animation")).toBe("e-ring 1.6s linear infinite");
     expect(block(css, "@keyframes e-ring {").replace(/\s+/g, " ").trim()).toBe("to { transform: rotate(1turn); }");
-    const comet = readFileSync(join(kit, "canvas.css"), "utf8");
-    expect(comet).toMatch(/animation:\s*k-comet 1\.6s linear infinite/);
+    const canvas = readFileSync(join(kit, "canvas.css"), "utf8");
+    expect(canvas).toMatch(/animation:\s*k-aura 3\.2s ease-in-out infinite alternate/);
+    expect(canvas).not.toMatch(/k-comet/);
   });
 
   it("moves only transform and opacity, only inside no-preference, and never animates a hover or press", () => {

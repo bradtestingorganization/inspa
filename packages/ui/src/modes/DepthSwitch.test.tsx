@@ -44,7 +44,8 @@ describe("DepthSwitch", () => {
     expect(simple.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("depth-switch").getAttribute("data-depth")).toBe("simple");
     expect(screen.queryByTestId("layers")).toBeNull();
-    expect(screen.getByTestId("options").textContent).toBe("×3");
+    // One result by default at every depth (Decisions › Defaults, P1-9; #565).
+    expect(screen.getByTestId("options").textContent).toBe("×1");
     expect(storage.map.get(DEPTH_KEY)).toBe("simple");
 
     // Pressing the pressed one keeps it: the switch never goes empty.

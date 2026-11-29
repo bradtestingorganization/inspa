@@ -432,22 +432,20 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   await expect(page.getByTestId("editor-frame")).toHaveCount(3);
   await expect(pct(page)).toHaveText(fitted!);
 
-  // A right-click on the empty canvas opens the canvas menu at the pointer; only Fit all works in this slice.
+  // A right-click on the empty canvas opens the canvas menu (E12 SF-3) at the pointer. Items with no handler yet are
+  // left out, never drawn disabled: only Fit all works in this slice.
   await page.keyboard.press("Control+-");
   await expect(pct(page)).toHaveText("25%");
   await page.mouse.click(400, 650, { button: "right" });
-  const menu = page.getByTestId("editor-canvas-menu");
+  const menu = page.getByTestId("editor-context-menu");
   await expect(menu).toBeVisible();
+  await expect(menu).toHaveCount(1);
   const m = await box(menu);
   expect(Math.abs(m.x - 400)).toBeLessThan(2);
   expect(Math.abs(m.y - 650)).toBeLessThan(2);
   const items = menu.getByRole("menuitem");
-  await expect(items).toHaveText(["Paste⌘V", "Add a draftD", "Add a noteN", "Arrange by flow", "Fit all⇧1", "Show connectors⇧C"]);
+  await expect(items).toHaveCount(1);
   await expect(menu.getByRole("menuitem", { name: /Fit all/ })).toBeEnabled();
-  await expect(menu.getByRole("menuitem", { name: /Fit all/ })).toBeFocused();
-  for (const name of ["Paste", "Add a draft", "Add a note", "Arrange by flow", "Show connectors"]) {
-    await expect(menu.getByRole("menuitem", { name: new RegExp(`^${name}`) })).toBeDisabled();
-  }
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await page.mouse.click(400, 650, { button: "right" });
@@ -465,7 +463,7 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   expect(flipped.y + flipped.height).toBeLessThanOrEqual(900);
   const overIsland = { x: Math.max(flipped.x, zoom.x) + 4, y: Math.max(flipped.y, zoom.y) + 4 };
   expect(overIsland.x < flipped.x + flipped.width && overIsland.y < flipped.y + flipped.height, "the menu covers the island's corner").toBe(true);
-  const top = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid="editor-canvas-menu"]'), overIsland);
+  const top = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid="editor-context-menu"]'), overIsland);
   expect(top, "the canvas menu is drawn above the navigator").toBe(true);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);

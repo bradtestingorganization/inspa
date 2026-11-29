@@ -17,6 +17,7 @@ export function useInsert({
   broadcast,
   routeField,
   runEdit,
+  rightTab,
   landing: { setEdit, setAnchor, setUndoable, setUndoNote, setChain, setHistoryNote, refreshSession },
 }: {
   api: InspaApi;
@@ -27,12 +28,15 @@ export function useInsert({
   broadcast: (msg: UiToOverlayMessage) => void;
   routeField: () => { route?: string };
   runEdit: RunEdit;
+  /** The right panel's tab now: the result opens Design only if the person hasn't picked another one meanwhile (#618). */
+  rightTab: () => string;
   landing: EditLanding;
 }) {
   /** Insert from the Library (#339): the drop handler, and the inserted element we're selecting once hot reload lands. */
   const insertDropRef = useRef<(target: InsertDropTarget, where: InsertWhere) => void>(() => {});
   const insertCancelRef = useRef<() => void>(() => {});
-  const insertSelectRef = useRef<{ src: string; name: string; text?: string; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  /** `tab`: the right panel's tab when the result was asked for (#618). */
+  const insertSelectRef = useRef<{ src: string; name: string; text?: string; tab: string; timer?: ReturnType<typeof setTimeout> } | null>(null);
   // Insert from the Library (#339): Insert → click a spot in the app → the JSX is written there (no
   // agent when it's plain JSX, else the agent does it) → the new element is selected for its props.
   const [inserting, setInserting] = useState<InsertSpec | null>(null);
@@ -69,7 +73,12 @@ export function useInsert({
   const selectInserted = (src: string, name: string, text?: string) => {
     const prev = insertSelectRef.current;
     if (prev?.timer) clearTimeout(prev.timer);
-    const ins: { src: string; name: string; text?: string; timer?: ReturnType<typeof setTimeout> } = { src, name, ...(text !== undefined ? { text } : {}) };
+    const ins: { src: string; name: string; text?: string; tab: string; timer?: ReturnType<typeof setTimeout> } = {
+      src,
+      name,
+      ...(text !== undefined ? { text } : {}),
+      tab: rightTab(),
+    };
     insertSelectRef.current = ins;
     let tries = 0;
     const tick = () => {

@@ -69,10 +69,12 @@ describe("the agent comet and chip (#63)", () => {
     expect(one("agentchip").style.transform).toBe(`translate(10px, ${vh - 40 - AGENTCHIP_GAP - AGENTCHIP_HEIGHT}px)`);
   });
 
-  it("the kit animates the comet only without reduced motion, and draws a still ring with it", () => {
+  // #570 (DS-Canvas, 29 Nov): the comet became an aura; this case changed by design with the kit's canvas.css.
+  it("the kit animates the aura only without reduced motion, and keeps a still aura with it", () => {
     const noPref = /@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n\}/.exec(KIT_CSS)![1];
-    expect(noPref).toContain(".k-agent::before { animation: k-comet 1.6s linear infinite; }");
-    expect(KIT_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.k-agent::before \{ background: linear-gradient/);
+    expect(noPref).toContain(".k-agent { animation: k-aura 3.2s ease-in-out infinite alternate; }");
+    expect(KIT_CSS).not.toMatch(/k-comet|\.k-agent::before/);
+    expect(/\.k-agent \{[^}]*box-shadow:/.test(KIT_CSS)).toBe(true);
   });
 
   it("names the agent the message names (#63, DS-Canvas 'Claude Code'), and 'Agent' again when the next one names none", async () => {

@@ -24,7 +24,13 @@ const BUTTON: CatalogDetail = {
   tokens: [],
 };
 const LIST: CatalogComponent[] = [BUTTON];
-const HEADER = { src: "src/layout/PageHeader.tsx:11:5", usage: "src/billing/InvoicesPage.tsx:27:7", component: "PageHeader", tag: "header", site: "src/billing/InvoicesPage.tsx:27:7" };
+const HEADER = {
+  src: "src/layout/PageHeader.tsx:11:5",
+  usage: "src/billing/InvoicesPage.tsx:27:7",
+  component: "PageHeader",
+  tag: "header",
+  site: "src/billing/InvoicesPage.tsx:27:7",
+};
 const NEW = "src/billing/InvoicesPage.tsx:36:7";
 
 function fromApp(data: Record<string, unknown>, source?: Window | null) {
@@ -109,6 +115,56 @@ describe("Insert from the Library (#339)", () => {
       );
       expect(panelTab("Inspector").getAttribute("aria-selected")).toBe("true");
       expect(document.body.textContent).toContain("Inserted <Button> after <PageHeader>"); // the result stays
+      const n = posted.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(posted.slice(n).some((m) => m.type === "inspa:select-src")).toBe(false); // found: no more retries
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a tab picked while the new element is still loading stays: its selection doesn't force Design (#618)", async () => {
+    // Swap (#405) and Duplicate (#381) select their result through the same `selectInserted`.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const insert = vi.fn(async () => ({
+        file: "src/billing/InvoicesPage.tsx",
+        src: NEW,
+        files: ["src/billing/InvoicesPage.tsx"],
+        message: "Inserted <Button> after <PageHeader>",
+        step: 1,
+        jsx: "<Button>Button</Button>",
+        imported: false,
+      }));
+      const { frame, posted } = await setup(insert);
+      fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+      fromApp({ type: "inspa:insert-drop", target: HEADER, where: "after" }, frame.contentWindow);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(posted.some((m) => m.type === "inspa:select-src" && m.src === NEW)).toBe(true);
+      // The person opens Changes before hot reload has rendered the new element.
+      openPanel("History");
+      expect(panelTab("History").getAttribute("aria-selected")).toBe("true");
+      fromApp(
+        {
+          type: "inspa:select",
+          src: "src/components/Button.tsx:10:10",
+          source: { file: "src/components/Button.tsx", line: 10, column: 10 },
+          component: "Button",
+          usage: NEW,
+          tag: "button",
+          props: {},
+          rect: { x: 0, y: 0, width: 10, height: 10 },
+          label: "<Button>",
+          text: "Button",
+        },
+        frame.contentWindow,
+      );
+      expect(panelTab("History").getAttribute("aria-selected")).toBe("true");
+      expect(panelTab("Inspector").getAttribute("aria-selected")).toBe("false");
       const n = posted.length;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
