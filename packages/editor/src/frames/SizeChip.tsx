@@ -22,7 +22,17 @@ import "./frame-chips.css";
 
 export function Chevron() {
   return (
-    <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      viewBox="0 0 16 16"
+      width="10"
+      height="10"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="M4.5 6.5L8 10l3.5-3.5" />
     </svg>
   );
@@ -130,7 +140,21 @@ export function ChipMenu({
 }
 
 /** One radio row of a chip menu. `pick(alt)` gets whether ⌥ was held. */
-export function ChipRow({ on, label, hint, pick, id, icon }: { on: boolean; label: string; hint?: string | null; pick: (alt: boolean) => void; id: string; icon?: ReactNode }) {
+export function ChipRow({
+  on,
+  label,
+  hint,
+  pick,
+  id,
+  icon,
+}: {
+  on: boolean;
+  label: string;
+  hint?: string | null;
+  pick: (alt: boolean) => void;
+  id: string;
+  icon?: ReactNode;
+}) {
   return (
     <div
       role="menuitemradio"

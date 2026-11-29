@@ -28,7 +28,13 @@ export function sizeRows(v: AppViewports, simple: boolean): SizeRow[] {
   const rows: SizeRow[] = [];
   if (!simple) {
     for (const b of [...v.breakpoints].sort((a, c) => a.width - c.width)) {
-      rows.push({ id: `bp:${b.name ?? b.width}`, label: b.name ?? String(b.width), hint: b.name ? String(b.width) : null, width: b.width, group: "breakpoints" });
+      rows.push({
+        id: `bp:${b.name ?? b.width}`,
+        label: b.name ?? String(b.width),
+        hint: b.name ? String(b.width) : null,
+        width: b.width,
+        group: "breakpoints",
+      });
     }
   }
   for (const p of v.presets) rows.push({ id: `preset:${p.name}`, label: p.name, hint: String(p.width), width: p.width, group: "presets" });
@@ -46,7 +52,10 @@ export function sizeLabel(width: number, v: AppViewports, simple: boolean): stri
   if (simple) return deviceName(width);
   const preset = v.presets.find((p) => p.width === width);
   if (preset) return preset.name;
-  const at = stopNaming(width, snapStops(v, false).filter((s) => !s.preset));
+  const at = stopNaming(
+    width,
+    snapStops(v, false).filter((s) => !s.preset),
+  );
   return at?.name ? `${at.name} · ${width}` : String(width);
 }
 

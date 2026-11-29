@@ -77,7 +77,9 @@ describe("hostViewports", () => {
     let saved: WorkspaceDoc | null = null;
     const api = { getWorkspace: async () => ({ workspace: WS }), saveWorkspace: async (w: WorkspaceDoc) => void (saved = w) } as unknown as InspaApi;
     const doc = createDocStore();
-    doc.getState().mirror({ frames: [{ id: "s1", name: "Dashboard", route: "/dashboard", x: 0, y: 0, w: 1280, h: 800, src: "http://127.0.0.1:5173/dashboard" }] });
+    doc
+      .getState()
+      .mirror({ frames: [{ id: "s1", name: "Dashboard", route: "/dashboard", x: 0, y: 0, w: 1280, h: 800, src: "http://127.0.0.1:5173/dashboard" }] });
     const store = createFramesStore({ frames: factsOf(WS) });
     viewportCommands(api, doc, { store }, document).addSized!("s1", 640, 800);
     await flush();

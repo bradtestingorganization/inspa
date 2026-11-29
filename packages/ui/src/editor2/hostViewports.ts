@@ -127,8 +127,5 @@ export function useHostViewports(frames: FramesProp, api: InspaApi, doc: DocStor
     };
   }, [frames.store]);
 
-  return useMemo(
-    () => ({ ...frames, commands: { ...frames.commands, ...viewportCommands(api, doc, frames, document) } }),
-    [frames, api, doc],
-  );
+  return useMemo(() => ({ ...frames, commands: { ...frames.commands, ...viewportCommands(api, doc, frames, document) } }), [frames, api, doc]);
 }

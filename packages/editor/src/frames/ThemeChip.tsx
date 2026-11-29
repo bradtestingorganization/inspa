@@ -19,7 +19,16 @@ export { SizeChip };
 
 /** Sun for Light, moon for Dark, a half-filled disc for System. 16-unit grid, in currentColor. */
 export function ThemeIcon({ theme }: { theme: FrameTheme }) {
-  const common = { viewBox: "0 0 16 16", width: 12, height: 12, fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, "aria-hidden": true };
+  const common = {
+    viewBox: "0 0 16 16",
+    width: 12,
+    height: 12,
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+    strokeLinecap: "round" as const,
+    "aria-hidden": true,
+  };
   if (theme === "dark") {
     return (
       <svg {...common} strokeLinejoin="round">
