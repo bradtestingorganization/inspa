@@ -7,6 +7,19 @@ export type { AgentConnection, ConnectionsInfo, EditorCommands, SettingsPatch } 
 export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
+export { type RunsHost } from "./runs/Runs.js";
+export {
+  createRunsStore,
+  LANDED_SHOWN_MS,
+  pillCounts,
+  pillParts,
+  runGroups,
+  SOLO,
+  type Run,
+  type RunsCommands,
+  type RunsStore,
+  type RunState,
+} from "./runs/store.js";
 export { readDepth, writeDepth } from "./depth.js";
 export {
   appStateLabel,
