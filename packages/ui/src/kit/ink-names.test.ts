@@ -118,6 +118,8 @@ export const ON_INSPA_NAMES = [
   "dock-narrow.css",
   "focus.css",
   "frame-heads.css",
+  "ink-fit.css",
+  "ink-field.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */

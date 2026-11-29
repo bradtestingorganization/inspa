@@ -134,9 +134,9 @@ describe("presence in the overlay (#739)", () => {
   });
 
   it("colours a peer from the fixed person set, never blue (#63)", () => {
-    expect(PERSON_COLOURS).toEqual(["#0e9f6e", "#0e7490", "#b45309", "#6d28d9"]);
+    expect(PERSON_COLOURS).toEqual(["#08875c", "#0e7490", "#7c3aed", "#ab26b8"]);
     expect(personSlot({ id: "x", color: "#0E7490" })).toBe(2);
-    expect(personSlot({ id: "x", color: "#6d28d9" })).toBe(4);
+    expect(personSlot({ id: "x", color: "#AB26B8" })).toBe(4);
     // Any other colour (the legacy Cloud palette starts with a blue) gets a slot from the id: the same for every viewer.
     const slot = personSlot({ id: "user-42", color: "#2B59FF" });
     expect(slot).toBeGreaterThanOrEqual(1);
@@ -199,7 +199,7 @@ describe("presence in the overlay (#739)", () => {
       const m = /translate\((-?\d+)px, (-?\d+)px\)/.exec(layer.querySelector<HTMLElement>(".k-cursor")!.style.transform)!;
       return { x: Number(m[1]), y: Number(m[2]) };
     };
-    const peer = (x: number, y: number) => [{ id: "p1", name: "Ada", color: "#0e9f6e", x, y }];
+    const peer = (x: number, y: number) => [{ id: "p1", name: "Ada", color: "#08875c", x, y }];
 
     it("appears where it is, then travels to each update on the spring, every frame, and stops", () => {
       const layer = document.createElement("div");
@@ -305,7 +305,7 @@ describe("presence in the overlay (#739)", () => {
       send({
         type: "inspa:peer-selections",
         selections: [
-          { id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9", n: 1, label: "<StatCard>" },
+          { id: "maya", name: "Maya", color: "#08875c", src: "src/T.tsx:5:9", n: 1, label: "<StatCard>" },
           { id: "dev", name: "Dev <i>", color: "#2B59FF", src: "src/T.tsx:5:9" },
           { id: "gone", name: "Gone", color: "#0e7490", src: "src/Missing.tsx:1:1", label: "X" },
         ],
@@ -340,7 +340,7 @@ describe("presence in the overlay (#739)", () => {
     });
 
     it("follows its element through layout changes and re-renders, moves to a new src, and clears", async () => {
-      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9", label: "Card" }] });
+      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#08875c", src: "src/T.tsx:5:9", label: "Card" }] });
       await flush();
       const [box] = boxes();
       $("a").getBoundingClientRect = () => rect(40, 200, 100, 40);
@@ -359,7 +359,7 @@ describe("presence in the overlay (#739)", () => {
       expect(box!.style.transform).toBe("translate(60px, 300px)");
 
       // Another element: the same node travels there (data-glide, the kit's transition).
-      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9", n: 1, label: "Row" }] });
+      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#08875c", src: "src/T.tsx:5:9", n: 1, label: "Row" }] });
       await flush();
       expect(boxes()).toEqual([box]);
       expect(box!.style.transform).toBe("translate(110px, 20px)");
@@ -377,7 +377,7 @@ describe("presence in the overlay (#739)", () => {
       const lookups = vi.spyOn(document, "querySelectorAll");
       const looksFor = (src: string) => lookups.mock.calls.filter(([sel]) => String(sel).includes(src)).length;
       try {
-        send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/Later.tsx:3:5", label: "<StatCard>" }] });
+        send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#08875c", src: "src/Later.tsx:3:5", label: "<StatCard>" }] });
         await flush();
         const [box] = boxes();
         expect(box!.style.display).toBe("none");
@@ -432,7 +432,7 @@ describe("presence in the overlay (#739)", () => {
     });
 
     it("destroy removes them", async () => {
-      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/T.tsx:5:9" }] });
+      send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#08875c", src: "src/T.tsx:5:9" }] });
       await flush();
       expect(boxes()).toHaveLength(1);
       overlay.destroy();

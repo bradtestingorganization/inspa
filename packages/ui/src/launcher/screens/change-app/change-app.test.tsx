@@ -60,9 +60,8 @@ describe("Change app (#1608)", () => {
 
   it("looks again after something is pressed on the home, so a project removed from the recents takes its line with it", async () => {
     const api = fakeApi([SHOP]);
-    // The line listens for presses in a passive effect that runs after the line is drawn. findByRole can see the
-    // line before React has run that effect (on a loaded runner, after waitFor's own setTimeout), and a click in
-    // that gap is missed. Rendering inside act waits for the list and flushes every effect of drawing it.
+    // Rendering inside act waits for the list and flushes every effect of drawing it. A press in the gap before
+    // those effects is no longer missed (#684, the next test); this one covers the ordinary press.
     await act(async () => {
       render(<Launcher screens={[screen]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
     });
@@ -70,5 +69,30 @@ describe("Change app (#1608)", () => {
     api.get = vi.fn(async () => ({ workspaces: [] }) as never);
     fireEvent.click(document.body);
     await waitFor(() => expect(page.queryByRole("button", { name: /Change app/ })).toBeNull(), { timeout: 2000 });
+  });
+
+  it("looks again after a press that lands in the same task as the line first being drawn (#684)", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const api = fakeApi([SHOP]);
+    api.get = vi.fn(() => new Promise((resolve) => (answer = resolve)) as never);
+    render(<Launcher screens={[screen]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+    // The press is dispatched from a MutationObserver: a microtask right after React commits the line, before
+    // React runs that commit's passive effects in a later task. A listener attached by such an effect misses it.
+    let pressedWhenDrawn = false;
+    const observer = new MutationObserver(() => {
+      if (pressedWhenDrawn || !document.querySelector('[data-testid="launcher-change-app"]')) return;
+      pressedWhenDrawn = true;
+      api.get = vi.fn(async () => ({ workspaces: [] }) as never);
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      answer({ workspaces: [SHOP] });
+      await waitFor(() => expect(pressedWhenDrawn).toBe(true));
+      await waitFor(() => expect(page.queryByRole("button", { name: /Change app/ })).toBeNull(), { timeout: 2000 });
+    } finally {
+      observer.disconnect();
+    }
   });
 });
