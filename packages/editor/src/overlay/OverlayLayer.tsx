@@ -1,0 +1,350 @@
+/**
+ * The overlay layer (master doc › E06 Overlay; E02 "What sits on top of what": layer 3, its chip layer 4): one layer
+ * above every frame, in screen space, so its lines are one device pixel whatever the zoom. Frames stay shielded in
+ * Select: the pointer reaches the canvas, and the editor hit-tests each frame's cached box tree (hit.ts), which the
+ * in-frame overlay sends on `inspa:get-boxes` (bridge.ts) when the frame loads, renders, hot-updates or reloads.
+ *
+ * Hover (OV-1) and the selection's boxes and chip (OV-2, OV-3, OV-4) are placed from the camera, the frames and the
+ * boxes, written to the DOM outside React at most once per animation frame (docs/polish.md); React renders only when
+ * the selection itself changes.
+ */
+import "@inspa/kit/canvas.css";
+import "./overlay.css";
+import type { MarkBox } from "@inspa/protocol";
+import { useEffect, useRef, useState } from "react";
+import type { Frame } from "../doc.js";
+import { useDoc, useView, useViewApi } from "../stores.js";
+import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
+import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
+import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
+
+/** A frame's boxes are asked again when the pointer comes into it, unless they were asked this recently. */
+const ENTER_MS = 100;
+/** And while the pointer is over it, at most this often. */
+const STALE_MS = 1000;
+/** The selection glides from the last one for this long (--dur-2), then follows the camera directly again. */
+const GLIDE_MS = 160;
+
+interface FrameBoxes {
+  tree: BoxTree;
+  asked: number;
+}
+
+function refOf(frameId: string, tree: BoxTree, i: number): ElementRef {
+  const n = tree.nodes[i]!;
+  const b = n.box;
+  let nth = 0;
+  for (let k = 0; k < i; k++) if (tree.nodes[k]!.box.src === b.src) nth++;
+  return { frameId, src: b.src, nth, box: { x: b.x, y: b.y, width: b.width, height: b.height }, name: nameOf(tree, n), isComponent: isInstance(tree, n) };
+}
+
+/** The same element in a new tree (after a hot update or a reload): the `nth` element written at its source. */
+function findAgain(tree: BoxTree, e: ElementRef): ElementRef | null {
+  let nth = 0;
+  for (const n of tree.nodes) {
+    if (n.box.src !== e.src) continue;
+    if (nth === e.nth) return refOf(e.frameId, tree, n.i);
+    nth++;
+  }
+  return null;
+}
+
+export function OverlayLayer() {
+  const view = useViewApi();
+  const [store] = useState(() => createOverlayStore(view));
+  return (
+    <OverlayContext.Provider value={store}>
+      <OverlayDraw store={store} />
+    </OverlayContext.Provider>
+  );
+}
+
+function OverlayDraw({ store }: { store: OverlayStore }) {
+  const view = useViewApi();
+  const frames = useDoc((s) => s.frames);
+  const simple = useView((s) => s.depth === "simple");
+  const selection = useOverlay((s) => s.selection);
+  const layer = useRef<HTMLDivElement>(null);
+  const live = useRef<HTMLDivElement>(null);
+  const framesRef = useRef<readonly Frame[]>(frames);
+  framesRef.current = frames;
+  const trees = useRef(new Map<string, FrameBoxes>());
+  const bridges = useRef(new Map<string, { src: string; bridge: Bridge }>());
+  const schedule = useRef<() => void>(() => {});
+  /** The selection was cleared because its element is gone after a reload (the live region says so). */
+  const lost = useRef(false);
+
+  // Drawing: everything is placed from the camera, outside React, once per animation frame at most.
+  useEffect(() => {
+    const el = layer.current;
+    if (!el) return;
+    let raf = 0;
+    const toScreen = (frameId: string, b: ElementRef["box"]) => {
+      const f = framesRef.current.find((x) => x.id === frameId);
+      if (!f) return null;
+      const { x, y, zoom } = view.getState().camera;
+      return { x: x + (f.x + b.x) * zoom, y: y + (f.y + b.y) * zoom, width: b.width * zoom, height: b.height * zoom };
+    };
+    const place = (node: HTMLElement, r: { x: number; y: number; width: number; height: number }) => {
+      node.style.transform = `translate(${r.x}px, ${r.y}px)`;
+      node.style.width = `${r.width}px`;
+      node.style.height = `${r.height}px`;
+    };
+    const draw = () => {
+      raf = 0;
+      const s = store.getState();
+      const hover = el.querySelector<HTMLElement>("[data-testid=editor-hover]")!;
+      const hr = s.hover && !s.interact ? toScreen(s.hover.frameId, s.hover.box) : null;
+      hover.hidden = !hr;
+      if (hr) {
+        place(hover, hr);
+        hover.dataset.name = s.hover!.name;
+      }
+      const boxes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel]");
+      let first: { x: number; y: number; width: number; height: number } | null = null;
+      s.selection.forEach((e, i) => {
+        const r = toScreen(e.frameId, e.box);
+        const node = boxes[i];
+        if (!node || !r) return;
+        place(node, r);
+        if (i === 0) first = r;
+      });
+      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
+      if (chip && first) {
+        const r = first as { x: number; y: number; width: number; height: number };
+        const p = chipPlacement(r, chip.offsetHeight || 20);
+        chip.style.transform = `translate(${r.x}px, ${p.y}px)`;
+        if (p.below) chip.dataset.below = "";
+        else delete chip.dataset.below;
+      }
+    };
+    const request = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    schedule.current = request;
+    request();
+    const offView = view.subscribe((v, prev) => {
+      if (v.camera !== prev.camera) request();
+    });
+    const offStore = store.subscribe(request);
+    return () => {
+      offView();
+      offStore();
+      if (raf) cancelAnimationFrame(raf);
+      schedule.current = () => {};
+    };
+  }, [view, store]);
+
+  // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
+  const prevSel = useRef<readonly ElementRef[]>([]);
+  useEffect(() => {
+    const el = layer.current;
+    const was = prevSel.current;
+    prevSel.current = selection;
+    if (!el || !was.length || !selection.length || view.getState().reducedMotion) return;
+    const nodes = [...el.querySelectorAll<HTMLElement>("[data-testid=editor-sel], [data-testid=editor-selchip]")];
+    for (const n of nodes) n.dataset.glide = "";
+    const t = setTimeout(() => nodes.forEach((n) => delete n.dataset.glide), GLIDE_MS);
+    return () => clearTimeout(t);
+  }, [selection, view]);
+
+  // SY-2: the selection, said in a polite live region.
+  useEffect(() => {
+    const node = live.current;
+    if (!node) return;
+    let last = store.getState().selection;
+    return store.subscribe((s) => {
+      if (s.selection === last) return;
+      const gone = last.length > 0 && s.selection.length === 0 && lost.current;
+      last = s.selection;
+      const frame = framesRef.current.find((f) => f.id === s.selection[0]?.frameId);
+      node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name);
+      lost.current = false;
+    });
+  }, [store]);
+
+  // One bridge per live frame; its box tree is asked again whenever the frame says it (re)rendered.
+  useEffect(() => {
+    const el = layer.current;
+    const root = el?.parentElement;
+    if (!el || !root) return;
+    const iframeOf = (id: string) => root.querySelector<HTMLIFrameElement>(`[data-frame="${CSS.escape(id)}"] iframe`);
+    const refresh = (id: string) => {
+      const b = bridges.current.get(id);
+      if (!b) return;
+      const entry = trees.current.get(id) ?? { tree: EMPTY_TREE, asked: 0 };
+      entry.asked = performance.now();
+      trees.current.set(id, entry);
+      void b.bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes").then((m) => {
+        if (!m) return;
+        const tree = buildTree(m.boxes as MarkBox[]);
+        trees.current.set(id, { tree, asked: entry.asked });
+        el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
+        // OV-2: the selection survives a hot reload by source location; if the element is gone, it clears.
+        const s = store.getState();
+        if (s.selection.length && s.selection[0]!.frameId === id) {
+          const again = s.selection.map((e) => findAgain(tree, e)).filter((e): e is ElementRef => !!e);
+          if (!again.length) lost.current = true;
+          store.setState({ selection: again });
+        }
+        schedule.current();
+        rehover.current();
+      });
+    };
+    const keep = new Set<string>();
+    for (const f of frames) {
+      if (f.draft || !f.src) continue;
+      keep.add(f.id);
+      const had = bridges.current.get(f.id);
+      if (had?.src === f.src) continue;
+      had?.bridge.close();
+      const origin = frameOrigin(f.src, location.href);
+      if (!origin) continue;
+      const bridge = createBridge(window, () => iframeOf(f.id)?.contentWindow, origin);
+      bridge.onMessage((m) => {
+        if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
+      });
+      bridges.current.set(f.id, { src: f.src, bridge });
+      trees.current.delete(f.id);
+      refresh(f.id);
+    }
+    for (const [id, b] of bridges.current) {
+      if (keep.has(id)) continue;
+      b.bridge.close();
+      bridges.current.delete(id);
+      trees.current.delete(id);
+    }
+    // A frame's load (capture: load does not bubble) means a new page: ask for its boxes.
+    const onLoad = (e: Event) => {
+      const id = (e.target as Element | null)?.closest?.<HTMLElement>("[data-frame]")?.dataset.frame;
+      if (id && e.target instanceof HTMLIFrameElement) refresh(id);
+    };
+    root.addEventListener("load", onLoad, true);
+    // The page may have changed with no message (its data arrived, a timer ran): a frame is asked again when the
+    // pointer comes into it, and while the pointer is over it at most once a STALE_MS (one small message, answered
+    // off the pointer's path: the hover keeps using the tree it has until the answer comes).
+    retry.current = (id: string, entered: boolean) => {
+      const t = trees.current.get(id);
+      if (!t || performance.now() - t.asked > (entered ? ENTER_MS : STALE_MS)) refresh(id);
+    };
+    return () => root.removeEventListener("load", onLoad, true);
+  }, [frames, store]);
+  const retry = useRef<(id: string, entered: boolean) => void>(() => {});
+  /** Hit-tests the last pointer position again, when a frame's boxes arrive. */
+  const rehover = useRef<() => void>(() => {});
+
+  useEffect(
+    () => () => {
+      for (const b of bridges.current.values()) b.bridge.close();
+      bridges.current.clear();
+    },
+    [],
+  );
+
+  // The pointer: hover on every move, a press on an element selects it (⇧ adds). ⌘ (Ctrl) reaches the deepest one.
+  useEffect(() => {
+    const el = layer.current;
+    const root = el?.parentElement;
+    if (!el || !root) return;
+    /** The frame the pointer is in, to tell when it comes into one. */
+    let inFrame: string | null = null;
+    const at = (e: Pick<PointerEvent, "target" | "clientX" | "clientY">, deep: boolean, track = false): ElementRef | null => {
+      const t = e.target as Element | null;
+      if (!t?.closest?.(".ed-frame") || root.dataset.space !== undefined || root.dataset.panning !== undefined) return null;
+      const r = root.getBoundingClientRect();
+      const { x, y, zoom } = view.getState().camera;
+      const wx = (e.clientX - r.left - x) / zoom;
+      const wy = (e.clientY - r.top - y) / zoom;
+      const fs = framesRef.current;
+      for (let k = fs.length - 1; k >= 0; k--) {
+        const f = fs[k]!;
+        if (f.draft || !f.src || wx < f.x || wy < f.y || wx >= f.x + f.w || wy >= f.y + f.h) continue;
+        if (track) {
+          retry.current(f.id, f.id !== inFrame);
+          inFrame = f.id;
+        }
+        const tree = trees.current.get(f.id)?.tree;
+        const hit = tree && hitTest(tree, wx - f.x, wy - f.y, deep);
+        return hit ? refOf(f.id, tree, hit.i) : null;
+      }
+      if (track) inFrame = null;
+      return null;
+    };
+    let last: { frameId: string; i: number } | null = null;
+    let lastMove: PointerEvent | null = null;
+    const onMove = (e: PointerEvent) => {
+      if (store.getState().interact) return;
+      lastMove = e;
+      const hit = at(e, e.metaKey || e.ctrlKey, true);
+      const cur = store.getState().hover;
+      if (!hit) {
+        last = null;
+        if (cur) store.getState().setHover(null);
+        return;
+      }
+      if (cur && last && cur.frameId === hit.frameId && cur.src === hit.src && cur.nth === hit.nth) return;
+      last = { frameId: hit.frameId, i: hit.nth };
+      store.getState().setHover(hit);
+    };
+    rehover.current = () => {
+      if (!lastMove || store.getState().interact) return;
+      const hit = at(lastMove, lastMove.metaKey || lastMove.ctrlKey);
+      last = null;
+      store.getState().setHover(hit);
+    };
+    const onLeave = () => {
+      last = null;
+      lastMove = null;
+      inFrame = null;
+      store.getState().setHover(null);
+    };
+    const onDown = (e: PointerEvent) => {
+      if ((e.button ?? 0) !== 0 || store.getState().interact) return;
+      const t = e.target as Element | null;
+      if (!t?.closest?.(".ed-frame")) return;
+      const hit = at(e, e.metaKey || e.ctrlKey);
+      if (!hit) {
+        // A press on a frame where no element is: the canvas selects the frame, and no element stays selected.
+        store.getState().select(null);
+        return;
+      }
+      markHandled(e);
+      store.getState().select(hit, e.shiftKey);
+    };
+    root.addEventListener("pointermove", onMove, { passive: true });
+    root.addEventListener("pointerleave", onLeave);
+    root.addEventListener("pointerdown", onDown, true);
+    return () => {
+      root.removeEventListener("pointermove", onMove);
+      root.removeEventListener("pointerleave", onLeave);
+      root.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [view, store]);
+
+  const multi = selection.length > 1;
+  return (
+    <>
+      <div ref={layer} className="ed-ov" aria-hidden="true" data-testid="editor-overlay">
+        <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
+        {selection.map((e, i) => (
+          <div key={multi ? `${e.src}#${e.nth}` : "primary"} className="k-sel ed-ov-at" data-testid="editor-sel" data-name={e.name}>
+            {!multi && i === 0 && (
+              <>
+                <i />
+                <i />
+                <i />
+                <i />
+              </>
+            )}
+          </div>
+        ))}
+        {selection.length > 0 && (
+          <div className="k-selchip ed-ov-at" data-testid="editor-selchip">
+            {chipText(selection, simple)}
+          </div>
+        )}
+      </div>
+      <div ref={live} className="ed-ov-live" role="status" aria-live="polite" data-testid="editor-overlay-live" />
+    </>
+  );
+}

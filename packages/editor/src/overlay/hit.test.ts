@@ -41,8 +41,14 @@ describe("hitTest", () => {
   it("reaches the deepest element with ⌘", () => {
     expect(hitTest(t, 310, 48, true)?.i).toBe(3);
   });
-  it("gives the deepest element when no instance is around it", () => {
-    expect(hitTest(t, 10, 150)?.i).toBe(4);
+  it("over a plain element, outlines the innermost instance round it; ⌘ gives the element", () => {
+    expect(hitTest(t, 10, 150)?.i).toBe(0);
+    expect(hitTest(t, 10, 150, true)?.i).toBe(4);
+  });
+  it("takes the outermost element written in a component as its instance, with no usage stamp", () => {
+    const plain = buildTree(BOXES.map(({ usage: _u, ...b }) => b));
+    expect(hitTest(plain, 310, 48)?.i).toBe(2);
+    expect(hitTest(plain, 310, 48, true)?.i).toBe(3);
   });
   it("misses outside every box", () => {
     expect(hitTest(t, 500, 500)).toBeNull();
@@ -70,8 +76,9 @@ describe("tree walking", () => {
 
 describe("the chip", () => {
   it("names an instance by its component and anything else by its tag", () => {
-    expect(nameOf(BOXES[2]!)).toBe("StatusPill");
-    expect(nameOf(BOXES[3]!)).toBe("b");
+    const t = buildTree(BOXES);
+    expect(nameOf(t, t.nodes[2]!)).toBe("StatusPill");
+    expect(nameOf(t, t.nodes[3]!)).toBe("b");
   });
   it("sits above the box, and flips below when there is no room", () => {
     expect(chipPlacement({ y: 100, height: 20 }, 20)).toEqual({ y: 76, below: false });

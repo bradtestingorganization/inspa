@@ -50,9 +50,16 @@ function inside(b: MarkBox, x: number, y: number): boolean {
   return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height;
 }
 
-/** A component instance's root: the element carries the place it is used (`<StatusPill …>` in InvoiceTable.tsx). */
-export function isInstance(b: MarkBox): boolean {
-  return !!b.usage;
+/**
+ * A component instance's root: the element carries the place it is used (`data-inspa-usage`, on a component that
+ * passes its props through), or it is the outermost element written in its component (its parent is written in
+ * another one, as a StatusPill's span is inside InvoiceTable's td).
+ */
+export function isInstance(tree: BoxTree, n: BoxNode): boolean {
+  if (n.box.usage) return true;
+  if (!n.box.component) return false;
+  const p = n.parent === null ? null : tree.nodes[n.parent]!;
+  return !p || p.box.component !== n.box.component;
 }
 
 /**
@@ -77,7 +84,7 @@ export function hitTest(tree: BoxTree, x: number, y: number, deep = false): BoxN
     level = next.children;
   }
   if (!at || deep) return at;
-  for (let n: BoxNode | null = at; n; n = n.parent === null ? null : tree.nodes[n.parent]!) if (isInstance(n.box)) return n;
+  for (let n: BoxNode | null = at; n; n = n.parent === null ? null : tree.nodes[n.parent]!) if (isInstance(tree, n)) return n;
   return at;
 }
 
@@ -108,8 +115,8 @@ export function sameSource(tree: BoxTree, i: number): number[] {
 }
 
 /** The name the chip shows, as the code has it: the component for an instance, else the tag. */
-export function nameOf(b: MarkBox): string {
-  return isInstance(b) && b.component ? b.component : b.tag;
+export function nameOf(tree: BoxTree, n: BoxNode): string {
+  return isInstance(tree, n) && n.box.component ? n.box.component : n.box.tag;
 }
 
 /**

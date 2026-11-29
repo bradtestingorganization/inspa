@@ -109,3 +109,14 @@ export function announceText(sel: readonly ElementRef[], frameName: string | und
   const on = frameName ? `, on ${frameName}` : "";
   return sel.length > 1 ? `${sel.length} selected: ${what}${on}` : `${what}${on}`;
 }
+
+const handled = new WeakSet<Event>();
+
+/** The overlay took this press (it selected an element): the canvas leaves it alone. */
+export function markHandled(e: Event): void {
+  handled.add(e);
+}
+
+export function overlayHandled(e: Event): boolean {
+  return handled.has(e);
+}

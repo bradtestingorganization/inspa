@@ -57,14 +57,19 @@ async function zoomTo(page: Page, zoom: number) {
 
 /** The on-screen rect of the `n`th `.pill` inside the frame: the iframe's client rect plus the element's, times the zoom. */
 async function pillRect(page: Page, n: number) {
-  return page.evaluate((n) => {
-    const iframe = document.querySelector<HTMLIFrameElement>("iframe.ed-app")!;
-    const f = iframe.getBoundingClientRect();
-    const k = f.width / iframe.offsetWidth;
-    const el = iframe.contentDocument!.querySelectorAll(".pill")[n]!;
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
     const r = el.getBoundingClientRect();
-    return { x: f.left + r.left * k, y: f.top + r.top * k, width: r.width * k, height: r.height * k };
-  }, n);
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await page
+    .frameLocator("iframe.ed-app")
+    .locator(".pill")
+    .nth(n)
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k, width: r.width * f.k, height: r.height * f.k };
 }
 
 async function rectOf(page: Page, testId: string) {
@@ -85,6 +90,11 @@ test("OV-1: hovering a StatusPill outlines it at its on-screen rect, at 50% and 
   await open(page);
   for (const zoom of [0.5, 1.5]) {
     await zoomTo(page, zoom);
+    // Bring the pill to the middle of the window (the wheel pans).
+    const at = await pillRect(page, 0);
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(at.x - 720, at.y - 450);
+    await expect.poll(async () => Math.abs((await pillRect(page, 0)).x - 720)).toBeLessThan(2);
     const pill = await pillRect(page, 0);
     await page.mouse.move(pill.x + pill.width / 2, pill.y + pill.height / 2);
     await expect(page.getByTestId("editor-hover")).toBeVisible();
@@ -100,14 +110,20 @@ test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds
   await open(page);
   await zoomTo(page, 0.8);
   const a = await pillRect(page, 0);
-  await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.mouse.down();
+  await page.mouse.up();
   await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
   near(await rectOf(page, "editor-sel"), a);
   // The element's frame is selected with it.
   await expect(page.getByTestId("editor-frame")).toHaveAttribute("data-selected", "");
   const b = await pillRect(page, 1);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
   await page.keyboard.down("Shift");
-  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
   await page.keyboard.up("Shift");
   await expect(page.getByTestId("editor-selchip")).toHaveText("2 · StatusPill");
   await expect(page.getByTestId("editor-sel")).toHaveCount(2);
@@ -135,5 +151,8 @@ test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", as
   }
   await expect(page.getByTestId("editor-hover")).toBeVisible();
   const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-  expect(long.filter((d) => d > 50), `long tasks ${long.join(", ")}`).toEqual([]);
+  expect(
+    long.filter((d) => d > 50),
+    `long tasks ${long.join(", ")}`,
+  ).toEqual([]);
 });

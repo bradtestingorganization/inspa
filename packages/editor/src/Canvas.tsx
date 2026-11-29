@@ -17,6 +17,8 @@
  */
 import { memo, useCallback, useEffect, useRef } from "react";
 import { arrowBetween, chromeScale, fitCamera, zoomAt, type Camera, type Frame } from "./doc.js";
+import { OverlayLayer } from "./overlay/OverlayLayer.js";
+import { overlayHandled } from "./overlay/selection.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
 
@@ -85,6 +87,7 @@ export function Canvas() {
           <FrameView key={f.id} frame={f} />
         ))}
       </div>
+      <OverlayLayer />
       {loaded && frames.length === 0 && (
         <p className="ed-canvas-empty" data-testid="editor-canvas-empty">
           No screens on the canvas yet.
@@ -242,7 +245,8 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
       // jsdom sends pointer events without a button; a browser always says which.
       const button = e.button ?? 0;
       if (button === 0 && frame && !space) {
-        view.getState().select(frame);
+        // The overlay selected an element in the frame (and the frame with it).
+        if (!overlayHandled(e)) view.getState().select(frame);
         return;
       }
       if (button !== 0 && button !== 1) return;
