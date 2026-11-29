@@ -32,10 +32,13 @@
  * cannot), and a `.k-selchip` "Name · Component" on it, placed like your own selection's chip. Teammates'
  * selections sit under your own hover and selection in the layer, so blue stays on top. One that moves to another
  * element travels there like your own (`data-glide`, the kit's 140 ms; reduced motion: at once); one whose element
- * is not on this page is not drawn. `selections: []` removes them.
+ * is not on this page is not drawn until it renders: a selection that arrives before the app has drawn its element
+ * (a reload, a room's hello before the first render) is looked up again when the page changes, and drawn then
+ * (#528). `selections: []` removes them.
  *
  * Cost: one `getBoundingClientRect` per drawn cursor and selection per frame, and element
- * lookups only when a cursor's anchor or a selection's src changes or its element is re-rendered.
+ * lookups only when a cursor's anchor or a selection's src changes or its element is re-rendered, and, for a
+ * selection whose element is not on the page, once per batch of page changes (never per frame).
  */
 import type { MessageHandlers } from "./features.js";
 import { pointedNode } from "./pointed.js";
@@ -140,6 +143,11 @@ export interface Presence {
   setSelections(raw: unknown): void;
   /** Re-place the cursors and teammates' selections (scroll, resize, re-render). */
   render(): void;
+  /**
+   * The app's DOM changed (the overlay's MutationObserver): a teammate's selection whose element was not on the page
+   * is looked up again and, once found, drawn on the next frame (#528).
+   */
+  domChanged(): void;
   destroy(): void;
 }
 
@@ -330,6 +338,9 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
 
   // Teammates' selections (#63, C08): `.k-sel` without handles and a `.k-selchip`, in the person's colour.
   let selections: DrawnSelection[] = [];
+  /** The page changed since the last draw: look up the selections whose element was missing (#528). */
+  let lookAgain = false;
+  let domFrame = 0;
   const resolveSelection = (sel: PeerSelection) => withSrc(doc, sel.src)[sel.n ?? 0] ?? null;
 
   function makeSelection(sel: PeerSelection): DrawnSelection {
@@ -403,12 +414,15 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
 
   /** Put each teammate's selection on its element, and its chip above the box's top-left, inside the viewport. */
   function renderSelections() {
+    const again = lookAgain;
+    lookAgain = false;
     if (!selections.length) return;
     const vw = win.innerWidth || doc.documentElement?.clientWidth || Infinity;
     const vh = win.innerHeight || doc.documentElement?.clientHeight || Infinity;
     const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
     for (const d of selections) {
-      if (d.el && !d.el.isConnected) d.el = resolveSelection(d.sel);
+      // A re-rendered element is found again at once; a missing one only after the page changed (#528).
+      if (d.el ? !d.el.isConnected : again) d.el = resolveSelection(d.sel);
       const r = d.el?.getBoundingClientRect();
       if (!r || (r.width === 0 && r.height === 0)) {
         d.box.style.display = "none";
@@ -494,6 +508,16 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
     }
   }
 
+  function domChanged() {
+    if (!selections.some((d) => !d.el || !d.el.isConnected)) return;
+    lookAgain = true;
+    if (!domFrame)
+      domFrame = raf(() => {
+        domFrame = 0;
+        renderSelections();
+      });
+  }
+
   function watch(o: string | null) {
     origin = o;
     pending = null;
@@ -516,14 +540,16 @@ export function createPresence({ doc, win, layer, post, findStamped }: PresenceD
     setPeers,
     setSelections,
     render,
+    domChanged,
     destroy() {
       win.removeEventListener("pointermove", onMove, opts);
       win.removeEventListener("mouseout", onOut, opts);
       if (typeof win.cancelAnimationFrame === "function") {
         if (frame) win.cancelAnimationFrame(frame);
         if (springFrame) win.cancelAnimationFrame(springFrame);
+        if (domFrame) win.cancelAnimationFrame(domFrame);
       }
-      frame = springFrame = 0;
+      frame = springFrame = domFrame = 0;
       for (const d of drawn) d.node.remove();
       drawn = [];
       for (const d of selections) dropSelection(d);

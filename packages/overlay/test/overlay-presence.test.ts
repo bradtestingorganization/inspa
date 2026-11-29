@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Live presence (#739): the overlay posts the pointer (anchored to stamped elements) and draws peers' cursors.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OVERLAY_ATTRIBUTE, installOverlay, type OverlayHandle } from "../src/client.js";
 import {
   anchorFor,
@@ -364,6 +364,53 @@ describe("presence in the overlay (#739)", () => {
       await flush();
       expect(boxes()).toHaveLength(0);
       expect(chips()).toHaveLength(0);
+    });
+
+    it("one sent before its element renders is drawn once the element is on the page (#528)", async () => {
+      const lookups = vi.spyOn(document, "querySelectorAll");
+      const looksFor = (src: string) => lookups.mock.calls.filter(([sel]) => String(sel).includes(src)).length;
+      try {
+        send({ type: "inspa:peer-selections", selections: [{ id: "maya", name: "Maya", color: "#0e9f6e", src: "src/Later.tsx:3:5", label: "<StatCard>" }] });
+        await flush();
+        const [box] = boxes();
+        expect(box!.style.display).toBe("none");
+        // Scroll and resize redraw every frame, but a missing element is not looked up again on each one.
+        const before = looksFor("src/Later.tsx:3:5");
+        window.dispatchEvent(new Event("resize"));
+        await flush();
+        window.dispatchEvent(new Event("resize"));
+        await flush();
+        expect(looksFor("src/Later.tsx:3:5")).toBe(before);
+        expect(box!.style.display).toBe("none");
+
+        // The app renders it: no new message, no scroll; the page change alone draws it.
+        const later = document.createElement("section");
+        later.setAttribute("data-inspa-src", "src/Later.tsx:3:5");
+        later.getBoundingClientRect = () => rect(30, 80, 240, 60);
+        document.body.append(later);
+        await new Promise((r) => setTimeout(r, 0)); // the MutationObserver
+        await flush();
+        expect(box!.style.display).toBe("block");
+        expect(box!.style.transform).toBe("translate(30px, 80px)");
+        expect([box!.style.width, box!.style.height]).toEqual(["240px", "60px"]);
+        expect(chips()[0]!.textContent).toBe("Maya · StatCard");
+        expect(chips()[0]!.style.display).toBe("");
+
+        // Gone again (the app re-renders without it), then back on a new node: hidden, then drawn on the new node.
+        later.remove();
+        await new Promise((r) => setTimeout(r, 0));
+        await flush();
+        expect(box!.style.display).toBe("none");
+        const again = later.cloneNode() as HTMLElement;
+        again.getBoundingClientRect = () => rect(50, 90, 100, 20);
+        document.body.append(again);
+        await new Promise((r) => setTimeout(r, 0));
+        await flush();
+        expect(box!.style.display).toBe("block");
+        expect(box!.style.transform).toBe("translate(50px, 90px)");
+      } finally {
+        lookups.mockRestore();
+      }
     });
 
     it("validates and caps the list", () => {

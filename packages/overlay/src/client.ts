@@ -1008,6 +1008,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
             if (highlight.active || routes.watchingView || a11y.focusOrderOn) schedule();
             edits.schedule();
             notes.schedule();
+            presence.domChanged(); // a teammate's selection waiting for its element to render (#528)
           }
         })
       : null;
