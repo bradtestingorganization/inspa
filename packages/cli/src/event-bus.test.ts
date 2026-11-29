@@ -59,7 +59,15 @@ describe("event bus (#12)", () => {
       expect(live).toHaveLength(2004);
       const r = bus.replay({ boot: "b1", after: 0 });
       expect(r.replay).toBe("complete");
-      expect(types(r.frames)).toEqual(["presence.join", "presence.join", "presence.join", "file.changed", "presence.update", "presence.update", "presence.update"]);
+      expect(types(r.frames)).toEqual([
+        "presence.join",
+        "presence.join",
+        "presence.join",
+        "file.changed",
+        "presence.update",
+        "presence.update",
+        "presence.update",
+      ]);
       // The newest move of each member, in the order they were sent.
       expect(r.frames.slice(4).map((f) => f.seq)).toEqual([2002, 2003, 2004]);
       expect(r.frames.at(-1)!.event).toEqual(update("c", 1)); // i = 2000 is c's

@@ -82,7 +82,13 @@ function upgradeStatus(port: number, path: string, headers: Record<string, strin
       port,
       path,
       // A fresh nonce per request, as a browser sends it.
-      headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": randomBytes(16).toString("base64"), ...headers },
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": randomBytes(16).toString("base64"),
+        ...headers,
+      },
     });
     req.on("response", (res) => {
       res.resume();
@@ -166,7 +172,13 @@ describe("event socket /api/events (#12)", () => {
     expect(again.hello()).toMatchObject({ replay: "complete", replayed: 5, latest: 1203 });
     await again.until(6);
     expect(again.seqs()).toEqual([1, 2, 3, 1202, 1203]);
-    expect(again.frames.slice(1).map((f) => f.kind === "event" && f.event.type)).toEqual(["presence.join", "presence.join", "step.moved", "presence.update", "presence.update"]);
+    expect(again.frames.slice(1).map((f) => f.kind === "event" && f.event.type)).toEqual([
+      "presence.join",
+      "presence.join",
+      "step.moved",
+      "presence.update",
+      "presence.update",
+    ]);
   });
 
   it("says reset to a client of another daemon process", async () => {

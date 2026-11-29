@@ -100,7 +100,15 @@ test("a reconnect after 600 cursor moves is complete: the replay keeps the membe
   test.setTimeout(60_000);
   await page.goto(baseUrl);
   const result = await page.evaluate(async () => {
-    type Frame = { kind: string; seq?: number; boot?: string; replay?: string; replayed?: number; latest?: number; event?: { type: string; member?: { id: string; cursor: unknown } } };
+    type Frame = {
+      kind: string;
+      seq?: number;
+      boot?: string;
+      replay?: string;
+      replayed?: number;
+      latest?: number;
+      event?: { type: string; member?: { id: string; cursor: unknown } };
+    };
     const socket = (query = "") =>
       new Promise<{ ws: WebSocket; frames: Frame[] }>((resolve) => {
         const frames: Frame[] = [];
