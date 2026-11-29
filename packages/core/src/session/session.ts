@@ -422,7 +422,7 @@ function sessionsDir(root: string): string {
 
 /**
  * Step listeners (#12): told after a step is added to a session and saved (`checkpoint`, `checkpointAs`, `applyStep`,
- * `revertSteps`, and the `manual` step those two record first), with the session and the new step's number. The
+ * `revertSteps`, and the `manual` step those two record first, and `recordCheckpoint`: a run landing on the session), with the session and the new step's number. The
  * daemon publishes `step.added` from here. Moves through History (`goTo`, `dropStep`, `switchSession`) are not
  * reported: their caller knows which files they changed. A listener that throws never fails the step.
  */
@@ -715,6 +715,7 @@ export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: s
   s.cur = n;
   await git(s.root, ["update-ref", s.ref, full]);
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
