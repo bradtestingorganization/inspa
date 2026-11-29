@@ -1,53 +1,137 @@
 /*
- * inspa frames (#313): a screen's header with its per-frame state switcher, the other states stacked behind it, and
- * the flow arrows that join frames, from the master doc's project/editor.css (Canvas screens › E00 Editor overhaul;
- * C03 Canvas draws them). "Each screen is a live frame with a header: name, route, and the state switcher. Its other
- * states stack behind it. Flow arrows join frames; there are no screen groups."
+ * inspa frames (#313): a screen's header with its chips, the other states stacked behind it, and the flow arrows that
+ * join frames. v2 (#418) is the master doc's project/editor2.css (Canvas screens › E04 Frames, FR-2 to FR-6, FR-8 to
+ * FR-11), on top of E00's project/editor.css (C03 Canvas draws those). "Each frame is one route, live. Its header
+ * carries the three things you vary: the state, the size and the theme. Other states stack behind it."
  *
- *   .e-fh           a frame's header, 24 px above the frame's top-left corner: <b> the screen's name, .m its route
- *                   (mono), then .e-states when the frame has more than one state. It is always the switcher's 22 px
- *                   tall, so names in a row line up whether or not their frame has states.
- *   .e-states       the state switcher: a short row of state buttons; .on, [aria-pressed="true"] (Base UI Toggle sets
- *                   it) or [aria-checked="true"] the state the frame shows
- *   .e-behind       one of the frame's other states, stacked behind it. Give it the frame's own box (left, top, width,
- *                   height) and its depth in --e-i (1, 2 ...): it sits --e-i x 6 px right of and below the frame. Put it
- *                   before the frame in the DOM so the frame covers it.
+ * v2 parts (E04):
+ *   .v-fh           FR-2, a frame's header, drawn at screen size 6 px above the frame (top = the frame's top - 28 px):
+ *                   <b> the screen's name, .m its route (mono), then the chips. Always 22 px tall, so names in a row
+ *                   line up. The name truncates first: give the header the frame's on-screen width as max-width.
+ *   .v-chip         a header chip, drawn 22 px tall; its hit area is 24 px (SY-2: targets never under 24 px). The state
+ *                   chip (FR-3): "Data" then .c the count in mono, then a chevron svg. The size chip (FR-5)
+ *                   "md · 1280". The theme chip (FR-6): a sun or moon svg and the word. The frame menu (FR-11): the ⋯
+ *                   svg alone, with an aria-label. svgs are 11 px.
+ *     .v-chip--on, [aria-expanded="true"], [data-popup-open]   its menu is open, or it is the one selected: a 1.5 px
+ *                   ink ring (Base UI's Menu.Trigger sets aria-expanded and data-popup-open itself)
+ *     .v-chip--draft  FR-9, "Draft": hatched fill and paper
+ *     .v-chip--pin    FR-10, "Pinned": note text on the soft note fill
+ *     .v-chip--err    FR-8, "Crashed": danger text on the soft danger fill
+ *   .v-behind       FR-4, one of the frame's other states, stacked behind it. Give it the frame's own box (left, top,
+ *                   width, height) and its depth in --e-i (1, 2): it sits --e-i x 6 px right of and below the frame. Put
+ *                   it before the frame in the DOM so the frame covers it. Click a sheet to bring its state forward.
+ *   .v-stackn       FR-4, the "+3" count for the states past the two sheets: an 18 px ink pill at the stack's corner.
+ *                   It is a label, not a target: clicks fall through to the sheet under it (pointer-events: none).
+ * The state menu (FR-3) and its rows are @inspa/kit/menu.css (.v-menu, .v-li, .v-tn, .v-gh, .v-sep).
+ *
+ * E00 parts, kept while packages/ui or packages/editor may still use them:
+ *   .e-fh           the same part as .v-fh, restyled to it (the name truncates first; 22 px tall as before)
+ *   .e-states       E00's three-tab state switcher, 18 px states (under the 24 px target): replaced by the state chip
+ *                   (.v-chip) and the state menu (.v-menu, @inspa/kit/menu.css). .on, [aria-pressed="true"] (Base UI
+ *                   Toggle) or [aria-checked="true"] the state the frame shows.
+ *   .e-behind       the same part as .v-behind (same box, same offset contract)
  *   .e-flow         a flow arrow from one frame to the next: left and top where it starts, width its length; it points
- *                   right; .e-flow--down points down (the same box, turned about its start)
+ *                   right; .e-flow--down points down (the same box, turned about its start). v2's connectors (FR-12)
+ *                   are canvas work and replace it later.
  *
- * Markup for the switcher, e.g. with Base UI's ToggleGroup:
- *   <span class="e-fh"><b>Invoices</b><span class="m">/invoices</span>
- *     <span class="e-states" role="group" aria-label="Invoices state">
- *       <button type="button" aria-pressed="true">Data</button><button type="button" aria-pressed="false">Empty</button>
- *     </span></span>
- * A static drawing can use <span>s with .on, as the master doc does.
+ * Markup, e.g. with Base UI's Menu:
+ *   <div class="v-fh"><b>Invoices</b><span class="m">/invoices</span>
+ *     <button type="button" class="v-chip" aria-haspopup="menu" aria-expanded="false">Data<span class="c">6</span>
+ *       <svg>...</svg></button>
+ *     <button type="button" class="v-chip">md · 1280</button>
+ *     <button type="button" class="v-chip" aria-label="More"><svg>...</svg></button></div>
+ * A static drawing can use <span>s with .v-chip--on, as the master doc does.
  *
- * States: hover and press change the fill in the same frame (never animated); keyboard focus is the master doc's field
- * ring (i-field--focus: a 1 px paper band, then 2 px of --sel). Switching state is instant here: the frame's content
- * crossfade is the canvas kit's (.k-frame-ready). Nothing in this file moves, so there is no reduced-motion variant.
+ * States: hover and press change the fill in the same frame (never animated); keyboard focus is the kit focus ring
+ * (--focus-ring, #359: a 1 px paper band, then 2 px of --sel), raised over its neighbours so none covers it. Disabled
+ * dims to 0.45. Status chips (draft, pinned, crashed) are labels: they take no hover fill. Nothing in this file moves,
+ * so there is no reduced-motion variant (a sheet sliding forward, FR-4's 140 ms, is the editor's FLIP).
  *
- * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
- * Stacked states are app frames, so they keep --white in both themes (the user's app is never recoloured); the
- * switcher is inspa chrome over the canvas, so its capsule is paper at 70% (the master doc's white at 70% in light).
- * The arrow's stroke is a canvas stroke: set --k-zoom to the camera's scale, as for the canvas kit, to keep it 1.5 px
- * on screen at any zoom.
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css; .e-dark from @inspa/kit/tokens-dark.css): load them
+ * first. Light and dark follow the tokens. Stacked states are app frames, so they keep --white in both themes (the
+ * user's app is never recoloured). Chips and the switcher are inspa chrome over the canvas, so their ground is paper by
+ * color-mix (the doc's white at 78% / 70% in light, which would read 1.4:1 in dark). The arrow's stroke is a canvas
+ * stroke: set --k-zoom to the camera's scale, as for the canvas kit, to keep it 1.5 px on screen at any zoom.
+ *
+ * Deviations from editor2.css, deliberate (#418): the pinned and crashed chips keep the chip's paper ground under
+ * their soft fill, and the pinned chip's text is --note-text (the note hue darkened for text, #219): --note on
+ * --note-soft over the bare canvas is 3.7:1 in light. The stacked sheet's literal shadow is --sh-1.
  */
 
-/* The frame header */
+/* The frame header (FR-2) */
+.v-fh,
 .e-fh {
   position: absolute;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 22px;
+  height: 22px;
   color: var(--ink-2);
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
   white-space: nowrap;
 }
-.e-fh b { color: var(--ink); font-weight: var(--fw-semibold); }
-.e-fh .m { font-family: var(--mono); font-size: var(--fs-label); color: var(--muted); }
+.v-fh b,
+.e-fh b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+}
+.v-fh .m,
+.e-fh .m { flex: none; font-family: var(--mono); font-size: var(--fs-label); color: var(--muted); }
 
-/* The state switcher */
+/* Header chips (FR-3, FR-5, FR-6, FR-11) */
+.v-chip {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  min-width: 24px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-medium) var(--fs-label) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+/* The hit area: 1 px above and below the drawn chip, so the target is 24 px (SY-2). The header's 6 px gap keeps it
+   clear of its neighbours. */
+.v-chip::before { content: ""; position: absolute; inset: -1px 0; }
+.v-chip svg { flex: none; width: 11px; height: 11px; }
+.v-chip .c { font: var(--fw-semibold) 10px / 1 var(--mono); color: var(--muted); }
+:is(button, a).v-chip:not(.v-chip--draft, .v-chip--pin, .v-chip--err):hover { background: var(--fill-hover); color: var(--ink); }
+:is(button, a).v-chip:not(.v-chip--draft, .v-chip--pin, .v-chip--err):active { background: var(--fill-on); color: var(--ink); }
+.v-chip:is(.v-chip--on, [aria-expanded="true"], [data-popup-open]) { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.v-chip:focus-visible { z-index: 1; outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+.v-chip:is(.v-chip--on, [aria-expanded="true"], [data-popup-open]):focus-visible { box-shadow: inset 0 0 0 1.5px var(--ink), var(--focus-ring); }
+.v-chip:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+
+/* Status chips: a draft (FR-9), a pinned state (FR-10), a frame that can't render (FR-8) */
+.v-chip--draft { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); }
+.v-chip--pin {
+  background: linear-gradient(var(--note-soft), var(--note-soft)), color-mix(in srgb, var(--paper) 78%, transparent);
+  box-shadow: none;
+  color: var(--note-text);
+  font-weight: var(--fw-semibold);
+}
+.v-chip--err {
+  background: linear-gradient(var(--danger-soft), var(--danger-soft)), color-mix(in srgb, var(--paper) 78%, transparent);
+  box-shadow: none;
+  color: var(--danger);
+  font-weight: var(--fw-semibold);
+}
+.v-chip:is(.v-chip--pin, .v-chip--err):focus-visible { box-shadow: var(--focus-ring); }
+
+/* E00's state switcher: replaced by the state chip and the state menu (above, and @inspa/kit/menu.css) */
 .e-states {
   display: inline-flex;
   gap: 1px;
@@ -76,10 +160,12 @@
 .e-states > :active { background: var(--fill-on); color: var(--ink); }
 .e-states > :is(.on, [aria-pressed="true"], [aria-checked="true"]),
 .e-states > :is(.on, [aria-pressed="true"], [aria-checked="true"]):is(:hover, :active) { background: var(--ink); color: var(--on-ink); }
-.e-states > :focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+/* Raised so the shown (ink) neighbour 1 px away never covers the ring (#363 QA). */
+.e-states > :focus-visible { position: relative; z-index: 1; outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
 .e-states > :is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
-/* Stacked states: the frame's other states, offset behind it */
+/* The state stack (FR-4): the frame's other states, offset behind it, and the count of the rest */
+.v-behind,
 .e-behind {
   position: absolute;
   box-sizing: border-box;
@@ -87,6 +173,21 @@
   background: var(--white);
   box-shadow: var(--sh-1);
   translate: calc(var(--e-i, 1) * 6px) calc(var(--e-i, 1) * 6px);
+}
+.v-stackn {
+  position: absolute;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) 10px / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* Flow arrows */
