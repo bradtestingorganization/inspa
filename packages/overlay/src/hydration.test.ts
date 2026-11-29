@@ -54,8 +54,12 @@ afterEach(() => {
   for (const root of roots.splice(0)) root.unmount();
   console.error = silenced;
   for (const key of Object.keys(document)) if (key.startsWith("__react")) delete (document as unknown as Record<string, unknown>)[key];
-  // Unmounting a root on `document` takes <html> with it.
+  // Unmounting a root on `document` takes <html> with it. Put back an empty page with its <head> and <body>: this
+  // file runs in the `packages` project's shared document (`isolate: false`), and an <html> with no <body> left
+  // `document.body` null for whichever file ran next in the worker (#322: overlay-runtime-source-server.test.ts
+  // failed on `document.body.appendChild` after this file, with --sequence.shuffle --sequence.seed=3).
   if (!document.documentElement) document.appendChild(document.createElement("html"));
+  document.documentElement.innerHTML = "<head></head><body></body>";
 });
 
 function hydrate(ReactDOM: ReactDOM18, React: React18, fresh = true): unknown[] {

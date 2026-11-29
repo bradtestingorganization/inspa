@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -414,6 +414,54 @@ describe("POST /api/variants/continue (#208)", () => {
     expect(body["kept"]).toBeUndefined();
     expect(git(repo, "for-each-ref", "refs/inspa/explore/")).toBe("");
   }, 30_000);
+
+  it("flow-level options (#258): x3 over a 4-screen flow, mix A and C by screen, and the mix lands as one step", async () => {
+    const screens = ["Invoices", "Detail", "Pay", "Done"];
+    const rel = (s: string) => `src/flow/${s}.tsx`;
+    for (const s of screens) {
+      const src = `export function ${s}() {\n  return (\n    <main className="flow">\n      <section className="${s.toLowerCase()}">\n        <h1>${s}</h1>\n      </section>\n    </main>\n  );\n}\n`;
+      await mkdir(path.join(repo, "src", "flow"), { recursive: true });
+      await writeFile(path.join(repo, rel(s)), src);
+    }
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "flow");
+    await start();
+    const [first, ...rest] = screens.map((s) => ({ target: { file: rel(s), line: 4, component: s } }));
+    const flow = { ...first!, also: rest };
+    const created = (await (await post("/api/variants", { prompt: "Make late invoices obvious across the flow", context: flow, n: 3 })).json()) as {
+      variants: { id: string; letter: string; branch: string; changedFiles: string[]; outsideScope: string[] }[];
+    };
+    const { variants } = created;
+    // One run per option over the whole flow: each option is one branch that changed every screen, none "also changed".
+    expect(variants.map((v) => v.letter)).toEqual(["a", "b", "c"]);
+    expect(new Set(variants.map((v) => v.branch)).size).toBe(3);
+    for (const v of variants) {
+      expect([...v.changedFiles].sort()).toEqual(screens.map(rel).sort());
+      expect(v.outsideScope).toEqual([]);
+    }
+    const [a, b, c] = variants;
+
+    // Mix sections: the first two screens from A, the last two from C. Different files, so no conflict.
+    const res = await post("/api/variants/combine", {
+      picks: [
+        { id: a!.id, hunks: [`${rel("Invoices")}#0`, `${rel("Detail")}#0`] },
+        { id: c!.id, hunks: [`${rel("Pay")}#0`, `${rel("Done")}#0`] },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const mix = (await res.json()) as { combined: string; variants: { id: string; combinedFrom?: string[] }[] };
+    const combined = mix.variants.find((v) => v.id === mix.combined)!;
+    expect(combined.combinedFrom).toEqual(["a", "c"]);
+
+    // The mix lands as one step over the whole flow, and the option set is cleaned up.
+    expect(b).toBeDefined();
+    const picked = await post("/api/variants/continue", { id: combined.id });
+    expect(picked.status).toBe(200);
+    const s = session.current()!;
+    expect(s.checkpoints.map((ck) => ck.kind)).toEqual(["manual", "variant"]);
+    expect([...(await changedFiles(s, 0, 1))].sort()).toEqual(screens.map(rel).sort());
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+  }, 60_000);
 
   it("records the continued option in the chain-editing history (#207), so follow-ups carry it", async () => {
     await start();
