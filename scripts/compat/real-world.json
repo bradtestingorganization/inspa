@@ -44,6 +44,11 @@
       "install": ["npm", "install", "--no-audit", "--no-fund"],
       "dev": ["npm", "run", "dev", "--", "--port", "{port}", "--strictPort"],
       "routes": ["/", "/posts"],
+      "canvas": {
+        "route": "/",
+        "elements": [{ "id": "welcome", "selector": "h3:text-is(\"Welcome Home!!!\")", "source": "src/routes/index.tsx:10:7" }],
+        "edit": { "element": "welcome", "text": "Welcome to inspa", "file": "src/routes/index.tsx" }
+      },
       "verified": true
     },
     {
@@ -83,6 +88,12 @@
       "install": ["corepack", "yarn", "install", "--immutable"],
       "dev": ["corepack", "yarn", "dev"],
       "routes": ["/", "/blog"],
+      "canvas": {
+        "$comment": "/blog's tag list heading, in the client layout (layouts/ListLayoutWithTags.tsx has 'use client'). The home page's headings are Server Components, which the proxy cannot give a source.",
+        "route": "/blog",
+        "elements": [{ "id": "all-posts", "selector": "h3:text-is(\"All Posts\")", "source": "layouts/ListLayoutWithTags.tsx:94:17" }],
+        "edit": { "element": "all-posts", "text": "Every post", "file": "layouts/ListLayoutWithTags.tsx" }
+      },
       "verified": true
     },
     {
@@ -98,6 +109,14 @@
       "setup": [["npx", "--yes", "pnpm@9.15.0", "exec", "contentlayer2", "build"], ["npx", "--yes", "pnpm@9.15.0", "run", "markdown"]],
       "dev": ["npx", "--yes", "pnpm@9.15.0", "exec", "next", "dev", "--port", "{port}"],
       "routes": ["/", "/get-started", "/docs/useform"],
+      "canvas": {
+        "route": "/",
+        "elements": [
+          { "id": "headline-tail", "selector": "h1 span:text-is(\"without the friction.\")", "source": "src/components/Hero.tsx:23:34" },
+          { "id": "api-docs", "selector": "a:text-is(\"API Documentation\")", "source": "src/components/Hero.tsx:31:11", "optional": true }
+        ],
+        "edit": { "element": "headline-tail", "text": "with no friction at all.", "file": "src/components/Hero.tsx" }
+      },
       "verified": true
     },
     {
