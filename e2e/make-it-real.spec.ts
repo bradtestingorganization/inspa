@@ -116,6 +116,10 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     await expect(page.getByTestId("handoff-title")).toContainText("Send 1 change to dev");
     await expect(page.getByTestId("handoff-files")).toContainText(rel);
     await expect(page.getByTestId("session-handoff-submit")).toHaveText("Send to dev");
+    // A repo file's note is in plain words (#722, Decisions › No git words): no branch or draft PR.
+    const note = page.getByTestId("session-handoff").getByText("A developer gets a link to every ticked change", { exact: false });
+    await expect(note).toBeVisible();
+    await expect(note).not.toContainText(/branch|\bPR\b|pull request/i);
     await info.attach("hand-off-sheet-pro", { body: await page.screenshot(), contentType: "image/png" });
     await page.keyboard.press("Escape");
   });

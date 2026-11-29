@@ -6,7 +6,7 @@
 .ip-design-scope .ip-scope-option { position: relative; justify-content: center; gap: var(--space-4); min-width: 0; height: var(--control-sm); padding: 0 var(--space-8); overflow: hidden; font-weight: 500; color: var(--ink-2); white-space: nowrap; text-overflow: ellipsis; border-radius: var(--r-1); }
 .ip-design-scope .ip-scope-option:hover { color: var(--ink); }
 .ip-design-scope .ip-scope-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.ip-design-scope .ip-scope-option:has(input:checked) { color: var(--ink); background: var(--ip-raise); box-shadow: var(--sh-1); }
+.ip-design-scope .ip-scope-option:has(input:checked) { color: var(--ink); background: var(--paper); box-shadow: var(--sh-1); }
 .ip-design-scope .ip-scope-option:has(input:focus-visible) { box-shadow: var(--ip-focus-ring); }
 .ip-design-scope .ip-scope-option code { overflow: hidden; text-overflow: ellipsis; font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--component); /* allow-mono: code -- the component's name */ }
 .ip-design-scope .ip-scope-hint { grid-column: 1 / -1; padding: var(--ip-space-2) var(--space-4) 0; overflow: hidden; font-size: var(--ip-fs-xs); color: var(--muted); white-space: nowrap; text-overflow: ellipsis; }

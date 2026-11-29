@@ -139,7 +139,7 @@ export const HELP = `Usage: inspa [options]
        inspa desktop [--port <port>] [--no-open] [--json]
        inspa open <github pull request url> [--port <port>] [--no-open]
        inspa handoff "<title>" [--to owner/repo] [--draft-pr] [--dry-run]
-       inspa fixtures import <file.har> [--name <name>] [--origin <url>]
+       inspa fixtures import <file.har> [--name <name>] [--origin <url>] | fixtures export-msw [--name <name>] [--out <file>]
 
 Run it from your React app's folder (Vite, Next.js and other common setups are detected),
 or from a folder of HTML and CSS (an index.html, no build step), which Inspa serves itself.
@@ -452,7 +452,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       uiDir,
       appUrl,
       port: opts.port,
-      edit: { root: opts.cwd, session, history, shots, ...opts.edit },
+      edit: { root: opts.cwd, session, history, shots, events, ...opts.edit },
       api: async (req, res) => (await frameStatusApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,

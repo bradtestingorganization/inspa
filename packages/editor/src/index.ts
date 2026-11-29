@@ -15,6 +15,10 @@ export type {
   HomeItem,
   HomeProject,
   SettingsPatch,
+  ShareSupport,
+  SnapshotFrame,
+  SnapshotRequest,
+  SnapshotResult,
   StartKind,
 } from "./stores.js";
 export { HomeSheet } from "./home/HomeSheet.js";
@@ -120,6 +124,7 @@ export {
   type FramesProp,
   type FramesStore,
 } from "./frames/facts.js";
+export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
   Composer,

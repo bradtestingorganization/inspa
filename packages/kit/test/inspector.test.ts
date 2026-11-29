@@ -508,7 +508,7 @@ describe("@inspa/kit inspector (#313)", () => {
     it("IN-15 contexts: provenance and empty lines in muted, a wrapping text field, Links out on the section edge, a button row", () => {
       expect(px(".v-note", "color")).toBe("var(--muted)");
       expect(px(".v-note", "white-space")).toBe("normal");
-      const e = rule(".v-empty");
+      const e = rule(".v-insp-empty");
       expect(decl(e, "color")).toBe("var(--muted)");
       expect(decl(e, "text-align")).toBe("center");
       const m = rule(".v-f--multi");

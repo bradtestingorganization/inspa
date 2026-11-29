@@ -4,7 +4,7 @@ export { BLANK_DRAFTS_API, DRAFT_CODEGEN_UNREACHABLE, httpDraftCodegen } from ".
 export type { HttpDraftCodegenResult } from "./draftCodegen.js";
 export { draftImportNotice, draftImportText, readDraftImports } from "./draftImports.js";
 export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
-export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags } from "./DepthSwitch.js";
+export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags, useFileDepth, useShipsCode } from "./DepthSwitch.js";
 export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
 export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";
 export { EXPLORE_API_PATH, exploreApi } from "./explore-api.js";
@@ -13,7 +13,7 @@ export { MAKE_IT_REAL_TITLE, MakeItReal } from "./MakeItReal.js";
 export type { MakeItRealProps } from "./MakeItReal.js";
 export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";
 export type { MadeRealProps } from "./MadeReal.js";
-export { leavingCopy } from "./leaving.js";
+export { LEAVING_OUTCOMES, leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
 export {
   DRAFT_FAILURE,

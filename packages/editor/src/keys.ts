@@ -45,6 +45,7 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⌘⇧M", label: "Simple or Pro" },
   { keys: "⌘⇧↵", label: "Send to dev" },
   { keys: "M", label: "Minimap" },
+  { keys: "⇧C", label: "Show all connectors" },
   { keys: "Esc", label: "Close a popover or sheet" },
 ];
 
@@ -78,6 +79,12 @@ export function useEditorKeys(view: ViewStore, session: SessionStore, commands: 
         e.preventDefault();
         if (view.getState().chromeHidden) view.getState().toggleChrome();
         view.getState().toggle("history");
+        return;
+      }
+      // ⇧C (E05): every connector at full strength with its label, or back.
+      if (!cmd && !e.altKey && e.shiftKey && e.code === "KeyC") {
+        e.preventDefault();
+        view.getState().toggleConnectors();
         return;
       }
       if (cmd && e.shiftKey && !e.altKey && e.code === "KeyM") {
