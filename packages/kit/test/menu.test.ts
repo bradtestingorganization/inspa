@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { block, colour, contrast, dark, decl, eDark, kit, light, over, read, ruleOf, tokenProblems, tokens } from "./css";
+import { block, colour, contrast, dark, decl, eDark, kit, light, over, read, ruleOf, rules, tokenProblems, tokens } from "./css";
 
 const css = read("menu.css");
 const rule = ruleOf(css);
@@ -107,6 +107,45 @@ describe("@inspa/kit menu (#418)", () => {
     expect(decl(rule(".v-li:has(> .v-tn)"), "height")).toBe("38px");
   });
 
+  it("explore thumbnail (FR-19, FR-20): .v-tn--explore and .v-thumb--explore draw a 1 px dashed ink-2 ring 1 px outside", () => {
+    const x = rule(".v-tn--explore, .v-thumb--explore");
+    expect(decl(x, "outline")).toBe("1px dashed var(--ink-2)");
+    expect(decl(x, "outline-offset")).toBe("1px");
+    // The thumbnail stays the user's app: white, with its line-strong ring, in both themes.
+    expect(decl(x, "background")).toBeUndefined();
+    expect(decl(x, "box-shadow")).toBeUndefined();
+    // The same dash as the frame header's explore chip.
+    expect(decl(ruleOf(read("frames.css"))(".v-chip--explore"), "outline")).toBe(decl(x, "outline"));
+    // .v-thumb's box is @inspa/kit/rail.css's (#461): this file adds only the modifier.
+    expect([...rules(css).keys()].filter((sel) => sel.split(/,\s*/).includes(".v-thumb"))).toEqual([]);
+  });
+
+  it("explore thumbnail ring fits its row: 1 px out and 1 px wide inside the space above and below the thumbnail", () => {
+    const x = rule(".v-tn--explore, .v-thumb--explore");
+    const ring = parseFloat(decl(x, "outline-offset")!) + parseFloat(decl(x, "outline")!);
+    // The state menu's row is 38 px for a 30 px thumbnail; the Screens row is 28 px for editor2.css's 18 px .v-thumb.
+    const tnRoom = (parseFloat(decl(rule(".v-li:has(> .v-tn)"), "height")!) - parseFloat(decl(rule(".v-tn"), "height")!)) / 2;
+    expect(tnRoom).toBeGreaterThanOrEqual(ring);
+    expect((28 - 18) / 2).toBeGreaterThanOrEqual(ring);
+  });
+
+  it("explore thumbnail ring reads at 3:1 on every row ground, in light, the dark block and .e-dark", () => {
+    for (const [name, theme] of Object.entries(THEMES)) {
+      const float = colour(theme, "--float");
+      const grounds = {
+        menu: float,
+        panel: colour(theme, "--paper"),
+        current: colour(theme, "--fill"),
+        hover: colour(theme, "--fill-hover"),
+        press: colour(theme, "--fill-on"),
+        selected: over(colour(theme, "--sel-soft"), float),
+      };
+      for (const [what, ground] of Object.entries(grounds)) {
+        expect(contrast(colour(theme, "--ink-2"), ground), `${name} ${what}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it("separator: a 1 px line, 4 px above and below, 6 px in", () => {
     const s = rule(".v-sep");
     expect(decl(s, "height")).toBe("1px");
@@ -142,15 +181,13 @@ describe("@inspa/kit menu (#418)", () => {
   });
 
   it("motion: the menu scales .97 and fades in 80 ms ease-out, out on the exit curve, only without reduced motion", () => {
-    expect(decl(rule('.v-menu:is([data-starting-style], [data-ending-style])'), "opacity")).toBe("0");
-    expect(decl(rule('.v-menu:is([data-starting-style], [data-ending-style])'), "transform")).toBe("scale(0.97)");
+    expect(decl(rule(".v-menu:is([data-starting-style], [data-ending-style])"), "opacity")).toBe("0");
+    expect(decl(rule(".v-menu:is([data-starting-style], [data-ending-style])"), "transform")).toBe("scale(0.97)");
     expect(decl(rule(".v-menu"), "transform-origin")).toBe("var(--transform-origin, top left)");
     const motion = block(css, "@media (prefers-reduced-motion: no-preference) {");
     const inner = ruleOf(motion);
     expect(decl(inner(".v-menu"), "transition")).toBe("transform var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out)");
-    expect(decl(inner(".v-menu[data-ending-style]"), "transition")).toBe(
-      "transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit)",
-    );
+    expect(decl(inner(".v-menu[data-ending-style]"), "transition")).toBe("transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit)");
     expect(tokens).toMatch(/--dur-1:\s*80ms;/);
     // Every transition is inside that block, and only transform and opacity move; no keyframes.
     const outside = css.replace(`@media (prefers-reduced-motion: no-preference) {${motion}}`, "");
