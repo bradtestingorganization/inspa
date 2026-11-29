@@ -1,0 +1,157 @@
+# Gate 11's harness (#513): the 50-prompt on-system test on examples/ledgerly, with the check pass off and on
+# (scripts/gate11/run.mjs), nightly, on demand, and on a PR that changes the harness. It is not part of `ci` and never
+# a required check. Every number it prints is labelled "fake agent: harness check, not the gate 11 rate": it runs the
+# fake agent only (INSPA_AGENT=fake; run.mjs refuses any other), so a red run says the check pass or the harness
+# regressed, not that agents got worse.
+#
+# What a run does: npm ci, builds @inspa/core and what it depends on, then `node scripts/gate11/run.mjs --out <dir>`.
+# The table (<dir>/report.md) goes to the job summary; summary.json (both arms' rates, the summed on-system scores,
+# one row per prompt) and the report are uploaded. run.mjs exits 1 when the check-on rate is below prompts.json's
+# threshold (90%, as the gate says) and 2 when it could not run: both fail the job.
+#
+# Triggers:
+#   - daily at 03:47 UTC (off the hour, before the real-world apps at 04:37);
+#   - workflow_dispatch: `only` = one prompt id, or empty for all 50.
+#     gh workflow run gate11.yml            gh workflow run gate11.yml -f only=colour-title-danger
+#   - pull_request that changes scripts/gate11/ or this file, so a change to the harness shows its own table
+#     (a dispatch needs the workflow on the default branch first).
+#
+# Red on a full run of main (every prompt, on main; a scheduled run is always one), or a scheduled run that was
+# cancelled (its time limit): opens an issue "gate 11 harness below threshold on main" with the table, or comments on
+# the one still open, as a platform-lane board ticket (`bug`, `todo`, `P3`, `lane:platform`).
+#
+# Permissions: the job that runs code can read the repository and nothing else, and the token is not left in the
+# checkout. Only the `notify` job, which runs no code from the repository, may write issues.
+name: gate11
+run-name: "${{ github.event_name == 'schedule' && 'gate 11 harness main' || format('gate 11 harness {0}{1}', github.head_ref || github.ref_name, inputs.only && format(' (only {0})', inputs.only) || '') }}"
+
+on:
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "one prompt id from scripts/gate11/prompts.json, or empty for all 50"
+        required: false
+        default: ""
+  pull_request:
+    paths:
+      - "scripts/gate11/**"
+      - ".github/workflows/gate11.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate11-${{ github.head_ref || github.ref }}
+  # A newer push to a PR replaces its run; a scheduled or dispatched run is never cancelled by another.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  prompts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+    env:
+      # Inputs reach the shell only through the environment, never pasted into a script.
+      ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.only || '' }}
+      INSPA_AGENT: fake
+    steps:
+      - name: check the inputs
+        id: plan
+        run: |
+          # The whole value must match (a pattern test, not grep: grep would pass one good line of several).
+          if [ -n "$ONLY" ] && ! [[ "$ONLY" =~ ^[a-z0-9][a-zA-Z0-9-]*$ ]]; then echo "only must be one prompt id, got '$ONLY'" >&2; exit 2; fi
+          # Only every prompt, on main, is a run whose failure opens an issue.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ -z "$ONLY" ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then full=true; else full=false; fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "OUT=$RUNNER_TEMP/gate11" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: build @inspa/core
+        run: npx turbo run build --output-logs=new-only --filter=@inspa/core
+      - name: the prompts
+        run: |
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          if [ -n "$ONLY" ]; then
+            node scripts/gate11/run.mjs --out "$OUT" --only "$ONLY"
+          else
+            node scripts/gate11/run.mjs --out "$OUT"
+          fi
+      - name: the table
+        if: always() && steps.plan.outcome == 'success'
+        run: |
+          if [ -s "$OUT/report.md" ]; then
+            cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No table: the run stopped before the last prompt. Read the log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.plan.outcome == 'success'
+        with:
+          name: gate11-summary
+          path: ${{ runner.temp }}/gate11
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The issue for a red full run of main. No checkout and no code from the repository here: it reads the table the
+  # run wrote and posts it. A scheduled run is reported when it ends in any way but success, cancelled included.
+  notify:
+    needs: prompts
+    if: always() && needs.prompts.result != 'skipped' && needs.prompts.result != 'success' && (github.event_name == 'schedule' || (needs.prompts.outputs.full == 'true' && needs.prompts.result != 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.prompts.result }}
+      BUG_TITLE: "gate 11 harness below threshold on main"
+    steps:
+      - name: the folder
+        run: echo "FILES=$RUNNER_TEMP/gate11" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate11-summary
+          path: ${{ runner.temp }}/gate11
+      - name: open or update the bug issue
+        run: |
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          BODY="$RUNNER_TEMP/gate11-bug.md"
+          {
+            echo "**Gate 11's harness is red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL)): the check-on rate is below the threshold, or the run did not finish."
+            echo
+            if [ "$RESULT" = cancelled ]; then
+              echo "The job was **cancelled**: it hit its time limit, or a person cancelled it (GitHub reports both the same way)."
+              echo
+            fi
+            if [ -s "$FILES/report.md" ]; then
+              cat "$FILES/report.md"
+            else
+              echo "The job ended ($RESULT) before the table was written: read the run's log."
+            fi
+            echo
+            echo "Reproduce with \`npm run build && INSPA_AGENT=fake node scripts/gate11/run.mjs\`, one prompt with \`--only <id>\`."
+            echo "Close this when a full \`gate11\` run on main is green: \`gh workflow run gate11.yml\`."
+          } > "$BODY"
+          NUM=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.BUG_TITLE)][0].number // empty")
+          if [ -n "$NUM" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUM/comments" -F "body=@$BODY" --jq .html_url
+            echo "gate 11 harness still red: commented on #$NUM" >> "$GITHUB_STEP_SUMMARY"
+          else
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$BUG_TITLE" -F "body=@$BODY" \
+              -f "labels[]=bug" -f "labels[]=todo" -f "labels[]=P3" -f "labels[]=lane:platform" --jq .html_url)
+            echo "gate 11 harness red: opened $URL" >> "$GITHUB_STEP_SUMMARY"
+          fi

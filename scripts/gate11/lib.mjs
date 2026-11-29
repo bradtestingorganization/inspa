@@ -74,7 +74,16 @@ export function checkPassFor(arm) {
  * `ok` false is a run that did not finish (an error event, or a step with no check): it counts as not on-system.
  */
 export function armResult(event) {
-  if (!event || event.type !== "done") return { ok: false, error: String(event?.error ?? event?.message ?? "no result").split("\n")[0], landed: false, marked: true, retried: false, score: null, blocking: [] };
+  if (!event || event.type !== "done")
+    return {
+      ok: false,
+      error: String(event?.error ?? event?.message ?? "no result").split("\n")[0],
+      landed: false,
+      marked: true,
+      retried: false,
+      score: null,
+      blocking: [],
+    };
   const check = event.check;
   if (!check) return { ok: false, error: "the step has no check result", landed: true, marked: true, retried: false, score: null, blocking: [] };
   const blocking = check.result.findings.filter((f) => f.blocking).map((f) => f.kind);
@@ -139,7 +148,8 @@ const armCell = (r) => (r.ok ? `${pct(r.score?.share)}${r.marked ? " (marked)" :
 export function renderReport(summary) {
   const { off, on } = summary.arms;
   const rows = summary.rows.map(
-    (r, i) => `| ${i + 1} | \`${r.id}\` | ${r.kind} | ${r.agent} | ${armCell(r.off)} | ${armCell(r.on)} | ${r.on.retried ? "yes" : "no"} | ${r.on.marked ? "yes" : "no"} |`,
+    (r, i) =>
+      `| ${i + 1} | \`${r.id}\` | ${r.kind} | ${r.agent} | ${armCell(r.off)} | ${armCell(r.on)} | ${r.on.retried ? "yes" : "no"} | ${r.on.marked ? "yes" : "no"} |`,
   );
   return [
     `## Gate 11: on-system test on Ledgerly (${LABEL})`,
@@ -154,6 +164,8 @@ export function renderReport(summary) {
     `| Check pass on | **${pct(on.onSystemRate)}** (${on.clean}/${on.runs}) | ${pct(on.onSystem.share)} (${on.onSystem.tokens + on.onSystem.components} on, ${on.onSystem.raw} raw) | ${on.marked} | ${on.retried} | ${on.failed} |`,
     "",
     `Verdict: ${summary.pass ? "**pass**" : "**fail**"}: the check-on rate ${pct(on.onSystemRate)} is ${summary.pass ? "at or above" : "below"} the threshold ${pct(summary.threshold)}.${summary.only ? ` One prompt only (--only ${summary.only}).` : ""}`,
+    "",
+    "Check pass off is `checkPass: { retry: false }`: the step is looked at and scored the same way, but never sent back. On is `checkPass: true`: one retry with the findings.",
     "",
     "On-system rate: the share of runs whose landed step has no blocking finding. Summed share: tokens and components over every value the steps added, counts added up across steps (never shares averaged).",
     "",

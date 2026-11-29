@@ -52,13 +52,20 @@ export function parseArgs(argv) {
 /** The fake agent only: a real agent costs a key and money, and is the founder's call (#513). */
 export function checkAgentEnv(env = process.env) {
   const name = env.INSPA_AGENT;
-  if (name !== undefined && name !== "" && !/^fake(:|$)/.test(name)) throw new UsageError(`gate 11's harness runs the fake agent only; INSPA_AGENT=${name} is refused (unset it or set INSPA_AGENT=fake)`);
+  if (name !== undefined && name !== "" && !/^fake(:|$)/.test(name))
+    throw new UsageError(`gate 11's harness runs the fake agent only; INSPA_AGENT=${name} is refused (unset it or set INSPA_AGENT=fake)`);
 }
 
 /** A fresh copy of the app in a temp folder, committed as a git repo (runEdit needs a work tree). */
 export function freshCopy(appDir) {
   const dir = mkdtempSync(join(tmpdir(), "inspa-gate11-"));
-  cpSync(appDir, dir, { recursive: true, filter: (src) => !relative(appDir, src).split(/[\\/]/).some((part) => SKIP.has(part)) });
+  cpSync(appDir, dir, {
+    recursive: true,
+    filter: (src) =>
+      !relative(appDir, src)
+        .split(/[\\/]/)
+        .some((part) => SKIP.has(part)),
+  });
   const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
   git("init", "-q");
   git("add", ".");
@@ -89,8 +96,15 @@ export async function runArm(core, appDir, p, arm) {
 export async function main(argv, { log = (line) => process.stderr.write(`[gate11] ${line}\n`), env = process.env } = {}) {
   const opts = parseArgs(argv);
   checkAgentEnv(env);
-  const cfg = validatePrompts(JSON.parse(readFileSync(opts.prompts, "utf8")));
-  const prompts = selectPrompts(cfg, opts.only);
+  let cfg;
+  let prompts;
+  try {
+    cfg = validatePrompts(JSON.parse(readFileSync(opts.prompts, "utf8")));
+    prompts = selectPrompts(cfg, opts.only);
+  } catch (err) {
+    // A bad prompt set or an unknown --only id is a usage error: say what, without a stack.
+    throw new UsageError(err?.message ?? String(err));
+  }
   if (!existsSync(CORE)) throw new UsageError(`no build of @inspa/core at ${relative(ROOT, CORE)}: run \`npm run build\` first`);
   const core = await import(pathToFileURL(CORE).href);
   const appDir = resolve(ROOT, cfg.app);
