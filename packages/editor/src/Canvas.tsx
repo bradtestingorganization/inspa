@@ -112,7 +112,19 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
-  useEffect(() => registerMenu("canvas", emptyCanvasItems({ fitAll: personFit })), [personFit]);
+  // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
+  useEffect(
+    () =>
+      registerMenu(
+        "canvas",
+        emptyCanvasItems({
+          showConnectors: () => view.getState().toggleConnectors(),
+          showHidden: () => view.getState().showHiddenConnectors(),
+          fitAll: personFit,
+        }),
+      ),
+    [personFit, view],
+  );
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu });
   useCanvasArrival(root);
 
@@ -140,6 +152,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
 const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
+  const view = useViewApi();
   return (
     <div
       className="ed-fr"
@@ -149,6 +162,11 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
       data-selected={selected ? "" : undefined}
       data-testid="editor-frame"
       style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--ed-w" as string]: f.w }}
+      // The hovered frame's connectors are at full strength (E05 FR-12).
+      onPointerEnter={() => view.getState().setHoveredFrame(f.id)}
+      onPointerLeave={() => {
+        if (view.getState().hoveredFrame === f.id) view.getState().setHoveredFrame(null);
+      }}
     >
       <FrameHeader frame={f} />
       <FrameBody frame={f} />
@@ -279,9 +297,16 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
-      if (!t || t.closest(".ed-isl, .ed-pop, button, a, input, textarea")) return;
+      if (!t || t.closest(".ed-isl, .ed-pop, .ed-conn-pop, button, a, input, textarea")) return;
       // Any input stops a flight where it is.
       motion.stop();
+      // A press on a connector selects it (E05 › Select); Space and the middle button still pan over it.
+      const connector = t.closest<SVGElement>("[data-connector]")?.dataset.connector;
+      if (connector && (e.button ?? 0) === 0 && !space) {
+        e.preventDefault();
+        view.getState().selectConnector(connector);
+        return;
+      }
       const frame = t.closest<HTMLElement>("[data-frame]")?.dataset.frame ?? null;
       // jsdom sends pointer events without a button; a browser always says which.
       const button = e.button ?? 0;
@@ -411,6 +436,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         e.preventDefault();
         touched.current = true;
         motion.fly(fitCamera([frame], w, h));
+      } else if (e.key === "Escape" && !view.getState().popover && view.getState().selectedConnector) {
+        view.getState().selectConnector(null);
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selected) {
         view.getState().select(null);
       }
