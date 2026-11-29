@@ -15,13 +15,25 @@
   color: var(--ink);
   font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
 }
+/*
+ * The ground (master doc › E03, SH-1): one flat colour and a dot grid, nothing else (no gradient, texture or logo).
+ * Warm --canvas by default; Neutral when Settings › Appearance › Canvas says so (<html data-canvas="neutral">, which
+ * re-points --canvas); the dark editor's ground in dark, with its dots at 6% white. The dots are 1 px, 9% ink; their
+ * spacing follows the zoom (Canvas.tsx writes data-grid and the size: 20 px from 50%, 40 px from 25%, none below).
+ */
 .ed-canvas {
+  --ed-dot: color-mix(in srgb, var(--ink) 9%, transparent);
   position: absolute;
   inset: 0;
   background-color: var(--canvas);
-  background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px);
+  background-image: radial-gradient(var(--ed-dot) 1px, transparent 1px);
   background-size: 20px 20px;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
+}
+:root[data-theme="dark"] .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
+.ed-canvas[data-grid="none"] { background-image: none; }
 
 /* SH-7, SH-13: both islands are 40 px tall with a 4 px inset round 32 px buttons (v-isl). */
 .ed-isl { height: 40px; padding: 4px; gap: 2px; z-index: 3; font-size: 13px; }
@@ -59,8 +71,10 @@
 /* SH-8: the mark, a 32 px button round the 22 px mark. */
 .ed-mark-btn { width: 32px; padding: 0; justify-content: center; }
 
-/* SH-9: the project name truncates at 180 px. */
+/* SH-9: the project name truncates at 180 px; the client in front of it (#278) at 120 px, so it never pushes the
+   project's name out. */
 .ed-name b { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
+.ed-client { display: block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 
 /* SH-10: the app status chip (v-status), in its tones. */
 .ed-status {
@@ -355,6 +369,70 @@
   border-left: calc(6 * var(--ed-px, 1px)) solid var(--muted);
   border-right: 0;
 }
+
+/* The marquee (SH-1, a drag on the empty canvas): the selection blue, 1 px, over a soft fill; drawn outside React. */
+.ed-marquee {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 1px solid var(--sel);
+  background: var(--sel-soft);
+  pointer-events: none;
+}
+.ed-marquee[hidden] { display: none; }
+
+/* The canvas menu (SH-1, right-click on the empty canvas), as the board's v-menu: 248 px, 4 px in, 28 px items. Above
+   the frames and the islands (z 3): a menu opened by an island's edge draws over it. */
+.ed-ctx {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  width: 248px;
+  padding: 4px;
+  border-radius: var(--r-3);
+  background: var(--float, var(--paper));
+  box-shadow: var(--sh-3);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-small);
+  transform-origin: left top;
+}
+.ed-ctx[data-origin="right top"] { transform-origin: right top; }
+.ed-ctx[data-origin="left bottom"] { transform-origin: left bottom; }
+.ed-ctx[data-origin="right bottom"] { transform-origin: right bottom; }
+.ed-ctx-row { display: contents; }
+.ed-ctx-li {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ed-ctx-li:not(:disabled):hover { background: var(--fill-hover); }
+/* The focused item is the highlighted row, as in every menu (the board's v-li--on), not a blue ring: blue means
+   selected only. */
+.ed-ctx-li:focus-visible { outline: none; box-shadow: none; background: var(--fill); }
+.ed-ctx-li:disabled { color: var(--muted); cursor: default; }
+.ed-ctx-kbd { margin-left: auto; font: var(--fs-label) var(--mono); color: var(--muted); }
+.ed-ctx-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+/* Opens like every menu (docs/polish.md): scale .97 to 1 and fade from the corner it opens at, 80 ms ease-out. */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-ctx { animation: ed-ctx-in var(--dur-1, 80ms) var(--ease-out); }
+}
+@keyframes ed-ctx-in { from { opacity: 0; transform: scale(0.97); } }
 
 /*
  * The navigator (SH-4, E03; project/editor2.css .v-isl / .v-ib / .v-tb): bottom right, 12 px from both edges, 40 px

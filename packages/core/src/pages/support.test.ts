@@ -45,13 +45,27 @@ describe("classifyPagesSupport", () => {
     if (!s.ok) expect(s.message).toMatch(/private on GitHub Free.*paid plan/);
   });
 
-  it("Pages not turned on: says how", () => {
+  it("Pages not turned on: says how, publishing first (the branch picker lists only branches that exist)", () => {
     const s = classifyPagesSupport(repo({ pages: null }));
-    expect(s).toMatchObject({ ok: false, reason: "pages-off", fallbacks: ["live", "private"] });
+    expect(s).toMatchObject({ ok: false, reason: "pages-off", canPublish: true, siteUrl: "https://acme.github.io/ledgerly/", fallbacks: ["live", "private"] });
     if (!s.ok) {
-      expect(s.message).toMatch(/isn't turned on for Acme\/ledgerly/);
-      expect(s.steps?.[0]).toContain("https://github.com/Acme/ledgerly/settings/pages");
-      expect(s.steps?.join(" ")).toContain('"inspa-pages"');
+      expect(s.message).toMatch(/isn't turned on for Acme\/ledgerly\. You can publish a snapshot now/);
+      expect(s.steps).toHaveLength(4);
+      expect(s.steps?.[0]).toMatch(/^Publish a snapshot from inspa's Share once\. It creates "inspa-pages"/);
+      expect(s.steps?.[1]).toContain("https://github.com/Acme/ledgerly/settings/pages");
+      expect(s.steps?.[3]).toContain('Set Branch to "inspa-pages"');
+    }
+  });
+
+  it("only Pages being off can still publish", () => {
+    for (const info of [
+      repo({ private: true, plan: "free", pages: null }),
+      repo({ pages: { buildType: "workflow", source: null, htmlUrl: null } }),
+      repo({ pages: { buildType: "legacy", source: { branch: "main", path: "/docs" }, htmlUrl: null } }),
+    ]) {
+      const s = classifyPagesSupport(info);
+      expect(s.ok).toBe(false);
+      if (!s.ok) expect(s.canPublish).toBeUndefined();
     }
   });
 

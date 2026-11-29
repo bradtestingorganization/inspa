@@ -12,9 +12,99 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { PagesFile } from "./git-publish.js";
+import type { BuiltEnvOptions } from "./scan.js";
 
 export class SnapshotBuildError extends Error {}
+
+/** The app's own Vite entry (what `import("vite")` gives the app), resolved from `root`. */
+function resolveViteEntry(root: string): string {
+  try {
+    const req = createRequire(path.join(path.resolve(root), "package.json"));
+    const pkgPath = req.resolve("vite/package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { exports?: Record<string, unknown>; module?: string; main?: string };
+    const pick = (e: unknown): string | undefined => {
+      if (typeof e === "string") return e;
+      if (!e || typeof e !== "object") return undefined;
+      const o = e as Record<string, unknown>;
+      return pick(o.import ?? o.default);
+    };
+    const entry = pick(pkg.exports?.["."]) ?? pkg.module ?? pkg.main;
+    if (!entry) throw new Error("no entry");
+    return path.join(path.dirname(pkgPath), entry);
+  } catch {
+    throw new SnapshotBuildError(`Couldn't find Vite for ${root}. Install the app's dependencies (npm install) and try again.`);
+  }
+}
+
+/** What the app's vite.config says about env: the prefixes it builds in and the folder it reads `.env*` files from. */
+export interface ViteEnvConfig {
+  /** `envPrefix`, as a list (Vite's default is `["VITE_"]`). */
+  prefixes: string[];
+  /** The resolved `envDir`, absolute; `null` when the config turns env files off (`envDir: false`). */
+  envDir: string | null;
+}
+
+const ENV_CONFIG_MARK = "@@inspa-env-config@@";
+
+/**
+ * Resolve the app's own vite.config the way `vite build` does (mode production) and read its `envPrefix` and
+ * `envDir`, so the publish scan searches for the values a custom prefix or env folder builds in (#445, FR-17 "No
+ * secrets"). Runs the app's Vite in a child process with the same bare env as the build; the result comes back on a
+ * marked stdout line, since a config's plugins may print too. Rejects with a {@link SnapshotBuildError} when the
+ * config can't be read: a scan that doesn't know what the build inlined can't call a snapshot clean.
+ */
+export function readViteEnvConfig(root: string, timeoutMs = 30_000): Promise<ViteEnvConfig> {
+  const entry = pathToFileURL(resolveViteEntry(root)).href;
+  const script = [
+    `const v = await import(${JSON.stringify(entry)});`,
+    `const c = await v.resolveConfig({ root: process.cwd(), logLevel: "silent", mode: "production" }, "build", "production");`,
+    `const prefixes = typeof v.resolveEnvPrefix === "function" ? v.resolveEnvPrefix(c) : [].concat(c.envPrefix ?? "VITE_");`,
+    `const envDir = c.envDir === false ? null : (c.envDir ?? null);`,
+    `process.stdout.write("\\n${ENV_CONFIG_MARK}" + JSON.stringify({ prefixes, envDir }) + "\\n");`,
+    `process.exit(0);`,
+  ].join("\n");
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: path.resolve(root),
+      env: bareBuildEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => void (out += d.toString("utf8")));
+    child.stderr.on("data", (d: Buffer) => void (err = (err + d.toString("utf8")).slice(-4000)));
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    const fail = (why: string) => reject(new SnapshotBuildError(`Couldn't read the app's vite.config to check which env values it builds in${why}`));
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      fail(`: ${e.message}`);
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      const line = out.split("\n").find((l) => l.startsWith(ENV_CONFIG_MARK));
+      if (code !== 0 || !line) return fail(signal ? " (timed out)." : `:\n${err.trim().split("\n").slice(-12).join("\n")}`);
+      try {
+        const parsed = JSON.parse(line.slice(ENV_CONFIG_MARK.length)) as { prefixes?: unknown; envDir?: unknown };
+        const prefixes = Array.isArray(parsed.prefixes) ? parsed.prefixes.filter((p): p is string => typeof p === "string" && p !== "") : [];
+        resolve({ prefixes, envDir: typeof parsed.envDir === "string" ? parsed.envDir : null });
+      } catch {
+        fail(".");
+      }
+    });
+  });
+}
+
+/**
+ * The scan options for the app at `root` (scan.ts `readBuiltEnv`): its vite.config's `envPrefix` and `envDir` for a
+ * Vite app, nothing more otherwise (the default prefixes and `root`'s env files still apply).
+ */
+export async function builtEnvOptions(root: string): Promise<BuiltEnvOptions> {
+  if (!isViteApp(root)) return {};
+  const config = await readViteEnvConfig(root);
+  return { prefixes: config.prefixes, envDirs: config.envDir ? [config.envDir] : [] };
+}
 
 export interface BuildOptions {
   /** The app's folder (where its `vite.config.*` and `package.json` are). */

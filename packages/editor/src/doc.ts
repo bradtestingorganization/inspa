@@ -12,6 +12,7 @@
  * fit, zoom about a point, and where a flow arrow runs between two frames.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { CAMERA_MAX_ZOOM, CAMERA_MIN_ZOOM } from "./camera.js";
 
 /** A screen on the canvas: a live frame of the app at `route`, or a draft (no app behind it yet). */
 export interface Frame {
@@ -95,8 +96,9 @@ export interface Box {
   h: number;
 }
 
-export const MIN_ZOOM = 0.05;
-export const MAX_ZOOM = 2;
+/** The camera's range (master doc › E03, SH-2): 4% to 400%, camera.ts's. */
+export const MIN_ZOOM = CAMERA_MIN_ZOOM;
+export const MAX_ZOOM = CAMERA_MAX_ZOOM;
 /** Fit never zooms in past 100%: a small project opens at its real size. */
 export const FIT_MAX_ZOOM = 1;
 /**

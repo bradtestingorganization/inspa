@@ -1,13 +1,14 @@
 /** Make component as a proposal (proposals-api.ts): the draft import check after create and rename (#392). */
 import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EditHistory } from "@inspa/core";
-import { createProposalsApi } from "./proposals-api.js";
+import { EditHistory, parseIntent } from "@inspa/core";
+import { createProposalsApi, recordProposalAsk } from "./proposals-api.js";
 import { DRAFT_IMPORT_SENTENCE } from "./prototypes.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -110,5 +111,71 @@ describe("POST /api/proposals: the draft import check (#392)", () => {
     expect(r.status).toBe(200);
     expect((r.body.draftImports as { findings: { file: string }[] }).findings.map((f) => f.file)).toEqual(["src/Uses.tsx"]);
     expect(await lastSummary()).toBe(`Drafts only. ${DRAFT_IMPORT_SENTENCE.appImports}`);
+  });
+});
+
+describe("GET /api/proposals: draftImports on the list (#392)", () => {
+  const list = async () => ((await (await fetch(base + "/api/proposals")).json()) as { proposals: Array<Record<string, unknown>> }).proposals;
+
+  it("a clean proposal is listed without draftImports", async () => {
+    await send("/api/proposals", { src: SECTION, name: "InfoCard" });
+    const got = await list();
+    expect(got.map((p) => p.name)).toEqual(["InfoCard"]);
+    expect(got[0]).not.toHaveProperty("draftImports");
+  });
+
+  it("a proposal whose draft imports an undeclared package carries the warning; a clean one beside it does not", async () => {
+    expect((await send("/api/proposals", { src: SECTION, name: "InfoCard" })).status).toBe(200);
+    expect((await send("/api/proposals", { src: "src/App.tsx:5:5", name: "PageShell" })).status).toBe(200);
+    // The proposal's draft now imports a package the app doesn't declare.
+    await write("inspa/drafts/info-card/Extra.tsx", 'import pad from "left-pad";\nexport const x = pad;\n');
+    const got = await list();
+    const w = got.find((p) => p.name === "InfoCard")?.draftImports as { lines: string[]; sentence: string };
+    expect(w.sentence).toBe(DRAFT_IMPORT_SENTENCE.outside);
+    expect(w.lines).toEqual([expect.stringMatching(/^inspa\/drafts\/info-card\/Extra\.tsx:1 left-pad \(draft-imports-outside/)]);
+    expect(got.find((p) => p.name === "PageShell")).not.toHaveProperty("draftImports");
+  });
+
+  it("an app file importing the proposal's draft shows on the list too", async () => {
+    await send("/api/proposals", { src: SECTION, name: "InfoCard" });
+    await write("src/Uses.tsx", 'import Card from "../inspa/drafts/info-card/InfoCard";\nexport default Card;\n');
+    const [info] = await list();
+    expect((info?.draftImports as { sentence: string }).sentence).toBe(DRAFT_IMPORT_SENTENCE.appImports);
+  });
+});
+
+describe("Make component and Promote write the draft's intent.md (#564)", () => {
+  const intent = () => readFileSync(path.join(dir, "inspa/drafts/info-card/intent.md"), "utf8");
+
+  it("Make component writes status draft, ## Asked and by; Promote moves it to proposal and keeps the record", async () => {
+    const r = await send("/api/proposals", { src: SECTION, name: "InfoCard" });
+    expect(r.status).toBe(200);
+    expect(intent()).toMatch(/^status: draft$/m);
+    expect(intent()).toMatch(/^by: T$/m);
+    expect(parseIntent(intent()).asked).toBe(`Make component InfoCard from ${SECTION}`);
+
+    const p = await send("/api/proposals/promote", { name: "InfoCard" });
+    expect(p.status).toBe(200);
+    expect(p.body.ok).toBe(true);
+    expect(intent()).toMatch(/^status: proposal$/m);
+    // The proposal's files are gone; the folder is kept, marked, with only its record.
+    expect(readdirSync(path.join(dir, "inspa/drafts/info-card"))).toEqual(["intent.md"]);
+  });
+
+  it("Rename takes the record to the new folder; Discard removes it, so the name is free again", async () => {
+    await send("/api/proposals", { src: SECTION, name: "InfoCard" });
+    expect((await send("/api/proposals/rename", { name: "InfoCard", to: "InfoPanel" })).status).toBe(200);
+    expect(existsSync(path.join(dir, "inspa/drafts/info-card"))).toBe(false);
+    const moved = parseIntent(readFileSync(path.join(dir, "inspa/drafts/info-panel/intent.md"), "utf8"));
+    expect(moved).toMatchObject({ draft: "info-panel", status: "draft", asked: `Make component InfoCard from ${SECTION}` });
+    expect((await send("/api/proposals/discard", { name: "InfoPanel" })).status).toBe(200);
+    expect(existsSync(path.join(dir, "inspa/drafts/info-panel"))).toBe(false);
+    expect((await send("/api/proposals", { src: SECTION, name: "InfoPanel" })).status).toBe(200);
+  });
+
+  it("an intent.md that can't be written is logged and never throws (the create's answer is the clean one above)", async () => {
+    await mkdir(path.join(dir, "inspa/drafts/info-card/intent.md"), { recursive: true });
+    expect(() => recordProposalAsk(dir, "InfoCard", SECTION)).not.toThrow();
+    expect(() => recordProposalAsk(dir, "lowercase", SECTION)).not.toThrow();
   });
 });

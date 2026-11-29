@@ -8,6 +8,7 @@ import type { Fixture } from "../fixtures.js";
 import { readBuildDir } from "./build.js";
 import {
   assembleSnapshot,
+  bootScript,
   frameSrc,
   isSyntheticFixture,
   newSnapshotId,
@@ -77,6 +78,13 @@ describe("assembleSnapshot", () => {
   it("keeps fixture JSON from closing the script", () => {
     const f = { ...fixture("synthetic"), body: "</script><script>alert(1)</script>" };
     expect(withBootScript("<html><head></head></html>", [f])).not.toContain("</script><script>alert(1)");
+  });
+
+  it("the boot script is one valid script", () => {
+    const js = bootScript([fixture("synthetic")])
+      .replace(/^<script data-inspa-snapshot>/, "")
+      .replace(/<\/script>$/, "");
+    expect(() => new Function(js)).not.toThrow();
   });
 
   it("ids are unguessable and path-safe", () => {
@@ -151,6 +159,45 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
     if (!r.ok) return;
     expect(r.url).toBe(`https://acme.github.io/ledgerly/s/${r.id}/`);
     expect(git(remote, "ls-tree", "-r", "--name-only", "inspa-pages")).toContain(`s/${r.id}/app/assets/index.js`);
+  });
+
+  it("Pages off: publishes anyway so the branch exists for the admin to select, and says what's left", async () => {
+    const off = classifyPagesSupport({ owner: "acme", repo: "ledgerly", private: false, plan: "free", pages: null });
+    expect(git(remote, "branch", "--list")).toBe("");
+    const r = await publishSnapshot({
+      root: project,
+      remote,
+      title: "T",
+      frames: record.frames,
+      publicAcknowledged: true,
+      support: off,
+      build: fakeBuild("ok()"),
+      env: new Map(),
+    });
+    if (!r.ok) throw new Error(`expected a publish: ${r.message}`);
+    expect(r.url).toBeNull();
+    expect(r.pagesSetup?.message).toBe(
+      'Published to "inspa-pages". GitHub Pages isn\'t on yet, so the link works once a repo admin turns it on for "inspa-pages".',
+    );
+    // The first step (publish once) is done; the admin's three are left.
+    expect(r.pagesSetup?.steps).toHaveLength(3);
+    expect(r.pagesSetup?.url).toBe(`https://acme.github.io/ledgerly/s/${r.id}/`);
+    expect(r.pagesSetup?.steps[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
+    expect(git(remote, "ls-tree", "-r", "--name-only", "inspa-pages")).toContain(`s/${r.id}/app/assets/index.js`);
+  });
+
+  it("Pages on: no setup steps", async () => {
+    const r = await publishSnapshot({
+      root: project,
+      remote,
+      title: "T",
+      frames: record.frames,
+      publicAcknowledged: true,
+      support,
+      build: fakeBuild("ok()"),
+      env: new Map(),
+    });
+    expect(r.ok && r.pagesSetup).toBeUndefined();
   });
 
   it("a planted VITE_ key blocks the publish with file and line; nothing is pushed", async () => {
