@@ -10,6 +10,13 @@
     "compiler": "oxc"
   },
   "route": "/app",
+  "screens": [
+    "/",
+    "/login",
+    "/app",
+    "/app/projects/harbor",
+    "/app/settings"
+  ],
   "browsers": [
     "chromium",
     "firefox",
