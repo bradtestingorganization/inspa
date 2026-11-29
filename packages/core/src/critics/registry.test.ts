@@ -57,6 +57,13 @@ describe("critic registry (#455)", () => {
     ]);
   });
 
+  it("passes the team rules to the design-system critic: a kind the team turned off never blocks", async () => {
+    const checkRules = { rules: { rules: { color: "off" as const }, ignore: [], allow: [] }, root: "/p", file: "/p/inspa.config.json", dir: "/p", errors: [] };
+    const report = await runCritics(fakeStep(), { checkRules });
+    expect(blockingFindings(report)).toEqual([expect.objectContaining({ critic: "accessibility", rule: "missing-name" })]);
+    expect(report.critics[0]).toEqual({ id: "design-system", ok: true, findings: 0 });
+  });
+
   it("a clean step has no blocking findings", async () => {
     const after = BEFORE.replace('className="status-pill"', 'className="status-pill" style={{ color: "var(--color-danger)" }}');
     const report = await runCritics({ frames: [], diff: { before: { [FILE]: BEFORE }, after: { [FILE]: after } }, project: { tokens: LEDGERLY_TOKENS } });

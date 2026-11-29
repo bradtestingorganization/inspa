@@ -16,5 +16,12 @@ export {
   type StyleRule,
   type UiString,
 } from "./copy.js";
-export { DESIGN_SYSTEM_CRITIC_ID, designSystemCritic, reviewDesignSystem } from "./design-system.js";
-export { blockingFindings, builtinCritics, runCritics, type RunCriticsOptions } from "./registry.js";
+export {
+  CLOSE_COLOR_DISTANCE,
+  createDesignSystemCritic,
+  DESIGN_SYSTEM_CRITIC_ID,
+  designSystemCritic,
+  reviewDesignSystem,
+  type DesignSystemCriticOptions,
+} from "./design-system.js";
+export { blockingFindings, builtinCritics, runCritics, type BuiltinCriticsOptions, type RunCriticsOptions } from "./registry.js";

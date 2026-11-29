@@ -10,15 +10,18 @@
 import { CriticFindingSchema, type Critic, type CriticFinding, type CriticInput, type CriticReport, type CriticRun } from "@inspa/protocol";
 import { accessibilityCritic } from "./accessibility.js";
 import { copyCritic } from "./copy.js";
-import { designSystemCritic } from "./design-system.js";
+import { createDesignSystemCritic, type DesignSystemCriticOptions } from "./design-system.js";
+
+/** What the built-in critics may be configured with: the team rules for the design-system critic. */
+export type BuiltinCriticsOptions = DesignSystemCriticOptions;
 
 /** The critics inspa ships, in the order their findings are listed. */
-export function builtinCritics(): Critic[] {
-  return [designSystemCritic, accessibilityCritic, copyCritic];
+export function builtinCritics(options: BuiltinCriticsOptions = {}): Critic[] {
+  return [createDesignSystemCritic(options), accessibilityCritic, copyCritic];
 }
 
-export interface RunCriticsOptions {
-  /** The critics to run; default `builtinCritics()`. */
+export interface RunCriticsOptions extends BuiltinCriticsOptions {
+  /** The critics to run; default `builtinCritics({ checkRules })`. When given, `checkRules` is not applied to them. */
   critics?: readonly Critic[];
 }
 
@@ -28,7 +31,7 @@ function errorText(err: unknown): string {
 
 /** Run the critics on one step and collect their findings (blocking first, then by file and line). */
 export async function runCritics(input: CriticInput, options: RunCriticsOptions = {}): Promise<CriticReport> {
-  const critics = options.critics ?? builtinCritics();
+  const critics = options.critics ?? builtinCritics(options.checkRules ? { checkRules: options.checkRules } : {});
   const runs = await Promise.all(
     critics.map(async (critic): Promise<{ run: CriticRun; findings: CriticFinding[] }> => {
       try {
