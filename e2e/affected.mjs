@@ -4,6 +4,8 @@
 //   node e2e/affected.mjs <changed files...>  print the selection as JSON (paths relative to product/ or
 //                                             the repo root; files outside product/ are ignored)
 //   node e2e/affected.mjs --projects         print the computed project -> globs map (for debugging)
+//   node e2e/affected.mjs --ci-plan <file>   the pull request's e2e plan for ci.yml (`ciPlan`, #322) from a file
+//                                             of changed paths, as key=value lines for $GITHUB_OUTPUT
 //
 // `--write` / `--check` are no-ops since #680: nothing is generated or committed any more.
 //
@@ -244,9 +246,63 @@ export function describe(sel) {
   return `e2e: ${sel.projects.length} of ${sel.total} projects (${by})`;
 }
 
+/** The e2e shards ci.yml runs on a pull request (`e2e (1)` .. `e2e (4)`, all required checks in tools/board.py). */
+export const CI_SHARDS = 4;
+/** Selected projects per shard before the plan adds a shard: a shard's own setup is about a minute. */
+export const CI_PER_SHARD = 10;
+/** Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec). */
+export const CI_SKIP = ["perf"];
+
+/**
+ * The pull request's e2e plan for .github/workflows/ci.yml (#322): which projects its e2e shards run, and on how
+ * many of the 4. `files` are the PR's changed paths (`git diff --no-renames --name-only` of the merge commit, so a
+ * rename lists its old and its new path). Returns { all, shards, projects, summary }:
+ *   all       run the whole suite (no --project), on all 4 shards. When a .github/ file changed (the CI itself), a
+ *             shared file changed, a changed source file maps to no project (`unmapped`: only the always-run loop
+ *             would cover it, e.g. packages/overlay, packages/protocol, packages/kit), nothing was selected, or the
+ *             selection is half the suite or more (one big project then beats 70 small ones, see oneProjectRun).
+ *   shards    how many of the 4 shards run tests: 1 per CI_PER_SHARD selected projects; the others pass at once.
+ *             0 when no product file changed (only tools/, .claude/ or a root *.md: `select` drops those, and no
+ *             e2e spec can see them).
+ *   projects  the selected project names, without CI_SKIP (`--project` arguments for the shards).
+ * main still runs every spec on every push (main-e2e.yml).
+ */
+export function ciPlan(files, map = loadMap()) {
+  const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
+  const total = Object.keys(map.projects).length;
+  const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
+  const full = (why) => ({ all: true, shards: CI_SHARDS, projects: [], summary: `e2e: all ${total} projects on ${CI_SHARDS} shards (${why})` });
+  const ci = changed.filter((f) => f.startsWith(".github/"));
+  if (ci.length) return full(`CI changed: ${list(ci)}`);
+  const sel = select(changed, map);
+  if (sel.all) return full(`shared file changed: ${list(sel.because)}`);
+  if (sel.unmapped.length) return full(`no project maps ${list(sel.unmapped)}`);
+  if (!sel.productFiles.length) return { all: false, shards: 0, projects: [], summary: "e2e: none (no product file changed)" };
+  const projects = sel.projects.filter((p) => !CI_SKIP.includes(p));
+  if (!projects.length) return full("nothing mapped");
+  if (projects.length * 2 >= total) return full(`${projects.length} of ${total} projects affected`);
+  const shards = Math.min(CI_SHARDS, Math.ceil(projects.length / CI_PER_SHARD));
+  return { all: false, shards, projects, summary: `${describe({ ...sel, projects })} on ${shards} of ${CI_SHARDS} shards` };
+}
+
+/** ciPlan as `key=value` lines for $GITHUB_OUTPUT; `projects` is `--project=<name>` arguments, one space apart. */
+export function ciPlanOutput(plan) {
+  const safe = plan.projects.filter((p) => /^[\w.-]+$/.test(p));
+  if (safe.length !== plan.projects.length) throw new Error(`unexpected project name in ${plan.projects.join(" ")}`);
+  return [
+    `all=${plan.all}`,
+    `shards=${plan.shards}`,
+    `projects=${safe.map((p) => `--project=${p}`).join(" ")}`,
+    `summary=${plan.summary.replace(/[\r\n]+/g, " ")}`,
+  ].join("\n");
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
-  if (args[0] === "--write" || args[0] === "--check") {
+  if (args[0] === "--ci-plan") {
+    // node e2e/affected.mjs --ci-plan <file with one changed path per line>   (ci.yml's `build` job)
+    console.log(ciPlanOutput(ciPlan(readFileSync(args[1], "utf8").split("\n"))));
+  } else if (args[0] === "--write" || args[0] === "--check") {
     console.log(`${args[0]} is a no-op since #680: the projects map is computed from the e2e/*.spec.ts files at selection time, nothing to regenerate or commit.`);
   } else if (args[0] === "--projects") {
     console.log(JSON.stringify(computeProjects(), null, 2));

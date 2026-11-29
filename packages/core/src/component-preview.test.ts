@@ -184,6 +184,14 @@ describe("createComponentPreview / keep / discard (#260)", () => {
     expect(existsSync(p.variant.worktree)).toBe(false);
     expect(git(repo, "branch", "--list", p.variant.branch)).toBe("");
     expect(liveVariantIds()).toEqual([]);
+    expect(cp1.behaviourChange).toBeUndefined(); // the fake agent's usual edit is visual
+  });
+
+  it("Visual only (#239): a kept component edit that adds a sort keeps its Behaviour change flag on the step", async () => {
+    const p = await createComponentPreview({ root: repo, task: { ...task, prompt: "overdue first fake:sort" }, agent: new FakeAgent(), component: "App", usages: [], startDevServer: starter });
+    expect(p.variant.behaviourChange!.reasons).toEqual([expect.stringMatching(/^src\/App\.tsx: sorting\/logic: /)]);
+    const cp1 = await keepComponentPreview({ session: s, preview: p });
+    expect(cp1.behaviourChange).toEqual(p.variant.behaviourChange);
   });
 
   it("Keep refuses on a clash with hand edits and leaves everything as it was", async () => {

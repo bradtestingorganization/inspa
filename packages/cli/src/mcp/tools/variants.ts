@@ -1,5 +1,6 @@
 /**
- * MCP tool `variants` (#593): "give me N options" from inside the agent. Builds the edit
+ * MCP tool `make_options` (#593; was `variants`, renamed to the master doc's set in #143 with no alias kept, its
+ * input schema from `@inspa/protocol`): "give me N options" from inside the agent. Builds the edit
  * context for a stamped `src` (like `resolve_element`), runs `createVariants` with the
  * configured agent (`INSPA_AGENT`), and returns each option's branch, changed files and
  * summary. The worktrees and branches are left in place for the Inspa board; cleanup is
@@ -9,24 +10,32 @@
  * are plain git branches `inspa/<slug>-a|b|…`. No progress notifications: the call returns
  * when every option is done (one agent run per option, in parallel, so about as long as a
  * single edit) or after `DEFAULT_EDIT_TIMEOUT_MS` (5 min), whichever comes first.
+ *
+ * Guardrails: a locked element (`.inspa/controls.json`) is refused before any agent starts, with the edit runner's
+ * sentence. House rules reach each option's run through core `createVariants`; the scope and locks lines of the
+ * edit prompt (`describeControls`) do not yet (#143 follow-up).
  */
 import {
   buildContext,
   createVariants,
   DEFAULT_EDIT_TIMEOUT_MS,
   getAgent,
+  lockedAmong,
+  readAgentControls,
   slugify,
   toEditContext,
   type DevServerStarter,
   type EditContext,
   type Variant,
 } from "@inspa/core";
+import { MAKE_OPTIONS_DEFAULT, MAKE_OPTIONS_MAX, MAKE_OPTIONS_MIN } from "@inspa/protocol";
+import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
-export const MIN_COUNT = 1;
-export const MAX_COUNT = 4;
-export const DEFAULT_COUNT = 3;
+export const MIN_COUNT = MAKE_OPTIONS_MIN;
+export const MAX_COUNT = MAKE_OPTIONS_MAX;
+export const DEFAULT_COUNT = MAKE_OPTIONS_DEFAULT;
 
 export const OPEN_HINT = "Open them side by side: run `npx inspa` and press Options.";
 
@@ -49,37 +58,21 @@ function oneLine(v: Variant): string {
   return first.trim() || "(no summary)";
 }
 
-export const tool: McpTool = {
-  name: "variants",
+/** The refusal for a locked element: the edit runner's sentence (core `edit/run.ts`). */
+export function lockedRefusal(locked: string): string {
+  return `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`;
+}
+
+export const tool: McpTool = protocolTool({
+  name: "make_options",
   description:
     "Give me N options: build 1-4 distinct versions of a change to one UI element, each on its own git branch " +
-    "(inspa/<slug>-a, -b, …), so the designer can compare them side by side in the Inspa board. " +
+    "(inspa/<slug>-a, -b, …), so the designer can compare them side by side in the Inspa board; keep one with pick_option. " +
     "`src` is the element's stamped location `file:line[:col]` (as from resolve_element). Takes about as long as one edit.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      prompt: { type: "string", description: "What to change, e.g. \"make the summary stand out\"." },
-      src: { type: "string", description: "Stamped source location of the element, `file:line[:col]`, relative to the project root." },
-      count: {
-        type: "integer",
-        minimum: MIN_COUNT,
-        maximum: MAX_COUNT,
-        default: DEFAULT_COUNT,
-        description: `Number of options (${MIN_COUNT}-${MAX_COUNT}, default ${DEFAULT_COUNT}).`,
-      },
-    },
-    required: ["prompt", "src"],
-    additionalProperties: false,
-  },
   async run(args, ctx) {
-    const prompt = args?.prompt;
-    const src = args?.src;
-    const count = args?.count ?? DEFAULT_COUNT;
-    if (typeof prompt !== "string" || !prompt.trim()) return error("`prompt` must be a non-empty string.");
-    if (typeof src !== "string" || !src.trim()) return error("`src` must be a stamped location `file:line[:col]`.");
-    if (typeof count !== "number" || !Number.isInteger(count) || count < MIN_COUNT || count > MAX_COUNT) {
-      return error(`\`count\` must be an integer from ${MIN_COUNT} to ${MAX_COUNT}, got ${quote(count)}.`);
-    }
+    const { prompt, src, count } = args;
+    if (!prompt.trim()) return error("`prompt` must be a non-empty string.");
+    if (!src.trim()) return error("`src` must be a stamped location `file:line[:col]`.");
 
     let context: EditContext;
     try {
@@ -87,6 +80,8 @@ export const tool: McpTool = {
     } catch (e) {
       return error(`Couldn't resolve \`src\` ${quote(src)}: ${clip((e as Error).message)}`);
     }
+    const locked = lockedAmong(readAgentControls(ctx.root), [src.trim()]);
+    if (locked) return error(lockedRefusal(locked));
 
     let agent;
     try {
@@ -126,4 +121,4 @@ export const tool: McpTool = {
       ],
     };
   },
-};
+});

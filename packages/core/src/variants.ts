@@ -22,6 +22,7 @@ import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
+import { classifyChanges, type BehaviourChange, type FileChange } from "./guardrails/visual-only.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
 import { slugify, variantCommitMessage } from "./naming.js";
 import { outsideScope, type VariantDirection } from "./plan.js";
@@ -84,6 +85,11 @@ export interface Variant {
   diffs: FileDiff[];
   /** Off-system values this variant added (#117); undefined when the check couldn't run. */
   findings?: Finding[];
+  /**
+   * Visual only (#239): the option's change touches logic, as `guardrails/visual-only.ts` read its diff. A pick
+   * carries it onto the session step, and a hand-off of the option flags it "Behaviour change". Absent: visual.
+   */
+  behaviourChange?: BehaviourChange;
 }
 
 export interface CreateVariantsOptions {
@@ -404,6 +410,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         outsideScope: report.outsideScope,
         diffs: report.diffs,
         ...(report.findings ? { findings: report.findings } : {}),
+        ...(report.behaviourChange ? { behaviourChange: report.behaviourChange } : {}),
         model: agent.model ?? DEFAULT_MODEL,
         agent: agent.name,
         elapsedMs,
@@ -495,7 +502,7 @@ export async function describeChanges(
   direction?: VariantDirection,
   /** House rules (#1380): values they allow are not findings. */
   houseRules?: HouseRules,
-): Promise<{ files: string[]; diffs: FileDiff[]; findings?: Finding[]; outsideScope: string[] }> {
+): Promise<{ files: string[]; diffs: FileDiff[]; findings?: Finding[]; behaviourChange?: BehaviourChange; outsideScope: string[] }> {
   let files = [...reported];
   try {
     files = [...new Set([...(await snapshotTree(appDir)).keys(), ...reported])].sort();
@@ -504,17 +511,39 @@ export async function describeChanges(
   }
   let diffs: FileDiff[] = [];
   let findings: Finding[] | undefined;
+  let behaviourChange: BehaviourChange | undefined;
   try {
     // The worktree was clean before the run, so every file's pre-edit state is HEAD: read it once
     // for both the diffs and the guardrail check (#657), not once each.
     const base = await headBaseline(appDir, files);
     diffs = await fileDiffs(appDir, files, base);
     const { before, after } = await fileContents(appDir, files, base);
+    try {
+      // Visual only (#239), as the edit runner reads a step: a file too large to read is judged by its path,
+      // a file that is gone was deleted.
+      const changes: FileChange[] = files.map((file) =>
+        file in after
+          ? { file, before: before[file] ?? null, after: after[file]! }
+          : existsSync(path.join(appDir, file))
+            ? { file, before: null, after: null, unread: true }
+            : { file, before: "", after: null },
+      );
+      const verdict = classifyChanges(changes);
+      if (verdict.kind === "behaviour") behaviourChange = { reasons: verdict.reasons };
+    } catch {
+      behaviourChange = undefined; // advice like the check below: never fail the variant over it
+    }
     findings = applyRules(applyHouseRules(checkDiff({ before, after, ...(task.context.tokens ? { tokens: task.context.tokens } : {}) }), houseRules), { contents: after, rules: checkRulesFor(appDir) }).findings;
   } catch {
     // a nicety: never fail the variant over it
   }
-  return { files, diffs, ...(findings ? { findings } : {}), outsideScope: outsideScope(files, task.context, direction) };
+  return {
+    files,
+    diffs,
+    ...(findings ? { findings } : {}),
+    ...(behaviourChange ? { behaviourChange } : {}),
+    outsideScope: outsideScope(files, task.context, direction),
+  };
 }
 
 export interface CleanupOptions {
@@ -658,6 +687,8 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     ...(opts.vote ? { vote: opts.vote } : {}),
     ...(variant.elapsedMs !== undefined ? { elapsedMs: variant.elapsedMs } : {}),
     ...(usage ? { usage } : {}),
+    // Visual only (#239): a picked option that changes logic keeps its flag on the step, so the session hand-off names it.
+    ...(variant.behaviourChange ? { behaviourChange: { reasons: [...variant.behaviourChange.reasons] } } : {}),
   }).catch((e: unknown) => {
     void stepRun?.abandon(); // no step: its before shot goes too
     throw e;
