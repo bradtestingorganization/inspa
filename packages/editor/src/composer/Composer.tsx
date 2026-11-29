@@ -189,7 +189,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const mentionActive = mention ? Math.min(Math.max(s.active, 0), Math.max(mention.rows.length - 1, 0)) : -1;
 
   // A new selection brings its chip back.
-  useEffect(() => store.getState().setTargetCleared(false), [selection, elements, store]);
+  // Keyed on which elements, not the array: a hot reload finding the same ones again keeps the chip off.
+  const elementKey = elements.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join("\n");
+  useEffect(() => store.getState().setTargetCleared(false), [selection, elementKey, store]);
 
   const focus = useCallback(() => {
     store.getState().setOpen(true);
