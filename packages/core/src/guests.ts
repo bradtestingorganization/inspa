@@ -14,6 +14,11 @@
  *  - Only editors prompt: a reviewer's `runs.enqueue` is refused (reviewers ask through `@agent` proposals later).
  *  - `guests.allowRuns: false` refuses every guest `runs.enqueue`.
  *  - A locked element is never leased: a command with a locked location anywhere in its input is refused, naming it.
+ *    A direct edit is refused too when it would change a locked element without naming it (QA on PR #341): deleting,
+ *    moving, wrapping or unwrapping the locked element's parent, or inserting into it. {@link guestEditTouchedLock}
+ *    reads that from the source before anything is written: the JSX element at each location the edit names spans
+ *    some lines (`lockedSpan`, as core `touchedLocks` reads a step), and any overlap with a locked element's span in
+ *    the same file refuses the edit, naming the lock.
  *    Every location is resolved the way the edit resolves it (`resolveInsideRoot`, then the real path) before it is
  *    compared, so `./src/App.tsx:6`, `src/x/../App.tsx:6`, an absolute path inside the root, a symlink and
  *    `SRC/App.tsx:6` (case-folded, for case-insensitive hosts) all meet the lock on `src/App.tsx:6`. Fail closed: a
@@ -25,11 +30,12 @@
  *  - Credit: `author.person` is the guest and `author.agent` the guest's chosen agent; the host's git identity is
  *    never used for a guest step (the session fills `person` from the host only when it is missing).
  */
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { RunSandbox } from "@inspa/agents";
 import { resolveInsideRoot } from "./context.js";
 import type { AgentControls } from "./controls.js";
+import { lockedSpan } from "./guardrails/ask-first.js";
 
 export type GuestRole = "editor" | "reviewer";
 
@@ -93,7 +99,16 @@ const HOST_ONLY = new Set(["runs.approve", "runs.reject", "edit.undo"]);
  * The direct edits a guest may send: protocol `directEditCommands` without `edit.undo` (host-only). Core can't import
  * `@inspa/protocol` yet, so this is a copy; protocol `GUEST_COMMAND_NAMES` and its test pin the same list.
  */
-export const GUEST_DIRECT_EDITS: readonly string[] = ["edit.insert", "edit.move", "edit.structure", "edit.text", "edit.textEdit", "edit.wrap", "edit.unwrap", "edit.link"];
+export const GUEST_DIRECT_EDITS: readonly string[] = [
+  "edit.insert",
+  "edit.move",
+  "edit.structure",
+  "edit.text",
+  "edit.textEdit",
+  "edit.wrap",
+  "edit.unwrap",
+  "edit.link",
+];
 const DIRECT_EDITS = new Set(GUEST_DIRECT_EDITS);
 
 /** How deep, and over how many values, {@link guestCommandTargets} looks into a command's input. */
@@ -110,18 +125,38 @@ const LOCATION = /^(.+?):(\d+)(?::\d+)?$/;
  * more). `undefined`: not a location. `null`: a location that does not resolve to a file inside the root.
  */
 export function guestLocationKey(root: string, src: string): string | null | undefined {
+  const at = resolveGuestLocation(root, src);
+  return at ? at.key : at;
+}
+
+/** A location resolved inside the root: its {@link guestLocationKey}, its file's part of it, and the real file. */
+interface GuestLocation {
+  key: string;
+  fileKey: string;
+  line: number;
+  /** The real path of the file, when it exists. */
+  abs?: string;
+}
+
+function resolveGuestLocation(root: string, src: string): GuestLocation | null | undefined {
   const m = LOCATION.exec(src.trim());
   if (!m || !m[1]) return undefined;
   const file = m[1].replace(/\\/g, "/");
   let rel: string;
+  let real: string | undefined;
   try {
     const abs = resolveInsideRoot(root, file);
-    rel = existsSync(abs) ? path.relative(realpathSync(root), realpathSync(abs)) : path.relative(path.resolve(root), abs);
+    if (existsSync(abs)) {
+      real = realpathSync(abs);
+      rel = path.relative(realpathSync(root), real);
+    } else rel = path.relative(path.resolve(root), abs);
   } catch {
     return null;
   }
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
-  return `${rel.split(path.sep).join("/").normalize("NFC").toLowerCase()}:${Number(m[2])}`;
+  const fileKey = rel.split(path.sep).join("/").normalize("NFC").toLowerCase();
+  const line = Number(m[2]);
+  return { key: `${fileKey}:${line}`, fileKey, line, ...(real ? { abs: real } : {}) };
 }
 
 /** What {@link guestCommandTargets} found in a command's input. */
@@ -140,20 +175,65 @@ export interface GuestTargets {
  * keep real commands far below it).
  */
 export function guestCommandTargets(root: string, command: Pick<GuestCommand, "input">): GuestTargets {
-  const targets = new Set<string>();
+  const { located, unresolved } = locateTargets(root, command);
+  return { targets: located.map((l) => l.key), unresolved };
+}
+
+/** {@link guestCommandTargets} with each location resolved, once per key. Throws the same way. */
+function locateTargets(root: string, command: Pick<GuestCommand, "input">): { located: GuestLocation[]; unresolved: string[] } {
+  const located = new Map<string, GuestLocation>();
   const unresolved = new Set<string>();
   let nodes = 0;
   const walk = (v: unknown, depth: number): void => {
     if (++nodes > MAX_TARGET_NODES || depth > MAX_TARGET_DEPTH) throw new Error("A guest command too large to check against the host's locks");
     if (typeof v === "string") {
-      const k = guestLocationKey(root, v);
-      if (k) targets.add(k);
-      else if (k === null) unresolved.add(v);
+      const at = resolveGuestLocation(root, v);
+      if (at) {
+        if (!located.has(at.key)) located.set(at.key, at);
+      } else if (at === null) unresolved.add(v);
     } else if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
     else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, depth + 1);
   };
   walk(command.input ?? {}, 0);
-  return { targets: [...targets], unresolved: [...unresolved] };
+  return { located: [...located.values()], unresolved: [...unresolved] };
+}
+
+/**
+ * The first host lock, as saved, that a guest's direct edit would change although it does not name it, or null (see
+ * the header): a location the edit names and a locked element in the same file whose JSX spans overlap. An element
+ * holds its children, so the edit's element holding the locked one (delete, move, wrap or unwrap a parent) and the
+ * locked one holding the edit's (insert into it, edit a child) both count. Fail closed: a file that can't be read
+ * counts as touched. Reads only the files that hold both a lock and a location; writes nothing. Throws like
+ * {@link guestCommandTargets} on input too large to check.
+ */
+export function guestEditTouchedLock(root: string, locks: readonly string[], command: Pick<GuestCommand, "input">): string | null {
+  const named = locateTargets(root, command).located.filter((l) => l.abs);
+  if (!named.length) return null;
+  const texts = new Map<string, string | null>();
+  const text = (abs: string): string | null => {
+    if (!texts.has(abs)) {
+      try {
+        texts.set(abs, readFileSync(abs, "utf8"));
+      } catch {
+        texts.set(abs, null);
+      }
+    }
+    return texts.get(abs) ?? null;
+  };
+  for (const lock of locks) {
+    const at = resolveGuestLocation(root, lock);
+    if (!at?.abs) continue;
+    const here = named.filter((l) => l.fileKey === at.fileKey);
+    if (!here.length) continue;
+    const src = text(at.abs);
+    if (src === null) return lock;
+    const [ls, le] = lockedSpan(at.abs, src, at.line);
+    for (const l of here) {
+      const [s, e] = lockedSpan(at.abs, src, l.line);
+      if (s <= le && ls <= e) return lock;
+    }
+  }
+  return null;
 }
 
 /** The first host lock, as saved, that one of `targets` ({@link guestLocationKey} keys) meets, or null. */
@@ -204,7 +284,11 @@ export function admitGuestCommand(root: string, controls: Pick<AgentControls, "l
     return { ok: false, code: "unknown-command", reason: "A guest can prompt an agent or make a direct edit; only the host can do anything else." };
   }
   if (from.role !== "editor") {
-    return { ok: false, code: "reviewer", reason: run ? "Reviewers can't prompt agents in a shared session. Ask an editor, or leave a comment." : "Reviewers can't edit in a shared session." };
+    return {
+      ok: false,
+      code: "reviewer",
+      reason: run ? "Reviewers can't prompt agents in a shared session. Ask an editor, or leave a comment." : "Reviewers can't edit in a shared session.",
+    };
   }
   if (run && !controls.guests.allowRuns) {
     return { ok: false, code: "runs-off", reason: "The host has turned off guest runs for this project." };
@@ -215,6 +299,16 @@ export function admitGuestCommand(root: string, controls: Pick<AgentControls, "l
   const lock = lockMet(root, controls.locks, targets);
   if (lock) return { ok: false, code: "locked", lock, reason: `${lock} is locked by the host. Ask the host to unlock it to change it.` };
   const author = guestAuthor(from, run ? command.agent : undefined);
-  if (!run) return { ok: true, author };
+  if (!run) {
+    const touched = guestEditTouchedLock(root, controls.locks, command);
+    if (touched)
+      return {
+        ok: false,
+        code: "locked",
+        lock: touched,
+        reason: `This edit would change ${touched}, which is locked by the host. Ask the host to unlock it to change it.`,
+      };
+    return { ok: true, author };
+  }
   return controls.guests.approveEachRun ? { ok: true, author, sandbox: "guest", needsApproval: "host" } : { ok: true, author, sandbox: "guest" };
 }
