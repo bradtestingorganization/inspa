@@ -57,9 +57,12 @@ async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
 
 /** A contextmenu event on the canvas itself at a window point, as the keyboard's menu key or a right-click sends. */
 async function contextAt(page: Page, x: number, y: number) {
-  await page.getByTestId("editor-canvas").evaluate((el, at) => {
-    el.dispatchEvent(new MouseEvent("contextmenu", { clientX: at.x, clientY: at.y, button: 2, bubbles: true, cancelable: true }));
-  }, { x, y });
+  await page.getByTestId("editor-canvas").evaluate(
+    (el, at) => {
+      el.dispatchEvent(new MouseEvent("contextmenu", { clientX: at.x, clientY: at.y, button: 2, bubbles: true, cancelable: true }));
+    },
+    { x, y },
+  );
 }
 
 test("right-click on empty canvas: menu at the pointer, type to filter, ↵ runs, same key without it", async ({ page }) => {
