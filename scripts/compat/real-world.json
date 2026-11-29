@@ -77,7 +77,7 @@
     },
     {
       "name": "react-hook-form-docs",
-      "$comment": "Next.js 16 pages router (src/pages), React 19: the react-hook-form.com docs site. Setup builds its MDX with contentlayer2 and its markdown copies, as the repo's own `dev` script does first; dev then runs `next dev` alone, without contentlayer's watcher.",
+      "$comment": "Next.js 16 pages router (src/pages), React 19: the react-hook-form.com docs site. Setup builds its MDX with contentlayer2 and its markdown copies, as the repo's own `dev` script does first; dev then runs `next dev` alone, without contentlayer's watcher. No secrets; `/` fetches its download count from api.npmjs.org at render (a failure falls back to 0, but a hang would stall the route). After setup and dev the checkout's git tree is clean.",
       "repo": "https://github.com/react-hook-form/documentation",
       "sha": "bc31d6f9623768b28c84e84ff3188cf5f9365d11",
       "licence": "MIT",
