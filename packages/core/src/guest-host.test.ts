@@ -97,6 +97,12 @@ describe("GuestHost (#198)", () => {
     expect(got).toMatchObject({ ok: true, runs: [{ author: { person: "Guest Gina", agent: "claude" } }] });
   });
 
+  it("keeps the guest's marks on the run, numbered in the order sent", () => {
+    const env = run("src/Card.tsx:3");
+    const got = host().receive({ ...env, command: { ...env.command, input: { ...env.command.input, marks: [{ kind: "note", text: "bigger" }, { kind: "box", n: 7 }] } } });
+    expect(got).toMatchObject({ ok: true, runs: [{ marks: [{ n: 1, kind: "note", text: "bigger" }, { n: 7, kind: "box" }] }] });
+  });
+
   it("refuses a guest's run on a locked element, naming the lock, and starts nothing", () => {
     controls = { ...controls, locks: ["src/App.tsx:5"] };
     const got = host().receive(run("./src/App.tsx:5:7"));

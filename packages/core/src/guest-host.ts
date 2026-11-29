@@ -30,6 +30,7 @@ import { EnqueueRunsRequestSchema, GuestCommandEnvelopeSchema } from "@inspa/pro
 import type { RunAuthor, RunRecord, RunScheduler, RunWork } from "./agent/scheduler.js";
 import { resolveInsideRoot } from "./context.js";
 import { readAgentControls, type AgentControls } from "./controls.js";
+import type { DrawnMark } from "./agent/types.js";
 import { admitGuestCommand, type GuestAuthor, type GuestRefusal } from "./guests.js";
 
 /** What the daemon's `work` builder gets for one guest run. */
@@ -80,6 +81,9 @@ interface Held {
   budget?: RunRecord["budget"];
   marks?: RunRecord["marks"];
 }
+
+/** A mark as protocol `DrawnMarkSchema` parses it (`n` optional). */
+type ProtocolMark = Omit<DrawnMark, "n"> & { n?: number | undefined; text?: string | undefined; src?: string | undefined; component?: string | undefined; tag?: string | undefined; rect?: DrawnMark["rect"] | undefined };
 
 interface Planned {
   target: string;
@@ -136,7 +140,7 @@ export class GuestHost {
       record: { id: randomUUID(), waitingFor: "host", author, prompt: input.data.prompt, targets: plan.map((p) => p.target), requestedAt: new Date().toISOString() },
       plan,
       ...(input.data.budget ? { budget: input.data.budget } : {}),
-      ...(input.data.marks ? { marks: input.data.marks } : {}),
+      ...(input.data.marks ? { marks: input.data.marks.map((m, i) => drawnMark(m, i)) } : {}),
     };
     if (admitted.needsApproval === "host") {
       this.held.set(held.record.id, held);
@@ -196,6 +200,17 @@ export class GuestHost {
     for (const r of handles) this.guestRuns.add(r.id);
     return handles.map((r) => r.record());
   }
+}
+
+/** A protocol mark as the run record keeps it: numbered in the order sent when the guest left `n` out. */
+function drawnMark(m: ProtocolMark, i: number): DrawnMark {
+  const out: DrawnMark = { n: m.n ?? i + 1, kind: m.kind };
+  if (m.text !== undefined) out.text = m.text;
+  if (m.src !== undefined) out.src = m.src;
+  if (m.component !== undefined) out.component = m.component;
+  if (m.tag !== undefined) out.tag = m.tag;
+  if (m.rect !== undefined) out.rect = m.rect;
+  return out;
 }
 
 function runAuthor(a: GuestAuthor, defaultAgent: string): RunAuthor {
