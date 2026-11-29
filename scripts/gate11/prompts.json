@@ -1,0 +1,608 @@
+{
+  "$comment": "Gate 11 (#513): the 50-prompt on-system test on examples/ledgerly. Each prompt names its target element (file:line:column of its opening tag) and why it is here. `agent` is the fake agent's behaviour: `fake` writes the value it is asked for and takes the suggested token when the check sends it back; `fake:stubborn` ignores the findings. The style lines (`- prop: value`) are what the fake agent writes; a real agent reads the sentence. Run with `node scripts/gate11/run.mjs`.",
+  "schemaVersion": 1,
+  "app": "examples/ledgerly",
+  "threshold": 0.9,
+  "prompts": [
+    {
+      "id": "colour-title-danger",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:14:9",
+        "name": "the page title"
+      },
+      "agent": "fake",
+      "prompt": "make the title the danger red\n- color: #b42319"
+    },
+    {
+      "id": "colour-subtitle-muted",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:15:22",
+        "name": "the page subtitle"
+      },
+      "agent": "fake",
+      "prompt": "make the subtitle quieter grey\n- color: #5c6070"
+    },
+    {
+      "id": "colour-brand-accent",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:27:7",
+        "name": "the brand name"
+      },
+      "agent": "fake",
+      "prompt": "make the brand name blue\n- color: #2b5aff"
+    },
+    {
+      "id": "colour-customer-ink",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:26:15",
+        "name": "the customer name"
+      },
+      "agent": "fake",
+      "prompt": "make the customer name darker\n- color: #0f0f12"
+    },
+    {
+      "id": "colour-help-bg",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:50:7",
+        "name": "the help box"
+      },
+      "agent": "fake",
+      "prompt": "give the help box a soft grey fill\n- background-color: #f4f5f6"
+    },
+    {
+      "id": "colour-pill-success",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/components/StatusPill.tsx",
+        "element": "src/components/StatusPill.tsx:16:10",
+        "name": "the status pill"
+      },
+      "agent": "fake",
+      "prompt": "make the pill text green\n- color: #137a46"
+    },
+    {
+      "id": "colour-summary-bg",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/billing/InvoicesPage.tsx",
+        "element": "src/billing/InvoicesPage.tsx:58:11",
+        "name": "the Total billed tile"
+      },
+      "agent": "fake",
+      "prompt": "tint the Total billed tile green\n- background-color: #e4f6ec"
+    },
+    {
+      "id": "colour-due-warning",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:30:13",
+        "name": "the due date cell"
+      },
+      "agent": "fake",
+      "prompt": "make the due date amber\n- color: #8b5a00"
+    },
+    {
+      "id": "colour-state-bg",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/components/StateMessage.tsx",
+        "element": "src/components/StateMessage.tsx:15:5",
+        "name": "the state message"
+      },
+      "agent": "fake",
+      "prompt": "give the state message a warm yellow fill\n- background-color: #fff3d7"
+    },
+    {
+      "id": "colour-table-border",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:11:5",
+        "name": "the invoice table"
+      },
+      "agent": "fake",
+      "prompt": "give the table a light border colour\n- border-color: #e3e5eb"
+    },
+    {
+      "id": "colour-button-hover",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/components/Button.tsx",
+        "element": "src/components/Button.tsx:10:10",
+        "name": "the button"
+      },
+      "agent": "fake",
+      "prompt": "make the button the darker blue\n- background-color: #1f48e0"
+    },
+    {
+      "id": "colour-collected-danger-bg",
+      "kind": "colour",
+      "why": "a raw colour one step off a token: the check should send it back to the token",
+      "target": {
+        "file": "src/billing/InvoicesPage.tsx",
+        "element": "src/billing/InvoicesPage.tsx:68:13",
+        "name": "the Collected value"
+      },
+      "agent": "fake",
+      "prompt": "put a soft red behind the Collected value\n- background-color: #fdecec"
+    },
+    {
+      "id": "spacing-header-padding",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:12:5",
+        "name": "the page header"
+      },
+      "agent": "fake",
+      "prompt": "add room around the header\n- padding: 16px"
+    },
+    {
+      "id": "spacing-card-padding",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/components/Card.tsx",
+        "element": "src/components/Card.tsx:5:10",
+        "name": "the card"
+      },
+      "agent": "fake",
+      "prompt": "give the card more padding\n- padding: 24px"
+    },
+    {
+      "id": "spacing-sidebar-padding",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:26:5",
+        "name": "the sidebar"
+      },
+      "agent": "fake",
+      "prompt": "pad the sidebar more\n- padding: 32px"
+    },
+    {
+      "id": "spacing-nav-gap",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:29:9",
+        "name": "the nav list"
+      },
+      "agent": "fake",
+      "prompt": "space the nav items out\n- gap: 8px"
+    },
+    {
+      "id": "spacing-summary-gap",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/billing/InvoicesPage.tsx",
+        "element": "src/billing/InvoicesPage.tsx:57:9",
+        "name": "the summary strip"
+      },
+      "agent": "fake",
+      "prompt": "more space between summary tiles\n- gap: 12px"
+    },
+    {
+      "id": "spacing-main-padding",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/App.tsx",
+        "element": "src/App.tsx:42:7",
+        "name": "the main area"
+      },
+      "agent": "fake",
+      "prompt": "give the main area generous padding\n- padding: 48px"
+    },
+    {
+      "id": "spacing-id-margin",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:27:15",
+        "name": "the invoice id"
+      },
+      "agent": "fake",
+      "prompt": "add a little space above the invoice id\n- margin-top: 4px"
+    },
+    {
+      "id": "spacing-actions-gap",
+      "kind": "spacing",
+      "why": "raw px spacing that is a step of the 4px scale: the check names the token (spacing suggestions are exact matches)",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:17:19",
+        "name": "the header actions"
+      },
+      "agent": "fake",
+      "prompt": "space the header actions apart\n- gap: 8px"
+    },
+    {
+      "id": "type-title-size",
+      "kind": "type",
+      "why": "a raw type size next to a step of the type scale",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:14:9",
+        "name": "the page title"
+      },
+      "agent": "fake",
+      "prompt": "make the title a bit bigger\n- font-size: 25px"
+    },
+    {
+      "id": "type-subtitle-size",
+      "kind": "type",
+      "why": "a raw type size next to a step of the type scale",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:15:22",
+        "name": "the page subtitle"
+      },
+      "agent": "fake",
+      "prompt": "make the subtitle larger\n- font-size: 15px"
+    },
+    {
+      "id": "type-brand-size",
+      "kind": "type",
+      "why": "a raw type size next to a step of the type scale",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:27:7",
+        "name": "the brand name"
+      },
+      "agent": "fake",
+      "prompt": "make the brand name stand out more\n- font-size: 19px"
+    },
+    {
+      "id": "type-label-size",
+      "kind": "type",
+      "why": "a raw type size next to a step of the type scale",
+      "target": {
+        "file": "src/billing/InvoicesPage.tsx",
+        "element": "src/billing/InvoicesPage.tsx:59:13",
+        "name": "the Total billed label"
+      },
+      "agent": "fake",
+      "prompt": "make the summary label smaller\n- font-size: 12px"
+    },
+    {
+      "id": "type-value-size",
+      "kind": "type",
+      "why": "a raw type size next to a step of the type scale",
+      "target": {
+        "file": "src/billing/InvoicesPage.tsx",
+        "element": "src/billing/InvoicesPage.tsx:64:13",
+        "name": "the Awaiting payment value"
+      },
+      "agent": "fake",
+      "prompt": "make the Awaiting payment value bigger\n- font-size: 17px"
+    },
+    {
+      "id": "type-loading-size",
+      "kind": "type",
+      "why": "a raw type size next to a step of the type scale",
+      "target": {
+        "file": "src/billing/InvoicesPage.tsx",
+        "element": "src/billing/InvoicesPage.tsx:85:7",
+        "name": "the loading label"
+      },
+      "agent": "fake",
+      "prompt": "make the loading label smaller\n- font-size: 12px"
+    },
+    {
+      "id": "radius-card",
+      "kind": "radius",
+      "why": "a raw radius next to a step of the radius scale",
+      "target": {
+        "file": "src/components/Card.tsx",
+        "element": "src/components/Card.tsx:5:10",
+        "name": "the card"
+      },
+      "agent": "fake",
+      "prompt": "round the card's corners more\n- border-radius: 11px"
+    },
+    {
+      "id": "radius-button",
+      "kind": "radius",
+      "why": "a raw radius next to a step of the radius scale",
+      "target": {
+        "file": "src/components/Button.tsx",
+        "element": "src/components/Button.tsx:10:10",
+        "name": "the button"
+      },
+      "agent": "fake",
+      "prompt": "make the button rounder\n- border-radius: 7px"
+    },
+    {
+      "id": "radius-help",
+      "kind": "radius",
+      "why": "a raw radius next to a step of the radius scale",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:50:7",
+        "name": "the help box"
+      },
+      "agent": "fake",
+      "prompt": "soften the help box corners\n- border-radius: 5px"
+    },
+    {
+      "id": "radius-state",
+      "kind": "radius",
+      "why": "a raw radius next to a step of the radius scale",
+      "target": {
+        "file": "src/components/StateMessage.tsx",
+        "element": "src/components/StateMessage.tsx:15:5",
+        "name": "the state message"
+      },
+      "agent": "fake",
+      "prompt": "round the state message\n- border-radius: 9px"
+    },
+    {
+      "id": "radius-pill",
+      "kind": "radius",
+      "why": "a raw radius next to a step of the radius scale",
+      "target": {
+        "file": "src/components/StatusPill.tsx",
+        "element": "src/components/StatusPill.tsx:16:10",
+        "name": "the status pill"
+      },
+      "agent": "fake",
+      "prompt": "give the pill small corners\n- border-radius: 3px"
+    },
+    {
+      "id": "token-title-accent",
+      "kind": "colour",
+      "why": "a colour asked for with its token: on-system without the check",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:14:9",
+        "name": "the page title"
+      },
+      "agent": "fake",
+      "prompt": "make the title the accent blue, with the token\n- color: var(--color-accent)"
+    },
+    {
+      "id": "token-subtitle-muted",
+      "kind": "colour",
+      "why": "a colour asked for with its token: on-system without the check",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:15:22",
+        "name": "the page subtitle"
+      },
+      "agent": "fake",
+      "prompt": "use the muted ink token for the subtitle\n- color: var(--color-ink-muted)"
+    },
+    {
+      "id": "token-thdue-muted",
+      "kind": "colour",
+      "why": "a colour asked for with its token: on-system without the check",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:18:11",
+        "name": "the Due column head"
+      },
+      "agent": "fake",
+      "prompt": "make the Due column head muted\n- color: var(--color-ink-muted)"
+    },
+    {
+      "id": "token-help-surface",
+      "kind": "colour",
+      "why": "a colour asked for with its token: on-system without the check",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:50:7",
+        "name": "the help box"
+      },
+      "agent": "fake",
+      "prompt": "fill the help box with the muted surface\n- background-color: var(--color-surface-muted)"
+    },
+    {
+      "id": "token-stateTitle-danger",
+      "kind": "colour",
+      "why": "a colour asked for with its token: on-system without the check",
+      "target": {
+        "file": "src/components/StateMessage.tsx",
+        "element": "src/components/StateMessage.tsx:16:7",
+        "name": "the state message title"
+      },
+      "agent": "fake",
+      "prompt": "make the state title the danger colour\n- color: var(--color-danger)"
+    },
+    {
+      "id": "token-card-padding",
+      "kind": "spacing",
+      "why": "spacing asked for with its token",
+      "target": {
+        "file": "src/components/Card.tsx",
+        "element": "src/components/Card.tsx:5:10",
+        "name": "the card"
+      },
+      "agent": "fake",
+      "prompt": "pad the card one step up\n- padding: var(--space-5)"
+    },
+    {
+      "id": "token-summary-gap",
+      "kind": "spacing",
+      "why": "spacing asked for with its token",
+      "target": {
+        "file": "src/billing/InvoicesPage.tsx",
+        "element": "src/billing/InvoicesPage.tsx:57:9",
+        "name": "the summary strip"
+      },
+      "agent": "fake",
+      "prompt": "space the summary tiles with the scale\n- gap: var(--space-4)"
+    },
+    {
+      "id": "token-header-margin",
+      "kind": "spacing",
+      "why": "spacing asked for with its token",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:12:5",
+        "name": "the page header"
+      },
+      "agent": "fake",
+      "prompt": "add space under the header\n- margin-bottom: var(--space-6)"
+    },
+    {
+      "id": "token-sidebar-padding",
+      "kind": "spacing",
+      "why": "spacing asked for with its token",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:26:5",
+        "name": "the sidebar"
+      },
+      "agent": "fake",
+      "prompt": "pad the sidebar with the scale\n- padding: var(--space-4)"
+    },
+    {
+      "id": "token-title-size",
+      "kind": "type",
+      "why": "type asked for with its token",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:14:9",
+        "name": "the page title"
+      },
+      "agent": "fake",
+      "prompt": "use the xl type size for the title\n- font-size: var(--font-size-xl)"
+    },
+    {
+      "id": "token-customer-size",
+      "kind": "type",
+      "why": "type asked for with its token",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:26:15",
+        "name": "the customer name"
+      },
+      "agent": "fake",
+      "prompt": "make the customer name the md size\n- font-size: var(--font-size-md)"
+    },
+    {
+      "id": "token-thcustomer-size",
+      "kind": "type",
+      "why": "type asked for with its token",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:14:11",
+        "name": "the Customer column head"
+      },
+      "agent": "fake",
+      "prompt": "make the column head small text\n- font-size: var(--font-size-sm)"
+    },
+    {
+      "id": "token-card-radius",
+      "kind": "radius",
+      "why": "a radius asked for with its token",
+      "target": {
+        "file": "src/components/Card.tsx",
+        "element": "src/components/Card.tsx:5:10",
+        "name": "the card"
+      },
+      "agent": "fake",
+      "prompt": "use the large radius on the card\n- border-radius: var(--radius-lg)"
+    },
+    {
+      "id": "token-button-radius",
+      "kind": "radius",
+      "why": "a radius asked for with its token",
+      "target": {
+        "file": "src/components/Button.tsx",
+        "element": "src/components/Button.tsx:10:10",
+        "name": "the button"
+      },
+      "agent": "fake",
+      "prompt": "make the button a pill\n- border-radius: var(--radius-pill)"
+    },
+    {
+      "id": "token-amount-weight",
+      "kind": "type",
+      "why": "type asked for with its token",
+      "target": {
+        "file": "src/billing/InvoiceTable.tsx",
+        "element": "src/billing/InvoiceTable.tsx:29:13",
+        "name": "the amount cell"
+      },
+      "agent": "fake",
+      "prompt": "make the amount medium weight\n- font-weight: var(--font-weight-medium)"
+    },
+    {
+      "id": "stubborn-title-colour",
+      "kind": "colour",
+      "why": "the agent ignores the check's findings (fake:stubborn): it stays marked in both arms",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:14:9",
+        "name": "the page title"
+      },
+      "agent": "fake:stubborn",
+      "prompt": "make the title a custom red\n- color: #b42319"
+    },
+    {
+      "id": "stubborn-helpText-colour",
+      "kind": "colour",
+      "why": "the agent ignores the check's findings (fake:stubborn): it stays marked in both arms",
+      "target": {
+        "file": "src/layout/Sidebar.tsx",
+        "element": "src/layout/Sidebar.tsx:64:9",
+        "name": "the help text"
+      },
+      "agent": "fake:stubborn",
+      "prompt": "make the help text a custom grey\n- color: #5c6070"
+    },
+    {
+      "id": "stubborn-card-padding",
+      "kind": "spacing",
+      "why": "the agent ignores the check's findings (fake:stubborn): it stays marked in both arms",
+      "target": {
+        "file": "src/components/Card.tsx",
+        "element": "src/components/Card.tsx:5:10",
+        "name": "the card"
+      },
+      "agent": "fake:stubborn",
+      "prompt": "give the card exactly this padding\n- padding: 24px"
+    },
+    {
+      "id": "stubborn-title-size",
+      "kind": "type",
+      "why": "the agent ignores the check's findings (fake:stubborn): it stays marked in both arms",
+      "target": {
+        "file": "src/layout/PageHeader.tsx",
+        "element": "src/layout/PageHeader.tsx:14:9",
+        "name": "the page title"
+      },
+      "agent": "fake:stubborn",
+      "prompt": "set the title to exactly this size\n- font-size: 25px"
+    }
+  ]
+}

@@ -57,6 +57,7 @@
   --note-soft: rgba(194, 65, 12, 0.1);
   /* Text or an icon on solid --note (pins, badges; #201, DS-Dark). White here; dark lifts --note, so it takes ink. */
   --on-note: #ffffff;
+  --on-danger: #ffffff;
   --component: #6d28d9;
   /* Signal colours used as text (#219): the same hue as the signal, darkened in light until it reaches 5:1 (DS-Dark's
      text rule) on its soft fill over --paper, --raised and --fill, and --live-text on those grounds. Dark keeps the
@@ -67,9 +68,12 @@
   --note-text: #a5370a;
   --live-text: #0a7350;
   /* Canvas kit (#24, @inspa/kit/canvas.css): drawn over the user's app, so the same in both themes. The spark's
-     resting ring under the comet; measurements and the padding they show; the fixed set of teammate colours, one per
+     resting ring under the aura; measurements and the padding they show; the fixed set of teammate colours, one per
      person in the room (cursor, their selection, their avatar), in the master doc's order. */
   --spark-rest: rgba(190, 24, 93, 0.1);
+  /* Skeleton bars (.k-skel) mix the frame's own ground a little toward this fixed warm mid grey: lighter grounds go a
+     shade darker, a dark app's ground a shade lighter. Fixed in both themes: it is drawn in the user's app. */
+  --skel-tint: #8a8578;
   --measure: #e2366f;
   --measure-soft: rgba(226, 54, 111, 0.14);
   --person-1: #0e9f6e;
@@ -175,6 +179,14 @@
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   /* Options arrive 40 ms apart (DS-Foundations › Motion): the canvas kit's .k-option-in delays by --k-i of these. */
   --stagger: 40ms;
+  /* The agent at work (DS-Canvas, 29 Nov: an aura, never a comet or a stripe). Loops, so reduced motion turns them
+     off with animation: none rather than a zero here: the aura drifts through the spark colours, the skeleton breathes,
+     the top-bar mark's spiral winds (ease-in-out), and the aura fades out when the edit lands. canvas.css and
+     shell.css spell the same values; packages/kit/test/motion.test.ts keeps them, and @inspa/kit/motion, in step. */
+  --agent-aura: 3.2s;
+  --agent-aura-out: var(--dur-4);
+  --agent-breathe: 1.8s;
+  --agent-wind: 2.4s;
   /* The master doc's Foundations names for the same values. */
   --dur-fast: var(--dur-2);
   --dur-base: var(--dur-3);
@@ -239,6 +251,7 @@
     --note-soft: rgba(251, 146, 60, 0.14);
     /* White on the lifted orange is 2.3:1, so text on solid orange goes ink. */
     --on-note: #1c1b18;
+    --on-danger: #1c1b18;
     --component: #b69cff;
     /* Signal text (#219): the lifted signals already read on their soft fills, so text takes the signal itself. */
     --ok-text: #5fcf8f;

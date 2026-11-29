@@ -164,10 +164,8 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
   const REPORTED_ONLY = {
-    longTask: 416,
     daemonStart: 416,
     longTask40x8: 416,
-    firstFrame: 416,
     hoverV2: 416,
     hoverFramesV2: 416,
     clickV2: 416,
