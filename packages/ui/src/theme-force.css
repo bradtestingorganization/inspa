@@ -5,6 +5,7 @@
   --paper: #211f1c;
   --raised: #292724;
   --canvas: #141311;
+  --float: var(--raised);
   --line: #36342f;
   --line-strong: #4a4740;
   --fill: #2d2b27;
@@ -86,6 +87,7 @@
     --paper: #fbfaf6;
     --raised: #f4f2ec;
     --canvas: #e9e7e0;
+    --float: var(--paper);
     --line: #e0ddd3;
     --line-strong: #cfcbbf;
     --fill: #f0eee7;
