@@ -1,0 +1,320 @@
+// The run scheduler (#13): parallel runs with write leases, each landing on the session from its own run ref.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listHeldRuns } from "../edit/held-runs.js";
+import { checkpoint, createSession, type Session } from "../session/session.js";
+import { FakeAgent } from "./fake.js";
+import { RunScheduler, runRef, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const NAMES = ["A", "B", "C", "D"] as const;
+const component = (name: string) => `export function ${name}() {\n  return (\n    <div className="${name.toLowerCase()}">${name}</div>\n  );\n}\n`;
+
+let top: string;
+/** The app lives in a subfolder of the repo, so run trees map root-relative files onto the repo's paths. */
+let root: string;
+let session: Session;
+const schedulers: RunScheduler[] = [];
+
+beforeEach(async () => {
+  top = mkdtempSync(join(tmpdir(), "inspa-scheduler-"));
+  root = join(top, "app");
+  mkdirSync(join(root, "src"), { recursive: true });
+  for (const n of NAMES) writeFileSync(join(root, "src", `${n}.tsx`), component(n));
+  writeFileSync(join(root, "src", "tokens.css"), ":root {\n  --space-2: 8px;\n}\n");
+  git(top, "init", "-q", "-b", "main");
+  git(top, "add", "-A");
+  git(top, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init");
+  session = await createSession(root, { name: "Runs" });
+});
+afterEach(() => {
+  for (const s of schedulers.splice(0)) s.close();
+  rmSync(top, { recursive: true, force: true });
+});
+
+function scheduler(opts: Partial<RunSchedulerOptions> = {}): RunScheduler {
+  const s = new RunScheduler({ root, session: () => session, ...opts });
+  schedulers.push(s);
+  return s;
+}
+
+function gate(): { promise: Promise<void>; open: () => void } {
+  let open!: () => void;
+  const promise = new Promise<void>((r) => (open = r));
+  return { promise, open };
+}
+
+async function until(cond: () => boolean, what: string, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+const fake = new FakeAgent();
+/** A run of the fake agent on `src/<name>.tsx`, held until `hold` resolves. */
+function fakeWork(name: string, hold?: Promise<void>): RunWork {
+  return async (ctx) => {
+    await hold;
+    const r = await fake.run(
+      { prompt: "make it pop", context: { target: { file: `src/${name}.tsx`, line: 3, component: name } } },
+      { cwd: ctx.root, signal: ctx.signal, onEvent: () => ctx.heartbeat() },
+    );
+    return { summary: r.summary, usage: r.usage };
+  };
+}
+
+const ask = (name: string, work: RunWork, extra: { files?: string[] } = {}) => ({
+  author: { agent: "fake" },
+  prompt: `make ${name} pop`,
+  targets: [`src/${name}.tsx:3`],
+  scope: { files: extra.files ?? [`src/${name}.tsx`] },
+  work,
+});
+
+const onSession = (file: string, at = session.ref) => git(top, "show", `${at}:app/${file}`);
+const onDisk = (file: string) => readFileSync(join(root, file), "utf8");
+const states = (runs: RunRecord[]) => runs.map((r) => r.state);
+
+describe("RunScheduler (#13)", () => {
+  it("runs 3 runs on separate files at once, and all 3 land on the session", async () => {
+    const s = scheduler();
+    const gates = ["A", "B", "C"].map(() => gate());
+    const handles = ["A", "B", "C"].map((n, i) => s.submit(ask(n, fakeWork(n, gates[i]!.promise))));
+    await until(() => s.list().every((r) => r.state === "running" && r.base), "3 running runs");
+    expect(s.heldLeases().map((l) => l.write)).toEqual([["src/A.tsx"], ["src/B.tsx"], ["src/C.tsx"]]);
+    expect(new Set(s.list().map((r) => r.base))).toEqual(new Set([session.checkpoints[0]!.sha]));
+
+    // They finish in another order than they started.
+    for (const i of [1, 2, 0]) gates[i]!.open();
+    const done = await Promise.all(handles.map((h) => h.done));
+    expect(states(done)).toEqual(["landed", "landed", "landed"]);
+    expect(done.map((r) => r.landed?.how).sort()).toEqual(["fast-forward", "merge", "merge"]);
+    expect(session.checkpoints).toHaveLength(4);
+    expect(session.cur).toBe(3);
+    for (const n of ["A", "B", "C"]) {
+      expect(onSession(`src/${n}.tsx`)).toContain('data-inspa-edit="a"');
+      expect(onDisk(`src/${n}.tsx`).trim()).toBe(onSession(`src/${n}.tsx`)); // `git` trims its output
+    }
+    expect(onSession("src/D.tsx")).toBe(component("D").trim());
+    // Each run's step is on its own ref, from the base it started on, holding its own file only.
+    for (const r of done) {
+      expect(git(top, "rev-parse", runRef(r.id))).toBe(r.head);
+      expect(git(top, "rev-parse", `${r.head}^`)).toBe(r.base);
+      const changed = git(top, "diff", "--name-only", r.base!, r.head!);
+      expect(changed).toBe(`app/${r.scope.files[0]}`);
+    }
+    expect(s.heldLeases()).toEqual([]);
+    // Scheduler run refs share refs/inspa/runs/ with held runs, and are not mistaken for them.
+    expect(await listHeldRuns(root)).toEqual([]);
+  });
+
+  it("holds a 4th run on a free file in the queue until one of the 3 ends", async () => {
+    const s = scheduler();
+    const gates = NAMES.map(() => gate());
+    const handles = NAMES.map((n, i) => s.submit(ask(n, fakeWork(n, gates[i]!.promise))));
+    await until(() => s.list().filter((r) => r.state === "running").length === 3, "3 running runs");
+    expect(states(s.list())).toEqual(["running", "running", "running", "queued"]);
+    gates[3]!.open(); // D may go once it starts; it does not start yet
+    await new Promise((r) => setTimeout(r, 100));
+    expect(s.get(handles[3]!.id)?.state).toBe("queued");
+    gates[1]!.open();
+    expect((await handles[1]!.done).state).toBe("landed");
+    expect((await handles[3]!.done).state).toBe("landed");
+    gates[0]!.open();
+    gates[2]!.open();
+    expect(states(await Promise.all(handles.map((h) => h.done)))).toEqual(["landed", "landed", "landed", "landed"]);
+    expect(session.checkpoints).toHaveLength(5);
+  });
+
+  it("serializes 2 runs on the same file: the second starts on the first's landed step", async () => {
+    const s = scheduler();
+    const g = gate();
+    const first = s.submit(ask("A", fakeWork("A", g.promise)));
+    const second = s.submit({
+      ...ask("A", async (ctx) => {
+        // It sees the first run's edit, and adds its own.
+        writeFileSync(join(ctx.root, "src/A.tsx"), onDisk("src/A.tsx").replace(">A<", ">A, again<"));
+        return { summary: "again" };
+      }),
+    });
+    const other = s.submit(ask("B", fakeWork("B")));
+    await until(() => s.get(first.id)?.state === "running", "the first run");
+    expect(s.get(second.id)?.state).toBe("queued");
+    // A run on another file is not held back by the queue.
+    expect((await other.done).state).toBe("landed");
+    expect(s.get(second.id)?.state).toBe("queued");
+
+    g.open();
+    const [a, b] = await Promise.all([first.done, second.done]);
+    expect([a.state, b.state]).toEqual(["landed", "landed"]);
+    expect(b.base).toBe(a.landed?.sha);
+    expect(b.landed?.how).toBe("fast-forward");
+    expect(Date.parse(b.startedAt!)).toBeGreaterThanOrEqual(Date.parse(a.endedAt!));
+    const text = onSession("src/A.tsx");
+    expect(text).toContain('data-inspa-edit="a"');
+    expect(text).toContain(">A, again<");
+    expect(session.checkpoints.map((c) => c.summary ?? null).slice(1)).toEqual([expect.stringMatching(/FakeAgent/), expect.stringMatching(/FakeAgent/), "again"]);
+  });
+
+  it("keeps runs that overlap in the order they were asked", async () => {
+    const s = scheduler();
+    const g = gate();
+    const first = s.submit(ask("A", fakeWork("A", g.promise)));
+    // Wants A and B: waits for the first run.
+    const both = s.submit(ask("A", fakeWork("A"), { files: ["src/A.tsx", "src/B.tsx"] }));
+    // Wants only B, which is free, but the run asked before it wants B too: it waits its turn.
+    const later = s.submit(ask("B", fakeWork("B")));
+    await until(() => s.get(first.id)?.state === "running", "the first run");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(states(s.list())).toEqual(["running", "queued", "queued"]);
+    g.open();
+    const [, b, c] = await Promise.all([first.done, both.done, later.done]);
+    expect([b.state, c.state]).toEqual(["landed", "landed"]);
+    expect(Date.parse(c.startedAt!)).toBeGreaterThanOrEqual(Date.parse(b.endedAt!));
+  });
+
+  it("releases a crashed run's lease at once; its partial commits stay on its ref", async () => {
+    const s = scheduler(); // a 30 s lease: the crash releases it, not the expiry
+    const crashed = s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">half done<"));
+        await ctx.commit("half way");
+        throw new Error("FakeAgent exited with code 1");
+      }),
+    );
+    const next = s.submit(ask("A", fakeWork("A")));
+    const c = await crashed.done;
+    expect(c.state).toBe("failed");
+    expect(c.error).toBe("FakeAgent exited with code 1");
+    expect(c.head).toBeTruthy();
+    expect(git(top, "rev-parse", runRef(c.id))).toBe(c.head);
+    expect(git(top, "show", `${c.head}:app/src/A.tsx`)).toContain(">half done<");
+    expect(session.checkpoints).toHaveLength(1); // a failed run does not land
+
+    const n = await next.done;
+    expect(n.state).toBe("landed");
+    expect(Date.parse(n.endedAt!) - Date.parse(c.endedAt!)).toBeLessThan(10_000);
+    expect(session.checkpoints).toHaveLength(2);
+  });
+
+  it("fails a run that stops heartbeating once its lease expires; it can no longer commit or land", async () => {
+    const s = scheduler({ leaseTtlMs: 300, sweepMs: 20 });
+    const wake = gate();
+    let late: unknown;
+    const dead = s.submit({
+      ...ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">before the crash<"));
+        await ctx.commit("before the crash");
+        await wake.promise; // hung: no heartbeat from here on
+        try {
+          await ctx.commit("after");
+        } catch (e) {
+          late = e;
+        }
+        return { summary: "woke up" };
+      }),
+      heartbeat: "manual",
+    });
+    const next = s.submit(ask("B", fakeWork("B"), { files: ["src/A.tsx", "src/B.tsx"] }));
+    const d = await dead.done;
+    expect(d.state).toBe("failed");
+    expect(d.error).toMatch(/lease expired/);
+    const head = d.head;
+    expect(git(top, "show", `${head}:app/src/A.tsx`)).toContain(">before the crash<");
+    expect((await next.done).state).toBe("landed");
+
+    wake.open();
+    await until(() => late !== undefined, "the zombie's commit");
+    expect(String(late)).toMatch(/ended \(failed\)/);
+    expect(git(top, "rev-parse", runRef(d.id))).toBe(head);
+    expect(s.get(d.id)?.state).toBe("failed");
+    expect(session.checkpoints).toHaveLength(2);
+  });
+
+  it("keeps an in-process run alive while its work is going, past the lease's lifetime", async () => {
+    const s = scheduler({ leaseTtlMs: 150, sweepMs: 20 });
+    const g = gate();
+    const h = s.submit(ask("A", fakeWork("A", g.promise)));
+    await new Promise((r) => setTimeout(r, 600));
+    expect(s.get(h.id)?.state).toBe("running");
+    g.open();
+    expect((await h.done).state).toBe("landed");
+  });
+
+  it("ends a run in conflict when the session changed its file meanwhile; the session is left as it was", async () => {
+    const s = scheduler();
+    const wrote = gate();
+    const go = gate();
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
+        await ctx.commit();
+        wrote.open();
+        await go.promise;
+        writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
+        return { summary: "run" };
+      }),
+    );
+    await wrote.promise;
+    writeFileSync(join(root, "src/A.tsx"), component("A").replace(">A<", ">by hand<"));
+    const hand = await checkpoint(session, { kind: "manual", summary: "hand" });
+    go.open();
+    const r = await h.done;
+    expect(r.state).toBe("conflict");
+    expect(r.conflict).toEqual({ files: ["src/A.tsx"] });
+    expect(session.checkpoints.at(-1)?.sha).toBe(hand.sha);
+    expect(git(top, "rev-parse", session.ref)).toBe(hand.sha);
+    expect(git(top, "show", `${runRef(r.id)}:app/src/A.tsx`)).toContain(">by the run<");
+    expect(s.heldLeases()).toEqual([]);
+  });
+
+  it("stops runs: a queued one never starts, a running one is aborted", async () => {
+    const s = scheduler();
+    let aborted = false;
+    const running = s.submit(
+      ask("A", async (ctx) => {
+        await new Promise<void>((r) => ctx.signal.addEventListener("abort", () => r(), { once: true }));
+        aborted = true;
+      }),
+    );
+    let started = false;
+    const queued = s.submit(
+      ask("A", async () => {
+        started = true;
+      }),
+    );
+    await until(() => s.get(running.id)?.state === "running", "the running run");
+    expect(queued.stop("Not now")).toBe(true);
+    expect((await queued.done).state).toBe("stopped");
+    running.stop();
+    const r = await running.done;
+    expect([r.state, r.error]).toEqual(["stopped", "Stopped"]);
+    await until(() => aborted, "the abort");
+    expect(started).toBe(false);
+    expect(s.heldLeases()).toEqual([]);
+    expect(session.checkpoints).toHaveLength(1);
+  });
+
+  it("lands nothing for a run that changed nothing, and tells listeners each state", async () => {
+    const seen: string[] = [];
+    const s = scheduler({ onChange: (r) => seen.push(r.state) });
+    const r = await s.submit(ask("A", async () => ({ summary: "nothing to do" }))).done;
+    expect(r.state).toBe("landed");
+    expect(r.head).toBeUndefined();
+    expect(r.landed).toBeUndefined();
+    expect(session.checkpoints).toHaveLength(1);
+    expect([...new Set(seen)]).toEqual(["queued", "running", "landing", "landed"]);
+  });
+
+  it("refuses bad run ids and scopes", () => {
+    const s = scheduler();
+    expect(() => s.submit({ ...ask("A", async () => undefined), id: "../x" })).toThrow(/Not a run id/);
+    expect(() => s.submit({ ...ask("A", async () => undefined), scope: { files: [] } })).toThrow(/at least one file/);
+    expect(() => s.submit({ ...ask("A", async () => undefined), scope: { files: ["../outside.ts"] } })).toThrow(/root-relative/);
+  });
+});
