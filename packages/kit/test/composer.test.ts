@@ -121,7 +121,12 @@ describe("@inspa/kit composer (#420)", () => {
     expect(decl(ib, "height")).toBe("34px");
     expect(decl(ib, "border-radius")).toBe("9px");
     // Same specificity as .v-ib:hover and .v-ib--ink: a fill or colour here would fight them on load order.
-    expect(ib.split(";").map((d) => d.trim()).filter(Boolean)).toHaveLength(3);
+    expect(
+      ib
+        .split(";")
+        .map((d) => d.trim())
+        .filter(Boolean),
+    ).toHaveLength(3);
     // This slice never writes the shared primitives themselves.
     for (const sel of top.keys()) expect(sel).not.toMatch(/^\.v-(?:ib|li|gh|sep|div|menu)\b/);
   });
@@ -257,6 +262,9 @@ describe("@inspa/kit composer (#420)", () => {
       const hover = value(sheet, "--fill-hover");
       const press = value(sheet, "--fill-on");
       expect(new Set([value(sheet, "--float"), fill, hover, press]).size).toBe(4);
+      // QA on #426: the highlight reads as a real step on the suggestions ground (--fill alone is ~1.05:1 here).
+      expect(ratio(sheet, "--fill-hover", "--float")).toBeGreaterThanOrEqual(1.15);
+      expect(ratio(sheet, "--fill-on", "--float")).toBeGreaterThanOrEqual(1.15);
     }
     // Light keeps the doc's --fill.
     expect(decl(rule(on), "background")).toBe("var(--fill)");
@@ -279,8 +287,24 @@ describe("@inspa/kit composer (#420)", () => {
       if (inDarkMedia.has(name)) expect(inEDark, name).toContain(name);
     }
     // The colours it reads all change in dark, so each one must be in both dark sheets.
-    for (const name of ["--paper", "--fill", "--fill-hover", "--fill-on", "--ink", "--ink-2", "--muted", "--on-ink",
-      "--line-strong", "--sel", "--sel-soft", "--sel-text", "--float", "--sh-2", "--sh-3", "--focus-ring"]) {
+    for (const name of [
+      "--paper",
+      "--fill",
+      "--fill-hover",
+      "--fill-on",
+      "--ink",
+      "--ink-2",
+      "--muted",
+      "--on-ink",
+      "--line-strong",
+      "--sel",
+      "--sel-soft",
+      "--sel-text",
+      "--float",
+      "--sh-2",
+      "--sh-3",
+      "--focus-ring",
+    ]) {
       expect(used, name).toContain(name);
       expect(inEDark, name).toContain(name);
     }
