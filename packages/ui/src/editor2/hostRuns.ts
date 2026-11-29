@@ -12,7 +12,7 @@
  * (failed, or stopped when `reason` is `cancelled`). Approvals, questions, clashes, the check pass, steps and cost
  * come with the engine's run events (#443, #444); until then a card shows none of them rather than made-up data.
  */
-import { createRunsStore, type Run, type RunsCommands, type RunsHost, type RunsStore, type SessionStore } from "@inspa/editor";
+import { createRunsStore, SOLO, type Run, type RunsCommands, type RunsHost, type RunsStore, type SessionStore } from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
 
@@ -98,7 +98,7 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
     pending.set(id, { selection });
-    store.getState().add({ id, prompt, state: "queued", by: me?.id ?? "you", ...(me?.name ? { byName: me.name } : {}), at: Date.now() });
+    store.getState().add({ id, prompt, state: "queued", by: me?.id ?? SOLO, ...(me?.name ? { byName: me.name } : {}), at: Date.now() });
     pump();
     return id;
   };

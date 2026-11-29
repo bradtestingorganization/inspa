@@ -13,18 +13,7 @@ import "@inspa/kit/shell.css";
 import "@inspa/kit/runs.css";
 import "./runs.css";
 import { useSession, useView } from "../stores.js";
-import {
-  pillCounts,
-  pillParts,
-  pillShown,
-  runCost,
-  runGroups,
-  runMeta,
-  STATE_WORD,
-  type Run,
-  type RunsCommands,
-  type RunsStore,
-} from "./store.js";
+import { pillCounts, pillParts, pillShown, runCost, runGroups, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 
 export interface RunsHost {
@@ -50,7 +39,7 @@ export function Runs({ host }: { host: RunsHost }) {
   const open = useStore(store, (s) => s.trayOpen);
   const said = useStore(store, (s) => s.said);
   const hidden = useView((s) => s.chromeHidden);
-  const you = useSession((s) => s.you?.id ?? null);
+  const you = useSession((s) => s.you?.id ?? SOLO);
   const pill = useRef<HTMLButtonElement>(null);
   const now = useNow(runs.length > 0);
   const counts = pillCounts({ runs, paused }, now);
@@ -173,13 +162,7 @@ function Tray({
       <Group id="needs" title="Needs you" runs={g.needs} host={host} you={you} />
       <Group id="running" title="Running" runs={g.running} host={host} you={you} />
       <Group id="queued" title="Queued" runs={g.queued} host={host} you={you} />
-      <button
-        type="button"
-        className="v-gh"
-        aria-expanded={landedOpen}
-        data-testid="runs-group-ended"
-        onClick={() => setLandedOpen(!landedOpen)}
-      >
+      <button type="button" className="v-gh" aria-expanded={landedOpen} data-testid="runs-group-ended" onClick={() => setLandedOpen(!landedOpen)}>
         Landed today
         <span className="r">
           {g.ended.length} {landedOpen ? "▾" : "▸"}
@@ -205,7 +188,12 @@ function Group({ id, title, runs, host, you }: { id: string; title: string; runs
 
 /** The mark at the head of a card: the spark ring while it works, else a state disc whose glyph carries the state. */
 function Mark({ run }: { run: Run }) {
-  if (run.needs) return <span className="v-ic v-ic--need" aria-hidden="true">!</span>;
+  if (run.needs)
+    return (
+      <span className="v-ic v-ic--need" aria-hidden="true">
+        !
+      </span>
+    );
   switch (run.state) {
     case "running":
     case "landing":
@@ -214,13 +202,29 @@ function Mark({ run }: { run: Run }) {
     case "waiting":
       return <span className="v-ring v-ring--q" aria-hidden="true" />;
     case "landed":
-      return <span className="v-ic v-ic--ok" aria-hidden="true">✓</span>;
+      return (
+        <span className="v-ic v-ic--ok" aria-hidden="true">
+          ✓
+        </span>
+      );
     case "conflict":
-      return <span className="v-ic v-ic--warn" aria-hidden="true">≠</span>;
+      return (
+        <span className="v-ic v-ic--warn" aria-hidden="true">
+          ≠
+        </span>
+      );
     case "failed":
-      return <span className="v-ic v-ic--danger" aria-hidden="true">!</span>;
+      return (
+        <span className="v-ic v-ic--danger" aria-hidden="true">
+          !
+        </span>
+      );
     case "stopped":
-      return <span className="v-ic v-ic--stop" aria-hidden="true">■</span>;
+      return (
+        <span className="v-ic v-ic--stop" aria-hidden="true">
+          ■
+        </span>
+      );
   }
 }
 

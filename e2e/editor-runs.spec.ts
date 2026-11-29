@@ -1,0 +1,192 @@
+// Playwright project `editor-runs`: runs in the new editor (#610, master doc › Canvas screens › E11 Runs, RN-1 to
+// RN-3) on the demo, behind `?editor=2`, with the fake agent held (INSPA_FAKE_HOLD_FILE, e2e/fake-hold.ts) and made
+// to fail on demand (INSPA_FAKE_FAIL_FILE). Prompts reach the host as `inspa:prompt` window events until the composer
+// (#609) sends them; each one is a real `POST /api/edit` to the fake agent.
+//   1. A prompt shows the pill "1 running" within 1 s; it lands, the pill reads "✓ 1 landed" and then goes.
+//   2. ⌘J opens the tray with Needs you, Running, Queued and Landed today; Everyone / Mine; Esc closes it and focus
+//      goes back to the pill. Neither covers the composer's place, and the tray caps at 60% of the window.
+//   3. A prompt sent while one runs is a queued card: reordered by drag, cancelled.
+//   4. ⌘. stops my run; the stopped card offers Resume.
+//   5. A failing run shows a failed card with its error.
+//   6. No git words on any card.
+import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { fakeHold, type FakeHold } from "./fake-hold";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const REL = "src/billing/InvoiceTable.tsx";
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+let hold: FakeHold | undefined;
+let failFile = "";
+let selection: { src: string; component: string; tag: string; text: string };
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-runs-");
+  seedWorkspace(app);
+  hold = fakeHold(app);
+  hold.release();
+  failFile = join(tmpdir(), `${basename(app)}.fake-fail`);
+  rmSync(failFile, { force: true });
+  const lines = readFileSync(join(app, REL), "utf8").split(/\r?\n/);
+  const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
+  expect(at).toBeGreaterThan(0);
+  selection = { src: `${REL}:${at}:11`, component: "InvoiceTable", tag: "th", text: "Status" };
+  const started = await startInspa(app, { ...hold.env, INSPA_FAKE_FAIL_FILE: failFile });
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  hold?.remove();
+  if (failFile) rmSync(failFile, { force: true });
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+async function open(page: Page, height = 900) {
+  await page.setViewportSize({ width: 1440, height });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("editor-app-state")).toHaveText("Running", { timeout: 30_000 });
+}
+
+async function send(page: Page, prompt: string) {
+  await page.evaluate(([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection } })), [
+    prompt,
+    selection,
+  ] as const);
+}
+
+const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
+
+test("a run: pill running within 1 s, queue, tray, then landed and gone", async ({ page }) => {
+  test.setTimeout(180_000);
+  hold!.hold();
+  await open(page);
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveCount(0);
+  const t0 = Date.now();
+  await send(page, "Overdue rows louder");
+  await expect(pill).toHaveText(/1 running/, { timeout: 1000 });
+  expect(Date.now() - t0).toBeLessThan(1500);
+
+  // Two more while it runs: both queue.
+  await send(page, "Denser stat cards");
+  await send(page, "Overdue pill uses danger");
+  await expect(pill).toHaveText(/1 running.*2 queued/);
+
+  // ⌘J opens the tray with its groups.
+  await page.keyboard.press("ControlOrMeta+j");
+  const tray = page.getByTestId("runs-tray");
+  await expect(tray).toBeVisible();
+  for (const g of ["needs", "running", "queued", "ended"]) await expect(page.getByTestId(`runs-group-${g}`)).toBeVisible();
+  await expect(page.getByTestId("runs-group-needs")).toContainText("Needs you · 0");
+  await expect(page.getByTestId("runs-group-running")).toContainText("Overdue rows louder");
+  const queued = page.getByTestId("runs-group-queued").getByTestId("run-card");
+  await expect(queued).toHaveText([/Denser stat cards.*#1/, /Overdue pill uses danger.*#2/]);
+  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+
+  // Drag the second queued card above the first.
+  await queued.nth(1).dragTo(queued.nth(0));
+  await expect(queued).toHaveText([/Overdue pill uses danger.*#1/, /Denser stat cards.*#2/]);
+
+  // Neither covers the composer's place (48 px, 12 px from the bottom) and the tray caps at 60%.
+  const vh = 900;
+  const pb = (await pill.boundingBox())!;
+  const tb = (await tray.boundingBox())!;
+  expect(pb.y + pb.height).toBeLessThanOrEqual(vh - 60);
+  expect(pb.height).toBe(30);
+  expect(tb.y + tb.height).toBeLessThanOrEqual(pb.y);
+  expect(tb.width).toBe(380);
+  expect(tb.height).toBeLessThanOrEqual(vh * 0.6 + 1);
+
+  // Mine / Everyone.
+  await page.getByTestId("runs-mine").click();
+  await expect(page.getByTestId("runs-group-running")).toContainText("Overdue rows louder");
+  await page.getByTestId("runs-everyone").click();
+
+  // Cancel both queued runs.
+  await queued.nth(0).getByTestId("run-cancel").click();
+  await queued.nth(0).getByTestId("run-cancel").click();
+  await expect(queued).toHaveCount(0);
+
+  // Esc closes the tray and gives focus back to the pill.
+  await tray.press("Escape");
+  await expect(tray).toHaveCount(0);
+  await expect(pill).toBeFocused();
+
+  // It lands: "✓ 1 landed", announced, then the pill goes after 10 s.
+  hold!.release();
+  await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
+  await expect(page.getByTestId("runs-live")).toHaveText("Overdue rows louder landed");
+  await expect(pill).toHaveCount(0, { timeout: 15_000 });
+
+  // The landed run is under Landed today (folded).
+  await page.keyboard.press("ControlOrMeta+j");
+  await page.getByTestId("runs-group-ended").click();
+  const landed = page.getByTestId("runs-tray").getByTestId("run-card");
+  await expect(landed).toHaveAttribute("data-state", "landed");
+  await expect(landed.getByTestId("run-undo")).toBeVisible();
+  expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+});
+
+test("⌘. stops my run and the stopped card offers Resume", async ({ page }) => {
+  test.setTimeout(120_000);
+  hold!.hold();
+  await open(page);
+  await send(page, "Tighter table rows");
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText(/1 running/);
+  await page.keyboard.press("ControlOrMeta+Period");
+  hold!.release();
+  await page.keyboard.press("ControlOrMeta+j");
+  const card = page.getByTestId("runs-tray").getByTestId("run-card");
+  await page.getByTestId("runs-group-ended").click();
+  await expect(card).toHaveAttribute("data-state", "stopped", { timeout: 30_000 });
+  await expect(card).toContainText("Its steps are kept.");
+  await expect(card.getByTestId("run-resume")).toBeVisible();
+  expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+});
+
+test("a failing run shows its failed card with the error", async ({ page }) => {
+  test.setTimeout(120_000);
+  writeFileSync(failFile, "crash");
+  try {
+    await open(page);
+    await send(page, "Break the table");
+    const pill = page.getByTestId("runs-pill");
+    await expect(pill).toHaveText(/1 failed/, { timeout: 60_000 });
+    await pill.click();
+    await page.getByTestId("runs-group-ended").click();
+    const card = page.getByTestId("runs-tray").getByTestId("run-card");
+    await expect(card).toHaveAttribute("data-state", "failed");
+    await expect(card.getByTestId("run-retry")).toBeVisible();
+    await card.getByTestId("run-see-error").click();
+    await expect(card.locator(".ed-run-error")).not.toBeEmpty();
+    expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+  } finally {
+    rmSync(failFile, { force: true });
+  }
+});
+
+test("the tray caps at 50% under 760 px tall", async ({ page }) => {
+  hold!.hold();
+  await open(page, 700);
+  for (let i = 0; i < 12; i++) await send(page, `Queued change ${i + 1}`);
+  await page.keyboard.press("ControlOrMeta+j");
+  const tb = (await page.getByTestId("runs-tray").boundingBox())!;
+  expect(tb.height).toBeLessThanOrEqual(700 * 0.5 + 1);
+  await page.getByTestId("runs-pause").click();
+  await expect(page.getByTestId("runs-pill")).toHaveText(/1 running.*11 queued, paused/);
+  await page.keyboard.press("ControlOrMeta+Period");
+  hold!.release();
+});

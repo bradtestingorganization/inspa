@@ -37,6 +37,9 @@ export interface Run {
   endedAt?: number;
 }
 
+/** Who sent a run when presence names nobody (solo): this tab's person. */
+export const SOLO = "you";
+
 /** Everyone or only my runs (RN-2). */
 export type RunsFilter = "everyone" | "mine";
 

@@ -5,7 +5,18 @@
 export { Editor, type EditorProps } from "./Editor.js";
 export type { EditorCommands } from "./stores.js";
 export { type RunsHost } from "./runs/Runs.js";
-export { createRunsStore, LANDED_SHOWN_MS, pillCounts, pillParts, runGroups, type Run, type RunsCommands, type RunsStore, type RunState } from "./runs/store.js";
+export {
+  createRunsStore,
+  LANDED_SHOWN_MS,
+  pillCounts,
+  pillParts,
+  runGroups,
+  SOLO,
+  type Run,
+  type RunsCommands,
+  type RunsStore,
+  type RunState,
+} from "./runs/store.js";
 export { readDepth, writeDepth } from "./depth.js";
 export {
   appStateLabel,
