@@ -12,7 +12,9 @@ import { kit, read } from "./css";
 
 const pkg = JSON.parse(readFileSync(join(kit, "package.json"), "utf8")) as { exports: Record<string, unknown> };
 /** Every stylesheet the kit exports, in export order. */
-const SHEETS = Object.values(pkg.exports).filter((v): v is string => typeof v === "string" && v.endsWith(".css")).map((v) => v.slice(2));
+const SHEETS = Object.values(pkg.exports)
+  .filter((v): v is string => typeof v === "string" && v.endsWith(".css"))
+  .map((v) => v.slice(2));
 
 /**
  * Bare class names more than one sheet defines on purpose, each with why. A new name is never added here without a
@@ -148,7 +150,9 @@ describe.skipIf(!chromiumAvailable)("kit sheets compose in Chromium, in either l
       const page = await load(order);
       const tray = await style(page, "tray", ["background-color"]);
       const on = await style(page, "on", ["background-color"]);
-      const ground = tray["background-color"]!.match(/[\d.]+/g)!.map(Number).slice(0, 3);
+      const ground = tray["background-color"]!.match(/[\d.]+/g)!
+        .map(Number)
+        .slice(0, 3);
       expect(luminance(on["background-color"]!, ground)).toBeGreaterThan(luminance(tray["background-color"]!));
       await page.close();
     });
