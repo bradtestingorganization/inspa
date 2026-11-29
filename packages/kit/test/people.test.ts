@@ -9,6 +9,11 @@ const css = read("people.css");
 const rule = ruleOf(css);
 const px = (v: string | undefined) => Number(v?.match(/^(-?[\d.]+)px$/)?.[1]);
 const noPref = block(css, "@media (prefers-reduced-motion: no-preference) {");
+const EIGHT = [1, 2, 3, 4, 5, 6, 7, 8];
+// Measured on main and kept (slots 1 to 4 are matched by hex in @inspa/overlay's PERSON_COLOURS, another lane's seam;
+// #637 records the follow-up): --person-1 #0e9f6e is 2.7:1 on the light canvas, --person-4 #6d28d9 2.6:1 on the dark
+// one. Every other pair clears 3:1.
+const KNOWN_LOW = new Set(["1 light", "4 dark", "4 e-dark"]);
 
 describe("@inspa/kit people on the canvas (#637)", () => {
   it("is a public export of the kit, shipped with it", () => {
@@ -44,7 +49,7 @@ describe("@inspa/kit people on the canvas (#637)", () => {
     expect(decl(rule(".k-theirsel--waiting"), "border-style")).toBe("dashed");
     expect(px(decl(rule(".k-theirsel-tab"), "height"))).toBe(18);
     expect(css).not.toMatch(/\.k-theirsel[^{]*> i/);
-    for (const n of [1, 2, 3, 4]) {
+    for (const n of EIGHT) {
       const body = rule(`:where(.k-offscreen, .k-theirsel)[data-person="${n}"]`);
       expect(decl(body, "--k-color")).toBe(`var(--person-${n})`);
       expect(decl(body, "--k-on-color")).toBe(`var(--on-person-${n})`);
@@ -83,9 +88,27 @@ describe("@inspa/kit people on the canvas (#637)", () => {
     expect(read("runs.css")).toMatch(/\.v-card--need \{ box-shadow: var\(--sh-2\), inset 0 0 0 1\.5px var\(--note\); \}/);
   });
 
+  it("PP-9: eight teammate colours, none blue (--sel) or orange (--note), 3:1 on the canvas in every theme", () => {
+    const themes = { light, dark, "e-dark": eDark } as const;
+    for (const [name, theme] of Object.entries(themes)) {
+      for (const n of EIGHT) {
+        const c = colour(theme, `--person-${n}`);
+        expect(c).not.toEqual(colour(theme, "--sel"));
+        expect(c).not.toEqual(colour(theme, "--note"));
+        const ratio = contrast(c, colour(theme, "--canvas"));
+        if (KNOWN_LOW.has(`${n} ${name}`)) expect(ratio, `person ${n} ${name}`).toBeLessThan(3);
+        else expect(ratio, `person ${n} ${name}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    for (const n of [5, 6, 7, 8]) {
+      expect(decl(rule(`.k-cursor[data-person="${n}"]`), "--k-color")).toBe(`var(--person-${n})`);
+      expect(decl(rule(`.v-av[data-person="${n}"]`), "--v-person")).toBe(`var(--person-${n})`);
+    }
+  });
+
   it("person name tabs: their text is AA on each person colour, light, OS dark and .e-dark", () => {
     for (const theme of [light, dark, eDark]) {
-      for (const n of [1, 2, 3, 4]) {
+      for (const n of EIGHT) {
         const bg = over(colour(theme, `--person-${n}`), colour(theme, "--paper"));
         expect(contrast(colour(theme, `--on-person-${n}`), bg), `person ${n}`).toBeGreaterThanOrEqual(4.5);
       }

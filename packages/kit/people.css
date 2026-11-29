@@ -20,13 +20,26 @@
  *   .v-card--need    PP-8: the guest run approval card (runs.css), with .sbx the sandbox line
  *   .v-av--agent     PP-9: the spark avatar (shell.css), placed next to its person inside .v-avs
  *
- * Person colours: [data-person="1".."4"] on .k-offscreen, .k-theirsel and .v-msg, as on the canvas kit.
+ * Person colours: [data-person="1".."8"] on .k-offscreen and .k-theirsel; 5 to 8 also on .k-cursor and .v-av.
  */
 :where(.k-offscreen, .k-theirsel) { --k-color: var(--sel); }
 :where(.k-offscreen, .k-theirsel)[data-person="1"] { --k-color: var(--person-1); --k-on-color: var(--on-person-1); }
 :where(.k-offscreen, .k-theirsel)[data-person="2"] { --k-color: var(--person-2); --k-on-color: var(--on-person-2); }
 :where(.k-offscreen, .k-theirsel)[data-person="3"] { --k-color: var(--person-3); --k-on-color: var(--on-person-3); }
 :where(.k-offscreen, .k-theirsel)[data-person="4"] { --k-color: var(--person-4); --k-on-color: var(--on-person-4); }
+:where(.k-offscreen, .k-theirsel)[data-person="5"] { --k-color: var(--person-5); --k-on-color: var(--on-person-5); }
+:where(.k-offscreen, .k-theirsel)[data-person="6"] { --k-color: var(--person-6); --k-on-color: var(--on-person-6); }
+:where(.k-offscreen, .k-theirsel)[data-person="7"] { --k-color: var(--person-7); --k-on-color: var(--on-person-7); }
+:where(.k-offscreen, .k-theirsel)[data-person="8"] { --k-color: var(--person-8); --k-on-color: var(--on-person-8); }
+/* Teammates 5 to 8 on the canvas kit's cursor (canvas.css has 1 to 4) and on presence avatars (shell.css has 1 to 4). */
+.k-cursor[data-person="5"] { --k-color: var(--person-5); }
+.k-cursor[data-person="6"] { --k-color: var(--person-6); }
+.k-cursor[data-person="7"] { --k-color: var(--person-7); }
+.k-cursor[data-person="8"] { --k-color: var(--person-8); }
+.v-av[data-person="5"] { --v-person: var(--person-5); --v-on-person: var(--on-person-5); }
+.v-av[data-person="6"] { --v-person: var(--person-6); --v-on-person: var(--on-person-6); }
+.v-av[data-person="7"] { --v-person: var(--person-7); --v-on-person: var(--on-person-7); }
+.v-av[data-person="8"] { --v-person: var(--person-8); --v-on-person: var(--on-person-8); }
 
 /* PP-1 Cursor idle: 30 s without a move, the cursor and its name fade to 40%. */
 .k-cursor--idle { opacity: 0.4; }
