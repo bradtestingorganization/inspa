@@ -45,7 +45,16 @@ const lineOf = (text: string) => APP.split("\n").findIndex((line) => line.includ
 /** `src/App.tsx:<line>:1`: where the map sends the JSX call written as `text`. */
 const mapped = (text: string) => `src/App.tsx:${lineOf(text) + SHIFT}:1`;
 /** One segment per generated line: column 0 → the same line plus SHIFT, column 0, of sources[0]. */
-const MAP = JSON.stringify({ version: 3, sources: ["App.tsx"], mappings: ["AAoGA", ...APP.split("\n").slice(1).map(() => "AACA")].join(";") });
+const MAP = JSON.stringify({
+  version: 3,
+  sources: ["App.tsx"],
+  mappings: [
+    "AAoGA",
+    ...APP.split("\n")
+      .slice(1)
+      .map(() => "AACA"),
+  ].join(";"),
+});
 const moduleText = (withMap: boolean) => (withMap ? `${APP}\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(MAP).toString("base64")}` : APP);
 
 let overlay: OverlayHandle | undefined;
@@ -79,7 +88,18 @@ const sources = () => messages.filter((m): m is SourceMessage => m.type === "ins
 const said = (count: number) => vi.waitFor(() => expect(sources().length).toBeGreaterThanOrEqual(count), { timeout: 5000, interval: 10 });
 
 // A capture of another file's test must not be replayed here, nor this one's there (`isolate: false`).
-beforeEach(() => clearBundlerGlobals());
+// The first test starts from what the file before it left in the shared window, so it gets the same clean page as
+// the others (#322: only the first test of this file failed in CI, with no message at all): an overlay still
+// installed would be returned by installOverlay and post to that file's listener, a DevTools hook would be the
+// one React registers with, and that file's elements would be in the page the lookup reads.
+beforeEach(() => {
+  clearBundlerGlobals();
+  (w.__INSPA_OVERLAY__ as OverlayHandle | undefined)?.destroy();
+  delete w.__INSPA_OVERLAY__;
+  delete w[HOOK];
+  delete w.__INSPA__;
+  document.body.innerHTML = "";
+});
 
 afterEach(() => {
   clearBundlerGlobals();
