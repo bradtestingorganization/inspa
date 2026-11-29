@@ -158,3 +158,4 @@ export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, 
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
 export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
+export type { OverlayCommands, OverlayFeed, OverlayTarget } from "./overlay/commands.js";
