@@ -29,7 +29,6 @@ afterEach(() => {
   html().removeAttribute("data-theme");
 });
 
-
 describe("canvas tone (#216), an alias that does nothing new since #596", () => {
   it("is neutral and puts no attribute on <html>", async () => {
     const a = await load();

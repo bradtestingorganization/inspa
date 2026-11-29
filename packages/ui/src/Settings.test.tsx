@@ -14,7 +14,16 @@ afterEach(() => {
 });
 
 const providers: AgentSettingsInfo["providers"] = [
-  { id: "claude", label: "Claude Code (your login)", available: true, models: [{ id: "default", hint: "Your default" }, { id: "opus", hint: "Most capable" }, { id: "sonnet", hint: "Fast" }] },
+  {
+    id: "claude",
+    label: "Claude Code (your login)",
+    available: true,
+    models: [
+      { id: "default", hint: "Your default" },
+      { id: "opus", hint: "Most capable" },
+      { id: "sonnet", hint: "Fast" },
+    ],
+  },
   { id: "openai", label: "OpenAI Codex", available: false, note: "Coming soon (#530)", models: [] },
   { id: "fake", label: "Fake agent (tests)", available: true, models: [{ id: "default", hint: "Ignored" }] },
 ];
@@ -27,7 +36,13 @@ function fakeApi(initial: AgentSettingsInfo["settings"] = {}, env: AgentSettings
     const edit = env.model ?? settings.model ?? "default";
     return {
       settings,
-      resolved: { provider: env.provider ?? settings.provider ?? "claude", edit, options: env.optionsModel ?? settings.optionsModel ?? edit, plan: settings.planModel ?? edit, env },
+      resolved: {
+        provider: env.provider ?? settings.provider ?? "claude",
+        edit,
+        options: env.optionsModel ?? settings.optionsModel ?? edit,
+        plan: settings.planModel ?? edit,
+        env,
+      },
       providers,
     };
   };
@@ -172,7 +187,9 @@ describe("<SettingsSheet> Appearance > Theme (#249, master doc > DS-Dark > 'Syst
     render(<SettingsSheet api={pending} onClose={() => {}} />);
     const appearance = screen.getByTestId("settings-appearance");
     expect(within(appearance).getByRole("button", { name: "Dark" }).getAttribute("aria-pressed")).toBe("true");
-    const groups = within(appearance).getAllByRole("group").map((g) => g.getAttribute("aria-label"));
+    const groups = within(appearance)
+      .getAllByRole("group")
+      .map((g) => g.getAttribute("aria-label"));
     expect(groups).toEqual(["Theme", "Canvas"]);
   });
 });

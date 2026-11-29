@@ -6,6 +6,7 @@
 //
 //   node scripts/kit-css.mjs          write src/kit-css.ts
 //   node scripts/kit-css.mjs --check  exit 1 when src/kit-css.ts is out of date
+import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -62,9 +63,22 @@ export const KIT_CSS = ${JSON.stringify(text)};
 `;
 }
 
+/**
+ * `text` as Biome formats it (the repo's biome.json), so the checked-in module passes `npm run format:check` and
+ * `--check` compares like with like: Biome rewrites JSON.stringify's quoting, so unformatted output would never match.
+ */
+export function biomeFormat(text) {
+  const root = path.resolve(pkg, "..", "..");
+  const biome = path.join(root, "node_modules", "@biomejs", "biome", "bin", "biome");
+  const r = spawnSync(process.execPath, [biome, "format", `--stdin-file-path=${OUT}`], { cwd: root, input: text, encoding: "utf8" });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`biome format failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
 export function build() {
   const require = createRequire(path.join(pkg, "package.json"));
-  return kitModule(readFileSync(require.resolve("@inspa/kit/canvas.css"), "utf8"), readFileSync(TOKENS, "utf8"));
+  return biomeFormat(kitModule(readFileSync(require.resolve("@inspa/kit/canvas.css"), "utf8"), readFileSync(TOKENS, "utf8")));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

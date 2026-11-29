@@ -109,7 +109,10 @@ test.describe("on a dark OS", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames.length)).toBeGreaterThan(5);
     const frames = await page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames);
     expect(frames[0], "the first frame with a body").toBe(LIGHT_PAPER);
-    expect(frames.filter((bg) => bg === WARM_PAPER || bg === DARK_PAPER), "no warm or dark frame").toEqual([]);
+    expect(
+      frames.filter((bg) => bg === WARM_PAPER || bg === DARK_PAPER),
+      "no warm or dark frame",
+    ).toEqual([]);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.locator("html")).not.toHaveAttribute("data-canvas", /.*/);
     const stored = await page.evaluate(() => [localStorage.getItem("inspa:chrome-theme"), localStorage.getItem("inspa:canvas-tone")]);

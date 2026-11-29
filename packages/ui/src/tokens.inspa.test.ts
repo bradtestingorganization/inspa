@@ -146,7 +146,13 @@ describe("inspa design-system tokens (#21)", () => {
     expect(light.get("--sans")).toMatch(/^"Instrument Sans",/);
     expect(light.get("--serif")).toMatch(/^"Instrument Serif",/);
     expect(light.get("--mono")).toMatch(/^"IBM Plex Mono",/);
-    for (const [w, n] of [["regular", "400"], ["medium", "500"], ["semibold", "600"], ["bold", "700"]]) expect(light.get(`--fw-${w}`)).toBe(n);
+    for (const [w, n] of [
+      ["regular", "400"],
+      ["medium", "500"],
+      ["semibold", "600"],
+      ["bold", "700"],
+    ])
+      expect(light.get(`--fw-${w}`)).toBe(n);
     for (const [step, [size, lh]] of Object.entries(TYPE)) {
       expect(light.get(`--fs-${step}`), `--fs-${step}`).toBe(size);
       expect(light.get(`--lh-${step}`), `--lh-${step}`).toBe(lh);
@@ -157,7 +163,15 @@ describe("inspa design-system tokens (#21)", () => {
 
   it("defines the 4 px space grid and the Studio sizes", () => {
     for (const n of [4, 8, 12, 16, 24, 32, 48, 64]) expect(light.get(`--space-${n}`)).toBe(`${n}px`);
-    const sizes = { "--control": "30px", "--control-sm": "24px", "--control-lg": "38px", "--row": "28px", "--bar": "44px", "--pad-panel": "14px", "--pad-popover": "4px" };
+    const sizes = {
+      "--control": "30px",
+      "--control-sm": "24px",
+      "--control-lg": "38px",
+      "--row": "28px",
+      "--bar": "44px",
+      "--pad-panel": "14px",
+      "--pad-popover": "4px",
+    };
     for (const [name, value] of Object.entries(sizes)) expect(light.get(name), name).toBe(value);
   });
 
@@ -192,7 +206,34 @@ describe("inspa design-system tokens (#21)", () => {
   });
 
   it("gives every themed colour token a dark value", () => {
-    const themed = ["--paper", "--raised", "--canvas", "--line", "--line-strong", "--fill", "--fill-hover", "--fill-on", "--ink", "--ink-2", "--muted", "--on-ink", "--sel", "--sel-soft", "--sel-text", "--spark-1", "--spark-2", "--spark-3", "--agent", "--ok", "--warn", "--danger", "--component", "--sh-1", "--sh-2", "--sh-3"];
+    const themed = [
+      "--paper",
+      "--raised",
+      "--canvas",
+      "--line",
+      "--line-strong",
+      "--fill",
+      "--fill-hover",
+      "--fill-on",
+      "--ink",
+      "--ink-2",
+      "--muted",
+      "--on-ink",
+      "--sel",
+      "--sel-soft",
+      "--sel-text",
+      "--spark-1",
+      "--spark-2",
+      "--spark-3",
+      "--agent",
+      "--ok",
+      "--warn",
+      "--danger",
+      "--component",
+      "--sh-1",
+      "--sh-2",
+      "--sh-3",
+    ];
     for (const name of themed) {
       expect(darkOnly.has(name), `${name} in the dark block`).toBe(true);
       expect(darkOnly.get(name), name).not.toBe(light.get(name));

@@ -120,8 +120,10 @@ const GRADIENT_NOT_GUARDED: Record<string, string> = {
   "changes.css": "the Y2K kit (#1324), moved from ink.css (#26): the burst on a change that just landed, drawn with gradients; ink.test.ts guards it",
   "live-mark.css": "the Y2K kit (#1324), moved from ink.css (#26): the live mark's spark spiral (#133), drawn with a gradient; ink.test.ts guards it",
   "omnibar.css": "the Y2K kit (#1324), moved from ink.css (#26): the wheel's lit slice, drawn with gradients; ink.test.ts guards it",
-  "pending.css": "the Y2K kit (#1324), moved from ink.css (#26): the generating frame, the dither and the screen ghost, drawn with gradients; ink.test.ts guards it",
-  "spark.css": "the Y2K kit (#1324), moved from ink.css (#26): the comet, the shimmer, the sweeps, the sparkle burst and the splash, drawn with gradients; ink.test.ts guards it",
+  "pending.css":
+    "the Y2K kit (#1324), moved from ink.css (#26): the generating frame, the dither and the screen ghost, drawn with gradients; ink.test.ts guards it",
+  "spark.css":
+    "the Y2K kit (#1324), moved from ink.css (#26): the comet, the shimmer, the sweeps, the sparkle burst and the splash, drawn with gradients; ink.test.ts guards it",
   "y2k.css": "the Y2K kit (#1324), moved from ink.css (#26): the sticker's foil and the marquee, drawn with gradients; ink.test.ts guards it",
   "skeleton.css": "outside this check since it landed (#908): the skeleton sweep is a neutral --ip-hover gradient (#1152)",
 };
@@ -174,7 +176,9 @@ describe("Y2K as accents only (#908)", () => {
   }
 
   it("no stylesheet paints the accent hover, so --on-sel has no other solid blue to read on", () => {
-    const users = guardedCss({ "tokens.css": "defines it", "theme-force.css": "generated from tokens.css" }).filter((f) => /var\(--ip-accent-hover\)/.test(read(f)));
+    const users = guardedCss({ "tokens.css": "defines it", "theme-force.css": "generated from tokens.css" }).filter((f) =>
+      /var\(--ip-accent-hover\)/.test(read(f)),
+    );
     expect(users).toEqual([]);
   });
 
@@ -192,7 +196,7 @@ describe("Y2K as accents only (#908)", () => {
 
   it("keeps the Hand off shimmer", () => {
     const motion = rules(read("motion.css"));
-    expect(motion.some(([sel, body]) => sel.includes('::after') && /background:\s*var\(--ip-shimmer\)/.test(body))).toBe(true);
+    expect(motion.some(([sel, body]) => sel.includes("::after") && /background:\s*var\(--ip-shimmer\)/.test(body))).toBe(true);
   });
 });
 
