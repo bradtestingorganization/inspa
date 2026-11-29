@@ -3,16 +3,49 @@ import type { LayerNode } from "@inspa/protocol";
 import { matchingComponent, matchingCount, matchingText, plainName } from "./matchingCount.js";
 
 const PILL = "src/components/StatusPill.tsx:7:5";
-const pill = (id: string, usage: string): LayerNode => ({ id, kind: "component", label: "StatusPill", component: "StatusPill", tag: "span", src: PILL, usage, children: [] });
-const row = (id: string, kids: LayerNode[]): LayerNode => ({ id, kind: "element", label: "tr", component: "InvoiceTable", tag: "tr", src: "src/InvoiceTable.tsx:20:9", children: kids });
-const btn = (id: string): LayerNode => ({ id, kind: "element", label: "button", component: "Toolbar", tag: "button", src: "src/Toolbar.tsx:4:3", children: [] });
+const pill = (id: string, usage: string): LayerNode => ({
+  id,
+  kind: "component",
+  label: "StatusPill",
+  component: "StatusPill",
+  tag: "span",
+  src: PILL,
+  usage,
+  children: [],
+});
+const row = (id: string, kids: LayerNode[]): LayerNode => ({
+  id,
+  kind: "element",
+  label: "tr",
+  component: "InvoiceTable",
+  tag: "tr",
+  src: "src/InvoiceTable.tsx:20:9",
+  children: kids,
+});
+const btn = (id: string): LayerNode => ({
+  id,
+  kind: "element",
+  label: "button",
+  component: "Toolbar",
+  tag: "button",
+  src: "src/Toolbar.tsx:4:3",
+  children: [],
+});
 
 // Three rows of one `.map` (one call site), and one pill from another call site; two toolbar buttons from one line.
 const TREE: LayerNode[] = [
   row("r1", [pill("a", "src/InvoiceTable.tsx:22:11")]),
   row("r2", [pill("b", "src/InvoiceTable.tsx:22:11")]),
   row("r3", [pill("c", "src/InvoiceTable.tsx:22:11")]),
-  { id: "h", kind: "element", label: "header", component: "Page", tag: "header", src: "src/Page.tsx:3:1", children: [pill("d", "src/Page.tsx:5:7"), btn("x"), btn("y")] },
+  {
+    id: "h",
+    kind: "element",
+    label: "header",
+    component: "Page",
+    tag: "header",
+    src: "src/Page.tsx:3:1",
+    children: [pill("d", "src/Page.tsx:5:7"), btn("x"), btn("y")],
+  },
 ];
 
 describe("matchingCount (#279)", () => {
