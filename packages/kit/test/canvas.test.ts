@@ -1,7 +1,7 @@
 // The canvas kit (#24): @inspa/kit/canvas.css draws the master doc's canvas and agent kit (selection with four handles,
-// the component chip, hover, measure, the spark comet, teammate cursors, comment pins) with the master doc's sizes, on
+// the component chip, hover, measure, the agent's aura, teammate cursors, comment pins) with the master doc's sizes, on
 // the inspa tokens only, and moves only per docs/polish.md: transform and opacity, inside no-preference, with a still
-// spark ring under reduced motion. Parses the stylesheet: vitest stubs CSS imports.
+// aura under reduced motion. Parses the stylesheet: vitest stubs CSS imports.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,18 +82,36 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(chip, "white-space")).toBe("nowrap");
   });
 
-  it("the agent: a spark comet round the held element, a lap every 1.6 s, linear", () => {
-    const comet = rule(".k-agent::before");
-    expect(decl(comet, "background")).toMatch(/^conic-gradient\(from var\(--k-a\),.*var\(--spark-1\).*var\(--spark-2\).*var\(--spark-3\)/);
-    expect(css).toMatch(/@property --k-a \{ syntax: "<angle>"; inherits: false; initial-value: 0deg; \}/);
-    expect(noPref).toMatch(/\.k-agent::before \{ animation: k-comet 1\.6s linear infinite; \}/);
-    expect(decl(rule(".k-agentchip b"), "background")).toBe("linear-gradient(90deg, var(--spark-1), var(--spark-2), var(--spark-3))");
+  it("the agent (29 Nov): an aura of box-shadow blooms in the three spark colours, k-aura 3.2 s ease-in-out alternate, no comet", () => {
+    const aura = rule(".k-agent");
+    const shadow = decl(aura, "box-shadow")!;
+    // A hairline for the exact edge, then soft blooms, one per spark colour, as tokens mixed with transparent.
+    expect(shadow).toMatch(/^0 0 0 var\(--k-px\) color-mix\(in srgb, var\(--k-s1\) 45%, transparent\)/);
+    for (const n of [1, 2, 3]) expect(decl(aura, `--k-s${n}`)).toBe(`var(--spark-${n})`);
+    expect(noPref).toMatch(/\.k-agent \{ animation: k-aura 3\.2s ease-in-out infinite alternate; \}/);
+    const frames = block(css, "@keyframes k-aura {");
+    for (const n of [1, 2, 3]) expect(frames).toContain(`var(--k-s${n})`);
+    expect([...frames.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1])).toEqual(["box-shadow", "box-shadow", "box-shadow"]);
+    // The comet is gone: no ::before on the agent, no angle property, no conic sweep.
+    expect([...top.keys()].filter((sel) => sel.includes("k-agent") && sel.includes("::before"))).toEqual([]);
+    expect(css).not.toMatch(/@property|--k-a\b|k-comet|conic-gradient/);
   });
 
-  it("reduced motion: nothing animates, and the comet becomes a still ring in the spark colours", () => {
+  it("the agent chip: 22 px on --paper at sh-2, the name in plain ink (600), never spark text; an optional 16 px avatar", () => {
+    const chip = rule(".k-agentchip");
+    expect([decl(chip, "height"), decl(chip, "background"), decl(chip, "box-shadow")]).toEqual(["22px", "var(--paper)", "var(--sh-2)"]);
+    const name = rule(".k-agentchip b");
+    expect(decl(name, "color")).toBe("var(--ink)");
+    expect(decl(name, "font-weight")).toBe("var(--fw-semibold)");
+    expect(name).not.toMatch(/spark|background|transparent/);
+    expect(decl(rule(".k-agentchip .v-av, .k-agentchip img"), "width")).toBe("16px");
+  });
+
+  it("reduced motion: nothing animates; the aura stays as its still resting box-shadow", () => {
     const outside = css.replace(noPref, "");
     expect(outside).not.toMatch(/(^|[;{\s])(animation|transition)\s*:/);
-    expect(reduce).toMatch(/\.k-agent::before \{ background: linear-gradient\(135deg, var\(--spark-1\), var\(--spark-2\) 50%, var\(--spark-3\)\); \}/);
+    expect(decl(rule(".k-agent"), "box-shadow")).toBeDefined();
+    expect(reduce).not.toMatch(/k-agent/);
   });
 
   it("moves only transform and opacity, on the motion tokens; hover never animates", () => {
@@ -101,11 +119,12 @@ describe("@inspa/kit canvas kit (#24)", () => {
       expect(m[1]).toMatch(/^transform var\(--dur-\d\) var\(--ease-[\w-]+\)$/);
     }
     const names = [...css.matchAll(/@keyframes\s+(k-[\w-]+)/g)].map((m) => m[1]!);
-    expect(names).toEqual(["k-fade", "k-comet", "k-settle", "k-rise", "k-fold", "k-shimmer"]);
+    expect(names).toEqual(["k-fade", "k-aura", "k-aura-out", "k-settle", "k-rise", "k-fold", "k-breathe"]);
     for (const name of names) {
-      // The comet turns its own angle (a paint-only custom property); everything else is opacity or transform.
+      // The aura drifts and lands as a box-shadow (DS-Canvas, 29 Nov); everything else is opacity or transform.
+      const allowed = name.startsWith("k-aura") ? ["box-shadow"] : ["opacity", "transform"];
       for (const [, prop] of block(css, `@keyframes ${name} {`).matchAll(/([\w-]+)\s*:/g)) {
-        expect(["opacity", "transform", "--k-a"], `${name}: ${prop}`).toContain(prop);
+        expect(allowed, `${name}: ${prop}`).toContain(prop);
       }
     }
     expect(noPref).not.toMatch(/k-hover/);
@@ -177,13 +196,16 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(noPref).toMatch(/\.k-undone::after \{ animation: k-settle var\(--dur-3\) var\(--ease-out\) both; \}/);
   });
 
-  it("the comet collapses into the outline (#268): on landing the spark ring stops and fades over --dur-2, no layout move", () => {
-    expect(decl(rule(".k-agent.k-landed::before"), "opacity")).toBe("0");
-    expect(noPref).toMatch(/\.k-agent\.k-landed::before \{ animation: k-settle var\(--dur-2\) var\(--ease-out\) both; \}/);
-    // Every landing or undo animation is k-settle (opacity only, checked above) and lives inside no-preference.
-    const landing = [...noPref.matchAll(/(\.k-(?:agent\.k-landed|landed|undone)::(?:before|after)) \{ animation: ([^;]+);/g)];
-    expect(landing.map((m) => m[1])).toEqual([".k-landed::after", ".k-undone::after", ".k-agent.k-landed::before"]);
-    for (const [, , anim] of landing) expect(anim).toMatch(/^k-settle var\(--dur-(settle|2|3)\) var\(--ease-out\) both$/);
+  it("the aura lands (DS-Canvas): it fades out over 320 ms on the box itself while the 600 ms blue wash plays on ::after", () => {
+    expect(decl(rule(".k-agent.k-landed"), "box-shadow")).toBe("none");
+    expect(noPref).toMatch(/\.k-agent\.k-landed \{ animation: k-aura-out 320ms var\(--ease-out\) both; \}/);
+    const out = block(css, "@keyframes k-aura-out {");
+    expect(block(out, "to {")).not.toMatch(/var\(--k-s\d\)/);
+    // The two compose: the fade is the box's own box-shadow, the wash its ::after, and both run (neither hides the other).
+    expect(noPref).toMatch(/\.k-landed::after \{ animation: k-settle var\(--dur-settle\) var\(--ease-out\) both; \}/);
+    expect(decl(rule(".k-agent.k-landed"), "opacity")).toBeUndefined();
+    const landing = [...noPref.matchAll(/(\.k-(?:landed|undone)::(?:before|after)) \{ animation: ([^;]+);/g)];
+    expect(landing.map((m) => m[1])).toEqual([".k-landed::after", ".k-undone::after"]);
   });
 
   it("reduced motion (#268): a landing or an undo draws no wash, only the still outline, so 'this changed' still reads", () => {
@@ -280,25 +302,25 @@ describe("@inspa/kit canvas kit: pending states (#270)", () => {
   };
   const props = (keyframes: string) => [...block(css, `@keyframes ${keyframes} {`).matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]);
 
-  it("generating: neutral --fill bars on --paper; at rest the glint sits off the bar, clipped", () => {
+  it("generating: skeleton bars in the frame's own tone (its last colour, else --white), never the editor's --fill", () => {
     expect(decl(rule(".k-generating"), "background")).toBe("var(--paper)");
     const bar = rule(".k-skel");
-    expect(decl(bar, "background")).toBe("var(--fill)");
-    expect(decl(bar, "overflow")).toBe("hidden");
-    const glint = rule(".k-skel::after");
-    expect(decl(glint, "background")).toBe("linear-gradient(90deg, transparent, var(--paper), transparent)");
-    expect(decl(glint, "transform")).toBe("translateX(-100%)");
+    expect(decl(bar, "--k-ground")).toBe("var(--k-last, var(--white))");
+    expect(decl(bar, "background")?.replace(/\s+/g, " ")).toBe(
+      "radial-gradient(120% 140% at 30% 40%, color-mix(in srgb, var(--k-ground) 94%, var(--skel-tint)) 0, color-mix(in srgb, var(--k-ground) 86%, var(--skel-tint)) 70%)",
+    );
+    expect(bar).not.toMatch(/--fill|--paper/);
+    expect([...top.keys()].filter((sel) => sel.startsWith(".k-skel::"))).toEqual([]);
   });
 
-  it("the shimmer is a 1.8 s loop, linear, transform only", () => {
-    const [name, duration, curve, count] = anim(".k-skel::after");
-    expect(duration).toBe("1.8s");
-    expect(["linear", "ease"]).toContain(curve);
-    expect(count).toBe("infinite");
-    expect(props(name!)).toEqual(["transform"]);
+  it("the skeleton breathes (29 Nov): opacity 0.65 to 1, 1.8 s ease-in-out, infinite alternate; no sweep", () => {
+    expect(anim(".k-skel")).toEqual(["k-breathe", "1.8s", "ease-in-out", "infinite", "alternate"]);
+    expect(props("k-breathe")).toEqual(["opacity", "opacity"]);
+    expect(block(css, "@keyframes k-breathe {").replace(/\s+/g, " ").trim()).toBe("from { opacity: 0.65; } to { opacity: 1; }");
+    expect(css).not.toMatch(/k-shimmer|translateX/);
   });
 
-  it("generating composes with .k-agent: no pending rule takes ::before (the comet's), clips it or repositions it", () => {
+  it("generating composes with .k-agent: no pending rule takes ::before, clips the aura or repositions it", () => {
     expect([...top.keys()].filter((s) => /k-(generating|skel|new|frame-)/.test(s) && s.includes("::before"))).toEqual([]);
     expect(decl(rule(".k-generating"), "overflow")).toBeUndefined();
     expect(decl(rule(".k-generating"), "position")).toBeUndefined();
@@ -334,12 +356,12 @@ describe("@inspa/kit canvas kit: pending states (#270)", () => {
   it("reduced motion: no shimmer and no crossfade; every pending animation is inside no-preference", () => {
     expect(css.replace(noPref, "")).not.toMatch(/(^|[;{\s])animation(-[\w-]+)?\s*:/);
     expect(reduce).not.toMatch(/k-skel|k-frame|k-new|k-generating/);
-    for (const sel of [".k-skel::after", ".k-frame-loading::after", ".k-frame-ready > *"]) expect(() => anim(sel)).not.toThrow();
+    for (const sel of [".k-skel", ".k-frame-loading::after", ".k-frame-ready > *"]) expect(() => anim(sel)).not.toThrow();
   });
 
-  it("no checkerboard or dither: the only conic gradient is the comet's, the only hatch the Scratch mark's", () => {
+  it("no checkerboard or dither: no conic gradient at all, the only hatch the Scratch mark's", () => {
     expect(css).not.toMatch(/repeating-conic-gradient|checker|dither/i);
-    expect([...css.matchAll(/conic-gradient/g)]).toHaveLength(1);
+    expect([...css.matchAll(/conic-gradient/g)]).toHaveLength(0);
     // The one repeating gradient is the Scratch state mark (#271, DS-Canvas "Three states"), a badge, never a pending
     // ground: no pending rule hatches.
     const hatched = [...top].filter(([, body]) => /repeating-linear-gradient/.test(body)).map(([sel]) => sel);
@@ -349,5 +371,52 @@ describe("@inspa/kit canvas kit: pending states (#270)", () => {
 
   it("light and dark from the tokens only: no theme rules of its own, so the frame ground stays --white", () => {
     expect(css).not.toMatch(/prefers-color-scheme|data-theme/);
+  });
+});
+
+// Contrast (#570), WCAG 2 relative luminance over the token values: the agent chip's name in plain ink on its paper,
+// and skeleton bars in a white frame that stay light in light, OS dark and .e-dark (the #535 finding: they took the
+// dark editor's --fill and read as near-black bars). The bars use only --white (or the frame's --k-last) and the fixed
+// --skel-tint, so no theme can darken them.
+describe("@inspa/kit canvas kit: contrast in light and dark (#570)", () => {
+  const tokens = readFileSync(join(kit, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const dark = readFileSync(join(kit, "tokens-dark.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const osDark = block(tokens, "@media (prefers-color-scheme: dark) {");
+  const value = (src: string, name: string) => src.match(new RegExp(`${name}\\s*:\\s*(#[0-9a-f]{6})\\s*;`, "i"))?.[1];
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = ([r, g, b]: number[]) => {
+    const c = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * c(r!) + 0.7152 * c(g!) + 0.0722 * c(b!);
+  };
+  const ratio = (a: number[], b: number[]) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  };
+  const mix = (a: number[], b: number[], p: number) => a.map((v, i) => v * p + b[i]! * (1 - p));
+  // The first definition wins, so a theme's own block goes before the light sheet it overrides.
+  const themes = { light: tokens, "OS dark": osDark + tokens, ".e-dark": dark + tokens };
+
+  it("the agent chip's name, --ink on --paper, is at least 4.5:1 in every theme", () => {
+    for (const [theme, src] of Object.entries(themes)) {
+      expect(ratio(rgb(value(src, "--ink")!), rgb(value(src, "--paper")!)), theme).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("skeleton bars in a white frame stay light (luminance above 0.75) in light, OS dark and .e-dark", () => {
+    // --white and --skel-tint are fixed: neither dark sheet redefines them.
+    for (const name of ["--white", "--skel-tint"]) {
+      expect(value(osDark, name), `OS dark ${name}`).toBeUndefined();
+      expect(value(dark, name), `.e-dark ${name}`).toBeUndefined();
+    }
+    for (const [theme, src] of Object.entries(themes)) {
+      const white = rgb(value(src, "--white")!);
+      const tint = rgb(value(src, "--skel-tint")!);
+      for (const p of [0.94, 0.86]) expect(lum(mix(white, tint, p)), `${theme} ${p}`).toBeGreaterThan(0.75);
+    }
+  });
+
+  it("a dark app's frame keeps its own dark greys: the bars sit near its ground, not on white", () => {
+    const tint = rgb(value(tokens, "--skel-tint")!);
+    for (const p of [0.94, 0.86]) expect(lum(mix([26, 26, 26], tint, p))).toBeLessThan(0.1);
   });
 });

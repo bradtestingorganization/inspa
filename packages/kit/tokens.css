@@ -70,6 +70,9 @@
      resting ring under the comet; measurements and the padding they show; the fixed set of teammate colours, one per
      person in the room (cursor, their selection, their avatar), in the master doc's order. */
   --spark-rest: rgba(190, 24, 93, 0.1);
+  /* Skeleton bars (.k-skel) mix the frame's own ground a little toward this fixed warm mid grey: lighter grounds go a
+     shade darker, a dark app's ground a shade lighter. Fixed in both themes: it is drawn in the user's app. */
+  --skel-tint: #8a8578;
   --measure: #e2366f;
   --measure-soft: rgba(226, 54, 111, 0.14);
   --person-1: #0e9f6e;
