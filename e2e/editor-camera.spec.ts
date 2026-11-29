@@ -462,8 +462,21 @@ test.describe("the ground follows Settings › Appearance", () => {
 
 test("frame timing: no main-thread task over 50 ms during a pan and zoom over the demo's frames", async ({ page }) => {
   await open(page);
+  // Fit is under 40%, where frames are snapshots or blocks (SH-3, #407): at 100% the demo's three frames are live.
+  await page.keyboard.press("Control+0");
   // The live frames loaded and the page quiet first: the demo app's own start is not the camera's.
   await expect(page.locator("iframe.ed-app[data-loaded]")).toHaveCount(3, { timeout: 30_000 });
+  // A live frame never takes the pointer: a wheel or a pinch over one reaches the canvas, not the app inside.
+  const over = await page.evaluate(() => {
+    const [x, y] = [innerWidth / 2, innerHeight / 2];
+    const app = Array.from(document.querySelectorAll("iframe.ed-app[data-loaded]")).find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom;
+    });
+    const hit = document.elementFromPoint(x, y);
+    return { overLiveFrame: !!app, hitIframe: hit?.tagName === "IFRAME", hitCanvas: !!hit?.closest('[data-testid="editor-canvas"]') };
+  });
+  expect(over).toEqual({ overLiveFrame: true, hitIframe: false, hitCanvas: true });
   await page.waitForTimeout(800);
   expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask")), "this browser reports long tasks").toBe(true);
   // Each long task with whose it is: "self" is the editor's own document, a "-descendant" one the app in a frame.
