@@ -203,6 +203,20 @@ describe("buildNextApp", () => {
     expect(readFileSync(path.join(root, "next.config.ts"), "utf8")).toBe(text);
   });
 
+  it("keeps a default import of an ESM-only wrapper working in a CommonJS next.config.ts (what `inspa init` writes)", async () => {
+    const root = nextProject(
+      {
+        name: "next.config.ts",
+        text: 'import type { NextConfig } from "next";\nimport withWrapper from "esm-wrapper";\n\nconst nextConfig: NextConfig = { reactStrictMode: true };\n\nexport default withWrapper(nextConfig);\n',
+      },
+      {
+        "node_modules/esm-wrapper/package.json": JSON.stringify({ name: "esm-wrapper", type: "module", exports: { ".": { import: "./index.js", default: "./index.js" } } }),
+        "node_modules/esm-wrapper/index.js": "export default function withWrapper(c) { return { ...c, wrapped: true }; }\n",
+      },
+    );
+    expect((await exportOf(root)).config).toMatchObject({ reactStrictMode: true, wrapped: true, output: "export" });
+  });
+
   it("transpiles next.config.mts, and a .ts in an ESM package, to ESM", async () => {
     const mts = nextProject({
       name: "next.config.mts",
