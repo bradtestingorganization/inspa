@@ -1,6 +1,6 @@
 /**
  * Integration tests for the session history API (#205): the real Inspa server, the real
- * runEdit job, core sessions and the FakeAgent, on a temp git copy of examples/invoices.
+ * runEdit job, core sessions and the FakeAgent, on a temp git copy of examples/ledgerly.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EditHistory, FakeAgent, firstJsxLine } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer, type SessionState } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -22,8 +22,8 @@ const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "pipe"
 const read = () => readFileSync(join(dir, FILE), "utf8");
 const lf = (s: string) => s.replace(/\r\n/g, "\n");
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-session-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-session-api-");
 
 beforeEach(() => {
   dir = invoicesRepo();

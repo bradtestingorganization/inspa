@@ -10,7 +10,7 @@
 import { existsSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { resolveInside } from "./agent/paths.js";
+import { resolveInside } from "@inspa/agents";
 import { loadConfig } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
 

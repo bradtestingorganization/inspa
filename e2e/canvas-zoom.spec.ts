@@ -9,7 +9,7 @@
 //     zoom and up), and a screenshot of the live screen at 200% has edges as hard as at 100%
 //     (stretched, they are about half as hard).
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";

@@ -4,7 +4,7 @@
 // click, and the choice survives a reload; the canvas bar has the same switch, showing the same choice. Panels hiding themselves in Simple is the editor lane's wiring of the
 // flags (packages/ui/src/modes), checked there.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";

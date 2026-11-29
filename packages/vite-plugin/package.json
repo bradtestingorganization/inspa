@@ -54,6 +54,7 @@
   },
   "dependencies": {
     "@babel/parser": "^8.1.0",
+    "@inspa/overlay": "0.2.0",
     "@inspa/protocol": "0.2.0",
     "magic-string": "^1.4.5"
   },

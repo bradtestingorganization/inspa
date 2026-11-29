@@ -1,5 +1,5 @@
 // Revamp guard (#953, milestone #894 rule 5 "keyboard access stays green"): the workspace used with
-// the keyboard alone, on a throwaway copy of examples/invoices with the fake agent. After the page
+// the keyboard alone, on a throwaway copy of examples/ledgerly with the fake agent. After the page
 // load nothing is clicked:
 //   1. Tab from the top of the page reaches the top bar, the sidebar, the canvas toolbar, the canvas's
 //      scroll area and then the canvas (the app iframe), in that order; every control on the way shows a focus ring.
@@ -133,6 +133,7 @@ test("the workspace by keyboard: focus order, palette, nudge and undo", async ({
       ["button", /^(Simple|Pro)$/], // the Simple and Pro switch (#31)
       ["button", /^View /], // the view menu: zoom and overlays (ui-revamp §10.1)
       ["button", "Settings"], // the top bar's gear (#524)
+      ["button", "Terminal"], // the agent's activity pane, before Share (master doc "Ask the agent", #117)
       ["button", /^Share/], // Share: Inspa Cloud review links (ui-revamp §12.12)
       ["tab", "Layers"],
       ["button", "Hide sidebar"],

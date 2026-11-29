@@ -18,10 +18,13 @@ inspa/
   README.md              what this folder is; written once on first use, never overwritten
   canvas.json            the canvas layout, readable JSON
   rules.md               house rules, plain Markdown
+  fixtures/<name>.json   recorded API fixtures (engine, #242): `{ version: 1, name, fixtures }`, credentials redacted
   drafts/
     <name>/              one draft: real code
       A.tsx  B.tsx ...   the takes; import the app's own tokens and components
       intent.md          how it came to be (below)
+      arrangement.json   a blank draft's free arrangement, readable JSON; its A.tsx is derived from it (below)
+      A.module.css       a blank draft's layout styles (A.css without CSS Modules); none with Tailwind
       shots/             a screenshot per take, for reviewers and agents
 ```
 
@@ -56,6 +59,7 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
+  - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
 
 ### Where prototypes and proposals go (#28)
@@ -69,12 +73,17 @@ From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-den
 | `.inspa/proposals/<Name>.json` (where it came from) | `inspa/drafts/<kebab>/<Name>.json`, beside the component |
 
 - A proposal name whose kebab folder is not a draft name (over 64 characters) has no draft folder and is refused. `HtmlBox` and `HTMLBox` share `html-box`; the sidecar names the component, so the second one is refused while the first exists.
-- A screen draft and a proposal cannot share a folder: a proposal whose folder a screen has is refused, and + New screen skips a slug a proposal's folder has (`invoice-list` → `invoice-list-2`).
+- A screen draft and a proposal cannot share a folder: a proposal whose folder any other draft has is refused, and + New screen skips a slug whose folder exists (`invoice-list` → `invoice-list-2`).
+- A one-letter proposal name (`A`, `B`, …) is refused: it is a take's file name, so `A` would be `inspa/drafts/a/A.tsx`, screen draft `a`'s first take.
+- A draft folder is a screen when it has an `A.tsx` and no `<Name>.json` sidecar (`screenDraftSlugs` in `packages/core/src/prototypes.ts`, `listPrototypes` in the Vite plugin), and a proposal's when it has its `<Name>.json`.
+- Discard, rename and Promote remove a proposal's folder once it is empty; a folder that still holds other files (an `intent.md`, `shots/`) stays.
+- A hand-off leaves every file under `inspa/drafts/` out of the branch; a ticked screen goes in as its page file. A promoted page can't be put in `inspa/drafts/`.
+- The app's component list and Promote's "other spots" search don't count drafts as the app's components or markup.
 - Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`.
 - Sketches sent with + New screen stay in git-ignored `.inspa/sketches/` for now: they are references, not drafts (`intent.md` `references:` takes them over in #29).
-- The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data; whether its fields move into `intent.md` front matter is decided with `intent.md` in #29.
+- The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data (decided in #29): `intent.md` is for people and the agent that builds the real thing, and Promote needs exact source positions that a hand-edited file could break. The proposal's draft gets an `intent.md` like any other draft.
 
-Where this stands: the name and folder rules above hold today (`checkFreeName` in `packages/core/src/proposals.ts`, `freePrototypeSlug` in `packages/cli/src/prototypes.ts`), so nothing made now is stuck when the files move. The files themselves are still written to `.inspa/prototypes/` and `.inspa/proposals/`: the move needs the engine half (#45: the dev routes, session tracking and hand-off) in the same landing.
+Where this stands: prototypes and proposals are written to, listed from and served from `inspa/drafts/` (#28 with the engine half, #45, in one landing). Nothing reads `.inspa/prototypes/` or `.inspa/proposals/` any more; files a project still has there from inplace are not moved for it.
 
 ### `intent.md`
 
@@ -102,20 +111,109 @@ Read and written only by `packages/core/src/draft-intent.ts` (public from `@insp
 
 - `parseIntent(text)` → `IntentRecord` (`draft`, `status`, `by`, `references`, `asked`, `takes`, `offSystem`, and `source`, the text it came from). Never throws; a missing key or section is empty.
 - `formatIntent(record)` → the text. For a parsed record it rewrites only what the record changed: keys and sections it does not know, comments, blank lines and the spacing of untouched lines come back byte for byte, so a hand-edited file survives.
-- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withStatus(record, status)`.
+- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands; refuses a summary with a lone `#`, which would read back as the note), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withOffSystem(record, item)` (adds, or replaces the token where it stands; a run of spaces in the value becomes one, since two start the note), `withStatus(record, status)`.
 - `readIntent(root, name)` (undefined when the draft has none) and `writeIntent(root, name, record)` (calls `ensureDesignWorkspace`, creates the draft folder, refuses a bad name or a record for another draft, writes through a temp file, returns the record as written). `isIntentStatus` and `pickedTake` read the status.
 
 The rules the reader follows:
 
-- Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, or `picked <A-Z>`; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
+- Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, `picked <A-Z>`, or `picked mix` when sections of several takes were mixed; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
 - `## Asked`: the prompt, in double quotes; lines after the first are set in one space.
 - `## Takes`: one line per take, `<letter>  <summary>`, then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
 - `## Off-system`: one line per proposed token, `<token>: <value>`, then two or more spaces and a note.
 - Headings match without case (`## off system` is Off-system). Anything else, other `##` sections and text before the first one included, is the team's and is kept where it is.
 
+#### Kept up to date (#29)
+
+Nobody writes `intent.md` by hand to get one: inspa records what happens to a draft through `packages/core/src/draft-record.ts` (public from `@inspa/core`). Each call reads the record, changes it with the updaters above and writes it back, synchronously; a call that changes nothing leaves the file alone, and every part a call does not change (hand edits included) comes back byte for byte.
+
+| When | Call | What changes |
+| --- | --- | --- |
+| A prompt makes a draft, or more takes of it (+ New screen, Make component, ×3 on a draft) | `recordDraftAsked(root, name, { prompt, by?, references?, takes? })` | `## Asked` is the prompt (a later ask replaces it); `by` only when there is none; `references` gains the ones given and every `http(s)://` address in the prompt; each new take gets a line, its summary `takeSummary(prompt)` unless one is given, and a take already listed keeps its line; `status: draft` unless the draft is further along. |
+| Takes are added or re-described | `recordDraftTakes(root, name, takes)` | Each take's line is added or its summary replaced; its verdict note stays unless a new one is given. |
+| A take is picked | `recordDraftPick(root, name, letter, { why?, rejected? })` | `status: picked <letter>`, that take's note `picked, <why>`. The other takes stay (drafts are kept): one with a reason in `rejected` gets `rejected: <reason>`, one with no note gets `rejected`, a note written by hand is kept. |
+| Promote moves it into the app / a hand-off carries it | `recordDraftStage(root, name, "proposal" \| "handed-off")` | The status, never moved back down the ladder (sketch, draft, picked, proposal, handed-off). A draft with no `intent.md` gets one. |
+| Proposed tokens are found in the takes (#137) | `recordOffSystem(root, name, items, { replace? })` | `## Off-system` lines added or replaced; with `replace`, tokens no longer proposed are dropped. |
+
+Helpers the callers use: `draftBy({ person, agent })` (`Maya, with Claude Code`), `gitUserName(root)` (git's `user.name`), `takeSummary(text)` (one line, at most 48 characters, cut at a word, no lone `#`), `promptReferences(prompt)`.
+
+The calls throw on bad input (a bad draft name or take letter). A caller recording beside real work catches and logs, so a broken `intent.md` never fails + New screen or Promote.
+
+Where this stands: the recorder and its tests are in (#29 part 2). Wiring it into + New screen (`packages/cli/src/prototypes.ts`), Make component and Promote (`packages/core/src/proposals.ts`), takes and picks (#138) and the hand-off (engine) waits for the move to `inspa/drafts/` (#28, PR #118): until then a draft's code is still in `.inspa/`, and the hand-off on `main` does not yet leave `inspa/drafts/` out, so an `intent.md` written now would travel into hand-off branches.
+
+### Takes (#138)
+
+One take model for every drafts caller (screen takes, flow-level options, the canvas): `packages/core/src/draft-takes.ts`, public from `@inspa/core`. A take's letter is one capital letter, A to Z (`TAKE_LETTERS`, `isTakeLetter`). Draft `<name>` has take `L` when any of these holds:
+
+- `inspa/drafts/<name>/L.tsx` is a file: a screen take (+ New screen writes `A.tsx`; more takes, ×3 on a screen draft, write `B.tsx`, `C.tsx` beside it; `takeFile(name, L)`);
+- `inspa/drafts/<name>/L/` is a folder: a flow take, the files a ×3 option changed (below);
+- `intent.md` has a `## Takes` line for `L`, so a take whose files were deleted by hand keeps its letter while the record names it.
+
+`draftTakes(root, name)` lists them. A new take gets the **first free letter**, one no take has by any of the three rules (`nextTakeLetter`, `nextTakeLetters(root, name, n)`, and `freeTakeLetters(taken, n)` for a caller that already holds the set). A letter is reused only once nothing names it: A.tsx and C.tsx with no B anywhere give B; the same with `B` still in `intent.md` gives D. When fewer than `n` letters are free they throw `DraftTakeError` (`full`) before anything is written.
+
+`pickTake(root, name, L, { why?, rejected? })` picks a take that is on disk (`L.tsx` or `L/`; otherwise `DraftTakeError` `no-take`, nothing written): every take on disk with no `## Takes` line gets one, then `recordDraftPick` (above) writes the pick, so `status: picked L` and the others `rejected`, as on the MODE-Drafts board. No take's files are touched. `draftPick(root, name)` reads the picked letter back for the canvas.
+
+### Flow-level options (#232)
+
+From the master doc's P1-2 (Designer panel › PANEL-Actions; gate test 7) and C06 ("the others stay as drafts marked rejected, with the reason in intent.md"). When a designer runs ×3 on a whole flow and picks one option, or mixes sections of several ("header from A, table from B"), the options that lost are kept as takes of one draft. Engine runs the options and merges the winner (`variants.ts`, `combineVariants`); it then calls one function, `keepRejectedOptions` (`packages/core/src/draft-options.ts`, public from `@inspa/core`):
+
+```ts
+await keepRejectedOptions(root, {
+  name: "onboarding",                       // the draft: inspa/drafts/onboarding/
+  prompt: "Make onboarding calmer",         // ## Asked
+  options: [                                // one per option, as engine has them after the run
+    { letter: "a", direction: { name: "Stat-first", changes: ["two cards"] }, baseCommit, branch: "inspa/onboarding-a" },
+    { letter: "b", direction: "Big preview", baseCommit, branch: "inspa/onboarding-b" },
+    { letter: "c", direction: "Split layout", baseCommit, branch: "inspa/onboarding-c", why: "weak on phone" },
+  ],
+  picked: "b",                              // or { mixed: [{ letter: "a", section: "header" }, { letter: "b", section: "table" }] }
+  why: "3 votes to 1",                      // optional
+}); // -> { dir, takes: [{ option, letter, verdict, files }], intent }
+```
+
+```
+inspa/drafts/onboarding/
+  A/src/flow/Welcome.tsx  A/src/flow/Plan.tsx ...   a rejected take: the files that option changed, at their repo paths
+  C/src/flow/Welcome.tsx  ...
+  intent.md
+```
+
+- A single pick keeps every other option; a mix keeps each option none of whose sections were used. The picked options' files are not copied (they are in the session).
+- A take is the files its option changed (`git diff --name-only --relative base..branch`, deletions and anything under `inspa/` or `.inspa/` left out), read from the branch with `git show`, so a 4-screen flow's rejected take is 4 files in one take folder. Paths are relative to `root`, which may sit below the repository's top. Branches and worktrees are left alone: cleanup stays engine's.
+- Relative imports are re-pointed (`repointImports`, `proposals.ts`) so they still resolve from the take folder, except an import of another file the same take holds, which keeps pointing at the take's copy (Welcome's `./Plan` is the rejected Plan, not the app's). The kept files pass `checkDraftImports`.
+- `intent.md`, through `draft-intent.ts`: `## Asked` is the prompt (the latest run's); one `## Takes` line per option, its direction as the summary and `rejected` (or `rejected: <option's why>`) or the pick: `picked, <why>` for a single pick, `picked: header from A, table from B` (then `, <why>`) on each take a mix used. `status:` is `picked <letter>` or `picked mix`; an earlier run's pick loses its note.
+- Running it again for the same draft adds takes and never drops earlier ones: an option whose letter the draft already has (any take, as Takes above counts them: `L.tsx`, `L/` or an `intent.md` line) gets the first free letter, so a second ×3 lands as D, E, F, and a ×3 on a draft with screen takes A.tsx B.tsx C.tsx lands as D, E, F too.
+- Every git read happens before anything is written: a missing branch writes nothing.
+- Hand-offs must leave these takes out (they are unpromoted drafts). Today the session hand-off (`packages/core/src/session/handoff.ts`, engine) leaves out `.inspa/prototypes/` and `.inspa/proposals/` but not `inspa/drafts/`; that filter lands with the engine half of #28 (#45).
+
 ### `shots/`
 
-A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files yet; whoever first writes them (#28, #29) records the naming here.
+A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files; #305 does (`packages/core/src/draft-shots.ts`):
+
+- Take `A` (`A.tsx`) is shot to `shots/A.png`, take `B` to `shots/B.png`, and so on, at desktop width (1280 by 800, the whole page). A phone frame, when a draft has one, goes to `shots/A@phone.png`. `draftShotPath(name, letter, size?)` gives the root-relative path (named so beside the session's `shotPath`).
+- A shot is stale when it is missing or older than its take's file (`staleShots(root, name)`). Only stale takes are shot.
+- Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`), and `POST /api/prototypes` is to call `afterPrototypeRun(root, slug, status, shots)` once its run is over, which queues it only for a run that finished (`done`) on a server that takes screenshots (the call in `edit-api.ts` is engine's, asked for on their ticket). A job that fails, even in its `takeUrl`, never stops the jobs queued after it. Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
+- `shots/` is part of the draft, so a hand-off leaves it out with the rest of an unpromoted draft.
+
+### Blank drafts (#217)
+
+From the master doc's PANEL-Actions board (P0-7, gate test 5: six library components dragged into an empty draft become on-system flex/grid code with 0 off-token values). A designer drops components anywhere in an empty draft; `inferDraftLayout(placements, spacingTokens)` (`packages/core/src/draft-layout.ts`, public from `@inspa/core`) turns that free arrangement into a layout tree. It is pure; writing the draft's code from the tree is part 2.
+
+- A `DraftPlacement` is `{ id, component, importPath, props?, x, y, width, height }`, in px from the draft's top-left corner. The tree's nodes are `flex` (`direction` row or column, `gap`, `padding?`, `align`, `justify`, `children`), `grid` (`columns`, `gap`, `padding?`, `children` row-major) and `item` (`placement`).
+- Placements split recursively: into bands stacked top to bottom (a column) where their vertical extents don't overlap, else into bands side by side (a row) where their horizontal extents don't overlap.
+- Equal-sized items (within 2px or 5%) in 2+ rows and 2+ columns become a `grid`, at any depth: a heading above 2×3 tiles is a column of [heading, grid], and a sidebar beside 2×2 tiles is a row of [sidebar, grid].
+- Boxes that overlap so that neither split separates them are stacked in reading order (top-left first, ties by id) in a column with no gap. Nothing is dropped.
+- A gap is the median space between neighbours; the root's padding is the content's inset from the draft's corner (the smaller of left and top). Each snaps to the nearest spacing token through `nearestSpaceToken` (`--space-*`, `--spacing-*`, …; the same reader Wrap uses), so the tree holds token names (`--space-4`), never px. For a Tailwind project, pass its scale as tokens (`tailwindTokens(theme)`, `--spacing-4: 16px`).
+- A space with no token to snap to is left out of the tree and listed in `offToken` (`{ path, property, px }`, `path` being child indexes from the root). It is empty whenever the project has any spacing scale. Spaces of 0.5px or less are no gap at all.
+- `align` is the cross-axis edge the children share (start, then centre, then end; start otherwise). `justify` is always `start`: the gaps carry the spacing.
+- Deterministic: the same placements, in any order, give the same tree.
+
+Part 2 (#222) writes the tree as the draft's code (`packages/core/src/draft-blank.ts`, public from `@inspa/core`):
+
+- `createBlankDraft(root, name)`: a new draft folder with `A.tsx` rendering an empty layout, an empty `arrangement.json`, and `intent.md` (`status: sketch`, `## Asked` "blank canvas"). Refuses a bad name and a folder that already has files.
+- `writeBlankDraft(root, name, placements)`: stores the placements as `arrangement.json` (`{ "placements": [...] }`, the `DraftPlacement`s as given) and rewrites `A.tsx` from them through `inferDraftLayout` and `blankDraftSource`. Everything is worked out first, so a component whose module can't be found writes nothing; then the stylesheet, `A.tsx` and `arrangement.json` are each written atomically. `readBlankArrangement(root, name)` reads the arrangement back, so a later edit re-derives the code from it.
+- `blankDraftSource(root, tree, { name?, styling? })` → `{ styling, code, cssFile?, css? }`: one default-exported component (`welcome` → `WelcomeDraft`), one import line per module sorted by path, each component imported from its real module relative to the draft file: the nearest components `index.*` that exports it, else its own file. `importPath` is resolved as the app would (a tsconfig alias, a path from the root); a package is kept as written. Props become JSX attributes (`children` text goes between the tags). Two components with one name get `Card as Card2`.
+- Styling (`blankDraftStyling(root)`): `tailwind` when the project uses Tailwind (`flex flex-col gap-6 p-6 items-start`, `grid grid-cols-3 gap-4`; the layout snaps to the Tailwind spacing scale, so every space is a class); else `css-modules` (Vite, Next.js, Create React App, or a `*.module.css` in the project) with a co-located `A.module.css`; else plain `A.css` with `inspa-draft-<name>__*` classes. Stylesheets use `var(--space-*)` only. No inline styles, no px, no colours.
+- The result passes `checkDraftImports` with no findings and the design check (`checkDiff`) with 0 off-token values (`draft-blank.test.ts`, a Tailwind and a CSS-variables fixture).
 
 ## The ladder
 

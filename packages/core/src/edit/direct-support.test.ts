@@ -130,7 +130,7 @@ describe("directWriteSupport (#1493)", () => {
 });
 
 describe("directWriteSupport on the Invoices demo (#1493)", () => {
-  const demo = fileURLToPath(new URL("../../../../examples/invoices/", import.meta.url));
+  const demo = fileURLToPath(new URL("../../../../examples/ledgerly/", import.meta.url));
   const support = async (file: string, open: string) => directWriteSupport(demo, at(file, await readFile(join(demo, file), "utf8"), open), { tailwind: false });
 
   it("the page title, a class of its own with its own rule, is direct", async () => {

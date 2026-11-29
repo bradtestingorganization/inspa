@@ -4,7 +4,9 @@ import { CursorAgent } from "./cursor.js";
 import { FAKE_LOCATE_MODES, FakeAgent, type FakeLocate } from "./fake.js";
 import { OpenAIAgent } from "./openai.js";
 import type { AgentAdapter } from "./types.js";
+import type { AgentProviderConfig, ProviderConfigError } from "@inspa/agents";
 import { DEFAULT_MODEL, resolveAgentSettings, type ModelRole } from "../settings.js";
+import { readAgentProvider } from "../user-settings.js";
 
 export const AGENT_NAMES = ["claude", "fake", "openai", "cursor"] as const;
 export type AgentName = (typeof AGENT_NAMES)[number];
@@ -38,14 +40,20 @@ export function getAgent(name: string | undefined = process.env.INSPA_AGENT, opt
   const key = (name ?? "").trim().toLowerCase() || "claude";
   // #524: `default` (or nothing) = the provider's own default, so no model is passed on.
   const model = opts.model && opts.model !== DEFAULT_MODEL ? opts.model : undefined;
+  // #241: the cloud provider; each adapter applies only the one it serves (provider.ts `providerFor`).
+  const provider = { ...(opts.provider ? { provider: opts.provider } : {}), ...(opts.providerError ? { providerError: opts.providerError } : {}) };
   switch (key) {
     case "claude":
       // #1371: the warm agent is opt-in (`INSPA_WARM_AGENT=1`) until it has been trialled on real edits;
       // without it every edit runs cold, as before.
-      return new ClaudeAgent({ ...(model ? { model } : {}), ...(opts.warm && process.env.INSPA_WARM_AGENT === "1" ? { warm: true } : {}) });
+      return new ClaudeAgent({
+        ...(model ? { model } : {}),
+        ...(opts.warm && process.env.INSPA_WARM_AGENT === "1" ? { warm: true } : {}),
+        ...provider,
+      });
     case "openai":
       // `default` is mapped to Codex's own default by `openaiModelId`; INSPA_MODEL is the fallback (#530).
-      return new OpenAIAgent({ model: opts.model ?? process.env.INSPA_MODEL });
+      return new OpenAIAgent({ model: opts.model ?? process.env.INSPA_MODEL, ...provider });
     case "cursor":
       // `default` is mapped to Cursor's own default by `cursorModelId` (#597).
       return new CursorAgent({ model: opts.model ?? process.env.INSPA_MODEL });
@@ -64,17 +72,26 @@ export interface GetAgentOptions {
    * folder (Claude only; the others ignore it). `getAgentFor` sets it for the `edit` role.
    */
   warm?: boolean;
+  /** The cloud the model calls go through (#241): Bedrock or Vertex for Claude, Azure OpenAI for Codex. */
+  provider?: AgentProviderConfig;
+  /** The saved provider can't be used (#241): the agent's runs fail with its plain fix. */
+  providerError?: ProviderConfigError;
 }
 
 /**
  * The agent for one kind of run (#524), from `.inspa/settings.json` under `root` and the env
- * (`INSPA_AGENT`, `INSPA_MODEL`, `INSPA_OPTIONS_MODEL`, `INSPA_PLAN_MODEL`). Read on every
- * call, so a settings change applies to the next run without a restart.
+ * (`INSPA_AGENT`, `INSPA_MODEL`, `INSPA_OPTIONS_MODEL`, `INSPA_PLAN_MODEL`), and the cloud provider
+ * from the user settings file (#241, user-settings.ts). Read on every call, so a settings change
+ * applies to the next run without a restart.
  */
 export function getAgentFor(root: string, role: ModelRole, env: NodeJS.ProcessEnv = process.env): AgentAdapter {
   const s = resolveAgentSettings(root, env);
+  const name = (s.provider ?? "").trim().toLowerCase();
+  // #241: only the adapters a provider can serve read the user settings file; the fake agent never does.
+  const p = name === "claude" || name === "openai" ? readAgentProvider({ env }) : undefined;
+  const provider = p ? (p.ok ? { provider: p.provider } : { providerError: p.error }) : {};
   // #1371: only single edits use the warm agent; options and plans run cold.
-  return getAgent(s.provider, { model: s[role], ...(role === "edit" ? { warm: true } : {}) });
+  return getAgent(s.provider, { model: s[role], ...(role === "edit" ? { warm: true } : {}), ...provider });
 }
 
 function fakeOptions(): { delayMs?: number; holdFile?: string; failFile?: string; locate?: FakeLocate } {

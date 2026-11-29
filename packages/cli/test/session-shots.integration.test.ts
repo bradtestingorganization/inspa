@@ -2,7 +2,7 @@
  * Visual compare (#214): the real server screenshots the app before and after each
  * prompt step (fake screenshotter), lists them at `GET /api/session/shots`, serves the
  * PNGs, and says why when there is no screenshot browser. FakeAgent on a temp git copy
- * of examples/invoices.
+ * of examples/ledgerly.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BEFORE_TOO_LATE, FakeAgent, firstJsxLine, SCREENSHOT_BROWSER_FIX, shotsDir, type Screenshotter, type StepShooter } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -22,8 +22,8 @@ let server: InspaServer | undefined;
 let line: number;
 const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "pipe" }).toString();
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-shots-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-shots-api-");
 
 beforeEach(() => {
   dir = invoicesRepo();

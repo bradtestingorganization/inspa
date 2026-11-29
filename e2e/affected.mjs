@@ -39,7 +39,7 @@ const DEFAULTS = {
     "packages/core/**",
     "packages/cli/**",
     "packages/vite-plugin/**",
-    "examples/invoices/**",
+    "examples/ledgerly/**",
     "e2e/helpers.ts",
     "e2e/tsconfig.json",
     "e2e/affected.mjs",

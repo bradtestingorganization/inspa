@@ -15,9 +15,9 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py comment 12 "took items 1-2"
   python3 tools/board.py pr-open 12 --title "..." --body "..." --part
   python3 tools/board.py pr-list --lane engine
-  python3 tools/board.py pr-wait 40                   # waits for CI on the PR's head
+  python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
   python3 tools/board.py pr-approve 40                # QA: label qa-approved, merge when green
-  python3 tools/board.py pr-merge 40                  # merge if every required check is green (enqueue when main needs a merge queue)
+  python3 tools/board.py pr-merge 40                  # merge if every check run is green (enqueue when main needs a merge queue)
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
@@ -44,8 +44,14 @@ LANES = ["platform", "engine", "editor", "kit", "drafts"]
 HOLDS = {"blocked", "needs-human", "parked", "epic"}
 PRIO = {"P1": 1, "P2": 2, "P3": 3}
 WIP_LIMIT = 6  # open PRs per lane before claims stop (two slots can run in one lane)
+# The CI verdict (#265) covers every check run on the head, not only these: any run that concluded red makes it RED,
+# any still queued or running makes it PENDING. These must also be there and succeed, so a head whose ci workflow has
+# not started yet, or whose e2e shards are not created yet, is PENDING rather than GREEN. They are the ci jobs that
+# run on every PR and merge group; `desktop` (skipped on merge groups) and any other run count when present.
 # `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded (e2e/perf-budgets.json).
-REQUIRED_CHECKS = ["check", "perf"]
+REQUIRED_CHECKS = ["check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)"]
+WAITING = {None, "missing", "queued", "in_progress", "pending", "requested", "waiting"}
+PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes when skipped or neutral too
 FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
 LOCK_MINUTES = 75
 
@@ -103,8 +109,15 @@ def prio_of(item) -> int:
 
 
 def issues(state="open", labels="") -> list:
+    # Every page (#308): the endpoint mixes in PRs, so stop on the raw page length, not the filtered one.
+    out = []
     q = f"issues?state={state}&per_page=100" + (f"&labels={labels}" if labels else "")
-    return [i for i in gh("GET", R(q)) if "pull_request" not in i]
+    for page in range(1, 51):
+        got = gh("GET", R(f"{q}&page={page}")) or []
+        out += [i for i in got if "pull_request" not in i]
+        if len(got) < 100:
+            break
+    return out
 
 
 def prs(state="open") -> list:
@@ -144,8 +157,21 @@ def now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
+def deps_of(body: str | None) -> list[int]:
+    """Numbers named by `Depends on #A`, `Depends on #A, #B and #C` (#308); a later `see PR #307` is not one."""
+    out = []
+    for run in re.findall(r"depends on\s+(#\d+(?:\s*(?:,|&|\band\b)\s*#\d+)*)", body or "", re.IGNORECASE):
+        out += [int(n) for n in re.findall(r"#(\d+)", run) if int(n) not in out]
+    return out
+
+
 def deps_open(i, open_numbers: set[int]) -> list[int]:
-    return [int(n) for n in re.findall(r"[Dd]epends on #(\d+)", i.get("body") or "") if int(n) in open_numbers]
+    return [n for n in deps_of(i.get("body")) if n in open_numbers]
+
+
+def is_open_issue(n: int) -> bool:
+    i = gh("GET", R(f"issues/{n}"), ok404=True)
+    return bool(i and i.get("state") == "open" and "pull_request" not in i)
 
 
 def claimable(lane: str | None) -> list:
@@ -213,6 +239,10 @@ def cmd_claim(a):
         i = gh("GET", R(f"issues/{a.number}"))
         if "todo" not in labels_of(i) or labels_of(i) & HOLDS:
             print("NOTHING_TO_CLAIM")
+            return
+        blocking = [n for n in deps_of(i.get("body")) if is_open_issue(n)]
+        if blocking:  # checked before try_claim, which posts a claim comment
+            print(f"BLOCKED: #{i['number']} depends on {', '.join(f'#{n}' for n in blocking)} (open)\nNOTHING_TO_CLAIM")
             return
         cands = [i]
     else:
@@ -285,11 +315,26 @@ def checks_of(sha: str) -> dict:
     return {k: v[0] for k, v in out.items()}
 
 
+def verdict(c: dict) -> tuple[str, dict]:
+    """GREEN, RED or PENDING for a head's check runs ({name: state}, from checks_of), with the runs that are not green.
+    RED as soon as any run concluded red (failure, cancelled, timed_out, ...), even while others are still queued:
+    that head cannot go green without a rerun or a new push. Else PENDING while any run is queued or running, or a
+    required one is missing. GREEN only when every run passed and every required one succeeded."""
+    bad = {}
+    for k in sorted(set(c) | set(REQUIRED_CHECKS)):
+        v = c.get(k) or "missing"
+        if v != "success" and (k in REQUIRED_CHECKS or v not in PASSED):
+            bad[k] = v
+    if any(v not in WAITING for v in bad.values()):
+        return "RED", bad
+    return ("PENDING" if bad else "GREEN"), bad
+
+
 def summarize(pr) -> str:
-    c = checks_of(pr["head"]["sha"])
+    state, bad = verdict(checks_of(pr["head"]["sha"]))
     tags = sorted(labels_of(pr))
-    req = ", ".join(f"{k}={c.get(k, 'missing')}" for k in REQUIRED_CHECKS)
-    return f"#{pr['number']} lane:{lane_of(pr)} [{', '.join(tags)}] {req} :: {pr['title']} ({pr['head']['ref']})"
+    why = f" ({', '.join(f'{k}={v}' for k, v in bad.items())})" if bad else ""
+    return f"#{pr['number']} lane:{lane_of(pr)} [{', '.join(tags)}] ci={state}{why} :: {pr['title']} ({pr['head']['ref']})"
 
 
 def cmd_pr_list(a):
@@ -302,19 +347,16 @@ def wait_checks(n: int, minutes: int) -> dict:
     while True:
         pr = gh("GET", R(f"pulls/{n}"))
         c = checks_of(pr["head"]["sha"])
-        pending = [k for k in REQUIRED_CHECKS if c.get(k) in (None, "queued", "in_progress", "pending")]
-        if not pending or time.time() > deadline:
+        if verdict(c)[0] != "PENDING" or time.time() > deadline:
             return c
         time.sleep(30)
 
 
 def cmd_pr_wait(a):
     c = wait_checks(a.number, a.minutes)
-    for k, v in sorted(c.items()):
-        print(f"{k}: {v}")
-    req = [c.get(k) for k in REQUIRED_CHECKS]
-    waiting = (None, "queued", "in_progress", "pending")
-    print("GREEN" if all(v == "success" for v in req) else ("RED" if any(v != "success" and v not in waiting for v in req) else "PENDING"))
+    for k in sorted(set(c) | set(REQUIRED_CHECKS)):
+        print(f"{k}: {c.get(k) or 'missing'}")
+    print(verdict(c)[0])
 
 
 def cmd_pr_approve(a):
@@ -338,9 +380,8 @@ def cmd_pr_merge(a):
         print("NEEDS_QA: P1/P2 PRs merge only after board.py pr-approve")
         return
     c = wait_checks(a.number, getattr(a, "minutes", 30))
-    bad = {k: c.get(k) for k in REQUIRED_CHECKS if c.get(k) != "success"}
-    if bad:
-        state = "RED" if any(v in ("failure", "cancelled", "timed_out") for v in bad.values()) else "PENDING"
+    state, bad = verdict(c)
+    if state != "GREEN":
         print(f"{state}: {bad}")
         return
     base = pr["base"]["ref"]

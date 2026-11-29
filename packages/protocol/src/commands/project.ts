@@ -2,6 +2,7 @@
  * Commands: the project's own settings, the files the editor keeps beside the code (cli `routes/settings.ts`,
  * `routes/controls.ts`, `routes/recipes.ts`, `routes/workspace.ts`, `routes/app-routes.ts`):
  *  - agent settings in `.inspa/settings.json` (core `settings.ts`),
+ *  - the agent provider (Bedrock, Vertex, Azure OpenAI) in the per-user settings file (core `user-settings.ts`),
  *  - the House rules in `inspa/rules.md` or `.inspa/rules.md` and the designer controls in `.inspa/controls.json`,
  *  - the team's prompt recipes in `inspa.config.json`,
  *  - the canvas layout in `.inspa/workspace.json` (core `workspace.ts`),
@@ -19,12 +20,17 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { AskFirstRulesSchema } from "./runs.js";
+import { GuestSettingsSchema } from "./guests.js";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Agent settings
 
-/** Core `PROVIDERS`. */
-export const AgentProviderSchema = z.enum(["claude", "openai", "fake"]);
+/**
+ * Core `PROVIDERS`: which agent runs the edits. (Named `AgentProviderSchema` until #241, which gave that name to
+ * the cloud provider below.)
+ */
+export const AgentNameSchema = z.enum(["claude", "openai", "fake"]);
 
 /** Core `MODEL_ID`: `default`, `sonnet`, `claude-sonnet-5`. */
 export const ModelIdSchema = z.string().regex(/^[A-Za-z0-9][\w.:@/-]{0,99}$/);
@@ -32,7 +38,7 @@ export const ModelIdSchema = z.string().regex(/^[A-Za-z0-9][\w.:@/-]{0,99}$/);
 /** `.inspa/settings.json` (core `AgentSettings`). A field left out is the provider's default. */
 export const AgentSettingsSchema = z.object({
   schemaVersion: z.literal(1),
-  provider: AgentProviderSchema.optional(),
+  provider: AgentNameSchema.optional(),
   model: ModelIdSchema.optional(),
   optionsModel: ModelIdSchema.optional(),
   planModel: ModelIdSchema.optional(),
@@ -60,7 +66,7 @@ export const ResolvedAgentSettingsSchema = z.object({
 
 /** One provider and its model list (core `ProviderInfo`). */
 export const ProviderInfoSchema = z.object({
-  id: AgentProviderSchema,
+  id: AgentNameSchema,
   label: z.string(),
   /** False: shown greyed, it can't be picked. */
   available: z.boolean(),
@@ -94,12 +100,69 @@ export const putSettingsCommand = defineCommand({
   path: "/api/settings",
   summary: "Merge fields into the agent settings and save them; `\"\"` or `null` resets one. 400 an unknown provider or a bad model id.",
   request: z.object({
-    provider: z.union([AgentProviderSchema, reset]).optional(),
+    provider: z.union([AgentNameSchema, reset]).optional(),
     model: z.union([ModelIdSchema, reset]).optional(),
     optionsModel: z.union([ModelIdSchema, reset]).optional(),
     planModel: z.union([ModelIdSchema, reset]).optional(),
   }),
   response: AgentSettingsReplySchema,
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Agent provider (#241): the cloud the agents' model calls go through
+
+/** Core provider.ts `FIELD_RULES`. */
+const RegionSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/);
+
+/**
+ * Core `AgentProviderConfig`. `anthropic` is each agent's own login (Claude Code, Codex). Bedrock and Vertex serve the
+ * Claude agent, Azure OpenAI the Codex agent; the other agent keeps its own login. Azure's key is never sent or
+ * stored: Codex reads it from the environment variable `apiKeyEnv` names (default `AZURE_OPENAI_API_KEY`).
+ */
+export const AgentProviderSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("anthropic") }),
+  z.object({ kind: z.literal("bedrock"), region: RegionSchema, profile: z.string().regex(/^[\w.@+-]{1,64}$/).optional() }),
+  z.object({ kind: z.literal("vertex"), projectId: z.string().regex(/^[a-z0-9][a-z0-9.:-]{1,62}[a-z0-9]$/), region: RegionSchema }),
+  z.object({
+    kind: z.literal("azure-openai"),
+    /** `https://<resource>.openai.azure.com`, with no user, query or fragment. */
+    endpoint: z.url({ protocol: /^https$/ }),
+    deployment: z.string().regex(/^[\w.-]{1,64}$/),
+    apiVersion: z.string().regex(/^[\w.-]{1,40}$/).optional(),
+    apiKeyEnv: z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/).optional(),
+  }),
+]);
+export type AgentProvider = z.infer<typeof AgentProviderSchema>;
+
+export const AgentProviderReplySchema = z.object({
+  /** The saved provider (`anthropic` when none is saved); null when the saved one can't be used. */
+  provider: AgentProviderSchema.nullable(),
+  /** One line naming it for sign-in status: `Amazon Bedrock (eu-west-1)`. */
+  label: z.string().nullable(),
+  /** Why the saved provider can't be used, and the one thing to do about it. */
+  problem: z.object({ message: z.string(), fix: z.string() }).nullable(),
+  /** The per-user settings file it is saved in (never inside the project). */
+  file: z.string(),
+});
+
+export const getAgentProviderCommand = defineCommand({
+  name: "project.agentProvider",
+  group: "project",
+  method: "GET",
+  path: "/api/agent-provider",
+  summary: "The cloud the agents run through (Bedrock, Vertex, Azure OpenAI, or their own login), from the user's settings.",
+  request: NoRequestSchema,
+  response: AgentProviderReplySchema,
+});
+
+export const putAgentProviderCommand = defineCommand({
+  name: "project.saveAgentProvider",
+  group: "project",
+  method: "PUT",
+  path: "/api/agent-provider",
+  summary: "Save the agent provider in the user's settings (not the project). 400 a missing or bad field, named in plain words.",
+  request: AgentProviderSchema,
+  response: AgentProviderReplySchema,
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -152,7 +215,17 @@ export const AgentControlsSchema = z.object({
   scope: AgentScopeSchema,
   /** `file:line`, at most 200. */
   locks: z.array(z.string()).max(200),
+  /** The editor holds every landed change for Keep or Discard (an old `controls.json` with only this keeps working). */
   askFirst: z.boolean(),
+  /**
+   * Visual only (#239, master doc › P0-3): every edit prompt carries the rule "classNames, styles, tokens and JSX
+   * structure only", and a step that changes logic is flagged "Behaviour change". Default true; false turns the rule off.
+   */
+  visualOnly: z.boolean(),
+  /** Ask first (#142): which runs stop for approval before they land (see `./runs.ts`). */
+  approval: AskFirstRulesSchema,
+  /** Guests in a shared session (#198, see `./guests.ts`): whether editors may prompt, and whether each run waits for the host. */
+  guests: GuestSettingsSchema,
 });
 
 export const getControlsCommand = defineCommand({
@@ -160,7 +233,7 @@ export const getControlsCommand = defineCommand({
   group: "project",
   method: "GET",
   path: "/api/controls",
-  summary: "The designer controls: the edit scope, the locked elements, and whether each change waits for Keep or Discard.",
+  summary: "The designer controls: the edit scope, the locked elements, whether each change waits for Keep or Discard, and which runs ask first.",
   request: NoRequestSchema,
   response: AgentControlsSchema,
 });
@@ -174,6 +247,11 @@ export const putControlsCommand = defineCommand({
   request: z.object({
     scope: AgentScopeSchema.optional(),
     askFirst: z.boolean().optional(),
+    visualOnly: z.boolean().optional(),
+    /** Merged one rule at a time; a rule left out keeps its saved value. */
+    approval: AskFirstRulesSchema.partial().optional(),
+    /** Merged one setting at a time, like `approval`. */
+    guests: GuestSettingsSchema.partial().optional(),
     /** Replaces every lock. */
     locks: z.array(z.string()).optional(),
     lock: LockLocationSchema.optional(),
@@ -356,6 +434,8 @@ export const appRoutesCommand = defineCommand({
 export const projectCommands = [
   getSettingsCommand,
   putSettingsCommand,
+  getAgentProviderCommand,
+  putAgentProviderCommand,
   getRulesCommand,
   putRulesCommand,
   getControlsCommand,

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { detectThemes } from "../src/overlay/theme.js";
+import { detectThemes } from "@inspa/overlay/theme";
 import { parseThemedCssTokens, tokenThemeIds } from "../../core/src/token-themes.js";
 
 const load = (css: string) => {
@@ -16,8 +16,8 @@ const load = (css: string) => {
 };
 
 describe("token themes match the Theme preview (#747, #289)", () => {
-  it("on examples/invoices", () => {
-    const css = readFileSync(path.resolve(import.meta.dirname, "../../../examples/invoices/src/tokens.css"), "utf8");
+  it("on examples/ledgerly", () => {
+    const css = readFileSync(path.resolve(import.meta.dirname, "../../../examples/ledgerly/src/tokens.css"), "utf8");
     const ids = tokenThemeIds(parseThemedCssTokens(css));
     expect(ids).toEqual(["dark"]);
     const offered = load(css).themes;

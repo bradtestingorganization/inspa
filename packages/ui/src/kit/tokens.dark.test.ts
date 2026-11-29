@@ -1,13 +1,10 @@
 // The dark theme is the master doc's (#130): Design system › Dark theme (DS-Dark, "Same rules, lights down"), the same
 // token names with every value re-mixed. Parses tokens.css itself (vitest stubs CSS imports, even ?raw), so a value
 // that drifts from DS-Dark, or a text pair that drops under DS-Dark's 5:1, fails here.
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCss, rootTokens } from "../test/css.js";
 
-// Not `new URL(...)`: in jsdom that is jsdom's URL class, which node's fileURLToPath rejects.
-const raw = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "tokens.css"), "utf8");
+const raw = readCss("tokens.css");
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The body of the first `{...}` block after `from`, with nested braces balanced. */
@@ -27,9 +24,8 @@ function declarations(body: string): Map<string, string> {
   return out;
 }
 
-const light = declarations(blockAfter(css, css.search(/^:root\s*\{/m)));
-const darkMedia = blockAfter(css, css.indexOf("@media (prefers-color-scheme: dark)"));
-const darkOnly = declarations(blockAfter(darkMedia, darkMedia.indexOf(":root")));
+const light = rootTokens("light");
+const darkOnly = rootTokens("dark");
 const dark = new Map([...light, ...darkOnly]);
 const present = declarations(blockAfter(css, css.search(/^\.ip-present\s*\{/m)));
 
@@ -57,6 +53,7 @@ const DS_DARK: Record<string, string> = {
   "--agent": "#f472b6",
   "--live": "#34d399",
   "--note": "#fb923c",
+  "--on-note": "#1c1b18",
   "--ok": "#5fcf8f",
   "--warn": "#e8a93f",
   "--danger": "#ff8a80",
@@ -114,6 +111,29 @@ describe("dark theme tokens are DS-Dark's (#130)", () => {
     for (const vars of [light, dark]) expect(contrast(vars.get("--on-sel")!, vars.get("--sel")!)).toBeGreaterThanOrEqual(4.5);
     // Why it exists: white on the lifted blue is 3.6:1.
     expect(contrast("#ffffff", dark.get("--sel")!)).toBeLessThan(4.5);
+  });
+
+  it("--on-note is text on solid note orange: #ffffff light, #1c1b18 dark, at least 4.5:1 on --note in both (#201)", () => {
+    expect(light.get("--on-note")).toBe("#ffffff");
+    expect(dark.get("--on-note")).toBe("#1c1b18");
+    for (const [theme, vars] of Object.entries({ light, dark })) {
+      expect(contrast(vars.get("--on-note")!, vars.get("--note")!), `${theme} --on-note on --note`).toBeGreaterThanOrEqual(4.5);
+    }
+    // Why it exists: white on the lifted orange is 2.3:1.
+    expect(contrast("#ffffff", dark.get("--note")!)).toBeCloseTo(2.3, 1);
+  });
+
+  it("text and icons on the editor's solid --note fills take --on-note (pins, badges; #201)", () => {
+    const rules = [
+      ["notes.css", ".ip-dnote-marker"],
+      ["viewmore.css", '.ip-note-tool[aria-pressed="true"]'],
+    ] as const;
+    for (const [file, sel] of rules) {
+      const src = readCss(file).replace(/\/\*[\s\S]*?\*\//g, "");
+      const body = [...src.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.trim() === sel)?.[2] ?? "";
+      expect(body, `${sel} paints solid --note`).toMatch(/background:\s*var\(--(ip-)?note\)/);
+      expect(body, `${sel} text`).toMatch(/(^|;)\s*color:\s*var\(--on-note\)/);
+    }
   });
 
   for (const [theme, vars] of Object.entries({ light, dark })) {

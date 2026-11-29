@@ -1,6 +1,7 @@
 /**
  * Component proposals (Ink's Scratch rule; @inspa/core's proposals.ts): a component that doesn't
- * exist yet lives in `.inspa/proposals/<Name>.tsx`, out of the app's source until it is promoted.
+ * exist yet is a draft (#28), `inspa/drafts/<kebab-name>/<Name>.tsx` (`StatCardDense` is in
+ * `stat-card-dense/`), out of the app's source until it is promoted.
  *
  * The plugin serves its sheet at the hidden dev-only page `/__inspa/proposal/<Name>`, next to
  * prototype screens (./prototype.ts) and on the same terms: the app's own dev server renders it, the
@@ -14,9 +15,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { IMPORT_REACT, importBare, importModOrEmpty, importWrapperOrNone, moduleCode } from "./codegen.js";
+import { DRAFTS_DIR, isPrototypeSlug } from "./prototype.js";
 
-/** Folder (root-relative) the proposal modules live in. */
-export const PROPOSALS_DIR = ".inspa/proposals";
 /** The proposal's sheet: `/__inspa/proposal/<Name>`. */
 export const PROPOSAL_PATH = "/__inspa/proposal";
 /** Module the sheet loads (`?name=…`). */
@@ -29,8 +29,25 @@ export function isProposalName(name: string | null | undefined): name is string 
   return typeof name === "string" && NAME.test(name);
 }
 
-export function proposalModuleFile(name: string): string {
-  return `${PROPOSALS_DIR}/${name}.tsx`;
+/**
+ * The draft folder of proposal `name`: kebab case, `StatCardDense` → `stat-card-dense`, `HTMLBox` →
+ * `html-box`. Undefined when `name` is not a proposal name or the folder would not be a draft name
+ * (over 64 characters). The same rule as @inspa/core's `proposalDraftName`, which the plugin can't
+ * import (test/drafts-rules.test.ts pins the two together).
+ */
+export function proposalFolder(name: string): string | undefined {
+  if (!isProposalName(name)) return undefined;
+  const kebab = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
+    .toLowerCase();
+  return isPrototypeSlug(kebab) ? kebab : undefined;
+}
+
+/** Root-relative module of proposal `name`, `inspa/drafts/<kebab>/<Name>.tsx`, or undefined when it has no draft folder. */
+export function proposalModuleFile(name: string): string | undefined {
+  const folder = proposalFolder(name);
+  return folder && `${DRAFTS_DIR}/${folder}/${name}.tsx`;
 }
 
 /** The name in `/__inspa/proposal/<Name>` (or with a trailing `/`), or null for any other path. */
@@ -40,7 +57,8 @@ export function proposalNameFromPath(pathname: string): string | null {
 }
 
 export function proposalExists(root: string, name: string): boolean {
-  return isProposalName(name) && existsSync(path.join(root, proposalModuleFile(name)));
+  const file = proposalModuleFile(name);
+  return file !== undefined && existsSync(path.join(root, file));
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -78,7 +96,7 @@ export function proposalModuleSource(info: ProposalModuleInfo): string {
     importModOrEmpty(info.file && `/${info.file}`),
     importWrapperOrNone(info.wrapper && `/${info.wrapper}`),
   ];
-  const missing = info.file ? `${info.file} has no component named ${info.name}.` : `No proposal named "${info.name}" in ${PROPOSALS_DIR}.`;
+  const missing = info.file ? `${info.file} has no component named ${info.name}.` : `No proposal named "${info.name}" in ${DRAFTS_DIR}.`;
   const body = moduleCode`
     const h = React.createElement;
     const NAME = ${JSON.stringify(info.name)};

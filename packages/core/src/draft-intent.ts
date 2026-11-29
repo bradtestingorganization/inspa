@@ -22,7 +22,8 @@
  *
  * This is the file's only reader ({@link parseIntent}, {@link readIntent}) and writer
  * ({@link formatIntent}, {@link writeIntent}); callers change a record with the small updaters
- * ({@link withTake}, {@link withPick}, {@link withReference}, {@link withStatus}).
+ * ({@link withTake}, {@link withPick}, {@link withReference}, {@link withOffSystem}, {@link withStatus}).
+ * `draft-record.ts` calls them for what happens to a draft (asked, takes, a pick, a promotion).
  *
  * People edit this file by hand, so a parsed record keeps the text it came from (`source`) and
  * {@link formatIntent} rewrites only what the record changed: front-matter keys and sections it
@@ -72,14 +73,19 @@ export interface IntentRecord {
 }
 
 const TAKE_LETTER = /^[A-Z]$/;
+/** A `#` with a space or the line's edge on both sides: where a take line's note starts. */
+const LONE_HASH = /(^|\s)#(\s|$)/;
+const OFF_TOKEN = /^[^\s:]+$/;
 const PICKED = /^picked ([A-Z])$/;
+/** The status once sections of several takes were mixed into one (flow-level options, #232). */
+export const PICKED_MIX = "picked mix";
 
-/** True for a `status:` value inspa knows: a stage or `picked <A-Z>`. */
+/** True for a `status:` value inspa knows: a stage, `picked <A-Z>` or `picked mix`. */
 export function isIntentStatus(v: unknown): v is IntentStatus {
-  return typeof v === "string" && ((DRAFT_STAGES as readonly string[]).includes(v) || PICKED.test(v));
+  return typeof v === "string" && ((DRAFT_STAGES as readonly string[]).includes(v) || PICKED.test(v) || v === PICKED_MIX);
 }
 
-/** The letter of the picked take when the status is `picked <letter>`, else undefined. */
+/** The letter of the picked take when the status is `picked <letter>`, else undefined (`picked mix` too). */
 export function pickedTake(record: Pick<IntentRecord, "status">): string | undefined {
   return PICKED.exec(record.status ?? "")?.[1];
 }
@@ -91,6 +97,8 @@ export function pickedTake(record: Pick<IntentRecord, "status">): string | undef
 export function withTake(record: IntentRecord, take: IntentTake): IntentRecord {
   if (!TAKE_LETTER.test(take.letter)) throw new Error(`Not a take letter: ${JSON.stringify(take.letter)} (use one capital letter)`);
   oneLine(take.summary, "A take's summary");
+  // A `#` on its own starts the verdict note, so a summary holding one would not read back.
+  if (LONE_HASH.test(take.summary)) throw new Error(`A take's summary cannot hold a lone "#": ${JSON.stringify(take.summary)}`);
   if (take.note !== undefined) oneLine(take.note, "A take's note");
   const t = normTake(take);
   const i = record.takes.findIndex((x) => x.letter === t.letter);
@@ -120,9 +128,23 @@ export function withReference(record: IntentRecord, ref: string): IntentRecord {
   return record.references.includes(r) ? record : { ...record, references: [...record.references, r] };
 }
 
+/**
+ * Add a proposed token to `## Off-system`, or replace the one with the same token where it stands.
+ * A run of spaces in the value becomes one space, because two spaces start the note.
+ */
+export function withOffSystem(record: IntentRecord, item: IntentOffSystem): IntentRecord {
+  if (typeof item.token !== "string" || !OFF_TOKEN.test(item.token.trim())) throw new Error(`Not a token name: ${JSON.stringify(item.token)} (no spaces or ":")`);
+  oneLine(item.value, "A proposed token's value");
+  if (item.note !== undefined) oneLine(item.note, "A proposed token's note");
+  const o = normOff(item);
+  if (!o.value) throw new Error(`The proposed token ${o.token} needs a value`);
+  const i = record.offSystem.findIndex((x) => x.token === o.token);
+  return { ...record, offSystem: i >= 0 ? record.offSystem.map((x, j) => (j === i ? o : x)) : [...record.offSystem, o] };
+}
+
 /** Set the status. Throws on a value that is not a stage or `picked <letter>`. */
 export function withStatus(record: IntentRecord, status: IntentStatus): IntentRecord {
-  if (!isIntentStatus(status)) throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")} or "picked <letter>")`);
+  if (!isIntentStatus(status)) throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")}, "picked <letter>" or "${PICKED_MIX}")`);
   return { ...record, status };
 }
 
@@ -402,12 +424,16 @@ function sectionParts(text: string | undefined, key: SectionKey): { head: string
 
 function normTake(t: IntentTake): IntentTake {
   const note = t.note?.trim();
-  return note ? { letter: t.letter, summary: t.summary.trim(), note } : { letter: t.letter, summary: t.summary.trim() };
+  // A lone `#` would start the note when the line is read back (withTake refuses one; a record
+  // built by hand loses it here).
+  const summary = t.summary.replace(/(^|\s)#(?=\s|$)/g, "").trim();
+  return note ? { letter: t.letter, summary, note } : { letter: t.letter, summary };
 }
 
 function normOff(o: IntentOffSystem): IntentOffSystem {
   const note = o.note?.trim();
-  return note ? { token: o.token.trim(), value: o.value.trim(), note } : { token: o.token.trim(), value: o.value.trim() };
+  const value = o.value.trim().replace(/\s+/g, " ");
+  return note ? { token: o.token.trim(), value, note } : { token: o.token.trim(), value };
 }
 
 /** `A  summary   # note`: the take, and the column its `#` is at (-1 without a note). */
@@ -416,7 +442,7 @@ function parseTakeLine(line: string): { take: IntentTake; hashAt: number } | und
   if (!m) return undefined;
   const [, indent = "", letter = "", rest = ""] = m;
   const restAt = line.indexOf(rest, indent.length + 1);
-  const k = rest.search(/(^|\s)#(\s|$)/);
+  const k = rest.search(LONE_HASH);
   if (k < 0) return { take: normTake({ letter, summary: rest }), hashAt: -1 };
   const hash = rest.indexOf("#", k);
   return { take: normTake({ letter, summary: rest.slice(0, hash), note: rest.slice(hash + 1) }), hashAt: restAt + hash };

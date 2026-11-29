@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { ALLOW_FILE, isScanned, main, scanText } from "./lint-raw-hex.mjs";
+import { ALLOW_FILE, GENERATED_FILES, isScanned, isTokenFile, main, scanText } from "./lint-raw-hex.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const roots = [];
@@ -43,6 +43,34 @@ describe("raw colours outside the token files (#127)", () => {
       "packages/kit/tokens.css": ":root { --sel: #0a84ff; }\n",
     });
     expect(run(root).code).toBe(0);
+  });
+
+  it("does not count a generated file's colours, which come from token files and scanned sources (#343)", () => {
+    const kitCss = (n) => {
+      const decls = Array.from({ length: n }, (_, i) => `  --t-${i}: #${String(i).padStart(6, "0")};`).join("\n");
+      return `export const KIT_CSS = ${JSON.stringify(`[data-inspa-overlay=""] {\n${decls}\n}\n`)};\n`;
+    };
+    const files = {
+      "packages/kit/tokens.css": ":root { --sel: #2f5bff; }\n",
+      "packages/kit/canvas.css": ".k-sel { color: var(--sel); }\n",
+    };
+    // The generated file reads more tokens than before: there is no allowlist entry to raise.
+    expect(run(fixture({ ...files, "packages/overlay/src/kit-css.ts": kitCss(19) }, {})).code).toBe(0);
+    expect(run(fixture({ ...files, "packages/overlay/src/kit-css.ts": kitCss(22) }, {})).code).toBe(0);
+    // A raw colour written in the kit's own source still fails, where it is written.
+    const { code, err } = run(
+      fixture({ ...files, "packages/kit/canvas.css": ".k-sel { color: #e5484d; }\n", "packages/overlay/src/kit-css.ts": kitCss(1) }, {}),
+    );
+    expect(code).toBe(1);
+    expect(err).toContain("packages/kit/canvas.css:1:17: raw colour #e5484d");
+    expect(err).not.toContain("kit-css.ts");
+  });
+
+  it("lists a generated file only when every source it copies is a token file or scanned", () => {
+    for (const [file, sources] of Object.entries(GENERATED_FILES)) {
+      expect(isScanned(file), file).toBe(false);
+      for (const src of sources) expect(isTokenFile(src) || isScanned(src), `${file} <- ${src}`).toBe(true);
+    }
   });
 
   it("fails on a new raw colour elsewhere, naming the file, the line and the token file", () => {
@@ -96,13 +124,14 @@ describe("raw colours outside the token files (#127)", () => {
       "packages/ui/test/css.ts",
       "packages/ui/dist/styles.css",
       "packages/ui/node_modules/x/a.css",
-      "examples/invoices/src/app.css",
+      "examples/ledgerly/src/app.css",
       "apps/desktop/src-tauri/target/a.css",
       "packages/ui/src/tokens.css",
+      "packages/overlay/src/kit-css.ts",
     ]) {
       expect(isScanned(path), path).toBe(false);
     }
-    for (const path of ["packages/ui/src/panel.css", "packages/core/src/x.ts", "packages/ui/src/App.tsx", "apps/desktop/scripts/a.ts"]) {
+    for (const path of ["packages/kit/canvas.css", "packages/ui/src/panel.css", "packages/core/src/x.ts", "packages/ui/src/App.tsx", "apps/desktop/scripts/a.ts"]) {
       expect(isScanned(path), path).toBe(true);
     }
   });

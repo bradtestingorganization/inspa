@@ -75,7 +75,7 @@ npx playwright test      # end-to-end tests (installs browsers on first run: npx
 Run the editor against the demo app:
 
 ```sh
-cd examples/invoices && node ../../packages/cli/bin/inspa.js
+cd examples/ledgerly && node ../../packages/cli/bin/inspa.js
 ```
 
 The desktop app (Rust and the Tauri CLI 2.12.4: `cargo install tauri-cli --version 2.12.4 --locked`):
@@ -96,7 +96,7 @@ cd apps/desktop/src-tauri && cargo run      # uses the repo's build and the node
 | `packages/vite-plugin`, `packages/next` | click-to-source for Vite and Next.js |
 | `apps/desktop` | the desktop app (Tauri) |
 | `templates/html-css` | the starter for HTML and CSS projects |
-| `examples/invoices` | the demo app and end-to-end test target |
+| `examples/ledgerly` | the demo app and end-to-end test target |
 | `e2e` | Playwright tests |
 | `brand` | the logo files and how to use them |
 | `docs` | the architecture, the motion and polish rules, and who owns what |

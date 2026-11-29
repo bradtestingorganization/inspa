@@ -79,15 +79,16 @@ afterEach(async () => {
 });
 
 describe("component proposals", () => {
-  it("create writes .inspa/proposals/<Name>.tsx and its sidecar, never the source; list reads them back", async () => {
+  it("create writes inspa/drafts/<kebab>/<Name>.tsx and its sidecar, never the source; list reads them back", async () => {
     const p = await createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "StatusCell" });
     expect(await read(FILE)).toBe(TABLE);
     expect(existsSync(join(root, "src/components/StatusCell.tsx"))).toBe(false);
-    const code = await read(".inspa/proposals/StatusCell.tsx");
+    const code = await read("inspa/drafts/status-cell/StatusCell.tsx");
     expect(code).toMatch(/^\/\/ Component proposal made with Inspa/);
-    // Imports re-pointed from src/components to .inspa/proposals.
-    expect(code).toContain(`import { StatusPill } from "../../src/components/StatusPill.js";`);
-    expect(code).toContain(`import type { InvoiceTableProps } from "../../src/billing/InvoiceTable.js";`);
+    expect(existsSync(join(root, "inspa/drafts/status-cell/StatusCell.json"))).toBe(true);
+    // Imports re-pointed from src/components to inspa/drafts/status-cell.
+    expect(code).toContain(`import { StatusPill } from "../../../src/components/StatusPill.js";`);
+    expect(code).toContain(`import type { InvoiceTableProps } from "../../../src/billing/InvoiceTable.js";`);
     expect(code).toContain("export function StatusCell({ inv }: StatusCellProps)");
     expect(code).toContain("export const proposalVariants");
     expect(p).toMatchObject({
@@ -95,18 +96,33 @@ describe("component proposals", () => {
       file: FILE,
       tag: "td",
       target: "src/components/StatusCell.tsx",
-      proposalFile: ".inspa/proposals/StatusCell.tsx",
+      proposalFile: "inspa/drafts/status-cell/StatusCell.tsx",
       route: "/__inspa/proposal/StatusCell",
       from: `${FILE}:${at(TABLE, "<td>")}`,
       props: ["inv"],
       variants: ["Default"],
     });
-    expect(p.rootSrc).toMatch(/^\.inspa\/proposals\/StatusCell\.tsx:\d+:5$/);
+    expect(p.rootSrc).toMatch(/^inspa\/drafts\/status-cell\/StatusCell\.tsx:\d+:5$/);
     expect(listProposals(root).map((x) => x.name)).toEqual(["StatusCell"]);
     // A taken name (a component or another proposal) is refused.
     await expect(createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "StatusPill" })).rejects.toMatchObject({ reason: "exists" });
     await expect(createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "StatusCell" })).rejects.toMatchObject({ reason: "exists" });
     await expect(createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "cell" })).rejects.toMatchObject({ reason: "invalid-name" });
+  });
+
+  it("refuses a one-letter name: it is a take's file name, so `A` would be screen draft `a`'s A.tsx (#28)", async () => {
+    const src = `${FILE}:${at(TABLE, "<td>")}`;
+    for (const name of ["A", "B", "Z"]) {
+      await expect(createProposal(root, { src, name })).rejects.toMatchObject({ reason: "invalid-name", message: expect.stringContaining("one letter") });
+    }
+    await createProposal(root, { src, name: "StatusCell" });
+    await expect(renameProposal(root, "StatusCell", "A")).rejects.toMatchObject({ reason: "invalid-name" });
+    expect(existsSync(join(root, "inspa/drafts/a"))).toBe(false);
+    // A screen draft `a` (its take A.tsx) is not read as a proposal named `A`.
+    await mkdir(join(root, "inspa/drafts/a"), { recursive: true });
+    await writeFile(join(root, "inspa/drafts/a/A.tsx"), "export default () => null;\n");
+    expect(listProposals(root).map((p) => p.name)).toEqual(["StatusCell"]);
+    expect(proposalDraftFolders(root)).toEqual(new Map([["status-cell", "StatusCell"]]));
   });
 
   it("refuses a name with no draft folder: its kebab folder would be over 64 characters (#28)", async () => {
@@ -136,8 +152,8 @@ describe("component proposals", () => {
     expect(proposalDraftFolders(root)).toEqual(new Map([["html-box-wide", "HtmlBoxWide"], ["status-cell", "StatusCell"]]));
 
     // A + New screen called `pill-cell` has the folder `PillCell` would get.
-    await mkdir(join(root, ".inspa/prototypes"), { recursive: true });
-    await writeFile(join(root, ".inspa/prototypes/pill-cell.tsx"), "export default () => null;\n");
+    await mkdir(join(root, "inspa/drafts/pill-cell"), { recursive: true });
+    await writeFile(join(root, "inspa/drafts/pill-cell/A.tsx"), "export default () => null;\n");
     await expect(createProposal(root, { src, name: "PillCell" })).rejects.toMatchObject({ reason: "exists", message: expect.stringContaining("pill-cell") });
     await expect(renameProposal(root, "StatusCell", "PillCell")).rejects.toMatchObject({ reason: "exists" });
     expect(listProposals(root).map((p) => p.name)).toEqual(["HtmlBoxWide", "StatusCell"]);
@@ -147,10 +163,12 @@ describe("component proposals", () => {
     await createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "StatusCell" });
     const r = await renameProposal(root, "StatusCell", "PillCell");
     expect(r).toMatchObject({ name: "PillCell", target: "src/components/PillCell.tsx" });
-    const code = await read(".inspa/proposals/PillCell.tsx");
+    const code = await read("inspa/drafts/pill-cell/PillCell.tsx");
     expect(code).toContain("export function PillCell({ inv }: PillCellProps)");
     expect(code).toContain("export interface PillCellProps");
-    expect(existsSync(join(root, ".inspa/proposals/StatusCell.tsx"))).toBe(false);
+    expect(existsSync(join(root, "inspa/drafts/pill-cell/PillCell.json"))).toBe(true);
+    // The old draft folder is gone with its files.
+    expect(existsSync(join(root, "inspa/drafts/status-cell"))).toBe(false);
     expect(listProposals(root).map((x) => x.name)).toEqual(["PillCell"]);
   });
 
@@ -158,6 +176,7 @@ describe("component proposals", () => {
     await createProposal(root, { src: `${FILE}:${at(TABLE, "<td>")}`, name: "StatusCell" });
     await discardProposal(root, "StatusCell");
     expect(listProposals(root)).toEqual([]);
+    expect(existsSync(join(root, "inspa/drafts/status-cell"))).toBe(false);
     expect(await read(FILE)).toBe(TABLE);
     await expect(discardProposal(root, "StatusCell")).rejects.toMatchObject({ reason: "not-found" });
   });
@@ -167,7 +186,7 @@ describe("component proposals", () => {
     // The table moved down a line since (an edit elsewhere): the markup is found again by its text.
     await writeFile(join(root, FILE), `// moved\n${TABLE}`);
     // The proposal was iterated: a variant added.
-    const pf = ".inspa/proposals/StatusCell.tsx";
+    const pf = "inspa/drafts/status-cell/StatusCell.tsx";
     await writeFile(join(root, pf), (await read(pf)).replace("  Default: {},", `  Default: {},\n  Paid: { inv: { id: "1", status: "paid" } },`));
     expect(readProposalModule(await read(pf), "StatusCell").variants).toEqual(["Default", "Paid"]);
 
@@ -187,6 +206,7 @@ describe("component proposals", () => {
     expect(comp).not.toContain("proposalVariants");
     expect(comp).not.toContain("Component proposal");
     expect(listProposals(root)).toEqual([]);
+    expect(existsSync(join(root, "inspa/drafts/status-cell"))).toBe(false);
     expect(res.diffs.map((d) => d.file)).toEqual([FILE, OTHER, "src/components/StatusCell.tsx"]);
   });
 
@@ -201,10 +221,10 @@ describe("component proposals", () => {
   });
 
   it("re-points imports both ways and drops the proposal-only parts", () => {
-    expect(repointImports(`import a from "./A.js";\nimport "../x.css";`, "src/components/B.tsx", ".inspa/proposals/B.tsx")).toBe(
-      `import a from "../../src/components/A.js";\nimport "../../src/x.css";`,
+    expect(repointImports(`import a from "./A.js";\nimport "../x.css";`, "src/components/B.tsx", "inspa/drafts/b/B.tsx")).toBe(
+      `import a from "../../../src/components/A.js";\nimport "../../../src/x.css";`,
     );
-    const code = `// Component proposal made with Inspa: scratch, not in the repo until it is promoted.\n// Promote writes it to src/components/B.tsx; until then the app's source is unchanged.\n\nimport a from "../../src/components/A.js";\nexport function B() {\n  return <b />;\n}\n\n/** Inspa: sample props */\nexport const proposalVariants: Record<string, Record<string, unknown>> = {\n  Default: {},\n};\n`;
+    const code = `// Component proposal made with Inspa: a draft, not part of the app until it is promoted.\n// Promote writes it to src/components/B.tsx; until then the app's source is unchanged.\n\nimport a from "../../../src/components/A.js";\nexport function B() {\n  return <b />;\n}\n\n/** Inspa: sample props */\nexport const proposalVariants: Record<string, Record<string, unknown>> = {\n  Default: {},\n};\n`;
     expect(promotedSource(code, "B", "src/components/B.tsx")).toBe(`import a from "./A.js";\nexport function B() {\n  return <b />;\n}\n`);
   });
 });

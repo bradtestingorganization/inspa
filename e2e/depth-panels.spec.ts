@@ -1,6 +1,6 @@
 // Playwright project `depth-panels` (derived from this file, see e2e/projects.mjs): Simple and Pro, the editor side (#53): the panels read the depth flags; Simple hides the Layers tab and the agent's terminal, Pro shows them; starts `inspa` itself
 //
-// E2E with the fake agent on a throwaway copy of examples/invoices (a repo with a component library, so it opens in
+// E2E with the fake agent on a throwaway copy of examples/ledgerly (a repo with a component library, so it opens in
 // Pro): Simple is one click on the top bar's switch and the Layers tab and the activity pane (⌘`) go; Pro brings them
 // back; the composer's ×3 is on by default in Simple and off in Pro. After one fake edit, Simple hides its diff
 // buttons (History's Diff, the thread's Diff, the result's View changes) and Pro shows them again. File paths and

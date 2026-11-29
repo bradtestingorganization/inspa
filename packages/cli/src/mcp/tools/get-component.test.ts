@@ -6,7 +6,7 @@ import { clearComponentCache } from "@inspa/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { CALL_SITE_CAP, closestNames, getComponent, tools } from "./get-component.js";
 
-const INVOICES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../examples/invoices");
+const INVOICES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../examples/ledgerly");
 
 function text(r: { content: Array<{ type: string; text?: string }> }): string {
   return r.content.map((c) => c.text ?? "").join("\n");

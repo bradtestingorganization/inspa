@@ -5,7 +5,7 @@
 // 390px-wide dark page, the original stays a 1280px light one) → the settings are saved in
 // .inspa/workspace.json and come back after a reload.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

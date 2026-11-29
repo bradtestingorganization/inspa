@@ -18,7 +18,7 @@ import {
 } from "./index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const demoRoot = path.resolve(here, "../../../examples/invoices");
+const demoRoot = path.resolve(here, "../../../examples/ledgerly");
 
 let root: string;
 const write = (rel: string, text: string) => {

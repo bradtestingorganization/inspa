@@ -1,7 +1,7 @@
 /** #737: designer scope — glob matching, config parsing, deterministic refusals, agent revert, handoff section. */
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,8 +68,13 @@ describe("inDesignerScope", () => {
     expect(inDesignerScope({ deny: ["src/api/**"] }, "src/api/x.ts")).toBe(false);
     expect(inDesignerScope(undefined, "anything.ts")).toBe(true);
   });
-  it("always allows Inspa's own .inspa/ files (prototype screens)", () => {
-    expect(inDesignerScope(scope, ".inspa/prototypes/new-page.tsx")).toBe(true);
+  it("always allows Inspa's own .inspa/ files and the drafts in inspa/drafts/ (#28)", () => {
+    expect(inDesignerScope(scope, ".inspa/sessions/x.json")).toBe(true);
+    expect(inDesignerScope(scope, "inspa/drafts/new-page/A.tsx")).toBe(true);
+    expect(inDesignerScope(scope, "inspa/drafts/stat-card-dense/StatCardDense.tsx")).toBe(true);
+    expect(inDesignerScope({ deny: ["inspa/**"] }, "inspa/drafts/new-page/A.tsx")).toBe(true);
+    // The rest of the design workspace is not a draft.
+    expect(inDesignerScope(scope, "inspa/rules.md")).toBe(false);
   });
 });
 
@@ -150,7 +155,11 @@ describe("agent edits under a designer scope (revert path)", () => {
     async run(task: EditTask) {
       this.prompt = task.prompt;
       const app = join(dir, "src/App.tsx");
-      await writeFile(app, (await readFile(app, "utf8")).replace("<section", `<section data-x="1"`));
+      // Synchronously: the landing guard watches the selected file, and an async writeFile's truncate and write
+      // can land > SETTLE_MS apart under load, so the guard read the empty file as a text of its own and took the
+      // agent's change for someone else's (files: [], #322). That race is the guard's, tracked on #365; this test
+      // is about the scope revert, so its silent agent writes the file in one tick.
+      writeFileSync(app, (await readFile(app, "utf8")).replace("<section", `<section data-x="1"`));
       await writeFile(join(dir, "src/Button.tsx"), "// rewritten by the agent\n");
       await writeFile(join(dir, "package.json"), "{}\n");
       await mkdir(join(dir, "server"), { recursive: true });
