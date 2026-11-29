@@ -101,7 +101,7 @@ describe("@inspa/kit canvas kit (#24)", () => {
       expect(m[1]).toMatch(/^transform var\(--dur-\d\) var\(--ease-[\w-]+\)$/);
     }
     const names = [...css.matchAll(/@keyframes\s+(k-[\w-]+)/g)].map((m) => m[1]!);
-    expect(names).toEqual(["k-fade", "k-comet", "k-settle", "k-rise", "k-fold"]);
+    expect(names).toEqual(["k-fade", "k-comet", "k-settle", "k-rise", "k-fold", "k-shimmer"]);
     for (const name of names) {
       // The comet turns its own angle (a paint-only custom property); everything else is opacity or transform.
       for (const [, prop] of block(css, `@keyframes ${name} {`).matchAll(/([\w-]+)\s*:/g)) {
@@ -265,5 +265,89 @@ describe("@inspa/kit canvas kit (#24)", () => {
         expect(value, `${sel} { ${prop} }`).toMatch(/var\(--/);
       }
     }
+  });
+});
+
+// Pending states (#270): DS-Canvas "Pending: generating and new" and POL-Motion "Frame loads". A generating page is a
+// skeleton of its own layout with a 1.8 s shimmer (DS-Foundations), a new sheet is white with a dashed placement line,
+// and a loading frame shows a skeleton in its last colour only after 300 ms, then crossfades its content in over 120 ms
+// linear. No checkerboard, no white flash, nothing moves under reduced motion.
+describe("@inspa/kit canvas kit: pending states (#270)", () => {
+  const anim = (sel: string) => {
+    const m = noPref.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{ animation: ([^;]+); \\}`));
+    if (!m) throw new Error(`no animation for ${sel} inside no-preference`);
+    return m[1]!.trim().split(/\s+/);
+  };
+  const props = (keyframes: string) => [...block(css, `@keyframes ${keyframes} {`).matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]);
+
+  it("generating: neutral --fill bars on --paper; at rest the glint sits off the bar, clipped", () => {
+    expect(decl(rule(".k-generating"), "background")).toBe("var(--paper)");
+    const bar = rule(".k-skel");
+    expect(decl(bar, "background")).toBe("var(--fill)");
+    expect(decl(bar, "overflow")).toBe("hidden");
+    const glint = rule(".k-skel::after");
+    expect(decl(glint, "background")).toBe("linear-gradient(90deg, transparent, var(--paper), transparent)");
+    expect(decl(glint, "transform")).toBe("translateX(-100%)");
+  });
+
+  it("the shimmer is a 1.8 s loop, linear, transform only", () => {
+    const [name, duration, curve, count] = anim(".k-skel::after");
+    expect(duration).toBe("1.8s");
+    expect(["linear", "ease"]).toContain(curve);
+    expect(count).toBe("infinite");
+    expect(props(name!)).toEqual(["transform"]);
+  });
+
+  it("generating composes with .k-agent: no pending rule takes ::before (the comet's), clips it or repositions it", () => {
+    expect([...top.keys()].filter((s) => /k-(generating|skel|new|frame-)/.test(s) && s.includes("::before"))).toEqual([]);
+    expect(decl(rule(".k-generating"), "overflow")).toBeUndefined();
+    expect(decl(rule(".k-generating"), "position")).toBeUndefined();
+    // The frames' containing block is zero-specificity, so a caller's (or .k-agent's) positioning wins.
+    expect(decl(rule(":where(.k-new, .k-frame-loading, .k-frame-ready)"), "position")).toBe("relative");
+  });
+
+  it("new: a clean --white sheet with a dashed --line-strong placement line in the kit radius", () => {
+    const sheet = rule(".k-new");
+    expect(decl(sheet, "background")).toBe("var(--white)");
+    const line = rule(".k-new::after");
+    expect(decl(line, "border")).toBe("1.5px dashed var(--line-strong)");
+    expect(decl(line, "border-radius")).toBe(decl(sheet, "border-radius"));
+    expect(decl(line, "inset")).toBe("20px");
+  });
+
+  it("frame loads: a skeleton in the frame's last colour (else --white), only after 300 ms, never the app's white", () => {
+    expect(decl(rule(".k-frame-loading::after"), "background")).toBe("var(--k-last, var(--white))");
+    expect(decl(rule(".k-frame-loading > *"), "opacity")).toBe("0");
+    expect(decl(rule(".k-frame-loading"), "background")).toBe("transparent");
+    const [name, duration, curve, delay, fill] = anim(".k-frame-loading::after");
+    expect(name).toBe("k-fade");
+    expect([duration, curve, delay, fill]).toEqual(["120ms", "linear", "300ms", "backwards"]);
+  });
+
+  it("frame ready: the content crossfades in over 120 ms linear, over the last colour", () => {
+    expect(decl(rule(".k-frame-ready"), "background")).toBe("var(--k-last, var(--white))");
+    const [name, duration, curve] = anim(".k-frame-ready > *");
+    expect([name, duration, curve]).toEqual(["k-fade", "120ms", "linear"]);
+    expect(props("k-fade")).toEqual(["opacity"]);
+  });
+
+  it("reduced motion: no shimmer and no crossfade; every pending animation is inside no-preference", () => {
+    expect(css.replace(noPref, "")).not.toMatch(/(^|[;{\s])animation(-[\w-]+)?\s*:/);
+    expect(reduce).not.toMatch(/k-skel|k-frame|k-new|k-generating/);
+    for (const sel of [".k-skel::after", ".k-frame-loading::after", ".k-frame-ready > *"]) expect(() => anim(sel)).not.toThrow();
+  });
+
+  it("no checkerboard or dither: the only conic gradient is the comet's, the only hatch the Scratch mark's", () => {
+    expect(css).not.toMatch(/repeating-conic-gradient|checker|dither/i);
+    expect([...css.matchAll(/conic-gradient/g)]).toHaveLength(1);
+    // The one repeating gradient is the Scratch state mark (#271, DS-Canvas "Three states"), a badge, never a pending
+    // ground: no pending rule hatches.
+    const hatched = [...top].filter(([, body]) => /repeating-linear-gradient/.test(body)).map(([sel]) => sel);
+    expect(hatched).toEqual([".k-state--scratch"]);
+    expect([...css.matchAll(/repeating-linear-gradient/g)]).toHaveLength(1);
+  });
+
+  it("light and dark from the tokens only: no theme rules of its own, so the frame ground stays --white", () => {
+    expect(css).not.toMatch(/prefers-color-scheme|data-theme/);
   });
 });
