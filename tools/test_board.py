@@ -1379,16 +1379,70 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual(len(r.dispatches), 1)  # 41 merged: nothing more for its pr-merge to do
         self.assertIn("is closed", r.pr_merge(42))
 
+    def test_a_green_batch_main_outran_is_checked_again_as_one_batch_on_the_new_main(self):
+        r = BatchRepo(self)
+        self.batched(r)  # each member's second run: MAX_CHECKS used
+        r.finish("success")
+        r.prs[41]["merged"] = "merge41"
+        r.main_hist += [("merge41", r.prs[41]["files"]), ("other1", ["packages/core/src/edit/f42.ts"])]
+        out = r.pr_merge(42)
+        self.assertIn("BATCH_STOPPED", out)
+        self.assertNotIn("budget used", out)  # one run more, for both, not each merged unchecked
+        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "other1",
+                                            "batch": "42:head42 43:head43", "batch_prs": "42,43"})
+        r.finish("success")
+        r.pr_merge(43)
+        self.assertEqual(r.merged, [42, 43])
+        self.assertEqual(len(r.dispatches), 2)
+        self.assertIn("Checked in batch with #43", [t for n, t in r.notes if n == 42 and "<!-- merge-path -->" in t][0])
+
     def test_a_stopped_batch_with_the_budget_used_merges_on_todays_rule_and_says_so(self):
         r = BatchRepo(self)
         self.batched(r)
         r.finish("success")
         r.prs[41]["merged"] = "merge41"
         r.main_hist += [("merge41", r.prs[41]["files"]), ("other1", ["packages/core/src/edit/f42.ts"])]
+        r.pr_merge(42)  # the one extra run: 42 and 43 again, on other1
+        r.finish("success")
+        r.main_hist.append(("other2", ["packages/core/src/edit/f42.ts"]))  # main outran that batch too
         out = r.pr_merge(42)
         self.assertIn("BATCH_STOPPED", out)
         self.assertIn("check budget used", out)
+        self.assertEqual(len(r.dispatches), 2)  # bounded: MAX_CHECKS + 1 runs per head
         self.assertIn("besides its batch", [t for n, t in r.notes if n == 42 and "<!-- merge-path -->" in t][0])
+
+    def test_a_pr_in_a_run_that_has_not_finished_is_never_a_mate(self):
+        r = BatchRepo(self)
+        # 43's own run on main01 was dispatched by a parallel pr-merge, which has not posted its marker yet.
+        r.checks.append(r.run(board.check_title(43, "head43", "main01")))
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41", "base": "main01",
+                                            "batch": "41:head41 42:head42", "batch_prs": "41,42"})
+
+    def test_a_mate_another_pr_merge_took_while_batch_mates_looked_is_dropped_before_the_dispatch(self):
+        r = BatchRepo(self)
+        found = board.batch_mates
+
+        def racing(n, base, tip):
+            out = found(n, base, tip)  # meanwhile a parallel pr-merge dispatched 42 and 43 in a batch of their own
+            r.checks.append(r.run(board.check_title(42, "head42", "main01", [(42, "head42"), (43, "head43")])))
+            return out
+
+        with mock.patch.object(board, "batch_mates", racing):
+            out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
+
+    def test_pr_merges_one_after_another_never_put_one_pr_in_two_batches(self):
+        r = BatchRepo(self, members=(41, 42, 43, 44, 45))
+        for n in (41, 42, 43, 44, 45):
+            r.pr_merge(n)
+        seen = [m for d in r.dispatches for m in (d.get("batch_prs") or d["pr"]).split(",")]
+        self.assertEqual(sorted(seen), ["41", "42", "43", "44", "45"])
+
+    def test_merge_check_concurrency_is_keyed_on_the_batch_not_its_first_member(self):
+        text = (board.ROOT / ".github/workflows/merge-check.yml").read_text()
+        self.assertIn("group: merge-check-${{ inputs.batch_prs || inputs.pr }}", text)
 
     def test_a_mate_whose_own_run_went_green_on_its_rerun_has_the_flake_noted_when_it_joins(self):
         r = BatchRepo(self)
