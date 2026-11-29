@@ -164,9 +164,7 @@ export function WFAvatar(props) {
  * DS-Foundations › Space. wireframe.css declares the same custom properties on `:root` and `.wf-root`. A draft with no
  * design system snaps its layout's gaps and padding to these (`{ name, value }`, the shape core's spacing tokens take).
  */
-export const WIREFRAME_SPACING = Object.freeze(
-  [4, 8, 12, 16, 24, 32, 48, 64].map((px, i) => Object.freeze({ name: `--wf-space-${i + 1}`, value: `${px}px` })),
-);
+export const WIREFRAME_SPACING = Object.freeze([4, 8, 12, 16, 24, 32, 48, 64].map((px, i) => Object.freeze({ name: `--wf-space-${i + 1}`, value: `${px}px` })));
 
 /**
  * The manifest: one entry per component, in the order the Library lists them. `example` is a JSX snippet for a draft;

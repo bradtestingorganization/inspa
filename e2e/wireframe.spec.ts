@@ -9,7 +9,10 @@
 //      nothing in it has colour; buttons and inputs are 32 px; images keep their aspect ratio.
 //   2. The editor's themes never reach it: the frame looks the same under a light OS, a dark OS and `.e-dark` on the
 //      host page; the dark ground is its own class.
-//   3. Polish evidence, attached: the full screen (nav, table, form, images), every manifest component in a sheet, the
+//   3. The spacing scale (#648): every WIREFRAME_SPACING step resolves to its value in the frame, on the document and
+//      on the ground, and a layout written with var(--wf-space-*) (as a blank draft's is) lays its parts out that far
+//      apart, inside a WireframeRoot or not; the editor's own page never gets the scale.
+//   4. Polish evidence, attached: the full screen (nav, table, form, images), every manifest component in a sheet, the
 //      same screen on the dark ground, and Ledgerly's Invoices at Lo-fi beside a wireframe draft.
 // The editor cannot serve a draft that imports @inspa/kit/wireframe yet (checkDraftImports and the user's Vite are the
 // drafts and engine lanes' hand-offs on #569), so the draft here is rendered with react-dom/server from the kit's own
@@ -20,7 +23,20 @@ import { join } from "node:path";
 import { createElement as h, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, type Frame, type Page } from "@playwright/test";
-import { WFButton, WFCard, WFCheckbox, WFImage, WFInput, WFNav, WFTable, WFTabs, WFText, WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
+import {
+  WFButton,
+  WFCard,
+  WFCheckbox,
+  WFImage,
+  WFInput,
+  WFNav,
+  WFTable,
+  WFTabs,
+  WFText,
+  WIREFRAME_COMPONENTS,
+  WIREFRAME_SPACING,
+  WireframeRoot,
+} from "@inspa/kit/wireframe";
 import { APP_FRAME, expectInApp, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const kit = join(product, "packages", "kit");
@@ -201,6 +217,52 @@ test("the editor's themes never reach it: light OS, dark OS and .e-dark draw the
   }
   expect(shots[1]!.equals(shots[0]!), "dark OS").toBe(true);
   expect(shots[2]!.equals(shots[0]!), ".e-dark").toBe(true);
+});
+
+test("the spacing scale (#648): --wf-space-* resolve in the frame, and a layout on them is that far apart", async ({ page }) => {
+  // A blank draft's layout as core writes it: flex boxes whose gap and padding are spacing tokens, around kit parts. One
+  // at the top of the frame's document (no WireframeRoot) and one inside a WireframeRoot.
+  const layout = (testid: string) =>
+    h(
+      "div",
+      { "data-testid": testid, style: { display: "flex", flexDirection: "column", gap: "var(--wf-space-5)", padding: "var(--wf-space-5)" } },
+      h(WFNav, { items: 3 }),
+      h(
+        "div",
+        { style: { display: "flex", gap: "var(--wf-space-4)", alignItems: "flex-start" } },
+        h(WFText, { lines: 1, size: 240 }),
+        h(WFButton, { label: "Save" }),
+      ),
+      h(WFTable, { rows: 2 }),
+    );
+  const frame = await frameWith(page, h("div", null, layout("bare"), h(WireframeRoot, null, layout("grounded"))));
+
+  // Every step resolves to WIREFRAME_SPACING's value on :root and on .wf-root.
+  const resolved = await frame.evaluate(
+    (names) => [document.documentElement, document.querySelector(".wf-root")!].map((el) => names.map((n) => getComputedStyle(el).getPropertyValue(n).trim())),
+    WIREFRAME_SPACING.map((t) => t.name),
+  );
+  for (const values of resolved) expect(values).toEqual(WIREFRAME_SPACING.map((t) => t.value));
+
+  // The layout's parts sit 24 px (space-5) apart in the column and from its edge, and 16 px (space-4) apart in the row.
+  for (const testid of ["bare", "grounded"]) {
+    const m = await frame.getByTestId(testid).evaluate((box) => {
+      const r = (el: Element) => el.getBoundingClientRect();
+      const [nav, row, table] = Array.from(box.children);
+      const [text, button] = Array.from(row!.children);
+      return {
+        padTop: r(nav!).top - r(box).top,
+        padLeft: r(nav!).left - r(box).left,
+        navToRow: r(row!).top - r(nav!).bottom,
+        rowToTable: r(table!).top - r(row!).bottom,
+        textToButton: r(button!).left - r(text!).right,
+      };
+    });
+    expect(m, testid).toEqual({ padTop: 24, padLeft: 24, navToRow: 24, rowToTable: 24, textToButton: 16 });
+  }
+
+  // The editor's own page (the frame's host) never gets the scale: the sheet lives in the draft's document only.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--wf-space-1"))).toBe("");
 });
 
 test.describe("one family with Lo-fi (#569)", () => {
