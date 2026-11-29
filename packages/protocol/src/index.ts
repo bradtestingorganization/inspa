@@ -3,11 +3,12 @@
  * One schema gives the TypeScript type (`z.infer`), the runtime check and the MCP tool schema.
  *
  * Today: the editor ⇄ overlay postMessage messages (`./overlay`), the local API's commands (`./commands`, in part),
- * the History step's credit (`./history`), the MCP tools' schemas (`./mcp`) and the daemon's events on the event socket
+ * the History step's credit (`./history`), the critics' input and findings (`./critic`), the MCP tools' schemas (`./mcp`) and the daemon's events on the event socket
  * (`./events`), and the source location every package shares (`./source`, from core). The canvas document follows.
  */
 export * from "./overlay/index.js";
 export * from "./commands/index.js";
+export * from "./critic.js";
 export * from "./history.js";
 export * from "./run.js";
 export * from "./run-events.js";
