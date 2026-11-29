@@ -2,29 +2,50 @@
  * The navigator (master doc › E03 Canvas, SH-4): the bottom-right island, 12 px from both edges, and how you get back
  * when you're lost in a 40-screen app. − and + step the zoom presets (camera.ts); the percentage, in mono with tabular
  * figures, opens the zoom menu (Zoom to fit ⇧1, Zoom to selection ⇧2, 50%, 100% ⌘0, 200%); Fit all; and the minimap
- * toggle (M), with the minimap (SH-5) above the island. Hidden with all chrome (⌘\, keys.ts).
+ * toggle (M), with the minimap (SH-5) above the island.
  *
  * Only the percentage renders on a camera change, and only when its rounded value does. Zooming from here is about the
  * middle of the window; the menu is the view store's "zoom" popover, so Escape and a press outside close it as they
  * close the project island's (popovers.tsx).
+ *
+ * ⌘\ (hide all chrome, SY-1) is the shell's key (#404), not bound here: when it lands, the navigator and the minimap
+ * take its `chromeHidden` like the other islands.
  */
 import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { stepZoom } from "./camera.js";
 import { fitCamera, zoomAt } from "./doc.js";
 import { Minimap } from "./Minimap.js";
+import { isMinimapKey } from "./map-geometry.js";
+import type { ViewStore } from "./view.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
 
 /** The zoom menu's fixed zooms, after Fit and Selection. */
-export const MENU_ZOOMS: readonly { zoom: number; keys?: string; aria?: string }[] = [
-  { zoom: 0.5 },
-  { zoom: 1, keys: "⌘0", aria: "Meta+0" },
-  { zoom: 2 },
-];
+export const MENU_ZOOMS: readonly { zoom: number; keys?: string; aria?: string }[] = [{ zoom: 0.5 }, { zoom: 1, keys: "⌘0", aria: "Meta+0" }, { zoom: 2 }];
+
+/**
+ * − and + from the zoom the readout shows (rounded to 1%), so a step always changes the readout: a fit that lands at
+ * 99.99% reads 100%, and + goes to 150%, not to exactly 100%.
+ */
+export function navigatorStep(zoom: number, dir: 1 | -1): number {
+  return stepZoom(Math.round(zoom * 100) / 100, dir);
+}
+
+/** M opens and closes the minimap, wherever focus is but a text field. */
+export function useMinimapKey(view: ViewStore) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || !isMinimapKey(e)) return;
+      e.preventDefault();
+      view.getState().toggleMinimap();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [view]);
+}
 
 export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObject<HTMLDivElement | null> }) {
   const view = useViewApi();
   const pct = useView((s) => Math.round(s.camera.zoom * 100));
-  const hidden = useView((s) => s.chromeHidden);
   const minimap = useView((s) => s.minimap);
   const menu = useView((s) => s.popover === "zoom");
 
@@ -38,20 +59,14 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
     },
     [canvas, view],
   );
-  const step = (dir: 1 | -1) => zoomTo(stepZoom(view.getState().camera.zoom, dir));
+  const step = (dir: 1 | -1) => zoomTo(navigatorStep(view.getState().camera.zoom, dir));
+  useMinimapKey(view);
 
   return (
     <>
       {minimap && <Minimap canvas={canvas} />}
-      {menu && !hidden && <ZoomMenu pct={pct} onFit={onFit} zoomTo={zoomTo} canvas={canvas} overMap={minimap} />}
-      <div
-        className="e-isl ed-br ed-isl ed-nav"
-        role="group"
-        aria-label="Navigator"
-        data-testid="editor-navigator"
-        data-hidden={hidden ? "" : undefined}
-        inert={hidden}
-      >
+      {menu && <ZoomMenu pct={pct} onFit={onFit} zoomTo={zoomTo} canvas={canvas} overMap={minimap} />}
+      <div className="e-isl ed-br ed-isl ed-nav" role="group" aria-label="Navigator" data-testid="editor-navigator">
         <button type="button" className="ed-press ed-ib" aria-label="Zoom out" title="Zoom out (⌘−)" data-testid="editor-zoom-out" onClick={() => step(-1)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M3 8h10" />
@@ -75,7 +90,15 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
           </svg>
         </button>
         <span className="ed-div" aria-hidden="true" />
-        <button type="button" className="ed-press ed-ib" aria-label="Fit all" title="Zoom to fit (⇧1)" aria-keyshortcuts="Shift+1" data-testid="editor-fit" onClick={onFit}>
+        <button
+          type="button"
+          className="ed-press ed-ib"
+          aria-label="Fit all"
+          title="Zoom to fit (⇧1)"
+          aria-keyshortcuts="Shift+1"
+          data-testid="editor-fit"
+          onClick={onFit}
+        >
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
           </svg>
@@ -142,7 +165,15 @@ function ZoomMenu({
   };
 
   return (
-    <div ref={root} className="ed-pop ed-zoom-menu" role="menu" aria-label="Zoom" data-testid="editor-zoom-menu" data-over-map={overMap ? "" : undefined} onKeyDown={onKey}>
+    <div
+      ref={root}
+      className="ed-pop ed-zoom-menu"
+      role="menu"
+      aria-label="Zoom"
+      data-testid="editor-zoom-menu"
+      data-over-map={overMap ? "" : undefined}
+      onKeyDown={onKey}
+    >
       <button type="button" role="menuitem" className="ed-li" aria-keyshortcuts="Shift+1" onClick={() => pick(onFit)}>
         Zoom to fit<kbd className="ed-kbd">⇧1</kbd>
       </button>

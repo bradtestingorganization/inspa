@@ -60,7 +60,21 @@ export function Popovers() {
 }
 
 /** A kit floating panel under the project island that slides in from its pose on mount (unless `animate` is off). */
-function Pop({ label, role, animate, testId, className, children }: { label: string; role: "menu" | "dialog"; animate: boolean; testId: string; className?: string; children: ReactNode }) {
+function Pop({
+  label,
+  role,
+  animate,
+  testId,
+  className,
+  children,
+}: {
+  label: string;
+  role: "menu" | "dialog";
+  animate: boolean;
+  testId: string;
+  className?: string;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;

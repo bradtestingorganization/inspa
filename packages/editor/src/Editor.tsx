@@ -16,7 +16,6 @@ import "./editor.css";
 import { Canvas } from "./Canvas.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { PeopleIsland, ProjectIsland } from "./islands.js";
-import { useChromeKeys } from "./keys.js";
 import { Popovers } from "./popovers.js";
 import type { SessionStore } from "./session.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
@@ -40,8 +39,6 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
   const value = useMemo(() => ({ session, doc, view, commands }), [session, doc, view, commands]);
-  // ⌘\ hides all chrome, M the minimap (SY-1): the one listener for both.
-  useChromeKeys(view);
   return (
     <EditorContext.Provider value={value}>
       <div className="ed" data-testid="editor" data-editor="2">

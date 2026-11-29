@@ -23,8 +23,6 @@ export interface ViewData {
   reducedMotion: boolean;
   /** The minimap above the navigator (SH-5): M or the map button opens it, and it stays open until closed. */
   minimap: boolean;
-  /** ⌘\ hid all chrome (SY-1): the islands, the navigator and the minimap. */
-  chromeHidden: boolean;
 }
 
 export interface ViewState extends ViewData {
@@ -38,8 +36,6 @@ export interface ViewState extends ViewData {
   select: (id: string | null) => void;
   /** Opens or closes the minimap. */
   toggleMinimap: () => void;
-  /** Hides all chrome, or brings it back. */
-  toggleChrome: () => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -60,14 +56,11 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selected: null,
     reducedMotion: readReducedMotion(),
     minimap: false,
-    chromeHidden: false,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
     setCamera: (c) => set((s) => (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom ? s : { camera: c, placed: true })),
     select: (id) => set((s) => (s.selected === id ? s : { selected: id })),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
-    // Hiding the chrome closes its popover too: nothing is left floating without the island it hangs off.
-    toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
   }));
 }

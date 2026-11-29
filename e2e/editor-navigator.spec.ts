@@ -3,7 +3,7 @@
 //   1. The navigator sits 12 px from the bottom-right corner: − and + walk the zoom presets, the percentage opens the
 //      zoom menu (fit, selection, 50%, 100%, 200%), and Tab reaches every one of its buttons in order.
 //   2. M (or the map button) opens the minimap above it, not while a text field has focus; a press in the map moves
-//      the camera there and dragging the view box pans; ⌘\ hides the navigator and the minimap, and brings them back.
+//      the camera there and dragging the view box pans. (⌘\, hiding all chrome, is #404's and tested with it.)
 //   3. A project with no screens shows the "No screens found" card centred on the canvas, never a blank window.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -113,7 +113,7 @@ test("the navigator: 12 px from the bottom-right corner, − and + walk the pres
   }
 });
 
-test("the minimap: M toggles it (not while typing), a press moves the camera there, ⌘\\ hides it with the navigator", async ({ page }) => {
+test("the minimap: M toggles it (not while typing), a press moves the camera there, dragging the view box pans", async ({ page }) => {
   await open(page);
   const minimap = page.getByTestId("editor-minimap");
   const nav = page.getByTestId("editor-navigator");
@@ -161,16 +161,6 @@ test("the minimap: M toggles it (not while typing), a press moves the camera the
   await page.mouse.move(you.x + you.width / 2 - 30, you.y + you.height / 2, { steps: 4 });
   await page.mouse.up();
   await expect.poll(async () => (await box(customers)).x - before.x).toBeGreaterThan(100);
-
-  // ⌘\ hides the navigator and the minimap; again brings them back, the minimap still open.
-  await page.keyboard.press("ControlOrMeta+Backslash");
-  await expect(nav).toBeHidden();
-  await expect(minimap).toBeHidden();
-  // M does nothing while the chrome is hidden.
-  await page.keyboard.press("m");
-  await page.keyboard.press("ControlOrMeta+Backslash");
-  await expect(nav).toBeVisible();
-  await expect(minimap).toBeVisible();
 
   // The map button closes it, and M opens it again.
   await page.getByTestId("editor-minimap-toggle").click();

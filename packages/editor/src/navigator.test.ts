@@ -1,45 +1,38 @@
 // The navigator, minimap and empty canvas's pure parts (#406; master doc › E03 Canvas, SH-4 to SH-6): the zoom
 // presets and their step, the minimap's scale and placement (content box → 232 × 168), click-to-camera and
-// drag-to-pan, the canvas's empty-state choice and the first-open stagger, and the chrome keys (⌘\, M).
+// drag-to-pan, the canvas's empty-state choice and the first-open stagger, and the minimap's key (M).
+// The presets and stepZoom themselves are camera.ts's (#405), tested in camera.test.ts.
 import { describe, expect, it } from "vitest";
-import { stepZoom, ZOOM_PRESETS } from "./camera.js";
+import { ZOOM_PRESETS } from "./camera.js";
 import { HEADER_ROOM, type Camera } from "./doc.js";
 import { canvasState, emptyWords, riseDelay, riseTotal, RISE_MS } from "./EmptyCanvas.js";
-import { chromeKey } from "./keys.js";
-import { centreOn, clipToMap, fromMap, MAP_H, MAP_INNER, MAP_W, mapFit, panByMap, toMap, viewBoxOf } from "./minimap.js";
+import { centreOn, clipToMap, fromMap, isMinimapKey, MAP_H, MAP_INNER, MAP_W, mapFit, panByMap, toMap, viewBoxOf } from "./map-geometry.js";
+import { navigatorStep } from "./Navigator.js";
 import { createViewStore } from "./view.js";
 
-describe("zoom presets (SH-2, SH-4)", () => {
-  it("are 4, 10, 25, 50, 75, 100, 150, 200 and 400%", () => {
-    expect(ZOOM_PRESETS.map((z) => Math.round(z * 100))).toEqual([4, 10, 25, 50, 75, 100, 150, 200, 400]);
+describe("the navigator's − and + (SH-4)", () => {
+  it("step the presets from the zoom the readout shows, so every press changes it", () => {
+    // A fit that lands a hair under 100% reads 100%: + goes on to 150%, − to 75%.
+    expect(navigatorStep(0.99999, 1)).toBe(1.5);
+    expect(navigatorStep(0.99999, -1)).toBe(0.75);
+    // Just over 100% (reads 100%) steps down to 75%, not to 100%.
+    expect(navigatorStep(1.004, -1)).toBe(0.75);
+    expect(navigatorStep(1.004, 1)).toBe(1.5);
+    // Between presets: the nearer one that way.
+    expect(navigatorStep(0.56, 1)).toBe(0.75);
+    expect(navigatorStep(0.56, -1)).toBe(0.5);
   });
 
-  it("step to the next preset strictly past the zoom, both ways", () => {
-    expect(stepZoom(0.56, 1)).toBe(0.75);
-    expect(stepZoom(0.56, -1)).toBe(0.5);
-    expect(stepZoom(1, 1)).toBe(1.5);
-    expect(stepZoom(1, -1)).toBe(0.75);
-    // A zoom a hair off a preset counts as on it.
-    expect(stepZoom(0.99999, 1)).toBe(1.5);
-    expect(stepZoom(1.00001, -1)).toBe(0.75);
-  });
-
-  it("clamp at either end", () => {
-    expect(stepZoom(4, 1)).toBe(4);
-    expect(stepZoom(9, 1)).toBe(4);
-    expect(stepZoom(0.04, -1)).toBe(0.04);
-    expect(stepZoom(0.01, -1)).toBe(0.04);
-    expect(stepZoom(0.01, 1)).toBe(0.04);
-  });
-
-  it("walk every preset up and back down", () => {
-    let z = 0.04;
+  it("walk every preset up and back down, and stay at either end", () => {
+    let z = ZOOM_PRESETS[0]!;
     const up = [z];
-    while (z < 4) up.push((z = stepZoom(z, 1)));
+    while (z < 4) up.push((z = navigatorStep(z, 1)));
     expect(up).toEqual([...ZOOM_PRESETS]);
     const down = [z];
-    while (z > 0.04) down.push((z = stepZoom(z, -1)));
+    while (z > 0.04) down.push((z = navigatorStep(z, -1)));
     expect(down).toEqual([...ZOOM_PRESETS].reverse());
+    expect(navigatorStep(4, 1)).toBe(4);
+    expect(navigatorStep(0.04, -1)).toBe(0.04);
   });
 });
 
@@ -170,39 +163,34 @@ describe("empty and first-load canvas (SH-6)", () => {
   });
 });
 
-describe("chrome keys (SY-1)", () => {
+describe("the minimap's key (SY-1)", () => {
   const key = (k: Partial<KeyboardEvent> & { key: string }, target: unknown = null) =>
-    chromeKey({ code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, target: target as EventTarget | null, ...k });
-
-  it("⌘\\ (Ctrl+\\) hides all chrome", () => {
-    expect(key({ key: "\\", metaKey: true })).toBe("chrome");
-    expect(key({ key: "\\", ctrlKey: true })).toBe("chrome");
-    expect(key({ key: "\\" })).toBeNull();
-  });
+    isMinimapKey({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, target: target as EventTarget | null, ...k });
 
   it("M toggles the minimap, but not with a modifier, held down, or while a text field has focus", () => {
-    expect(key({ key: "m" })).toBe("minimap");
-    expect(key({ key: "M" })).toBe("minimap");
-    expect(key({ key: "m", metaKey: true })).toBeNull();
-    expect(key({ key: "m", repeat: true })).toBeNull();
-    expect(key({ key: "m" }, { tagName: "INPUT" })).toBeNull();
-    expect(key({ key: "m" }, { tagName: "TEXTAREA" })).toBeNull();
-    expect(key({ key: "m" }, { tagName: "DIV", isContentEditable: true })).toBeNull();
-    expect(key({ key: "m" }, { tagName: "BUTTON" })).toBe("minimap");
+    expect(key({ key: "m" })).toBe(true);
+    expect(key({ key: "M" })).toBe(true);
+    expect(key({ key: "m", metaKey: true })).toBe(false);
+    expect(key({ key: "m", ctrlKey: true })).toBe(false);
+    // ⌘⇧M is the depth switch (SY-1), ⇧M nothing of ours.
+    expect(key({ key: "M", shiftKey: true })).toBe(false);
+    expect(key({ key: "m", repeat: true })).toBe(false);
+    expect(key({ key: "m" }, { tagName: "INPUT" })).toBe(false);
+    expect(key({ key: "m" }, { tagName: "TEXTAREA" })).toBe(false);
+    expect(key({ key: "m" }, { tagName: "DIV", isContentEditable: true })).toBe(false);
+    expect(key({ key: "m" }, { tagName: "BUTTON" })).toBe(true);
+    expect(key({ key: "\\", metaKey: true })).toBe(false);
   });
 
-  it("the view store keeps the minimap and the hidden chrome; hiding closes the open popover", () => {
+  it("the view store keeps the minimap open until it is closed", () => {
     const v = createViewStore();
     expect(v.getState().minimap).toBe(false);
     v.getState().toggleMinimap();
     expect(v.getState().minimap).toBe(true);
     v.getState().open("zoom");
-    v.getState().toggleChrome();
-    expect(v.getState().chromeHidden).toBe(true);
-    expect(v.getState().popover).toBeNull();
-    // The minimap stays open under the hidden chrome and comes back with it.
+    v.getState().open(null);
     expect(v.getState().minimap).toBe(true);
-    v.getState().toggleChrome();
-    expect(v.getState().chromeHidden).toBe(false);
+    v.getState().toggleMinimap();
+    expect(v.getState().minimap).toBe(false);
   });
 });
