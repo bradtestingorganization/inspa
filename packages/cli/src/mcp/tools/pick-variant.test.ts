@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupVariants, listSessions, SCRATCH_DIR } from "@inspa/core";
+import { cleanupVariants, landHeldRun, listHeldRuns, listSessions, SCRATCH_DIR } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tool } from "./pick-variant.js";
 import { tool as variantsTool, type McpVariant } from "./variants.js";
@@ -107,6 +107,33 @@ describe("pick_option MCP tool (was pick_variant)", () => {
     expect(JSON.parse(r.content[1]!.text!)).toEqual({ ok: false, reason: "conflict", files: ["src/App.tsx"] });
     expect(readFileSync(file, "utf8")).toBe(edited);
     expect(branches(repo)).toEqual(made.map((v) => v.branch));
+  });
+
+  it("with Visual only on, holds an option that changes behaviour for approval and leaves the working tree as it was (#239)", async () => {
+    const r0 = await variantsTool.run({ prompt: "Overdue rows first fake:sort", src: "src/App.tsx:7:7", count: 2 }, { root: repo });
+    expect(r0.isError, text(r0)).toBeFalsy();
+    made = JSON.parse(r0.content[1]!.text!).variants as McpVariant[];
+    const before = readFileSync(path.join(repo, "src/App.tsx"), "utf8");
+    const r = await tool.run({ branch: made[1]!.branch }, { root: repo });
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(text(r)).toContain("Held option B");
+    expect(text(r)).toContain("src/App.tsx: sorting/logic");
+    const out = JSON.parse(r.content[1]!.text!);
+    expect(out).toMatchObject({ ok: true, branch: made[1]!.branch, files: ["src/App.tsx"], needsApproval: { reasons: ["behaviour"] } });
+    expect(out.step).toBeUndefined();
+    expect(readFileSync(path.join(repo, "src/App.tsx"), "utf8")).toBe(before);
+    expect(branches(repo)).toEqual([]);
+    const [held, ...rest] = await listHeldRuns(repo);
+    expect(rest).toEqual([]);
+    expect(held).toMatchObject({ id: out.needsApproval.id, reasons: ["behaviour"], files: ["src/App.tsx"], step: { kind: "variant" } });
+    expect((held!.step as { behaviourChange?: { reasons: string[] } }).behaviourChange!.reasons[0]).toMatch(/^src\/App\.tsx: sorting\/logic: /);
+    const sessions = await listSessions(repo);
+    expect(sessions[0]?.cur ?? 0).toBe(0);
+    // Approved, the option's change is written as it was made.
+    await landHeldRun(repo, held!.id);
+    const app = readFileSync(path.join(repo, "src/App.tsx"), "utf8");
+    expect(app).toContain('data-inspa-edit="b"');
+    expect(app).toContain("const fakeOverdueFirst = ");
   });
 
   it("refuses branch names outside inspa/ and branches that don't exist", async () => {
