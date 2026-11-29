@@ -160,7 +160,10 @@ describe("Ledgerly snapshot (#445)", () => {
     writeFileSync(path.join(app, ".env.local"), "VITE_PROBE=localvalue12345\n");
     writeFileSync(path.join(app, ".env.production"), "VITE_PROBE=prodvalue12345\n");
     const html = readFileSync(path.join(app, "index.html"), "utf8");
-    writeFileSync(path.join(app, "index.html"), html.replace("<head>", '<head>\n    <meta name="probe" content="%VITE_PROBE%">\n    <meta name="expanded" content="%VITE_EXPANDED%">'));
+    writeFileSync(
+      path.join(app, "index.html"),
+      html.replace("<head>", '<head>\n    <meta name="probe" content="%VITE_PROBE%">\n    <meta name="expanded" content="%VITE_EXPANDED%">'),
+    );
     const r = await publishSnapshot({ root: app, remote, title: "Ledgerly invoices", frames, publicAcknowledged: true, support });
     if (r.ok || r.reason !== "scan") throw new Error(`expected a scan block, got ${JSON.stringify(r)}`);
     expect(r.findings.map((f) => [f.file, f.what, f.masked])).toEqual([

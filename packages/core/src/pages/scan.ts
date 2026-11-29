@@ -114,8 +114,7 @@ export function expandDotenvValue(value: string, lookup: Readonly<Record<string,
 }
 
 /** False for values too common to mean anything when found: short ones, `true`/`false`/`null`, numbers. */
-const identifies = (value: string) =>
-  value.length >= MIN_ENV_VALUE && !/^(?:true|false|null|undefined)$/i.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value);
+const identifies = (value: string) => value.length >= MIN_ENV_VALUE && !/^(?:true|false|null|undefined)$/i.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value);
 
 /**
  * The built env values of the project at `root`, keyed by name: every value a `VITE_*` / `NEXT_PUBLIC_*` variable has
