@@ -1,6 +1,6 @@
 // "Change app" on the launcher's home (#1608): one small line per monorepo whose chosen app is a recent project;
 // pressing it opens the workspace's folder (which shows the list again); nothing is drawn without such a workspace.
-import { cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen as page, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LauncherApi } from "../../api.js";
 import { Launcher } from "../../Launcher.js";
@@ -60,8 +60,13 @@ describe("Change app (#1608)", () => {
 
   it("looks again after something is pressed on the home, so a project removed from the recents takes its line with it", async () => {
     const api = fakeApi([SHOP]);
-    render(<Launcher screens={[screen]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
-    await page.findByRole("button", { name: "Change app for shop" });
+    // The line listens for presses in a passive effect that runs after the line is drawn. findByRole can see the
+    // line before React has run that effect (on a loaded runner, after waitFor's own setTimeout), and a click in
+    // that gap is missed. Rendering inside act waits for the list and flushes every effect of drawing it.
+    await act(async () => {
+      render(<Launcher screens={[screen]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
+    });
+    expect(page.getByRole("button", { name: "Change app for shop" })).toBeTruthy();
     api.get = vi.fn(async () => ({ workspaces: [] }) as never);
     fireEvent.click(document.body);
     await waitFor(() => expect(page.queryByRole("button", { name: /Change app/ })).toBeNull(), { timeout: 2000 });
