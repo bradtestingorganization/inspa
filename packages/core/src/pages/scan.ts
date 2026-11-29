@@ -3,10 +3,12 @@
  * snapshot leaves the machine, every file in it is searched for
  * - anything shaped like a credential (the same shapes the repository's own guard refuses,
  *   `scripts/credential-literals.mjs`, mirrored here because core cannot import a script), and
- * - every built env value: the value of each `VITE_*` and `NEXT_PUBLIC_*` variable from the project's env files
- *   (`.env`, `.env.local`, `.env.production`, `.env.production.local`) and from the process that runs inspa. Those
+ * - every built env value: each value of each `VITE_*` and `NEXT_PUBLIC_*` variable in the project's env files
+ *   (`.env`, `.env.local`, `.env.production`, `.env.production.local`) and in the process that runs inspa. Those
  *   are the variables a Vite or Next build inlines into the bundle, so a value of one found in a shipped file is a
- *   value the build exposed to anyone with the link.
+ *   value the build exposed to anyone with the link. Every file's value is searched for, not only the one that wins
+ *   (Vite and Next read the files in opposite orders), and a value with `$VAR` / `${VAR}` references is searched for
+ *   expanded too, as dotenv-expand does for both, so a server-only secret a `VITE_` key refers to is found.
  *
  * Any hit blocks the publish. A finding names the file, line and column (a minified bundle is one long line, so the
  * column is what finds it) and what matched, with the value masked: the scan never repeats a secret it found.
@@ -61,8 +63,12 @@ export const CREDENTIAL_PATTERNS: readonly { name: string; re: RegExp }[] = [
 
 /** The variables a build inlines into client code. */
 export const BUILT_ENV_PREFIXES = ["VITE_", "NEXT_PUBLIC_"] as const;
-/** The env files a production build reads, in Vite's and Next's order (later wins). */
-export const BUILT_ENV_FILES = [".env", ".env.production", ".env.local", ".env.production.local"] as const;
+/**
+ * The env files a production build reads, in Vite's order (`getEnvFilesForMode`: later wins); Next reads the same four
+ * the other way round (first wins). {@link readBuiltEnv} searches for every file's value, so the order only decides
+ * what a `$VAR` reference expands to.
+ */
+export const BUILT_ENV_FILES = [".env", ".env.local", ".env.production", ".env.production.local"] as const;
 /** Shorter values (`1`, `dev`, `us-east`) are too common to mean anything when found. */
 const MIN_ENV_VALUE = 8;
 
@@ -84,24 +90,62 @@ export function parseDotenv(text: string): Record<string, string> {
 }
 
 /**
- * The built env values of the project at `root`: `VITE_*` / `NEXT_PUBLIC_*` from its env files and from `processEnv`
- * (default `process.env`), keyed by name. Values that cannot identify anything (short, `true`/`false`, a number)
- * are left out.
+ * `value` with its `$VAR`, `${VAR}`, `${VAR:-default}`, `${VAR-default}`, `${VAR:+alt}` and `${VAR+alt}` references
+ * resolved from `lookup` and `\$` unescaped: dotenv-expand's rules, which Vite (`loadEnv`) and Next (`@next/env`)
+ * both apply. A reference that loops resolves to its default.
  */
-export function readBuiltEnv(root: string, processEnv: Record<string, string | undefined> = process.env): Map<string, string> {
-  const all: Record<string, string> = {};
+export function expandDotenvValue(value: string, lookup: Readonly<Record<string, string | undefined>>): string {
+  const ref = /(?<!\\)\$\{([^{}]+)\}|(?<!\\)\$([A-Za-z_][A-Za-z0-9_]*)/;
+  let result = value;
+  const seen = new Set<string>();
+  for (let i = 0; i < 100; i++) {
+    const m = ref.exec(result);
+    if (!m) break;
+    seen.add(result);
+    const expression = m[1] ?? m[2]!;
+    const op = /:\+|\+|:-|-/.exec(expression)?.[0];
+    const [key = "", ...rest] = op ? expression.split(op) : [expression];
+    const fallback = rest.join(op ?? "");
+    const known = lookup[key];
+    const replacement = op === ":+" || op === "+" ? (known ? fallback : "") : known && !seen.has(known) ? known : fallback;
+    result = result.slice(0, m.index) + replacement + result.slice(m.index + m[0].length);
+  }
+  return result.replace(/\\\$/g, "$");
+}
+
+/** False for values too common to mean anything when found: short ones, `true`/`false`/`null`, numbers. */
+const identifies = (value: string) =>
+  value.length >= MIN_ENV_VALUE && !/^(?:true|false|null|undefined)$/i.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value);
+
+/**
+ * The built env values of the project at `root`, keyed by name: every value a `VITE_*` / `NEXT_PUBLIC_*` variable has
+ * in any of its env files ({@link BUILT_ENV_FILES}) or in `processEnv` (default `process.env`). A value with
+ * references is kept as written and expanded against the files merged in Vite's order, with and without
+ * `processEnv` over them (the snapshot build runs with a bare env; the designer's own build may not). Values that
+ * cannot identify anything are left out.
+ */
+export function readBuiltEnv(root: string, processEnv: Record<string, string | undefined> = process.env): Map<string, string[]> {
+  const files: Record<string, string>[] = [];
   for (const file of BUILT_ENV_FILES) {
     const p = path.join(root, file);
-    if (existsSync(p)) Object.assign(all, parseDotenv(readFileSync(p, "utf8")));
+    if (existsSync(p)) files.push(parseDotenv(readFileSync(p, "utf8")));
   }
-  for (const [k, v] of Object.entries(processEnv)) if (v !== undefined) all[k] = v;
-  const out = new Map<string, string>();
-  for (const [k, v] of Object.entries(all)) {
-    if (!isBuiltEnvName(k)) continue;
-    const value = v.trim();
-    if (value.length < MIN_ENV_VALUE || /^(?:true|false|null|undefined)$/i.test(value) || /^-?\d+(?:\.\d+)?$/.test(value)) continue;
-    out.set(k, value);
-  }
+  const merged: Record<string, string> = Object.assign({}, ...files);
+  const withProcess: Record<string, string | undefined> = { ...merged, ...processEnv };
+  const out = new Map<string, string[]>();
+  const add = (name: string, raw: string) => {
+    if (!isBuiltEnvName(name)) return;
+    const candidates = raw.includes("$") ? [raw, expandDotenvValue(raw, merged), expandDotenvValue(raw, withProcess)] : [raw];
+    for (const c of candidates) {
+      const value = c.trim();
+      if (!identifies(value)) continue;
+      const list = out.get(name) ?? [];
+      if (!list.includes(value)) list.push(value);
+      out.set(name, list);
+    }
+  };
+  for (const parsed of files) for (const [k, v] of Object.entries(parsed)) add(k, v);
+  for (const [k, v] of Object.entries(processEnv)) if (v !== undefined) add(k, v);
   return out;
 }
 
@@ -123,10 +167,11 @@ function lineAndColumn(text: string, index: number): { line: number; column: num
 }
 
 /**
- * Every finding in `files`, in file then reading order. `env` is the built env to look for (see {@link readBuiltEnv}).
- * Binary assets (images, fonts, media) are not read; every other file is, as UTF-8.
+ * Every finding in `files`, in file then reading order. `env` is the built env to look for, one value or several per
+ * name (see {@link readBuiltEnv}). Binary assets (images, fonts, media) are not read; every other file is, as UTF-8.
  */
-export function scanSnapshot(files: readonly ScanFile[], env: ReadonlyMap<string, string> = new Map()): ScanFinding[] {
+export function scanSnapshot(files: readonly ScanFile[], env: ReadonlyMap<string, string | readonly string[]> = new Map()): ScanFinding[] {
+  const values = [...env].flatMap(([name, v]) => (typeof v === "string" ? [v] : v).filter(Boolean).map((value) => [name, value] as const));
   const out: ScanFinding[] = [];
   for (const f of files) {
     if (BINARY.test(f.path)) continue;
@@ -137,7 +182,7 @@ export function scanSnapshot(files: readonly ScanFile[], env: ReadonlyMap<string
         found.push({ file: f.path, ...lineAndColumn(text, m.index), what: name, masked: maskSecret(m[0]) });
       }
     }
-    for (const [name, value] of env) {
+    for (const [name, value] of values) {
       for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + value.length)) {
         found.push({ file: f.path, ...lineAndColumn(text, i), what: `built env value ${name}`, masked: maskSecret(value) });
       }

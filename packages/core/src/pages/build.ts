@@ -35,7 +35,7 @@ export function isViteApp(root: string): boolean {
 /** The Vite CLI the app at `root` depends on, resolved the way Node would from it. */
 export function resolveViteBin(root: string): string {
   try {
-    const req = createRequire(path.join(root, "package.json"));
+    const req = createRequire(path.join(path.resolve(root), "package.json"));
     const pkgPath = req.resolve("vite/package.json");
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { bin?: string | Record<string, string> };
     const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.vite;
