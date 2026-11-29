@@ -41,6 +41,7 @@ import {
   exploreDraftId,
   loadConfig,
   parentSeedReference,
+  seedDefaultExportLine,
   parseCssTokens,
   readExploreDraft,
   toEditContext,
@@ -111,6 +112,16 @@ function seedRootSrc(file: string, source: string): string | undefined {
   if (at < 0) return undefined;
   const before = source.slice(0, at).split("\n");
   return `${file}:${before.length}:${before[before.length - 1]!.length + 1}`;
+}
+
+/**
+ * A screen module with no default export (`export function InvoicesPage`) gets one for its take, naming its first
+ * exported component, so the draft's page renders it; Make it real onto the screen takes that line out again.
+ */
+export function withDefaultExport(source: string): string {
+  if (/\bexport\s+default\b|\bas\s+default\b/.test(source)) return source;
+  const named = /\bexport\s+(?:function|const|class)\s+([A-Z][A-Za-z0-9_]*)/.exec(source)?.[1];
+  return named ? `${source.replace(/\n*$/, "\n")}${seedDefaultExportLine(named)}\n` : source;
 }
 
 /** The parent screen's file, `/`-separated and relative to the project folder, when the scratch copy has it. */
@@ -202,7 +213,7 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       const parentText = parentFile ? readFileSync(path.join(cwd, ...parentFile.split("/")), "utf8") : undefined;
       const parentSrc = parentText !== undefined ? seedRootSrc(file, parentText) : undefined;
       if (parentFile && parentText !== undefined && parentSrc) {
-        writeFileSync(path.join(cwd, file), rewriteRelativeImports(parentText, parentFile, file));
+        writeFileSync(path.join(cwd, file), withDefaultExport(rewriteRelativeImports(parentText, parentFile, file)));
         const context = toEditContext(buildContext({ root: cwd, src: parentSrc, prompt }));
         task = { prompt: exploreRevisePrompt(file, prompt, false), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
       } else if (seedFiles) {

@@ -12,7 +12,7 @@ import { ExploreDraftError, exploreRef, getAgent, parentSeedOf, parentSeedRefere
 import { findCommand } from "@inspa/protocol";
 import { createEditRoutes } from "./edit-routes.js";
 import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest } from "./explore-drafts-api.js";
-import { rewriteRelativeImports, takeRootSrc } from "./explore-prompt.js";
+import { rewriteRelativeImports, takeRootSrc, withDefaultExport } from "./explore-prompt.js";
 import { createSketchDraftsApi } from "./sketch-drafts-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -595,6 +595,14 @@ describe("rewriteRelativeImports / parentSeedOf", () => {
       ].join("\n"),
     );
     expect(rewriteRelativeImports('import x from "./x";', "inspa/drafts/a/A.tsx", "inspa/drafts/b/A.tsx")).toBe('import x from "../a/x";');
+  });
+
+  it("gives a screen with only named exports a default export for its take, and leaves one that has it alone", () => {
+    const named = "export function InvoicesPage() {\n  return <main />;\n}\n";
+    expect(withDefaultExport(named)).toBe(`${named}export { InvoicesPage as default }; // inspa: this screen's page in its explore draft\n`);
+    expect(takeRootSrc("A.tsx", named)).toBeUndefined();
+    const own = "export default function A() {\n  return <main />;\n}\n";
+    expect(withDefaultExport(own)).toBe(own);
   });
 
   it("reads back the screen a take started from, in words with no git words", () => {

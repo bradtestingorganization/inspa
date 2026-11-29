@@ -628,6 +628,12 @@ export function parentSeedOf(references: readonly string[]): { route: string; fi
   return undefined;
 }
 
+/** The default export a take seeded from a screen with only named exports gets, so its page renders it. */
+export function seedDefaultExportLine(component: string): string {
+  return `export { ${component} as default }; // inspa: this screen's page in its explore draft`;
+}
+const SEED_DEFAULT_EXPORT = /\n?export \{ [A-Za-z0-9_]+ as default \}; \/\/ inspa: this screen's page in its explore draft\n?/;
+
 export type MakeItRealTarget =
   | { to: "draft" /** The draft folder's name; the draft's id (or the next free name after it) when left out. */; name?: string }
   | {
@@ -725,7 +731,8 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
       }
     }
     const from = `${DRAFTS_PATH}/${id}/${takeFile}`;
-    const own = repointOwnImports(files.get(takeFile)!.toString("utf8"), path.posix.dirname(from), moved);
+    const takeCode = files.get(takeFile)!.toString("utf8");
+    const own = repointOwnImports(ontoParent ? takeCode.replace(SEED_DEFAULT_EXPORT, "\n") : takeCode, path.posix.dirname(from), moved);
     const code = promotePrototypeSource(own, from, page.file, new Map()).code;
     writes.push({ file: page.file, data: code });
     made = { to: "route", page };
