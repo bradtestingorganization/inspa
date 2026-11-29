@@ -42,6 +42,10 @@
     "./fidelity": {
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
+    },
+    "./follow": {
+      "types": "./follow.d.ts",
+      "default": "./follow.js"
     }
   },
   "files": [
@@ -68,7 +72,9 @@
     "reorder.d.ts",
     "fidelity.css",
     "fidelity.js",
-    "fidelity.d.ts"
+    "fidelity.d.ts",
+    "follow.js",
+    "follow.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
