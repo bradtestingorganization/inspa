@@ -383,57 +383,6 @@
 }
 .ed-marquee[hidden] { display: none; }
 
-/* The canvas menu (SH-1, right-click on the empty canvas), as the board's v-menu: 248 px, 4 px in, 28 px items. Above
-   the frames and the islands (z 3): a menu opened by an island's edge draws over it. */
-.ed-ctx {
-  position: absolute;
-  z-index: 4;
-  box-sizing: border-box;
-  width: 248px;
-  padding: 4px;
-  border-radius: var(--r-3);
-  background: var(--float, var(--paper));
-  box-shadow: var(--sh-3);
-  display: flex;
-  flex-direction: column;
-  font-size: var(--fs-small);
-  transform-origin: left top;
-}
-.ed-ctx[data-origin="right top"] { transform-origin: right top; }
-.ed-ctx[data-origin="left bottom"] { transform-origin: left bottom; }
-.ed-ctx[data-origin="right bottom"] { transform-origin: right bottom; }
-.ed-ctx-row { display: contents; }
-.ed-ctx-li {
-  appearance: none;
-  border: 0;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  justify-content: flex-start;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.ed-ctx-li:not(:disabled):hover { background: var(--fill-hover); }
-/* The focused item is the highlighted row, as in every menu (the board's v-li--on), not a blue ring: blue means
-   selected only. */
-.ed-ctx-li:focus-visible { outline: none; box-shadow: none; background: var(--fill); }
-.ed-ctx-li:disabled { color: var(--muted); cursor: default; }
-.ed-ctx-kbd { margin-left: auto; font: var(--fs-label) var(--mono); color: var(--muted); }
-.ed-ctx-sep { height: 1px; background: var(--line); margin: 4px 6px; }
-/* Opens like every menu (docs/polish.md): scale .97 to 1 and fade from the corner it opens at, 80 ms ease-out. */
-@media (prefers-reduced-motion: no-preference) {
-  .ed-ctx { animation: ed-ctx-in var(--dur-1, 80ms) var(--ease-out); }
-}
-@keyframes ed-ctx-in { from { opacity: 0; transform: scale(0.97); } }
-
 /*
  * The navigator (SH-4, E03; project/editor2.css .v-isl / .v-ib / .v-tb): bottom right, 12 px from both edges, 40 px
  * tall with a 4 px inset and 32 px buttons. Its --e-from (8 px down) is the kit's [data-hidden] pose for when ⌘\

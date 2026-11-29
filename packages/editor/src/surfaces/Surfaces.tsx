@@ -121,6 +121,8 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
   const left = open.x + MENU_W > window.innerWidth - 8 ? Math.max(8, open.x - MENU_W) : open.x;
   const top = open.y + h > window.innerHeight - 8 ? Math.max(8, open.y - h) : open.y;
   const origin = `${left < open.x ? "right" : "left"} ${top < open.y ? "bottom" : "top"}`;
+  // A flipped menu is anchored by its far edge at the pointer, so its real size (not the estimate) decides where it sits.
+  const place: React.CSSProperties = top < open.y && open.y - h >= 8 ? { bottom: window.innerHeight - open.y, left } : { top, left };
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -207,7 +209,7 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
       tabIndex={-1}
       data-testid="editor-context-menu"
       data-target={open.target}
-      style={{ left, top, transformOrigin: origin }}
+      style={{ ...place, transformOrigin: origin }}
       onKeyDown={onKey}
       onContextMenu={(e) => e.preventDefault()}
     >
