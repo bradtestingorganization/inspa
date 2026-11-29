@@ -7,7 +7,6 @@
  * server can start it and stream it later. Only one job runs per root.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -42,7 +41,8 @@ import { checkRebuilt, componentsWithSource, sortFindings, type RebuiltComponent
 import { applyHouseRules, readHouseRules } from "../rules.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
-import { classifyChanges, type BehaviourChange, type FileChange } from "../guardrails/visual-only.js";
+import type { BehaviourChange } from "../guardrails/visual-only.js";
+import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
 import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit } from "./landing.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
@@ -1186,16 +1186,7 @@ async function designFindings(
  * is visual. A file that is gone was deleted; one that is there but was not read is too large to read.
  */
 async function behaviourOf(root: string, files: string[], baseline: DiffBaseline): Promise<BehaviourChange | undefined> {
-  const { before, after } = await fileContents(root, files, baseline);
-  const changes: FileChange[] = files.map((file) =>
-    file in after
-      ? { file, before: before[file] ?? null, after: after[file]! }
-      : existsSync(resolve(root, file))
-        ? { file, before: null, after: null, unread: true }
-        : { file, before: "", after: null },
-  );
-  const verdict = classifyChanges(changes);
-  return verdict.kind === "behaviour" ? { reasons: verdict.reasons } : undefined;
+  return behaviourChangeOf(root, files, await fileContents(root, files, baseline));
 }
 
 /**
