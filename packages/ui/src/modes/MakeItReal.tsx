@@ -3,7 +3,7 @@ import { depthStore, type DepthStore } from "./depth.js";
 import { useDepthFlags } from "./DepthSwitch.js";
 
 /** The button's tooltip: plain language, no branches, pull requests or file paths. */
-export const MAKE_IT_REAL_TITLE = "Turn these changes into the real thing: review them, then send them to a developer";
+export const MAKE_IT_REAL_TITLE = "Review these changes, then send them to a developer";
 
 export interface MakeItRealProps {
   /** How many changes it will send (the same count Hand off shows). */
@@ -22,7 +22,12 @@ export interface MakeItRealProps {
 }
 
 /**
- * Simple's way out (master doc, "What each depth shows": Leaving): "Make it real" opens the same hand-off flow as
+ * The classic shell's way out of a draft-depth session. It opens the hand-off sheet, which sends the changes to a
+ * developer, so its label is "Send to dev" (#722; master doc › Decisions › Words: "Make it real" means only linking a
+ * draft to a repo, FR-19, and the Hand off button says "Send to dev"). The component and its test ids keep their names
+ * until the editor lane removes the classic switch (#312).
+ *
+ * Simple's way out (master doc, "What each depth shows": Leaving): the button opens the same hand-off flow as
  * Pro's Hand off, and "Ask a teammate" copies a link to this session when Cloud is connected. In Pro it renders its
  * `children` (Hand off) untouched, so the top bar swaps one for the other at once when the depth changes.
  */
@@ -37,7 +42,7 @@ export function MakeItReal({ changeCount, onHandoff, disabled, askLink, children
   };
   const primary = (
     <button type="button" className="ip-handoff" data-testid={testId} disabled={!!disabled || !onHandoff} title={MAKE_IT_REAL_TITLE} onClick={onHandoff}>
-      Make it real
+      Send to dev
       {changeCount ? (
         <span className="ip-handoff-count" aria-label={`${changeCount} ${changeCount === 1 ? "change" : "changes"}`}>
           {changeCount}
@@ -49,7 +54,13 @@ export function MakeItReal({ changeCount, onHandoff, disabled, askLink, children
   if (!askLink) return primary;
   return (
     <span className="ip-make-real" data-testid="make-it-real-group" style={{ display: "inline-flex", alignItems: "center", gap: "var(--ip-space-6)" }}>
-      <button type="button" className="ip-hbtn ip-make-real-ask" data-testid="make-it-real-ask" title="Copy a link to this session for a teammate to pick up" onClick={ask}>
+      <button
+        type="button"
+        className="ip-hbtn ip-make-real-ask"
+        data-testid="make-it-real-ask"
+        title="Copy a link to this session for a teammate to pick up"
+        onClick={ask}
+      >
         {copied ? "Link copied" : "Ask a teammate"}
       </button>
       {primary}

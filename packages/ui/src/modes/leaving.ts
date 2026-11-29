@@ -2,13 +2,16 @@
  * The words of the way out, by file depth (#722; master doc › Decisions › "Files, not modes", "Send to dev", "No git
  * words", "Words"; MODE-Drafts, "What each depth shows": Leaving). Every depth opens the same hand-off sheet.
  *
- * - **draft**: Make it real, in plain language; names no branch, pull request or file.
+ * - **draft**: Send to dev, in the plainest words; names no branch, pull request or file. "Make it real" is not this
+ *   sheet's word: it means only linking a draft to a repo (FR-19, `linkDraftToRepo`; Decisions › Words). This sheet sends
+ *   changes to a developer, which is Send to dev at every depth without "I ship code".
  * - **repo**: Send to dev, in plain words: a developer gets a link to the changes ("One branch and a draft PR…" and
  *   "Branch pushed" are gone, Decisions › No git words).
  * - **repo+code** ("I ship code" on): Open pull request and Push, and the git words that go with them.
  *
  * `leavingCopy` takes a `FileDepth`. It still takes the classic shell's `DepthFlags["leaving"]` ("make-it-real" is a
- * draft, "hand-off" a repo file) until the classic sheet passes its file depth (#312).
+ * draft, "hand-off" a repo file) until the classic sheet passes its file depth (#312). The flag's value keeps its old
+ * name; the words it gets do not say "Make it real".
  */
 import type { DepthFlags } from "./depth.js";
 import { isFileDepth, type FileDepth } from "./fileDepth.js";
@@ -37,12 +40,12 @@ const changes = (n: number) => `${n} ${n === 1 ? "change" : "changes"}`;
 
 const COPY: Readonly<Record<FileDepth, LeavingCopy>> = {
   draft: {
-    dialogLabel: "Make it real",
-    title: (n) => `Make ${changes(n)} real`,
+    dialogLabel: "Send to dev",
+    title: (n) => `Send ${changes(n)} to dev`,
     doneTitle: (o) => (o === "pr" ? "Sent for review" : o === "pushed" ? "One click left" : "Almost there"),
     sticker: "Sent",
     note: "A developer gets every ticked change to review and build. Your screens and this session stay as they are.",
-    submit: "Make it real",
+    submit: "Send to dev",
     pending: "Sending…",
   },
   repo: {
@@ -65,7 +68,7 @@ const COPY: Readonly<Record<FileDepth, LeavingCopy>> = {
   },
 };
 
-/** The classic shell's `DepthFlags["leaving"]` as a file depth: Make it real is a draft's, Hand off a repo file's. */
+/** The classic shell's `DepthFlags["leaving"]` as a file depth: "make-it-real" is a draft's, "hand-off" a repo file's. */
 const LEGACY: Readonly<Record<DepthFlags["leaving"], FileDepth>> = { "make-it-real": "draft", "hand-off": "repo" };
 
 /** The sheet's words for a file at `depth` (`fileDepth`), or for the classic shell's leaving flag. */
