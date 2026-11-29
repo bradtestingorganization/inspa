@@ -5,6 +5,7 @@
  */
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
+import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { SessionState, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
@@ -42,8 +43,15 @@ export interface EditorCommands {
   follow?: (id: string) => void;
   /** Share (SH-16). */
   invite?: (email: string) => void;
-  reviewLink?: () => void;
   sessionRules?: () => void;
+  /** Share › Live link (FR-17): the running frames through the relay, while inspa is open. Resolves to the link. */
+  liveLink?: () => Promise<string>;
+  /** Share › Private link (FR-17): the snapshot kept by inspa Cloud behind sign-in. Cloud only. */
+  privateLink?: () => void;
+  /** Share › Snapshot link (FR-17): can this project publish one, and was the one-time public notice accepted. */
+  shareSupport?: () => Promise<ShareSupport>;
+  /** Share › Snapshot link: build a static copy of the frames and publish it on the project's GitHub Pages. */
+  publishSnapshot?: (req: SnapshotRequest) => Promise<SnapshotResult>;
   copyPreviewUrl?: () => void;
   /** The people island: Share, when the host has its own surface for it (else the Share popover opens). */
   share?: () => void;
@@ -77,7 +85,26 @@ export interface EditorCommands {
    * every agent run. Resolves to the new Context · N.
    */
   addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
+  /**
+   * The Decisions panel (E15 › PN-10, ⌘6): `GET /api/decisions?q=&screen=&component=` (protocol
+   * `listDecisionsCommand`), newest first. Sent on every key; the daemon searches its cached index.
+   */
+  loadDecisions?: (query: DecisionQuery) => Promise<Decision[]>;
+  /** A Decisions row's link: the draft, a losing take's explore draft, or the History step the pick made. */
+  openDecision?: (link: DecisionLink, decision: Decision) => void;
 }
+
+/** What the Decisions panel sends: a word from a reason, and the screen or component filter. */
+export interface DecisionQuery {
+  q?: string;
+  screen?: string;
+  component?: string;
+}
+
+export type DecisionLink =
+  | { kind: "draft"; draft: string; letter?: string }
+  | { kind: "explore-draft"; id: string }
+  | { kind: "step"; step: number; session?: string };
 
 /** A design or a draft on Home, as `/api/home/folders` names it: `project` is the folder that holds it. */
 export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };
@@ -152,6 +179,37 @@ export interface ConnectionsInfo {
   /** From inspa/extensions/: critics, checks, house rules. */
   extensions: Array<{ name: string; kind: string }>;
 }
+
+/** Share › Snapshot link (FR-17, `GET /api/share/snapshot`), in the editor's words. */
+export interface ShareSupport {
+  /** A snapshot can be published here (or will work once Pages is turned on). */
+  snapshot: boolean;
+  /** Why not, as a plain sentence to show, when `snapshot` is false. Live and Private links still work. */
+  reason?: string;
+  /** The one-time notice ("Pages sites are public by URL") was accepted for this project. Remembered by the host. */
+  noticeAccepted: boolean;
+  /** The notice to ask once per project. */
+  notice: string;
+}
+
+/** One screen of a snapshot: its name, route (root-absolute), state query and size. */
+export interface SnapshotFrame {
+  name: string;
+  route: string;
+  search?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface SnapshotRequest {
+  title: string;
+  frames: SnapshotFrame[];
+  /** The designer accepted the public notice just now. */
+  acceptNotice?: boolean;
+}
+
+/** A published snapshot's link (null until Pages is on, with `note` saying what's left), or why it didn't publish. */
+export type SnapshotResult = { ok: true; url: string | null; note?: string } | { ok: false; message: string; needsNotice?: boolean; notice?: string };
 
 export interface SettingsPatch {
   costCap?: { agent: string; dollars: number };
