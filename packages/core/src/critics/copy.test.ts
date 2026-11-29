@@ -43,6 +43,9 @@ We write like a person.
       expect.objectContaining({ kind: "case", casing: "title", scope: "heading", severity: "blocking" }),
       expect.not.objectContaining({ scope: expect.anything() }),
     ]);
+    // "title" in "title case" doesn't make it a headings-only rule.
+    expect(parseStyleGuide("- Use title case.")).toEqual([expect.not.objectContaining({ scope: expect.anything() })]);
+    expect(parseStyleGuide("- Use title case.")[0]).toMatchObject({ kind: "case", casing: "title" });
   });
 
   it("checks casing, allowing acronyms and words after a full stop", () => {

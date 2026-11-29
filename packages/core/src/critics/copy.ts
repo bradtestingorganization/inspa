@@ -79,7 +79,9 @@ export function parseStyleGuide(text: string): StyleRule[] {
     // "Never use title case" names what not to do, not the casing to use: too ambiguous to check.
     const casing = ban ? null : /\b(sentence|title)[- ]case\b/i.exec(line);
     if (casing) {
-      const scope = SCOPES.find(([re]) => re.test(line))?.[1];
+      // The scope is named outside the casing words ("title" in "title case" is not a heading).
+      const rest = line.replace(casing[0], " ");
+      const scope = SCOPES.find(([re]) => re.test(rest))?.[1];
       rules.push({
         kind: "case",
         casing: casing[1]!.toLowerCase() as "sentence" | "title",
@@ -205,6 +207,11 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Keep quoted parts short so a message always fits the finding schema. */
+function clip(s: string, max = 120): string {
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
 /** Every UI string the step added, in markup files. */
 export function addedUiStrings(diff: CriticInput["diff"]): UiString[] {
   const out: UiString[] = [];
@@ -236,7 +243,7 @@ export function reviewCopy(input: CriticInput): CriticFinding[] {
             ...at,
             severity: rule.severity,
             rule: "banned-phrase",
-            message: `“${s.text}” says “${phrase}”, which ${STYLE_GUIDE_FILE} rules out (line ${rule.line}: ${rule.text}).`,
+            message: `“${clip(s.text)}” says “${clip(phrase)}”, which ${STYLE_GUIDE_FILE} rules out (line ${rule.line}: ${clip(rule.text)}).`,
           });
         }
       } else if (inScope(s, rule.scope)) {
@@ -246,7 +253,7 @@ export function reviewCopy(input: CriticInput): CriticFinding[] {
             ...at,
             severity: rule.severity,
             rule: `${rule.casing}-case`,
-            message: `“${s.text}” isn't in ${rule.casing} case (${bad.join(", ")}); ${STYLE_GUIDE_FILE} line ${rule.line}: ${rule.text}`,
+            message: `“${clip(s.text)}” isn't in ${rule.casing} case (${clip(bad.join(", "))}); ${STYLE_GUIDE_FILE} line ${rule.line}: ${clip(rule.text)}`,
           });
         }
       }
