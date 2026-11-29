@@ -8,6 +8,7 @@ import type { Fixture } from "../fixtures.js";
 import { readBuildDir } from "./build.js";
 import {
   assembleSnapshot,
+  bootScript,
   frameSrc,
   isSyntheticFixture,
   newSnapshotId,
@@ -77,6 +78,11 @@ describe("assembleSnapshot", () => {
   it("keeps fixture JSON from closing the script", () => {
     const f = { ...fixture("synthetic"), body: "</script><script>alert(1)</script>" };
     expect(withBootScript("<html><head></head></html>", [f])).not.toContain("</script><script>alert(1)");
+  });
+
+  it("the boot script is one valid script", () => {
+    const js = bootScript([fixture("synthetic")]).replace(/^<script data-inspa-snapshot>/, "").replace(/<\/script>$/, "");
+    expect(() => new Function(js)).not.toThrow();
   });
 
   it("ids are unguessable and path-safe", () => {

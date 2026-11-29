@@ -90,12 +90,25 @@ export function bootScript(fixtures: readonly Fixture[]): string {
 var base=new URL("./",location.href);var b=document.createElement("base");b.href=base.href;document.head.prepend(b);
 var fx=${scriptJson(table)};
 function key(m,u){var q=new URLSearchParams(u.search),p=[];q.forEach(function(v,k){p.push([k,v])});p.sort(function(a,c){return a[0]<c[0]?-1:a[0]>c[0]?1:0});var s=new URLSearchParams(p).toString();return m.toUpperCase()+" "+u.pathname+(s?"?"+s:"")}
+function find(m,u){var k=key(m,u);for(var i=0;i<fx.length;i++){if(fx[i].k===k)return fx[i]}return null}
+function text(f){return typeof f.b==="string"?f.b:JSON.stringify(f.b)}
+function under(u){return u.pathname.indexOf(base.pathname)===0?null:new URL(u.pathname.slice(1)+u.search+u.hash,base)}
 var f0=window.fetch.bind(window);
 window.fetch=function(input,init){var req=input instanceof Request?input:null;var raw=req?req.url:String(input);var u=new URL(raw,location.href);var m=(init&&init.method)||(req&&req.method)||"GET";
 if(u.origin!==location.origin)return f0(input,init);
-var k=key(m,u);for(var i=0;i<fx.length;i++){if(fx[i].k===k){var f=fx[i];return Promise.resolve(new Response(typeof f.b==="string"?f.b:JSON.stringify(f.b),{status:f.s,headers:{"content-type":f.t}}))}}
-if(u.pathname.indexOf(base.pathname)!==0){u=new URL(u.pathname.slice(1)+u.search+u.hash,base);return f0(req?new Request(u.href,req):u.href,init)}
+var f=find(m,u);if(f)return Promise.resolve(new Response(text(f),{status:f.s,headers:{"content-type":f.t}}));
+var v=under(u);if(v)return f0(req?new Request(v.href,req):v.href,init);
 return f0(input,init)};
+var X=window.XMLHttpRequest;if(X){var xo=X.prototype.open,xs=X.prototype.send;
+X.prototype.open=function(m,raw){var a=[].slice.call(arguments),u=new URL(String(raw),location.href);this.__inspaFx=null;
+if(u.origin===location.origin){var f=find(String(m),u);if(f)this.__inspaFx=f;else{var v=under(u);if(v)a[1]=v.href}}
+return xo.apply(this,a)};
+X.prototype.send=function(){var f=this.__inspaFx;if(!f)return xs.apply(this,arguments);var x=this,b=text(f);
+function d(k,v){Object.defineProperty(x,k,{configurable:true,value:v})}
+setTimeout(function(){var t=x.responseType,r=b;if(t==="json"){try{r=JSON.parse(b)}catch(e){r=null}}else if(t==="blob")r=new Blob([b],{type:f.t});else if(t==="arraybuffer")r=new TextEncoder().encode(b).buffer;
+d("readyState",4);d("status",f.s);d("statusText","");d("responseURL",location.href);d("response",r);if(t===""||t==="text")d("responseText",b);
+d("getResponseHeader",function(n){return String(n).toLowerCase()==="content-type"?f.t:null});d("getAllResponseHeaders",function(){return "content-type: "+f.t+"\\r\\n"});
+x.dispatchEvent(new Event("readystatechange"));x.dispatchEvent(new ProgressEvent("load"));x.dispatchEvent(new ProgressEvent("loadend"))},0)}}
 var q=new URLSearchParams(location.search),r=q.get(${JSON.stringify(ROUTE_PARAM)});
 if(r&&r.charAt(0)==="/"&&r.charAt(1)!=="/"){q.delete(${JSON.stringify(ROUTE_PARAM)});var s=q.toString();history.replaceState(null,"",r+(s?"?"+s:"")+location.hash)}
 })();</script>`;
