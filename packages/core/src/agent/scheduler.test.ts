@@ -1,6 +1,6 @@
 // The run scheduler (#13): parallel runs with write leases, each landing on the session from its own run ref.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RunQuestionSchema } from "@inspa/protocol";
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listHeldRuns } from "../edit/held-runs.js";
 import { checkpoint, createSession, type Session } from "../session/session.js";
 import { FakeAgent } from "./fake.js";
-import { RunScheduler, runRef, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
+import { heldStepRef, RunScheduler, runRef, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const NAMES = ["A", "B", "C", "D"] as const;
@@ -661,5 +661,70 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
     ).done;
     expect(r.failure).toEqual({ step: 1, error: { message: "The agent's step failed." }, triedFix: false, choices: ["fix", "undo-step"] });
     expect(session.checkpoints).toHaveLength(1);
+    expect(r.heldStep).toBeUndefined(); // it changed nothing, so nothing is held
+  });
+
+  it("a failed run's broken file is not landed by the next run (QA repro on #443)", async () => {
+    const s = scheduler();
+    const r1 = await s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+        throw new TypeError("Unexpected token");
+      }),
+    ).done;
+    const r2 = await s.submit(ask("B", fakeWork("B"), { files: ["src/A.tsx", "src/B.tsx"] })).done;
+    expect([r1.state, r2.state, onSession("src/A.tsx").includes("A( {")]).toEqual(["failed", "landed", false]);
+    expect(onSession("src/B.tsx")).toContain("data-inspa-edit=");
+  });
+
+  it("holds the failed step on its own ref and puts the run's files back as they were at its last good step", async () => {
+    const s = scheduler();
+    const r = await s.submit(
+      ask(
+        "A",
+        async (ctx) => {
+          await fakeWork("A")(ctx);
+          await ctx.commit("step 1");
+          writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+          writeFileSync(join(ctx.root, "src/New.tsx"), "export const New = 1;\n");
+          rmSync(join(ctx.root, "src/tokens.css"));
+          throw new SyntaxError("Unexpected token");
+        },
+        { files: ["src/A.tsx", "src/New.tsx", "src/tokens.css"] },
+      ),
+    ).done;
+    expect(r.state).toBe("failed");
+    expect(r.failure?.ref).toBe(runRef(r.id));
+    // On disk: the last good step (step 1, the run's head), not the broken one, and not the base.
+    expect(onDisk("src/A.tsx")).toBe(`${git(top, "show", `${r.head}:app/src/A.tsx`)}\n`);
+    expect(onDisk("src/A.tsx")).toContain('data-inspa-edit="a"');
+    expect(existsSync(join(root, "src/New.tsx"))).toBe(false);
+    expect(onDisk("src/tokens.css")).toBe(":root {\n  --space-2: 8px;\n}\n");
+    // The held step is kept, on top of the last good one, so fix / undo-step have something to work from.
+    expect(r.heldStep).toBe(git(top, "rev-parse", heldStepRef(r.id)));
+    expect(git(top, "rev-parse", `${r.heldStep}^`)).toBe(r.head);
+    expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
+    expect(git(top, "show", `${r.heldStep}:app/src/New.tsx`)).toBe("export const New = 1;");
+    expect(git(top, "ls-tree", "--name-only", r.heldStep!, "app/src/tokens.css")).toBe("");
+    // The run's ref and the session are untouched, and a held step is not listed as a held run.
+    expect(git(top, "rev-parse", runRef(r.id))).toBe(r.head);
+    expect(session.checkpoints).toHaveLength(1);
+    expect(await listHeldRuns(root)).toEqual([]);
+    expect(s.heldLeases()).toEqual([]);
+  });
+
+  it("a run that fails on its first step goes back to its base on disk", async () => {
+    const s = scheduler();
+    const r = await s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+        throw new Error("boom");
+      }),
+    ).done;
+    expect(r.state).toBe("failed");
+    expect(r.head).toBeUndefined();
+    expect(onDisk("src/A.tsx")).toBe(component("A"));
+    expect(git(top, "rev-parse", `${r.heldStep}^`)).toBe(r.base);
+    expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
   });
 });
