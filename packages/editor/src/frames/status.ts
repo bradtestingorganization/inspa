@@ -2,20 +2,12 @@
  * Frame status words (FR-8; master doc › Canvas screens › E04 Frames › "FR-8 Frame status"). A frame that can't show
  * its screen says so inside itself, in inspa's own voice, with the next step. This file is the pure part: what the
  * card, the header chip and the live-region announcement say for each status, in Pro words or in Simple ones (plain
- * sentences: no stack trace, no file path, "Try to fix it"), plus the snapshot age and the 300 ms loading delay.
- * `FrameStatus.tsx` draws it.
+ * sentences: no stack trace, no file path, "Try to fix it"), plus the snapshot age. `FrameStatus.tsx` draws it.
+ * Loading is not here: FrameBody already shows nothing for 300 ms and then a skeleton (SH-3, `lod.ts` `showSkeleton`).
  */
 
 import type { Depth } from "../session.js";
 import type { FrameStatusFact } from "./facts.js";
-
-/** A loading frame shows nothing for this long, then a skeleton in its last colours (never a white flash). */
-export const LOADING_DELAY_MS = 300;
-
-/** Whether a frame that started loading `elapsedMs` ago shows its skeleton yet. */
-export function showsLoadingSkeleton(elapsedMs: number): boolean {
-  return elapsedMs >= LOADING_DELAY_MS;
-}
 
 /** A card action. `slot` names the `FrameCommands` slot it calls; the frame disables it when the host lacks it. */
 export interface StatusAction {

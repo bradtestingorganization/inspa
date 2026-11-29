@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FrameStatusFact } from "./facts.js";
-import {
-  LOADING_DELAY_MS,
-  buildBannerText,
-  showsLoadingSkeleton,
-  snapshotAge,
-  sourceLabel,
-  statusAnnouncement,
-  statusCard,
-  statusChip,
-} from "./status.js";
+import { SKELETON_MS, showSkeleton } from "../lod.js";
+import { buildBannerText, snapshotAge, sourceLabel, statusAnnouncement, statusCard, statusChip } from "./status.js";
 
 const CRASH: FrameStatusFact = {
   kind: "crashed",
@@ -91,13 +83,13 @@ describe("snapshot age labels", () => {
   });
 });
 
-describe("loading delay", () => {
+describe("loading delay (the rule FrameBody uses, SH-3)", () => {
   it("shows nothing before 300 ms, then the skeleton", () => {
-    expect(LOADING_DELAY_MS).toBe(300);
-    expect(showsLoadingSkeleton(0)).toBe(false);
-    expect(showsLoadingSkeleton(100)).toBe(false);
-    expect(showsLoadingSkeleton(299)).toBe(false);
-    expect(showsLoadingSkeleton(300)).toBe(true);
+    expect(SKELETON_MS).toBe(300);
+    expect(showSkeleton(0, false, false)).toBe(false);
+    expect(showSkeleton(100, false, false)).toBe(false);
+    expect(showSkeleton(299, false, false)).toBe(false);
+    expect(showSkeleton(300, false, false)).toBe(true);
   });
 });
 
