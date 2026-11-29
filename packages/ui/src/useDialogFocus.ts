@@ -27,11 +27,18 @@ export function focusables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.tabIndex >= 0 && !el.closest("[inert],[hidden]"));
 }
 
-/** What a dialog opened from here should give focus back to: the trigger of the menu it was picked from, else the focused element. */
+/**
+ * What a dialog opened from here should give focus back to: the trigger of the menu it was picked from (call it from
+ * the item's click, while that menu is still open), else the focused element. A pointer click on a menu item often
+ * leaves focus elsewhere (on the canvas, or anywhere in WebKit, where clicks never focus buttons), so an open menu's
+ * trigger wins over it.
+ */
 export function dialogOpener(active: Element | null = typeof document === "undefined" ? null : document.activeElement): HTMLElement | null {
-  if (!(active instanceof HTMLElement) || active === document.body) return null;
-  const trigger = active.closest(".ip-menu")?.querySelector<HTMLElement>(".ip-menu-trigger");
-  return trigger ?? active;
+  const el = active instanceof HTMLElement && active !== document.body ? active : null;
+  const fromItem = el?.closest(".ip-menu")?.querySelector<HTMLElement>(".ip-menu-trigger");
+  if (fromItem) return fromItem;
+  const openMenu = typeof document === "undefined" ? null : document.querySelector<HTMLElement>(".ip-menu[data-open] .ip-menu-trigger");
+  return openMenu ?? el;
 }
 
 export interface DialogFocusOptions {

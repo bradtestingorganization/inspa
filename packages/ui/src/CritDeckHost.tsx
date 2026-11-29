@@ -9,8 +9,8 @@
  * - download: the review page as a file.
  * - paste back: each comment becomes a designer note (`POST /api/session/notes`) on its screen's page, pinned to an
  *   element that page reported (`critNoteSrc`), so it shows on the canvas, in the editor's Review tab and in the hand-off.
- * - focus: what had it when `open` was called (the canvas; the screen's ⋯ when its menu item had focus) is noted before
- *   the menu closes, and gets focus back when the sheet closes.
+ * - focus: the button that opened the sheet (the screen's ⋯ for its menu item; else what had focus) is noted when
+ *   `open` is called, before the menu closes, and gets focus back when the sheet closes.
  */
 import { useCallback, useRef, useState } from "react";
 import type { BoardState } from "./App.js";

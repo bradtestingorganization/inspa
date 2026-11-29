@@ -12,6 +12,12 @@ describe("dialogOpener", () => {
     expect(dialogOpener(document.getElementById("item"))?.id).toBe("more");
   });
 
+  it("is the open menu's trigger when focus is elsewhere (a pointer click on the item left it on the canvas)", () => {
+    document.body.innerHTML = `<div id="canvas" tabindex="0"></div><span class="ip-menu"><button class="ip-menu-trigger" id="shut">⋯</button></span><span class="ip-menu" data-open><button class="ip-menu-trigger" id="more">⋯</button><div class="ip-menu-pop"><button>Crit deck</button></div></span>`;
+    expect(dialogOpener(document.getElementById("canvas"))?.id).toBe("more");
+    expect(dialogOpener(document.body)?.id).toBe("more");
+  });
+
   it("is the focused element otherwise, and nothing when focus is on the page", () => {
     document.body.innerHTML = `<button id="b">Open</button>`;
     expect(dialogOpener(document.getElementById("b"))?.id).toBe("b");

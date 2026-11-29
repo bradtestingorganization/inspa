@@ -143,12 +143,12 @@ test("frames plus options → crit deck → offline review page → comments bac
       ["/dashboard", "Totals first."],
     ]);
     for (const n of stored.notes) expect(n.src).toMatch(/^[^\s:][^:]*:\d+(:\d+)?$/);
-    // Esc closes the sheet and nothing else (E12 SF-1): the three screens stay selected, and focus goes back where it
-    // came from (the canvas: a pointer click on a menu item leaves focus there; from the keyboard it is the menu's ⋯).
+    // Esc closes the sheet and nothing else (E12 SF-1): the three screens stay selected, and focus goes back to the
+    // button that opened it, the screen's ⋯ (a pointer click on its item had left focus on the canvas).
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
     await expect(page.locator('[data-testid="canvas-screen"][data-selected]')).toHaveCount(3);
-    await expect(page.getByTestId("canvas-space")).toBeFocused();
+    await expect(page.getByTestId("screen-more-s2")).toBeFocused();
   });
 
   await test.step("the notes are the session's designer notes: the Review tab lists both (the ticket's History › Notes)", async () => {
