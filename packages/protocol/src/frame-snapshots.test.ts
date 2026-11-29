@@ -21,7 +21,14 @@ const snapshot = {
   version: 2,
   takenAt: "2026-11-29T03:40:00.000Z",
 };
-const updated = { type: "frames.snapshot.updated", frameId: "f1", route: "/invoices", url: "/api/frames/f1/snapshot?v=2", version: 2, takenAt: "2026-11-29T03:40:00.000Z" } as const;
+const updated = {
+  type: "frames.snapshot.updated",
+  frameId: "f1",
+  route: "/invoices",
+  url: "/api/frames/f1/snapshot?v=2",
+  version: 2,
+  takenAt: "2026-11-29T03:40:00.000Z",
+} as const;
 const lease = { frameId: "f1", leaseId: "l-1", expiresAt: "2026-11-29T03:40:10.000Z" };
 
 describe("FrameSnapshotSchema (#439)", () => {

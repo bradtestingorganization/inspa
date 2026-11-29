@@ -131,7 +131,16 @@ export function parseShotQuery(params: URLSearchParams): ParsedShot | { error: s
   if (scheme !== null && scheme !== "light" && scheme !== "dark") return { error: `"scheme" must be "light" or "dark"` };
   const cache = params.get("cache") || null;
   if (cache !== null && cache !== "only") return { error: `"cache" must be "only" or omitted` };
-  return { route, width, height, theme, scheme, branch: b, v: (params.get("v") ?? "").slice(0, 64), ...(cache === "only" ? { cachedOnly: true as const } : {}) };
+  return {
+    route,
+    width,
+    height,
+    theme,
+    scheme,
+    branch: b,
+    v: (params.get("v") ?? "").slice(0, 64),
+    ...(cache === "only" ? { cachedOnly: true as const } : {}),
+  };
 }
 
 /** A tiny LRU (Map keeps insertion order). */

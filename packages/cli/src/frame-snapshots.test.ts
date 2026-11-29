@@ -92,7 +92,11 @@ async function listen(s: InspaServer) {
 
 const snapshot = (s: InspaServer, id: string, qs = "") => fetch(`${s.url}api/frames/${id}/snapshot${qs ? `?${qs}` : ""}`);
 const post = (s: InspaServer, what: string, body: unknown) =>
-  fetch(`${s.url}api/frames/live/${what}`, { method: "POST", headers: { "content-type": "application/json", "x-inspa-token": s.token }, body: JSON.stringify(body) });
+  fetch(`${s.url}api/frames/live/${what}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-inspa-token": s.token },
+    body: JSON.stringify(body),
+  });
 const hotReload = (s: InspaServer) => s.events.publish({ type: "hmr.applied", route: "/" });
 
 describe("GET /api/frames/:frameId/snapshot (#439, SH-3)", () => {
@@ -123,7 +127,16 @@ describe("GET /api/frames/:frameId/snapshot (#439, SH-3)", () => {
 
     const list = (await (await fetch(`${s.url}api/frames/snapshots`)).json()) as { snapshots: unknown[] };
     expect(list.snapshots).toEqual([
-      { frameId: "f1", route: "/invoices", width: 1280, height: 800, theme: "dark", url: "/api/frames/f1/snapshot?v=1", version: 1, takenAt: events.updates[0]!.takenAt },
+      {
+        frameId: "f1",
+        route: "/invoices",
+        width: 1280,
+        height: 800,
+        theme: "dark",
+        url: "/api/frames/f1/snapshot?v=1",
+        version: 1,
+        takenAt: events.updates[0]!.takenAt,
+      },
     ]);
   });
 
@@ -149,7 +162,11 @@ describe("GET /api/frames/:frameId/snapshot (#439, SH-3)", () => {
     expect((await snapshot(s, "f3", "route=/f3&w=400&h=300")).status).toBe(404);
     await s.frames.idle();
     await events.flush();
-    expect(events.updates.map((e) => [e.frameId, e.version])).toEqual([["f1", 1], ["f2", 1], ["f3", 1]]);
+    expect(events.updates.map((e) => [e.frameId, e.version])).toEqual([
+      ["f1", 1],
+      ["f2", 1],
+      ["f3", 1],
+    ]);
     events.updates.length = 0;
 
     // Two reloads inside the debounce are one re-shoot.
@@ -249,7 +266,13 @@ describe("parseFrameQuery", () => {
   it("names nothing, a whole spec, or what is wrong", () => {
     expect(parseFrameQuery(new URLSearchParams("v=3"))).toBeUndefined();
     expect(parseFrameQuery(new URLSearchParams("w=390&h=844"))).toEqual({ route: "/", width: 390, height: 844, theme: null, scheme: null });
-    expect(parseFrameQuery(new URLSearchParams("route=/a&w=390&h=844&theme=dark&scheme=dark"))).toEqual({ route: "/a", width: 390, height: 844, theme: "dark", scheme: "dark" });
+    expect(parseFrameQuery(new URLSearchParams("route=/a&w=390&h=844&theme=dark&scheme=dark"))).toEqual({
+      route: "/a",
+      width: 390,
+      height: 844,
+      theme: "dark",
+      scheme: "dark",
+    });
     expect(parseFrameQuery(new URLSearchParams("route=//evil&w=390&h=844"))).toEqual({ error: expect.stringContaining("route") });
     expect(parseFrameQuery(new URLSearchParams("theme=dark"))).toEqual({ error: expect.stringContaining('"w"') });
   });

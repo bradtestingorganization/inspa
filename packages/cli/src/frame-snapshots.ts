@@ -186,7 +186,14 @@ export function createFrameSnapshots(opts: FrameSnapshotsOptions): FrameSnapshot
     if (f.shown && f.shown.source === source && sameSpec(f.shown.spec, spec) && f.shown.png.equals(png)) return;
     const s = show(f, png, spec, source, now());
     const snap = toSnapshot(f, s);
-    opts.events.publish({ type: "frames.snapshot.updated", frameId: snap.frameId, route: snap.route, url: snap.url, version: snap.version, takenAt: snap.takenAt });
+    opts.events.publish({
+      type: "frames.snapshot.updated",
+      frameId: snap.frameId,
+      route: snap.route,
+      url: snap.url,
+      version: snap.version,
+      takenAt: snap.takenAt,
+    });
   };
 
   const pass = async (): Promise<void> => {

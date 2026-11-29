@@ -26,7 +26,10 @@ export const FrameIdSchema = z.string().regex(/^[A-Za-z0-9_.:~@-]{1,128}$/, "a f
 export type FrameId = z.infer<typeof FrameIdSchema>;
 
 /** An app route, `/invoices` (never another origin). */
-const RouteSchema = z.string().max(2000).regex(/^\/(?!\/)/);
+const RouteSchema = z
+  .string()
+  .max(2000)
+  .regex(/^\/(?!\/)/);
 
 /** The smallest and largest side of a snapshot, in CSS px (as `canvas.shot`). */
 export const FRAME_SNAPSHOT_MIN_SIDE = 100;
@@ -40,9 +43,16 @@ export const FrameSnapshotSchema = z.object({
   width: Side,
   height: Side,
   /** The theme forced in the page (the frame's theme chip), or null for the app's own. */
-  theme: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).nullable(),
+  theme: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .nullable(),
   /** Where the PNG is, on the daemon: `/api/frames/<frameId>/snapshot?v=<version>`. */
-  url: z.string().min(1).max(4000).regex(/^\/api\/frames\//),
+  url: z
+    .string()
+    .min(1)
+    .max(4000)
+    .regex(/^\/api\/frames\//),
   /** 1 for the first snapshot of this frame since the daemon started, +1 for each newer one. */
   version: z.number().int().positive(),
   /** ISO time the shot was taken; kept while the app is stopped, so the canvas can say how old it is (FR-8). */

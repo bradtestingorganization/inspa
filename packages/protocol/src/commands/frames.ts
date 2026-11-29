@@ -36,10 +36,17 @@ export const frameSnapshotGetCommand = defineCommand({
   summary:
     "A frame's snapshot from its last load (PNG). The query says what it shows; 404 while there is none (one is taken and `frames.snapshot.updated` follows), 400 bad id or query.",
   request: z.object({
-    route: z.string().max(2000).regex(/^\/(?!\/)/).optional(),
+    route: z
+      .string()
+      .max(2000)
+      .regex(/^\/(?!\/)/)
+      .optional(),
     w: intParam(FRAME_SNAPSHOT_MIN_SIDE, FRAME_SNAPSHOT_MAX_SIDE).optional(),
     h: intParam(FRAME_SNAPSHOT_MIN_SIDE, FRAME_SNAPSHOT_MAX_SIDE).optional(),
-    theme: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    theme: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
     scheme: z.enum(["light", "dark"]).optional(),
     /** The browser's cache key (the snapshot's `version`); the daemon ignores it. */
     v: z.string().max(64).optional(),

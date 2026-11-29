@@ -89,7 +89,11 @@ export const HmrAppliedEventSchema = z.object({
   /** The files the update was for, when the dev server said. */
   files: FileList.optional(),
   /** The app route of the frame that applied it, `/invoices`. */
-  route: z.string().max(2000).regex(/^\/(?!\/)/).optional(),
+  route: z
+    .string()
+    .max(2000)
+    .regex(/^\/(?!\/)/)
+    .optional(),
   /** From the write to the update applied, when known. */
   ms: z.number().nonnegative().optional(),
 });
@@ -164,7 +168,10 @@ export type EventSocketFrame = z.infer<typeof EventSocketFrameSchema>;
 export const EventSocketQuerySchema = z
   .object({
     boot: Boot.optional(),
-    after: z.string().regex(/^(0|[1-9]\d{0,15})$/).optional(),
+    after: z
+      .string()
+      .regex(/^(0|[1-9]\d{0,15})$/)
+      .optional(),
   })
   .refine((q) => (q.boot === undefined) === (q.after === undefined), "send boot and after together");
 export type EventSocketQuery = z.infer<typeof EventSocketQuerySchema>;
