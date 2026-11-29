@@ -23,6 +23,7 @@ export * from "./agent/prompt.js";
 export * from "./agent/scheduler.js";
 export * from "./agent/types.js";
 export * from "./agents.js";
+export * from "./app-viewports.js";
 export * from "./assets.js";
 export * from "./breakpoints.js";
 export * from "./compare-base.js";
