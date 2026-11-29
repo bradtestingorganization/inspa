@@ -106,7 +106,6 @@ import { optionsPrompt, tokenChange } from "./inspectorModel.js";
 import type { MakeTokenApi } from "./MakeToken.js";
 import { Recipes } from "./Recipes.js";
 import { RunStrip } from "./RunStrip.js";
-import type { BoardProps } from "./Board.js";
 import { EditPlanSheet } from "./EditPlanSheet.js";
 import { suggestPlan } from "./planFirst.js";
 import { insertAt, type Token } from "./tokens.js";
@@ -117,7 +116,7 @@ import type { AddVariantInput, AddVariantOutcome } from "./AddVariant.js";
 import { type CatalogDetail, type ComponentView, harnessUrl } from "./components.js";
 import { canBack, canForward, routeOf } from "./pages.js";
 import { ComponentPreviewSheet } from "./ComponentPreview.js";
-import { createVariantsClient, type ApprovedPlan, MAX_OPTIONS, optionsFromPrompt, type VariantInfo, type VariantsClient } from "./variantsApi.js";
+import { createVariantsClient, type ApprovedPlan, MAX_OPTIONS, optionsFromPrompt, type VariantsClient } from "./variantsApi.js";
 import { type ViewportId } from "./viewport.js";
 import { useWorkspaceKeys } from "./Workspace.js";
 import { Shell } from "./shell/Shell.js";
@@ -137,8 +136,7 @@ import { usePresenceFrames } from "./app/usePresence.js";
 import { LeftPanel } from "./shell/LeftPanel.js";
 import { type CanvasMode, CanvasArea, type LandedEdit } from "./shell/CanvasArea.js";
 import { RightPanel } from "./shell/RightPanel.js";
-import { boardFrames } from "./CanvasOptions.js";
-import { OptionsTab, type OptionsView } from "./OptionsTab.js";
+import type { OptionsView } from "./OptionsTab.js";
 import { CheatSheet, useShortcuts } from "./CommandPalette.js";
 import { perfMark } from "./perf.js";
 import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
@@ -165,6 +163,7 @@ import { useLayers } from "./app/useLayers.js";
 import { useMentions } from "./app/useMentions.js";
 import { useNotes } from "./app/useNotes.js";
 import { useOmnibar } from "./app/useOmnibar.js";
+import { useOptionsBoard } from "./app/useOptionsBoard.js";
 import { usePages } from "./app/usePages.js";
 import { usePanels } from "./app/usePanels.js";
 import { SessionScope, useSession, useSessionCommands } from "./stores/session.js";
@@ -3132,106 +3131,28 @@ function Editor({
     for (const t of a11yTimers.current) clearTimeout(t);
     a11yTimers.current = [300, 1000, 2500, 5000, 9000].map((ms) => setTimeout(() => send({ type: "inspa:get-a11y", version: PROTOCOL_VERSION }), ms));
   };
-  const closeBoard = () => {
-    setBoard({ kind: "none" });
-    setView("app");
-  };
-  // Pick (#208, #335): the option is now a step in the working tree, no PR. Back to the app, same
-  // selection (the overlay re-finds it after the hot reload), ready to keep going.
-  const pickedOption = (_v: VariantInfo, result: Parameters<NonNullable<BoardProps["onContinue"]>>[1]) => {
-    closeBoard();
-    setEdit({ kind: "idle" });
-    setUndoable(false);
-    void refreshSession(true);
-    setUndoNote(
-      `Picked ${result.step.summary ?? "the option"} (step ${result.step.n}${result.noteKept ? ", your note is kept for the PR" : ""}). Keep editing, Undo, or Hand off for the PR.`,
-    );
-    setRightTab("prompt");
-    setRightCollapsed(false);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  };
-  // Focused on the canvas: Pick on an option's frame above the screen (or opening the screen from one) keeps that option
-  // the way the board's Pick does: the option's changes land as a step, and the other options go. The Options tab's
-  // Pick (#148) is the same.
-  const [keeping, setKeeping] = useState(false);
-  const keepOption = (letterIn: string): boolean => {
-    const b = boardRef.current;
-    if (b.kind !== "ready" || keeping) return false;
-    const letter = letterIn.toLowerCase();
-    const v = b.variants.find((x, i) => (x.letter ?? "abcdefgh"[i] ?? "").toLowerCase() === letter);
-    if (!v || !boardClient.continueWith) return false;
-    setKeeping(true);
-    setOptionsNote(null);
-    setEdit({ kind: "pending", progress: `Keeping option ${letter.toUpperCase()}…` });
-    boardClient.continueWith(v.id).then(
-      (result) => {
-        setKeeping(false);
-        pickedOption(v, result);
-      },
-      (err) => {
-        setKeeping(false);
-        const message = `Couldn't keep option ${letter.toUpperCase()}: ${err instanceof Error ? err.message : String(err)}`;
-        setOptionsNote(message);
-        setEdit({ kind: "error", message });
-      },
-    );
-    return true;
-  };
-  const pickWanted = pickRequest ? `${pickRequest.letter}#${pickRequest.n}` : initialPick && optionsOnCanvas ? `${initialPick}#0` : null;
-  const pickedFrom = useRef<string | null>(null);
-  useEffect(() => {
-    if (!pickWanted || pickedFrom.current === pickWanted || board.kind !== "ready" || boardShown) return;
-    if (keepOption(pickWanted.split("#")[0]!)) pickedFrom.current = pickWanted;
-  }, [pickWanted, board, boardShown]);
-  /**
-   * The Options tab's **Ask for 3 more like X** (#148): the board's More like this (#444): keep X and replace every
-   * other option with a close variation of it. The rows being replaced show Writing… until the answer comes.
-   */
-  const moreLike = async (letterIn: string) => {
-    const b = boardRef.current;
-    if (b.kind !== "ready" || moreRun || keeping || !boardClient.regenerate) return;
-    const letter = letterIn.toLowerCase();
-    const v = b.variants.find((x, i) => (x.letter ?? "abcdefgh"[i] ?? "").toLowerCase() === letter);
-    if (!v) return;
-    setMoreRun({ base: v.id, ids: b.variants.map((x) => x.id).filter((id) => id !== v.id) });
-    setOptionsNote(null);
-    try {
-      const result = await boardClient.regenerate(v.id, "more");
-      const fresh = new Map(result.variants.map((x) => [x.id, x]));
-      const cur = boardRef.current;
-      // Swap only the options this request replaced, in the board as it is now.
-      if (cur.kind === "ready") setBoard({ ...cur, variants: cur.variants.map((x) => (result.replaced[x.id] ? (fresh.get(result.replaced[x.id]!) ?? x) : x)) });
-      if (result.failures.length) setOptionsNote(`Some options couldn't be replaced and stay as they were: ${result.failures.join("; ")}`);
-    } catch (err) {
-      setOptionsNote(`Couldn't make more like ${letter.toUpperCase()}: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setMoreRun(null);
-    }
-  };
-  /** The Options tab's **Discard all options**: the canvas's Discard; the screen stays as it was. */
-  const discardOptions = () => {
-    closeBoard();
-    setOptionsNote(null);
-    setRightTab("inspector");
-  };
-  // The screen in focus on the canvas: its options are frames above it there (a board over the editor has its tiles).
-  const optionFrames = optionsOnCanvas ? boardFrames(board) : null;
-  const optionsTab = optionFrames ? (
-    <OptionsTab
-      target={board.kind === "pending" || board.kind === "ready" ? (board.target ?? null) : null}
-      prompt={board.kind === "pending" || board.kind === "ready" ? (board.prompt ?? null) : null}
-      // While More like this runs, the options it replaces are being written again.
-      options={
-        moreRun && board.kind === "ready" ? optionFrames.map((o, i) => (moreRun.ids.includes(board.variants[i]!.id) ? { ...o, url: null } : o)) : optionFrames
-      }
-      {...(optionsView && onOptionsView ? { view: optionsView, onView: onOptionsView } : {})}
-      busy={keeping || !!moreRun}
-      note={optionsNote}
-      onPick={(letter) => void keepOption(letter)}
-      {...(boardClient.regenerate ? { onMore: (letter: string) => void moreLike(letter) } : {})}
-      onDiscard={discardOptions}
-    />
-  ) : null;
+  const { closeBoard, pickedOption, optionsTab } = useOptionsBoard({
+    board,
+    setBoard,
+    boardRef,
+    boardClient,
+    boardShown,
+    setView,
+    optionsOnCanvas,
+    initialPick,
+    pickRequest,
+    optionsView,
+    onOptionsView,
+    moreRun,
+    setMoreRun,
+    optionsNote,
+    setOptionsNote,
+    setEdit,
+    setUndoable,
+    setUndoNote,
+    refreshSession,
+    inputRef,
+  });
   const resendMode: FrameReadyHandler = ({ source }) => {
     sendTo(source, modeMessage(modeRef.current));
   };
