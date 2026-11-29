@@ -129,7 +129,12 @@ async function attach(name: string, shot: () => Promise<Buffer>): Promise<Buffer
   return png;
 }
 
-test.use({ viewport: { width: 1140, height: 700 } });
+// Greyscale text antialiasing, so `chroma` measures the kit's colours and not the rasteriser's. CI's Chromium
+// (ubuntu-latest) draws text with LCD subpixel antialiasing, which puts blue and orange fringes on grey text (CI's
+// screenshots of this spec had rgb(94, 151, 214) beside rgb(226, 174, 111): chroma 120). That is the OS's text
+// rendering, not colour in the kit. The kit itself takes no filter or will-change to dodge it: either one would make
+// .wf-root the containing block of a draft's position:fixed content.
+test.use({ viewport: { width: 1140, height: 700 }, launchOptions: { args: ["--disable-lcd-text"] } });
 
 test("a draft made only of the wireframe kit renders in a frame, grey, with 32 px controls and images that keep their ratio", async ({ page, context }) => {
   const scratch = await context.newPage();
