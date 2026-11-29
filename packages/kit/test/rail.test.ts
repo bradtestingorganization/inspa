@@ -223,7 +223,13 @@ describe("@inspa/kit rail and panels (#461)", () => {
 
   it("every token it reads is an inspa token, and every one that turns dark turns dark under .e-dark too", () => {
     // --v-pan-w (the dragged width), --v-depth (a tree row's level) and --v-w (a skeleton bar's width) are set by the editor.
-    expect(tokenProblems(css, ["--v-pan-w", "--v-depth", "--v-w"])).toEqual([]);
+    // --v-c (a token swatch's colour, the user's value) too (#522). --measure is the canvas kit's measurement pink,
+    // the same in both themes by design (tokens.css "Canvas kit"): the spacing bar is that measurement, so it has no
+    // dark value to need.
+    expect(tokenProblems(css, ["--v-pan-w", "--v-depth", "--v-w", "--v-c", "--measure"])).toEqual([]);
+    expect(light).toMatch(/--measure:\s*#e2366f;/);
+    expect(dark).not.toMatch(/--measure:/);
+    expect(eDark).not.toMatch(/--measure:/);
   });
 
   it("motion: the panel slides 8 px and fades in 220 ms ease-in-out, out in 140 ms ease-exit; reduced motion crossfades", () => {
@@ -250,6 +256,174 @@ describe("@inspa/kit rail and panels (#461)", () => {
     }
     for (const k of css.matchAll(/@keyframes\s+[\w-]+\s*\{([\s\S]*?\})\s*\}/g)) {
       for (const p of k[1]!.matchAll(/([\w-]+)\s*:/g)) expect(p[1]).toMatch(/^(transform|opacity)$/);
+    }
+  });
+});
+
+// Panel bodies (#522): E08 PN-3 to PN-9 and E05 FR-14 Flows, on the same rows, groups and buttons.
+describe("@inspa/kit panel bodies (#522)", () => {
+  it("still reuses the kit's rows, swatches, segments and avatars instead of forking them", () => {
+    for (const sel of [".v-li", ".v-gh", ".v-sw", ".v-iseg", ".v-av", ".v-tb", ".v-ib"]) {
+      expect(rules(css).has(sel), sel).toBe(false);
+    }
+    // Every button-shaped body part loses the browser's chrome.
+    expect(rules(css).has(":where(button, a):where(.v-filter, .v-tw, .v-dec, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp)")).toBe(true);
+    // Row buttons are shell.css's .v-tb at 24 px.
+    const sm = rule(".v-tb--sm");
+    expect(px(decl(sm, "height"))).toBe(24);
+    expect(decl(sm, "font-size")).toBe("var(--fs-small)");
+  });
+
+  it("PN-3 Screens with Flows: indented numbered steps, ink badges when picked, a 30% dim hook and frame numbers", () => {
+    expect(decl(rule(".v-flow"), "flex-direction")).toBe("column");
+    expect(decl(rule(".v-li--step"), "padding-left")).toBe("30px");
+    const s = rule(".v-step");
+    expect(decl(s, "color")).toBe("var(--muted)");
+    expect(decl(s, "font")).toBe("var(--fw-regular) var(--fs-label) / 1 var(--mono)");
+    expect(decl(s, "font-variant-numeric")).toBe("tabular-nums");
+    const on = rule(".v-flow--on .v-step");
+    expect(decl(on, "background")).toBe("var(--ink)");
+    expect(decl(on, "color")).toBe("var(--on-ink)");
+    expect(decl(rule(".v-flow-dim, [data-flow-dim]"), "opacity")).toBe("0.3");
+    const n = rule(".v-stepn");
+    expect(decl(n, "height")).toBe("20px");
+    expect(decl(n, "min-width")).toBe("20px");
+    expect(decl(n, "background")).toBe("var(--ink)");
+    expect(decl(n, "pointer-events")).toBe("none");
+    // "+ New" on a group head is a real button with a ring.
+    expect(decl(rule(".v-gh :is(button, a).r:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+  });
+
+  it("PN-4 Layers: conditional parts in muted italics, glyph at half; a lock glyph shown on hover, focus or when on", () => {
+    expect(decl(rule(".v-li--cond"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-li--cond > i"), "font-style")).toBe("italic");
+    expect(decl(rule(".v-li--cond .v-kind"), "opacity")).toBe("0.5");
+    const l = rule(".v-lock");
+    expect(decl(l, "opacity")).toBe("0");
+    expect(decl(l, "width")).toBe("16px");
+    // 16 px drawn, 24 px to hit.
+    expect(decl(rule(".v-lock::before"), "inset")).toBe("-4px");
+    expect(16 + 4 + 4).toBeGreaterThanOrEqual(24);
+    expect(decl(rule('.v-li:is(:hover, :focus-within, [data-highlighted]) .v-lock, .v-lock:is(.v-lock--on, [aria-pressed="true"])'), "opacity")).toBe("1");
+    expect(decl(rule(".v-lock:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+  });
+
+  it("PN-5 Components: a two-column grid of 8 px cards on --raised, a 34 px preview on app white, lifted with sh-2", () => {
+    const g = rule(".v-lib");
+    expect(decl(g, "grid-template-columns")).toBe("repeat(2, minmax(0, 1fr))");
+    expect(decl(g, "gap")).toBe("6px");
+    const c = rule(".v-libc");
+    expect(decl(c, "border-radius")).toBe("var(--r-3)");
+    expect(px(decl(c, "border-radius"))).toBe(8);
+    expect(decl(c, "background")).toBe("var(--raised)");
+    expect(decl(c, "padding")).toBe("8px");
+    const pv = rule(".v-libc .pv");
+    expect(decl(pv, "height")).toBe("34px");
+    expect(decl(pv, "background")).toBe("var(--white)");
+    expect(decl(pv, "box-shadow")).toBe("inset 0 0 0 1px var(--line)");
+    expect(decl(rule(".v-libc small"), "color")).toBe("var(--muted)");
+    const lift = rule(".v-libc:is(.v-libc--lift, [data-lifted])");
+    expect(decl(lift, "box-shadow")).toBe("var(--sh-2)");
+    expect(decl(lift, "cursor")).toBe("grabbing");
+    // The same lift as @inspa/kit/reorder.
+    expect(decl(ruleOf(read("reorder.css"))("[data-lifted]"), "box-shadow")).toBe("var(--sh-2)");
+  });
+
+  it("PN-6 Tokens: colour rows with two 28 px swatches and the uses; spacing rows with an 8 px --measure bar at 50%", () => {
+    expect(decl(rule(".v-tok"), "grid-template-columns")).toBe("110px 28px 28px minmax(0, 1fr)");
+    const sw = rule(".v-tok i");
+    expect(decl(sw, "width")).toBe("28px");
+    expect(decl(sw, "background")).toBe("var(--v-c, var(--white))");
+    expect(decl(sw, "box-shadow")).toBe("inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent)");
+    expect(decl(rule(".v-tok .n, .v-sp .n"), "font")).toBe("var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono)");
+    expect(decl(rule(".v-tok .v, .v-sp .v"), "text-align")).toBe("right");
+    expect(decl(rule(".v-tok .v, .v-sp .v"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-sp"), "grid-template-columns")).toBe("70px minmax(0, 1fr) 30px");
+    const bar = rule(".v-sp i");
+    expect(decl(bar, "height")).toBe("8px");
+    expect(decl(bar, "background")).toBe("var(--measure)");
+    expect(decl(bar, "opacity")).toBe("0.5");
+    expect(decl(bar, "width")).toBe("var(--v-w, 0)");
+  });
+
+  it("PN-7 Assets: a three-column grid of 56 px tiles on app white, a six-column icon row on --raised, a dashed drop ring", () => {
+    expect(decl(rule(".v-assets"), "grid-template-columns")).toBe("repeat(3, minmax(0, 1fr))");
+    const tile = rule(".v-assets > *");
+    expect(decl(tile, "height")).toBe("56px");
+    expect(decl(tile, "background")).toBe("var(--white)");
+    expect(decl(tile, "object-fit")).toBe("cover");
+    expect(decl(rule(".v-icons"), "grid-template-columns")).toBe("repeat(6, minmax(0, 1fr))");
+    expect(decl(rule(".v-icons .v-ib"), "background")).toBe("var(--raised)");
+    const drop = rule(".v-drop, [data-drop-over]");
+    expect(decl(drop, "outline")).toBe("1.5px dashed var(--sel)");
+    expect(decl(drop, "background")).toBe("var(--sel-soft)");
+  });
+
+  it("PN-8 Checks: a 32 px row (glyph, text, Fix on the right), severities, an ok group count", () => {
+    const c = rule(".v-chk");
+    expect(decl(c, "min-height")).toBe("32px");
+    expect(decl(c, "gap")).toBe("8px");
+    expect(decl(c, "padding")).toBe("4px 8px");
+    expect(decl(c, "margin")).toBe("0 6px");
+    expect(decl(rule(".v-chk > .v-tb"), "margin-left")).toBe("auto");
+    expect(decl(rule(".v-chk code"), "font")).toBe("var(--fw-regular) 11.5px / 16px var(--mono)");
+    expect(decl(rule(".v-chk .m"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-sev--err"), "color")).toBe("var(--danger)");
+    expect(decl(rule(".v-sev--warn"), "color")).toBe("var(--warn)");
+    expect(decl(rule(".v-gh .r--ok"), "color")).toBe("var(--ok)");
+    expect(decl(rule(':is(button, a, [role="option"]).v-chk:hover, .v-chk[data-highlighted]'), "background")).toBe("var(--fill-hover)");
+    expect(decl(rule(".v-chk:focus-visible"), "box-shadow")).toBe("var(--focus-ring-inset)");
+  });
+
+  it("PN-9 Comments: an 8 px thread row (pin, who, on what, age, two lines, where) and a Proposed run with its buttons", () => {
+    const t = rule(".v-thr");
+    expect(decl(t, "border-radius")).toBe("var(--r-3)");
+    expect(decl(t, "padding")).toBe("10px 12px");
+    expect(decl(t, "color")).toBe("var(--ink-2)");
+    expect(decl(rule(".v-thr .t"), "color")).toBe("var(--ink)");
+    expect(decl(rule(".v-thr .t .on"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-thr .t .r"), "margin-left")).toBe("auto");
+    expect(decl(rule(".v-thr p"), "-webkit-line-clamp")).toBe("2");
+    expect(decl(rule(".v-thr .m"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-thr--on"), "background")).toBe("var(--fill)");
+    expect(decl(rule(".v-thr--prop"), "box-shadow")).toBe("inset 0 0 0 1px var(--line)");
+    expect(decl(rule(".v-thr .a"), "gap")).toBe("6px");
+    const pin = rule(".v-thr-pin");
+    expect(decl(pin, "width")).toBe("20px");
+    expect(decl(pin, "background")).toBe("var(--note)");
+    expect(decl(pin, "color")).toBe("var(--on-note)");
+    expect(decl(rule(".v-thr-pin--agent"), "background")).toMatch(/^conic-gradient\(var\(--spark-1\)/);
+  });
+
+  it("body text reads at 4.5:1 in light, the dark block and .e-dark, on every ground the bodies draw", () => {
+    for (const [name, theme] of Object.entries(THEMES)) {
+      const paper = colour(theme, "--paper");
+      const c = (t: string) => colour(theme, t);
+      const ratios: Record<string, number> = {
+        stepNumber: contrast(c("--muted"), paper),
+        stepBadge: contrast(c("--on-ink"), c("--ink")),
+        stepOnCurrent: contrast(c("--muted"), c("--fill")),
+        condition: contrast(c("--muted"), paper),
+        cardName: contrast(c("--ink"), c("--raised")),
+        cardFolder: contrast(c("--muted"), c("--raised")),
+        cardHover: contrast(c("--ink"), c("--fill-hover")),
+        tokenName: contrast(c("--ink"), paper),
+        tokenUses: contrast(c("--muted"), paper),
+        checkText: contrast(c("--ink"), paper),
+        checkMeta: contrast(c("--muted"), paper),
+        checkMetaHover: contrast(c("--muted"), c("--fill-hover")),
+        fix: contrast(c("--ink"), c("--fill")),
+        allAA: contrast(c("--ok"), paper),
+        threadText: contrast(c("--ink-2"), paper),
+        threadOnOpen: contrast(c("--ink-2"), c("--fill")),
+        threadMetaOnOpen: contrast(c("--muted"), c("--fill")),
+        pinNumber: contrast(c("--on-note"), c("--note")),
+        runIt: contrast(c("--on-ink"), c("--ink")),
+        dropHint: contrast(c("--ink"), over(c("--sel-soft"), paper)),
+      };
+      for (const [what, ratio] of Object.entries(ratios)) expect(ratio, `${name} ${what}`).toBeGreaterThanOrEqual(4.5);
+      // Non-text: severity glyphs, the drop ring and the lock read at 3:1 on paper.
+      for (const g of ["--danger", "--warn", "--sel", "--muted"]) expect(contrast(c(g), paper), `${name} ${g}`).toBeGreaterThanOrEqual(3);
     }
   });
 });
