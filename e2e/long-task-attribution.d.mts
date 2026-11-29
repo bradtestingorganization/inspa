@@ -31,6 +31,6 @@ export interface Attributed {
 }
 export const LONG_MS: number;
 export function attributed(entries: LongTaskEntry[], value: number): Attributed | undefined;
-export function split(frame: LongTaskEntry): { script: number; styleAndLayout: number; render: number };
+export function split(frame: LongTaskEntry): { script: number; styleAndLayout: number; render: number; other: number };
 export function scriptLine(s: LongTaskScript): string;
 export function attributionLine(a: Attributed, top?: number): string;

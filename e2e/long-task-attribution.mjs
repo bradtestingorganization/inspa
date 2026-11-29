@@ -31,13 +31,16 @@ export function attributed(entries, value) {
   return frame ? { entry: best, frame } : { entry: best };
 }
 
-/** A long animation frame's time split, ms: its scripts, its style and layout, and its render (rAF to paint). */
+/** A long animation frame's time split, ms: its scripts, its style and layout, its render (rAF to paint), the rest. */
 export function split(frame) {
   const end = frame.startTime + frame.duration;
   const script = (frame.scripts ?? []).reduce((s, x) => s + x.duration, 0);
   const render = frame.renderStart > 0 ? end - frame.renderStart : 0;
   const styleAndLayout = frame.styleAndLayoutStart > 0 ? end - frame.styleAndLayoutStart : 0;
-  return { script: r1(script), styleAndLayout: r1(styleAndLayout), render: r1(render) };
+  // What neither its scripts nor its render account for (work outside script, such as a layout or decode in a task
+  // the frame attributes to no script, or time in another document).
+  const other = Math.max(0, frame.duration - script - render);
+  return { script: r1(script), styleAndLayout: r1(styleAndLayout), render: r1(render), other: r1(other) };
 }
 
 /** `http://127.0.0.1:5173/src/App.tsx?t=1` → `/src/App.tsx`; empty stays empty. */
@@ -75,5 +78,5 @@ export function attributionLine(a, top = 3) {
   const blocking = f.blockingDuration > 0 ? `, blocking ${r1(f.blockingDuration)} ms` : "";
   const scripts = [...(f.scripts ?? [])].sort((x, y) => y.duration - x.duration).slice(0, top);
   const frameNote = f === entry ? "" : `; in a ${r1(f.duration)} ms long animation frame`;
-  return `${head}${frameNote}${blocking}; script ${s.script} ms, style+layout ${s.styleAndLayout} ms, render ${s.render} ms; scripts: ${scripts.length ? scripts.map(scriptLine).join(" | ") : "none attributed"}`;
+  return `${head}${frameNote}${blocking}; script ${s.script} ms, style+layout ${s.styleAndLayout} ms, render ${s.render} ms, other ${s.other} ms; scripts: ${scripts.length ? scripts.map(scriptLine).join(" | ") : "none attributed"}`;
 }

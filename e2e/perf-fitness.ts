@@ -125,7 +125,9 @@ export async function measureMetric(metric: Metric, sample: () => Promise<{ valu
 /** The rounds' details, one line each, for after the table ("" when no round left one). */
 export function detailsBlock(results: Result[]): string {
   const lines = results.flatMap((r) =>
-    (r.details ?? []).flatMap((d, i) => (d ? [`- ${r.label}, round ${i + 1} (${r.rounds[i]}${r.unit ? ` ${r.unit}` : " ms"}): ${d.line}`] : [])),
+    (r.details ?? []).flatMap((d, i) =>
+      d ? [`- ${r.label}, round ${i + 1} (${Math.round(r.rounds[i]! * 10) / 10}${r.unit ? ` ${r.unit}` : " ms"}): ${d.line}`] : [],
+    ),
   );
   return lines.length ? `Longest tasks, by round (#416):\n${lines.join("\n")}` : "";
 }

@@ -55,8 +55,8 @@ describe("e2e/long-task-attribution.mjs attributed", () => {
 
 describe("e2e/long-task-attribution.mjs lines", () => {
   it("splits a frame into script, style+layout and render", () => {
-    expect(split(loaf())).toEqual({ script: 67.2, styleAndLayout: 8.5, render: 13.5 });
-    expect(split(loaf({ renderStart: 0, styleAndLayoutStart: 0, scripts: [] }))).toEqual({ script: 0, styleAndLayout: 0, render: 0 });
+    expect(split(loaf())).toEqual({ script: 67.2, styleAndLayout: 8.5, render: 13.5, other: 2.8 });
+    expect(split(loaf({ renderStart: 0, styleAndLayoutStart: 0, scripts: [] }))).toEqual({ script: 0, styleAndLayout: 0, render: 0, other: 83.5 });
   });
 
   it("names a script by invoker, function and file", () => {
@@ -70,7 +70,7 @@ describe("e2e/long-task-attribution.mjs lines", () => {
 
   it("puts the longest scripts first", () => {
     expect(attributionLine({ entry: loaf() })).toBe(
-      `long-animation-frame 83.5 ms in ${href}, blocking 33.5 ms; script 67.2 ms, style+layout 8.5 ms, render 13.5 ms; scripts: ` +
+      `long-animation-frame 83.5 ms in ${href}, blocking 33.5 ms; script 67.2 ms, style+layout 8.5 ms, render 13.5 ms, other 2.8 ms; scripts: ` +
         "55.2 ms event-listener Window.onpointermove → layout /assets/editor.js:1234 | 12 ms user-callback FrameRequestCallback → paint /assets/editor.js:1234",
     );
   });
