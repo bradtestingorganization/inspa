@@ -1188,6 +1188,7 @@ class BatchRepo:
         self.comments = {n: [] for n in members}
         self.notes, self.merged, self.dispatches, self.reruns = [], [], [], []
         self.checks = []
+        self.locks, self.lock_ids, self.lock_log = [], 1000, []  # #655: dispatch-lock comments on the status issue
         self.parts, self.tickets = set(), {}  # #787: PRs opened as parts (no Closes); ticket number -> labels
         for n in members:  # each PR's own earlier run: green on main00
             self.comments[n].append((f"<!-- merge-check head=head{n} base=main00 -->\nRunning...", stamp(40)))
@@ -1245,6 +1246,7 @@ class BatchRepo:
             self.test.assertEqual(body["ref"], "main")
             i = body["inputs"]
             self.dispatches.append(dict(i))
+            self.lock_log.append(("dispatch", tuple(c["id"] for c in self.locks)))
             batch = [(int(x.split(":")[0]), x.split(":")[1]) for x in i["batch"].split()] if i.get("batch") else None
             self.checks.append(self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch)))
             return None
@@ -1278,6 +1280,22 @@ class BatchRepo:
             ls = self.tickets[int(m.group(1))]
             ls.difference_update([m.group(2)]) if method == "DELETE" else ls.update(body["labels"])
             return None
+        # #655: the status issue (#1) holds the batch-dispatch lock comments.
+        if method == "GET" and "issues?state=open&per_page=100&labels=company-status" in path:
+            return [{"number": 1, "labels": [{"name": "company-status"}]}]
+        if method == "POST" and path.endswith("/issues/1/comments"):
+            self.lock_ids += 1
+            c = {"id": self.lock_ids, "body": body["body"], "created_at": stamp()}
+            self.locks.append(c)
+            self.lock_log.append(("take", c["id"]))
+            return c
+        if method == "GET" and re.search(r"/issues/1/comments\?per_page=100&since=", path):
+            return list(self.locks)
+        m = re.search(r"/issues/comments/(\d+)$", path)
+        if method == "DELETE" and m:
+            self.locks = [c for c in self.locks if c["id"] != int(m.group(1))]
+            self.lock_log.append(("release", int(m.group(1))))
+            return None
         if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
             return None
         m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
@@ -1287,6 +1305,8 @@ class BatchRepo:
 
     def comment(self, n, text):
         self.notes.append((n, text))
+        if "<!-- merge-check head=" in text:
+            self.lock_log.append(("marker", n, tuple(c["id"] for c in self.locks)))
         if n in self.comments:
             self.comments[n].append((text, stamp()))
 
@@ -1374,7 +1394,8 @@ class PrMergeBatch(unittest.TestCase):
         r.main_hist += [("merge41", r.prs[41]["files"]), ("other1", ["packages/core/src/edit/f42.ts"])]
         with mock.patch.object(board, "MAX_CHECKS", 3):  # budget left: 42 and 43 are checked again, in one batch
             out = r.pr_merge(42)
-        self.assertIn("BATCH_STOPPED: main moved 1 other commit since the batch's main, overlapping #42", out)
+        self.assertIn("BATCH_STOPPED: #42: main moved 1 commit besides its batch", out)
+        self.assertIn("BATCH_STOPPED: #43: #42, checked before it in its batch, did not land, and overlaps it", out)
         self.assertEqual(r.merged, [])
         self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "other1",
                                             "batch": "42:head42 43:head43", "batch_prs": "42,43"})
@@ -1386,7 +1407,7 @@ class PrMergeBatch(unittest.TestCase):
         r.prs[43]["head"] = "head43b"  # pushed after the batch ran: that run says nothing about this head
         out = r.pr_merge(41)
         self.assertEqual(r.merged, [41, 42])
-        self.assertIn("BATCH_STOPPED: #43 is not open on `head43` with green CI any more", out)
+        self.assertIn("BATCH_STOPPED: #43: #43, checked in a batch, is not open on `head43` with green CI any more", out)
         self.assertEqual(len(r.dispatches), 1)  # 41 merged: nothing more for its pr-merge to do
         self.assertIn("is closed", r.pr_merge(42))
 
@@ -1540,6 +1561,102 @@ class PrMergeBatch(unittest.TestCase):
         r = BatchRepo(self, members=tuple(range(41, 41 + board.MAX_BATCH + 2)))
         r.pr_merge(41)
         self.assertEqual(r.dispatches[0]["batch_prs"], ",".join(str(n) for n in range(41, 41 + board.MAX_BATCH)))
+
+
+    # #655, the rest of #801's checklist: a stopped green batch still lands its later members that overlap neither
+    # what stopped nor main's new commits, batch_mates sees a batch the way merge_batch will, and one pr-merge at a
+    # time chooses a batch (a lock comment on the status issue, post-then-check-earliest).
+    def test_a_later_member_overlapping_neither_the_stopped_one_nor_new_commits_still_lands(self):
+        r = BatchRepo(self)
+        r.prs[42]["files"] = ["packages/kit/src/button.css"]  # a mixed-package batch: 41 and 43 in core, 42 in kit
+        r.main_hist[1] = ("main01", ["packages/core/src/agent/leases.ts", "packages/kit/src/theme.css"])
+        self.batched(r)
+        r.finish("success")
+        r.main_hist.append(("other1", ["packages/core/src/edit/f41.ts"]))  # overlaps 41 (and 43), not 42
+        out = r.pr_merge(41)
+        self.assertEqual(r.merged, [42])
+        self.assertIn("BATCH_STOPPED: #41: main moved 1 commit besides its batch", out)
+        self.assertIn("BATCH_STOPPED: #43: #41, checked before it in its batch, did not land, and overlaps it", out)
+        path = [t for m, t in r.notes if m == 42 and "<!-- merge-path -->" in t][0]
+        self.assertIn("Checked in batch with #41, #43", path)
+        self.assertIn("#41 did not land with it, and it overlaps none of it", path)
+        # 41 and 43 are checked again together on the new main (merge42 on top of other1), not one by one.
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41", "base": "merge42",
+                                            "batch": "41:head41 43:head43", "batch_prs": "41,43"})
+
+    def test_a_member_that_overlaps_only_an_earlier_member_that_cant_land_joins_the_new_batch(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        r.finish("success")
+        r.prs[41]["head"] = "head41b"  # pushed after the batch ran
+        r.main_hist.append(("other1", ["packages/kit/src/button.css"]))  # overlaps none of them
+        with mock.patch.object(board, "MAX_CHECKS", 3):
+            out = r.pr_merge(42)
+        self.assertEqual(r.merged, [])
+        self.assertIn("BATCH_STOPPED: #42: #41, checked before it in its batch, did not land", out)
+        # 43 does not overlap other1, but its own pr-merge would stop at 41 too: one run for 42 and 43, not two.
+        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "other1",
+                                            "batch": "42:head42 43:head43", "batch_prs": "42,43"})
+        self.assertEqual(len(r.dispatches), 2)
+
+    def test_a_member_its_own_pr_merge_will_land_from_the_batch_is_not_a_mate(self):
+        r = BatchRepo(self, members=(41, 42, 43, 44))
+        r.comments[44] = []  # 44 has no check of its own yet, so it is not in the batch
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches[-1]["batch_prs"], "41,42,43")
+        r.finish("success")
+        r.main_hist.append(("other1", ["packages/kit/src/button.css"]))
+        with mock.patch.object(board, "gh", r.gh), mock.patch.object(board, "workspace_graph", lambda root=None: GRAPH), \
+                mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}):
+            mates = board.batch_mates(44, "main", "other1")
+        self.assertEqual(mates, [])  # all three land from their green batch: none needs a new run
+
+    def test_a_batch_dispatch_holds_the_lock_from_choosing_mates_until_their_markers_are_posted(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        self.assertEqual(r.lock_log, [("take", 1001), ("dispatch", (1001,)), ("marker", 41, (1001,)),
+                                      ("marker", 42, (1001,)), ("marker", 43, (1001,)), ("release", 1001)])
+        self.assertEqual(r.locks, [])
+
+    def test_a_pr_merge_behind_an_older_live_lock_waits_then_runs_alone(self):
+        r = BatchRepo(self)
+        r.locks.append({"id": 900, "body": "<!-- dispatch-lock base=main agent=other -->", "created_at": stamp()})
+        out = r.pr_merge(41)
+        self.assertIn("DISPATCH_LOCK_BUSY", out)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        self.assertEqual([c["id"] for c in r.locks], [900])  # its own lock comment is taken back
+
+    def test_a_lock_on_another_branch_or_older_than_the_ttl_does_not_hold_anyone(self):
+        r = BatchRepo(self)
+        r.locks += [{"id": 900, "body": "<!-- dispatch-lock base=main agent=dead -->", "created_at": stamp(5)},
+                    {"id": 901, "body": "<!-- dispatch-lock base=release agent=other -->", "created_at": stamp()}]
+        self.batched(r)
+
+    def test_a_later_lock_comment_does_not_hold_the_earlier_one(self):
+        r = BatchRepo(self)
+        real = board.comments
+
+        def racing(n, since=None):  # a parallel pr-merge posts its lock comment right after ours
+            if n == 1 and not any(c["id"] == 5000 for c in r.locks):
+                r.locks.append({"id": 5000, "body": "<!-- dispatch-lock base=main agent=late -->", "created_at": stamp()})
+            return real(n, since)
+
+        with mock.patch.object(board, "comments", racing):
+            self.batched(r)
+
+    def test_a_pr_another_pr_merge_put_in_a_batch_before_it_got_the_lock_is_not_dispatched_again(self):
+        r = BatchRepo(self, members=(41, 42, 43, 44))
+        take = board.take_dispatch_lock
+
+        def after_other(base):  # the holder before us batched 41 (with 44) on this main and released the lock
+            r.checks.append(r.run(board.check_title(41, "head41", "main01", [(41, "head41"), (44, "head44")])))
+            return take(base)
+
+        with mock.patch.object(board, "take_dispatch_lock", after_other):
+            out = r.pr_merge(41)
+        self.assertIn("PENDING: #41 is in a merge-check another pr-merge dispatched on main main01 meanwhile", out)
+        self.assertEqual(r.dispatches, [])
+        self.assertEqual(r.locks, [])
 
 
 class CiLog(unittest.TestCase):
