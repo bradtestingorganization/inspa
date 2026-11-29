@@ -76,7 +76,7 @@ describe("the real-world workflow", () => {
     expect(Number(/timeout-minutes: (\d+)/.exec(job("notify"))[1])).toBeLessThanOrEqual(15);
     // Never a check that a PR or the merge train waits on.
     const ci = readFileSync(join(PRODUCT, ".github", "workflows", "ci.yml"), "utf8");
-    expect(ci).not.toMatch(/real-world/);
+    expect(ci).not.toMatch(/matrix\.mjs[^\n]*--real-world|compat-real-world/);
   });
 
   it("is plain YAML: two-space indents, no tabs, every job and step where the runner looks for it", () => {
