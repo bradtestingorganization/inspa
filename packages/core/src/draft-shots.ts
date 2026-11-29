@@ -12,12 +12,12 @@
  * a take is written or picked, and never block the run: no screenshot browser, or any failure,
  * leaves them stale and is reported back as `skipped`, never thrown ({@link writeDraftShots}).
  */
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { DRAFT_SHOTS_DIR, DRAFTS_PATH, draftDir, isDraftName } from "./design-workspace.js";
 import { formatIntent, readIntent, withTakeShot, writeIntent } from "./draft-intent.js";
-// One take-letter rule for every drafts module (draft-takes.ts, #138), public from there.
-import { isTakeLetter } from "./draft-takes.js";
+// One take model for every drafts module (draft-takes.ts, #138): the letter rule and which takes a draft has.
+import { draftTakes, isTakeLetter } from "./draft-takes.js";
 import type { Screenshotter } from "./handoff.js";
 import { shortError } from "./screenshot-browser.js";
 
@@ -26,9 +26,6 @@ export const DRAFT_SHOT_VIEWPORT = { width: 1280, height: 800 } as const;
 
 /** Which frame a shot shows: desktop (no suffix) or phone (`@phone`). */
 export type DraftShotSize = "desktop" | "phone";
-
-/** A take's code file in the draft folder: `A.tsx`, `B.tsx`, … */
-const TAKE_FILE = /^([A-Z])\.tsx$/;
 
 /** A shot's file name in `shots/`: `A.png`, or `A@phone.png` for the phone frame. Throws on a bad letter. */
 export function shotFileName(letter: string, size: DraftShotSize = "desktop"): string {
@@ -46,20 +43,6 @@ export function draftShotPath(name: string, letter: string, size: DraftShotSize 
   return `${DRAFTS_PATH}/${name}/${DRAFT_SHOTS_DIR}/${shotFileName(letter, size)}`;
 }
 
-/** The take letters of draft `name` in the working tree (its `<Letter>.tsx` files), sorted. Empty when there's no folder. */
-export function draftTakeLetters(root: string, name: string): string[] {
-  let names: string[];
-  try {
-    names = readdirSync(draftDir(root, name));
-  } catch {
-    return [];
-  }
-  return names
-    .map((n) => TAKE_FILE.exec(n)?.[1])
-    .filter((l): l is string => !!l)
-    .sort();
-}
-
 function mtime(file: string): number | undefined {
   try {
     return statSync(file).mtimeMs;
@@ -74,7 +57,8 @@ function mtime(file: string): number | undefined {
  */
 export function staleShots(root: string, name: string, letters?: readonly string[]): string[] {
   const dir = draftDir(root, name);
-  const takes = draftTakeLetters(root, name).filter((l) => !letters || letters.includes(l));
+  // Every take of the one take model (#138); only a screen take (`<L>.tsx`) has a file to shoot, so the others drop out below.
+  const takes = draftTakes(root, name).filter((l) => !letters || letters.includes(l));
   return takes.filter((letter) => {
     const take = mtime(path.join(dir, `${letter}.tsx`));
     const shot = mtime(path.join(path.resolve(root), draftShotPath(name, letter)));

@@ -39,6 +39,8 @@ import {
 } from "./harness.js";
 import {
   DRAFTS_DIR,
+  FIRST_TAKE,
+  isPrototypeTake,
   PROTOTYPE_TAKE,
   PROTO_MODULE,
   PROTO_PATH,
@@ -57,6 +59,7 @@ export {
   PROTO_PATH,
   PROTO_MODULE,
   isPrototypeSlug,
+  isPrototypeTake,
   listPrototypes,
   prototypeFile,
   prototypeSlug,
@@ -241,9 +244,7 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
   /** The component harness only exists on the dev server, and only with the plugin on. */
   const harnessOn = () => enabled && isServe && options.componentHarness !== false;
   if (options.dataStates && !parseDataStates(options.dataStates)) {
-    console.warn(
-      '[inspa] dataStates ignored: expected { query: "state", values: ["empty", "error"] } (letters, digits, _ . - only).',
-    );
+    console.warn('[inspa] dataStates ignored: expected { query: "state", values: ["empty", "error"] } (letters, digits, _ . - only).');
   }
   const filter = createFilter(options.include ?? /\.[jt]sx$/, options.exclude ?? /[\\/]node_modules[\\/]/);
 
@@ -303,18 +304,23 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
       if (!harnessOn()) return;
       // Drafts (#28) are in the committed `inspa/drafts/`, inside Vite's watcher like app code, so an agent edit of a
       // prototype or a proposal hot-reloads it with no watcher of our own.
-      // Prototype screens (#332): `/__inspa/proto/<slug>` renders `inspa/drafts/<slug>/A.tsx`.
+      // Prototype screens (#332): `/__inspa/proto/<slug>` renders `inspa/drafts/<slug>/A.tsx`, `?take=B` its `B.tsx` (#138).
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");
         const slug = prototypeSlugFromPath(url.pathname);
         if (slug === null) return next();
-        if (!isPrototypeSlug(slug) || !prototypeExists(root, slug)) {
+        const take = url.searchParams.get("take") ?? FIRST_TAKE;
+        if (!isPrototypeSlug(slug) || !prototypeExists(root, slug, take)) {
           res.statusCode = 404;
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(`No prototype "${slug}" in ${DRAFTS_DIR} (expected ${PROTO_PATH}/<slug> for ${DRAFTS_DIR}/<slug>/${PROTOTYPE_TAKE}).`);
+          res.end(
+            take === FIRST_TAKE
+              ? `No prototype "${slug}" in ${DRAFTS_DIR} (expected ${PROTO_PATH}/<slug> for ${DRAFTS_DIR}/<slug>/${PROTOTYPE_TAKE}).`
+              : `No take "${take}" of prototype "${slug}" in ${DRAFTS_DIR} (expected ${PROTO_PATH}/<slug>?take=<A to Z> for ${DRAFTS_DIR}/<slug>/<take>.tsx).`,
+          );
           return;
         }
-        server.transformIndexHtml(req.url ?? PROTO_PATH, prototypeHtml(slug), req.originalUrl).then((html) => {
+        server.transformIndexHtml(req.url ?? PROTO_PATH, prototypeHtml(slug, take), req.originalUrl).then((html) => {
           res.statusCode = 200;
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.setHeader("Cache-Control", "no-store");
@@ -363,14 +369,12 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
         }
         q.set("t", String(Date.now())); // a fresh module per page load, so new call sites show up
         const html = single ? singleHtml(name, q.toString()) : harnessHtml(name, q.toString());
-        server
-          .transformIndexHtml(req.url ?? HARNESS_PATH, html, req.originalUrl)
-          .then((html) => {
-            res.statusCode = 200;
-            res.setHeader("Content-Type", "text/html; charset=utf-8");
-            res.setHeader("Cache-Control", "no-store");
-            res.end(html);
-          }, next);
+        server.transformIndexHtml(req.url ?? HARNESS_PATH, html, req.originalUrl).then((html) => {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(html);
+        }, next);
       });
     },
 
@@ -398,14 +402,16 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
       }
       if (id.startsWith(`${RESOLVED_PROTO_PREFIX}?`)) {
         if (!harnessOn()) return null;
-        const slug = new URLSearchParams(id.slice(RESOLVED_PROTO_PREFIX.length + 1)).get("slug") ?? "";
-        if (!isPrototypeSlug(slug)) return null;
+        const q = new URLSearchParams(id.slice(RESOLVED_PROTO_PREFIX.length + 1));
+        const slug = q.get("slug") ?? "";
+        const take = q.get("take") ?? FIRST_TAKE;
+        if (!isPrototypeSlug(slug) || !isPrototypeTake(take)) return null;
         const harness = options.componentHarness || {};
         const styles = (harness.styles ?? entryStyles(root)).map((s) => safeRelative(root, s)).filter((s): s is string => !!s);
         const wrapper = safeRelative(root, harness.wrapper);
         return prototypeModuleSource({
           slug,
-          ...(prototypeExists(root, slug) ? { file: prototypeFile(slug) } : {}),
+          ...(prototypeExists(root, slug, take) ? { file: prototypeFile(slug, take) } : {}),
           styles,
           ...(wrapper ? { wrapper } : {}),
         });

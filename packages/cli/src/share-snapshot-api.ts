@@ -253,7 +253,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
       const base = { root: opts.root, remote: SNAPSHOT_REMOTE, title, frames };
       // Core answers this before it builds or asks anything.
       if (!acknowledged) return sendJson(res, 200, await publish({ ...base, publicAcknowledged: false }));
-      const { support, url } = await lookup();
+      const { support, url, repo } = await lookup();
       // Pages off still publishes (core `canPublish`): the first snapshot creates the branch the admin selects.
       if (!support.ok && !("canPublish" in support && support.canPublish))
         return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
@@ -262,6 +262,8 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         ...base,
         publicAcknowledged: true,
         support: support as PagesSupport,
+        // A Next export needs the site's address before it builds; GitHub's default for this repo when unknown.
+        ...(repo ? { repo } : {}),
         fixtures: fixtures.synthetic,
         gitEnv: snapshotGitEnv(url, token(), env),
       });

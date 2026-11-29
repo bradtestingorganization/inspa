@@ -271,10 +271,10 @@ describe("matrix.mjs --real-world", () => {
     expect(read("badroute")).toMatchObject({ ok: false, error: "route /gone: HTTP 404" });
     expect(readFileSync(join(out, "real-world", "fine", "dev.log"), "utf8")).toBe("fine log");
     const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
-    expect(report).toContain("Real-world apps: 1/4 started and rendered every route");
-    expect(report).toContain("| fine | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /about ok | pass |");
-    expect(report).toContain("| noinstall | vite-react | `aaaaaaaaaaaa` | failed | - | - | **fail**: install `npm ci` exited 1 |");
-    expect(report).toContain("| badroute | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /gone 404 | **fail**: route /gone: HTTP 404 |");
+    expect(report).toContain("Real-world apps: 1/4 passed");
+    expect(report).toContain("| fine | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /about ok | - | pass |");
+    expect(report).toContain("| noinstall | vite-react | `aaaaaaaaaaaa` | failed | - | - | - | **fail**: install `npm ci` exited 1 |");
+    expect(report).toContain("| badroute | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /gone 404 | - | **fail**: route /gone: HTTP 404 |");
     expect(report).toContain("No app yet for: next-app, next-pages");
   });
 

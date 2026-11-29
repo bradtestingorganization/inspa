@@ -311,8 +311,10 @@
 @keyframes k-breathe { from { opacity: 0.65; } to { opacity: 1; } }
 
 /* Reduced motion keeps the meaning: the agent still holds it, so the still aura (its resting box-shadow, no animation
-   anywhere: every animation above is inside no-preference). Skeleton bars are still bars. A landing or an undo draws no
-   wash, only the still outline, for as long as script keeps the class on. */
+   anywhere: every animation above is inside no-preference). Skeleton bars are still bars. A landing keeps its blue
+   wash and outline, still, for as long as script keeps the class on, and the aura goes at once instead of fading into
+   it (E11 RN-9: "the wash without the collapse", #608). An undo draws only the still outline. */
 @media (prefers-reduced-motion: reduce) {
-  .k-landed::after, .k-undone::after { background: none; opacity: 1; }
+  .k-landed::after { opacity: 1; }
+  .k-undone::after { background: none; opacity: 1; }
 }

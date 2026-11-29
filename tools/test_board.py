@@ -5,9 +5,12 @@ import argparse
 import contextlib
 import datetime as dt
 import io
+import json
 import os
+import pathlib
 import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -431,8 +434,11 @@ class OverlapRule(unittest.TestCase):
         self.assertEqual(self.hits(["packages/kit/src/a.ts"], ["packages/protocol/src/b.ts"]), set())
 
     def test_root_files_overlap_anything_and_docs_nothing(self):
+        # #655 moved e2e helpers and most of scripts/ out of root (NarrowRoot below); what a package.json runs, the
+        # e2e affected-only planner and .github/ stay root.
         for root in ("package.json", "package-lock.json", "tsconfig.base.json", "scripts/lint-raw-hex.mjs",
-                     ".github/workflows/ci.yml", "e2e/helpers.ts", "e2e/fixtures/app.ts"):
+                     "scripts/tsc-cached.mjs", "scripts/kit-types/check.ts", ".github/workflows/ci.yml",
+                     "e2e/affected.mjs", "playwright.config.ts", "vitest.config.ts", "eslint.config.js", "turbo.json"):
             self.assertEqual(self.hits(["packages/next/src/a.ts"], [root]), {"root"}, root)
             self.assertEqual(self.hits([root], ["tools/board.py"]), {"root"}, root)
         for doc in ("docs/architecture.md", "README.md", "LICENSE", ".claude/skills/qa/SKILL.md"):
@@ -444,6 +450,107 @@ class OverlapRule(unittest.TestCase):
         self.assertEqual(self.hits(["tools/board.py"], ["packages/protocol/src/a.ts"]), set())
         self.assertEqual(self.hits(["e2e/canvas.spec.ts"], ["e2e/canvas.spec.ts"]), {"e2e/canvas.spec.ts"})
         self.assertEqual(self.hits(["e2e/canvas.spec.ts"], ["e2e/runs.spec.ts"]), set())
+
+    def test_a_lowered_raw_hex_allow_list_does_not_overlap_a_ui_pr(self):
+        # #655: lowering the ratchet comes with the source file whose count fell, which carries its own overlap.
+        allow = ["scripts/raw-hex.allow.json"]
+        self.assertEqual(self.hits(["packages/ui/src/a.ts"], allow), set())
+        self.assertEqual(self.hits(allow, ["packages/ui/src/a.ts", "packages/ui/src/b.css"]), set())
+        self.assertEqual(self.hits(allow, ["tools/board.py"]), set())
+        self.assertEqual(self.hits(allow, allow), {"scripts/raw-hex.allow.json"})
+        # A PR that lowers it for a ui file still overlaps a ui PR through packages/ui.
+        self.assertEqual(self.hits(allow + ["packages/ui/src/a.ts"], ["packages/ui/src/c.ts"]), {"packages/ui"})
+        # The lint that reads it is still root.
+        self.assertEqual(self.hits(["packages/ui/src/a.ts"], ["scripts/lint-raw-hex.mjs"]), {"root"})
+
+    def test_e2e_helpers_overlap_only_e2e(self):
+        for helper in ("e2e/helpers.ts", "e2e/fixtures/app.ts", "e2e/launcher-helpers.ts", "e2e/tsconfig.json"):
+            self.assertEqual(self.hits(["packages/ui/src/App.tsx"], [helper]), set(), helper)
+            self.assertEqual(self.hits([helper], ["tools/board.py", "scripts/branch-cleanup.mjs"]), set(), helper)
+            self.assertEqual(self.hits([helper], ["e2e/canvas.spec.ts"]), {"e2e/canvas.spec.ts"}, helper)
+            self.assertEqual(self.hits(["e2e/canvas.spec.ts"], [helper]), {"e2e/canvas.spec.ts"}, helper)
+            self.assertEqual(self.hits([helper], ["e2e/perf-stats.mjs"]), {"e2e"}, helper)
+        # The affected-only planner decides which specs check runs for every PR: still root.
+        for planner in ("e2e/affected.mjs", "e2e/affected.json", "e2e/projects.mjs"):
+            self.assertEqual(self.hits(["packages/ui/src/App.tsx"], [planner]), {"root"}, planner)
+
+    def test_scripts_are_units_of_their_own(self):
+        own = ["scripts/branch-cleanup.mjs"]
+        self.assertEqual(self.hits(own, ["scripts/branch-cleanup.test.mjs"]), {"scripts/branch-cleanup"})
+        self.assertEqual(self.hits(own, ["packages/ui/src/a.ts"]), set())
+        self.assertEqual(self.hits(own, ["scripts/canvas-zoom-perf.mjs"]), set())
+        self.assertEqual(self.hits(own, ["e2e/helpers.ts", "e2e/canvas.spec.ts"]), set())
+        # A script and the helper it imports share a unit; tests of scripts/desktop/ join it.
+        self.assertEqual(self.hits(["scripts/edit-timings.mjs"], ["scripts/edit-timings-ledger.mjs"]),
+                         {"scripts/edit-timings"})
+        self.assertEqual(self.hits(["scripts/desktop/cef-watch.mjs"], ["scripts/desktop-cef-watch.test.mjs"]),
+                         {"scripts/desktop"})
+        # Fixtures meet every script (any test may read them), and nothing outside scripts/.
+        self.assertEqual(self.hits(["scripts/fixtures/render-diff/a.png"], own), {"scripts/branch-cleanup"})
+        self.assertEqual(self.hits(["scripts/fixtures/render-diff/a.png"], ["packages/ui/src/a.ts"]), set())
+        # The test of a root script is not root itself (the script it tests is) unless it runs over the real tree.
+        self.assertEqual(self.hits(["scripts/lockfile-libc.test.mjs"], ["packages/ui/src/a.ts"]), set())
+
+    def test_scripts_a_package_json_runs_stay_root(self):
+        roots = board.root_scripts()
+        for path in ("scripts/tsc-cached.mjs", "scripts/lint-raw-hex.mjs", "scripts/lockfile-libc.mjs",
+                     "scripts/lockfile-pnpm.mjs", "scripts/format-changed.mjs", "scripts/kit-types/tsconfig.json"):
+            self.assertIn(path, roots)
+            self.assertEqual(self.hits(["packages/ui/src/a.ts"], [path]), {"root"}, path)
+            self.assertEqual(self.hits(["e2e/canvas.spec.ts"], [path]), {"root"}, path)
+        self.assertNotIn("scripts/branch-cleanup.mjs", roots)
+        # Imported by a root config (eslint.config.js), or a test over the real tree ("finds none under product/",
+        # "passes on the repo with the checked-in allowlist"): any PR can break them.
+        for path in ("scripts/eslint-boundaries.mjs", "scripts/credential-literals.mjs",
+                     "scripts/credential-literals.test.mjs", "scripts/lint-raw-hex.test.mjs",
+                     "scripts/draft-imports-all.test.mjs"):
+            self.assertEqual(self.hits(["packages/ui/src/a.ts"], [path]), {"root"}, path)
+        # Everything in a scripts dir one of them lives in is root too (kit-types typechecks the kit).
+        self.assertEqual(self.hits(["packages/ui/src/a.ts"], ["scripts/kit-types/check.ts"]), {"root"})
+
+    def test_root_scripts_read_root_and_workspace_package_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "packages" / "a").mkdir(parents=True)
+            (root / "package.json").write_text(json.dumps({"scripts": {
+                "lint": "eslint . && node scripts/lint-x.mjs", "typecheck:kit": "tsc -p scripts/kt/tsconfig.json",
+                "pack:install": "node scripts/pack/from-tarballs.mjs",  # check never runs it: not root
+                "other": "node packages/a/scripts/own.mjs"}}))
+            (root / "packages" / "a" / "package.json").write_text(json.dumps({"scripts": {
+                "build": "node ../../scripts/tsc-c.mjs -p tsconfig.json && node scripts/local.mjs"}}))
+            (root / "eslint.config.js").write_text('import b from "./scripts/bounds.mjs";\n')
+            (root / "turbo.json").write_text('{\n  // scripts/not-a-dep.mjs\n  "globalDependencies": '
+                                             '["tsconfig.base.json", "scripts/cache.mjs"]\n}\n')
+            got = board.root_scripts(root)
+        self.assertEqual(got - board.TREE_SCRIPTS, {"scripts/lint-x.mjs", "scripts/kt/tsconfig.json",
+                                                    "scripts/tsc-c.mjs", "scripts/bounds.mjs", "scripts/cache.mjs"})
+        self.assertEqual(board.unit_of("scripts/kt/check.ts", {}, got), "root")
+        self.assertEqual(board.unit_of("scripts/other.mjs", {}, got), "scripts/other")
+        self.assertEqual(board.unit_of("scripts/pack/x.mjs", {}, got), "scripts/pack")
+
+    def test_a_script_overlaps_the_e2e_specs_that_import_it(self):
+        self.assertIn("e2e/inline-pick.spec.ts", board.script_readers()["scripts/compat"])
+        prepare = ["scripts/compat/lib/prepare.mjs"]
+        self.assertEqual(self.hits(prepare, ["e2e/inline-pick.spec.ts"]), {"e2e/inline-pick.spec.ts"})
+        self.assertEqual(self.hits(["e2e/inline-pick.spec.ts"], prepare), {"e2e/inline-pick.spec.ts"})
+        self.assertEqual(self.hits(prepare, ["e2e/canvas.spec.ts", "packages/ui/src/a.ts"]), set())
+        self.assertEqual(self.hits(prepare, ["scripts/compat-matrix.test.mjs"]), {"scripts/compat"})
+        # Workspaces that read it by a relative path: next's RSC audit test imports scripts/compat/lib/, the CLI's
+        # tests read scripts/compat/test/fixtures/.
+        self.assertTrue({"packages/next", "packages/cli"} <= board.script_readers()["scripts/compat"])
+        self.assertEqual(self.hits(prepare, ["packages/next/src/a.ts"]), {"packages/next"})
+
+    def test_a_workflow_check_does_not_run_goes_with_its_script(self):
+        for wf, unit in (("compat-real-world.yml", "scripts/compat"), ("compat.yml", "scripts/compat"),
+                         ("branch-cleanup.yml", "scripts/branch-cleanup"), ("cef-watch.yml", "scripts/desktop"),
+                         ("desktop.yml", "scripts/desktop")):
+            self.assertEqual(board.unit_of(f".github/workflows/{wf}", GRAPH), unit, wf)
+        for wf in ("ci.yml", "merge-check.yml", "main-e2e.yml", "release.yml"):  # check runs or reads it, or unknown
+            self.assertEqual(board.unit_of(f".github/workflows/{wf}", GRAPH), "root", wf)
+        # #621 (13:23 and 13:44 UTC): a compat workflow and its scripts vs a main with no root change.
+        pr_621 = [".github/workflows/compat-real-world.yml", "scripts/compat-real-world.test.mjs",
+                  "scripts/compat/lib/real-world-run.mjs"]
+        self.assertEqual(self.hits(pr_621, ["packages/ui/src/a.ts", "e2e/canvas.spec.ts"]), set())
 
     def test_a_workspace_the_graph_does_not_know_is_its_own_unit(self):
         self.assertEqual(self.hits(["packages/daemon/src/a.ts"], ["packages/daemon/package.json"]), {"packages/daemon"})

@@ -222,17 +222,28 @@ test.describe("with motion", () => {
     expect(Math.abs(end.width - landed.width)).toBeLessThan(1.5);
 
     // Again from the fitted camera, stopped by a wheel (a pan) right after it starts: it stays where it was stopped.
-    await page.keyboard.press("Shift+!");
-    await expect(pct(page)).toHaveText(fitted!);
-    await page.mouse.move(emptyAt.x, emptyAt.y);
-    await page.keyboard.press("f");
-    await page.waitForTimeout(90);
-    await page.mouse.wheel(0, 10);
-    await expect(canvas(page)).not.toHaveAttribute("data-flying", "");
-    const stopped = await pct(page).textContent();
+    // The wheel follows F with no wait in between, and the probe's flyingBefore guard, not a timer, proves it landed
+    // mid-flight. A fixed wait plus a round trip under load outlasted a short flight (1 run in 3 locally, #322), and
+    // the zoom readout eases into the target's percentage before the flight ends, so "not the target" did not prove
+    // a stop either. Under load the wheel can still miss a flight: then the attempt is made again, at most 3 times.
+    let probe: ClickProbe | undefined;
+    for (let attempt = 0; attempt < 3 && !probe?.flyingBefore; attempt++) {
+      await page.keyboard.press("Shift+!");
+      await expect(pct(page)).toHaveText(fitted!);
+      await page.mouse.move(emptyAt.x, emptyAt.y);
+      await armClickProbe(page, '[data-testid="editor-canvas"]', "wheel");
+      await page.keyboard.press("f");
+      await page.mouse.wheel(0, 10);
+      await expect.poll(async () => (await readClickProbe(page)).flyingAfter).not.toBeNull();
+      probe = await readClickProbe(page);
+      await expect(canvas(page)).not.toHaveAttribute("data-flying", "", { timeout: 2_000 });
+    }
+    expect(probe!.flyingBefore, "the wheel landed mid-flight").toBe(true);
+    expect(probe!.flyingAfter, "the wheel stopped the flight at once").toBe(false);
+    // Where it stopped is where it stays: the readout of the moment the wheel came, 700 ms later.
+    await expect(pct(page)).toHaveText(probe!.pctBefore);
     await page.waitForTimeout(700);
-    await expect(pct(page)).toHaveText(stopped!);
-    expect(stopped).not.toBe(target);
+    await expect(pct(page)).toHaveText(probe!.pctBefore);
   });
 
   test("the navigator's + mid-flight stops the flight there, and the flight never overwrites its zoom", async ({ page }) => {
@@ -316,7 +327,7 @@ interface ClickProbe {
  * Records, on the first `type` event on `selector`, whether the canvas was flying and what the readout said before any
  * handler ran (capture on window), and whether it was flying after they all ran (bubble on window).
  */
-async function armClickProbe(page: Page, selector: string, type: "click" | "pointerdown" = "click") {
+async function armClickProbe(page: Page, selector: string, type: "click" | "pointerdown" | "wheel" = "click") {
   await page.evaluate(
     ({ selector, type }) => {
       const w = window as unknown as { __probe: ClickProbe };

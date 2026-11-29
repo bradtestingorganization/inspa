@@ -9,7 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as kitWireframe from "../wireframe.js";
-import { WFButton, WFImage, WFInput, WFNav, WFTable, WFText, WIREFRAME_COMPONENTS, WireframeRoot } from "../wireframe.js";
+import { WFButton, WFImage, WFInput, WFNav, WFTable, WFText, WIREFRAME_COMPONENTS, WIREFRAME_SPACING, WireframeRoot } from "../wireframe.js";
 import { block, contrast, decl, kit, read, ruleOf, rules, used } from "./css";
 
 const css = read("wireframe.css");
@@ -191,6 +191,28 @@ describe("@inspa/kit wireframe (#569)", () => {
     expect(screen(false).className).toBe("wf-root");
     expect(screen(true).className).toBe("wf-root wf-dark");
     expect(screen(true).querySelectorAll(".wf-topbar, .wf-table, .wf-image")).toHaveLength(3);
+  });
+
+  it("a spacing scale (#648): --wf-space-1 … 8 on :root and .wf-root, DS-Foundations' 4 px grid, the same as WIREFRAME_SPACING", () => {
+    // Master doc › DS-Foundations › Space · 4 px grid.
+    const scale = [4, 8, 12, 16, 24, 32, 48, 64];
+    expect(WIREFRAME_SPACING.map((t) => t.name)).toEqual(scale.map((_, i) => `--wf-space-${i + 1}`));
+    expect(WIREFRAME_SPACING.map((t) => t.value)).toEqual(scale.map((px) => `${px}px`));
+    // The sheet declares exactly that scale, on the draft's document and on the ground, and nowhere else.
+    const body = rule(":root, .wf-root");
+    const declared = [...body.matchAll(/(--wf-space-[\w-]+)\s*:\s*([^;]+);/g)].map((m) => ({ name: m[1], value: m[2]!.trim() }));
+    expect(declared).toEqual(WIREFRAME_SPACING.map((t) => ({ name: t.name, value: t.value })));
+    expect(css.match(/--wf-space-[\w-]+\s*:/g)).toHaveLength(WIREFRAME_SPACING.length);
+    // The greys stay the first two rules; the scale comes straight after them.
+    expect([...rules(css).keys()].slice(0, 3)).toEqual([".wf-root", ".wf-root.wf-dark", ":root, .wf-root"]);
+    // Names a spacing snapper recognises (`--…space-N`), and plain px values it can read without parsing CSS.
+    for (const t of WIREFRAME_SPACING) {
+      expect(t.name).toMatch(/^--wf-space-[1-8]$/);
+      expect(t.value).toMatch(/^\d+px$/);
+    }
+    // Read-only data: neither the list nor an entry can be changed by whoever imports it.
+    expect(Object.isFrozen(WIREFRAME_SPACING)).toBe(true);
+    for (const t of WIREFRAME_SPACING) expect(Object.isFrozen(t)).toBe(true);
   });
 
   it("nothing moves: no transition or animation", () => {

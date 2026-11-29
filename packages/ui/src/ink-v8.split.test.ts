@@ -48,7 +48,8 @@ function rules(css: string): Rule[] {
 }
 
 const FIXTURES = join(SRC, "__fixtures__", "ink-v8.split");
-const PROVEN = readdirSync(FIXTURES)
+// Every run has moved onto the inspa names (#562), so git holds no fixture and no folder: nothing is left to prove.
+const PROVEN = (existsSync(FIXTURES) ? readdirSync(FIXTURES) : [])
   .filter((f) => f.endsWith(".css.json"))
   .map((f) => f.slice(0, -".json".length))
   .sort();

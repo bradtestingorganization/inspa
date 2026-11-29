@@ -19,6 +19,7 @@ inspa/
   canvas.json            the canvas layout, readable JSON
   rules.md               house rules, plain Markdown
   fixtures/<name>.json   recorded API fixtures (engine, #242): `{ version: 1, name, fixtures }`, credentials redacted
+  context/               the project's context for agent runs (#595, below): links, transcripts, docs, files
   drafts/
     <name>/              one draft: real code
       A.tsx  B.tsx ...   the takes; import the app's own tokens and components
@@ -26,6 +27,7 @@ inspa/
       arrangement.json   a blank draft's free arrangement, readable JSON; its A.tsx is derived from it (below)
       A.module.css       a blank draft's layout styles (A.css without CSS Modules); none with Tailwind
       shots/             a screenshot per take, for reviewers and agents
+      context/           the draft's own context until Make it real moves it to inspa/context/ (#595)
 ```
 
 Names, in code (`packages/core/src/design-workspace.ts`): `DESIGN_DIR`, `DESIGN_README_FILE`, `DESIGN_CANVAS_FILE`, `DESIGN_RULES_FILE`, `DESIGN_DRAFTS_DIR`, `DRAFT_INTENT_FILE`, `DRAFT_SHOTS_DIR`.
@@ -62,6 +64,21 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
   - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice). Below.
+
+## Folders (#595)
+
+Home's folders (master doc › C02 Home, Terms › Folder) are a person's own grouping of designs and drafts, from one project or several. They are per-computer Home metadata, `<configDir>/home-folders.json` beside the launcher's `recents.json`, and never in any repo: filing or moving an item never changes code or git state. `packages/cli/src/home-folders.ts`: `createFolder`, `renameFolder`, `deleteFolder` (its items go back to Unfiled), `fileItem(file, item, folderId | null)` (one folder per item; `null` is Unfiled) and `listFolders(file, known?)` (folders with counts, their items, and which of `known` is Unfiled). An item is `{ kind: "design", project, design }` or `{ kind: "draft", project, draft }` (`project`: the folder holding the draft, since draft names are per project). Written atomically, 0600 in a 0700 folder; a file that is not a folders file is moved aside to `home-folders.json.corrupt-<time>` and the list starts empty. A folder holds no context: the record is `{ id, name, createdAt }`, and the routes refuse a `context` field (422 `context-on-folder`).
+
+## Context (#595)
+
+Context (master doc › Decisions › Context, Terms › Context) is what an agent run should know: briefs, links, meeting transcripts, docs, images. A project's is `inspa/context/`; a draft's own is `inspa/drafts/<name>/context/`, so it lives wherever the draft lives (with the project, on the side branch, or on this computer only). `packages/cli/src/context-store.ts`:
+
+- `addContext(root, { kind, name, content | url })`, `listContext(root)`, `removeContext(root, name)`; `addDraftContext` / `listDraftContext` / `removeDraftContext(root, draft, ...)` for a draft.
+- Stored by kind: a link as `<slug>.link.md` (`# <title>` and `<url>`), a transcript as `<slug>.transcript.md`, a doc as `<slug>.md`, a file as `<slug>.<ext>` with its bytes (at most 10 MB). Names are slugged, so `../` cannot leave the folder; a taken name gets `-2`. Text (and text uploads, and link URLs) pass core's credential scan (`redactString`); a hit is refused with a plain sentence and nothing is written.
+- `moveDraftContextToProject(from, draft, toRoot)`: Make it real moves the draft's context into `toRoot`'s `inspa/context/` and it is gone from the draft. Calling it from the Make it real path is engine's (#314).
+- `contextForRun(root, draft?)`: `[{ path, kind, title, size, from }]`, the list a run reads and can name as the context it used. Wiring it into the agent prompt is engine's (#314).
+
+Routes (`packages/cli/src/home-api.ts`, protocol `commands/home.ts`): `GET/POST/PATCH/DELETE /api/home/folders` and `GET/POST/DELETE /api/context` (`?draft=` for a draft's own; an upload is `contentBase64`). Registering `handleHomeApi` in the project server is one line in engine's route table (#314).
 
 ## Explore projects from the starter kit (#448)
 
@@ -193,6 +210,8 @@ One take model for every drafts caller (screen takes, flow-level options, the ca
 `draftTakes(root, name)` lists them. A new take gets the **first free letter**, one no take has by any of the three rules (`nextTakeLetter`, `nextTakeLetters(root, name, n)`, and `freeTakeLetters(taken, n)` for a caller that already holds the set). A letter is reused only once nothing names it: A.tsx and C.tsx with no B anywhere give B; the same with `B` still in `intent.md` gives D. When fewer than `n` letters are free they throw `DraftTakeError` (`full`) before anything is written.
 
 `pickTake(root, name, L, { why?, rejected? })` picks a take that is on disk (`L.tsx` or `L/`; otherwise `DraftTakeError` `no-take`, nothing written): every take on disk with no `## Takes` line gets one, then `recordDraftPick` (above) writes the pick, so `status: picked L` and the others `rejected`, as on the MODE-Drafts board. No take's files are touched. `draftPick(root, name)` reads the picked letter back for the canvas.
+
+On a screen draft (`packages/cli/src/prototypes.ts`): an ask writes **one take** by default, `A.tsx` (master doc › Decisions › Defaults). ×3, or "more takes", writes the next `MORE_TAKES` (2) letters beside it from the same ask (`moreTakeLetters`: B and C on a one-take draft, then D and E), each its own file (`prototypeTakeFile`) with take A's rules plus "a real alternative" (`prototypeTakePrompt`), served at `/__inspa/proto/<slug>?take=<L>` (`prototypeTakeRoute`; A keeps the plain route). Past Z it refuses with `TAKES_FULL_MESSAGE` before anything is written. Picking is `POST /api/prototypes/pick { slug, take, why?, rejected? }` (served from `proposals-api.ts`), one session step over `pickTake`. The Vite plugin serves `?take=<L>` from `L.tsx` (404 for a take that isn't there), and `queuePrototypeShot` shoots each take from its own page. Draft shots (`staleShots`) read the takes from `draftTakes`; only a take with an `L.tsx` has something to shoot.
 
 ### Flow-level options (#232, #594)
 

@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cacheRoot, cleanEnv, PRODUCT } from "./prepare.mjs";
+import { validateCanvas } from "./real-world-canvas.mjs";
 
 export const REAL_WORLD_FILE = join(PRODUCT, "scripts", "compat", "real-world.json");
 export const REAL_WORLD_SCHEMA_VERSION = 1;
@@ -20,7 +21,24 @@ const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const REPO_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]*$/;
-const APP_KEYS = ["$comment", "name", "repo", "sha", "licence", "framework", "dir", "packageManager", "lockfile", "install", "setup", "dev", "env", "routes", "verified"];
+const APP_KEYS = [
+  "$comment",
+  "name",
+  "repo",
+  "sha",
+  "licence",
+  "framework",
+  "dir",
+  "packageManager",
+  "lockfile",
+  "install",
+  "setup",
+  "dev",
+  "env",
+  "routes",
+  "canvas",
+  "verified",
+];
 const STAMP = ".compat-checkout.json";
 /** How a checkout is laid out; a checkout of an older layout is fetched again. 2: a monorepo app's folder alone, without the root's files. */
 const CHECKOUT_LAYOUT = 2;
@@ -46,20 +64,27 @@ export function validateRealWorld(cfg) {
     else if (names.has(app.name)) errors.push(`${where}.name is used twice`);
     else names.add(app.name);
     if (typeof app.repo !== "string" || !REPO_RE.test(app.repo)) errors.push(`${where}.repo must be https://github.com/<owner>/<repo>`);
-    if (typeof app.sha !== "string" || !SHA_RE.test(app.sha)) errors.push(`${where}.sha must be a full 40-character commit SHA (a branch or tag moves; the pin must not)`);
+    if (typeof app.sha !== "string" || !SHA_RE.test(app.sha))
+      errors.push(`${where}.sha must be a full 40-character commit SHA (a branch or tag moves; the pin must not)`);
     if (!LICENCES.includes(app.licence)) errors.push(`${where}.licence must be one of ${LICENCES.join(", ")} (got ${JSON.stringify(app.licence)})`);
     if (!FRAMEWORKS.includes(app.framework)) errors.push(`${where}.framework must be one of ${FRAMEWORKS.join(", ")} (got ${JSON.stringify(app.framework)})`);
     if (app.dir !== undefined && !isInnerPath(app.dir)) errors.push(`${where}.dir must be a folder inside the repo (relative, no "..")`);
     if (!PACKAGE_MANAGERS.includes(app.packageManager)) errors.push(`${where}.packageManager must be one of ${PACKAGE_MANAGERS.join(", ")}`);
-    if (app.lockfile !== null && !isInnerPath(app.lockfile)) errors.push(`${where}.lockfile must be the lockfile's path in the repo, or null when the app has none (its install is then not reproducible)`);
+    if (app.lockfile !== null && !isInnerPath(app.lockfile))
+      errors.push(`${where}.lockfile must be the lockfile's path in the repo, or null when the app has none (its install is then not reproducible)`);
     if (!isArgv(app.install)) errors.push(`${where}.install must be a command as a list of arguments, e.g. ["npm", "ci"]`);
     if (!isArgv(app.dev)) errors.push(`${where}.dev must be a command as a list of arguments, e.g. ["npm", "run", "dev"]`);
-    if (app.setup !== undefined && !(Array.isArray(app.setup) && app.setup.every(isArgv))) errors.push(`${where}.setup must be a list of commands, each a list of arguments`);
+    if (app.setup !== undefined && !(Array.isArray(app.setup) && app.setup.every(isArgv)))
+      errors.push(`${where}.setup must be a list of commands, each a list of arguments`);
     if (app.env !== undefined) {
       if (!isObject(app.env)) errors.push(`${where}.env must map variable names to values`);
-      else for (const [k, v] of Object.entries(app.env)) if (!ENV_KEY_RE.test(k) || typeof v !== "string") errors.push(`${where}.env["${k}"] must be an upper-case name with a string value`);
+      else
+        for (const [k, v] of Object.entries(app.env))
+          if (!ENV_KEY_RE.test(k) || typeof v !== "string") errors.push(`${where}.env["${k}"] must be an upper-case name with a string value`);
     }
-    if (!Array.isArray(app.routes) || app.routes.length === 0 || !app.routes.every((r) => typeof r === "string" && r.startsWith("/"))) errors.push(`${where}.routes must list the paths to open, each starting with "/"`);
+    if (!Array.isArray(app.routes) || app.routes.length === 0 || !app.routes.every((r) => typeof r === "string" && r.startsWith("/")))
+      errors.push(`${where}.routes must list the paths to open, each starting with "/"`);
+    if (app.canvas !== undefined) errors.push(...validateCanvas(app.canvas, where));
     if (typeof app.verified !== "boolean") errors.push(`${where}.verified must be true once the harness has run the app green at this sha, false until then`);
   });
   return errors;
@@ -90,7 +115,12 @@ export function selectApps(cfg, list) {
   if (list.length === 1 && list[0] === "all") return [...cfg.apps];
   const picked = new Set();
   for (const pattern of list) {
-    const re = new RegExp(`^${pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+    const re = new RegExp(
+      `^${pattern
+        .split("*")
+        .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join(".*")}$`,
+    );
     const hits = cfg.apps.filter((a) => re.test(a.name));
     if (!hits.length) throw new Error(`--real-world: no app matches "${pattern}" (apps: ${cfg.apps.map((a) => a.name).join(", ")})`);
     for (const a of hits) picked.add(a.name);
@@ -102,7 +132,12 @@ export function selectApps(cfg, list) {
 export const checkoutDir = (app, root = cacheRoot()) => join(root, "real-world", `${app.name}-${app.sha.slice(0, 12)}`);
 
 function runGit(cwd, args) {
-  const r = spawnSync("git", ["-c", "advice.detachedHead=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: cleanEnv({ GIT_TERMINAL_PROMPT: "0" }) });
+  const r = spawnSync("git", ["-c", "advice.detachedHead=false", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: cleanEnv({ GIT_TERMINAL_PROMPT: "0" }),
+  });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed (exit ${r.status}): ${`${r.stderr ?? ""}`.trim().slice(-1000)}`);
   return r.stdout.trim();
 }
@@ -122,7 +157,9 @@ export function checkoutApp(app, { root = cacheRoot(), log = () => {}, git = run
   const parent = join(root, "real-world");
   mkdirSync(parent, { recursive: true });
   const prefix = `${app.name}-`;
-  for (const entry of readdirSync(parent)) if (entry !== `${app.name}-${app.sha.slice(0, 12)}` && entry.startsWith(prefix) && /^[0-9a-f]{12}$/.test(entry.slice(prefix.length))) rmSync(join(parent, entry), { recursive: true, force: true });
+  for (const entry of readdirSync(parent))
+    if (entry !== `${app.name}-${app.sha.slice(0, 12)}` && entry.startsWith(prefix) && /^[0-9a-f]{12}$/.test(entry.slice(prefix.length)))
+      rmSync(join(parent, entry), { recursive: true, force: true });
 
   const stamp = join(repoDir, STAMP);
   try {
@@ -144,13 +181,19 @@ export function checkoutApp(app, { root = cacheRoot(), log = () => {}, git = run
   if (!existsSync(appDir)) throw new Error(`${app.name}: ${app.dir} is not in ${app.repo} at ${app.sha.slice(0, 12)}`);
   writeFileSync(join(repoDir, ".git", "info", "exclude"), `${STAMP}\nnode_modules/\n`, { flag: "a" });
   const durationMs = Date.now() - t0;
-  writeFileSync(stamp, `${JSON.stringify({ name: app.name, repo: app.repo, sha: app.sha, layout: CHECKOUT_LAYOUT, fetchedAt: new Date().toISOString(), durationMs }, null, 2)}\n`);
+  writeFileSync(
+    stamp,
+    `${JSON.stringify({ name: app.name, repo: app.repo, sha: app.sha, layout: CHECKOUT_LAYOUT, fetchedAt: new Date().toISOString(), durationMs }, null, 2)}\n`,
+  );
   return { repoDir, appDir, cached: false, durationMs };
 }
 
 /** The plan as a Markdown table: what `--real-world ... --dry-run` prints. */
 export function renderRealWorldPlan(apps, cfg = { apps }) {
-  const rows = apps.map((a) => `| ${a.name} | ${a.framework} | [${a.repo.replace("https://github.com/", "")}](${a.repo}/tree/${a.sha})${a.dir ? ` \`${a.dir}\`` : ""} | \`${a.sha.slice(0, 12)}\` | ${a.licence} | ${a.packageManager}${a.lockfile ? "" : " (unlocked)"} | ${a.routes.join(" ")} | ${a.verified ? "yes" : "not yet"} |`);
+  const rows = apps.map(
+    (a) =>
+      `| ${a.name} | ${a.framework} | [${a.repo.replace("https://github.com/", "")}](${a.repo}/tree/${a.sha})${a.dir ? ` \`${a.dir}\`` : ""} | \`${a.sha.slice(0, 12)}\` | ${a.licence} | ${a.packageManager}${a.lockfile ? "" : " (unlocked)"} | ${a.routes.join(" ")} | ${a.verified ? "yes" : "not yet"} |`,
+  );
   const { missing } = coverage(cfg);
   return [
     `${apps.length} real-world app(s)`,
