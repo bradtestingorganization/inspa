@@ -35,7 +35,3 @@
 .ed-run-word { color: var(--ink-2); }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
-/* RN-9: the landed wash's layer, screen space over the canvas (as the overlay layer, #487) and under the islands; the
-   wash itself is the kit's .k-landed at one CSS px, placed with transform by Wash.tsx. */
-.ed-wash { position: absolute; inset: 0; overflow: hidden; pointer-events: none; --k-zoom: 1; }
-.ed-wash > .k-landed { left: 0; top: 0; will-change: transform; }

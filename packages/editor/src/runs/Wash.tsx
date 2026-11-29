@@ -9,7 +9,7 @@
  * follows the element when the landing's hot update moves it (the overlay finds the selection again).
  */
 import "@inspa/kit/canvas.css";
-import "./runs.css";
+import "./landed.css";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { OverlayContext, sameElement, type ElementRef } from "../overlay/selection.js";

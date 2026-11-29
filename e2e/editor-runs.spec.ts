@@ -183,6 +183,19 @@ test("a failing run shows its failed card with the error", async ({ page }) => {
   }
 });
 
+test("the tray caps at 50% under 760 px tall", async ({ page }) => {
+  hold!.hold();
+  await open(page, 700);
+  for (let i = 0; i < 12; i++) await send(page, `Queued change ${i + 1}`);
+  await page.keyboard.press("ControlOrMeta+j");
+  const tb = (await page.getByTestId("runs-tray").boundingBox())!;
+  expect(tb.height).toBeLessThanOrEqual(700 * 0.5 + 1);
+  await page.getByTestId("runs-pause").click();
+  await expect(page.getByTestId("runs-pill")).toHaveText(/1 running.*11 queued, paused/);
+  await page.keyboard.press("ControlOrMeta+Period");
+  hold!.release();
+});
+
 for (const motion of ["no-preference", "reduce"] as const) {
   test(`RN-9: a landing washes the run's element blue once, at its box, and the wash settles (${motion} motion)`, async ({ page }) => {
     test.setTimeout(180_000);
@@ -267,16 +280,3 @@ for (const motion of ["no-preference", "reduce"] as const) {
     expect(await page.evaluate(() => (window as unknown as { __washes: unknown[] }).__washes.length)).toBe(1);
   });
 }
-
-test("the tray caps at 50% under 760 px tall", async ({ page }) => {
-  hold!.hold();
-  await open(page, 700);
-  for (let i = 0; i < 12; i++) await send(page, `Queued change ${i + 1}`);
-  await page.keyboard.press("ControlOrMeta+j");
-  const tb = (await page.getByTestId("runs-tray").boundingBox())!;
-  expect(tb.height).toBeLessThanOrEqual(700 * 0.5 + 1);
-  await page.getByTestId("runs-pause").click();
-  await expect(page.getByTestId("runs-pill")).toHaveText(/1 running.*11 queued, paused/);
-  await page.keyboard.press("ControlOrMeta+Period");
-  hold!.release();
-});
