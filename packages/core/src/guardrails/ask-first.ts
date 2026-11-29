@@ -1,15 +1,16 @@
 /**
  * Ask first (#142, master doc › Agentic features › Staying in control): runs over N files, new dependencies or
- * locked elements stop for approval before they land. This file is the decision only, and pure: the edit runner
- * (`edit/run.ts`) gathers a step's change set, asks {@link askFirst}, and holds the step on its own ref when the
- * answer is yes (`edit/held-runs.ts`).
+ * locked elements stop for approval before they land; with Visual only on (#239, master doc › PANEL-Actions › P0-3:
+ * "logic changes need approval"), so does a step that changes behaviour. This file is the decision only, and pure:
+ * the edit runner (`edit/run.ts`) gathers a step's change set, asks {@link askFirst}, and holds the step on its own
+ * ref when the answer is yes (`edit/held-runs.ts`).
  */
 import ts from "typescript";
 import type { AskFirstRules } from "../controls.js";
 import { findJsxElement } from "../edit/text.js";
 
-/** Why a run stopped: too many files, a new dependency, or a locked element it changed. */
-export type AskFirstReason = "files" | "dependency" | "locked";
+/** Why a run stopped: too many files, a new dependency, a locked element it changed, or a change to behaviour. */
+export type AskFirstReason = "files" | "dependency" | "locked" | "behaviour";
 
 /** What one step changed, as far as the rules care. */
 export interface StepChangeSet {
@@ -19,22 +20,34 @@ export interface StepChangeSet {
   dependencies?: readonly string[];
   /** Locked elements (`file:line`) the step changed (see {@link touchedLocks}). */
   locked?: readonly string[];
+  /** Why the step changes behaviour, when it does (`BehaviourChange.reasons`, `guardrails/visual-only.ts`). */
+  behaviour?: readonly string[];
 }
 
 export interface AskFirstVerdict {
   needsApproval: boolean;
-  /** In a fixed order: files, dependency, locked. Empty when the step may land. */
+  /** In a fixed order: files, dependency, locked, behaviour. Empty when the step may land. */
   reasons: AskFirstReason[];
 }
 
+/** What else decides a hold, besides the ask-first rules: the designer's Visual only switch (`visualOnly`). */
+export interface AskFirstOptions {
+  /** Visual only is on: a step that changes behaviour asks first. */
+  visualOnly?: boolean;
+}
+
 /** Whether a step needs approval before it lands, and why. */
-export function askFirst(rules: AskFirstRules, change: StepChangeSet): AskFirstVerdict {
+export function askFirst(rules: AskFirstRules, change: StepChangeSet, opts: AskFirstOptions = {}): AskFirstVerdict {
   const reasons: AskFirstReason[] = [];
   if (change.files.length > rules.maxFiles) reasons.push("files");
   if (rules.newDependencies && (change.dependencies?.length ?? 0) > 0) reasons.push("dependency");
   if (rules.lockedElements && (change.locked?.length ?? 0) > 0) reasons.push("locked");
+  if (opts.visualOnly && (change.behaviour?.length ?? 0) > 0) reasons.push("behaviour");
   return { needsApproval: reasons.length > 0, reasons };
 }
+
+/** At most this many behaviour reasons are named in a held step's note; the step keeps them all. */
+const NOTE_BEHAVIOUR_REASONS = 3;
 
 /** The dependency fields of `package.json` a new entry in counts as a new dependency. */
 export const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
@@ -156,6 +169,12 @@ export function askFirstNote(verdict: AskFirstVerdict, change: StepChangeSet, ru
     if (r === "files") why.push(`it changes ${change.files.length} ${change.files.length === 1 ? "file" : "files"} (more than ${rules.maxFiles})`);
     if (r === "dependency") why.push(`it adds ${change.dependencies!.length === 1 ? "a dependency" : "dependencies"}: ${change.dependencies!.join(", ")}`);
     if (r === "locked") why.push(`it changes ${change.locked!.length === 1 ? "a locked element" : "locked elements"}: ${change.locked!.join(", ")}`);
+    if (r === "behaviour") {
+      const all = change.behaviour!;
+      const named = all.slice(0, NOTE_BEHAVIOUR_REASONS).join("; ");
+      const more = all.length > NOTE_BEHAVIOUR_REASONS ? ` (and ${all.length - NOTE_BEHAVIOUR_REASONS} more)` : "";
+      why.push(`it changes how the app behaves, and Visual only is on: ${named}${more}`);
+    }
   }
   return `Held for your approval before it lands: ${why.join("; ")}. Approve to keep it, or reject to drop it.`;
 }
