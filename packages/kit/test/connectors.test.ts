@@ -145,7 +145,7 @@ describe("@inspa/kit connectors and flows (#313, E05)", () => {
     expect(decl(n, "background")).toBe("var(--ink)");
     expect(decl(n, "color")).toBe("var(--on-ink)");
     expect(decl(n, "font-variant-numeric")).toBe("tabular-nums");
-    expect(decl(rule(".v-flow-out"), "opacity")).toBe("0.3");
+    expect(decl(rule(".v-flow-out, .v-flow-dim, [data-flow-dim]"), "opacity")).toBe("0.3");
     expect(decl(rule(".v-flow-in"), "opacity")).toBe("1");
     const motion = block(css, "@media (prefers-reduced-motion: no-preference) {");
     expect(motion).toMatch(/transition:\s*opacity var\(--dur-3\) var\(--ease-out\)/);
