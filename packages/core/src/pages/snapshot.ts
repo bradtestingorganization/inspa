@@ -13,6 +13,10 @@
  * - `app/`: the app's production build, its `index.html` with a small boot script first in `<head>`;
  * - `snapshot.json`: id, title, createdAt and the frames (what pruning sorts by).
  *
+ * An HTML/CSS project (build.ts `isStaticSite`) is a `pages` snapshot: its web files are copied, not built, every page
+ * (an `.html` with `<html>`; a partial has none) gets the boot script, and each frame opens its own page
+ * ({@link resolvePage}: `/` → `index.html`, `/about` → `about.html` or `about/index.html`).
+ *
  * Data: snapshots use synthetic fixtures only (FR-17 "No secrets"). A fixture counts as synthetic only when its
  * `from` says so (`synthetic` or `synthetic:<what>`); what the recorder (P0-1) captured from a real API has its
  * origin or `har:<file>` there and is refused. The app's own seeded data (Ledgerly's `src/data/invoices.ts`,

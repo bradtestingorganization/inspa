@@ -79,6 +79,10 @@ beforeAll(() => {
   mkdirSync(path.join(site, "inspa/fixtures"), { recursive: true });
   writeFileSync(path.join(site, "inspa/fixtures/recorded.json"), '{"from":"https://api.example.com"}\n');
   writeFileSync(path.join(site, "notes.md"), "private notes\n");
+  // A manifest with no dev script: still an HTML/CSS project, but the manifest isn't part of the site.
+  writeFileSync(path.join(site, "package.json"), '{"name":"site","private":true,"scripts":{"format":"prettier ."}}\n');
+  writeFileSync(path.join(site, "tsconfig.json"), "{}\n");
+  writeFileSync(path.join(site, "data.json"), '{"plans":3}\n');
   git(site, "init", "-q", "-b", "main");
   git(site, "add", "-A");
   git(site, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
@@ -129,6 +133,26 @@ describe("resolvePage", () => {
   });
 });
 
+describe("isStaticSite", () => {
+  it("an app with its own dev script (Parcel, webpack…) isn't an HTML/CSS project, and gets the plain message", async () => {
+    const app = mkdtempSync(path.join(tmpdir(), "inspa-not-static-"));
+    try {
+      writeFileSync(path.join(app, "index.html"), "<!doctype html><html><head></head><body></body></html>\n");
+      writeFileSync(path.join(app, "package.json"), '{"scripts":{"dev":"parcel index.html"}}\n');
+      expect(isStaticSite(app)).toBe(false);
+      await expect(publishSnapshot({ root: app, remote: "unused", title: "x", frames, publicAcknowledged: true, support })).rejects.toThrow(
+        /Vite apps and HTML\/CSS projects for now/,
+      );
+      writeFileSync(path.join(app, "package.json"), '{"scripts":{"build":"x"}}\n');
+      expect(isStaticSite(app)).toBe(true);
+      writeFileSync(path.join(app, "vite.config.ts"), "export default {}\n");
+      expect(isStaticSite(app)).toBe(false);
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("HTML/CSS project snapshot (#445)", () => {
   let published: { id: string } | undefined;
 
@@ -142,7 +166,9 @@ describe("HTML/CSS project snapshot (#445)", () => {
     expect(mine).toEqual(
       expect.arrayContaining(["index.html", "pricing.html", "about/index.html", "components/site-header.html", "styles/tokens.css", "scripts/include.js"]),
     );
-    for (const never of [".env", ".gitignore", "notes.md", "README.md", "inspa/fixtures/recorded.json"]) expect(mine).not.toContain(never);
+    expect(mine).toContain("data.json");
+    for (const never of [".env", ".gitignore", "notes.md", "README.md", "inspa/fixtures/recorded.json", "package.json", "tsconfig.json"])
+      expect(mine).not.toContain(never);
     const record = JSON.parse(git(remote, "show", `inspa-pages:s/${r.id}/snapshot.json`)) as SnapshotRecord;
     expect(record.kind).toBe("pages");
     expect(record.frames.map((f) => f.page)).toEqual(["index.html", "pricing.html", "about/index.html"]);

@@ -126,12 +126,24 @@ export function isViteApp(root: string): boolean {
 const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"];
 
 /**
- * True for an HTML/CSS project: an `index.html` at `root` and no Vite or Next config. Its files are the site
- * ({@link copyStaticSite}); its frames are pages (`/pricing.html`), not routes of one app.
+ * True for an HTML/CSS project, by the CLI's rule (`isStaticProject`): an `index.html` at `root`, no Vite or Next
+ * config and no `dev` script (an app with one has a build of its own, and its raw sources must not be copied to a
+ * public site). Its files are the site ({@link copyStaticSite}); its frames are pages (`/pricing.html`).
  */
 export function isStaticSite(root: string): boolean {
-  return existsSync(path.join(root, "index.html")) && !isViteApp(root) && !NEXT_CONFIGS.some((f) => existsSync(path.join(root, f)));
+  if (!existsSync(path.join(root, "index.html")) || isViteApp(root) || NEXT_CONFIGS.some((f) => existsSync(path.join(root, f)))) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { scripts?: Record<string, unknown> };
+    if (typeof pkg.scripts?.dev === "string" && pkg.scripts.dev.trim()) return false;
+  } catch {
+    /* no package.json, or not one that reads: nothing else builds it */
+  }
+  return true;
 }
+
+/** Never copied, wherever they are: project manifests and configs, not part of the site. */
+const STATIC_SITE_SKIP =
+  /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|tsconfig(?:\..*)?\.json|jsconfig\.json|composer(?:\.lock|\.json)|deno\.jsonc?|biome\.jsonc?)$/i;
 
 /** What a static site's snapshot copies: the web files the static server serves, nothing else. */
 const STATIC_SITE_EXTENSIONS = new Set([
@@ -160,13 +172,13 @@ const STATIC_SITE_EXTENSIONS = new Set([
 
 /**
  * Copy an HTML/CSS project's site into `outDir`: every web file under `root` (by extension), never a dotted name
- * (`.env`, `.git`, `.inspa`), `node_modules`, or the project's own top-level `inspa/` folder (fixtures, context and
+ * (`.env`, `.git`, `.inspa`), `node_modules`, a manifest (`package.json`, `tsconfig.json`…), or the project's own top-level `inspa/` folder (fixtures, context and
  * drafts: what the recorder captured lives there). The scan still reads every copied file before anything is pushed.
  */
 export function copyStaticSite(root: string, outDir: string): void {
   const walk = (rel: string) => {
     for (const name of readdirSync(path.join(root, rel)).sort()) {
-      if (name.startsWith(".") || name === "node_modules" || (!rel && name === "inspa")) continue;
+      if (name.startsWith(".") || name === "node_modules" || (!rel && name === "inspa") || STATIC_SITE_SKIP.test(name)) continue;
       const r = rel ? path.join(rel, name) : name;
       const st = statSync(path.join(root, r));
       if (st.isDirectory()) walk(r);
