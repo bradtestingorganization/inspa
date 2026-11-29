@@ -292,6 +292,10 @@ describe("blank drafts on the wireframe kit (#649, master doc › Decisions › 
     const css = readFileSync(path.join(root, "inspa/drafts/signup/A.css"), "utf8");
     expect(css).toMatch(/gap: var\(--wf-space-\d\);/);
     expect(css).not.toMatch(/\d+px/);
+    // The design check passes the take too: with the draft's own tokens, and with the project's alone (none).
+    const after = { "inspa/drafts/signup/A.tsx": code, "inspa/drafts/signup/A.css": css };
+    expect(checkDiff({ before: {}, after, tokens: blankDraftTokens(root, "css", three()) })).toEqual([]);
+    expect(checkDiff({ before: {}, after, tokens: blankDraftTokens(root) })).toEqual([]);
   });
 
   it("without a kit part nothing changes: no kit sheet, no kit scale", async () => {
