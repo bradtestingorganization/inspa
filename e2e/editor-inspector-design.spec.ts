@@ -148,3 +148,18 @@ test("IN-9: Colour shows the fill and text as tokens with a swatch", async ({ pa
   await expect(fill).toHaveValue(/^--color-/, { timeout: 15_000 });
   await expect(page.getByTestId("editor-design-colour").locator(".v-sw")).toHaveCount(2);
 });
+
+test("polish: the Design tab in light and dark", async ({ page }) => {
+  const out = process.env.INSPA_POLISH_DIR;
+  test.skip(!out, "set INSPA_POLISH_DIR to save the screenshots");
+  for (const theme of ["light", "dark"]) {
+    await page.addInitScript((t) => localStorage.setItem("inspa:chrome-theme", t), theme);
+    await open(page);
+    await clickPill(page, "s1", 0);
+    await expect(page.getByTestId("editor-field-pad-x").getByRole("textbox")).toHaveValue("--space-3", { timeout: 15_000 });
+    await page.getByTestId("editor-field-pad-x").getByRole("textbox").focus();
+    await page.waitForTimeout(300);
+    await inspector(page).screenshot({ path: `${out}/inspector-design-${theme}.png` });
+    await page.screenshot({ path: `${out}/editor-design-${theme}.png` });
+  }
+});
