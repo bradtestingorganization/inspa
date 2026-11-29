@@ -613,3 +613,5 @@ def main(argv: list[str] | None = None, fetch: Callable[[str], list[dict]] = gh_
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# demo for #674 (throwaway draft PR, never merged)
