@@ -70,6 +70,15 @@
   --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
   --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
+  /* Code blocks (#543): the dark well greyed like the other grounds (light's #1c1b18 at the same lightness), its
+     ink and syntax colours the light theme's. */
+  --code-bg: #1b1b1b;
+  --code-line: #1b1b1b;
+  --code-ink: #e9e6dc;
+  --code-comment: #8f8a7c;
+  --code-hl: #9fb4ff;
+  --code-add: #7bd88f;
+  --code-del: #f0a6d4;
   /* The :root aliases that read changed tokens, resolved again here against the neutral --paper. */
   --focus-ring: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel);
   --focus-ring-inset: inset 0 0 0 2px var(--sel), inset 0 0 0 3px var(--paper);

@@ -27,8 +27,8 @@ const neutral = props(eNeutral);
 const lightProps = props(light);
 const darkProps = props(dark);
 
-/** Grounds and lines: the only tokens Neutral light changes. */
-const GROUNDS = ["--paper", "--raised", "--canvas", "--line", "--line-strong", "--fill", "--fill-hover", "--fill-on"];
+/** Grounds and lines (the code well's too): the only tokens Neutral light changes. */
+const GROUNDS = ["--paper", "--raised", "--canvas", "--line", "--line-strong", "--fill", "--fill-hover", "--fill-on", "--code-bg", "--code-line"];
 /** :root aliases that read a ground, declared again so they resolve against the neutral one. */
 const ALIASES = ["--focus-ring", "--focus-ring-inset"];
 /** E14 SY-4 draws Neutral light's canvas and islands with these. */

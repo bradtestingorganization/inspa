@@ -145,15 +145,18 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     for (const key of ["written", "agentSign", "frame40", "devToCanvas"]) expect(budgets[key].enforce, key).not.toBe(false);
   });
 
-  it("SY-6's budgets (#416) are in perf-budgets.json as the master doc writes them: any click 100 ms, long tasks < 50 ms, daemon start < 1 s", () => {
+  it("SY-6's budgets (#416) are in perf-budgets.json as the master doc writes them: any click 100 ms, long tasks < 50 ms, daemon start < 1 s, 40 frames with 8 live at 60 fps", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
     expect(budgets.click).toMatchObject({ p95: 100 });
     expect(budgets.longTask).toMatchObject({ p95: 50 });
     expect(budgets.daemonStart).toMatchObject({ p95: 1000 });
+    // 60 fps as `frame` and `frame40` hold it: a 16 ms frame with 1 ms of vsync slack; and no task over 50 ms.
+    expect(budgets.frame40x8).toMatchObject({ p95: 16, slack: 1 });
+    expect(budgets.longTask40x8).toMatchObject({ p95: 50 });
   });
 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
-  const REPORTED_ONLY = { hoverFrames: 416, click: 416, longTask: 416, daemonStart: 416 };
+  const REPORTED_ONLY = { hoverFrames: 416, longTask: 416, daemonStart: 416, frame40x8: 416, longTask40x8: 416 };
 
   it("every budget in perf-budgets.json is enforced, except the ones reported only with a follow-up ticket (#180, #416)", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
