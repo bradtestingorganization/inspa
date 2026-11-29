@@ -63,7 +63,7 @@ describe("classifyChange: visual (#239)", () => {
     );
     expect(verdict(swapped).kind).toBe("visual");
     // The whole table wrapped, with the return's parentheses gone.
-    const outer = TABLE.replace("  return (\n    <table", "  return <section className=\"card\"><table").replace("    </table>\n  );", "    </table></section>;");
+    const outer = TABLE.replace("  return (\n    <table", '  return <section className="card"><table').replace("    </table>\n  );", "    </table></section>;");
     expect(verdict(outer).kind).toBe("visual");
   });
 
@@ -82,7 +82,14 @@ describe("classifyChange: visual (#239)", () => {
     expect(classifyChange("public/logo.svg", "<svg/>", "<svg></svg>").kind).toBe("visual");
     expect(verdict(edit('import "./InvoiceTable.css";', 'import "./InvoiceTable.css";\nimport styles from "./Dense.module.css";')).kind).toBe("visual");
     // An asset drop (#296) imports the image it puts on the element.
-    expect(verdict(edit('import "./InvoiceTable.css";', 'import "./InvoiceTable.css";\nimport logo from "../assets/logo.svg";').replace("<caption>", '<caption><img src={logo} alt="" />')).kind).toBe("visual");
+    expect(
+      verdict(
+        edit('import "./InvoiceTable.css";', 'import "./InvoiceTable.css";\nimport logo from "../assets/logo.svg";').replace(
+          "<caption>",
+          '<caption><img src={logo} alt="" />',
+        ),
+      ).kind,
+    ).toBe("visual");
     expect(isTokenFile("design/brand.tokens.json")).toBe(true);
     expect(isTokenFile("src/Button.tsx")).toBe(false);
   });
@@ -110,10 +117,14 @@ describe("classifyChange: behaviour (#239)", () => {
   });
 
   it("a new useEffect / fetch", () => {
-    const effect = verdict(edit("  const total = invoices.length;", "  const total = invoices.length;\n  useEffect(() => { document.title = String(total); }, [total]);"));
+    const effect = verdict(
+      edit("  const total = invoices.length;", "  const total = invoices.length;\n  useEffect(() => { document.title = String(total); }, [total]);"),
+    );
     expect(effect.kind).toBe("behaviour");
     expect(effect.reasons[0]).toMatch(/^hook useEffect: "useEffect\(/);
-    const fetched = verdict(edit("  const total = invoices.length;", "  const total = invoices.length;\n  useEffect(() => { fetch(\"/api/invoices\").then(setRows); }, []);"));
+    const fetched = verdict(
+      edit("  const total = invoices.length;", '  const total = invoices.length;\n  useEffect(() => { fetch("/api/invoices").then(setRows); }, []);'),
+    );
     expect(fetched.kind).toBe("behaviour");
     expect(fetched.reasons.some((r) => r.startsWith("data fetching"))).toBe(true);
   });
@@ -124,7 +135,9 @@ describe("classifyChange: behaviour (#239)", () => {
       kind: "behaviour",
       reasons: ["new dependency lodash"],
     });
-    expect(classifyChange("package.json", pkg({ react: "^19.0.0" }), pkg({ react: "^19.0.0" }).replace("app", "app2")).reasons).toEqual(["package.json changed"]);
+    expect(classifyChange("package.json", pkg({ react: "^19.0.0" }), pkg({ react: "^19.0.0" }).replace("app", "app2")).reasons).toEqual([
+      "package.json changed",
+    ]);
     expect(classifyChange("package-lock.json", "{}", '{"a":1}').kind).toBe("behaviour");
   });
 
@@ -133,11 +146,12 @@ describe("classifyChange: behaviour (#239)", () => {
     expect(filtered.kind).toBe("behaviour");
     expect(filtered.reasons).toHaveLength(1);
     expect(filtered.reasons[0]).toMatch(/^filtering\/logic: "\{invoices\.filter\(\(i\) => i\.open\)\.map\(.*…"$/);
-    expect(verdict(edit("{total} invoices", "{total > 0 ? total : \"No\"} invoices")).reasons[0]).toMatch(/^condition: /);
-    expect(verdict(edit('import { formatMoney } from "../lib/money";', 'import { formatMoney } from "../lib/money";\nimport { track } from "../lib/analytics";')).reasons).toEqual([
-      "import of ../lib/analytics",
-    ]);
-    expect(verdict(edit("<table ", '<table aria-busy={loading} ')).reasons).toEqual(["new prop aria-busy"]);
+    expect(verdict(edit("{total} invoices", '{total > 0 ? total : "No"} invoices')).reasons[0]).toMatch(/^condition: /);
+    expect(
+      verdict(edit('import { formatMoney } from "../lib/money";', 'import { formatMoney } from "../lib/money";\nimport { track } from "../lib/analytics";'))
+        .reasons,
+    ).toEqual(["import of ../lib/analytics"]);
+    expect(verdict(edit("<table ", "<table aria-busy={loading} ")).reasons).toEqual(["new prop aria-busy"]);
     expect(verdict(edit("<caption>", '<caption id="count">')).reasons).toEqual(["new prop id"]);
     // `src` is visual only on an image.
     expect(verdict(edit("<caption>", '<caption><iframe src="https://example.com" />')).reasons).toEqual(["new prop src"]);
@@ -154,7 +168,11 @@ describe("classifyChange: behaviour (#239)", () => {
   });
 
   it("a new component file with logic", () => {
-    const r = classifyChange("src/Badge.tsx", null, 'import { useState } from "react";\nexport function Badge() { const [on, set] = useState(false); return <b className="x">hi</b>; }\n');
+    const r = classifyChange(
+      "src/Badge.tsx",
+      null,
+      'import { useState } from "react";\nexport function Badge() { const [on, set] = useState(false); return <b className="x">hi</b>; }\n',
+    );
     expect(r.kind).toBe("behaviour");
     expect(r.reasons[0]).toBe("import of react");
   });
@@ -209,7 +227,8 @@ describe("classifyChange: gaps QA found in part 1 (#239)", () => {
 
 describe("classifyChange: follow-ups QA found in part 2 (#239)", () => {
   it("a token config wrapped in a call: values inside its literals are visual, the call is not", () => {
-    const mt = 'const withMT = require("@material-tailwind/react/utils/withMT");\nmodule.exports = withMT({ theme: { extend: { colors: { brand: "#123" } } } });\n';
+    const mt =
+      'const withMT = require("@material-tailwind/react/utils/withMT");\nmodule.exports = withMT({ theme: { extend: { colors: { brand: "#123" } } } });\n';
     expect(classifyChange("tailwind.config.js", mt, mt.replace("#123", "#456"))).toEqual({ kind: "visual", reasons: [] });
     const vite = 'import { defineConfig } from "tailwindcss/helpers";\nexport default defineConfig({ theme: { spacing: [0, 4, 8] } });\n';
     expect(classifyChange("tailwind.config.ts", vite, vite.replace("8]", "8, 16]")).kind).toBe("visual");
@@ -233,7 +252,9 @@ export function Save({ size }) {
 `;
     expect(classifyChange("src/Save.tsx", button, button.replace('className="rounded"', "className={button({ size })}")).kind).toBe("visual");
     expect(classifyChange("src/Save.tsx", button, button.replace('"h-8"', '"h-9"')).kind).toBe("visual");
-    const card = button.replace('import { cva } from "class-variance-authority";', 'import { tv } from "tailwind-variants";').replace("const button = cva(", "const card = tv(");
+    const card = button
+      .replace('import { cva } from "class-variance-authority";', 'import { tv } from "tailwind-variants";')
+      .replace("const button = cva(", "const card = tv(");
     expect(classifyChange("src/Save.tsx", card, card.replace('className="rounded"', 'className={card({ size: "lg" })}')).kind).toBe("visual");
     // A function that is not made with cva / tv is still a call.
     const other = button.replace("const button = cva(", "const button = makeClasses(");
@@ -258,13 +279,21 @@ export function Button({ variant = "primary", children }: ButtonProps) {
     const visual = (after: string) => expect(classifyChange("src/Button.tsx", button, after)).toEqual({ kind: "visual", reasons: [] });
     // Add variant: a new union member, in an interface and in an inline parameter type.
     visual(button.replace('"primary" | "secondary"', '"primary" | "secondary" | "ghost"'));
-    const inline = button.replace("{ variant = \"primary\", children }: ButtonProps", '{ variant = "primary", children }: { variant?: "primary" | "secondary"; children?: ReactNode }');
+    const inline = button.replace(
+      '{ variant = "primary", children }: ButtonProps',
+      '{ variant = "primary", children }: { variant?: "primary" | "secondary"; children?: ReactNode }',
+    );
     expect(classifyChange("src/Button.tsx", inline, inline.replace('"primary" | "secondary";', '"primary" | "secondary" | "ghost";')).kind).toBe("visual");
     // Annotations, type arguments, as / satisfies / !, type aliases and type-only imports.
     visual(button.replace("useState<boolean>(false)", "useState(false)"));
-    visual(button.replace(' as string;', ";"));
+    visual(button.replace(" as string;", ";"));
     visual(button.replace("(!open)", "(!open!)"));
-    visual(button.replace('import type { ReactNode } from "react";', 'import type { ReactNode } from "react";\nimport type { Tone } from "./tone";\ntype Size = "sm" | "lg";'));
+    visual(
+      button.replace(
+        'import type { ReactNode } from "react";',
+        'import type { ReactNode } from "react";\nimport type { Tone } from "./tone";\ntype Size = "sm" | "lg";',
+      ),
+    );
     // What runs still counts: a class's base, an enum, a default value.
     const cls = "class Panel extends Base<Props> implements Shown {}\n";
     expect(classifyChange("src/Panel.ts", cls, cls.replace("extends Base", "extends Other")).kind).toBe("behaviour");
@@ -284,11 +313,29 @@ export function Button({ variant = "primary", children }: ButtonProps) {
   });
 });
 
+describe("classifyChange: follow-ups QA found in part 3 (#239)", () => {
+  it("a declare const enum's values run: the compiler copies them into the code that uses them", () => {
+    const kind = (before: string, from: string, to: string) => classifyChange("src/tone.ts", before, before.replace(from, to)).kind;
+    expect(kind("declare const enum Tone { Info = 1, Danger = 2 }\n", "Danger = 2", "Danger = 3")).toBe("behaviour");
+    expect(kind("export declare const enum Tone { Info = 1, Danger = 2 }\n", "Danger = 2", "Danger = 3")).toBe("behaviour");
+    expect(kind("declare const enum Tone { Info = 1 }\n", "Info = 1 }", "Info = 1, Danger = 2 }")).toBe("behaviour");
+    // A plain ambient enum's values live in other code, which this file does not change.
+    expect(kind("declare enum Tone { Info = 1, Danger = 2 }\n", "Danger = 2", "Danger = 3")).toBe("visual");
+    // Types and other ambient declarations stay visual.
+    expect(kind("declare const tone: number;\n", "number", "string")).toBe("visual");
+    expect(kind("declare function tone(): number;\n", "number", "string")).toBe("visual");
+  });
+});
+
 describe("classifyChanges: one step over several files (#239)", () => {
   it("is behaviour when any file is, each reason naming its file", () => {
     const r = classifyChanges([
       { file: "src/a.css", before: ".a{}", after: ".a{color:red}" },
-      { file: FILE, before: TABLE, after: edit("  const total = invoices.length;", "  const total = invoices.length;\n  const rows = [...invoices].sort(byDue);") },
+      {
+        file: FILE,
+        before: TABLE,
+        after: edit("  const total = invoices.length;", "  const total = invoices.length;\n  const rows = [...invoices].sort(byDue);"),
+      },
     ]);
     expect(r).toEqual({ kind: "behaviour", reasons: [`${FILE}: sorting/logic: "const rows = [...invoices].sort(byDue);"`] });
     expect(classifyChanges([{ file: "src/a.css", before: ".a{}", after: ".a{color:red}" }])).toEqual({ kind: "visual", reasons: [] });
