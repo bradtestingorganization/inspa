@@ -221,6 +221,16 @@ describe("Home sheet (C02, SF-1 Full)", () => {
     expect(document.body.textContent).not.toMatch(/Hand off/);
   });
 
+  it("a folder change the host refuses shows the reason", async () => {
+    const host = fakeHost();
+    mount({ ...host.commands, createFolder: () => Promise.reject(new Error("Home folders aren't available in this version yet.")) });
+    await openHome();
+    fireEvent.click(screen.getByTestId("editor-home-new-folder"));
+    fireEvent.change(screen.getByTestId("editor-home-folder-name"), { target: { value: "Billing" } });
+    fireEvent.keyDown(screen.getByTestId("editor-home-folder-name"), { key: "Enter", code: "Enter" });
+    expect((await screen.findByRole("alert")).textContent).toBe("Home folders aren't available in this version yet.");
+  });
+
   it("without a host, Home still opens and says it isn't wired", () => {
     mount({});
     fireEvent.click(screen.getByTestId("editor-mark"));

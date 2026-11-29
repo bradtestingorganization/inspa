@@ -157,18 +157,32 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const project = pick.kind === "project" ? info?.projects.find((p) => p.id === pick.id) : info?.projects[0];
   const folderName = (id: string | null) => (id ? (info?.folders.find((f) => f.id === id)?.name ?? "") : "Unfiled");
 
+  /** A folder call: its listing, or its refusal shown as it is (a plain sentence from the route). */
+  const folderCall = async (run: () => Promise<HomeFolderListing>): Promise<HomeFolderListing | null> => {
+    try {
+      const listing = await run();
+      setFailed(null);
+      take(listing);
+      return listing;
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : "That folder change couldn't be saved");
+      return null;
+    }
+  };
+
   const saveName = async () => {
     if (!naming) return;
     const name = naming.name.trim();
     setNaming(null);
     if (!name) return;
+    const { renameFolder, createFolder } = c;
     if (naming.id) {
-      if (c.renameFolder) take(await c.renameFolder(naming.id, name));
-    } else if (c.createFolder) {
+      const id = naming.id;
+      if (renameFolder) await folderCall(() => renameFolder(id, name));
+    } else if (createFolder) {
       const before = new Set(info?.folders.map((f) => f.id));
-      const listing = await c.createFolder(name);
-      take(listing);
-      const made = listing.folders.find((f) => !before.has(f.id));
+      const listing = await folderCall(() => createFolder(name));
+      const made = listing?.folders.find((f) => !before.has(f.id));
       if (made) setPick({ kind: "folder", id: made.id });
     }
   };
@@ -177,8 +191,9 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     setOver(null);
     const item = dragged.current;
     dragged.current = null;
-    if (!item || !c.fileItem) return;
-    take(await c.fileItem(item, folder));
+    const { fileItem } = c;
+    if (!item || !fileItem) return;
+    await folderCall(() => fileItem(item, folder));
   };
 
   const dropTarget = (id: string | null) => ({

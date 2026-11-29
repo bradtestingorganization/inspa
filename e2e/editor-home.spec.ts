@@ -104,6 +104,12 @@ test("mark menu › Home opens Home as a Full sheet under the islands; Esc close
   // The islands stay, above the sheet.
   await expect(page.getByTestId("editor-mark")).toBeVisible();
   await expect(page.getByTestId("editor-home-search")).toBeFocused();
+  // Close sits below the islands, so a real click reaches it; focus goes back to the mark.
+  await expect(page.getByTestId("editor-home").getByRole("heading", { name: "Home" })).toBeVisible();
+  await page.getByTestId("editor-home-close").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("editor-mark")).toBeFocused();
+  await openHome(page);
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(page.getByTestId("editor-mark")).toBeFocused();
