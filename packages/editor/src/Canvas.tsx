@@ -19,6 +19,8 @@ import { memo, useCallback, useEffect, useRef } from "react";
 import { arrowBetween, chromeScale, fitCamera, zoomAt, type Camera, type Frame } from "./doc.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
+import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
+import { FrameHeader } from "./frames/FrameHeader.js";
 
 /** One step of ⌘= / ⌘−. */
 const ZOOM_STEP = 1.25;
@@ -109,16 +111,7 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
       data-testid="editor-frame"
       style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--ed-w" as string]: f.w }}
     >
-      <div className="ed-fh" data-testid="editor-frame-header">
-        <b>{f.name}</b>
-        {f.draft ? (
-          <span className="ed-badge ed-badge--draft" data-testid="editor-frame-draft">
-            Draft
-          </span>
-        ) : (
-          <span className="m">{f.route}</span>
-        )}
-      </div>
+      <FrameHeader frame={f} />
       <div className={f.draft ? "ed-frame ed-draft" : "ed-frame"}>
         {live && (
           <iframe
@@ -131,7 +124,9 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
             onLoad={(e) => e.currentTarget.setAttribute("data-loaded", "")}
           />
         )}
+        {f.draft && <DraftEmpty />}
       </div>
+      <FrameEdges frame={f} />
     </div>
   );
 });

@@ -45,3 +45,14 @@ export {
 } from "./doc.js";
 export { createViewStore, type Popover, type ViewData, type ViewState, type ViewStore } from "./view.js";
 export { affectedScreens, parseSrcLocation, planTargets, rendersTarget, usedOn, type BlastTarget, type UsedOn } from "./usedOn.js";
+export {
+  createFramesStore,
+  DEFAULT_VIEWPORTS,
+  FRAMES_EMPTY,
+  type AppViewports,
+  type FrameCommands,
+  type FrameFacts,
+  type FramesData,
+  type FramesProp,
+  type FramesStore,
+} from "./frames/facts.js";

@@ -23,6 +23,7 @@ import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import type { Depth, SessionStore } from "./session.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
+import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { createViewStore, type ViewStore } from "./view.js";
 
 export interface EditorProps {
@@ -35,11 +36,13 @@ export interface EditorProps {
   commands?: EditorCommands;
   /** The depth for a project with none remembered (SY-3: Simple for HTML/CSS and new projects, Pro for repos). */
   depth?: Depth;
+  /** The frame facts the host feeds and the frame commands it offers (#486); by default none. */
+  frames?: FramesProp;
 }
 
 const NO_COMMANDS: EditorCommands = {};
 
-export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro" }: EditorProps) {
+export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", frames }: EditorProps) {
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
@@ -49,13 +52,15 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <div className="ed" data-testid="editor" data-editor="2">
-        {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-        <Canvas />
-        <ProjectIsland />
-        <PeopleIsland />
-        <Popovers />
-      </div>
+      <FramesProvider value={frames}>
+        <div className="ed" data-testid="editor" data-editor="2">
+          {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+          <Canvas />
+          <ProjectIsland />
+          <PeopleIsland />
+          <Popovers />
+        </div>
+      </FramesProvider>
     </EditorContext.Provider>
   );
 }

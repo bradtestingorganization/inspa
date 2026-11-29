@@ -1,0 +1,80 @@
+/*
+ * The v2 frame's parts on the new canvas (#486; master doc › E04 Frames, FR-1, FR-2, FR-9; project/editor2.css on
+ * editor.css). The kit draws the header and its chips (@inspa/kit/frames.css, .v-fh and .v-chip); this places them on
+ * the canvas. Canvas.tsx writes --ed-chrome (the scale that keeps chrome its size on screen, down to 25%), --ed-px (one
+ * screen pixel in canvas px) and --k-zoom; each frame sets --ed-w, its width in canvas px. Tokens only, no hex.
+ */
+/* FR-2: 22 px at screen size, 6 px above the frame, never wider than the frame on screen (the name truncates first). */
+.ed-fr > .v-fh {
+  left: 0;
+  bottom: calc(100% + 6px * var(--ed-chrome, 1));
+  max-width: calc(var(--ed-w, 240) * 1px / var(--ed-chrome, 1));
+  transform: scale(var(--ed-chrome, 1));
+  transform-origin: 0 100%;
+  cursor: default;
+}
+.ed-fr > .v-fh b { flex: 0 1 auto; }
+.ed-fr[data-moving] > .v-fh { cursor: grabbing; }
+.v-fh-rename {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font: var(--fw-semibold) var(--fs-small) / 22px var(--sans);
+  outline: none;
+}
+.v-fh-rename:focus-visible { box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+
+/* FR-1: hover is a 1 px line-strong ring; selected is editor.css's 1.5 px blue ring. No handles. */
+.ed-fr:hover:not([data-selected]) > .ed-frame { box-shadow: 0 0 0 var(--ed-px, 1px) var(--line-strong), var(--sh-1); }
+
+/* The viewport edges: invisible strips just outside the frame, 8 px on screen. */
+.v-fr-edge { position: absolute; z-index: 1; }
+.v-fr-edge--r { top: 0; bottom: 0; left: 100%; width: calc(8 * var(--ed-px, 1px)); margin-left: calc(-3 * var(--ed-px, 1px)); cursor: ew-resize; }
+.v-fr-edge--b { left: 0; right: 0; top: 100%; height: calc(8 * var(--ed-px, 1px)); margin-top: calc(-3 * var(--ed-px, 1px)); cursor: ns-resize; }
+.ed-fr[data-resizing="right"] > .v-fr-edge--r,
+.v-fr-edge--r:hover { background: linear-gradient(var(--sel), var(--sel)) center / calc(2 * var(--ed-px, 1px)) 100% no-repeat; }
+.ed-fr[data-resizing="bottom"] > .v-fr-edge--b,
+.v-fr-edge--b:hover { background: linear-gradient(var(--sel), var(--sel)) center / 100% calc(2 * var(--ed-px, 1px)) no-repeat; }
+
+/* The snap label beside the edge, at screen size. */
+.v-fr-measure {
+  position: absolute;
+  left: calc(100% + 10 * var(--ed-px, 1px));
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-1);
+  background: var(--measure);
+  color: var(--white);
+  font: var(--fw-medium) var(--fs-label) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: scale(var(--ed-chrome, 1));
+  transform-origin: 0 50%;
+}
+
+/* FR-9: an empty draft's dashed area (editor.css draws the dashes) and its words. */
+.v-fr-empty {
+  position: absolute;
+  inset: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-body) / 1.4 var(--sans);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* FR-1: ⌥-scroll scrolls inside the frame (FrameEdges.tsx sets data-ed-alt while ⌥ is held). */
+:root[data-ed-alt] .ed-fr .ed-app { pointer-events: auto; }

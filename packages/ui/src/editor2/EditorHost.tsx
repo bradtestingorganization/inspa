@@ -37,6 +37,7 @@ import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostFrames } from "./hostFrames.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -221,5 +222,6 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     [go, store],
   );
 
-  return <Editor session={store} doc={doc} commands={commands} />;
+  const frames = useHostFrames(api, doc);
+  return <Editor session={store} doc={doc} commands={commands} frames={frames} />;
 }

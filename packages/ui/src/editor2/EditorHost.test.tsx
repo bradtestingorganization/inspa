@@ -239,7 +239,8 @@ describe("canvas frames (#312, part 2)", () => {
     mount({ api: canvasApi() });
     await waitFor(() => expect(screen.getAllByTestId("editor-frame")).toHaveLength(5));
     const headers = screen.getAllByTestId("editor-frame-header").map((h) => h.textContent);
-    expect(headers).toEqual(["/invoices/invoices", "/invoices/1/invoices/1", "Dashboard/", "/customers/customers", "Empty state ideaDraft"]);
+    // jsdom has no window size, so the canvas fits at its smallest zoom: under 15% the header shows the name only (FR-2).
+    expect(headers).toEqual(["/invoices", "/invoices/1", "Dashboard", "/customers", "Empty state ideaDraft"]);
     const frame = screen.getByRole("group", { name: "Dashboard, /" });
     expect(frame.querySelector("iframe")?.getAttribute("src")).toBe("http://localhost:5173/");
     expect(screen.getByRole("group", { name: "Empty state idea, draft" }).querySelector("iframe")).toBeNull();
