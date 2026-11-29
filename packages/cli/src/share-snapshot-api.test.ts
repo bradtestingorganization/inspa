@@ -218,18 +218,20 @@ describe("POST /api/share/snapshot", () => {
     const token = ["test", "token", "value"].join("-");
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const publishing = new Promise<void>((r) => (started = r));
     await start({
       remoteUrl: async () => GITHUB_REMOTE,
       get: fakeGitHub(PAGES_ON),
       token: () => token,
       publish: async () => {
+        started();
         await gate;
         throw new SnapshotBuildError(`The app's build failed:\nfetch https://x-access-token:${token}@github.com failed`);
       },
     });
     const first = share({ title: "Ledgerly", frames });
-    // Let the first request reach publish before the second arrives.
-    await new Promise((r) => setTimeout(r, 200));
+    await publishing;
     const second = await share({ title: "Ledgerly", frames });
     expect(second.status).toBe(409);
     expect(await second.json()).toMatchObject({ ok: false, reason: "busy" });
@@ -293,5 +295,23 @@ describe("snapshotGitEnv", () => {
     expect(snapshotGitEnv("git@github.com:acme/ledgerly.git", token, env)).toEqual({});
     expect(snapshotGitEnv("https://gitlab.com/acme/ledgerly.git", token, env)).toEqual({});
     expect(snapshotGitEnv("http://github.com/acme/ledgerly.git", token, env)).toEqual({});
+  });
+
+  it("switches the credential helpers off, so none answers instead of askpass or stores the token", () => {
+    const env = { INSPA_CONFIG_DIR: tmp("inspa-share-config-") };
+    const token = ["test", "token", "value"].join("-");
+    const gitEnv = snapshotGitEnv(GITHUB_REMOTE, token, env);
+    expect(gitEnv).toMatchObject({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "credential.helper", GIT_CONFIG_VALUE_0: "" });
+    // Added after the process's own GIT_CONFIG_* entries, not over them.
+    expect(snapshotGitEnv(GITHUB_REMOTE, token, { ...env, GIT_CONFIG_COUNT: "2" })).toMatchObject({
+      GIT_CONFIG_COUNT: "3",
+      GIT_CONFIG_KEY_2: "credential.helper",
+      GIT_CONFIG_VALUE_2: "",
+    });
+    // In real git: a repo whose config stores credentials ends with an empty helper, which resets the list.
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["config", "credential.helper", "store"], { cwd: root });
+    const helpers = execFileSync("git", ["config", "--get-all", "credential.helper"], { cwd: root, encoding: "utf8", env: { ...process.env, ...gitEnv } });
+    expect(helpers.split("\n").slice(0, -1).at(-1)).toBe("");
   });
 });

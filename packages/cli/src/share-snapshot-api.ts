@@ -116,7 +116,12 @@ export function createGithubGet(token: () => string | null, env: Env = process.e
   };
 }
 
-/** git's askpass environment for an https github.com remote and a token (as clone.ts), else nothing. */
+/**
+ * git's askpass environment for an https github.com remote and a token (as clone.ts), else nothing. The credential
+ * helpers are switched off with it (`credential.helper=` through `GIT_CONFIG_*`, added after any the process has, as
+ * clone.ts does with `-c`): nothing may answer instead of the askpass script, and no helper may store the token
+ * after a push succeeds.
+ */
 export function snapshotGitEnv(remoteUrl: string | null, token: string | null, env: Env = process.env): Record<string, string> {
   if (!remoteUrl || !token) return {};
   let u: URL;
@@ -126,7 +131,12 @@ export function snapshotGitEnv(remoteUrl: string | null, token: string | null, e
     return {};
   }
   if (u.protocol !== "https:" || u.hostname !== "github.com" || u.username || u.password) return {};
+  const had = Number(env.GIT_CONFIG_COUNT);
+  const n = Number.isInteger(had) && had > 0 ? had : 0;
   return {
+    GIT_CONFIG_COUNT: String(n + 1),
+    [`GIT_CONFIG_KEY_${n}`]: "credential.helper",
+    [`GIT_CONFIG_VALUE_${n}`]: "",
     GIT_ASKPASS: askpassPath(env),
     INSPA_GIT_ORIGIN: u.origin,
     INSPA_GIT_SCHEME: "https",
