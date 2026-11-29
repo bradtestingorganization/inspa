@@ -9,9 +9,12 @@
  *  - `askFirst`: the editor holds each landed change for Keep or Discard (the UI's part; stored here so it sticks).
  *    `true` holds everything, as before; old files with only this boolean keep working.
  *  - `visualOnly` (#239, default true): every edit prompt carries the Visual only rule (`describeHouseRules` in
- *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`). False turns the rule off.
+ *    `rules.ts`), and each step's change is checked for logic (`guardrails/visual-only.ts`): a step that changes
+ *    behaviour is held for approval like an `approval` one (reason `"behaviour"`). False turns the rule and the hold
+ *    off; the step is still flagged "Behaviour change" in the hand-off.
  *  - `approval` (#142, master doc › Ask first): which agent runs stop for approval before they land: more than
- *    `maxFiles` files changed, a new dependency in `package.json`, or a change to a locked element. Such a run is
+ *    `maxFiles` files changed, a new dependency in `package.json`, a change to a locked element, or (with
+ *    `visualOnly`) a change to behaviour. Such a run is
  *    kept on its own ref until it is approved or rejected (`guardrails/ask-first.ts`, `session/held-runs.ts`).
  *    Kept apart from `askFirst` so the editor, which reads `askFirst` as a flag, keeps working unchanged.
  *

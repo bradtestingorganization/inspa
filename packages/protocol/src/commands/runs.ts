@@ -1,8 +1,8 @@
 /**
  * Commands: agent runs held for approval (#142, master doc › Agentic features › Staying in control › Ask first; the
  * run record's `needsApproval`). A run over the designer's ask-first rules (`approval` in the controls: more than
- * `maxFiles` files, a new dependency, a locked element) does not land: its step is kept on `refs/inspa/runs/<id>`
- * and the files stay as they were. The edit's `done` event (and its JSON answer) carries `needsApproval`.
+ * `maxFiles` files, a new dependency, a locked element; with `visualOnly` on, a change to behaviour, #239) does not
+ * land: its step is kept on `refs/inspa/runs/<id>` and the files stay as they were. The edit's `done` event (and its JSON answer) carries `needsApproval`.
  *
  * - `GET /api/runs/held`: the runs waiting, oldest first.
  * - `POST /api/runs/approve { id }`: write the step back to the files and record it as a session step. 404
@@ -15,7 +15,7 @@ import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 
 /** Why a run stopped for approval (core `AskFirstReason`). */
-export const AskFirstReasonSchema = z.enum(["files", "dependency", "locked"]);
+export const AskFirstReasonSchema = z.enum(["files", "dependency", "locked", "behaviour"]);
 
 /** The ask-first rules in the designer controls (core `AskFirstRules`). */
 export const AskFirstRulesSchema = z.object({
