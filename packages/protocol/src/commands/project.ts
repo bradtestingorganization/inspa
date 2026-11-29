@@ -21,6 +21,7 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { AskFirstRulesSchema } from "./runs.js";
+import { GuestSettingsSchema } from "./guests.js";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Agent settings
@@ -223,6 +224,8 @@ export const AgentControlsSchema = z.object({
   visualOnly: z.boolean(),
   /** Ask first (#142): which runs stop for approval before they land (see `./runs.ts`). */
   approval: AskFirstRulesSchema,
+  /** Guests in a shared session (#198, see `./guests.ts`): whether editors may prompt, and whether each run waits for the host. */
+  guests: GuestSettingsSchema,
 });
 
 export const getControlsCommand = defineCommand({
@@ -247,6 +250,8 @@ export const putControlsCommand = defineCommand({
     visualOnly: z.boolean().optional(),
     /** Merged one rule at a time; a rule left out keeps its saved value. */
     approval: AskFirstRulesSchema.partial().optional(),
+    /** Merged one setting at a time, like `approval`. */
+    guests: GuestSettingsSchema.partial().optional(),
     /** Replaces every lock. */
     locks: z.array(z.string()).optional(),
     lock: LockLocationSchema.optional(),
