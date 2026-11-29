@@ -1,0 +1,179 @@
+<!doctype html>
+<!-- Drag from the Library (#725) on @inspa/kit/drag.css: the Library's component and asset cards, an empty draft frame
+     (FR-9) with its drop area, and an app frame with a container and an image. Drag a card: the ghost follows the
+     pointer by transform, the draft's area turns --sel, a container shows its outline, chip and insertion line, an
+     image an asset will replace shows "Replace image", chrome and empty canvas dim the ghost with cursor not-allowed.
+     Open it from disk; ?dark adds .e-dark. The drag script stands in for the editor's. A polish fixture, not product
+     code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit drag fixture</title>
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../canvas.css">
+<link rel="stylesheet" href="../../overlay.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../rail.css">
+<link rel="stylesheet" href="../../drag.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); height: 100vh; overflow: hidden; }
+  .panel { position: absolute; left: 12px; top: 12px; bottom: 12px; width: 264px; display: flex; flex-direction: column; gap: 10px; padding: 10px 0; box-sizing: border-box; border-radius: 12px; background: var(--paper); box-shadow: var(--sh-2); }
+  .panel h2 { margin: 0; padding: 0 12px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .v-assets > button { border: 0; padding: 0; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); border-radius: 4px; }
+  .sw { display: block; width: 100%; height: 100%; }
+  .v-libc { border: 0; text-align: left; font-family: var(--sans); }
+  .fh { position: absolute; display: flex; gap: 8px; align-items: center; font-size: 12px; font-weight: 600; }
+  .fh .m { color: var(--muted); font: 11px var(--mono); font-weight: 400; }
+  .frame { position: absolute; border-radius: 4px; background: var(--white); box-shadow: var(--sh-1); color: #1c1b18; }
+  .draft { left: 300px; top: 56px; width: 400px; height: 300px; padding: 24px; box-sizing: border-box; }
+  .draft .v-dropin { height: 100%; }
+  .app { left: 740px; top: 56px; width: 440px; height: 300px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; gap: 10px; padding: 12px; border-radius: 6px; background: #f2f2f2; min-height: 40px; box-sizing: border-box; }
+  .pill { color: #1c1b18; padding: 4px 10px; border-radius: 999px; background: #e4e9ff; font-size: 12px; }
+  .hero { height: 120px; border-radius: 6px; background: linear-gradient(135deg, #a3b6ff, #ffd6a8); }
+  .marks { position: absolute; inset: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<aside class="panel" data-chrome>
+  <h2>Components</h2>
+  <div class="v-lib">
+    <button class="v-libc" draggable="true" data-kind="component" data-name="StatusPill"><span class="pv"><span class="pill">Due</span></span><b>StatusPill</b><small>3 variants</small></button>
+    <button class="v-libc" draggable="true" data-kind="component" data-name="Button"><span class="pv"><span class="pill">Save</span></span><b>Button</b><small>ui/</small></button>
+  </div>
+  <h2>Assets</h2>
+  <div class="v-assets">
+    <button draggable="true" data-kind="asset" data-name="sunset.jpg"><span class="sw" style="background: linear-gradient(135deg, #ffb38a, #6d5dfc)"></span></button>
+    <button draggable="true" data-kind="asset" data-name="logo.svg"><span class="sw" style="background: linear-gradient(135deg, #b5f0d0, #2f9e6e)"></span></button>
+  </div>
+</aside>
+
+<div class="fh" style="left: 300px; top: 30px">Untitled draft<span class="m">inspa/drafts/untitled.tsx</span></div>
+<div class="frame draft"><div class="v-dropin" data-target="draft">Drag components here, or describe it</div></div>
+
+<div class="fh" style="left: 740px; top: 30px">Invoices<span class="m">/invoices</span></div>
+<div class="frame app">
+  <div class="row" data-target="container" data-name="Toolbar"><span class="pill">Due</span><span class="pill">Paid</span></div>
+  <div class="hero" data-target="image" data-name="Hero image"></div>
+  <div class="row" data-target="container" data-name="Footer" data-locked><span class="pill">Locked</span></div>
+</div>
+<div class="marks" id="marks"></div>
+
+<script>
+  if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");
+  const root = document.documentElement;
+  const marks = document.getElementById("marks");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const samples = [];
+  let drag = null;
+
+  function place(ghost, x, y) { ghost.style.transform = `translate(${x}px, ${y}px)`; }
+
+  function clearMarks() { marks.replaceChildren(); document.querySelectorAll("[data-over]").forEach((el) => el.removeAttribute("data-over")); }
+
+  function mark(cls, r, text) {
+    const el = document.createElement("span");
+    el.className = cls;
+    Object.assign(el.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    marks.append(el);
+    if (text) {
+      const chip = document.createElement("span");
+      chip.className = "k-selchip";
+      chip.innerHTML = `<span class="k-label"></span>`;
+      chip.firstChild.textContent = text;
+      Object.assign(chip.style, { left: `${r.left}px`, top: `${r.top - 24}px` });
+      marks.append(chip);
+    }
+  }
+
+  function hit(x, y) {
+    const t = document.elementFromPoint(x, y)?.closest("[data-target]");
+    if (!t || t.hasAttribute("data-locked")) return null;
+    if (drag.kind === "asset" && t.dataset.target === "draft") return null;
+    return t;
+  }
+
+  function over(x, y) {
+    clearMarks();
+    const t = hit(x, y);
+    root.dataset.libdrag = t ? "copy" : "none";
+    if (t) drag.ghost.removeAttribute("data-drop");
+    else drag.ghost.dataset.drop = "none";
+    drag.target = t;
+    if (!t) return;
+    const r = t.getBoundingClientRect();
+    if (t.dataset.target === "draft") t.dataset.over = "";
+    else if (t.dataset.target === "image" && drag.kind === "asset") mark("k-droptarget k-droptarget--swap", r, "Replace image");
+    else {
+      mark("k-droptarget", r, t.dataset.name);
+      // Where it lands: after the last child the pointer is past.
+      const kids = [...t.children];
+      const after = kids.filter((k) => k.getBoundingClientRect().left + k.getBoundingClientRect().width / 2 < x).pop();
+      const ix = after ? after.getBoundingClientRect().right + 5 : r.left + 6;
+      const line = document.createElement("span");
+      line.className = "k-insert k-insert--v";
+      Object.assign(line.style, { left: `${ix - 1}px`, top: `${r.top + 6}px`, height: `${r.height - 12}px` });
+      marks.append(line);
+    }
+  }
+
+  function end(el) {
+    if (reduce.matches) { el.remove(); return; }
+    el.addEventListener("transitionend", () => el.remove(), { once: true });
+    setTimeout(() => el.remove(), 400);
+  }
+
+  document.addEventListener("dragstart", (e) => e.preventDefault());
+  document.addEventListener("pointerdown", (e) => {
+    const card = e.target.closest("[data-kind]");
+    if (!card || e.button !== 0) return;
+    e.preventDefault();
+    const ghost = document.createElement("div");
+    ghost.className = "v-dragghost";
+    const pv = card.querySelector(".pv, .sw").cloneNode(true);
+    if (!pv.classList.contains("pv")) { const w = document.createElement("span"); w.className = "pv"; w.append(pv); ghost.append(w); } else ghost.append(pv);
+    const b = document.createElement("b");
+    b.textContent = card.dataset.name;
+    ghost.append(b);
+    if (location.search.includes("many")) { const c = document.createElement("span"); c.className = "c"; c.textContent = "3"; ghost.append(c); }
+    document.body.append(ghost);
+    drag = { kind: card.dataset.kind, card, ghost, target: null, x: e.clientX, y: e.clientY };
+    place(ghost, e.clientX, e.clientY);
+    root.dataset.libdrag = "none";
+    ghost.dataset.drop = "none";
+    (function frame() {
+      if (!drag) return;
+      const g = drag.ghost.getBoundingClientRect();
+      samples.push({ px: drag.x, py: drag.y, gx: g.left, gy: g.top });
+      requestAnimationFrame(frame);
+    })();
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    place(drag.ghost, e.clientX, e.clientY);
+    over(e.clientX, e.clientY);
+  });
+  window.addEventListener("pointerup", () => {
+    if (!drag) return;
+    const { ghost, target, card } = drag;
+    drag = null;
+    clearMarks();
+    delete root.dataset.libdrag;
+    if (target) {
+      ghost.dataset.phase = "drop";
+      if (target.dataset.target === "draft") { target.textContent = ""; target.append(Object.assign(document.createElement("span"), { className: "pill", textContent: ghost.querySelector("b").textContent })); }
+    } else {
+      const r = card.getBoundingClientRect();
+      place(ghost, r.left, r.top);
+      ghost.dataset.phase = "cancel";
+    }
+    end(ghost);
+  });
+  window.__drag = { samples };
+</script>
+</body>
+</html>

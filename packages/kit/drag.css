@@ -19,7 +19,9 @@
  *                       pointer-events: none, so hit-testing sees what is under it. Fades in over 80 ms on mount.
  *   .v-dropin           FR-9: the dashed placement area inside an empty draft frame. The editor passes the line
  *                       ("Drag components here, or describe it"; Simple wording follows the file, SY-3). The dash is
- *                       one device pixel at every zoom (--v-px, from --k-zoom like connectors.css).
+ *                       one device pixel at every zoom (--v-px, from --k-zoom like connectors.css). It sits on the
+ *                       frame's own ground (app white, whatever the editor's theme), so its line and text are mixed
+ *                       from the frame's text colour (currentColor), not from the editor's tokens.
  *   .k-droptarget       a container on a frame that will take the dragged component: a one-device-pixel --sel outline
  *                       at the container's box (--k-px). Put a .k-selchip with its name on it, and overlay.css's
  *                       .k-insert line where the component will land.
@@ -114,13 +116,13 @@
   justify-content: center;
   min-height: 120px;
   padding: 16px;
-  border: var(--v-px) dashed var(--line-strong);
+  border: var(--v-px) dashed color-mix(in srgb, currentColor 30%, transparent);
   border-radius: var(--r-3);
-  color: var(--muted);
+  color: color-mix(in srgb, currentColor 62%, transparent);
   font: 13px / 18px var(--sans);
   text-align: center;
 }
-.v-dropin[data-over] { border-color: var(--sel); background: var(--sel-soft); color: var(--sel-text); }
+.v-dropin[data-over] { border-color: var(--sel); background: var(--sel-soft); }
 
 /* Drop targets on a frame */
 .k-droptarget {

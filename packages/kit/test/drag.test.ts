@@ -65,7 +65,7 @@ describe("@inspa/kit drag from the Library (#725)", () => {
   it("the drop area and drop-target strokes are one device pixel at every zoom", () => {
     const d = rule(".v-dropin");
     expect(decl(d, "--v-px")).toBe("calc(1px / var(--k-zoom, 1))");
-    expect(decl(d, "border")).toBe("var(--v-px) dashed var(--line-strong)");
+    expect(decl(d, "border")).toBe("var(--v-px) dashed color-mix(in srgb, currentColor 30%, transparent)");
     const t = rule(".k-droptarget");
     expect(decl(t, "--k-px")).toBe("calc(1px / var(--k-zoom, 1))");
     expect(decl(t, "border")).toBe("var(--k-px) solid var(--k-color)");
