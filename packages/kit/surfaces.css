@@ -14,6 +14,54 @@
  *                      [aria-checked="true"] (or .v-kind--on) is the chosen one: sel-soft with a sel hairline.
  *     .v-notice        the one-time notice (a Pages site is public): warn text on the warn soft fill
  *     .v-copy          the link in mono (.u, an <input readonly> or a span) and the Copy button (ink, the primary)
+ *   Share (SH-16, #676), the whole popover E07 draws, on the same .v-pop--share (no second popover). In order:
+ *     .t               "Share Ledgerly"
+ *     .v-invite        the invite field: a .v-f (@inspa/kit/inspector.css) with an <input type="email"> ("Add people
+ *                      by email") and a button.u Invite (ink). Focused: the .v-f's paper and focus ring. Invalid
+ *                      ([data-invalid] or .v-invite--invalid): a danger inset and .v-invite-msg under it in danger
+ *                      ("Enter an email address"). Sending ([data-sending] or aria-busy="true"): muted text and .u reads
+ *                      "Sending…", no press.
+ *     .v-people        the people: each a .v-li.v-person (28 px): a 22 px .v-av in the person's colour (data-person),
+ *                      .n the name, then button.r the role (ink-2, a chevron) that opens the role picker
+ *                      (aria-haspopup="menu", aria-expanded). .v-person--host: the host's own row, .r a plain
+ *                      <span> "Host" in muted: it can't be changed.
+ *     .v-sep           (@inspa/kit/menu.css) between groups
+ *     .v-kinds         the three links, the FR-17 kind rows above: a .v-kind with no .d is a 28 px row (Live link
+ *                      .c free; Snapshot link .c GitHub Pages · free; Private link .c the .v-cloud tag and
+ *                      .v-free "2 of 3 free"). .v-kind--cloud marks a Cloud-only row.
+ *     .v-li rows       Session rules (.r "approve guest runs"), Export (.r "zip · Shopify · Webflow"; HTML/CSS
+ *                      projects only, the editor leaves it out otherwise).
+ *     .v-upsell        "Private links are Cloud. Sign in or upgrade": shown only with no Cloud.
+ *   The Cloud tag:   .v-cloud an 18 px tag "Cloud" on the fill in ink-2 (paper on a chosen kind row).
+ *   Cloud states:    data-cloud on the popover, set by the editor: "none" (Cloud rows show the tag, a muted name, take
+ *                    no hover or press, and .v-upsell shows; .v-free hides), "free" (.v-free counts show), "paid" (no
+ *                    counts, no upsell). Inviting people is Cloud (Decisions, Multiplayer): with no Cloud the editor
+ *                    renders the invite <input disabled> with a .v-cloud tag in place of the Invite button, and only
+ *                    the host's row.
+ *   Session rules:   the popover swaps its body for the rules view (the editor's state; same popover, no new one):
+ *                    button.v-back "‹ Session rules", then .v-rules: a .v-f.v-f--toggle (inspector.css) "Approve each
+ *                    guest run" with the kit Switch (.v-tg role="switch" aria-checked="true": on by default), and
+ *                    .v-rules-note, the fixed muted line "Guest runs always run in a sandbox: edit tools only". There is
+ *                    no switch for the sandbox (P0-4: it can't be turned off).
+ *   .v-menu--roles   the role picker (PP-10), a 280 px .v-menu opened from a person's role: one row per role
+ *                    (role="menuitemradio", aria-checked on the current one, which takes the fill and semibold):
+ *                    .n the role, .r its seat, .d one line of what it can do, from E13's PP-10 table:
+ *                      Editor        $16 seat     edits and prompts, sandboxed on the host
+ *                      Contributor   $5 seat      prompts, the host approves each run
+ *                      Reviewer      free         comments and @agent proposals
+ *                      Viewer        free         sees and follows
+ *                    then a .v-sep and .v-li--danger Remove. Host is never in the picker.
+ *   .v-role          a role chip: 16 px, 11 px medium ink-2 on the fill. After a name in the presence hover
+ *                    (.v-avcard, shell.css), a Share row or a thread reply (PP-6) where the role helps.
+ *
+ * Roles are display copy here, never the authority: who may do what is enforced by the editor and the engine (#637).
+ * Controls a role can't use (PP-10: Pick an option for Contributor, Reviewer and Viewer; Send to dev for everyone but
+ * Host and Editor) keep their place and take aria-disabled="true" (not :disabled, so hover still reaches the
+ * tooltip): the kit's existing disabled treatment dims them to 0.45 (.v-act in options.css, .v-tb--primary in
+ * shell.css goes to the fill and muted). The tooltip (.v-tip) says why, as a reason, not an error: "Reviewers can
+ * comment and vote", "Contributors can prompt, comment and vote", "Only the host and editors send to dev". A Viewer
+ * sees no composer at all (composer.css). No new class: the editor sets the attribute and the tooltip.
+ *
  *   .v-banner        a banner (SF-6): what is true right now, top centre between the islands. A 34 px pill, 12 px
  *                    semibold, sh-2; its buttons are 24 px pills (<button> children; .p the primary one).
  *     .v-banner--live    following someone: the live green ground
@@ -61,12 +109,17 @@
  *    at the same share, so in dark, where ink and on-ink swap, the tint still goes the right way.
  *  - The drop overlay stands on sel-soft over --paper, not a bare tint: it is drawn over the user's app, which stays
  *    white in dark, where the lifted --sel-text would not read.
+ *  - The Cloud tag (#676): E07 draws .d-tag--cloud in sel-soft and sel-text; the kit's is on the fill in ink-2, because
+ *    blue only ever means selected (Decisions, Look and brand), and a blue tag on a chosen (sel-soft) kind row vanishes.
+ *  - Share people and link rows (#676): the doc's .r is muted mono; here a role and a cost are ink-2, since the role is
+ *    a button on the hover fill, where muted falls under 4.5:1 in dark.
  *  - The share link's kinds: the doc lists them as a table; in a 340 px popover each kind is a row, its description in
  *    ink-2 (muted falls under 4.5:1 on the pressed fill).
  *
  * States: a button's hover and press change the fill in the same frame (never animated); keyboard focus is the kit's
  * focus ring (inset on the share rows). Motion (docs/polish.md): a popover scales .97 to 1 and fades from its trigger's
- * corner in 80 ms (--dur-1) ease-out and leaves on the exit curve in the same 80 ms ("Menus, popovers"); Base UI sets
+ * corner in 80 ms (--dur-1) ease-out and leaves on the exit curve in the same 80 ms ("Menus, popovers"; polish.md's 60 ms
+ * exit has no token, --dur-1 is the nearest, as menu.css); the role picker is a .v-menu and moves the same way; Base UI sets
  * [data-starting-style], [data-ending-style] and --transform-origin on its Popup. A toast rises 12 px and fades in
  * 220 ms (--dur-3) ease-out ("Toasts") and leaves in 140 ms (--dur-2) on the exit curve. A tooltip fades in 80 ms after
  * its 500 ms delay (the wrapper's TooltipProvider); along a toolbar Base UI marks the next one [data-instant] and it
@@ -115,7 +168,7 @@
   outline: none;
 }
 .v-kind .n { color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
-.v-kind .c { font: var(--fw-medium) var(--fs-label) / var(--lh-label) var(--mono); }
+.v-kind .c { display: inline-flex; align-items: center; gap: 6px; font: var(--fw-medium) var(--fs-label) / var(--lh-label) var(--mono); }
 .v-kind .d { grid-column: 1 / -1; }
 .v-kind:hover { background: var(--fill-hover); }
 .v-kind:active { background: var(--fill-on); }
@@ -149,6 +202,136 @@
   outline: none;
 }
 .v-copy .u:focus-visible { box-shadow: var(--focus-ring); }
+
+/* Share (SH-16, E07): people and roles, the links, session rules, export, on the same 340 px popover. */
+/* Rows line up with the link kinds (.v-kinds): 6 px out into the padding, text 2 px in from the title. */
+.v-pop--share .v-li { margin: 0 -6px; }
+.v-pop--share .v-li .r { color: var(--ink-2); }
+.v-pop--share .v-sep { margin: 0; }
+/* Invite: a .v-f (inspector.css) holding the email <input>; .u the Invite action or "Sending…". */
+.v-invite { display: flex; flex-direction: column; gap: 4px; }
+.v-invite .v-f { height: var(--control); }
+.v-invite .v-f > input::placeholder { color: var(--muted); opacity: 1; }
+.v-invite .v-f > button.u {
+  height: var(--control-sm);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-small) / 1 var(--sans);
+  cursor: default;
+  outline: none;
+}
+.v-invite .v-f > button.u:hover { background: var(--ink-2); }
+.v-invite .v-f > button.u:active { background: var(--muted); }
+.v-invite .v-f > button.u:focus-visible { box-shadow: var(--focus-ring); }
+.v-invite-msg { margin: 0; color: var(--danger); font-size: var(--fs-label); line-height: var(--lh-label); }
+.v-invite:not(:is([data-invalid], .v-invite--invalid)) .v-invite-msg { display: none; }
+.v-invite:is([data-invalid], .v-invite--invalid) .v-f { background: var(--paper); box-shadow: inset 0 0 0 1px var(--danger); }
+.v-invite:is([data-invalid], .v-invite--invalid) .v-f:focus-within { box-shadow: inset 0 0 0 1px var(--danger), var(--focus-ring); }
+.v-invite:is([data-sending], [aria-busy="true"]) .v-f { color: var(--muted); }
+.v-invite:is([data-sending], [aria-busy="true"]) .v-f > button.u { background: transparent; color: var(--ink-2); font-weight: var(--fw-medium); pointer-events: none; }
+/* People: a 28 px .v-li per person, a 22 px avatar, the name, the role on the right (a button that opens the picker). */
+.v-people { display: flex; flex-direction: column; gap: 4px; }
+.v-person .v-av { width: 22px; height: 22px; padding: 0; font-size: 9px; box-shadow: none; }
+.v-person .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v-person > button.r {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--control-sm);
+  margin-right: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: default;
+  outline: none;
+}
+.v-person > button.r svg { width: 12px; height: 12px; }
+.v-person > button.r:hover,
+.v-person > button.r[aria-expanded="true"] { background: var(--fill-hover); }
+.v-person > button.r:active { background: var(--fill-on); }
+.v-person > button.r:focus-visible { box-shadow: var(--focus-ring); }
+/* The host's own row: Host, not a button, never changed. */
+.v-pop--share .v-person--host > .r { color: var(--muted); }
+/* A link kind with no description is a 28 px row: Live link, Snapshot link, Private link in the main view. */
+.v-kind:not(:has(> .d)) { align-items: center; height: var(--row); padding: 0 8px; row-gap: 0; }
+.v-kind:not(:has(> .d)) .n { font-size: var(--fs-small); font-weight: var(--fw-regular); }
+/* The Cloud tag: on every Cloud-only row. Fill and ink-2, not the doc's blue: blue only ever means selected. */
+.v-cloud {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+}
+.v-kind:is([aria-checked="true"], .v-kind--on) .v-cloud { background: var(--paper); }
+/* The three Cloud states, set by the editor on the popover: data-cloud="none" | "free" | "paid".
+   .v-free the Free counts ("2 of 3 free"): only on Free. .v-upsell the "Sign in or upgrade" line: only with no Cloud. */
+.v-pop--share:not([data-cloud="free"]) .v-free { display: none; }
+.v-pop--share:not([data-cloud="none"]) .v-upsell { display: none; }
+.v-upsell { margin: 0; color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); }
+.v-upsell :is(a, button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
+/* With no Cloud, a Cloud row is there but not live: muted name, no press; it keeps its tag. */
+.v-pop--share[data-cloud="none"] .v-kind--cloud { pointer-events: none; }
+.v-pop--share[data-cloud="none"] .v-kind--cloud .n { color: var(--muted); }
+/* Session rules view: a back header, the Approve switch (a .v-f--toggle with the kit Switch, .v-tg), the fixed note. */
+.v-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-sm);
+  margin: -4px 0 0 -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  font: var(--fw-semibold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+  outline: none;
+}
+.v-back svg { width: 14px; height: 14px; }
+.v-back:hover { background: var(--fill-hover); }
+.v-back:active { background: var(--fill-on); }
+.v-back:focus-visible { box-shadow: var(--focus-ring); }
+.v-rules { display: flex; flex-direction: column; gap: 8px; }
+.v-rules .v-f--toggle { height: var(--row); }
+.v-rules-note { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
+
+/* Role picker (SH-16, PP-10): a .v-menu whose rows carry the role, its seat on the right and one line of what it can do. */
+.v-menu--roles { width: 280px; }
+.v-menu--roles .v-li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; row-gap: 1px; height: auto; min-height: 40px; padding: 5px 8px; white-space: normal; }
+.v-menu--roles .v-li .r { margin-left: 0; color: var(--ink-2); }
+.v-menu--roles .v-li .d { grid-column: 1 / -1; color: var(--ink-2); font-size: var(--fs-label); line-height: var(--lh-label); }
+.v-menu--roles .v-li:is([aria-checked="true"], .v-li--on) { background: var(--fill); font-weight: var(--fw-semibold); }
+.v-menu--roles .v-li:is([aria-checked="true"], .v-li--on) .d { font-weight: var(--fw-regular); }
+/* Remove: one line, under a .v-sep, in danger. */
+.v-menu--roles .v-li--danger { display: flex; min-height: 0; height: var(--row); padding: 0 8px; color: var(--danger); }
+
+/* Role chip (PP-10): a small muted label after a name, in the presence hover, Share rows and thread replies. */
+.v-role {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-medium) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+  vertical-align: 1px;
+}
 
 /* Banners (SF-6) */
 .v-banner {
