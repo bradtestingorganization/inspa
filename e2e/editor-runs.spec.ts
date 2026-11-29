@@ -9,7 +9,8 @@
 //   4. ⌘. stops my run; the stopped card offers Resume.
 //   5. A failing run shows a failed card with its error.
 //   6. No git words on any card.
-//   7. RN-5: a behaviour change waits on the approval card under Needs you; Skip drops it, Allow lands it.
+//   7. RN-4: a running run's element wears the agent's aura and chip; the aura collapses into RN-9's wash.
+//   8. RN-5: a behaviour change waits on the approval card under Needs you; Skip drops it, Allow lands it.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -270,7 +271,9 @@ test("the tray caps at 50% under 760 px tall", async ({ page }) => {
 });
 
 for (const motion of ["no-preference", "reduce"] as const) {
-  test(`RN-9: a landing washes the run's element blue once, at its box, and the wash settles (${motion} motion)`, async ({ page }) => {
+  test(`RN-4 + RN-9: a run holds its element with the aura and chip; its landing washes the run's element blue once, at its box, and the wash settles (${motion} motion)`, async ({
+    page,
+  }) => {
     test.setTimeout(180_000);
     hold!.hold();
     await page.emulateMedia({ reducedMotion: motion });
@@ -304,7 +307,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
 
     // Every wash drawn from here on, with where it was drawn (it lasts 600 ms, too short to poll for).
     await page.evaluate(() => {
-      const w = window as unknown as { __washes: { cls: string; anim: string; opacity: string; rect: DOMRect; sel: DOMRect | null }[] };
+      const w = window as unknown as {
+        __washes: { cls: string; aura: string; auraAnim: string; anim: string; opacity: string; rect: DOMRect; sel: DOMRect | null }[];
+      };
       w.__washes = [];
       new MutationObserver((list) => {
         for (const m of list)
@@ -313,6 +318,8 @@ for (const motion of ["no-preference", "reduce"] as const) {
             requestAnimationFrame(() =>
               w.__washes.push({
                 cls: n.className,
+                aura: getComputedStyle(n).boxShadow,
+                auraAnim: getComputedStyle(n).animationName,
                 anim: getComputedStyle(n, "::after").animationName,
                 opacity: getComputedStyle(n, "::after").opacity,
                 rect: n.getBoundingClientRect(),
@@ -326,25 +333,49 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await send(page, "Status header in caps");
     const pill = page.getByTestId("runs-pill");
     await expect(pill).toHaveText(/1 running/, { timeout: 1000 });
+    // RN-4: within 1 s the header wears the agent's aura, at its box, with the chip above it naming the run.
+    const aura = page.getByTestId("runs-hold");
+    await expect(aura).toHaveCount(1, { timeout: 1000 });
+    await expect(aura).toBeVisible();
+    const chip = page.getByTestId("runs-hold-chip");
+    await expect(chip).toBeVisible();
+    // The agent in plain ink (<b>), then whose run and what it works on (the fake agent sends no file or step).
+    await expect(chip.locator("b")).toHaveText("fake");
+    await expect(chip).toHaveText(/^fake\s*You · on th$/);
+    expect(await chip.textContent()).not.toMatch(GIT_WORDS);
+    const [ab, sb, cb] = await Promise.all([aura.boundingBox(), sel.boundingBox(), chip.boundingBox()]);
+    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(ab![k] - sb![k])).toBeLessThanOrEqual(1);
+    expect(cb!.y + cb!.height).toBeLessThanOrEqual(ab!.y);
+    const look = await aura.evaluate((n) => [getComputedStyle(n).boxShadow, getComputedStyle(n).animationName]);
+    expect(look[0]).not.toBe("none");
+    expect(look[1]).toBe(motion === "reduce" ? "none" : "k-aura");
+    // The blue selection is left alone: it is still drawn on the header.
+    await expect(sel).toHaveAttribute("data-name", "th");
     await page.waitForTimeout(500);
     await expect(page.getByTestId("runs-wash")).toHaveCount(0);
     hold!.release();
     await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
+    await expect(aura).toHaveCount(0);
     // One wash, on the selected header's box, and gone after its 600 ms.
     await expect.poll(() => page.evaluate(() => (window as unknown as { __washes: unknown[] }).__washes.length)).toBe(1);
     const washes = await page.evaluate(() =>
-      (window as unknown as { __washes: { cls: string; anim: string; opacity: string; rect: DOMRect; sel: DOMRect | null }[] }).__washes.map((x) => ({
+      (
+        window as unknown as { __washes: { cls: string; aura: string; auraAnim: string; anim: string; opacity: string; rect: DOMRect; sel: DOMRect | null }[] }
+      ).__washes.map((x) => ({
         cls: x.cls,
+        aura: x.aura,
+        auraAnim: x.auraAnim,
         anim: x.anim,
         opacity: x.opacity,
         rect: { x: x.rect.x, y: x.rect.y, width: x.rect.width, height: x.rect.height },
         sel: x.sel && { x: x.sel.x, y: x.sel.y, width: x.sel.width, height: x.sel.height },
       })),
     );
-    expect(washes[0]!.cls).toBe("k-landed");
-    // It settles (the kit's k-settle, 600 ms); reduced motion: the same wash, still, without the animation.
-    if (motion === "reduce") expect([washes[0]!.anim, washes[0]!.opacity]).toEqual(["none", "1"]);
-    else expect(washes[0]!.anim).toBe("k-settle");
+    // The run held the header (RN-4), so its aura comes with the wash and fades out while it plays (the collapse).
+    expect(washes[0]!.cls).toBe("k-agent k-landed");
+    // It settles (the kit's k-settle, 600 ms); reduced motion: the same wash, still, without the animation or the aura.
+    if (motion === "reduce") expect([washes[0]!.anim, washes[0]!.opacity, washes[0]!.aura]).toEqual(["none", "1", "none"]);
+    else expect([washes[0]!.anim, washes[0]!.auraAnim]).toEqual(["k-settle", "k-aura-out"]);
     expect(washes[0]!.sel).not.toBeNull();
     for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(washes[0]!.rect[k] - washes[0]!.sel![k])).toBeLessThanOrEqual(1);
     await expect(page.getByTestId("runs-wash")).toHaveCount(0, { timeout: 1500 });

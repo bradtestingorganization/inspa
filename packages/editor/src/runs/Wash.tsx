@@ -1,8 +1,9 @@
 /**
  * RN-9 the landed wash (#610, master doc › Canvas screens › E11 Runs; DS-Canvas, the kit's `.k-landed`): when a run
  * lands, exactly what it changed washes blue and settles over 600 ms, once per landing. Reduced motion: the kit keeps
- * the wash still for as long as the box is drawn, so it shows for the same 600 ms and goes (the collapse of RN-4's hold
- * into it comes with the hold).
+ * the wash still for as long as the box is drawn, so it shows for the same 600 ms and goes. A run that held its element
+ * (RN-4, Hold.tsx) lands with the aura on its wash (`.k-agent.k-landed`): the kit fades the aura out over 320 ms while
+ * the wash plays, the hold collapsing into it; under reduced motion the kit drops the aura and only the wash shows.
  *
  * A screen-space layer over the canvas, under the islands, like the overlay layer (#487): each box is placed from the
  * camera, the frame and the element's box, written outside React once per animation frame while a wash plays. The box
@@ -15,11 +16,14 @@ import type { Frame } from "../doc.js";
 import { OverlayContext, sameElement, type ElementRef } from "../overlay/selection.js";
 import { useDoc, useViewApi } from "../stores.js";
 import type { RunsStore } from "./store.js";
+import { wasHeld } from "./hold.js";
 import { newlyLanded, WASH_MS, washTargets } from "./landed.js";
 
 interface Wash {
   key: string;
   el: ElementRef;
+  /** The run held this element until it landed (RN-4): the aura collapses into the wash. */
+  held: boolean;
 }
 
 export function RunsWash({ store }: { store: RunsStore }) {
@@ -38,9 +42,14 @@ export function RunsWash({ store }: { store: RunsStore }) {
     const unsub = store.subscribe((s, prev) => {
       if (s.runs === prev.runs) return;
       const selection = overlay.getState().selection;
-      const add = newlyLanded(s.runs, prev.runs).flatMap((r) =>
-        washTargets(r, selection).map((el) => ({ key: `${r.id}:${r.endedAt ?? 0}:${el.src}#${el.nth}`, el })),
-      );
+      const add = newlyLanded(s.runs, prev.runs).flatMap((r) => {
+        const held = wasHeld(r, prev.runs);
+        return washTargets(r, selection).map((el) => ({
+          key: `${r.id}:${r.endedAt ?? 0}:${el.src}#${el.nth}`,
+          el,
+          held,
+        }));
+      });
       if (!add.length) return;
       setWashes((w) => [...w, ...add]);
       const keys = new Set(add.map((a) => a.key));
@@ -86,7 +95,7 @@ export function RunsWash({ store }: { store: RunsStore }) {
   return (
     <div ref={layer} className="ed-wash" aria-hidden="true">
       {washes.map((w) => (
-        <div key={w.key} className="k-landed" data-testid="runs-wash" data-key={w.key} data-name={w.el.name} hidden />
+        <div key={w.key} className={w.held ? "k-agent k-landed" : "k-landed"} data-testid="runs-wash" data-key={w.key} data-name={w.el.name} hidden />
       ))}
     </div>
   );
