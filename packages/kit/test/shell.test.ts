@@ -112,10 +112,12 @@ function paint(value: string, theme: Theme, bg: Rgb): Rgb {
   return [0, 1, 2].map((i) => a[i]! * t + b[i]! * (1 - t)) as Rgb;
 }
 const lum = (c: Rgb) =>
-  c.map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  c
+    .map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    })
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
 const contrast = (a: Rgb, b: Rgb) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
@@ -494,7 +496,11 @@ describe("@inspa/kit shell v2 (#417)", () => {
     }
     // Every colour the parts paint with changes in dark (or is the same in both on purpose: the teammate colours).
     for (const name of used) {
-      if (/^--(?:paper|ink|ink-2|muted|on-ink|fill|fill-hover|fill-on|line|sel|sel-soft|sel-text|live|live-text|warn|warn-soft|warn-text|danger|danger-soft|note|on-note|spark-[123]|sh-[12])$/.test(name)) {
+      if (
+        /^--(?:paper|ink|ink-2|muted|on-ink|fill|fill-hover|fill-on|line|sel|sel-soft|sel-text|live|live-text|warn|warn-soft|warn-text|danger|danger-soft|note|on-note|spark-[123]|sh-[12])$/.test(
+          name,
+        )
+      ) {
         expect(eDark.has(name), `${name} has a .e-dark value`).toBe(true);
       }
     }
