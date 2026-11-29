@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { MCP_TOOL_NAMES } from "@inspa/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { clip, MESSAGE_MAX, quote, QUOTE_MAX } from "./quote.js";
 import { tools as appMapTools } from "./tools/app-map.js";
@@ -16,6 +17,8 @@ import { tools as designSystemTools } from "./tools/design-system.js";
 import { createScreenshotTool } from "./tools/screenshot.js";
 import { tool as notesTool } from "./tools/notes.js";
 import { tool as pickVariantTool } from "./tools/pick-variant.js";
+import { ALL_TOOLS } from "./tools/index.js";
+import { tool as recordStepTool } from "./tools/record-step.js";
 import { tool as selectionTool } from "./tools/selection.js";
 import { tool as variantsTool } from "./tools/variants.js";
 import type { McpToolResult } from "./types.js";
@@ -97,6 +100,39 @@ describe("tools never echo a 10 MB argument back (#1062)", () => {
       const r = await findUsages.run(args, ctx());
       expectSmall(r);
       expect(textOf(r)).toMatch(/^No (component|token) named /);
+    },
+    20_000,
+  );
+
+  it("record_step: 10 MB unknown key, refused by the protocol schema without naming it in full", async () => {
+    const r = await recordStepTool.run({ summary: "x", [BIG]: 1 }, ctx());
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/^Invalid arguments for record_step: /);
+    expectSmall(r);
+  }, 20_000);
+
+  it("get_canvas: 10 MB unknown key", async () => {
+    const getCanvas = appMapTools.find((t) => t.name === "get_canvas")!;
+    const r = await getCanvas.run({ [BIG]: 1 }, ctx());
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/^Invalid arguments for get_canvas: /);
+    expectSmall(r);
+  }, 20_000);
+
+  it("screenshot: 10 MB value in the colorScheme enum", async () => {
+    const shot = createScreenshotTool({ launch: async () => { throw new Error("no browser"); } });
+    const r = await shot.run({ colorScheme: BIG }, ctx());
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toMatch(/^Invalid arguments for screenshot: /);
+    expectSmall(r);
+  }, 20_000);
+
+  it.each(ALL_TOOLS.filter((t) => (MCP_TOOL_NAMES as readonly string[]).includes(t.name)).map((t) => [t.name, t] as const))(
+    "%s: a 10 MB unknown key is refused without being echoed",
+    async (_n, t) => {
+      const r = await t.run({ [BIG]: 1 }, ctx());
+      expect(r.isError).toBe(true);
+      expectSmall(r);
     },
     20_000,
   );

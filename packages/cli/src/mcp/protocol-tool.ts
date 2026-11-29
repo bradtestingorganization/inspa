@@ -6,6 +6,7 @@
  * one line, inside the project root, on the local dev server, not locked).
  */
 import { mcpToolInput, mcpToolJsonSchema, type McpToolInput, type McpToolName } from "@inspa/protocol";
+import { clip } from "./quote.js";
 import type { McpTool, McpToolContext, McpToolResult } from "./types.js";
 
 export interface ProtocolToolDef<N extends McpToolName> {
@@ -14,9 +15,13 @@ export interface ProtocolToolDef<N extends McpToolName> {
   run(args: McpToolInput<N>, ctx: McpToolContext): Promise<McpToolResult>;
 }
 
-/** The refusal for arguments that don't fit the tool's protocol schema. */
+/**
+ * The refusal for arguments that don't fit the tool's protocol schema. zod's message can quote the caller's
+ * input (a strict object names every unknown key, a record names the bad key in its path), so it is clipped
+ * like any other message passed through to a result (#1062).
+ */
 export function invalidArguments(name: string, error: string): McpToolResult {
-  return { isError: true, content: [{ type: "text", text: `Invalid arguments for ${name}: ${error}` }] };
+  return { isError: true, content: [{ type: "text", text: `Invalid arguments for ${name}: ${clip(error)}` }] };
 }
 
 /** An `McpTool` whose input schema and argument check come from `@inspa/protocol`. */
