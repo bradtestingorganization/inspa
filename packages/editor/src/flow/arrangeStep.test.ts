@@ -34,7 +34,10 @@ describe("arrangeStep (FR-15 as one canvas step)", () => {
 
   it("leaves out frames already in place, so a second arrange is no step at all", () => {
     const frames = [frame("a", "/", 0, 0), frame("b", "/b", 1280 + COL_GAP, 0)];
-    expect(arrangeStep(frames, [{ from: "a", to: "b" }])).toEqual({ moves: [], back: [] });
+    expect(arrangeStep(frames, [{ from: "a", to: "b" }])).toEqual({
+      moves: [],
+      back: [],
+    });
   });
 
   it("parks drafts in a row below the screens", () => {

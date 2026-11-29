@@ -594,11 +594,6 @@
 }
 @keyframes ed-rise { from { opacity: 0; translate: 0 calc(8 * var(--ed-px, 1px)); } }
 
-/* Arrange by flow (E05 FR-15): every frame glides to its place in 320 ms; reduced motion: it jumps there. */
-@media (prefers-reduced-motion: no-preference) {
-  .ed-canvas[data-arranging] .ed-fr { transition: left 320ms var(--ease-out, ease-out), top 320ms var(--ease-out, ease-out); }
-}
-
 /* The app stopped: the frames stay, at 60%, as the blocks or snapshots they last showed. */
 .ed-canvas[data-app="stopped"] .ed-fr { opacity: 0.6; }
 

@@ -104,7 +104,10 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
 
   const commands = useMemo<FrameCommands>(() => {
     if (!api.getWorkspace || !api.saveWorkspace) return {};
-    const write = async (id: string, c: Change) => {
+    // The saves go one after another: each reads the layout the one before it saved, so several moves made at once
+    // (Arrange by flow moves every frame, E05 FR-15) all land instead of the last one overwriting the others.
+    let queue: Promise<void> = Promise.resolve();
+    const write = (id: string, c: Change) => {
       // At once, before the read: the frame stays where it was dropped. The drag wrote its place to the DOM only, so a
       // rollback must be a real change of the frame's props for React to put it back.
       // A rollback puts back only what this write changed on this one frame, so a write to another frame made while
@@ -113,17 +116,21 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
       const back = was ? undo(was, c) : null;
       doc.getState().mirror({ frames: framesWith(doc.getState().frames, id, c) });
       const facts = store.getState().frames[id];
-      try {
-        const { workspace } = await api.getWorkspace!();
-        const next = withFrame(workspace, id, c);
-        if (!next) throw new Error(`no frame ${id} in the layout`);
-        store.getState().mirror({ frames: factsOf(next) });
-        await api.saveWorkspace!(next);
-      } catch {
-        // The read, the frame or the save failed: the frame goes back, visibly (docs/polish.md).
-        if (back) doc.getState().mirror({ frames: framesWith(doc.getState().frames, id, back) });
-        if (facts) store.getState().mirror({ frames: { ...store.getState().frames, [id]: facts } });
-      }
+      const run = queue.then(async () => {
+        try {
+          const { workspace } = await api.getWorkspace!();
+          const next = withFrame(workspace, id, c);
+          if (!next) throw new Error(`no frame ${id} in the layout`);
+          store.getState().mirror({ frames: factsOf(next) });
+          await api.saveWorkspace!(next);
+        } catch {
+          // The read, the frame or the save failed: the frame goes back, visibly (docs/polish.md).
+          if (back) doc.getState().mirror({ frames: framesWith(doc.getState().frames, id, back) });
+          if (facts) store.getState().mirror({ frames: { ...store.getState().frames, [id]: facts } });
+        }
+      });
+      queue = run;
+      return run;
     };
     return {
       move: (id, x, y) => void write(id, { x, y }),

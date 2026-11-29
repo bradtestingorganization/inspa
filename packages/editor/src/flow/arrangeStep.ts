@@ -25,7 +25,15 @@ export interface ArrangeStep {
  */
 export function arrangeStep(frames: readonly Frame[], arrows: readonly Arrow[], opts: { everything?: boolean } = {}): ArrangeStep {
   const places = arrangeByFlow(
-    frames.map((f) => ({ id: f.id, route: f.route, x: f.x, y: f.y, w: f.w, h: f.h, ...(f.draft ? { draft: true } : {}) })),
+    frames.map((f) => ({
+      id: f.id,
+      route: f.route,
+      x: f.x,
+      y: f.y,
+      w: f.w,
+      h: f.h,
+      ...(f.draft ? { draft: true } : {}),
+    })),
     arrows.map((a) => ({ from: a.from, to: a.to })),
     opts,
   );
