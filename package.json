@@ -40,6 +40,8 @@
     "eslint": "^10.14.0",
     "globals": "^17.14.0",
     "jsdom": "^26.1.0",
+    "pixelmatch": "^7.2.0",
+    "pngjs": "^7.0.0",
     "tailwindcss": "^4.3.5",
     "turbo": "2.11.11",
     "typescript": "~5.9.3",
