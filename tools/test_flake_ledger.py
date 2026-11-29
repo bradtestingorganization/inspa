@@ -244,5 +244,90 @@ class Collect(unittest.TestCase):
             self.assertIn("no ledger posted", fl.gather(24))
 
 
+class Part3(unittest.TestCase):
+    def test_a_workspace_projects_path_is_rooted_by_its_badge(self):
+        log = STAMPED + " FAIL   ui  src/App.test.tsx > submit > shows the error\nError: boom"
+        exists = lambda d: d in ("packages/ui/", "examples/ledgerly/")  # noqa: E731
+        (e,) = fl.log_vitest_failed(log, exists)
+        self.assertEqual((e["file"], e["project"]), ("packages/ui/src/App.test.tsx", "ui"))
+        self.assertEqual(fl.rooted("src/x.test.tsx", "ledgerly", exists), "examples/ledgerly/src/x.test.tsx")
+        self.assertEqual(fl.rooted("packages/core/src/a.test.ts", "packages", exists), "packages/core/src/a.test.ts")
+        self.assertEqual(fl.rooted("src/x.test.ts", "nowhere", exists), "src/x.test.ts")
+        self.assertEqual(fl.lane_for(e["file"], fl.table()), "editor")
+
+    def test_spec_lanes_from_the_affected_map_then_the_name(self):
+        tbl = fl.ownership_table(OWNERSHIP + "| **editor** | `packages/ui/src/` |\n| **kit** | `packages/kit/` |\n")
+        projects = {"canvas-tone": ["e2e/canvas-tone.spec.ts", "packages/ui/src/appearance/Tone.tsx"],
+                    "kit-drag": ["e2e/kit-drag.spec.ts"], "launcher-x": ["e2e/launcher-x.spec.ts"],
+                    "perf": ["packages/ui/**", "e2e/perf-stats.mjs", "e2e/canvas-screens.mjs"]}
+        specs = fl.infer_spec_lanes(projects, tbl)
+        self.assertEqual(specs, {"canvas-tone": "editor", "kit-drag": "kit", "perf": "platform"})
+        self.assertEqual(fl.lane_for("e2e/canvas-tone.spec.ts", tbl, specs), "editor")
+        self.assertEqual(fl.lane_for("e2e/launcher-x.spec.ts", tbl, specs), "feature")
+
+    def test_the_real_spec_lanes(self):
+        specs = fl.spec_lanes()
+        self.assertEqual(specs.get("canvas-tone"), "editor")
+        self.assertEqual(specs.get("editor-shell"), "editor")
+
+    def test_normalize_rekeys_old_rows_and_unions_their_runs(self):
+        tbl = fl.ownership_table(OWNERSHIP + "| **editor** | `packages/ui/src/` |\n")
+        old = fl.merge({}, [dict(TONE, file="src/App.test.tsx", title="t ───────")], RUN1, tbl)
+        new = fl.merge({}, [dict(TONE, file="packages/ui/src/App.test.tsx", title="t")], RUN1, tbl)
+        new = fl.merge(new, [dict(TONE, file="packages/ui/src/App.test.tsx", title="t")], RUN2, tbl)
+        resolve = lambda f: "packages/ui/" + f if f.startswith("src/") else f  # noqa: E731
+        rows = fl.normalize({**old, **new}, tbl, {}, resolve)
+        (row,) = rows.values()
+        self.assertEqual((row["file"], row["title"], row["lane"], row["count"]),
+                         ("packages/ui/src/App.test.tsx", "t", "editor", 2))  # RUN1 in both counts once
+        spec = fl.normalize(fl.merge({}, [TONE], RUN1, tbl, {"canvas-tone": "editor"}), tbl, {})
+        self.assertEqual(spec[fl.key_of(TONE)]["lane"], "editor")  # a writer without spec lanes keeps the row's
+        isfile = lambda p: p in ("packages/ui/src/App.test.tsx", "examples/ledgerly/src/App.test.tsx")  # noqa: E731
+        with mock.patch.object(fl.os, "listdir", side_effect=lambda d: {"packages": ["ui"], "examples": ["ledgerly"]}
+                               .get(os.path.basename(d), [])):
+            self.assertEqual(fl.resolve_unrooted("src/App.test.tsx", tbl, isfile), "packages/ui/src/App.test.tsx")
+
+    def test_the_log_parse_drops_the_title_rule(self):
+        log = PW_LOG.replace("Dark holds \n" + STAMPED + "  97", "Dark holds ──────────\n" + STAMPED + "  97")
+        self.assertEqual(fl.log_flaky(log)[0]["title"], "Settings > Theme: Dark holds")
+
+    def test_an_e2e_shard_green_only_on_an_actions_rerun(self):
+        failed = PW_LOG.replace("1 flaky", "1 failed")
+        jobs = {"jobs": [{"id": 5, "name": "e2e (2)", "conclusion": "failure"},
+                         {"id": 6, "name": "e2e (3)", "conclusion": "success"}]}
+        logs = []
+        with mock.patch.object(fl.board, "gh", side_effect=fake_gh({"/attempts/1/jobs": jobs})), \
+             mock.patch.object(fl.board, "job_log", side_effect=lambda j: logs.append(j) or failed), \
+             mock.patch.object(fl.board, "repo", return_value="o/r"):
+            (run, entries), = fl.rerun_found(RERUN)
+        self.assertEqual(logs, [5])
+        self.assertEqual([(e["file"], e["title"]) for e in entries],
+                         [("e2e/canvas-tone.spec.ts", "Settings > Theme: Dark holds")])
+        with mock.patch.object(fl.board, "gh", side_effect=fake_gh({"/attempts/1/jobs": jobs})), \
+             mock.patch.object(fl.board, "job_log", return_value=PW_LOG), \
+             mock.patch.object(fl.board, "repo", return_value="o/r"):
+            self.assertEqual(fl.rerun_found(RERUN)[0][1], [])  # that attempt's flaky block is not a rerun flake
+
+    def test_an_attempt_with_too_many_failures_is_left_out(self):
+        many = [dict(TONE, title=f"t{i}") for i in range(fl.MAX_ATTEMPT_FAILS + 1)]
+        with mock.patch.object(fl, "rerun_entries", return_value=many):
+            self.assertEqual(fl.rerun_found(RERUN), [(fl.attempt_run(RERUN, 1), [])])
+        with mock.patch.object(fl, "rerun_entries", return_value=many[:-1]):
+            self.assertEqual(len(fl.rerun_found(RERUN)[0][1]), fl.MAX_ATTEMPT_FAILS)
+
+    def test_broken_attempts_already_in_the_ledger_are_taken_back(self):
+        broken = dict(RUN1, id="46197290926.1")
+        rows = {}
+        for i in range(fl.MAX_ATTEMPT_FAILS + 1):
+            rows = fl.merge(rows, [dict(TONE, title=f"t{i}")], broken, TABLE)
+        rows = fl.merge(rows, [dict(TONE, title="t0")], RUN2, TABLE)
+        rows = fl.merge(rows, [TONE], dict(RUN1, id="1.1"), TABLE)
+        kept = fl.drop_broken_attempts(rows)
+        self.assertEqual(set(kept), {fl.key_of(dict(TONE, title="t0")), fl.key_of(TONE)})
+        row = kept[fl.key_of(dict(TONE, title="t0"))]
+        self.assertEqual((row["count"], row["ids"], row["first"]), (1, [str(RUN2["id"])], RUN2["at"]))
+        self.assertEqual(fl.drop_broken_attempts(kept), kept)
+
+
 if __name__ == "__main__":
     unittest.main()
