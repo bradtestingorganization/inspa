@@ -32,9 +32,15 @@ beforeAll(() => {
     cpSync(path.join(repo, "node_modules", dep), path.join(app, "node_modules", dep), { recursive: true, dereference: true });
   }
   writeFileSync(path.join(app, "package.json"), `{ "name": "kit-fixture", "private": true, "type": "module" }\n`);
-  writeFileSync(path.join(app, "index.html"), `<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`);
+  writeFileSync(
+    path.join(app, "index.html"),
+    `<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+  );
   mkdirSync(path.join(app, "src"));
-  writeFileSync(path.join(app, "src", "main.tsx"), `import { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")!).render(<p>app</p>);\n`);
+  writeFileSync(
+    path.join(app, "src", "main.tsx"),
+    `import { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")!).render(<p>app</p>);\n`,
+  );
   mkdirSync(path.join(app, "inspa", "drafts", "signup"), { recursive: true });
   writeFileSync(
     path.join(app, "inspa", "drafts", "signup", "A.tsx"),
