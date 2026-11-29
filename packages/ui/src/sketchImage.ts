@@ -9,7 +9,7 @@
  * - {@link renderSketchImage}: paints it on a canvas and returns the PNG (JPEG if a PNG would be too big) as a
  *   {@link PromptImage}, as Draw on the page's annotated screenshot does (DrawLayer.tsx).
  */
-import { arrowHead, type Mark, type Point, type Rect } from "./drawModel.js";
+import { arrowHead, type Mark, type Point, type Rect } from "@inspa/editor";
 import { MAX_IMAGE_BYTES, type PromptImage } from "./images.js";
 import type { ScratchItem } from "./scratchModel.js";
 import { isSketch, SKETCH_NOTE, sketchShapes } from "./sketchCanvasModel.js";
@@ -60,9 +60,7 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y
 
 /** The reference images placed on the sketch in Scratch (overlapping its frame), in the sketch's coordinates, oldest first. */
 export function sketchReferences(items: readonly ScratchItem[], s: ScratchItem): Array<{ name: string; x: number; y: number; w: number; h: number }> {
-  return items
-    .filter((i) => i.kind === "image" && i.image && overlaps(i, s))
-    .map((i) => ({ name: i.image!, x: i.x - s.x, y: i.y - s.y, w: i.w, h: i.h }));
+  return items.filter((i) => i.kind === "image" && i.image && overlaps(i, s)).map((i) => ({ name: i.image!, x: i.x - s.x, y: i.y - s.y, w: i.w, h: i.h }));
 }
 
 function markOps(m: Mark): SketchOp[] {
@@ -103,7 +101,16 @@ export function sketchBlockList(s: ScratchItem): SketchBlockInfo[] {
 export type SketchCtx = Pick<
   CanvasRenderingContext2D,
   "save" | "restore" | "scale" | "beginPath" | "moveTo" | "lineTo" | "stroke" | "strokeRect" | "fillRect" | "fillText" | "arc" | "fill" | "drawImage"
-> & { strokeStyle: unknown; fillStyle: unknown; lineWidth: number; lineCap: CanvasLineCap; lineJoin: CanvasLineJoin; font: string; textBaseline: CanvasTextBaseline; textAlign: CanvasTextAlign };
+> & {
+  strokeStyle: unknown;
+  fillStyle: unknown;
+  lineWidth: number;
+  lineCap: CanvasLineCap;
+  lineJoin: CanvasLineJoin;
+  font: string;
+  textBaseline: CanvasTextBaseline;
+  textAlign: CanvasTextAlign;
+};
 
 /** Paint a scene. `images` holds the reference images by name; one that isn't there (it didn't load) is left out. */
 export function paintSketch(ctx: SketchCtx, scene: SketchScene, images: ReadonlyMap<string, CanvasImageSource> = new Map()): void {

@@ -1,0 +1,275 @@
+/*
+ * inspa frame (#518, #313 slice 2): the app frame itself and what inspa draws in and around it. From the master doc's
+ * project/editor2.css (.v-frame, .v-frame--sel, .v-frame--hover) and the E04 Frames board (Canvas screens › E04,
+ * FR-1, FR-7, FR-8, anatomy 6 and 8). The header above the frame, its chips and the state stack are
+ * @inspa/kit/frames.css; a frame while its app loads is @inspa/kit/canvas.css.
+ *
+ *   .v-frame        FR-1, one route, live: 4 px radius, --white in every theme (the user's app is never recoloured),
+ *                   the frame shadow (--sh-frame). Give it its box (left, top, width, height, or inset: 0 in a
+ *                   wrapper). Its content clips to it. The --white ground is a zero-specificity default
+ *                   (:where(.v-frame)), so canvas.css's .k-frame-loading and .k-frame-ready grounds win in either
+ *                   load order.
+ *     .v-frame--hover   a 1 px --line-strong ring
+ *     .v-frame--sel     selected: a 1.5 px --sel ring and no handles (a frame is never resized from its corners)
+ *                   Both put the ring where the contact shadow was and keep the drop (--sh-frame-drop) under it.
+ *     .v-frame--snap    FR-8 Snapshot: the app stopped or the relay is lost, so the frame shows its last picture at
+ *                   60%. Put the age in the header as a plain .v-chip label: "Snapshot · 2 h".
+ *     .v-frame--dim     FR-8 Build broken: every frame dims to 40% and one banner explains (.v-banner--err,
+ *                   @inspa/kit/surfaces.css); frames don't each repeat it.
+ *   .v-fstat        FR-8, a frame that can't show its screen says so inside itself, in inspa's voice: a card centred in
+ *                   the .v-frame. <b> the title, then a <span> line (or .m, mono muted, for the error and file:line),
+ *                   then .a, a row of one or two <button>s (.p the primary one). For Sign in ("This page needs a
+ *                   sign-in" · Sign in in this frame) and FR-10's replay ("Couldn't reach this state" · Re-record).
+ *     .v-fstat--err     Crashed: the title in --danger inside a 1.5 px danger ring ("This screen crashed",
+ *                   "TypeError: items is undefined" / "InvoiceTable.tsx:42" in .m · Fix it (.p) · Open file). The
+ *                   header takes .v-chip--err "Crashed".
+ *   Loading is not a .v-fstat: add .k-frame-loading to the .v-frame (then .k-frame-ready when the app has painted), and
+ *   .k-skel bars in it shaped like the page (@inspa/kit/canvas.css): nothing for 300 ms, then the skeleton in the
+ *   frame's last colour (--k-last on the frame), then a 120 ms crossfade. Never a white flash: those classes' grounds
+ *   beat the frame's --white whichever of frame.css and canvas.css loads last.
+ *
+ *   .v-edge         E04 anatomy 8, the viewport edge: a 24 px wide strip over the frame's right edge (8 px inside, 16 px
+ *                   out), the full height of the frame, with an ew-resize cursor. Put it beside the .v-frame in a
+ *                   wrapper that has the frame's box (the .v-frame clips what is inside it). Its grip, a 6 x 60 px
+ *                   --sel pill just outside the edge, shows on hover, on keyboard focus and while dragging.
+ *     .v-edge--b        the bottom edge (FR-1: drag the right or the bottom edge; the height is the viewport's): a
+ *                   24 px tall strip over the frame's bottom edge (8 px inside, 16 px out), the full width, with an
+ *                   ns-resize cursor; its grip a 60 x 6 px --sel pill just below the edge, the readout 8 px below
+ *                   that, centred. Same hover, focus and drag rules. Write it as "v-edge v-edge--b". The two strips
+ *                   overlap in the 8 x 8 px corner inside the frame; the one later in the DOM takes the pointer there.
+ *     .v-edge--drag     while dragging: the grip and the readout show
+ *     .v-edge-readout   the readout, inside the .v-edge, 8 px right of the grip: "drag · md 768 → lg 1024" in mono with
+ *                   tabular figures, so the numbers don't jitter as they change. Shown only while dragging. Which
+ *                   breakpoint it snaps to, and the words (Simple: Phone, Tablet, Desktop), are the editor's.
+ *
+ *   .v-spread       FR-7, Spread: the bracket above a row of spread frames. Give it left, width and top (the bracket's
+ *                   top line, 10 px above its foot); its legs come down 10 px. 80 px between the frames is layout, the
+ *                   editor's. On the line:
+ *     .t                the label, 10 px in from the left: "Spread · Invoices · 4 states"
+ *     > button          Collapse, 10 px in from the right, with its key in a <kbd>: "Collapse <kbd>⇧S</kbd>"
+ *                   Both are chip-sized (.v-chip: drawn 22 px, 6 px radius, 11 px, a 24 px hit area) on opaque paper,
+ *                   so the line doesn't show through.
+ *
+ * Markup:
+ *   <div class="v-frame v-frame--sel" style="left: 40px; top: 66px; width: 420px; height: 294px">…the app…</div>
+ *   <div class="v-frame"><div class="v-fstat v-fstat--err" role="alert"><b>This screen crashed</b>
+ *     <span class="m">TypeError: items is undefined<br>InvoiceTable.tsx:42</span>
+ *     <div class="a"><button type="button" class="p">Fix it</button><button type="button">Open file</button></div></div></div>
+ *   <div class="ed-fr" style="…the frame's box…"><div class="v-frame" style="inset: 0">…</div>
+ *     <div class="v-edge v-edge--drag" role="separator" aria-orientation="vertical" aria-label="Viewport width">
+ *       <span class="v-edge-readout">drag · md 768 → lg 1024</span></div>
+ *     <div class="v-edge v-edge--b" role="separator" aria-orientation="horizontal" aria-label="Viewport height"
+ *       tabindex="0"><span class="v-edge-readout">drag · 900 → 1024</span></div></div>
+ *   <div class="v-spread" style="left: 20px; top: 44px; width: 640px"><span class="t">Spread · Invoices · 4 states</span>
+ *     <button type="button">Collapse<kbd>⇧S</kbd></button></div>
+ *
+ * Zoom: the frame lives on the canvas, under the camera's transform. Set --k-zoom to the camera's scale (as for the
+ * canvas kit) and every ring, stroke, grip, readout, card and label here stays its size on screen; the frame's own box
+ * and its shadow scale with the canvas. Unset, they are plain px.
+ *
+ * States: hover and press change the fill in the same frame (never animated); keyboard focus is the kit focus ring;
+ * disabled dims to 0.45.
+ *
+ * Motion (docs/polish.md): nothing here moves but opacity. A frame going to or from Snapshot or Build broken
+ * crossfades in 120 ms linear, inside prefers-reduced-motion: no-preference; with reduced motion it changes at once. A
+ * state brought forward slides 140 ms: that is the state stack's (.v-behind, frames.css) and the editor's FLIP.
+ *
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css; .e-dark from @inspa/kit/tokens-dark.css): load them
+ * first. The frame is the user's app, so it is --white in both themes. The status card, the readout and the Spread
+ * labels are inspa's chrome, so they follow the editor's theme (a dark card in a white frame in dark).
+ *
+ * Deviations from the master doc, deliberate (#518):
+ *  - The frame shadow is a token, --sh-frame, with the drop alone in --sh-frame-drop (tokens.css). Light is the doc's
+ *    value, written from --ink; the doc has no dark one, so dark takes --sh-1's 1 px line (see tokens.css).
+ *  - FR-8's status frames are drawn on #fafafa in the doc; that is no token, and a frame is the app's white, so they
+ *    keep --white.
+ *  - The readout is an ink pill, not the doc's .k-measure: --white on --measure is 4.2:1, under 4.5:1 for 11 px text,
+ *    and --measure is for distances measured in the app, not for the frame's width.
+ *  - Spread's label and Collapse are chip-sized (22 px, 11 px) rather than the doc's 20 px .v-cl connector label, so
+ *    Collapse is a 24 px target (SY-2) and both sit on the same sizes as the header's chips.
+ *  - The status card's buttons are drawn here (24 px, as the doc's .i-btn--sm), since the kit ships no .i-btn.
+ */
+
+:where(.v-frame, .v-edge, .v-spread, .v-fstat) { --v-px: calc(1px / var(--k-zoom, 1)); }
+
+/* The frame (FR-1). Its --white ground has no specificity, so canvas.css's .k-frame-loading (transparent, its ::after
+   in --k-last) and .k-frame-ready (--k-last) win whichever stylesheet loads last: no white flash under a dark app. */
+:where(.v-frame) { background: var(--white); }
+.v-frame {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: var(--sh-frame);
+}
+.v-frame--hover { box-shadow: 0 0 0 var(--v-px) var(--line-strong), var(--sh-frame-drop); }
+/* After hover: a selected frame under the pointer keeps its blue ring. */
+.v-frame--sel { box-shadow: 0 0 0 calc(1.5 * var(--v-px)) var(--sel), var(--sh-frame-drop); }
+
+/* Frame status (FR-8): a frame that can't show its screen. Snapshot and Build broken fade the whole frame; Build broken
+   wins when both apply. */
+.v-frame--snap { opacity: 0.6; }
+.v-frame--dim { opacity: 0.4; }
+
+.v-fstat {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--v-px));
+  width: min(calc(280 * var(--v-px)), calc(100% - 28 * var(--v-px)));
+  padding: calc(12 * var(--v-px));
+  border-radius: calc(8 * var(--v-px));
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink-2);
+  font: var(--fw-regular) calc(11.5 * var(--v-px)) / calc(16 * var(--v-px)) var(--sans);
+  text-align: left;
+}
+.v-fstat > b { color: var(--ink); font-size: calc(12 * var(--v-px)); font-weight: var(--fw-semibold); }
+.v-fstat > .m {
+  color: var(--muted);
+  font: var(--fw-regular) calc(10.5 * var(--v-px)) / calc(15 * var(--v-px)) var(--mono);
+  overflow-wrap: anywhere;
+}
+.v-fstat > .a { display: flex; flex-wrap: wrap; gap: calc(4 * var(--v-px)); }
+.v-fstat > .a > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: calc(24 * var(--v-px));
+  margin: 0;
+  padding: 0 calc(8 * var(--v-px));
+  border: 0;
+  border-radius: calc(3 * var(--v-px));
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-medium) calc(12 * var(--v-px)) / 1 var(--sans);
+  white-space: nowrap;
+  cursor: default;
+}
+.v-fstat > .a > button:hover { background: var(--fill-hover); }
+.v-fstat > .a > button:active { background: var(--fill-on); }
+.v-fstat > .a > button.p { background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
+.v-fstat > .a > button.p:is(:hover, :active) { background: var(--ink-2); }
+.v-fstat > .a > button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-fstat > .a > button:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+.v-fstat--err { box-shadow: var(--sh-2), inset 0 0 0 calc(1.5 * var(--v-px)) var(--danger); }
+.v-fstat--err > b { color: var(--danger); }
+
+/* The viewport edge (E04 anatomy 8) */
+.v-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  z-index: 1;
+  width: calc(24 * var(--v-px));
+  margin-left: calc(-8 * var(--v-px));
+  outline: none;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.v-edge::before {
+  content: "";
+  position: absolute;
+  left: calc(8 * var(--v-px));
+  top: 50%;
+  translate: 0 -50%;
+  width: calc(6 * var(--v-px));
+  height: min(calc(60 * var(--v-px)), 50%);
+  border-radius: calc(3 * var(--v-px));
+  background: var(--sel);
+  opacity: 0;
+}
+.v-edge:is(:hover, :focus-visible, .v-edge--drag)::before { opacity: 1; }
+.v-edge:focus-visible::before { box-shadow: var(--focus-ring); }
+.v-edge-readout {
+  position: absolute;
+  left: calc(22 * var(--v-px));
+  top: 50%;
+  translate: 0 -50%;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: calc(18 * var(--v-px));
+  padding: 0 calc(6 * var(--v-px));
+  border-radius: calc(3 * var(--v-px));
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-medium) calc(11 * var(--v-px)) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.v-edge:not(.v-edge--drag) > .v-edge-readout { display: none; }
+/* The bottom edge: the same strip turned on its side. After .v-edge, so each reset wins at equal specificity. */
+.v-edge--b {
+  top: 100%;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: calc(24 * var(--v-px));
+  margin-left: 0;
+  margin-top: calc(-8 * var(--v-px));
+  cursor: ns-resize;
+}
+.v-edge--b::before {
+  left: 50%;
+  top: calc(8 * var(--v-px));
+  translate: -50% 0;
+  width: min(calc(60 * var(--v-px)), 50%);
+  height: calc(6 * var(--v-px));
+}
+.v-edge--b > .v-edge-readout {
+  left: 50%;
+  top: calc(22 * var(--v-px));
+  translate: -50% 0;
+}
+
+/* Spread (FR-7): the bracket, its label and Collapse */
+.v-spread {
+  position: absolute;
+  box-sizing: border-box;
+  height: calc(10 * var(--v-px));
+  border: calc(1.5 * var(--v-px)) solid var(--ink-2);
+  border-bottom: 0;
+  border-radius: calc(4 * var(--v-px)) calc(4 * var(--v-px)) 0 0;
+}
+.v-spread > :is(.t, button) {
+  position: absolute;
+  top: calc(-11.75 * var(--v-px));
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--v-px));
+  height: calc(22 * var(--v-px));
+  margin: 0;
+  padding: 0 calc(7 * var(--v-px));
+  border: 0;
+  border-radius: calc(6 * var(--v-px));
+  background: var(--paper);
+  box-shadow: inset 0 0 0 var(--v-px) var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-medium) calc(11 * var(--v-px)) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.v-spread > .t { left: calc(10 * var(--v-px)); }
+.v-spread > button { right: calc(10 * var(--v-px)); cursor: default; }
+/* Collapse's hit area: 1 px above and below the drawn 22 px, so the target is 24 px (SY-2). */
+.v-spread > button::before { content: ""; position: absolute; inset: calc(-1 * var(--v-px)) 0; }
+.v-spread > button kbd { color: var(--muted); font: var(--fw-medium) calc(10 * var(--v-px)) / 1 var(--mono); }
+.v-spread > button:hover { background: var(--fill-hover); color: var(--ink); }
+.v-spread > button:active { background: var(--fill-on); color: var(--ink); }
+.v-spread > button:focus-visible { z-index: 1; outline: none; box-shadow: inset 0 0 0 var(--v-px) var(--line-strong), var(--focus-ring); }
+.v-spread > button:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+
+/* Motion: Snapshot and Build broken crossfade (opacity only); everything else changes in the same frame. */
+@media (prefers-reduced-motion: no-preference) {
+  .v-frame { transition: opacity 120ms linear; }
+}

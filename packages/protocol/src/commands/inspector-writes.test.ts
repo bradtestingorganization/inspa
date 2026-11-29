@@ -51,9 +51,19 @@ describe("inspector write commands", () => {
     expect(style.request.safeParse({ src, changes: [{ ...change, prop: "Padding" }] }).success).toBe(false);
     expect(style.request.safeParse({ src, changes: [{ ...change, from: "" }] }).success).toBe(false);
     expect(style.request.safeParse({ src: "", changes: [change] }).success).toBe(false);
+    // The scope chip (IN-3, #703): a media condition and the themes.
+    expect(style.request.safeParse({ src, changes: [change], media: "(min-width: 768px) and (max-width: 1023px)", themes: ["light", "dark"] }).success).toBe(
+      true,
+    );
+    for (const media of ["", "(min-width: 1px) { } body {", "screen; @import url(x)", "(min-width: 768px)/* x */"]) {
+      expect(style.request.safeParse({ src, changes: [change], media }).success, media).toBe(false);
+    }
+    expect(style.request.safeParse({ src, changes: [change], themes: [] }).success).toBe(false);
+    expect(style.request.safeParse({ src, changes: [change], themes: ["sepia"] }).success).toBe(false);
     const changes = [{ prop: "padding", file: css, selector: ".title", before: "8px", after: "var(--space-3)" }];
     expect(style.response.safeParse({ ...write, changes }).success).toBe(true);
     expect(style.response.safeParse({ ...write, step: undefined, changes: [{ ...changes[0], before: null }] }).success).toBe(true);
+    expect(style.response.safeParse({ ...write, changes: [{ ...changes[0], selector: ".card", media: "(min-width: 768px)" }] }).success).toBe(true);
     expect(style.response.safeParse(write).success).toBe(false);
   });
 
@@ -65,13 +75,30 @@ describe("inspector write commands", () => {
     expect(info.response.safeParse({}).success).toBe(false);
 
     const edit = cmd("POST", "/api/tailwind-edit");
-    const item = { src, changes: [{ prop: "padding", value: "24px", token: "--spacing-6" }, { prop: "background-color", value: "#2563eb", state: "hover" }] };
+    const item = {
+      src,
+      changes: [
+        { prop: "padding", value: "24px", token: "--spacing-6" },
+        { prop: "background-color", value: "#2563eb", state: "hover" },
+      ],
+    };
     expect(edit.request.safeParse({ items: [item] }).success).toBe(true);
-    expect(edit.request.safeParse({ items: [{ src, changes: [{ prop: "padding", value: "4px", state: null }] }], direct: "less padding", route: "/" }).success).toBe(true);
+    expect(
+      edit.request.safeParse({ items: [{ src, changes: [{ prop: "padding", value: "4px", state: null }] }], direct: "less padding", route: "/" }).success,
+    ).toBe(true);
     expect(edit.request.safeParse({ items: [] }).success).toBe(false);
     expect(edit.request.safeParse({ items: [{ src, changes: [] }] }).success).toBe(false);
     expect(edit.request.safeParse({ items: Array.from({ length: 51 }, () => item) }).success).toBe(false);
-    const done = { src, file, tag: "div", before: "p-2 bg-white", after: "p-6 bg-white hover:bg-blue-600", added: ["p-6", "hover:bg-blue-600"], removed: ["p-2"], offSystem: [] };
+    const done = {
+      src,
+      file,
+      tag: "div",
+      before: "p-2 bg-white",
+      after: "p-6 bg-white hover:bg-blue-600",
+      added: ["p-6", "hover:bg-blue-600"],
+      removed: ["p-2"],
+      offSystem: [],
+    };
     expect(edit.response.safeParse({ ...write, files: [file], items: [done], offSystem: [] }).success).toBe(true);
     expect(edit.response.safeParse({ ...write, files: [file], items: [done] }).success).toBe(false);
   });
@@ -83,7 +110,9 @@ describe("inspector write commands", () => {
     expect(read.request.safeParse({ target: "", name: "alt" }).success).toBe(false);
     const info = { tag: "button", name: "aria-label", editable: true, suggestion: "Delete", file, src };
     expect(read.response.safeParse(info).success).toBe(true);
-    expect(read.response.safeParse({ ...info, current: { kind: "expression", value: "t('del')" }, editable: false, reason: "It's set from code" }).success).toBe(true);
+    expect(
+      read.response.safeParse({ ...info, current: { kind: "expression", value: "t('del')" }, editable: false, reason: "It's set from code" }).success,
+    ).toBe(true);
     expect(read.response.safeParse({ ...info, current: { kind: "jsx", value: "x" } }).success).toBe(false);
 
     const set = cmd("POST", "/api/set-attr");
@@ -124,7 +153,9 @@ describe("inspector write commands", () => {
 
     const replace = cmd("POST", "/api/replace-text");
     expect(replace.request.safeParse({ find: "Invoice", replace: "Bill" }).success).toBe(true);
-    expect(replace.request.safeParse({ find: "Invoice", replace: "", matchCase: true, wholeWord: false, ids: [match.id], route: "/invoices" }).success).toBe(true);
+    expect(replace.request.safeParse({ find: "Invoice", replace: "", matchCase: true, wholeWord: false, ids: [match.id], route: "/invoices" }).success).toBe(
+      true,
+    );
     expect(replace.request.safeParse({ find: "  ", replace: "Bill" }).success).toBe(false);
     expect(replace.request.safeParse({ find: "Invoice" }).success).toBe(false);
     expect(replace.request.safeParse({ find: "Invoice", replace: "Bill", ids: [] }).success).toBe(false);
@@ -138,7 +169,17 @@ describe("inspector write commands", () => {
     expect(plan.request.safeParse({}).success).toBe(false);
     const p = { file, src, tag: "Button", jsxChanged: true, cssChanges: [{ file: css, selector: ".title", change: "restored" }], files: [file, css] };
     expect(plan.response.safeParse({ ...p, changed: true }).success).toBe(true);
-    expect(plan.response.safeParse({ ...p, jsxChanged: false, cssChanges: [], files: [], changed: false, reason: "unchanged", error: "This element hasn't changed in this session." }).success).toBe(true);
+    expect(
+      plan.response.safeParse({
+        ...p,
+        jsxChanged: false,
+        cssChanges: [],
+        files: [],
+        changed: false,
+        reason: "unchanged",
+        error: "This element hasn't changed in this session.",
+      }).success,
+    ).toBe(true);
     expect(plan.response.safeParse({ changed: false, reason: "no-session", error: "Nothing has changed in this session yet." }).success).toBe(true);
     expect(plan.response.safeParse({ changed: false, reason: "unmapped", error: "x" }).success).toBe(true);
     expect(plan.response.safeParse({ changed: false, reason: "busy", error: "x" }).success).toBe(false);

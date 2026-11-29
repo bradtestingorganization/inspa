@@ -20,6 +20,7 @@
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
     "./frames.css": "./frames.css",
+    "./frame.css": "./frame.css",
     "./menu.css": "./menu.css",
     "./rail.css": "./rail.css",
     "./canvas.css": "./canvas.css",
@@ -56,6 +57,7 @@
       "default": "./wireframe.js"
     },
     "./people.css": "./people.css",
+    "./handoff.css": "./handoff.css",
     "./import.css": "./import.css"
   },
   "files": [
@@ -66,6 +68,7 @@
     "tokens.css",
     "fonts.css",
     "frames.css",
+    "frame.css",
     "menu.css",
     "rail.css",
     "canvas.css",
@@ -92,6 +95,7 @@
     "wireframe.js",
     "wireframe.d.ts",
     "people.css",
+    "handoff.css",
     "import.css"
   ],
   "dependencies": {

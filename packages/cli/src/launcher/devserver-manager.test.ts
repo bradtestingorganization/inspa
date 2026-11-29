@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,6 +60,8 @@ const FIXTURES: Record<string, string> = {
   "broken.cjs": `const a = 1;\nconst b = 2;\nconst c = (;\n`,
   // For the package-manager test: \`npm run dev -- --port <p>\`.
   "package.json": JSON.stringify({ name: "fixture-app", private: true, scripts: { dev: "node listen.cjs" } }),
+  // Says which wireframe kit it was given (#713), then serves like listen.cjs.
+  "kit.cjs": `console.log("kit " + (process.env.INSPA_KIT_DIR ?? "")); require("./listen.cjs");`,
 };
 
 let dir: string;
@@ -104,7 +106,11 @@ async function waitFor(check: () => boolean, what: string, ms = 10_000): Promise
   }
 }
 
-const pidsOf = (m: DevServerManager) => m.logs().flatMap((l) => l.match(/^pid (\d+)$/)?.[1] ?? []).map(Number);
+const pidsOf = (m: DevServerManager) =>
+  m
+    .logs()
+    .flatMap((l) => l.match(/^pid (\d+)$/)?.[1] ?? [])
+    .map(Number);
 const text = async (url: string) => (await fetch(url)).text();
 
 function canListen(port: number): Promise<boolean> {
@@ -166,6 +172,36 @@ describe("createDevServerManager", () => {
     expect(new Set(pids).size).toBe(3);
     expect(pids.slice(0, 2).some(isAlive)).toBe(false);
     expect(await text(`http://localhost:${port}/`)).toBe(`ok ${pids[2]}`);
+  });
+
+  describe("the wireframe kit (#713)", () => {
+    const saved = process.env.INSPA_KIT_DIR;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.INSPA_KIT_DIR;
+      else process.env.INSPA_KIT_DIR = saved;
+    });
+    const kitOf = (m: DevServerManager) =>
+      m
+        .logs()
+        .find((l) => l.startsWith("kit "))
+        ?.slice(4);
+
+    it("gives the dev server INSPA_KIT_DIR, a folder with inspa's wireframe.js and wireframe.css", async () => {
+      delete process.env.INSPA_KIT_DIR;
+      const m = manager("kit.cjs");
+      expect((await m.start()).state).toBe("running");
+      const kit = kitOf(m);
+      expect(kit).toBeTruthy();
+      expect(existsSync(join(kit!, "wireframe.js"))).toBe(true);
+      expect(existsSync(join(kit!, "wireframe.css"))).toBe(true);
+    });
+
+    it("keeps an INSPA_KIT_DIR the user set themselves", async () => {
+      process.env.INSPA_KIT_DIR = join(dir, "my-kit");
+      const m = manager("kit.cjs");
+      expect((await m.start()).state).toBe("running");
+      expect(kitOf(m)).toBe(join(dir, "my-kit"));
+    });
   });
 
   it("uses the port it is given", async () => {
@@ -379,7 +415,7 @@ describe("classifyCrash", () => {
   });
 
   it("syntax error with file:line", () => {
-    expect(reason("✘ [ERROR] Unexpected \"}\"\n\n    src/App.tsx:14:2:\n      14 │   }\n")).toEqual({
+    expect(reason('✘ [ERROR] Unexpected "}"\n\n    src/App.tsx:14:2:\n      14 │   }\n')).toEqual({
       kind: "syntax-error",
       reason: "There is a syntax error in src/App.tsx on line 14.",
     });

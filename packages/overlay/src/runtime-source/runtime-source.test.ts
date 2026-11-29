@@ -54,7 +54,21 @@ const at = (file: string, lineNumber: number, columnNumber?: number): Source => 
 });
 
 function fiber(tag: number, type: unknown, source: Source | null = null, owner: Fiber | null = null): Fiber {
-  return { tag, key: null, elementType: type, type, stateNode: null, return: null, child: null, sibling: null, index: 0, memoizedProps: {}, alternate: null, _debugSource: source, _debugOwner: owner };
+  return {
+    tag,
+    key: null,
+    elementType: type,
+    type,
+    stateNode: null,
+    return: null,
+    child: null,
+    sibling: null,
+    index: 0,
+    memoizedProps: {},
+    alternate: null,
+    _debugSource: source,
+    _debugOwner: owner,
+  };
 }
 
 /** A host fiber with its DOM node, which points back at it as React's does. */
@@ -106,7 +120,12 @@ function fiberRoot() {
 
 /** What ReactDOM does with the DevTools hook: inject once, then report every commit. */
 function fakeRenderer() {
-  const hook = (window as unknown as Record<string, { inject(r: unknown): number; onCommitFiberRoot(id: number, root: unknown, priority?: number, didError?: boolean): void } | undefined>)[HOOK];
+  const hook = (
+    window as unknown as Record<
+      string,
+      { inject(r: unknown): number; onCommitFiberRoot(id: number, root: unknown, priority?: number, didError?: boolean): void } | undefined
+    >
+  )[HOOK];
   if (!hook) return { commit: () => {} }; // React found no hook when it loaded: it never reports
   const id = hook.inject({ version: "18.3.1" });
   return { commit: (root: unknown) => hook.onCommitFiberRoot(id, root, 16, false) };
@@ -214,7 +233,12 @@ describe("sourceOfFiber", () => {
     expect(sourceOfFiber(host("input", at("src/F.tsx", 2, 3), component(memoed, null, null, MemoComponent)), ROOT)?.component).toBe("FancyInput");
     expect(sourceOfFiber(host("input", at("src/F.tsx", 2, 3), component(named, null, null, MemoComponent)), ROOT)?.component).toBe("Named");
     // An anonymous component, and an element with no owner (root.render(<div/>)): stampJsx's fallback, the file's basename.
-    expect(sourceOfFiber(host("div", at("src/pages/Home.tsx", 2, 3), component({ $$typeof: REACT_MEMO, type: { $$typeof: REACT_FORWARD_REF, render: anonymous } })), ROOT)?.component).toBe("Home");
+    expect(
+      sourceOfFiber(
+        host("div", at("src/pages/Home.tsx", 2, 3), component({ $$typeof: REACT_MEMO, type: { $$typeof: REACT_FORWARD_REF, render: anonymous } })),
+        ROOT,
+      )?.component,
+    ).toBe("Home");
     expect(sourceOfFiber(host("div", at("src/main.tsx", 9, 3)), ROOT)).toEqual({ file: "src/main.tsx", line: 9, column: 3, component: "main", usage: null });
   });
 
@@ -223,7 +247,13 @@ describe("sourceOfFiber", () => {
     const owner = component(Old, at("src/App.tsx", 20));
     const div = host("div", at("src/Old.jsx", 6), owner);
     add(owner, div);
-    expect(sourceOfFiber(div, ROOT)).toEqual({ file: "src/Old.jsx", line: 6, column: 1, component: "Old", usage: { file: "src/App.tsx", line: 20, column: 1 } });
+    expect(sourceOfFiber(div, ROOT)).toEqual({
+      file: "src/Old.jsx",
+      line: 6,
+      column: 1,
+      component: "Old",
+      usage: { file: "src/App.tsx", line: 20, column: 1 },
+    });
   });
 
   it("is null without a source, outside the root, under node_modules, and for a fiber that is not a host element", () => {
@@ -297,7 +327,11 @@ describe("installRuntimeStamper: DevTools hook (installed before React)", () => 
     expect(stamps(main).slice(0, 2)).toEqual([plugin("src/Page.tsx", "<main").src, plugin("src/Page.tsx", "<main").component]);
     expect(stamps(main)).toEqual(["src/Page.tsx:3:5", "Page", null]);
     // <button {...props}>: the plugin's usage stamp arrives through the spread, from the <Button> call site.
-    expect(stamps(button)).toEqual([plugin("src/ui/Button.tsx", "<button").src, plugin("src/ui/Button.tsx", "<button").component, plugin("src/Page.tsx", "<Button").usage]);
+    expect(stamps(button)).toEqual([
+      plugin("src/ui/Button.tsx", "<button").src,
+      plugin("src/ui/Button.tsx", "<button").component,
+      plugin("src/Page.tsx", "<Button").usage,
+    ]);
     expect(stamps(button)).toEqual(["src/ui/Button.tsx:3:5", "Button", "src/Page.tsx:4:7"]);
     expect(stamps(span)).toEqual([plugin("src/ui/Button.tsx", "<span").src, plugin("src/ui/Button.tsx", "<span").component, null]);
   });
@@ -526,15 +560,32 @@ describe("installRuntimeStamper: speed", () => {
     return { root, count };
   }
 
-  // Budget: 5,000 elements (about 15,000 attributes) stamped in under 1,000 ms in jsdom, and a commit that
-  // changes nothing re-checked in under 300 ms. Measured on the M1 CI machine while it was busy with other
-  // jobs (load average 47): 276 ms and 64 ms. The best of three runs is compared, for the same reason.
+  // Budget: 5,000 elements (about 15,000 attributes) stamped in under 1,000 ms of CPU time in jsdom, and a commit
+  // that changes nothing re-checked in under 300 ms. Measured on the M1 CI machine while it was busy with other
+  // jobs (load average 47): 276 ms and 64 ms of wall time. The best of three runs is compared.
+  //
+  // CPU time, not wall time (#322): this guards against the stamper doing more work (an O(n²) walk, a stamp per
+  // render), and wall time on a loaded machine measures the scheduler instead. With 32 busy loops on 4 cores the
+  // wall-time check failed 2 runs of 3 (best unchanged commit 342 and 606 ms) while the CPU time stayed what it is
+  // on an idle machine (about 100 ms and 40 ms). process.cpuUsage() is the whole process's, which is this file's
+  // alone under vitest's default `forks` pool (one process per worker, one file at a time); under `pool: threads`
+  // it would also count the other workers. It includes V8's GC helper threads, so it reads above wall time when idle.
   const STAMP_BUDGET_MS = 1000;
   const IDLE_BUDGET_MS = 300;
 
+  /** Runs `work` and returns the CPU time (user + system) and the wall time it took, in ms. */
+  function timed(work: () => void): { cpu: number; wall: number } {
+    const wall = performance.now();
+    const cpu = process.cpuUsage();
+    work();
+    const used = process.cpuUsage(cpu);
+    return { cpu: (used.user + used.system) / 1000, wall: performance.now() - wall };
+  }
+  const ms = (runs: { cpu: number; wall: number }[], key: "cpu" | "wall") => Math.min(...runs.map((r) => r[key]));
+
   it(`stamps 5,000 elements within ${STAMP_BUDGET_MS} ms, and re-checks them within ${IDLE_BUDGET_MS} ms`, () => {
-    const first: number[] = [];
-    const again: number[] = [];
+    const first: { cpu: number; wall: number }[] = [];
+    const again: { cpu: number; wall: number }[] = [];
     for (let run = 0; run < 3; run++) {
       document.body.innerHTML = "";
       delete (window as unknown as Record<string, unknown>)[HOOK];
@@ -543,22 +594,21 @@ describe("installRuntimeStamper: speed", () => {
       const { root, count } = bigPage();
       expect(count).toBe(5000);
 
-      let t = performance.now();
-      react.commit(root);
-      first.push(performance.now() - t);
+      first.push(timed(() => react.commit(root)));
       expect(document.querySelectorAll(`[${SRC}]`).length).toBe(5000);
       expect(document.querySelectorAll(`[${USAGE}]`).length).toBe(4900);
 
-      t = performance.now();
-      react.commit(root);
-      again.push(performance.now() - t);
+      again.push(timed(() => react.commit(root)));
       s.dispose();
     }
     expect(document.querySelector("section > div")!.outerHTML).toBe(
       '<div data-inspa-src="src/Row.tsx:3:10" data-inspa-component="Row" data-inspa-usage="src/sections/Section0.tsx:12:9"></div>',
     );
-    console.log(`runtime stamper: 5,000 elements in ${Math.min(...first).toFixed(1)} ms; unchanged commit ${Math.min(...again).toFixed(1)} ms`);
-    expect(Math.min(...first)).toBeLessThan(STAMP_BUDGET_MS);
-    expect(Math.min(...again)).toBeLessThan(IDLE_BUDGET_MS);
+    console.log(
+      `runtime stamper: 5,000 elements in ${ms(first, "cpu").toFixed(1)} ms CPU (${ms(first, "wall").toFixed(1)} ms wall); ` +
+        `unchanged commit ${ms(again, "cpu").toFixed(1)} ms CPU (${ms(again, "wall").toFixed(1)} ms wall)`,
+    );
+    expect(ms(first, "cpu")).toBeLessThan(STAMP_BUDGET_MS);
+    expect(ms(again, "cpu")).toBeLessThan(IDLE_BUDGET_MS);
   });
 });
