@@ -1,0 +1,245 @@
+/**
+ * The transient surfaces of the new editor (master doc › E12 Surfaces), drawn with the kit's classes
+ * (@inspa/kit/surfaces.css, menu.css):
+ *
+ * - **Banner** (SF-6): the one banner that is true right now, top centre between the islands, from the session's
+ *   `banners` signals by priority (banners.ts).
+ * - **Toasts** (SF-4): bottom left, newest last, three at most; the pointer on the stack pauses every timer.
+ * - **Context menu** (SF-3): opened by `openMenu` at the pointer with a registered target's items; type to filter,
+ *   arrows walk, ↵ runs, Esc closes it alone (it stops there, so an open island popover stays) and focus goes back.
+ *
+ * Motion (docs/polish.md): toasts rise 12 px and fade in 220 ms ease-out; the menu scales .97 → 1 and fades from the
+ * pointer corner in 80 ms, with no animation when a second menu replaces the first. Reduced motion keeps only the
+ * fade (the kit's media queries).
+ */
+import "@inspa/kit/surfaces.css";
+import "@inspa/kit/menu.css";
+import "./surfaces.css";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useSession } from "../stores.js";
+import { pickBanner } from "./banners.js";
+import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
+import { createSurfaceStack } from "./stack.js";
+import { toasts } from "./toasts.js";
+
+/** The open surfaces of this page (one of each kind; Esc closes the top one). */
+export const surfaces = createSurfaceStack();
+
+interface OpenMenu {
+  target: MenuTarget;
+  x: number;
+  y: number;
+  context?: unknown;
+}
+
+/** Opens `target`'s menu at a point in the window; it replaces any open menu. Nothing opens when it has no items. */
+export function openMenu(target: MenuTarget, x: number, y: number, context?: unknown): boolean {
+  if (!menuItems(target, context).length) return false;
+  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  surfaces.open<OpenMenu>("menu", { target, x, y, context }, opener);
+  return true;
+}
+
+function useOpen<T>(kind: "menu"): T | null {
+  const get = () => (surfaces.get(kind)?.value as T | undefined) ?? null;
+  return useSyncExternalStore(surfaces.subscribe, get, get);
+}
+
+export function Surfaces() {
+  return (
+    <>
+      <BannerSlot />
+      <Toasts />
+      <ContextMenu />
+    </>
+  );
+}
+
+function BannerSlot() {
+  const signals = useSession((s) => s.banners);
+  const banner = signals ? pickBanner(signals) : null;
+  if (!banner) return null;
+  return (
+    <div className="ed-banner-slot">
+      <span className={`v-banner v-banner--${banner.tone}`} role="status" data-testid="editor-banner" data-kind={banner.kind}>
+        {banner.text}
+      </span>
+    </div>
+  );
+}
+
+function Toasts() {
+  const list = useSyncExternalStore(toasts.subscribe, toasts.list, toasts.list);
+  if (!list.length) return null;
+  return (
+    <div
+      className="v-toasts ed-toasts"
+      role="status"
+      aria-live="polite"
+      data-testid="editor-toasts"
+      onPointerEnter={() => toasts.pause()}
+      onPointerLeave={() => toasts.resume()}
+    >
+      {list.map((t) => (
+        <span key={t.id} className="v-toast ed-toast" data-testid="editor-toast">
+          {t.text}
+          {t.undo ? (
+            <button type="button" onClick={() => toasts.undo(t.id)}>
+              Undo
+            </button>
+          ) : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const MENU_W = 248;
+const MENU_ROW = 28;
+
+function ContextMenu() {
+  const open = useOpen<OpenMenu>("menu");
+  const last = useRef<OpenMenu | null>(null);
+  const swapped = open !== null && last.current !== null && last.current !== open;
+  useEffect(() => {
+    last.current = open;
+  }, [open]);
+  if (!open) return null;
+  return <MenuBody key={`${open.target}:${open.x}:${open.y}`} open={open} animate={!swapped} />;
+}
+
+function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(-1);
+  const all = menuItems(open.target, open.context);
+  const shown = filterItems(all, query);
+  const rows = withSeparators(shown, all);
+
+  // Inside the window: flip left or up from the pointer when it would run off.
+  const h = all.length * MENU_ROW + 48;
+  const left = open.x + MENU_W > window.innerWidth - 8 ? Math.max(8, open.x - MENU_W) : open.x;
+  const top = open.y + h > window.innerHeight - 8 ? Math.max(8, open.y - h) : open.y;
+  const origin = `${left < open.x ? "right" : "left"} ${top < open.y ? "bottom" : "top"}`;
+  // A flipped menu is anchored by its far edge at the pointer, so its real size (not the estimate) decides where it sits.
+  const place: React.CSSProperties = top < open.y && open.y - h >= 8 ? { bottom: window.innerHeight - open.y, left } : { top, left };
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    if (!animate) return;
+    el.setAttribute("data-starting-style", "");
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [animate]);
+
+  // A press anywhere else closes it, with no refocus (the press put focus where it wanted).
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (ref.current?.contains(e.target as Node)) return;
+      surfaces.close("menu");
+    };
+    const onScroll = () => surfaces.close("menu");
+    document.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("blur", onScroll);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("blur", onScroll);
+    };
+  }, []);
+
+  const run = (item: MenuItem | undefined) => {
+    if (!item) return;
+    surfaces.close("menu", true);
+    item.run?.();
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      // Esc closes only the top surface: it stops here, so an island popover under it stays open.
+      e.preventDefault();
+      e.stopPropagation();
+      if (query) {
+        setQuery("");
+        setAt(-1);
+      } else surfaces.closeTop();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      setAt((i) => stepIndex(i, shown.length, e.key === "ArrowDown" ? 1 : -1));
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      run(shown[at < 0 ? 0 : at]);
+      return;
+    }
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery((q) => q.slice(0, -1));
+      setAt(-1);
+      return;
+    }
+    if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // Type to filter; the canvas's own keys never see these.
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery((q) => q + e.key);
+      setAt(0);
+    }
+  };
+
+  return (
+    <div
+      ref={ref}
+      className="v-menu ed-ctx"
+      role="menu"
+      aria-label="Canvas menu"
+      tabIndex={-1}
+      data-testid="editor-context-menu"
+      data-target={open.target}
+      style={{ ...place, transformOrigin: origin }}
+      onKeyDown={onKey}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {query ? (
+        <span className="v-li v-li--dim ed-ctx-q" data-testid="editor-context-filter">
+          {query}
+        </span>
+      ) : null}
+      {rows.length ? (
+        rows.map(({ item, sep }, n) => (
+          <span key={item.id} style={{ display: "contents" }}>
+            {sep ? <span className="v-sep" role="separator" /> : null}
+            <button
+              type="button"
+              role="menuitem"
+              className="v-li"
+              tabIndex={-1}
+              data-testid={`editor-ctx-${item.id}`}
+              {...(n === at ? { "data-highlighted": "" } : {})}
+              onPointerEnter={() => setAt(n)}
+              onClick={() => run(item)}
+            >
+              {item.label}
+              {item.keys ? <span className="k2">{item.keys}</span> : null}
+            </button>
+          </span>
+        ))
+      ) : (
+        <span className="v-none">Nothing matches</span>
+      )}
+    </div>
+  );
+}

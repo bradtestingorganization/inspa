@@ -1,9 +1,9 @@
-// Playwright project `live-mark` (derived from this file, see e2e/projects.mjs): the top bar's live mark is the inspa mark (#133): ink spiral at rest, the spark spiral turning while the fake agent works, back to ink when it lands, in light, dark and reduced motion; starts `inspa` itself
+// Playwright project `live-mark` (derived from this file, see e2e/projects.mjs): the top bar's live mark is the inspa mark (#133): ink spiral at rest, a still spark spiral while the fake agent works (#570: no mark spins), back to ink when it lands, in light, dark and reduced motion; starts `inspa` itself
 //
 // E2E for #133 (master doc › DS-Canvas › The live mark), with the fake agent held (INSPA_FAKE_HOLD_FILE,
 // e2e/fake-hold.ts) so the running state can be looked at: select the Status header, prompt, Apply →
 // while the run is held the top bar's mark is busy, its spiral (::after) is painted with the spark gradient
-// and turns (its transform changes over time) while the frame (::before) stays still → release → the edit
+// and stays still (29 Nov rule, #570: the mark never spins as a whole), and so does the frame (::before) → release → the edit
 // lands, the spiral is ink again and still. Dark shows the on-dark frame; reduced motion keeps the spark
 // spiral but still. INSPA_E2E_VIDEO=1 records a video of each run (for the polish evidence on the PR).
 import { type ChildProcess } from "node:child_process";
@@ -74,20 +74,21 @@ async function runOnce(page: Page, opts: { frameInk: string; moving: boolean; pr
   await page.getByLabel("Describe the change").fill(opts.prompt);
   await page.getByRole("button", { name: "Apply", exact: true }).click();
 
-  // Working: the spiral takes the spark gradient; it turns unless motion is reduced; the frame never moves.
+  // Working: the spiral takes the spark gradient; the frame never moves. Rule (29 Nov, DS-Canvas › The live mark,
+  // #570): no rendered mark spins as a whole. This mask-drawn spiral can't wind its line (the kit's .v-mark SVG does),
+  // so it stays a still spark spiral in every mode until #562 retires it.
   await expect(mark).toHaveAttribute("data-state", "busy", { timeout: 30_000 });
   const busy = await paint(mark);
   expect(busy.spiral.image).toMatch(/^linear-gradient\(/);
   expect(busy.frame.animation).toBe("none");
   expect(busy.frame.transform).toBe("none");
-  expect(busy.spiral.animation).toBe(opts.moving ? "ip-wind" : "none");
-  // POL-Motion › Agent working (#201): one turn per 2.4 s, slower than the comet's 1.6 s lap.
-  if (opts.moving) expect(busy.spiral.duration).toBe("2.4s");
+  expect(busy.spiral.animation, "the spiral never spins as a whole").toBe("none");
+  expect(busy.spiral.transform).toBe("none");
   await page.waitForTimeout(400);
   const later = await paint(mark);
-  if (opts.moving) expect(later.spiral.transform, "the spiral turns").not.toBe(busy.spiral.transform);
-  else expect(later.spiral.transform, "reduced motion: the spiral stays still").toBe("none");
-  await page.waitForTimeout(1200); // a little of the turning, for the video
+  expect(later.spiral.transform, "the spiral stays still").toBe("none");
+  expect(later.spiral.image, opts.moving ? "still spark-coloured" : "reduced motion: still spark-coloured").toMatch(/^linear-gradient\(/);
+  await page.waitForTimeout(1200); // a little of the working state, for the video
 
   // Landed: back to ink, still.
   hold!.release();
@@ -100,13 +101,13 @@ async function runOnce(page: Page, opts: { frameInk: string; moving: boolean; pr
   await page.waitForTimeout(600);
 }
 
-test("light: the spiral winds in spark colours while the agent works and settles back to ink", async ({ page }) => {
+test("light: the spiral takes the spark colours while the agent works, never spins, and settles back to ink", async ({ page }) => {
   test.setTimeout(180_000);
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await runOnce(page, { frameInk: "%231c1b18", moving: true, prompt: "make this text red" });
 });
 
-test("dark: the on-dark art, and the same winding", async ({ page }) => {
+test("dark: the on-dark art, and the same still spark spiral", async ({ page }) => {
   test.setTimeout(180_000);
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
   await runOnce(page, { frameInk: "%23f2f0ea", moving: true, prompt: "make this text bold" });

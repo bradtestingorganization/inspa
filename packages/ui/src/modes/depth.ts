@@ -19,7 +19,7 @@ export interface DepthFlags {
   filePaths: boolean;
   /** Token names (`space-4`, `--ip-radius-md`): Simple shows swatches and steps instead. */
   tokenNames: boolean;
-  /** How many takes the omnibar asks for by default: Simple ×3, Pro one result. */
+  /** How many takes the omnibar asks for by default: one result everywhere (Decisions › Defaults, P1-9); ×3 is a tap away. */
   defaultOptions: 1 | 3;
   /**
    * The way out of a session (master doc, "What each depth shows": Leaving): Simple's top bar says "Make it real"
@@ -29,7 +29,7 @@ export interface DepthFlags {
 }
 
 const FLAGS: Readonly<Record<Depth, Readonly<DepthFlags>>> = {
-  simple: { layers: false, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 3, leaving: "make-it-real" },
+  simple: { layers: false, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 1, leaving: "make-it-real" },
   pro: { layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, defaultOptions: 1, leaving: "hand-off" },
 };
 

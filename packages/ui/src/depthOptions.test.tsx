@@ -1,4 +1,4 @@
-// The omnibar's default option count reads the depth (#53): ×3 in Simple, one edit in Pro.
+// The omnibar asks for one result by default at every depth (Decisions › Defaults, P1-9; #565); ×3 is a tap away.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "./CommandPalette.js";
@@ -14,10 +14,10 @@ afterEach(() => {
 const chips = targetChips({ session: "Invoices" });
 
 describe("the omnibar's default option count (#53)", () => {
-  it("row 1 and Enter ask for one edit in Pro and for 3 options in Simple", () => {
+  it("row 1 and Enter ask for one edit at every depth", () => {
     for (const [depth, title, options] of [
       ["pro", "Ask the agent", 1],
-      ["simple", "3 options", 3],
+      ["simple", "Ask the agent", 1],
     ] as const) {
       act(() => depthStore.set(depth));
       const onAsk = vi.fn();
@@ -31,14 +31,16 @@ describe("the omnibar's default option count (#53)", () => {
     }
   });
 
-  it("the resting bar's Enter asks for the depth's default; Shift+Enter is always options", () => {
+  it("the resting bar's Enter asks for one result at every depth; Shift+Enter is always options", () => {
     for (const [depth, options] of [
       ["pro", 1],
-      ["simple", 3],
+      ["simple", 1],
     ] as const) {
       act(() => depthStore.set(depth));
       const onAsk = vi.fn();
-      render(<OmnibarBar chips={chips} bar={{ state: "rest" }} onOpen={vi.fn()} onCancel={vi.fn()} onDismiss={vi.fn()} onViewChanges={vi.fn()} onAsk={onAsk} />);
+      render(
+        <OmnibarBar chips={chips} bar={{ state: "rest" }} onOpen={vi.fn()} onCancel={vi.fn()} onDismiss={vi.fn()} onViewChanges={vi.fn()} onAsk={onAsk} />,
+      );
       const input = screen.getByTestId("omnibar-rest-input");
       fireEvent.change(input, { target: { value: "tighter rows" } });
       fireEvent.keyDown(input, { key: "Enter" });

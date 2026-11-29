@@ -2,7 +2,8 @@
 // Writes src/kit-css.ts (#63): the canvas kit (@inspa/kit/canvas.css) and the inspa tokens it reads, as one
 // string the overlay injects into its layer. The overlay runs in the user's app, a different origin from the editor,
 // so it cannot load the editor's sheets; and the published overlay cannot depend on the private kit package, so the
-// text is generated here and checked in. test/overlay-kit.test.ts fails when it is out of date.
+// text is generated here and checked in. test/overlay-kit.test.ts fails when it is out of date. The module is written
+// as Biome formats it (the repo's biome.json), so a PR that regenerates it also passes format:check.
 //
 //   node scripts/kit-css.mjs          write src/kit-css.ts
 //   node scripts/kit-css.mjs --check  exit 1 when src/kit-css.ts is out of date
@@ -13,6 +14,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** The repo root, whose biome.json formats the checked-in module (CI's format:check covers every file a PR changes). */
+const ROOT = path.resolve(pkg, "..", "..");
 export const OUT = path.join(pkg, "src", "kit-css.ts");
 /** Where the inspa tokens live: @inspa/kit/tokens.css (#220), next to the canvas kit. */
 export const TOKENS = createRequire(path.join(pkg, "package.json")).resolve("@inspa/kit/tokens.css");
@@ -63,16 +66,17 @@ export const KIT_CSS = ${JSON.stringify(text)};
 `;
 }
 
-/**
- * `text` as Biome formats it (the repo's biome.json), so the checked-in module passes `npm run format:check` and
- * `--check` compares like with like: Biome rewrites JSON.stringify's quoting, so unformatted output would never match.
- */
-export function biomeFormat(text) {
-  const root = path.resolve(pkg, "..", "..");
-  const biome = path.join(root, "node_modules", "@biomejs", "biome", "bin", "biome");
-  const r = spawnSync(process.execPath, [biome, "format", `--stdin-file-path=${OUT}`], { cwd: root, input: text, encoding: "utf8" });
+/** `text` as Biome formats it at OUT, so the written module passes format:check and --check compares like with like. */
+function biomeFormat(text) {
+  const biome = path.join(ROOT, "node_modules", "@biomejs", "biome", "bin", "biome");
+  const r = spawnSync(process.execPath, [biome, "format", `--stdin-file-path=${OUT}`], {
+    cwd: ROOT,
+    input: text,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (r.error) throw r.error;
-  if (r.status !== 0) throw new Error(`biome format failed: ${r.stderr.trim()}`);
+  if (r.status !== 0 || !r.stdout) throw new Error(`[kit-css] biome format failed: ${r.stderr.trim()}`);
   return r.stdout;
 }
 
