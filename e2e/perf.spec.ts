@@ -931,6 +931,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       const rows = '[data-testid="composer-sugg"] [role="option"]';
       await input.click();
       await expect(input).toBeFocused();
+      await expect(tab.getByTestId("composer")).toHaveAttribute("data-open", "");
       await expect(input).toHaveValue("");
       await metric("composerSuggest", async () => {
         const out: number[] = [];
