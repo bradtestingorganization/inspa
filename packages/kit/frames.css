@@ -5,7 +5,8 @@
  * states stack behind it. Flow arrows join frames; there are no screen groups."
  *
  *   .e-fh           a frame's header, 24 px above the frame's top-left corner: <b> the screen's name, .m its route
- *                   (mono), then .e-states when the frame has more than one state
+ *                   (mono), then .e-states when the frame has more than one state. It is always the switcher's 22 px
+ *                   tall, so names in a row line up whether or not their frame has states.
  *   .e-states       the state switcher: a short row of state buttons; .on, [aria-pressed="true"] (Base UI Toggle sets
  *                   it) or [aria-checked="true"] the state the frame shows
  *   .e-behind       one of the frame's other states, stacked behind it. Give it the frame's own box (left, top, width,
@@ -38,6 +39,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 22px;
   color: var(--ink-2);
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
   white-space: nowrap;

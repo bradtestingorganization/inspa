@@ -80,6 +80,8 @@ describe("@inspa/kit frames (#313)", () => {
     const fh = rule(".e-fh");
     expect(decl(fh, "position")).toBe("absolute");
     expect(decl(fh, "gap")).toBe("6px");
+    // As tall as the switcher (18 + 2 x 2), so a header without states lines up with one that has them.
+    expect(decl(fh, "min-height")).toBe("22px");
     expect(decl(fh, "color")).toBe("var(--ink-2)");
     expect(decl(fh, "white-space")).toBe("nowrap");
     expect(decl(fh, "font")).toBe("var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans)");
