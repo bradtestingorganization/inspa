@@ -49,18 +49,31 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const post = (body: unknown) => fetch(base + "/api/style-edit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = (body: unknown) =>
+  fetch(base + "/api/style-edit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const css = () => readFile(path.join(dir, "src/Card.css"), "utf8");
 
 describe("POST /api/style-edit (#1373)", () => {
   it("writes the token into the element's own rule as one direct step; one undo restores the file", async () => {
-    const res = await post({ src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", token: "--space-3", from: "8px" }], direct: "more padding", route: "/" });
+    const res = await post({
+      src: TITLE,
+      changes: [{ prop: "padding", value: "var(--space-3)", token: "--space-3", from: "8px" }],
+      direct: "more padding",
+      route: "/",
+    });
     const body = (await res.json()) as { ok: boolean; files: string[]; step: number; message: string };
     expect(res.status).toBe(200);
     expect(body).toMatchObject({ ok: true, files: ["src/Card.css"], step: 1 });
     expect(body.message).toBe(".card-title padding: var(--space-2) → var(--space-3) (Card.css)");
     expect(await css()).toBe(CSS.replace(".card-title {\n  padding: var(--space-2);", ".card-title {\n  padding: var(--space-3);"));
-    expect(session.current()!.checkpoints[1]).toMatchObject({ kind: "inspector", prompt: "more padding", summary: body.message, src: TITLE, route: "/", direct: true });
+    expect(session.current()!.checkpoints[1]).toMatchObject({
+      kind: "inspector",
+      prompt: "more padding",
+      summary: body.message,
+      src: TITLE,
+      route: "/",
+      direct: true,
+    });
     expect(history.last()).toMatchObject({ prompt: "more padding", summary: body.message, files: ["src/Card.css"] });
 
     const info = (await (await fetch(base + "/api/session")).json()) as { session: { steps: Array<Record<string, unknown>> } };
@@ -87,6 +100,53 @@ describe("POST /api/style-edit (#1373)", () => {
     expect(await mismatch.json()).toMatchObject({ ok: false, reason: "mismatch", agent: true });
     expect(await css()).toBe(CSS);
     expect(session.current()?.checkpoints.length ?? 1).toBe(1);
+  });
+
+  it("the scope chip's size goes into an @media block as one step; one undo restores the file (IN-3, #703)", async () => {
+    const res = await post({
+      src: TITLE,
+      changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }],
+      media: "(min-width: 768px)",
+      themes: ["light"],
+      route: "/",
+    });
+    const body = (await res.json()) as { ok: boolean; files: string[]; step: number; message: string; changes: unknown[] };
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ ok: true, files: ["src/Card.css"], step: 1 });
+    expect(body.changes).toEqual([
+      { prop: "padding", file: "src/Card.css", selector: ".card-title", media: "(min-width: 768px)", before: null, after: "var(--space-3)" },
+    ]);
+    expect(body.message).toBe("@media (min-width: 768px) .card-title padding: var(--space-3) (Card.css)");
+    expect(await css()).toBe(
+      CSS.replace(
+        "  color: var(--color-ink);\n}\n",
+        "  color: var(--color-ink);\n}\n\n@media (min-width: 768px) {\n  .card-title {\n    padding: var(--space-3);\n  }\n}\n",
+      ),
+    );
+    expect(session.current()!.checkpoints[1]).toMatchObject({ kind: "inspector", summary: body.message, src: TITLE });
+
+    const undo = await fetch(base + "/api/session/undo", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect(undo.status).toBe(200);
+    expect(await css()).toBe(CSS);
+  });
+
+  it("dark only on a dark frame: the rule's token is checked with its dark value, and a .dark rule is added", async () => {
+    await writeFile(path.join(dir, "src/tokens.css"), TOKENS + ".dark {\n  --color-ink: #f4f4f5;\n}\n");
+    const res = await post({ src: TITLE, changes: [{ prop: "color", value: "var(--color-danger)", from: "rgb(244, 244, 245)" }], themes: ["dark"] });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { changes: unknown[] }).changes).toEqual([
+      { prop: "color", file: "src/Card.css", selector: ".dark .card-title", before: null, after: "var(--color-danger)" },
+    ]);
+    expect(await css()).toContain("  color: var(--color-ink);\n}\n\n.dark .card-title {\n  color: var(--color-danger);\n}\n\n.note");
+  });
+
+  it("dark only in a project without a dark rule is 422 no-dark for the agent; a bad media condition is 400", async () => {
+    const dark = await post({ src: TITLE, changes: [{ prop: "color", value: "var(--color-danger)", from: "rgb(14, 15, 18)" }], themes: ["dark"] });
+    expect(dark.status).toBe(422);
+    expect(await dark.json()).toMatchObject({ ok: false, reason: "no-dark", agent: true });
+    const bad = await post({ src: TITLE, changes: [{ prop: "padding", value: "var(--space-3)", from: "8px" }], media: "(min-width: 1px) { } * {" });
+    expect(bad.status).toBe(400);
+    expect(await css()).toBe(CSS);
   });
 
   it("an unchanged value is 422 without agent; bad bodies 400; GET 405", async () => {
