@@ -6,6 +6,7 @@ import { CHECKED_WRITES, MAX_CHECKED_BODY, checkBody, checkQuery, checkedWrite, 
 import { TOKEN_HEADER } from "./guard.js";
 import { BAD_JSON_MESSAGE, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
+import { guardEditRoutes } from "./source-rev.js";
 
 const TOKEN = "t".repeat(48);
 let server: Server | undefined;
@@ -229,6 +230,39 @@ describe("the router checks a listed write's body and hands it on (#11 part 3)",
     const r = await send(port, "/api/tokens/rename", { method: "POST", body: huge });
     expect(r.status).toBe(413);
     expect(seen).toEqual(["POST /api/tokens/rename"]);
+  });
+
+  it("feeds the checked body through the edit routes' stand-in (guardEditRoutes), split character and all", async () => {
+    const seen: string[] = [];
+    const edit = guardEditRoutes([
+      (req, res, path) => {
+        if (path !== "/api/tokens/rename") return false;
+        seen.push(`${req.method} ${path}`);
+        readJsonBody(req, { maxBytes: 16 * 1024 }).then(
+          (body) => sendJson(res, 200, { body }),
+          (e: unknown) => sendJson(res, bodyErrorStatus(e), { error: (e as Error).message }),
+        );
+        return true;
+      },
+    ]);
+    const handle: NodeHandler = (req, res) => {
+      if (!edit(req, res, new URL(req.url ?? "/", "http://x").pathname)) sendJson(res, 404, {});
+    };
+    let port = -1;
+    server = createServer(createDaemonListener({ token: TOKEN, port: () => port, handle }));
+    await new Promise<void>((ok) => server!.listen(0, "127.0.0.1", ok));
+    port = (server.address() as AddressInfo).port;
+    const text = Buffer.from(JSON.stringify({ from: "--é", to: "--😀" }), "utf8");
+    const at = text.indexOf(Buffer.from("😀", "utf8")) + 2;
+    const ok = await sendChunks(port, "/api/tokens/rename", [text.subarray(0, at), text.subarray(at)]);
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body)).toEqual({ body: { from: "--é", to: "--😀" } });
+    const bad = await send(port, "/api/tokens/rename", { method: "POST", body: JSON.stringify({ to: "--b" }) });
+    expect(bad.status).toBe(400);
+    expect(JSON.parse(bad.body)).toMatchObject({ ok: false, reason: "invalid-request" });
+    const huge = await send(port, "/api/tokens/rename", { method: "POST", body: JSON.stringify({ from: "x".repeat(MAX_CHECKED_BODY), to: "y" }) });
+    expect(huge.status).toBe(413);
+    expect(seen).toEqual(["POST /api/tokens/rename", "POST /api/tokens/rename"]);
   });
 
   it("leaves a write that is not on the list to read its own stream", async () => {

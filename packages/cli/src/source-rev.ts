@@ -33,6 +33,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { editRequests, hashSource, newEditRequest, splitSelectionToken, tokensAfter, type EditRequestContext } from "@inspa/core";
+import { MAX_CHECKED_BODY } from "./command-check.js";
+import { BodyTooLargeError, takeStashedBody } from "./http.js";
 
 export { hashSource, isRuntimeSession, makeSelectionToken, noteRuntimeSession, sourceMark, splitSelectionToken, STALE_SOURCE_ERROR, NO_TOKEN_ERROR } from "@inspa/core";
 
@@ -230,6 +232,13 @@ function prepare(req: IncomingMessage, res: ServerResponse): Prepared {
   // arrives with its tokens taken out and bound, in this request's context, to their locations.
   const gated = standIn(req, url);
   const feed = (): void => {
+    // The router's command check (command-check.ts) may have read the body already: then it is here, not on the stream.
+    const stashed = takeStashedBody(req);
+    if (stashed) {
+      if (stashed.over) gated.destroy(new BodyTooLargeError(MAX_CHECKED_BODY));
+      else deliver(stashed.bytes);
+      return;
+    }
     req.once("aborted", () => {
       (gated as unknown as { aborted: boolean }).aborted = true;
       gated.emit("aborted");
@@ -248,19 +257,23 @@ function prepare(req: IncomingMessage, res: ServerResponse): Prepared {
         gated.destroy(new Error("Request body is too large"));
         return;
       }
-      let body = Buffer.concat(chunks);
-      try {
-        const parsed: unknown = JSON.parse(body.toString("utf8"));
-        const plain = takeTokens(parsed, tokens, clashes);
-        if (tokens.size) body = Buffer.from(JSON.stringify(plain), "utf8");
-      } catch {
-        // not JSON after all: the route says so itself
-      }
-      settle();
-      if (body.length) gated.push(body);
-      (gated as unknown as { complete: boolean }).complete = true;
-      gated.push(null);
+      deliver(Buffer.concat(chunks));
     });
+  };
+  /** Take the body's tokens out, bind them, and hand the body to the route through the stand-in. */
+  const deliver = (raw: Buffer): void => {
+    let body = raw;
+    try {
+      const parsed: unknown = JSON.parse(body.toString("utf8"));
+      const plain = takeTokens(parsed, tokens, clashes);
+      if (tokens.size) body = Buffer.from(JSON.stringify(plain), "utf8");
+    } catch {
+      // not JSON after all: the route says so itself
+    }
+    settle();
+    if (body.length) gated.push(body);
+    (gated as unknown as { complete: boolean }).complete = true;
+    gated.push(null);
   };
   return { context, request: gated, feed, undo: () => {} };
 }

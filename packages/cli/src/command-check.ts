@@ -25,18 +25,17 @@ import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { stashBody, type StashedBody } from "./http.js";
 
 /**
- * The writes whose bodies are checked. Each handler reads its body with http.ts `readJsonBody` (so it takes the
- * stashed copy), has a limit at or under {@link MAX_CHECKED_BODY}, and its schema accepts every body its tests send.
- * Not yet here: the edit routes (edit-routes/shared.ts, icons, tailwind and token-new read the stream themselves),
- * bodies over the cap (assets, fonts, images, scratch images), and areas whose schema is stricter than the route
- * (tickets.ts).
+ * The writes whose bodies are checked. Each one's body reaches its handler's readBody as the stashed copy: either
+ * directly (the project routes use http.ts `readJsonBody`), or through the edit routes' stand-in (source-rev.ts
+ * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
+ * its schema accepts every body its tests send. Not yet here: bodies over the cap (assets, fonts, images, scratch
+ * images, the agent edit), and areas whose schema is stricter than the route's own reply, which need a decision per
+ * area (tickets.ts; recipes and drafts-location, whose routes answer an unknown value with their own sentence).
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
-  "project.saveDraftsLocation",
   "project.saveAgentProvider",
   "project.saveControls",
-  "project.saveRecipe",
   "project.saveWorkspace",
   "tokens.rename",
   "components.swap",
