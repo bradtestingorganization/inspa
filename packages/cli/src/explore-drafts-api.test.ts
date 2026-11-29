@@ -190,6 +190,51 @@ describe("explore-draft routes (FR-19)", () => {
     expect(existsSync(path.join(dir, "inspa/drafts/plans-b/B.tsx"))).toBe(false);
   });
 
+  it("picks one with a reason: the others stay on the ref, Rejected with theirs, and the pick's record lists every take", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    const r = await call("POST", "/api/explore-drafts/plans-b/pick", {
+      losers: ["plans-a", "plans-c"],
+      why: "clearest plan cards",
+      reasons: { "plans-a": ["too busy"], "plans-c": ["button too far down"] },
+    });
+    expect(r.status).toBe(200);
+    expect(findCommand("POST", "/api/explore-drafts/plans-b/pick")!.response.safeParse(r.body).success).toBe(true);
+    const rejected = r.body.rejected as Array<{ id: string; rejected: { pick: string; option: string; won: string; reasons: string[] } }>;
+    expect(rejected.map((d) => [d.id, d.rejected])).toEqual([
+      ["plans-a", { pick: "plans", option: "A", won: "B", reasons: ["too busy"] }],
+      ["plans-c", { pick: "plans", option: "C", won: "B", reasons: ["button too far down"] }],
+    ]);
+    const intent = r.body.intent as { status: string; takes: Array<{ letter: string; note?: string }> };
+    expect(intent.status).toBe("picked B");
+    expect(intent.takes.map((t) => [t.letter, t.note])).toEqual([
+      ["A", "rejected: too busy"],
+      ["B", "picked, clearest plan cards"],
+      ["C", "rejected: button too far down"],
+    ]);
+    const s = session.current()!;
+    expect(git(dir, "show", `${exploreRef(s.id)}:_picks/plans/intent.md`)).toMatch(/picked B/);
+    const listed = (await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string; rejected?: unknown }>;
+    expect(listed.map((d) => [d.id, Boolean(d.rejected)])).toEqual([
+      ["plans-a", true],
+      ["plans-b", false],
+      ["plans-c", true],
+    ]);
+    expect(status()).toBe("");
+    expect(s.checkpoints).toHaveLength(1);
+
+    const made = await call("POST", "/api/explore-drafts/plans-b/make-real");
+    expect(made.status).toBe(200);
+    const left = (await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string; rejected?: { reasons: string[] } }>;
+    expect(left.map((d) => [d.id, d.rejected?.reasons])).toEqual([
+      ["plans-a", ["too busy"]],
+      ["plans-c", ["button too far down"]],
+    ]);
+    expect(git(dir, "status", "--porcelain", "--untracked-files=all")).toMatch(/inspa\/drafts\/plans-b\/B\.tsx/);
+    expect(git(dir, "status", "--porcelain", "--untracked-files=all")).not.toMatch(/plans-[ac]/);
+    expect((await call("POST", "/api/explore-drafts/plans-b/pick", { losers: ["nope"] })).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts/plans-a/pick", { losers: "plans-c" })).status).toBe(400);
+  });
+
   it("refuses in plain sentences", async () => {
     expect((await call("GET", "/api/explore-drafts/nope")).status).toBe(404);
     expect((await call("DELETE", "/api/explore-drafts/nope")).status).toBe(404);

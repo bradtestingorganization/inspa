@@ -116,6 +116,35 @@ export const makeExploreDraftRealCommand = defineCommand({
   }),
 });
 
+export const pickExploreDraftCommand = defineCommand({
+  name: "canvas.pickExploreDraft",
+  group: "canvas",
+  method: "POST",
+  path: "/api/explore-drafts/:id/pick",
+  summary:
+    "Pick one explore draft over the others, with a reason. The others stay as explore drafts marked Rejected with their reasons; the pick's record lists every take.",
+  request: z.object({
+    losers: z.array(ExploreDraftIdSchema).max(MAX_EXPLORE_FILES),
+    /** The pick's name; the winner's without its take letter (`plans-b` → `plans`) when left out. */
+    name: ExploreDraftIdSchema.optional(),
+    why: z.string().max(500).optional(),
+    reasons: z.record(z.string(), z.array(z.string().max(300)).max(20)).optional(),
+    by: z.string().max(200).optional(),
+  }),
+  response: z.object({
+    ok: z.literal(true),
+    winner: ExploreDraftRecordSchema,
+    rejected: z.array(ExploreDraftRecordSchema),
+    /** The pick's intent record (core `IntentRecord`), kept beside the explore drafts. */
+    intent: z.object({
+      draft: z.string(),
+      status: z.string().optional(),
+      asked: z.string().optional(),
+      takes: z.array(z.object({ letter: z.string().regex(/^[A-Z]$/), summary: z.string(), shot: z.string().optional(), note: z.string().optional() })),
+    }),
+  }),
+});
+
 /** The explore draft commands, for `COMMANDS`. */
 export const exploreDraftsCommands = [
   listExploreDraftsCommand,
@@ -123,5 +152,6 @@ export const exploreDraftsCommands = [
   readExploreDraftCommand,
   deleteExploreDraftCommand,
   restoreExploreDraftCommand,
+  pickExploreDraftCommand,
   makeExploreDraftRealCommand,
 ];

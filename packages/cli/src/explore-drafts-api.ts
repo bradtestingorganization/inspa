@@ -8,6 +8,8 @@
  *   GET    /api/explore-drafts/<id>                  → { draft, files: { "A.tsx": "..." } }
  *   DELETE /api/explore-drafts/<id>                  → { ok, id }
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
+ *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
+ *                                                    → { ok, winner, rejected, intent }
  *   POST   /api/explore-drafts/<id>/make-real { to: "draft", name? } | { to: "route", take?, file?, route? }
  *                                                    → { ok, made: { id, to, name?, page?, files, step, cleared } }
  *
@@ -27,6 +29,8 @@ import {
   isDraftName,
   listExploreDrafts,
   makeExploreDraftReal,
+  pickExploreDraft,
+  type ExplorePickInput,
   readExploreDraft,
   restoreExploreDraft,
   type ExploreDraftInput,
@@ -139,6 +143,34 @@ export function parseMakeRealRequest(raw: unknown): MakeItRealTarget {
   return t;
 }
 
+/**
+ * The body of `POST /api/explore-drafts/<winner>/pick`, checked. The pick's name defaults to the winner's without its
+ * take (`plans-b` → `plans`).
+ */
+export function parsePickRequest(winner: string, raw: unknown): ExplorePickInput {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.losers) || o.losers.length > MAX_EXPLORE_FILES || !o.losers.every(isDraftName))
+    throw new BadRequest("losers must be a list of the other explore drafts");
+  const out: ExplorePickInput = { name: winner.replace(/-[a-z]$/, ""), winner, losers: o.losers as string[] };
+  if (o.name !== undefined) {
+    if (!isDraftName(o.name)) throw new BadRequest("name must be lower-case letters, digits and hyphens");
+    out.name = o.name;
+  }
+  if (o.why !== undefined) out.why = text(o.why, "why", 500);
+  if (o.by !== undefined) out.by = text(o.by, "by", 200);
+  if (o.reasons !== undefined) {
+    if (!o.reasons || typeof o.reasons !== "object" || Array.isArray(o.reasons)) throw new BadRequest("reasons must be an object of draft to reasons");
+    const reasons: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(o.reasons as Record<string, unknown>)) {
+      if (!Array.isArray(v) || v.length > 20) throw new BadRequest("each draft's reasons must be a list of at most 20");
+      reasons[k] = v.map((r, i) => text(r, `reason ${i + 1}`, 300));
+    }
+    out.reasons = reasons;
+  }
+  return out;
+}
+
 async function body(req: IncomingMessage): Promise<unknown> {
   const raw = await readBody(req);
   if (!raw.trim()) return undefined;
@@ -165,7 +197,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
     const [id, action, ...extra] = rest ? rest.split("/") : [];
     const method = req.method ?? "GET";
-    if (extra.length || (action !== undefined && action !== "restore" && action !== "make-real"))
+    if (extra.length || (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick"))
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 
     if (id === undefined) {
@@ -194,6 +226,12 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       const draft = await restoreExploreDraft(opts.root, (await session()).id, id);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
+    }
+    if (action === "pick") {
+      const input = parsePickRequest(id, await body(req));
+      const picked = await pickExploreDraft(opts.root, (await session()).id, input);
+      const { draft, status, asked, takes } = picked.intent;
+      return sendJson(res, 200, { ok: true, winner: picked.winner, rejected: picked.rejected, intent: { draft, status, asked, takes } });
     }
     const target = parseMakeRealRequest(await body(req));
     const s = await session();
