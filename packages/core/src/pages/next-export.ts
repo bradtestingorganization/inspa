@@ -88,6 +88,8 @@ export default async function inspaSnapshotConfig(phase, ctx) {
   delete config.rewrites;
   delete config.redirects;
   delete config.headers;
+  // With output: "export" a custom distDir is where the export lands; inspa reads it from out/.
+  delete config.distDir;
   return { ...config, ...overrides, images: { ...(config.images ?? {}), unoptimized: true } };
 }
 `;
