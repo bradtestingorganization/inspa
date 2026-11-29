@@ -172,7 +172,8 @@ describe("GET /api/decisions (#657)", () => {
       expect(typeof out.step).toBe("number");
       return out.step!;
     };
-    const first = await pickStep({ slug: "welcome", take: "B", why: "one clear action" });
+    // A step in the request is never taken: the link is the step the pick's own checkpoint became.
+    const first = await pickStep({ slug: "welcome", take: "B", why: "one clear action", step: 99 });
     // An edit made outside inspa: the pick records it as its own step first, so the pick's step is one further on.
     await write("src/App.tsx", "export function App() { return <main>edited by hand</main>; }\n");
     const second = await pickStep({ slug: "invoices", take: "B", why: "the tint reads from across the room" });
