@@ -476,10 +476,10 @@
  *                    half level. .v-heard (above) is the heard words, grey until settled; .v-chint carries
  *                    "Listening · Esc drops it".
  */
-.v-cmenu { width: 320px; transform-origin: bottom left; }
-.v-cmenu:is([data-starting-style], [data-ending-style]) { transform: translateY(4px) scale(0.97); }
-.v-cmenu .v-gh { padding: 6px 8px 2px; }
-.v-cmenu .v-gh:first-child { padding-top: 4px; }
+.v-cmenu.v-menu { width: 320px; transform-origin: bottom left; }
+.v-cmenu.v-menu:is([data-starting-style], [data-ending-style]) { transform: translateY(4px) scale(0.97); }
+.v-cmenu.v-menu .v-gh { padding: 6px 8px 2px; }
+.v-cmenu.v-menu .v-gh:first-child { padding-top: 4px; }
 .v-cmenu .v-li:hover { background: var(--fill-hover); }
 .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill); }
 .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-hover); }

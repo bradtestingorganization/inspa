@@ -755,12 +755,12 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
   const both = { "Neutral light": neutral, "dark (OS)": darkMedia, ".e-dark": eDark } as const;
 
   it("CM-3 menus: a 320 px .v-menu rising from the composer's bottom-left corner on the popover motion; 28 px rows", () => {
-    const m = rule(".v-cmenu");
+    const m = rule(".v-cmenu.v-menu");
     expect(decl(m, "width")).toBe("320px");
     expect(decl(m, "transform-origin")).toBe("bottom left");
     // menu.css owns the motion (transform and opacity in --dur-1, exit curve, reduced motion at once); the start and
     // end pose here adds a 4 px rise, so it still only moves transform and opacity.
-    const pose = rule(".v-cmenu:is([data-starting-style], [data-ending-style])");
+    const pose = rule(".v-cmenu.v-menu:is([data-starting-style], [data-ending-style])");
     expect(decl(pose, "transform")).toBe("translateY(4px) scale(0.97)");
     expect(pose.split(";").filter((d) => d.trim())).toHaveLength(1);
     expect(menuCss).toMatch(/\.v-menu \{ transition: transform var\(--dur-1\) var\(--ease-out\), opacity var\(--dur-1\) var\(--ease-out\); \}/);
@@ -768,8 +768,21 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
     // Rows are menu.css's --row (28 px): nothing here sets a one-line row's height.
     expect(light).toMatch(/--row: 28px;/);
     for (const [sel, body] of top) if (/^\.v-cmenu \.v-li(?:$|:)/.test(sel)) expect(decl(body, "height"), sel).toBeUndefined();
-    expect(decl(rule(".v-cmenu .v-gh"), "padding")).toBe("6px 8px 2px");
-    expect(decl(rule(".v-cmenu .v-gh:first-child"), "padding-top")).toBe("4px");
+    expect(decl(rule(".v-cmenu.v-menu .v-gh"), "padding")).toBe("6px 8px 2px");
+    expect(decl(rule(".v-cmenu.v-menu .v-gh:first-child"), "padding-top")).toBe("4px");
+    // Each outranks the menu.css rule it overrides, so width, origin, pose and head padding hold whichever sheet loads last.
+    const beats = (mine: string, theirs: string) => {
+      const [a, b] = [specificity(mine), specificity(theirs)];
+      return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    };
+    expect(menuCss).toContain(".v-menu:is([data-starting-style], [data-ending-style]) {");
+    expect(menuCss).toContain(".v-menu .v-gh { padding: 6px 8px 2px; }");
+    expect(beats(".v-cmenu.v-menu", ".v-menu")).toBeGreaterThan(0);
+    expect(beats(".v-cmenu.v-menu:is([data-starting-style], [data-ending-style])", ".v-menu:is([data-starting-style], [data-ending-style])")).toBeGreaterThan(
+      0,
+    );
+    expect(beats(".v-cmenu.v-menu .v-gh", ".v-menu .v-gh")).toBeGreaterThan(0);
+    expect(beats(".v-cmenu.v-menu .v-gh:first-child", ".v-menu .v-gh")).toBeGreaterThan(0);
   });
 
   it("CM-3a + menu: 14 px ink-2 icons, keys in mono on the right (.k2), MCP rows with a muted detail", () => {
