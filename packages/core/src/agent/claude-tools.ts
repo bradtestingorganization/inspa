@@ -8,12 +8,12 @@
  */
 import { resolve } from "node:path";
 import { isFigmaReadTool } from "../figma.js";
-import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "./guest-sandbox.js";
+import { GUEST_DISALLOWED_TOOLS, guestToolRefusal, type RunSandbox } from "@inspa/agents";
 import { WIDER_MARKER } from "./mode.js";
-import { isInside, resolveInside } from "./paths.js";
+import { isInside, resolveInside } from "@inspa/agents";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
 import type { AgentEvent, EditTask, WriteExpectation } from "./types.js";
-import { expectedWrite } from "./write-expect.js";
+import { expectedWrite } from "@inspa/agents";
 
 /** File tools the agent may use, all confined to `cwd`. */
 export const ALLOWED_TOOLS = ["Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS"] as const;

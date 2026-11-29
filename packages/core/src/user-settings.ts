@@ -15,7 +15,7 @@ import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
-import { ANTHROPIC_PROVIDER, parseAgentProvider, ProviderConfigError, type AgentProviderConfig } from "./agent/provider.js";
+import { ANTHROPIC_PROVIDER, parseAgentProvider, ProviderConfigError, type AgentProviderConfig } from "@inspa/agents";
 
 export const USER_SETTINGS_FILE = "settings.json";
 export const USER_SETTINGS_SCHEMA_VERSION = 1;

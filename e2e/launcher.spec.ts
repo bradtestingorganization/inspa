@@ -80,3 +80,30 @@ test("the launcher home opens a folder from the keyboard, and says why a folder 
   const health = (await (await fetch(new URL("/api/launcher/health", url))).json()) as { projects: Array<{ editorUrl: string }> };
   expect(health.projects.map((p) => new URL(p.editorUrl).origin)).toContain(new URL(page.url()).origin);
 });
+
+// #249: the theme a viewer pinned in Settings > Appearance (the per-browser `inspa:chrome-theme` key) holds on the
+// launcher too, from its first frame: launcher.html loads public/appearance-boot.js in its <head>, under its CSP.
+test("a pinned Dark theme paints the launcher dark from the first frame, on a light OS", async ({ page }) => {
+  const DARK_PAPER = "rgb(33, 31, 28)";
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() => {
+    localStorage.setItem("inspa:chrome-theme", "dark");
+    const w = window as unknown as { __bgFrames: string[] };
+    w.__bgFrames = [];
+    let n = 0;
+    const sample = () => {
+      if (document.body) w.__bgFrames.push(getComputedStyle(document.body).backgroundColor);
+      if (++n < 30) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  const blocked: string[] = [];
+  page.on("console", (m) => m.text().includes("Content Security Policy") && blocked.push(m.text()));
+  await page.goto(url);
+  await expect(page.getByTestId("launcher-open")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const frames = await page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames);
+  expect(frames.length).toBeGreaterThan(0);
+  expect(new Set(frames), "every frame is the dark --paper").toEqual(new Set([DARK_PAPER]));
+  expect(blocked, "the CSP blocks nothing").toEqual([]);
+});

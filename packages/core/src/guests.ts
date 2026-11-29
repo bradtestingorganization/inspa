@@ -27,7 +27,7 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import type { RunSandbox } from "./agent/guest-sandbox.js";
+import type { RunSandbox } from "@inspa/agents";
 import { resolveInsideRoot } from "./context.js";
 import type { AgentControls } from "./controls.js";
 
