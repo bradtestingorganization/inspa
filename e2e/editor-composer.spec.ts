@@ -65,6 +65,8 @@ test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keep
   const idle = await box(composer);
   expect(idle.height).toBe(48);
   expect(Math.round(900 - (idle.y + idle.height))).toBe(12);
+  // The hidden inspector (mounted with data-hidden) takes no room: centred on the whole canvas with no panel open.
+  expect(Math.abs(idle.x + idle.width / 2 - 720)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: info.outputPath("composer-idle-light.png") });
 
   await page.keyboard.press("ControlOrMeta+k");
@@ -144,4 +146,55 @@ test("suggestions show within 50 ms of a key, and the composer never sits under 
   await expect
     .poll(async () => (await box(page.getByTestId("composer"))).x)
     .toBeGreaterThanOrEqual((await box(page.getByTestId("editor-panel"))).x + (await box(page.getByTestId("editor-panel"))).width);
+});
+
+// Part 2 (#609): the @ list (CM-3c, CM-5) works with no agent wired, and Esc twice clears the draft (CM-1, Keys).
+for (const theme of ["light", "dark"] as const) {
+  test(`@ lists the screens and agents; a pick is a grey chip (${theme})`, async ({ page }, info) => {
+    await open(page, theme);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("Match @");
+    const menu = page.getByTestId("composer-mention-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByTestId("composer-mention-screen-s2")).toContainText("screen");
+    await expect(menu.getByTestId("composer-mention-agent-codex")).toContainText("agent");
+    await expect(page.getByTestId("composer-sugg")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`composer-mentions-${theme}.png`) });
+    await page.keyboard.type("inv");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("composer-chip-screen-s2")).toHaveText("@Invoices");
+    await expect(page.getByTestId("composer-input")).toHaveValue("Match ");
+    await expect(menu).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`composer-mention-chip-${theme}.png`) });
+    const words = (await page.getByTestId("composer-wrap").textContent()) ?? "";
+    expect(words).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the agent picker and the + menu; Connect another agent opens Settings › Connections (${theme})`, async ({ page }, info) => {
+    await open(page, theme);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByTestId("composer-plus").click();
+    const plus = page.getByTestId("composer-plus-menu");
+    await expect(plus.getByTestId("composer-plus-context")).toContainText("Add context from the project");
+    await expect(plus.getByTestId("composer-plus-connect-mcp")).toContainText("Connect an MCP tool…");
+    await page.screenshot({ path: info.outputPath(`composer-plus-menu-${theme}.png`) });
+    await page.getByTestId("composer-agent").click();
+    const menu = page.getByTestId("composer-agent-menu");
+    await expect(menu.locator('[role="menuitemradio"]')).toHaveText([/Claude Code/, /Codex/, /Cursor/, /All three/]);
+    await page.screenshot({ path: info.outputPath(`composer-agent-menu-${theme}.png`) });
+    await menu.getByTestId("composer-agent-connect").click();
+    await expect(page.getByTestId("editor-settings-connections")).toBeVisible();
+  });
+}
+
+test("Esc leaves with the draft kept, Esc again clears it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("A draft to drop");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to drop");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-input")).toHaveValue("");
 });
