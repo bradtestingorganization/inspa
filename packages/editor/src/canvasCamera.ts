@@ -120,9 +120,9 @@ interface PinchEvent extends Event {
 export interface PinchTarget {
   /** Zooms by `factor` about this point, in client px. */
   zoomBy: (factor: number, clientX: number, clientY: number) => void;
-  /** A pinch starting is input: stops a flight or an ease where it is. */
+  /** A pinch starting or changing is input: stops a flight or an ease where it is. */
   stop: () => void;
-  /** Eases back inside the soft bounds once the pinch has been still a moment. */
+  /** Eases back inside the soft bounds a moment after the pinch ends (never during one). */
   settleSoon: () => void;
 }
 
@@ -162,9 +162,11 @@ export function listenPinch(el: HTMLElement, target: PinchTarget): Pinch {
     e.preventDefault();
     const scale = e.scale;
     if (!finite(scale) || scale <= 0) return;
+    // Every change is input: it stops an ease back (or a flight) where it is. The soft bounds wait for gestureend,
+    // so fingers held still mid-pinch never start an ease the next change would fight ("Direct, no easing").
+    target.stop();
     if (!on) {
       // A change with no start seen (it began before the canvas listened): the pinch starts here.
-      target.stop();
       on = true;
       last = scale;
       return;
@@ -174,7 +176,6 @@ export function listenPinch(el: HTMLElement, target: PinchTarget): Pinch {
     if (factor === 1) return;
     const p = at(e);
     target.zoomBy(factor, p.x, p.y);
-    target.settleSoon();
   };
   const onEnd = (e: PinchEvent) => {
     e.preventDefault();

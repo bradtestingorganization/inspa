@@ -257,6 +257,46 @@ describe("a WebKit pinch (gesture events, SH-2)", () => {
     pinch.detach();
   });
 
+  it("never eases during a pinch: fingers held still past the wheel's wait, then on, zoom straight from where they were", () => {
+    const { view, el, pinch } = pinchSetup();
+    // Panned well past the soft bounds: an ease would pull the camera back.
+    view.getState().setCamera({ x: 9000, y: 0, zoom: 1 });
+    gesture(el, "gesturestart", { scale: 1, clientX: 0, clientY: 0 });
+    gesture(el, "gesturechange", { scale: 1.2, clientX: 0, clientY: 0 });
+    const held = view.getState().camera;
+    expect(boundCamera(held, CONTENT, W, H)).not.toEqual(held);
+    vi.advanceTimersByTime(WHEEL_IDLE_MS * 3);
+    frames(30);
+    expect(view.getState().camera).toBe(held);
+    gesture(el, "gesturechange", { scale: 1.5, clientX: 0, clientY: 0 });
+    const on = zoomAt(held, 1.5 / 1.2, 0, 0);
+    expect(view.getState().camera).toEqual(on);
+    vi.advanceTimersByTime(WHEEL_IDLE_MS * 3);
+    frames(30);
+    expect(view.getState().camera).toEqual(on);
+    // The ease back comes only once the pinch ends.
+    gesture(el, "gestureend", { scale: 1.5, clientX: 0, clientY: 0 });
+    vi.advanceTimersByTime(WHEEL_IDLE_MS);
+    frames();
+    const end = view.getState().camera;
+    expect(boundCamera(end, CONTENT, W, H)).toEqual(end);
+    pinch.detach();
+  });
+
+  it("a change stops an ease back already under way where it is", () => {
+    const { view, motion, el, pinch } = pinchSetup();
+    view.getState().setCamera({ x: 9000, y: 0, zoom: 1 });
+    motion.settle();
+    frames(3);
+    const mid = view.getState().camera;
+    expect(mid.x).toBeLessThan(9000);
+    // A change with no start seen (the pinch began before the canvas listened) still stops it.
+    gesture(el, "gesturechange", { scale: 1, clientX: 0, clientY: 0 });
+    frames();
+    expect(view.getState().camera).toBe(mid);
+    pinch.detach();
+  });
+
   it("does nothing once detached", () => {
     const { view, el, pinch } = pinchSetup();
     pinch.detach();
