@@ -33,8 +33,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parsePlan, PlanParseError, planVariants, type PlanRequest } from "../plan.js";
 import { FAKE_WIDER_HINT } from "./fake.js";
 import { WIDER_MARKER } from "./mode.js";
-import { isInside } from "./paths.js";
-import { isWellFormedUsage } from "./usage.js";
+import { isInside } from "@inspa/agents";
+import { isWellFormedUsage } from "@inspa/agents";
 import type { AgentAdapter, EditImage, EditTask, RunOptions } from "./types.js";
 
 /** What the stub transport does on this test's calls. */

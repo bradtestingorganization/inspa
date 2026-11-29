@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { getAgent } from "./agent/index.js";
 import type { AgentAdapter, AgentEvent, EditContext, EditResult } from "./agent/types.js";
 import { buildContext, toEditContext } from "./context.js";
-import { resolveInside } from "./agent/paths.js";
+import { resolveInside } from "@inspa/agents";
 
 /** `product/examples/ledgerly`, resolved from `packages/core/{src,dist}/`. */
 export const DEFAULT_DEMO_DIR = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));

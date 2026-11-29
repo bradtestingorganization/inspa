@@ -8,8 +8,8 @@
 import { posix, win32 } from "node:path";
 import { AGENT_NAMES } from "../agent/index.js";
 import { CURSOR_BINS } from "../agent/cursor.js";
-import { CURSOR_INSTALL_HINT } from "../agent/errors.js";
-import { providerEnv, providerFor, providerLabel, ProviderConfigError } from "../agent/provider.js";
+import { CURSOR_INSTALL_HINT } from "@inspa/agents";
+import { providerEnv, providerFor, providerLabel, ProviderConfigError } from "@inspa/agents";
 import { readAgentProvider, type ProviderSetting } from "../user-settings.js";
 import { SCREENSHOT_BROWSER_FIX, type BrowserStatus } from "../screenshot-browser.js";
 

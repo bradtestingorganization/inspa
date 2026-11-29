@@ -46,13 +46,13 @@ import { formatSourceLabel } from "../source.js";
 import { buildPlanPrompt, type PlanRequest } from "../plan.js";
 import { buildClaudePrompt } from "./claude.js";
 import { withoutFigmaMcp, type EditPromptOptions } from "./prompt.js";
-import { splitHeadline } from "./headline.js";
-import { isInside, resolveInside } from "./paths.js";
-import { CURSOR_INSTALL_HINT, withAgentErrors } from "./errors.js";
+import { splitHeadline } from "@inspa/agents";
+import { isInside, resolveInside } from "@inspa/agents";
+import { CURSOR_INSTALL_HINT, withAgentErrors } from "@inspa/agents";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, type ModeAttempt } from "./mode.js";
 import { throwIfAborted } from "./types.js";
-import { cursorUsage } from "./usage.js";
-import { assertKnownSandbox, guestEnv, guestToolRefusal, SandboxUnavailable, type RunSandbox } from "./guest-sandbox.js";
+import { cursorUsage } from "@inspa/agents";
+import { assertKnownSandbox, guestEnv, guestToolRefusal, SandboxUnavailable, type RunSandbox } from "@inspa/agents";
 import type { AgentAdapter, AgentEvent, EditResult, EditTask, RunOptions } from "./types.js";
 
 /** Binaries tried in order when `INSPA_CURSOR_BIN` is not set. */
