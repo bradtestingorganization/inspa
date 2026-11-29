@@ -1,0 +1,123 @@
+// The rail's panel store (#546, master doc › E08 Panels, PN-1 and PN-2): one panel open at a time, toggled by its
+// button or ⌘1 to ⌘6 and closed by `\`; Simple shows Pages, Library and Comments only and closes any other; the
+// panel frame's width is held to 220 to 400 and remembered per person, best effort.
+import { describe, expect, it } from "vitest";
+import { createViewStore } from "../view.js";
+import { panelKeyAction } from "./panelKeys.js";
+import { clampWidth, createPanelStore, loadWidth, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, panelLabel, panelsFor, PANELS, saveWidth, WIDTH_KEY } from "./store.js";
+
+function memory() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+}
+
+describe("the rail's panels (PN-1)", () => {
+  it("six, in rail order, on ⌘1 to ⌘6; Simple shows Pages, Library and Comments", () => {
+    expect(PANELS.map((p) => [p.label, p.key])).toEqual([
+      ["Screens", 1],
+      ["Layers", 2],
+      ["Library", 3],
+      ["Checks", 4],
+      ["Comments", 5],
+      ["Decisions", 6],
+    ]);
+    expect(panelsFor("pro")).toHaveLength(6);
+    expect(panelsFor("simple").map((p) => panelLabel(p, "simple"))).toEqual(["Pages", "Library", "Comments"]);
+  });
+
+  it("one open at a time: toggle opens, toggles shut, and switches", () => {
+    const view = createViewStore();
+    const s = createPanelStore(view, { storage: memory() });
+    expect(s.getState().open).toBeNull();
+    s.getState().toggle("screens");
+    expect(s.getState().open).toBe("screens");
+    s.getState().toggle("library");
+    expect(s.getState().open).toBe("library");
+    s.getState().toggle("library");
+    expect(s.getState().open).toBeNull();
+    s.getState().setOpen("checks");
+    s.getState().close();
+    expect(s.getState().open).toBeNull();
+  });
+
+  it("Simple never opens a panel it hides, and turning Simple closes one", () => {
+    const view = createViewStore({ depth: "pro" });
+    const s = createPanelStore(view, { storage: memory() });
+    s.getState().toggle("layers");
+    expect(s.getState().open).toBe("layers");
+    view.getState().setDepth("simple");
+    expect(s.getState().open).toBeNull();
+    s.getState().toggle("checks");
+    s.getState().setOpen("layers");
+    expect(s.getState().open).toBeNull();
+    s.getState().toggle("comments");
+    view.getState().setDepth("pro");
+    expect(s.getState().open).toBe("comments");
+  });
+});
+
+describe("the panel frame's width (PN-2)", () => {
+  it("264 by default, held to 220 to 400", () => {
+    expect(PANEL_WIDTH).toBe(264);
+    expect(clampWidth(100)).toBe(PANEL_MIN);
+    expect(clampWidth(999)).toBe(PANEL_MAX);
+    expect(clampWidth(300.4)).toBe(300);
+    expect(clampWidth(Number.NaN)).toBe(PANEL_WIDTH);
+  });
+
+  it("is remembered per person, and a bad or blocked storage starts at 264", () => {
+    const storage = memory();
+    const view = createViewStore();
+    const s = createPanelStore(view, { storage });
+    expect(s.getState().width).toBe(264);
+    s.getState().setWidth(480);
+    expect(s.getState().width).toBe(400);
+    expect(storage.m.get(WIDTH_KEY)).toBe("400");
+    expect(createPanelStore(view, { storage }).getState().width).toBe(400);
+
+    storage.m.set(WIDTH_KEY, "wide");
+    expect(loadWidth(storage)).toBe(264);
+    storage.m.set(WIDTH_KEY, "120");
+    expect(loadWidth(storage)).toBe(220);
+    const blocked = {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("QuotaExceeded");
+      },
+    };
+    expect(loadWidth(blocked)).toBe(264);
+    expect(() => saveWidth(300, blocked)).not.toThrow();
+    expect(loadWidth(null)).toBe(264);
+  });
+});
+
+describe("the rail's keys (SY-1)", () => {
+  const ev = (code: string, init: Partial<KeyboardEvent> = {}) =>
+    ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
+  const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
+
+  it("⌘1 to ⌘6 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
+    expect(panelKeyAction(ev("Digit1", { metaKey: true }), "pro", null)).toEqual({ toggle: "screens" });
+    expect(panelKeyAction(ev("Digit6", { ctrlKey: true }), "pro", null)).toEqual({ toggle: "decisions" });
+    expect(panelKeyAction(ev("Digit3", { metaKey: true, target: field }), "pro", "screens")).toEqual({ toggle: "library" });
+    expect(panelKeyAction(ev("Digit7", { metaKey: true }), "pro", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), "pro", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit1"), "pro", null)).toBeNull();
+  });
+
+  it("Simple ignores ⌘2, ⌘4 and ⌘6", () => {
+    expect(panelKeyAction(ev("Digit2", { metaKey: true }), "simple", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit4", { metaKey: true }), "simple", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit6", { metaKey: true }), "simple", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit5", { metaKey: true }), "simple", null)).toEqual({ toggle: "comments" });
+  });
+
+  it("\\ closes whichever is open, never while typing, and leaves ⌘\\ to the shell", () => {
+    expect(panelKeyAction(ev("Backslash"), "pro", "screens")).toEqual({ close: true });
+    expect(panelKeyAction(ev("Backslash"), "pro", null)).toBeNull();
+    expect(panelKeyAction(ev("Backslash", { target: field }), "pro", "screens")).toBeNull();
+    expect(panelKeyAction(ev("Backslash", { metaKey: true }), "pro", "screens")).toBeNull();
+  });
+});
