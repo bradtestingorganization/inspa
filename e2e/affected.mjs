@@ -14,7 +14,7 @@
 //   shared   globs that make every project run (App.tsx, helpers.ts, core, cli, the config, the lockfile ...)
 //   unitAll  globs that make the whole unit suite run instead of `vitest related`
 //   manual   project -> globs for what the name rule can't see (e.g. a spec that exercises a file whose name
-//            doesn't match the project)
+//            doesn't match the project); a key may be a project glob (`editor-*`: every editor spec, #514)
 // The project -> globs map is computed at selection time (#680), never stored: each project (one per
 // e2e/*.spec.ts, from e2e/projects.mjs, the same list playwright.config.ts uses; #544) gets its spec, plus every
 // non-test source file in packages/ui/src and apps/ whose kebab-cased name is the project name or starts with it
@@ -229,7 +229,13 @@ export function select(files, map = loadMap()) {
   if (productFiles.length) for (const p of map.always) add(p);
   for (const f of productFiles) {
     for (const [p, globs] of Object.entries(map.projects)) if (matches(globs, f)) add(p, f);
-    for (const [p, globs] of Object.entries(map.manual ?? {})) if (matches(globs, f)) add(p, f);
+    // A `manual` key may be a project glob (`editor-*`, #514): it names every project it matches, so a new spec needs
+    // no edit.
+    for (const [key, globs] of Object.entries(map.manual ?? {})) {
+      if (!matches(globs, f)) continue;
+      if (/[*?]/.test(key)) for (const p of names.filter((n) => globToRegExp(key).test(n))) add(p, f);
+      else add(key, f);
+    }
   }
   const projects = names.filter((p) => p in reasons);
   // Source files no project claims: only the always-run projects cover them. Listed in the PR comment.
@@ -259,7 +265,7 @@ export const CI_SKIP = ["perf"];
  * rename lists its old and its new path). Returns { all, shards, projects, summary }:
  *   all       run the whole suite (no --project), on all 4 shards. When a .github/ file changed (the CI itself), a
  *             shared file changed, a changed source file maps to no project (`unmapped`: only the always-run loop
- *             would cover it, e.g. packages/overlay, packages/protocol, packages/kit), nothing was selected, or the
+ *             would cover it, e.g. packages/overlay, packages/protocol), nothing was selected, or the
  *             selection is half the suite or more (one big project then beats 70 small ones, see oneProjectRun).
  *   shards    how many of the 4 shards run tests: 1 per CI_PER_SHARD selected projects; the others pass at once.
  *             0 when no product file changed (only tools/, .claude/ or a root *.md: `select` drops those, and no

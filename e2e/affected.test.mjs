@@ -77,7 +77,11 @@ group("e2e/affected.mjs", () => {
   it("maps every Playwright project, and every manual glob names a real file", () => {
     const map = loadMap();
     expect(Object.keys(map.projects)).toEqual(configProjects().map((p) => p.name));
-    for (const p of [...map.always, ...Object.keys(map.manual)]) expect(Object.keys(map.projects)).toContain(p);
+    for (const p of [...map.always, ...Object.keys(map.manual)]) {
+      // A glob key (`editor-*`, #514) names at least one project; a plain key is one.
+      if (/[*?]/.test(p)) expect(Object.keys(map.projects).some((n) => globToRegExp(p).test(n)), p).toBe(true);
+      else expect(Object.keys(map.projects)).toContain(p);
+    }
     for (const globs of Object.values(map.manual)) for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
   });
 
@@ -202,6 +206,32 @@ group("e2e/affected.mjs", () => {
       const plan = ciPlan([f]);
       expect(plan.all, f).toBe(false);
       expect(plan.projects, f).toEqual(expect.arrayContaining(["editor-islands", "editor-shell"]));
+    }
+  });
+
+  it("ci plan: an @inspa/kit change runs every editor-* spec, not the whole suite; its shared sheets run it all (#514)", () => {
+    // Computed, not listed: a new editor-* spec is selected with no edit to affected.json.
+    const editorSpecs = configProjects()
+      .map((p) => p.name)
+      .filter((n) => n.startsWith("editor-"));
+    expect(editorSpecs).toEqual(expect.arrayContaining(["editor-shell", "editor-islands", "editor-lod", "editor-navigator", "editor-theme"]));
+    for (const f of ["packages/kit/runs.css", "packages/kit/islands.css", "packages/kit/motion.js", "packages/kit/reorder.d.ts"]) {
+      const sel = select([f]);
+      expect(sel.all, f).toBe(false);
+      expect(sel.unmapped, f).toEqual([]);
+      expect(sel.projects.sort(), f).toEqual(["edit-loop", "full-loop", ...editorSpecs].sort());
+      const plan = ciPlan([f]);
+      expect(plan.all, f).toBe(false);
+      expect(plan.shards, f).toBeLessThan(CI_SHARDS);
+      expect(plan.projects, f).toEqual(expect.arrayContaining(editorSpecs));
+    }
+    // The fidelity layer also runs its own spec.
+    expect(select(["packages/kit/fidelity.js"]).projects).toEqual(expect.arrayContaining(["fidelity", ...editorSpecs]));
+    // The old shell and the overlay import these (packages/ui/src/tokens.css, canvas-kit.css, overlay/src/kit-css.ts),
+    // and kit's exports resolve them all: every spec.
+    for (const f of ["packages/kit/tokens.css", "packages/kit/fonts.css", "packages/kit/canvas.css", "packages/kit/package.json"]) {
+      expect(select([f]).all, f).toBe(true);
+      expect(ciPlan([f]).all, f).toBe(true);
     }
   });
 
