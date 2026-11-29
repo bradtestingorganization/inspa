@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { ToggleGroup } from "../kit/ToggleGroup.js";
 import { depthFlags, depthStore, type Depth, type DepthFlags, type DepthStore } from "./depth.js";
+import { fileDepth, shipsCodeStore, type FileDepth, type ShipsCodeStore } from "./fileDepth.js";
 
 /** The depth to show now; re-renders when the person switches. */
 export function useDepth(store: DepthStore = depthStore): Depth {
@@ -10,6 +11,20 @@ export function useDepth(store: DepthStore = depthStore): Depth {
 /** What the current depth shows (`depthFlags`). */
 export function useDepthFlags(store: DepthStore = depthStore): Readonly<DepthFlags> {
   return depthFlags(useDepth(store));
+}
+
+/** The person's "I ship code" setting; re-renders when it changes. */
+export function useShipsCode(ships: ShipsCodeStore = shipsCodeStore): boolean {
+  return useSyncExternalStore(ships.subscribe, ships.get, ships.get);
+}
+
+/**
+ * The open file's depth from facts (#722; Decisions › "Files, not modes"): linked to a repo (the classic shell's
+ * project is a repo file when it has a component library, `useProjectDepth`) plus the person's "I ship code".
+ */
+export function useFileDepth(store: DepthStore = depthStore, ships: ShipsCodeStore = shipsCodeStore): FileDepth {
+  const repoLinked = useDepth(store) === "pro";
+  return fileDepth({ repoLinked, shipsCode: useShipsCode(ships) });
 }
 
 type ShowFlag = { [K in keyof DepthFlags]: DepthFlags[K] extends boolean ? K : never }[keyof DepthFlags];

@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEPTH_KEY, createDepthStore } from "./depth.js";
-import { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepthFlags } from "./DepthSwitch.js";
+import { DEPTH_KEY, createDepthStore, projectDepth } from "./depth.js";
+import { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepthFlags, useFileDepth } from "./DepthSwitch.js";
+import { createShipsCodeStore } from "./fileDepth.js";
 
 function memory() {
   const m = new Map<string, string>();
@@ -65,5 +66,28 @@ describe("DepthSwitch", () => {
     render(<DepthSwitch store={store} />);
     act(() => store.setProjectDefault("simple"));
     expect(screen.getByRole("button", { name: "Simple" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+function FileDepthOf({ store, ships }: { store: ReturnType<typeof createDepthStore>; ships: ReturnType<typeof createShipsCodeStore> }) {
+  return <span data-testid="file-depth">{useFileDepth(store, ships)}</span>;
+}
+
+describe("useFileDepth (#722: depth from facts, Decisions › Files, not modes)", () => {
+  afterEach(cleanup);
+
+  it("a project with no library is a draft; a repo file is repo; I ship code makes it repo+code, only on a repo file", () => {
+    const store = createDepthStore(memory());
+    const ships = createShipsCodeStore(memory());
+    render(<FileDepthOf store={store} ships={ships} />);
+    const shown = () => screen.getByTestId("file-depth").textContent;
+    act(() => store.setProjectDefault(projectDepth({ componentLibrary: false })));
+    expect(shown()).toBe("draft");
+    act(() => ships.set(true));
+    expect(shown()).toBe("draft"); // a draft has no code: "I ship code" adds nothing
+    act(() => store.setProjectDefault(projectDepth({ componentLibrary: true })));
+    expect(shown()).toBe("repo+code");
+    act(() => ships.set(false));
+    expect(shown()).toBe("repo");
   });
 });

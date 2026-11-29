@@ -4,7 +4,7 @@ export { BLANK_DRAFTS_API, DRAFT_CODEGEN_UNREACHABLE, httpDraftCodegen } from ".
 export type { HttpDraftCodegenResult } from "./draftCodegen.js";
 export { draftImportNotice, draftImportText, readDraftImports } from "./draftImports.js";
 export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
-export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags } from "./DepthSwitch.js";
+export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags, useFileDepth, useShipsCode } from "./DepthSwitch.js";
 export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
 export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";
 export { EXPLORE_API_PATH, exploreApi } from "./explore-api.js";
