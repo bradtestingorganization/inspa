@@ -29,6 +29,35 @@
  *                   beat (.v-thumb--draft, kept as drafts), .why the reason in the designer's words, .m the screen
  *                   or component and .step the link to its step; .v-dec--sel when selected
  *
+ * Panel bodies (#522, E08 PN-3 to PN-9; E05 FR-14 Flows), on the same rows (.v-li, .v-gh) and buttons (.v-tb):
+ *   .v-flow         PN-3 a flow in Screens: its .v-li (a .v-tw, the name, .r the step count) then .v-li--step rows,
+ *                   indented 30 px, each with a .v-step number (muted mono). .v-flow--on is the picked flow: its steps
+ *                   take ink number badges. Drafts and Explore are plain .v-gh groups; a .v-gh's .r can be a button
+ *                   ("+ New"). On the canvas, the editor marks frames outside the picked flow .v-flow-dim (or
+ *                   [data-flow-dim]): 30% at once, nothing moves; .v-stepn is the 20 px ink number on a frame's corner
+ *   .v-li--cond     PN-4 a conditional part in Layers: the name (i) in italics, muted, its glyph at half strength,
+ *                   the condition in .r ("when empty"). Quoted text rows are menu.css's .q. .v-lock is the lock glyph
+ *                   (24 px to hit, at the row's end): hidden until the row is hovered or holds focus, always shown
+ *                   when on (.v-lock--on or aria-pressed="true")
+ *   .v-lib          PN-5 Library › Components: a two-column grid of .v-libc cards (8 px radius on --raised): .pv a
+ *                   34 px live preview on app white with a hairline, b the name, small the muted folder or variants.
+ *                   Lifted while dragged (.v-libc--lift or reorder's [data-lifted]): sh-2, @inspa/kit/reorder's look
+ *   .v-tok          PN-6 Library › Tokens, a colour row: .n the mono name, two 28 px swatches (i, light then dark;
+ *                   the editor sets each swatch's colour as --v-c), .v the uses on the right
+ *   .v-sp           a spacing row: .n the name, i a --measure bar at 50% whose width is the value (--v-w), .v the px
+ *   .v-assets       PN-7 Library › Assets: a three-column grid of 56 px image tiles (img or a background, on app
+ *                   white); .v-icons a six-column row of the icon library's .v-ib glyphs on --raised.
+ *                   .v-list--drop (or [data-drop-over] on the .v-list): a dashed --sel ring while files are dragged
+ *                   over the panel (not surfaces.css's .v-drop, the overlay drawn on a frame)
+ *   .v-chk          PN-8 a 32 px Checks row: a severity glyph (.v-sev, --err danger, --warn; or a .v-sw swatch, a
+ *                   .v-thumb, a .v-av), .t the text (code in mono; .m a muted second line), then a .v-tb--sm Fix.
+ *                   Groups are .v-gh (Off-token, Contrast, Suggestions); .r--ok is a passing group's "all AA"
+ *   .v-thr          PN-9 a Comments thread: .t the head (.v-thr-pin the pin number, b who, .on muted "on StatusPill",
+ *                   .r the age), p two lines of text, .m the screen and reply count; .v-thr--on the open one (fill).
+ *                   .v-thr--prop is a Proposed run (a reviewer's agent request, PP-7): a hairline ring and .a holding
+ *                   Run it (.v-tb--primary) and Decline (.v-tb). .v-thr-pin--agent is the agent's pin (the spark)
+ *   .v-tb--sm       a 24 px .v-tb for buttons inside rows (Fix, Add, Run it, Decline, Fix all)
+ *
  * Markup, e.g. the Screens panel (the editor places the dock 12 px from the left and 64 px from the top, and gives an
  * open dock its height; closed, the rail is as tall as its buttons):
  *   <nav class="v-dock" aria-label="Panels">
@@ -62,7 +91,7 @@
  */
 
 /* Buttons: no chrome of their own. Zero specificity, so every rule below wins. */
-:where(button, a):where(.v-filter, .v-tw, .v-dec, .v-pan-edge) {
+:where(button, a):where(.v-filter, .v-tw, .v-dec, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr, .v-tok, .v-sp) {
   appearance: none;
   box-sizing: border-box;
   margin: 0;
@@ -298,8 +327,224 @@ button.v-tw::before { content: ""; position: absolute; inset: 0 -7px; }
 :is(button, a, [role="option"]).v-dec:active:not(.v-dec--sel) { background: var(--fill-on); }
 .v-dec:focus-visible { box-shadow: var(--focus-ring-inset); }
 
+/* A small text button inside a row (Fix, Add, Run it, Decline, Fix all): shell.css's .v-tb at 24 px. */
+.v-tb--sm { height: var(--control-sm); padding: 0 8px; border-radius: 6px; font-size: var(--fs-small); }
+.v-pan .v-tb:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* PN-3: Screens with Flows (FR-14) */
+.v-gh :is(button, a).r { appearance: none; position: relative; margin-left: auto; padding: 0 4px; border: 0; border-radius: var(--r-1); background: none; color: var(--ink-2); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
+/* 14 px drawn, 24 px to hit. */
+.v-gh :is(button, a).r::before { content: ""; position: absolute; inset: -5px 0; }
+.v-gh :is(button, a).r:hover { background: var(--fill-hover); color: var(--ink); }
+.v-gh :is(button, a).r:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-flow { display: flex; flex: none; flex-direction: column; }
+.v-li--step { padding-left: 30px; }
+.v-step {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-label) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.v-flow--on .v-step { padding: 0 4px; border-radius: var(--r-pill); background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
+.v-flow-dim, [data-flow-dim] { opacity: 0.3; }
+.v-stepn {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-label) / 20px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* PN-4: Layers, the parts .v-tree and .v-kind leave out */
+.v-li--cond { color: var(--muted); }
+.v-li--cond > i { font-style: italic; }
+.v-li--cond .v-kind { opacity: 0.5; }
+.v-lock {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  border-radius: var(--r-1);
+  color: var(--muted);
+  opacity: 0;
+}
+/* 16 px drawn, 24 px to hit. */
+.v-lock::before { content: ""; position: absolute; inset: -4px; }
+.v-lock svg { display: block; width: 11px; height: 11px; }
+.v-li .r + .v-lock { margin-left: 4px; }
+.v-li:is(:hover, :focus-within, [data-highlighted]) .v-lock,
+.v-lock:is(.v-lock--on, [aria-pressed="true"]) { opacity: 1; }
+.v-lock:is(.v-lock--on, [aria-pressed="true"]) { color: var(--ink); }
+button.v-lock:hover { color: var(--ink); }
+.v-lock:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* PN-5: Library › Components */
+.v-lib { display: grid; flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 8px; }
+.v-libc {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: var(--r-3);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 11.5px;
+  line-height: var(--lh-label);
+  outline: none;
+}
+.v-libc .pv {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.v-libc b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.v-libc small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10.5px; }
+:is(button, a, [draggable="true"]).v-libc { cursor: grab; }
+:is(button, a, [draggable="true"]).v-libc:hover { background: var(--fill-hover); }
+:is(button, a, [draggable="true"]).v-libc:active { background: var(--fill-on); }
+.v-libc:focus-visible { box-shadow: var(--focus-ring); }
+.v-libc:is(.v-libc--lift, [data-lifted]) { position: relative; z-index: 1; box-shadow: var(--sh-2); cursor: grabbing; }
+
+/* PN-6: Library › Tokens */
+.v-tok,
+.v-sp { box-sizing: border-box; display: grid; flex: none; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; }
+.v-tok { grid-template-columns: 110px 28px 28px minmax(0, 1fr); min-height: 24px; padding: 3px 14px; }
+.v-sp { grid-template-columns: 70px minmax(0, 1fr) 30px; gap: 8px; min-height: 20px; padding: 2px 14px; }
+.v-tok .n,
+.v-sp .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font: var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono); }
+.v-sp .n { font-size: 10.5px; }
+.v-tok .v,
+.v-sp .v { color: var(--muted); font: var(--fw-regular) 10.5px / var(--lh-label) var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.v-tok i { display: block; width: 28px; height: 18px; border-radius: 4px; background: var(--v-c, var(--white)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent); }
+.v-sp i { display: block; width: var(--v-w, 0); max-width: 100%; height: 8px; border-radius: 2px; background: var(--measure); opacity: 0.5; }
+:is(button, a, [role="option"]):is(.v-tok, .v-sp):hover { background: var(--fill-hover); }
+:is(.v-tok, .v-sp):focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+
+/* PN-7: Library › Assets */
+.v-assets { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 8px; }
+.v-assets > * {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 56px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line);
+  object-fit: cover;
+}
+.v-assets > :focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-icons { display: grid; flex: none; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 0 8px; color: var(--ink-2); }
+.v-icons .v-ib { width: auto; background: var(--raised); }
+.v-icons .v-ib:hover { background: var(--fill-hover); }
+.v-icons .v-ib:active { background: var(--fill-on); }
+.v-list:is(.v-list--drop, [data-drop-over]) { border-radius: var(--r-3); background: var(--sel-soft); outline: 1.5px dashed var(--sel); outline-offset: -4px; }
+
+/* PN-8: Checks */
+.v-chk {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 0 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: var(--fs-small);
+  line-height: 16px;
+  outline: none;
+}
+.v-chk .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.v-chk code { color: var(--ink); font: var(--fw-regular) 11.5px / 16px var(--mono); }
+.v-chk .m { display: block; color: var(--muted); font-size: var(--fs-label); line-height: var(--lh-label); }
+.v-chk > .v-tb { margin-left: auto; }
+.v-chk > :is(.v-sw, .v-thumb, .v-av, .v-sev) { flex: none; }
+.v-chk .v-av { width: 18px; height: 18px; box-shadow: none; }
+.v-sev { display: block; flex: none; width: 14px; height: 14px; color: var(--muted); }
+.v-sev--err { color: var(--danger); }
+.v-sev--warn { color: var(--warn); }
+.v-gh .r--ok { color: var(--ok); }
+.v-gh .r--err { color: var(--danger); }
+:is(button, a, [role="option"]).v-chk:hover,
+.v-chk[data-highlighted] { background: var(--fill-hover); }
+:is(button, a, [role="option"]).v-chk:active { background: var(--fill-on); }
+.v-chk:focus-visible { box-shadow: var(--focus-ring-inset); }
+
+/* PN-9: Comments */
+.v-thr {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-3);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  line-height: 16px;
+  outline: none;
+}
+.v-thr + .v-thr { margin-top: 2px; }
+.v-thr .t { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); }
+.v-thr .t b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.v-thr .t .on { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.v-thr .t .r { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.v-thr p { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.v-thr .m { color: var(--muted); font-size: var(--fs-label); line-height: var(--lh-label); }
+.v-thr .a { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.v-thr--on { background: var(--fill); }
+.v-thr--prop { box-shadow: inset 0 0 0 1px var(--line); }
+:is(button, a, [role="option"]).v-thr:not(.v-thr--on):hover { background: var(--fill-hover); }
+:is(button, a, [role="option"]).v-thr:not(.v-thr--on):active { background: var(--fill-on); }
+.v-thr:focus-visible { box-shadow: var(--focus-ring-inset); }
+.v-thr-pin {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px 10px 10px 3px;
+  background: var(--note);
+  color: var(--on-note);
+  font: var(--fw-bold) 10px / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.v-thr-pin--agent { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
+
 /* Disabled: dimmed, no hover or press. */
-:is(.v-filter, .v-tw, .v-dec, .v-pan-edge):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+:is(.v-filter, .v-tw, .v-dec, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
 /* Open and close: the pose the panel slides from and back to. */
 .v-pan:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: translateX(-8px); }

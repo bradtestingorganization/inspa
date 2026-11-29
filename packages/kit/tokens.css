@@ -86,6 +86,16 @@
   --on-person-2: #ffffff;
   --on-person-3: #ffffff;
   --on-person-4: #ffffff;
+  /* The code block (#520, E09 IN-12 Code tab): dark in both themes, so the syntax colours are one set. The ground is
+     the light theme's ink; dark sinks it to the canvas step and gives it a --line edge, since ink on dark paper would
+     vanish. Every text colour is at least 4.9:1 on both grounds (inspector.test.ts checks each). */
+  --code-bg: #1c1b18;
+  --code-line: #1c1b18;
+  --code-ink: #e9e6dc;
+  --code-comment: #8f8a7c;
+  --code-hl: #9fb4ff;
+  --code-add: #7bd88f;
+  --code-del: #f0a6d4;
   /* The scrim under a sheet (master doc › E00 editor.css .e-scrim): warm ink at 20%, the same in both themes. */
   --scrim: rgba(28, 27, 24, 0.2);
 
@@ -239,6 +249,14 @@
     --warn-text: #e8a93f;
     --note-text: #fb923c;
     --live-text: #34d399;
+    /* The code block stays dark (#520): it sinks to the canvas step and takes a hairline; its text is unchanged. */
+    --code-bg: #141311;
+    --code-line: #36342f;
+    --code-ink: #e9e6dc;
+    --code-comment: #8f8a7c;
+    --code-hl: #9fb4ff;
+    --code-add: #7bd88f;
+    --code-del: #f0a6d4;
     /* Depth without shadows: shadows stay, but a 1 px line (--line) does the work they did on paper. */
     --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
     --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);

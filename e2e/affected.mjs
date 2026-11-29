@@ -276,7 +276,7 @@ export const CI_SKIP = ["perf"];
  *             0 when no product file changed (only tools/, .claude/ or a root *.md: `select` drops those, and no
  *             e2e spec can see them).
  *   projects  the selected project names, without CI_SKIP (`--project` arguments for the shards).
- * main still runs every spec on every push (main-e2e.yml).
+ * main still runs every spec every 2 hours (main-e2e.yml).
  */
 export function ciPlan(files, map = loadMap()) {
   const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
