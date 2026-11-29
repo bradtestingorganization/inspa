@@ -1,0 +1,130 @@
+/*
+ * inspa menus and lists (#418, #313): the shared menu and list-row primitives of the v2 editor, from the master doc's
+ * project/editor2.css (Canvas screens › E04 Frames draws the state menu, FR-3; the composer's suggestions CM-11, the
+ * rail's panels E08 and the surfaces E12 reuse the same rows). This file owns .v-menu, .v-li, .v-gh and .v-sep; other
+ * kit files add only what is theirs on top (e.g. a panel's row height).
+ *
+ *   .v-menu         a menu: 248 px, 4 px padding, 8 px radius, sh-3, on the floating ground. .v-menu--wide is the
+ *                   state menu's 290 px (E04).
+ *   .v-gh           a group header in a menu or list: 11 px semibold muted ("From fixtures", "Pinned"); .r a detail on
+ *                   the right
+ *   .v-li           a 28 px row: a label, then .r a muted mono detail on the right, or .k2 a shortcut slot (put the
+ *                   kbd keys in it); .q a muted italic aside. A row with a thumbnail (.v-tn) is 38 px.
+ *     .v-li--on       the current one (the state the frame shows): the fill and semibold
+ *     .v-li--sel      the selected one (blue means selected): sel-soft with a sel hairline
+ *     .v-li--dim      a row that is there but not live: muted text
+ *   .v-tn           a state's 44 x 30 thumbnail on app white with a line-strong ring; .v-tn--loading on the fill, while
+ *                   it is drawn; .v-tn--err a danger ring, the state that fails
+ *   .v-sep          a 1 px divider between groups
+ *
+ * Markup for the state menu, e.g. with Base UI's Menu (Popup, Group, GroupLabel, Item, Separator):
+ *   <div class="v-menu v-menu--wide" role="menu">
+ *     <div role="group"><span class="v-gh">From fixtures</span>
+ *       <div class="v-li v-li--on" role="menuitemradio" aria-checked="true"><span class="v-tn"></span>Data
+ *         <span class="r">invoices.json</span></div> ...</div>
+ *     <div class="v-sep" role="separator"></div>
+ *     <div class="v-li" role="menuitem">Spread states<span class="k2"><kbd>⇧S</kbd></span></div></div>
+ *
+ * States: a row's hover and press change the fill in the same frame (never animated); Base UI's keyboard highlight
+ * ([data-highlighted]) is the hover fill; keyboard focus is the kit's inset focus ring (--focus-ring-inset, #359),
+ * drawn inside the row so a neighbour never covers it. Disabled dims to 0.45.
+ *
+ * Motion (docs/polish.md, "Menus, popovers"): a menu scales .97 to 1 and fades from its trigger's corner in 80 ms
+ * (--dur-1) ease-out, and leaves on the exit curve in the same 80 ms (polish.md's 60 ms has no token; --dur-1 is the
+ * nearest). Base UI sets [data-starting-style] and [data-ending-style] on its Popup and --transform-origin on it. Only
+ * transform and opacity move, inside prefers-reduced-motion: no-preference; reduced motion opens and closes at once.
+ * "A second menu while one is open: no animation" is the editor's call (it mounts the second without the start pose).
+ *
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css; .e-dark from @inspa/kit/tokens-dark.css): load them
+ * first. Thumbnails are the user's app, so they keep --white in both themes.
+ *
+ * Deviation from editor2.css, deliberate (#418): the menu's ground is --float, not --paper. They are the same in light;
+ * in dark --float is one step lighter (--raised), DS-Dark's "Lighter is closer" for menus (#297).
+ */
+
+/* The menu */
+.v-menu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 248px;
+  padding: var(--pad-popover);
+  border-radius: var(--r-3);
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font: var(--fw-regular) 12.5px / var(--lh-ui) var(--sans);
+  transform-origin: var(--transform-origin, top left);
+}
+.v-menu--wide { width: 290px; }
+.v-menu:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
+
+/* Group headers */
+.v-gh {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 4px;
+  color: var(--muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+}
+.v-gh .r { margin-left: auto; font-weight: var(--fw-medium); }
+.v-menu .v-gh { padding: 6px 8px 2px; }
+
+/* Rows */
+.v-li {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: var(--row);
+  margin: 0 6px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+  outline: none;
+}
+.v-menu .v-li { margin: 0; }
+.v-li:has(> .v-tn) { height: 38px; }
+.v-li .r { margin-left: auto; font: var(--fw-regular) 10.5px var(--mono); color: var(--muted); }
+.v-li .q { color: var(--muted); font-style: italic; }
+.v-li .k2 { display: inline-flex; gap: 3px; margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) var(--mono); }
+.v-li--on { background: var(--fill); font-weight: var(--fw-semibold); }
+.v-li--sel { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); font-weight: var(--fw-semibold); }
+.v-li--dim { color: var(--muted); }
+:is(button, a, [role^="menuitem"], [role="option"]).v-li:hover,
+.v-li[data-highlighted] { background: var(--fill-hover); }
+:is(button, a, [role^="menuitem"], [role="option"]).v-li:active { background: var(--fill-on); }
+.v-li:focus-visible { box-shadow: var(--focus-ring-inset); }
+.v-li:is(:disabled, [aria-disabled="true"], [data-disabled]) { opacity: 0.45; pointer-events: none; }
+/* A real <button> row loses the browser's chrome. */
+button.v-li { width: auto; border: 0; font-family: inherit; text-align: left; }
+.v-menu button.v-li { width: 100%; }
+
+/* State thumbnails */
+.v-tn {
+  flex: none;
+  width: 44px;
+  height: 30px;
+  border-radius: var(--r-1);
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.v-tn--loading { background: var(--fill); }
+.v-tn--err { box-shadow: inset 0 0 0 1.5px var(--danger); }
+
+/* Separators */
+.v-sep { flex: none; height: 1px; margin: 4px 6px; border: 0; background: var(--line); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .v-menu { transition: transform var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out); }
+  .v-menu[data-ending-style] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit); }
+}
