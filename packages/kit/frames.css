@@ -14,7 +14,7 @@
  *                   svg alone, with an aria-label. svgs are 11 px.
  *     .v-chip--on, [aria-expanded="true"], [data-popup-open]   its menu is open, or it is the one selected: a 1.5 px
  *                   ink ring (Base UI's Menu.Trigger sets aria-expanded and data-popup-open itself)
- *     .v-chip--draft  FR-9, "Draft": hatched fill and paper
+ *     .v-chip--draft  FR-9, "Draft": hatched --hatch and paper (--hatch is --fill in light, --fill-on in dark, #518)
  *     .v-chip--pin    FR-10, "Pinned": note text on the soft note fill
  *     .v-chip--err    FR-8, "Crashed": danger text on the soft danger fill
  *     .v-chip--explore  FR-19 (#459), "Explore": an explore draft, kept on refs/inspa/explore/<session> outside the
@@ -132,7 +132,8 @@
 .v-chip:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
 /* Status chips: a draft (FR-9), a pinned state (FR-10), a frame that can't render (FR-8) */
-.v-chip--draft { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); }
+/* The draft's hatch: --hatch is the doc's --fill in light; in dark --fill on paper is 1.1:1, so it takes --fill-on (#518). */
+.v-chip--draft { background: repeating-linear-gradient(135deg, var(--hatch) 0 4px, var(--paper) 4px 8px); }
 .v-chip--pin {
   background: linear-gradient(var(--note-soft), var(--note-soft)), color-mix(in srgb, var(--paper) 78%, transparent);
   box-shadow: none;

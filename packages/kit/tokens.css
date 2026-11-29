@@ -35,6 +35,9 @@
   --fill: #eeeeee;
   --fill-hover: #e5e5e5;
   --fill-on: #dadada;
+  /* A hatch's second stripe, over --paper (#518: the Draft chip, FR-9). --fill in light, as the master doc draws it;
+     dark takes --fill-on, so the stripes still read (1.5:1 on dark paper, where --fill is 1.1:1). */
+  --hatch: var(--fill);
   /* The floating ground (#297): menus, selects, popovers, dialogs and the paper toast. Paper in light; in dark one
      step lighter than the panel under it (DS-Dark › Depth without shadows: "Lighter is closer"). */
   --float: var(--paper);
@@ -177,6 +180,11 @@
   --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
   --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
+  /* The app frame (FR-1, #518; E04, project/editor2.css .v-frame): a contact shadow and a soft drop, from --ink.
+     --sh-frame-drop is the drop alone, for the selected and hovered frames, whose ring takes the contact layer's place
+     with the drop still under it. Dark has no drop: a 1 px line, as --sh-1. */
+  --sh-frame: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent), 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
+  --sh-frame-drop: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
   /* Focus (#295; DS-Components "Focus is the two-tone ring: 1 px paper, 2 px blue"): a 1 px band of --paper that
      parts the ring from the control, then 2 px of --sel (3 px out in all). The inset form draws inside the box for
      controls in tight rows: 2 px of --sel at the edge, then 1 px of --paper inside it. Dark lifts --sel and --paper on
@@ -290,6 +298,12 @@
     --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
     --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
     --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
+    /* The app frame (#518): the master doc has no dark variant. The frame is already the brightest thing on screen,
+       so its depth is the 1 px line of --sh-1, and the "drop" under a selected or hovered ring is that same line. */
+    --sh-frame: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    --sh-frame-drop: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    /* The hatch's second colour (#518): --fill on dark --paper is 1.1:1 and the Draft chip reads as a plain one. */
+    --hatch: var(--fill-on);
     color-scheme: dark;
   }
 }
