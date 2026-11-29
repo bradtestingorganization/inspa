@@ -9,6 +9,17 @@ import { parseIntent, formatIntent, readIntent } from "./draft-intent.js";
 import { recordDraftAsked, recordDraftPick } from "./draft-record.js";
 import { createExploreDraft, writePickIntent } from "./explore-drafts.js";
 
+type Timed = { result: Awaited<ReturnType<typeof listDecisions>>; cpu: number; wall: number };
+/** Runs `work` and returns what it gave, the CPU time (user + system) and the wall time it took, in ms. */
+async function timed(work: () => ReturnType<typeof listDecisions>): Promise<Timed> {
+  const wall = performance.now();
+  const cpu = process.cpuUsage();
+  const result = await work();
+  const used = process.cpuUsage(cpu);
+  return { result, cpu: (used.user + used.system) / 1000, wall: performance.now() - wall };
+}
+const best = (runs: Timed[], key: "cpu" | "wall") => Math.round(Math.min(...runs.map((r) => r[key])) * 10) / 10;
+
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const DAY = 24 * 60 * 60 * 1000;
 const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
@@ -323,29 +334,45 @@ describe("listDecisions (#657)", () => {
         `---\ndraft: ${name}\nstatus: picked B\nby: Sam, with Codex\ncriteria: [scannability]\npicked-at: ${ago(i % 30)}\npicked-step: ${i + 1}\n---\n## Asked\n"Flow ${i}, louder"\n## Takes\nA  pill   # rejected: too loud ${i} · explore/${name}-a\nB  tint   # picked, reason ${i}\nC  group  # rejected · explore/${name}-c\n## Votes\nB  Maya  # scans fastest\n`,
       ]);
     }
-    const fresh = mkdtempSync(path.join(tmpdir(), "inspa-decisions-flow-200-"));
+    let stream = "commit refs/inspa/explore/s1\ncommitter Dee <dee@example.test> 1764400000 +0000\ndata 5\nkept\n";
+    for (const [p, text] of files) stream += `M 100644 inline ${p}\ndata ${Buffer.byteLength(text)}\n${text}\n`;
+    // Three copies of the ref, one root each: the cache is per root, so each is a cold build.
+    const roots: string[] = [];
     try {
-      sh(fresh, "init", "-q");
-      let stream = "commit refs/inspa/explore/s1\ncommitter Dee <dee@example.test> 1764400000 +0000\ndata 5\nkept\n";
-      for (const [p, text] of files) stream += `M 100644 inline ${p}\ndata ${Buffer.byteLength(text)}\n${text}\n`;
-      execFileSync("git", ["fast-import", "--quiet"], { cwd: fresh, input: stream });
-      await listDecisions(root); // warm the module, not the cache: `fresh` is a new root
-      let t = performance.now();
-      const index = await listDecisions(fresh);
-      const cold = performance.now() - t;
-      expect(index).toHaveLength(200);
+      for (let r = 0; r < 3; r++) {
+        const fresh = mkdtempSync(path.join(tmpdir(), "inspa-decisions-flow-200-"));
+        roots.push(fresh);
+        sh(fresh, "init", "-q");
+        execFileSync("git", ["fast-import", "--quiet"], { cwd: fresh, input: stream });
+      }
+      await listDecisions(root); // warm the module, not the cache: each of `roots` is a new root
+      // CPU time, best of 3, not one wall-time sample (#322): on a loaded CI machine the cold build took 108 ms
+      // against 100 in five merge checks in one hour (17:00 to 18:00, 29 Nov), while it takes 70 to 80 ms idle;
+      // under 12 busy loops on 4 cores one wall-time sample read 318 and 460 ms. Wall time there measures the
+      // scheduler. This guards against the build doing more work (a git process or a parse per pick, not one
+      // ls-tree and one cat-file --batch for the whole ref). process.cpuUsage() is this process's (vitest's
+      // default `forks` pool, as in runtime-source.test.ts); the few ms git itself spends in its own processes
+      // are not counted.
+      const cold: Timed[] = [];
+      for (const fresh of roots) {
+        const run = await timed(() => listDecisions(fresh));
+        cold.push(run);
+        expect(run.result).toHaveLength(200);
+      }
+      const index = cold[0]!.result;
       expect(index.every((d) => d.kind === "flow" && d.losers.length === 2 && d.losers.every((l) => l.lives.kind === "explore-draft"))).toBe(true);
       expect(index.find((d) => d.name === "flow-17")?.links).toEqual({ step: 18, session: "s1" });
-      expect(cold).toBeLessThan(100);
-      t = performance.now();
-      await listDecisions(fresh);
-      expect(performance.now() - t).toBeLessThan(cold + 5);
-      t = performance.now();
+      const warm: Timed[] = [];
+      for (let r = 0; r < 3; r++) warm.push(await timed(() => listDecisions(roots[0]!)));
+      console.log(`decisions, 200 flow picks: cold cpu ${best(cold, "cpu")} ms (wall ${best(cold, "wall")}), warm cpu ${best(warm, "cpu")} ms (wall ${best(warm, "wall")})`);
+      expect(best(cold, "cpu")).toBeLessThan(100);
+      expect(best(warm, "cpu")).toBeLessThan(best(cold, "cpu") + 5);
+      const t = performance.now();
       expect(searchDecisions(index, { q: "loud 17" }).map((d) => d.name)).toContain("flow-17"); // "17" is a prefix of 170 to 179 too
       expect(performance.now() - t).toBeLessThan(50);
-      expect(sh(fresh, "status", "--porcelain")).toBe("");
+      for (const fresh of roots) expect(sh(fresh, "status", "--porcelain")).toBe("");
     } finally {
-      rmSync(fresh, { recursive: true, force: true });
+      for (const fresh of roots) rmSync(fresh, { recursive: true, force: true });
     }
   });
 });
