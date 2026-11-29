@@ -7,9 +7,10 @@
  * hover is --fill-hover in the same frame. Type sizes stay --ip-fs-* and blue stays var(--ip-accent) (counted by
  * ink.test.ts), mono stays var(--ip-mono) (mono.test.ts): those guards only read the Ink names.
  *
- * Surface: --paper, not --raised. The fields, chips and selects inside these panels are --raised and
- * the contrast matrix's sticky header cells paint --paper, so a raised surface would erase the one and show seams
- * on the other. The shadow alone lifts the panel off the canvas.
+ * Surface: --float (#297), which is --paper in light and --raised in dark (DS-Dark: menus and popovers one step
+ * above the panel). The contrast matrix's sticky header cells and its cells paint --float with it, so no seams show.
+ * The fields, chips and selects inside are --raised; in dark that is the surface itself, so there they take --fill,
+ * the next step (the dark block at the end of this file).
  * Spacing: 8px vertical, 12px horizontal insets; list rows are at least var(--row) (28px) tall.
  * Each panel keeps its own position and width below the shared rules.
  */
@@ -17,7 +18,7 @@
 
 /* ---- The shared surface ---- */
 .ip-audit, .ip-eye, .ip-mention {
-  display: flex; flex-direction: column; background: var(--paper); color: var(--ink);
+  display: flex; flex-direction: column; background: var(--float); color: var(--ink);
   border: 1px solid transparent; border-radius: var(--r-3); box-shadow: var(--sh-2); font-size: var(--ip-fs-sm);
 }
 /* One header row: title, a muted summary that takes the room, the close icon button on the right. */
@@ -152,14 +153,14 @@
 .ip-cm-theme select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-1); padding: var(--ip-space-2) var(--space-4); }
 .ip-cm-scroll { overflow: auto; min-height: 0; flex: 1; }
 .ip-cm-table { border-collapse: separate; border-spacing: var(--ip-space-2); font-size: var(--ip-fs-xs); }
-.ip-cm-table th { position: sticky; background: var(--paper); font-weight: 500; white-space: nowrap; text-align: left; padding: var(--ip-space-2) var(--space-4); z-index: 1; }
+.ip-cm-table th { position: sticky; background: var(--float); font-weight: 500; white-space: nowrap; text-align: left; padding: var(--ip-space-2) var(--space-4); z-index: 1; }
 .ip-cm-table thead th { top: 0; }
 .ip-cm-table tbody th { left: 0; }
 .ip-cm-table thead th.ip-cm-corner { left: 0; z-index: 2; color: var(--muted); font-weight: 400; }
 .ip-cm-table td { padding: 0; }
 .ip-cm-cell {
   display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-2); width: 64px; padding: var(--space-4) var(--ip-space-2);
-  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-2); font: inherit; cursor: pointer;
+  background: var(--float); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-2); font: inherit; cursor: pointer;
 }
 .ip-cm-cell:hover { border-color: var(--line-strong); }
 .ip-cm-cell.is-fail { border-color: var(--danger); background: var(--danger-soft); }
@@ -189,3 +190,10 @@
 .ip-mention-name { font-family: var(--ip-mono); white-space: nowrap; /* allow-mono: token -- `@token-name` */ }
 .ip-mention-meta { margin-left: auto; color: var(--muted); font-family: var(--ip-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; /* allow-mono: path -- @mention value or file */ }
 .ip-mention-empty { color: var(--muted); }
+
+/* Dark (#297): the surface is --raised, so the insets on --raised above step up to --fill (1.05:1 on the surface, as
+   light's --raised is 1.07:1 on --paper). Light is unchanged. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.ip-audit, .ip-eye, .ip-mention) :is(.ip-audit-count, .ip-stress-reason, .ip-replace-form input[type="text"], .ip-icon-glyph, .ip-cm-theme select) { background: var(--fill); }
+}
+:root[data-theme="dark"] :is(.ip-audit, .ip-eye, .ip-mention) :is(.ip-audit-count, .ip-stress-reason, .ip-replace-form input[type="text"], .ip-icon-glyph, .ip-cm-theme select) { background: var(--fill); }
