@@ -24,6 +24,9 @@ export function projectName(root: string | undefined): string | undefined {
  * `GET /api/health`, `/api/config` and (when the CLI provides it) `/api/setup` (#184).
  * `/api/config` also says the app's `framework` and `styling` when they can be told (#165), worked out
  * from the project's files on the first request (they walk the tree) and kept for the server's life.
+ * It says `editor: 2` when `INSPA_EDITOR=2` (#339): the browser can't read env vars, so the editor's
+ * switch (Settings › New editor, master doc › E00 Editor overhaul) reads it from here. Any other value,
+ * or none, leaves the field out.
  */
 export const createMetaRoutes: RouteFactory = (ctx) => {
   const project = projectName(ctx.projectRoot);
@@ -38,7 +41,14 @@ export const createMetaRoutes: RouteFactory = (ctx) => {
   };
   return (_req, res, path) => {
     if (path === "/api/health") return reply(res, { ok: true, appUrl: ctx.appUrl });
-    if (path === "/api/config") return reply(res, { appUrl: ctx.appUrl, edit: ctx.editEnabled, ...(project ? { project } : {}), ...projectStack() });
+    if (path === "/api/config")
+      return reply(res, {
+        appUrl: ctx.appUrl,
+        edit: ctx.editEnabled,
+        ...(project ? { project } : {}),
+        ...projectStack(),
+        ...(process.env.INSPA_EDITOR === "2" ? { editor: 2 } : {}),
+      });
     if (path === "/api/setup" && ctx.setup) return reply(res, ctx.setup());
     return false;
   };

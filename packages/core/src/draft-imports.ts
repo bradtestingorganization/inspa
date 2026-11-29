@@ -89,6 +89,16 @@ export function checkDraftImports(root: string): DraftImportFinding[] {
   return findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 }
 
+/**
+ * Where `specifier`, imported from `fromDir`, points on disk (absolute), with the same rules the check
+ * uses: relative and absolute paths, then the root tsconfig/jsconfig `paths` and `baseUrl`. Undefined
+ * for a package import. The blank-draft writer (`draft-blank.ts`) resolves through this, so the code it
+ * writes and the check that reads it agree.
+ */
+export function resolveDraftImport(root: string, specifier: string, fromDir: string): string | undefined {
+  return resolveTarget(specifier, fromDir, readAliases(path.resolve(root)));
+}
+
 /** True when `p` is `dir` or inside it. */
 function isWithin(p: string, dir: string): boolean {
   const rel = path.relative(dir, p);

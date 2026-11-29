@@ -11,6 +11,7 @@
   "exports": {
     "./package.json": "./package.json",
     "./bar.css": "./bar.css",
+    "./inspector.css": "./inspector.css",
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
     "./frames.css": "./frames.css",
@@ -29,6 +30,7 @@
   },
   "files": [
     "bar.css",
+    "inspector.css",
     "tokens.css",
     "fonts.css",
     "frames.css",

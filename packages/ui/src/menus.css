@@ -11,7 +11,7 @@
 .ip-menu-pop {
   display: none; position: absolute; top: calc(100% + var(--space-4)); left: 0; z-index: var(--ip-z-popover);
   flex-direction: column; gap: var(--ip-space-2); min-width: 200px; padding: var(--space-4);
-  color: var(--ink); background: var(--paper); border-radius: var(--r-3); box-shadow: var(--sh-2);
+  color: var(--ink); background: var(--float); border-radius: var(--r-3); box-shadow: var(--sh-2);
 }
 .ip-menu-pop[data-align="end"] { left: auto; right: 0; }
 .ip-menu[data-open] > .ip-menu-pop { display: flex; }
