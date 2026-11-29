@@ -371,7 +371,8 @@
  *                     Cards / List .v-seg and .v-home-sort (a .v-sb.g: .m the muted "Sort", then "Last opened")
  *   .v-home-blocks    the project blocks and the folder's drafts side by side (2 : 1); stacked under 760 px
  *   .v-home-proj      a block on raised, 14 px radius, a hairline ring: .v-home-proj-h (b the name, a .v-status--live
- *                     "Running", .m the mono line "localhost:5173 · Vite + React · Tailwind", .sp, then .v-home-ctx (a
+ *                     "Running", .m the mono line "localhost:5173 · Vite + React · Tailwind" (or .n a muted aside,
+ *                     "not linked to a repo"), .sp, then .v-home-ctx (a
  *                     .v-sb.g, "Context" and .n "· 4") and a .v-sb "New design") over a .v-home-cards grid
  *     .v-home-proj--off  the app isn't running: .v-status--off "Stopped", the thumbnails faded, and .v-home-fix the
  *                       way to fix it ("Start it") in sel-text
@@ -479,6 +480,7 @@
 .v-home-proj-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; padding-left: 2px; }
 .v-home-proj-h b { color: var(--ink); font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
 .v-home-proj-h .m { min-width: 0; overflow: hidden; color: var(--muted); font: var(--fw-regular) 11px / 16px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.v-home-proj-h .n { color: var(--muted); font-size: var(--fs-small); }
 .v-home-proj-h .sp { flex: 1; }
 .v-home-ctx .n { color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .v-home-proj--off .v-home-card > .v-thumb { opacity: 0.55; }
@@ -513,7 +515,7 @@
 .v-home-card .d { padding: 0 4px 2px; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .v-home-card .d .m { font-family: var(--mono); font-size: 11px; }
 .v-home-card:hover { background: var(--fill); box-shadow: var(--sh-2); }
-.v-home-card:active { background: var(--fill-on); box-shadow: var(--sh-1); }
+.v-home-card:active { background: var(--fill-on); box-shadow: var(--sh-1), inset 0 0 0 1px var(--line); }
 .v-home-card:is(:hover, :active) .d { color: var(--ink-2); }
 .v-home-card:focus-visible { box-shadow: var(--sh-1), var(--focus-ring); }
 .v-home-tag {
@@ -596,7 +598,7 @@
 .v-home-new .t svg, .v-home-add .t svg { flex: none; width: 14px; height: 14px; }
 .v-home-new .d, .v-home-add .d { color: var(--muted); }
 .v-home-new:hover { background: var(--fill); box-shadow: var(--sh-2); }
-.v-home-new:active { background: var(--fill-on); box-shadow: var(--sh-1); }
+.v-home-new:active { background: var(--fill-on); box-shadow: var(--sh-1), inset 0 0 0 1px var(--line); }
 .v-home-new:is(:hover, :active) .d { color: var(--ink-2); }
 .v-home-new:focus-visible { box-shadow: var(--sh-1), var(--focus-ring); }
 .v-home-add {
