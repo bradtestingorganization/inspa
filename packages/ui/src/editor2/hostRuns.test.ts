@@ -41,6 +41,24 @@ describe("hostRuns check pass", () => {
   });
 });
 
+describe("hostRuns context and route (#609)", () => {
+  it("sends the context after the prompt and the route, while the card shows the prompt only", async () => {
+    const reqs: Array<{ prompt: string; route?: string }> = [];
+    const api = {
+      getConfig: async () => ({}),
+      edit: async (req: { prompt: string; route?: string }) => {
+        reqs.push(req);
+        return { ok: true };
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore());
+    c.send({ prompt: "tint the row", selection, context: "Screen: Invoices (/invoices)", route: "/invoices" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reqs).toEqual([expect.objectContaining({ prompt: "tint the row\n\nScreen: Invoices (/invoices)", route: "/invoices" })]);
+    expect(c.store.getState().runs[0]!.prompt).toBe("tint the row");
+  });
+});
+
 describe("hostRuns approval (RN-5)", () => {
   const needsApproval = { id: "j1", ref: "refs/inspa/runs/j1", reasons: ["behaviour"], maxFiles: 5 };
   const tick = () => new Promise((r) => setTimeout(r, 0));
