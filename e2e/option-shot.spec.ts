@@ -7,15 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
-import {
-  expectInApp,
-  killTree,
-  makeDemoCopy,
-  menuClick,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { expectInApp, killTree, makeDemoCopy, menuClick, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let tmp = "";
 let inspa: ChildProcess | undefined;
@@ -33,14 +25,10 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (tmp) await removeDir(tmp);
-  expect(
-    tmp && existsSync(tmp),
-    `temp dir ${tmp} should be removed`,
-  ).toBeFalsy();
+  expect(tmp && existsSync(tmp), `temp dir ${tmp} should be removed`).toBeFalsy();
 });
 
-const screenEl = (page: Page, id: string) =>
-  page.locator(`[data-testid="canvas-screen"][data-screen="${id}"]`);
+const screenEl = (page: Page, id: string) => page.locator(`[data-testid="canvas-screen"][data-screen="${id}"]`);
 
 interface Shot {
   status: number;
@@ -53,14 +41,8 @@ interface Shot {
 const shot = (page: Page, qs: string, etag?: string): Promise<Shot> =>
   page.evaluate(
     async ([q, tag]) => {
-      const res = await fetch(
-        `/api/canvas/shot?${q}`,
-        tag ? { headers: { "if-none-match": tag } } : {},
-      );
-      const buf =
-        res.status === 200
-          ? new Uint8Array(await res.arrayBuffer())
-          : new Uint8Array();
+      const res = await fetch(`/api/canvas/shot?${q}`, tag ? { headers: { "if-none-match": tag } } : {});
+      const buf = res.status === 200 ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array();
       return {
         status: res.status,
         type: res.headers.get("content-type"),
@@ -71,41 +53,26 @@ const shot = (page: Page, qs: string, etag?: string): Promise<Shot> =>
     [qs, etag ?? ""] as const,
   );
 
-test("an option's screenshot is of its own dev server, cached like screen shots", async ({
-  page,
-}, info) => {
+test("an option's screenshot is of its own dev server, cached like screen shots", async ({ page }, info) => {
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
-  const option = (letter: string) =>
-    page.locator(`[data-testid="canvas-option"][data-letter="${letter}"]`);
+  const option = (letter: string) => page.locator(`[data-testid="canvas-option"][data-letter="${letter}"]`);
 
   await test.step("×3 options on Invoices, Ready", async () => {
     await page.goto(inspaUrl);
     await expect(page.getByTestId("canvas-home")).toBeVisible({
       timeout: 30_000,
     });
-    await menuClick(
-      page.getByRole("button", { name: "Zoom to fit" }),
-      "canvas-zoom-menu",
-    );
+    await menuClick(page.getByRole("button", { name: "Zoom to fit" }), "canvas-zoom-menu");
     await screenEl(page, "s1").locator(".ip-screen-shield").dblclick();
     const app = page.frameLocator('iframe[title="Your app"]');
     const target = app.getByRole("columnheader", { name: "Customer" });
-    await expectInApp(
-      page,
-      () => expect(target).toBeVisible({ timeout: 30_000 }),
-      60_000,
-    );
+    await expectInApp(page, () => expect(target).toBeVisible({ timeout: 30_000 }), 60_000);
     await expect(async () => {
       await target.click();
-      await expect(page.getByTestId("selection-chip")).toContainText(
-        "<InvoiceTable>",
-        { timeout: 1000 },
-      );
+      await expect(page.getByTestId("selection-chip")).toContainText("<InvoiceTable>", { timeout: 1000 });
     }).toPass({ timeout: 30_000 });
-    await page
-      .getByLabel("Describe the change")
-      .fill("Bolder header, give me 3 options");
+    await page.getByLabel("Describe the change").fill("Bolder header, give me 3 options");
     await page.getByRole("button", { name: "Create 3" }).click();
     for (const l of ["A", "B", "C"])
       await expect(option(l)).toHaveAttribute("data-state", "ready", {
@@ -113,35 +80,22 @@ test("an option's screenshot is of its own dev server, cached like screen shots"
       });
   });
 
-  const { variants } = (await page.evaluate(async () =>
-    (await fetch("/api/variants")).json(),
-  )) as { variants: { id: string; letter: string; url: string }[] };
+  const { variants } = (await page.evaluate(async () => (await fetch("/api/variants")).json())) as { variants: { id: string; letter: string; url: string }[] };
   const b = variants.find((v) => v.letter === "b")!;
   expect(b, "option B is in the set").toBeTruthy();
-  const appUrl = new URL(
-    (await page.locator('iframe[title="Your app"]').getAttribute("src")) ?? "",
-    inspaUrl,
-  );
-  expect(new URL(b.url).port, "option B runs its own dev server").not.toBe(
-    appUrl.port,
-  );
+  const appUrl = new URL((await page.locator('iframe[title="Your app"]').getAttribute("src")) ?? "", inspaUrl);
+  expect(new URL(b.url).port, "option B runs its own dev server").not.toBe(appUrl.port);
 
   const qs = `route=/invoices&w=800&h=500&v=1`;
   await test.step("option=<id> is a PNG of the option, not the main app's", async () => {
-    const [opt, main] = [
-      await shot(page, `${qs}&option=${b.id}`),
-      await shot(page, qs),
-    ];
+    const [opt, main] = [await shot(page, `${qs}&option=${b.id}`), await shot(page, qs)];
     expect(opt.status).toBe(200);
     expect(opt.type).toBe("image/png");
     expect(opt.bytes.slice(0, 4)).toEqual([0x89, 0x50, 0x4e, 0x47]);
     expect(main.status).toBe(200);
     expect(opt.etag).not.toBe(main.etag);
     // The fake agent changed option B, so its picture is not the main app's.
-    expect(
-      Buffer.from(opt.bytes).equals(Buffer.from(main.bytes)),
-      "option B's shot is not the main app's",
-    ).toBe(false);
+    expect(Buffer.from(opt.bytes).equals(Buffer.from(main.bytes)), "option B's shot is not the main app's").toBe(false);
     await info.attach("option-b.png", {
       body: Buffer.from(opt.bytes),
       contentType: "image/png",
@@ -152,15 +106,11 @@ test("an option's screenshot is of its own dev server, cached like screen shots"
     });
 
     // Same cache and ETag rules as screen shots: the same request is a 304 on If-None-Match.
-    expect((await shot(page, `${qs}&option=${b.id}`, opt.etag!)).status).toBe(
-      304,
-    );
+    expect((await shot(page, `${qs}&option=${b.id}`, opt.etag!)).status).toBe(304);
   });
 
   await test.step("an option not in the set is a 404; with branch=main a 400", async () => {
     expect((await shot(page, `${qs}&option=nope-z`)).status).toBe(404);
-    expect((await shot(page, `${qs}&option=${b.id}&branch=main`)).status).toBe(
-      400,
-    );
+    expect((await shot(page, `${qs}&option=${b.id}&branch=main`)).status).toBe(400);
   });
 });
