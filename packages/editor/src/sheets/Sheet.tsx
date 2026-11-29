@@ -85,14 +85,23 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
   const pose = starting ? { "data-starting-style": "" } : closing ? { "data-ending-style": "" } : {};
   return (
     <div className="ed-sheet-layer" data-size={size} inert={closing || undefined}>
-      {size !== "full" ? <div className="e-scrim" {...pose} onPointerDown={closing ? undefined : onClose} data-testid={testId ? `${testId}-scrim` : undefined} /> : null}
+      {size !== "full" ? (
+        <div className="e-scrim" {...pose} onPointerDown={closing ? undefined : onClose} data-testid={testId ? `${testId}-scrim` : undefined} />
+      ) : null}
       <div ref={ref} className={`e-sheet e-sheet--${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testId} {...pose}>
         <header className="e-sheet-h">
           <div className="t">
             <h2 id={titleId}>{title}</h2>
             {subtitle ? <span className="sub">{subtitle}</span> : null}
           </div>
-          <button type="button" className="ed-sheet-x ed-press" aria-label="Close" title="Close · Esc" onClick={onClose} data-testid={testId ? `${testId}-close` : undefined}>
+          <button
+            type="button"
+            className="ed-sheet-x ed-press"
+            aria-label="Close"
+            title="Close · Esc"
+            onClick={onClose}
+            data-testid={testId ? `${testId}-close` : undefined}
+          >
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
             </svg>

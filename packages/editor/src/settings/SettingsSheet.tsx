@@ -40,7 +40,14 @@ export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () =>
   const current = nav.some((n) => n.id === section) ? section : "general";
   const own = extra.find((x) => x.id === current);
   return (
-    <Sheet size="md" title="Settings" subtitle="Agents drive inspa; inspa pulls from your tools. Keys stay on this computer." onClose={onClose} closing={closing} testId="editor-settings">
+    <Sheet
+      size="md"
+      title="Settings"
+      subtitle="Agents drive inspa; inspa pulls from your tools. Keys stay on this computer."
+      onClose={onClose}
+      closing={closing}
+      testId="editor-settings"
+    >
       <div className="ed-set">
         <nav className="ed-set-nav" aria-label="Settings sections">
           {nav.map((n) => (
@@ -57,7 +64,19 @@ export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () =>
           ))}
         </nav>
         <div className="ed-set-body" data-testid={`editor-settings-${current}`}>
-          {own ? own.render() : current === "connections" ? <Connections /> : current === "agents" ? <Agents /> : current === "shortcuts" ? <Shortcuts /> : current === "appearance" ? <Appearance /> : <General />}
+          {own ? (
+            own.render()
+          ) : current === "connections" ? (
+            <Connections />
+          ) : current === "agents" ? (
+            <Agents />
+          ) : current === "shortcuts" ? (
+            <Shortcuts />
+          ) : current === "appearance" ? (
+            <Appearance />
+          ) : (
+            <General />
+          )}
         </div>
       </div>
     </Sheet>
@@ -170,7 +189,11 @@ function Connections() {
           Agents <span className="ed-set-hd">They drive inspa and run your prompts</span>
         </h3>
         {failed ? <p className="ed-set-d">Couldn't read your agents. Close Settings and open it again.</p> : null}
-        {!c.loadConnections ? <p className="ed-set-d" title={NOT_YET}>Agents show here once the host lists them.</p> : null}
+        {!c.loadConnections ? (
+          <p className="ed-set-d" title={NOT_YET}>
+            Agents show here once the host lists them.
+          </p>
+        ) : null}
         {(info?.agents ?? []).map((a) => (
           <div key={a.id} className="ed-set-row" data-testid={`editor-conn-agent-${a.id}`}>
             <span className="ed-set-av" aria-hidden="true">
@@ -234,7 +257,13 @@ function Connections() {
             </b>
             <span className="ed-set-d">Critics, checks, house rules, reviewed like code</span>
           </span>
-          <button type="button" className="ed-btn ed-press" aria-disabled={!c.openExtensions || undefined} title={c.openExtensions ? undefined : NOT_YET} onClick={() => c.openExtensions?.()}>
+          <button
+            type="button"
+            className="ed-btn ed-press"
+            aria-disabled={!c.openExtensions || undefined}
+            title={c.openExtensions ? undefined : NOT_YET}
+            onClick={() => c.openExtensions?.()}
+          >
             Open folder
           </button>
         </div>
@@ -262,7 +291,19 @@ function CostCaps({ info }: { info: ConnectionsInfo }) {
   );
 }
 
-function CostCap({ agent, name, spent, cap, save }: { agent: string; name: string; spent?: number; cap?: number; save?: (p: { costCap: { agent: string; dollars: number } }) => Promise<void> }) {
+function CostCap({
+  agent,
+  name,
+  spent,
+  cap,
+  save,
+}: {
+  agent: string;
+  name: string;
+  spent?: number;
+  cap?: number;
+  save?: (p: { costCap: { agent: string; dollars: number } }) => Promise<void>;
+}) {
   const [value, setValue] = useState(cap !== undefined ? cap.toFixed(2) : "");
   const [state, setState] = useState<"idle" | "saved" | "bad">("idle");
   const commit = () => {
@@ -285,7 +326,10 @@ function CostCap({ agent, name, spent, cap, save }: { agent: string; name: strin
         <label htmlFor={id}>
           <b>Daily cost cap · {name}</b>
         </label>
-        <span className="ed-set-d">{spent !== undefined ? `$${spent.toFixed(2)} today` : "Per agent"}{state === "saved" ? " · Saved" : state === "bad" ? " · Enter an amount in dollars" : ""}</span>
+        <span className="ed-set-d">
+          {spent !== undefined ? `$${spent.toFixed(2)} today` : "Per agent"}
+          {state === "saved" ? " · Saved" : state === "bad" ? " · Enter an amount in dollars" : ""}
+        </span>
       </span>
       <span className="ed-set-cap">
         $
