@@ -46,6 +46,8 @@ interface Pending {
 export interface HeldRunsApi {
   approve(id: string): Promise<void>;
   reject(id: string): Promise<void>;
+  /** The runs the server holds now (`GET /api/runs/held`), oldest first: a step held before this tab opened still needs you. */
+  list?(): Promise<unknown[]>;
 }
 
 /** A refused held-run call: the server's words and its `reason` (`busy`, `conflict`, `not-found`). */
@@ -66,7 +68,13 @@ export function fetchHeldRuns(base = "", fetchImpl: typeof fetch = (...a) => fet
     const body = (await res.json().catch(() => ({}))) as { error?: unknown; reason?: unknown };
     throw new HeldRunError(typeof body.error === "string" ? body.error : `${res.status}`, typeof body.reason === "string" ? body.reason : undefined);
   };
-  return { approve: (id) => post("/api/runs/approve", id), reject: (id) => post("/api/runs/reject", id) };
+  const list = async () => {
+    const res = await fetchImpl(`${base}/api/runs/held`);
+    if (!res.ok) return [];
+    const body = (await res.json().catch(() => ({}))) as { runs?: unknown };
+    return Array.isArray(body.runs) ? body.runs : [];
+  };
+  return { approve: (id) => post("/api/runs/approve", id), reject: (id) => post("/api/runs/reject", id), list };
 }
 
 /** A refused Allow or Skip in the card's words; no git words. */
@@ -231,6 +239,25 @@ export function createRunsController(
   const unsub = store.subscribe((s, prev) => {
     if (prev.paused && !s.paused) pump();
   });
+
+  // RN-5: the steps the server already holds (sent before this tab opened, or from another tab) need you too. They
+  // have no `src` here, so they wait in the tray only, never pinned at a guessed place.
+  void held
+    .list?.()
+    .then((list) => {
+      if (disposed) return;
+      for (const h of list) {
+        const approval = parseApproval(h);
+        const o = h as { prompt?: unknown; at?: unknown };
+        if (!approval || typeof o.prompt !== "string") continue;
+        if (store.getState().runs.some((r) => r.needs?.id === approval.id)) continue;
+        const at = typeof o.at === "string" ? Date.parse(o.at) : NaN;
+        store
+          .getState()
+          .add({ id: `held-${approval.id}`, prompt: o.prompt, state: "running", by: SOLO, needs: approval, at: Number.isFinite(at) ? at : Date.now() });
+      }
+    })
+    .catch(() => undefined);
 
   return {
     store,

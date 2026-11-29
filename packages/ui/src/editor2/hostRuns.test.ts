@@ -99,6 +99,24 @@ describe("hostRuns approval (RN-5)", () => {
     expect(c.store.getState().runs).toEqual([]);
   });
 
+  it("a step the server already holds needs you on open, once, with no place to pin", async () => {
+    const h = held();
+    const list = async () => [
+      { id: "j9", at: "2026-11-29T10:00:00.000Z", prompt: "sort earlier", reasons: ["behaviour"], files: ["src/A.tsx"], summary: "Sorts." },
+      { id: "j9", at: "2026-11-29T10:00:00.000Z", prompt: "sort earlier", reasons: ["behaviour"], files: [] },
+      { id: "bad", prompt: "no reasons", reasons: [] },
+    ];
+    const c = createRunsController(apiDone({}), createSessionStore(), undefined, { ...h.api, list });
+    await tick();
+    const runs = c.store.getState().runs;
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.src).toBeUndefined();
+    expect(runs[0]).toMatchObject({ prompt: "sort earlier", needs: { id: "j9", files: ["src/A.tsx"], summary: "Sorts." } });
+    c.commands.approve!(runs[0]!.id);
+    await tick();
+    expect(h.calls).toEqual(["approve:j9"]);
+  });
+
   it("a refused Allow keeps the card waiting and says why, with no git words", async () => {
     const c = await hold(held({ reason: "busy" }));
     c.commands.approve!(c.store.getState().runs[0]!.id);

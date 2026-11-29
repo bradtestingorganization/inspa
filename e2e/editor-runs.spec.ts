@@ -347,6 +347,9 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
   await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first fake:sort needs you");
   expect(await held()).toEqual([expect.objectContaining({ prompt: "Sort overdue first fake:sort", reasons: ["behaviour"] })]);
   expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
+  // A reload keeps it: the editor reads the steps the server holds (`/api/runs/held`).
+  await open(page);
+  await expect(pill).toHaveText(/1 needs you/, { timeout: 30_000 });
   await pill.click();
   await expect(page.getByTestId("runs-group-needs")).toContainText("Needs you · 1");
   await expect(page.getByTestId("runs-group-needs").getByTestId("run-approval")).toHaveCount(1);
