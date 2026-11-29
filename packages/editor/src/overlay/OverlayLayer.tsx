@@ -15,9 +15,13 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { linkOverlay } from "../layers/overlayLink.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
+import { BoundaryMark } from "./Boundary.js";
+import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
+import { useBoundaryKeys } from "./useBoundaryKeys.js";
+import { useStore } from "zustand";
 
 /** A frame's boxes are asked again when the pointer comes into it, unless they were asked this recently. */
 const ENTER_MS = 100;
@@ -70,7 +74,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const simple = useView((s) => s.depth === "simple");
+  const viewSimple = useRef(simple);
+  viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
+  // OV-10: the entered component instance, if any (its own store; ↵ enters, Esc leaves, double-click enters).
+  const boundary = boundaryOf(store);
+  const inside = useStore(boundary, (s) => s.inside);
+  useBoundaryKeys(store, boundary, simple);
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLDivElement>(null);
   const framesRef = useRef<readonly Frame[]>(frames);
@@ -124,6 +134,19 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
       }
+      // OV-10: the clip at the entered instance's frame, its purple edge at the instance's box inside it.
+      const clip = el.querySelector<HTMLElement>("[data-testid=editor-boundary-clip]");
+      const inside = boundary.getState().inside;
+      const f = inside && framesRef.current.find((x) => x.id === inside.frameId);
+      if (clip && inside && f) {
+        const fr = toScreen(f.id, { x: 0, y: 0, width: f.w, height: f.h });
+        const ir = toScreen(f.id, inside.box);
+        const edge = clip.firstElementChild as HTMLElement | null;
+        if (fr && ir && edge) {
+          place(clip, fr);
+          place(edge, { x: ir.x - fr.x, y: ir.y - fr.y, width: ir.width, height: ir.height });
+        }
+      }
     };
     const request = () => {
       if (!raf) raf = requestAnimationFrame(draw);
@@ -134,13 +157,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (v.camera !== prev.camera) request();
     });
     const offStore = store.subscribe(request);
+    const offBoundary = boundary.subscribe(request);
     return () => {
       offView();
       offStore();
+      offBoundary();
       if (raf) cancelAnimationFrame(raf);
       schedule.current = () => {};
     };
-  }, [view, store]);
+  }, [view, store, boundary]);
 
   // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
   const prevSel = useRef<readonly ElementRef[]>([]);
@@ -169,6 +194,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       lost.current = false;
     });
   }, [store]);
+  useEffect(() => {
+    const node = live.current;
+    if (!node) return;
+    return boundary.subscribe((b, prev) => {
+      if (b.inside !== prev.inside) node.textContent = boundaryAnnounce(b.inside, prev.inside);
+    });
+  }, [boundary]);
 
   // One bridge per live frame; its box tree is asked again whenever the frame says it (re)rendered.
   useEffect(() => {
@@ -295,7 +327,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         }
         const tree = trees.current.get(f.id)?.tree;
         const hit = tree && hitTest(tree, wx - f.x, wy - f.y, deep);
-        return hit ? refOf(f.id, tree, hit.i) : null;
+        // OV-10: inside a component, hover and selection stay within the instance.
+        return hit ? confine(boundary.getState().inside, refOf(f.id, tree, hit.i)) : null;
       }
       if (track) inFrame = null;
       return null;
@@ -344,6 +377,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame")) return;
       const hit = at(e, e.metaKey || e.ctrlKey);
+      if (!hit && boundary.getState().inside?.frameId === (t.closest<HTMLElement>("[data-frame]")?.dataset.frame ?? null)) {
+        // Inside a component, a press outside the instance on its frame keeps the selection there (Esc leaves).
+        markHandled(e);
+        return;
+      }
       if (!hit) {
         // A press on a frame where no element is: the canvas selects the frame, and no element stays selected.
         store.getState().select(null);
@@ -355,18 +393,33 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);
     root.addEventListener("pointerdown", onDown, true);
+    // OV-10: double-click on a selected component instance enters it (not in Simple, not on a header: that renames).
+    const onDouble = (e: MouseEvent) => {
+      if (store.getState().interact || viewSimple.current) return;
+      const sel = store.getState().selection;
+      const t = e.target as Element | null;
+      if (!t?.closest?.(".ed-frame") || sel.length !== 1 || !canEnter(sel[0])) return;
+      const hit = at(e, false);
+      if (!hit || hit.frameId !== sel[0]!.frameId || hit.src !== sel[0]!.src || hit.nth !== sel[0]!.nth) return;
+      markHandled(e);
+      boundary.getState().enter(sel[0]!);
+    };
+    root.addEventListener("dblclick", onDouble);
     window.addEventListener("keydown", onModifier);
     window.addEventListener("keyup", onModifier);
     return () => {
       root.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerleave", onLeave);
       root.removeEventListener("pointerdown", onDown, true);
+      root.removeEventListener("dblclick", onDouble);
       window.removeEventListener("keydown", onModifier);
       window.removeEventListener("keyup", onModifier);
     };
-  }, [view, store]);
+  }, [view, store, boundary]);
 
   const multi = selection.length > 1;
+  const first = selection[0];
+  const chipInside = !!inside && !simple && !!first && !multi && first.frameId === inside.frameId && first.src === inside.src && first.nth === inside.nth;
   return (
     <>
       <div ref={layer} className="ed-ov" aria-hidden="true" data-testid="editor-overlay">
@@ -383,9 +436,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             )}
           </div>
         ))}
+        <BoundaryMark inside={simple ? null : inside} />
         {selection.length > 0 && (
-          <div className="k-selchip ed-ov-at" data-testid="editor-selchip">
-            {chipText(selection, simple)}
+          <div className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"} data-testid="editor-selchip">
+            {chipInside ? insideChip(inside) : chipText(selection, simple)}
           </div>
         )}
       </div>
