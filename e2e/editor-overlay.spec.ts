@@ -47,12 +47,25 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
-/** Sets the camera to `zoom` with the frame's top-left at (40, 60), through ⌘0 / ⌘= / ⌘− (the canvas's own keys). */
+/**
+ * Sets the camera to `zoom` with the frame's top-left at (40, 60), through ⌘0 / ⌘= / ⌘− (the canvas's own keys).
+ * It reads the navigator's percentage back after each step instead of knowing the step sizes (E03 SH-2 steps through
+ * presets), so `zoom` must be one of the stops ⌘= / ⌘− land on (50%, 75%, 150%, ...).
+ */
 async function zoomTo(page: Page, zoom: number) {
+  const pct = page.getByTestId("editor-zoom-pct");
+  const read = async () => Number.parseInt((await pct.innerText()).replace("%", ""), 10);
+  const target = Math.round(zoom * 100);
   await page.keyboard.press("Control+0");
-  const steps = Math.round(Math.log(zoom) / Math.log(1.25));
-  for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "Control+=" : "Control+-");
-  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(`${Math.round(1.25 ** steps * 100)}%`);
+  await expect(pct).toHaveText("100%");
+  const key = target > 100 ? "Control+=" : "Control+-";
+  for (let i = 0; i < 12; i++) {
+    const now = await read();
+    if (now === target || (target > 100 ? now > target : now < target)) break;
+    await page.keyboard.press(key);
+    await expect(pct).not.toHaveText(`${now}%`);
+  }
+  await expect(pct, `${target}% is not a ⌘= / ⌘− stop`).toHaveText(`${target}%`);
 }
 
 /** The on-screen rect of the `n`th `.pill` inside the frame: the iframe's client rect plus the element's, times the zoom. */
@@ -108,7 +121,7 @@ test("OV-1: hovering a StatusPill outlines it at its on-screen rect, at 50% and 
 
 test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds a second (2 · StatusPill)", async ({ page }) => {
   await open(page);
-  await zoomTo(page, 0.8);
+  await zoomTo(page, 0.75);
   const a = await pillRect(page, 0);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
@@ -145,7 +158,7 @@ test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds
 
 test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", async ({ page }) => {
   await open(page);
-  await zoomTo(page, 0.8);
+  await zoomTo(page, 0.75);
   await page.evaluate(() => {
     const w = window as unknown as { __long: number[] };
     w.__long = [];
