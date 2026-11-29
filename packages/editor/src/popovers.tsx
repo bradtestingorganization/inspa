@@ -10,7 +10,8 @@
  * - **Session** (the chip, SH-11): where it started, steps, ready, behind main; Catch up, Fork, Rename, Switch, and
  *   Reset to main, which asks first.
  * - **History** (SH-12): the session's steps, newest first, until the History panel (SF-10) takes its place.
- * - **Share** (SH-16), under the people island: people by email, review links, session rules, the local preview URL.
+ * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
+ *   share/ShareLinks.tsx), session rules, the local preview URL.
  *
  * A command the host doesn't have yet stays in place, `aria-disabled`, with a tooltip that says so.
  *
@@ -19,6 +20,7 @@
  * outside close it at once; Escape gives focus back to the button that opened it.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ShareLinks } from "./share/ShareLinks.js";
 import { appStatus, historyLabel, initials, personColor, type ProjectFacts } from "./session.js";
 import { useCommands, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
@@ -506,9 +508,8 @@ function SharePop({ animate }: { animate: boolean }) {
         </div>
       )}
       <span className="ed-hr" />
-      <Item role={undefined} cmd={c.reviewLink} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
-        Review link
-      </Item>
+      <ShareLinks />
+      <span className="ed-hr" />
       <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
         Session rules
       </Item>

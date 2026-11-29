@@ -15,6 +15,10 @@ export type {
   HomeItem,
   HomeProject,
   SettingsPatch,
+  ShareSupport,
+  SnapshotFrame,
+  SnapshotRequest,
+  SnapshotResult,
   StartKind,
 } from "./stores.js";
 export { HomeSheet } from "./home/HomeSheet.js";
