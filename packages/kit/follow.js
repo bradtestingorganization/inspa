@@ -112,8 +112,7 @@ export function createFollower(options) {
     }
   };
 
-  const settled = () =>
-    AXES.every((k) => Math.abs(target[k] - pos[k]) <= REST[k] && Math.abs(vel[k]) <= REST_SPEED[k]);
+  const settled = () => AXES.every((k) => Math.abs(target[k] - pos[k]) <= REST[k] && Math.abs(vel[k]) <= REST_SPEED[k]);
 
   /** @param {number} now */
   function tick(now) {
