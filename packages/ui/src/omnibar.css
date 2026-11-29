@@ -7,14 +7,15 @@
 .ip-omni-chip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; min-height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-xs); color: var(--ink-2); background: var(--fill); border: 0; border-radius: var(--r-2); cursor: pointer; }
 .ip-omni-chip:last-of-type { font-weight: 600; color: var(--ink); }
 .ip-omni-chip:hover:not(:disabled) { background: var(--fill-hover); }
-/* Dark (#297): the omnibar menu (.ip-palette.ip-omni) sits on --float, which --fill barely clears (1.05:1); its chips
-   take one step more, --fill-hover (1.18:1, light's --fill on --paper is 1.11:1), and --fill-on on hover. */
+/* Dark (#297): the omnibar menu (.ip-palette.ip-omni) and the dock's Ask tray sit on --float, which --fill barely
+   clears (1.05:1); their chips take one step more, --fill-hover (1.18:1; light's --fill on --paper is 1.11:1), and
+   --fill-on on hover. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ip-palette .ip-omni-chip { background: var(--fill-hover); }
-  :root:not([data-theme="light"]) .ip-palette .ip-omni-chip:hover:not(:disabled) { background: var(--fill-on); }
+  :root:not([data-theme="light"]) :is(.ip-palette, .ip-dock-ask) .ip-omni-chip { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) :is(.ip-palette, .ip-dock-ask) .ip-omni-chip:hover:not(:disabled) { background: var(--fill-on); }
 }
-:root[data-theme="dark"] .ip-palette .ip-omni-chip { background: var(--fill-hover); }
-:root[data-theme="dark"] .ip-palette .ip-omni-chip:hover:not(:disabled) { background: var(--fill-on); }
+:root[data-theme="dark"] :is(.ip-palette, .ip-dock-ask) .ip-omni-chip { background: var(--fill-hover); }
+:root[data-theme="dark"] :is(.ip-palette, .ip-dock-ask) .ip-omni-chip:hover:not(:disabled) { background: var(--fill-on); }
 .ip-omni-chip:disabled { opacity: 1; cursor: default; }
 .ip-omni-chip:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-omni-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -57,13 +58,13 @@
 /* The wheel (Wheel.tsx): the omnibar's six verbs at the pointer, while Q is held. Drawn in Inspa's window, never in the app. */
 .ip-wheel-layer { position: fixed; inset: 0; z-index: var(--ip-z-tooltip); cursor: default; }
 .ip-wheel { position: absolute; width: 0; height: 0; font-size: var(--ip-fs-sm); color: var(--ink); pointer-events: none; }
-.ip-wheel-ring { position: absolute; left: -132px; top: -132px; width: 264px; height: 264px; border-radius: var(--r-pill); background: var(--paper); box-shadow: var(--sh-3); }
+.ip-wheel-ring { position: absolute; left: -132px; top: -132px; width: 264px; height: 264px; border-radius: var(--r-pill); background: var(--float); box-shadow: var(--sh-3); }
 .ip-wheel-ring[data-lit]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: conic-gradient(from var(--ip-wheel-from), var(--fill-hover) 0 var(--ip-wheel-width), transparent var(--ip-wheel-width)); }
 .ip-wheel-slice { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: var(--ip-space-2); padding: var(--space-4) var(--ip-space-6); font-weight: 500; color: var(--ink-2); white-space: nowrap; border-radius: var(--r-2); }
 .ip-wheel-slice svg { width: var(--ip-icon); height: var(--ip-icon); }
 .ip-wheel-slice[data-active] { color: var(--ink); }
 .ip-wheel-slice[data-disabled] { opacity: 0.35; }
-.ip-wheel-centre { position: absolute; left: -44px; top: -44px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 88px; height: 88px; padding: var(--space-4); text-align: center; background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-pill); }
+.ip-wheel-centre { position: absolute; left: -44px; top: -44px; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 88px; height: 88px; padding: var(--space-4); text-align: center; background: var(--float); border: 1px solid var(--line); border-radius: var(--r-pill); }
 .ip-wheel-level { font-size: var(--ip-fs-xs); color: var(--ink-2); }
 .ip-wheel-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) {

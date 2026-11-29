@@ -110,6 +110,9 @@ describe("floating surfaces paint --float (#297)", () => {
     ["popovers.css", ".ip-cm-table th"],
     ["popovers.css", ".ip-cm-cell"],
     ["palette.css", ".ip-palette"],
+    ["dock-open.css", ".ip-dock-ask"],
+    ["omnibar.css", ".ip-wheel-ring"],
+    ["omnibar.css", ".ip-wheel-centre"],
   ])("%s %s", (file, selector) => {
     expect(rule(file, selector)).toMatch(/(^|;)\s*background:\s*var\(--float\)/);
   });
@@ -146,7 +149,7 @@ describe("what sits on --float still reads as a step above it in dark (#297)", (
   it.each([
     ["kit.css", ".ip-kit-menu-item[data-highlighted]", "--fill-hover"],
     ["kit.css", ".ip-kit-menu .ip-kit-row--on", "--fill-hover"],
-    ["omnibar.css", ".ip-palette .ip-omni-chip", "--fill-hover"],
+    ["omnibar.css", ":is(.ip-palette, .ip-dock-ask) .ip-omni-chip", "--fill-hover"],
     ["popovers.css", ".ip-audit-count", "--fill"],
   ])("%s: %s takes %s in OS dark and pinned dark", (file, piece, token) => {
     const { os, pinned } = darkRules(file, piece);
