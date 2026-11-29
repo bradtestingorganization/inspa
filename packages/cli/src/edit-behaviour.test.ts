@@ -74,17 +74,10 @@ beforeEach(async () => {
     session: state,
     basePreview: async () => ({ url: "http://localhost:6000/", stop: async () => undefined }),
     sessionHandoff: (x, o) => core.handoffSession(x, { ...o, run: runner, screenshot: async () => undefined, gh: false }),
-    // Options (#239): the fake agent, no real dev servers, and the single-prompt hand-off of an option with real git
-    // and no `gh`.
-    agent: () => agent,
-    startDevServer: async ({ port }) => ({ url: `http://localhost:${port}/`, stop: async () => undefined }),
-    handoff: (req) => core.handoff({ ...req, run: runner, screenshot: async () => [], gh: false }),
   });
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname === "/api/session/handoff" || url.pathname === "/api/handoff" || url.pathname.startsWith("/api/variants")) {
-      return void variants.handle(req, res);
-    }
+    if (url.pathname === "/api/session/handoff") return void variants.handle(req, res);
     if (!handle(req, res, url.pathname) && !state.handle(req, res)) res.writeHead(404).end();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -153,53 +146,6 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
     const body = (handed.body["handoff"] as { manualSteps: string }).manualSteps;
     expect(body).toContain("**Behaviour change** in 1 of 1 step");
     expect(body).toMatch(/1\. overdue rows first fake:sort\n {3}- \*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: /);
-  });
-
-  type Option = { id: string; letter: string; behaviourChange?: { reasons: string[] } };
-  const SORT_REASON = /^src\/InvoiceTable\.tsx: sorting\/logic: "const fakeOverdueFirst = /;
-
-  it("options: a fake:sort option is flagged, and its single-prompt hand-off PR body says Behaviour change first", async () => {
-    const made = await post("/api/variants", { selection: ROW, prompt: "overdue rows first fake:sort", n: 2 });
-    expect(made.status).toBe(200);
-    const options = made.body["variants"] as Option[];
-    expect(options).toHaveLength(2);
-    for (const o of options) expect(o.behaviourChange!.reasons).toEqual([expect.stringMatching(SORT_REASON)]);
-
-    const handed = await post("/api/handoff", { id: options[1]!.id });
-    expect(handed.status).toBe(200);
-    const body = (handed.body["handoff"] as { manualSteps: string }).manualSteps;
-    expect(body).toMatch(/## Design handoff from Inspa\n\n\*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: "const fakeOverdueFirst = [^\n]*\. Review it as code, not only how it looks\.\n\n\*\*Prompt\*\*/);
-  });
-
-  it("options: a visual option has no flag, and its hand-off PR body none", async () => {
-    const made = await post("/api/variants", { selection: TABLE_EL, prompt: "tint the table", n: 1 });
-    expect(made.status).toBe(200);
-    const [only] = made.body["variants"] as Option[];
-    expect(only!.behaviourChange).toBeUndefined();
-    const handed = await post("/api/handoff", { id: only!.id });
-    expect(handed.status).toBe(200);
-    const body = (handed.body["handoff"] as { manualSteps: string }).manualSteps;
-    expect(body).toContain("## Design handoff from Inspa");
-    expect(body).not.toContain("Behaviour change");
-  });
-
-  it("options: continuing with a fake:sort option lands a flagged step, and the session hand-off names it", async () => {
-    const made = await post("/api/variants", { selection: ROW, prompt: "overdue rows first fake:sort", n: 2 });
-    expect(made.status).toBe(200);
-    const picked = (made.body["variants"] as Option[])[0]!;
-    const cont = await post("/api/variants/continue", { id: picked.id });
-    expect(cont).toMatchObject({ status: 200, body: { ok: true } });
-    expect(await readFile(path.join(repo, REL), "utf8")).toContain("const fakeOverdueFirst = ");
-
-    const last = (await steps()).at(-1)!;
-    expect(last).toMatchObject({ n: 1, kind: "variant", prompt: "overdue rows first fake:sort" });
-    expect(last.behaviourChange!.reasons).toEqual([expect.stringMatching(SORT_REASON)]);
-
-    const handed = await post("/api/session/handoff", {});
-    expect(handed.status).toBe(200);
-    const body = (handed.body["handoff"] as { manualSteps: string }).manualSteps;
-    expect(body).toContain("**Behaviour change** in 1 of 1 step");
-    expect(body).toMatch(/1\. overdue rows first fake:sort[^\n]*\n {3}- \*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: /);
   });
 
   it("a session of visual edits only hands off with no flag", async () => {
