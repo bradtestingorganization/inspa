@@ -79,10 +79,12 @@ function parse(c: string): Rgba {
 }
 const over = (fg: Rgba, bg: Rgba): Rgba => [0, 1, 2].map((i) => fg[i]! * fg[3] + bg[i]! * (1 - fg[3])).concat(1) as Rgba;
 const lum = ([r, g, b]: Rgba) =>
-  [r, g, b].map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  [r, g, b]
+    .map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    })
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
 const contrast = (a: Rgba, b: Rgba) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi! + 0.05) / (lo! + 0.05);
@@ -124,9 +126,7 @@ describe("@inspa/kit inspector (#313)", () => {
     it("IN-1 motion: slides 8 px in and fades over 220 ms ease-out, leaves in 140 ms ease-exit, only with motion allowed", () => {
       expect(decl(rule(".v-insp:is([data-hidden], [data-starting-style], [data-ending-style])"), "transform")).toBe("translateX(8px)");
       expect(decl(rule(".v-insp:is([data-hidden], [data-starting-style], [data-ending-style])"), "opacity")).toBe("0");
-      expect(decl(rule(".v-insp", noPref), "transition")).toBe(
-        "transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out), visibility 0s",
-      );
+      expect(decl(rule(".v-insp", noPref), "transition")).toBe("transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out), visibility 0s");
       expect(decl(rule(".v-insp:is([data-hidden], [data-ending-style])", noPref), "transition")).toBe(
         "transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit), visibility 0s var(--dur-2)",
       );
@@ -262,9 +262,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(lightSheet).toMatch(/--focus-ring:\s*0 0 0 1px var\(--paper\), 0 0 0 3px var\(--sel\);/);
       expect(px(".v-f--warn", "box-shadow")).toBe("inset 0 0 0 1px var(--warn)");
       expect(px(".v-f--warn .u", "color")).toBe("var(--warn-text)");
-      expect(px(".v-f--warn:is(.v-f--focus, :focus-visible, :has(> :focus-visible))", "box-shadow")).toBe(
-        `inset 0 0 0 1px var(--warn), ${ring}`,
-      );
+      expect(px(".v-f--warn:is(.v-f--focus, :focus-visible, :has(> :focus-visible))", "box-shadow")).toBe(`inset 0 0 0 1px var(--warn), ${ring}`);
       expect(px(".v-f--mixed", "color")).toBe("var(--muted)");
     });
 
@@ -327,9 +325,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(more, "font")).toBe("var(--fw-semibold) 10px / 1 var(--mono)");
       expect(decl(more, "color")).toBe("var(--muted)");
       expect(px(":is(.v-blast, .e-blast) > :is(button, a):focus-visible", "box-shadow")).toBe(`inset 0 0 0 1px var(--line-strong), ${ring}`);
-      expect(px(":is(.v-blast, .e-blast) > :is(button, a):is(.hit, [data-hit]):focus-visible", "box-shadow")).toBe(
-        `inset 0 0 0 1.5px var(--note), ${ring}`,
-      );
+      expect(px(":is(.v-blast, .e-blast) > :is(button, a):is(.hit, [data-hit]):focus-visible", "box-shadow")).toBe(`inset 0 0 0 1.5px var(--note), ${ring}`);
       expect(raw).toMatch(/\.e-blast\s+the same part as \.v-blast/);
       // --white is the one colour dark leaves alone: the thumbnails stand for the user's app.
       expect(darkSheet).not.toMatch(/--white:/);
@@ -407,7 +403,7 @@ describe("@inspa/kit inspector (#313)", () => {
 
     it("IN-5 toggle: the kit Switch's 28 x 16 track and 12 px thumb, pushed right in a 28 px field row; ink when on", () => {
       expect(px(".v-f", "height")).toBe("28px");
-      expect(px(".v-f--toggle > :is(.v-tg, [role=\"switch\"])", "margin-left")).toBe("auto");
+      expect(px('.v-f--toggle > :is(.v-tg, [role="switch"])', "margin-left")).toBe("auto");
       const t = rule(".v-tg");
       expect(decl(t, "width")).toBe("28px");
       expect(decl(t, "height")).toBe("16px");
@@ -428,11 +424,11 @@ describe("@inspa/kit inspector (#313)", () => {
     });
 
     it("IN-5 read-only field: muted, and hovering it keeps the rest fill (no hover)", () => {
-      expect(px(".v-f:is(.v-f--ro, [aria-readonly=\"true\"])", "color")).toBe("var(--muted)");
+      expect(px('.v-f:is(.v-f--ro, [aria-readonly="true"])', "color")).toBe("var(--muted)");
       expect(px(':is(label, button).v-f:is(.v-f--ro, [aria-readonly="true"]):hover', "background")).toBe("var(--fill)");
       expect(px(".v-f", "background")).toBe("var(--fill)");
       // It comes after the field's hover rule at the same specificity, so it wins.
-      expect(css.indexOf(':is(label, button).v-f:is(.v-f--ro')).toBeGreaterThan(css.indexOf(":is(label, button).v-f:hover:not("));
+      expect(css.indexOf(":is(label, button).v-f:is(.v-f--ro")).toBeGreaterThan(css.indexOf(":is(label, button).v-f:hover:not("));
     });
 
     it("IN-5 enum and + variant: the enum's chevron is .u (documented); + variant is a small button in the header's .n", () => {
@@ -451,9 +447,7 @@ describe("@inspa/kit inspector (#313)", () => {
     it("IN-9 mixed swatch: 14 px, split on the diagonal from two inline values, beside a muted Mixed field", () => {
       expect(px(".v-sw", "width")).toBe("14px");
       expect(px(".v-sw", "height")).toBe("14px");
-      expect(px(".v-sw--mixed", "background")).toBe(
-        "linear-gradient(135deg, var(--v-sw-a, var(--fill)) 50%, var(--v-sw-b, var(--fill-on)) 50%)",
-      );
+      expect(px(".v-sw--mixed", "background")).toBe("linear-gradient(135deg, var(--v-sw-a, var(--fill)) 50%, var(--v-sw-b, var(--fill-on)) 50%)");
       expect(px(".v-f--mixed", "color")).toBe("var(--muted)");
     });
 
