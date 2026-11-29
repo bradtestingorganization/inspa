@@ -24,6 +24,23 @@ import { createFixtureStore, type FixtureControl, fixturesFilePath } from "./pro
 
 const MAX_BODY = 4 * 1024;
 
+type FixturesCommand = typeof listFixturesCommand | typeof setFixturesModeCommand | typeof startFixturesRecordCommand | typeof stopFixturesRecordCommand;
+
+/** The routes, spelled out so `commands.test.ts` finds them; each must be its command's path. */
+const ROUTES = new Map<string, FixturesCommand>(
+  (
+    [
+      ["/api/fixtures", listFixturesCommand],
+      ["/api/fixtures/mode", setFixturesModeCommand],
+      ["/api/fixtures/record/start", startFixturesRecordCommand],
+      ["/api/fixtures/record/stop", stopFixturesRecordCommand],
+    ] as const
+  ).map(([route, command]) => {
+    if (route !== command.path) throw new Error(`fixtures-api: ${route} is not ${command.name}'s path ${command.path}`);
+    return [route, command] as const;
+  }),
+);
+
 export interface FixturesApiOptions {
   /** The project folder: `inspa/fixtures/` is under it. */
   root: string;
@@ -57,9 +74,7 @@ export function createFixturesApi(options: FixturesApiOptions) {
     } catch {
       return false;
     }
-    const route = url.pathname;
-    const commands = [listFixturesCommand, setFixturesModeCommand, startFixturesRecordCommand, stopFixturesRecordCommand];
-    const command = commands.find((c) => c.path === route);
+    const command = ROUTES.get(url.pathname);
     if (!command) return false;
     const method = req.method === "HEAD" ? "GET" : req.method;
     if (method !== command.method) {
