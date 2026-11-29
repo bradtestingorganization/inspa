@@ -6,6 +6,7 @@
  * (#18) the host in @inspa/ui feeds it from the local API; then the events on the socket do.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { BannerSignals } from "./surfaces/banners.js";
 
 /**
  * The app status chip's seven states (master doc › E07 Islands, SH-10), plus `none` (no app configured):
@@ -65,6 +66,18 @@ export interface Branch {
   conflict: boolean;
 }
 
+/**
+ * The client this project runs under (#278, master doc › PANEL-Actions P2-4): a freelancer's or agency's client whose
+ * agent settings and house rules take the place of the project's own. Never a key: keys stay with the daemon.
+ */
+export interface ClientInfo {
+  name: string;
+  /** The agent its runs use ("claude · opus"), when the client sets one. */
+  agent?: string;
+  /** One line about its house rules, when it has any. */
+  rules?: string;
+}
+
 /** A project the project popover can switch to. */
 export interface RecentProject {
   id: string;
@@ -81,6 +94,8 @@ export interface SessionData {
   /** The app, and since when it is in that state (ms since the epoch), for "Starting · 4 s" and Reloading's 400 ms. */
   app: { state: AppState; url: string | null; since?: number; preview?: string };
   facts: ProjectFacts;
+  /** The client this project runs under, in front of its name on the island and in its popover; null when none. */
+  client: ClientInfo | null;
   branch: Branch;
   recent: readonly RecentProject[];
   /** The session's steps, oldest first. */
@@ -96,6 +111,8 @@ export interface SessionData {
   handoff: { ready: number; available: boolean; behaviour?: boolean };
   /** Any agent in this session, for the mark: ink at rest, the spiral winds while one works. */
   agent: "idle" | "working";
+  /** What the top-centre banner says is true now (E12 SF-6): build broken, relay lost, following, update ready. */
+  banners?: BannerSignals;
 }
 
 export interface SessionState extends SessionData {
@@ -108,6 +125,7 @@ export const SESSION_EMPTY: SessionData = {
   session: null,
   app: { state: "starting", url: null },
   facts: { framework: null, styling: null, tokens: null, agent: null, devServer: null, screens: null },
+  client: null,
   branch: { from: null, behind: 0, conflict: false },
   recent: [],
   steps: [],

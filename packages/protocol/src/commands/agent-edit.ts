@@ -13,6 +13,8 @@
  * - `POST /api/edit-plan` runs the planner only (no file changes); it shares the variants routes' busy flag
  *   (409 `{ error }`) and answers 422 when the agent's plan can't be read.
  * - `GET /api/direct-support` runs in an edit-request context, so a stale `src` answers 409 `stale-source`.
+ * - `POST /api/prototypes { slug }` writes one more take of that screen draft (#138); `POST /api/prototypes/pick`
+ *   records which take won, and no agent runs for it.
  *
  * Deliberately stricter than the routes (as in `shapes.ts`): a `route` or `view` the route would drop, a `fresh` or
  * `replaces` of the wrong type, a mark of an unknown shape and a sketch box out of range are refused here; the routes
@@ -408,10 +410,54 @@ export const newPrototypeCommand = defineCommand({
     prompt: PromptSchema,
     /** The slug comes from it; default the prompt's first words. Kept to 80 characters. */
     name: z.string().optional(),
+    /**
+     * More takes (#138): an existing screen draft's slug. The run writes that draft's next take (`B.tsx`, then `C.tsx`...)
+     * from this prompt instead of a new screen; 422 `not-found` (no such screen) or `full` (past take Z).
+     */
+    slug: z.string().optional(),
     /** Build from a sketch: the drawing, checked as a reference image, and its numbered boxes. */
     sketch: EditImageBytesSchema.extend({ blocks: z.array(SketchBlockSchema).max(MAX_SKETCH_BLOCKS).optional() }).optional(),
   }),
   response: EditReplySchema.extend({ prototype: PrototypeInfoSchema }),
+});
+
+/** A take of a screen draft: one capital letter (core `isTakeLetter`). */
+const TakeLetterSchema = z.string().regex(/^[A-Z]$/, "one capital letter, A to Z");
+
+export const pickPrototypeTakeCommand = defineCommand({
+  name: "edit.pickPrototypeTake",
+  group: "edit",
+  method: "POST",
+  path: "/api/prototypes/pick",
+  summary:
+    "Pick take `take` of screen draft `slug` (#138), as one session step: its intent.md says `status: picked <take>` and the other takes are marked rejected (with `rejected`'s reasons where given); every take's file stays. 400 `invalid-request`, 422 `not-found` (no such screen) or `no-take`, 409 `busy`.",
+  request: z.object({
+    slug: z.string().min(1),
+    take: TakeLetterSchema,
+    /** Why this take won. Trimmed, kept to 300 characters. */
+    why: z.string().optional(),
+    /** Why each other take lost, by letter. Each trimmed, kept to 300 characters. */
+    rejected: z.record(TakeLetterSchema, z.string()).optional(),
+    /** What the pick was judged on (RN-13, #657): written to intent.md's `criteria:`. At most 12. */
+    criteria: z.array(z.string()).max(12).optional(),
+    /** The votes, each with an optional reason (E15 › RN-13 "A vote", #657): written to `## Votes`. At most 100. */
+    votes: z
+      .array(z.object({ letter: TakeLetterSchema, who: z.string().optional(), reason: z.string().optional() }))
+      .max(100)
+      .optional(),
+  }),
+  response: z.object({
+    ok: z.literal(true),
+    slug: z.string(),
+    take: TakeLetterSchema,
+    /** The draft's takes, all still on disk. */
+    takes: z.array(TakeLetterSchema),
+    /** `inspa/drafts/<slug>/intent.md`. */
+    files: z.array(z.string()),
+    /** The step's line in History. */
+    message: z.string(),
+    step: z.number().int().optional(),
+  }),
 });
 
 export const reloadSeenCommand = defineCommand({
@@ -449,6 +495,7 @@ export const agentEditCommands = [
   cancelEditCommand,
   listPrototypesCommand,
   newPrototypeCommand,
+  pickPrototypeTakeCommand,
   reloadSeenCommand,
   directSupportCommand,
 ];

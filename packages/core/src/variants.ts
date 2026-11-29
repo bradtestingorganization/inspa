@@ -32,6 +32,8 @@ import { slugify, variantCommitMessage } from "./naming.js";
 import { outsideScope, type VariantDirection } from "./plan.js";
 import { type CombinePick, combineInstruction } from "./variants-combine.js";
 import { assertSourceAtCommit } from "./source-resolve.js";
+import type { KeepRejectedOptionsResult } from "./draft-options.js";
+import { keepRejectedVariants } from "./variants-keep.js";
 
 export interface Variant {
   /** Stable id, e.g. `blue-header-a`. */
@@ -623,7 +625,8 @@ export interface ContinueOptions {
   /** The option to continue with. */
   variant: Variant;
   /** Every live variant of the set (all are cleaned up on success, including the picked one). */
-  variants: (Pick<Variant, "id" | "branch" | "worktree"> & Partial<Pick<Variant, "letter" | "url" | "summary" | "headline" | "direction" | "usage">>)[];
+  variants: (Pick<Variant, "id" | "branch" | "worktree"> &
+    Partial<Pick<Variant, "letter" | "url" | "summary" | "headline" | "direction" | "usage" | "baseCommit" | "combinedFrom">>)[];
   /** The prompt that made the options. */
   prompt: string;
   /** Source location / component the options targeted. */
@@ -646,6 +649,16 @@ export interface ContinueOptions {
   onStepShots?: (after: Promise<unknown>, step: number) => void;
   /** #141: the vote that picked this option, when the Cloud vote attached one; kept on the step. */
   vote?: CheckpointInput["vote"];
+  /**
+   * Flow-level options (#258, P1-2; master doc › Decisions › "Losing options"): keep the options that lost
+   * as explore drafts on `refs/inspa/explore/<session>`, marked Rejected with the reasons given, and the
+   * pick's intent record (every take and why it lost) on the same ref (`keepRejectedOptions`). They are
+   * read from the option branches before those are removed. Nothing is written to the working tree, the
+   * pick's step or the session branch, so a hand-off never carries them. Which options a mix keeps is
+   * drafts' rule (`keepRejectedOptions`). Best effort: the pick has already happened, so a failure is
+   * handed to `done`, never thrown.
+   */
+  keepRejected?: { name: string; why?: string; done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void };
 }
 
 /** `Option B (Bold)`. */
@@ -669,6 +682,23 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     void stepRun?.abandon(); // no step: its before shot goes too
     throw e;
   });
+  if (opts.keepRejected) {
+    const { name, why, done } = opts.keepRejected;
+    let kept: KeepRejectedOptionsResult | undefined;
+    let error: unknown;
+    try {
+      // The losers go on the session's explore ref, never into the working tree or this step (#258).
+      kept = await keepRejectedVariants(session.root, variant, opts.variants, {
+        session: session.id,
+        name,
+        prompt: opts.prompt,
+        ...(why ? { why } : {}),
+      });
+    } catch (e) {
+      error = e;
+    }
+    done?.(kept, ...(error === undefined ? [] : [error]));
+  }
   if (opts.shots) {
     try {
       // With step shots the manifest already holds this step's before side: keep it.

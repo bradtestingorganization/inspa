@@ -79,7 +79,7 @@ function rule(file: string, selector: string): string {
 describe("--float, the floating ground (#297)", () => {
   it("is --paper in light, so light is unchanged, also when the editor pins light over an OS dark", () => {
     expect(light.get("--float")).toBe("var(--paper)");
-    expect(resolve(light, "--float")).toBe("#fbfaf6");
+    expect(resolve(light, "--float")).toBe("#fafafa");
     expect(resolve(pinnedLight, "--float")).toBe(resolve(light, "--paper"));
   });
 
@@ -142,7 +142,9 @@ describe("what sits on --float still reads as a step above it in dark (#297)", (
     const css = strip(readCss(file));
     const osBlock = blockAfter(css, css.indexOf(OS_DARK));
     const take = (src: string, prefix: string) =>
-      [...src.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((r) => r[1]!.trim().startsWith(prefix) && r[1]!.includes(piece)).map((r) => `${r[1]!.trim()} {${r[2]}}`);
+      [...src.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((r) => r[1]!.trim().startsWith(prefix) && r[1]!.includes(piece))
+        .map((r) => `${r[1]!.trim()} {${r[2]}}`);
     return { os: take(osBlock, ':root:not([data-theme="light"])'), pinned: take(css, ':root[data-theme="dark"]') };
   }
 
@@ -154,7 +156,10 @@ describe("what sits on --float still reads as a step above it in dark (#297)", (
   ])("%s: %s takes %s in OS dark and pinned dark", (file, piece, token) => {
     const { os, pinned } = darkRules(file, piece);
     for (const rules of [os, pinned]) {
-      expect(rules.some((r) => new RegExp(`background:\\s*var\\(${token}\\)`).test(r)), `${piece} in ${file}`).toBe(true);
+      expect(
+        rules.some((r) => new RegExp(`background:\\s*var\\(${token}\\)`).test(r)),
+        `${piece} in ${file}`,
+      ).toBe(true);
     }
   });
 

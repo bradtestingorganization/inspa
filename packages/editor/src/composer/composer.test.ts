@@ -1,0 +1,132 @@
+// The composer's pure parts (#609, master doc › E10 Composer): the store (CM-3e permission mode, CM-7 ×3, drafts and
+// the last prompt), the command list (CM-3b) and the suggestions (CM-11, SY-6 under 50 ms), and no git words.
+import { describe, expect, it } from "vitest";
+import type { Frame } from "../doc.js";
+import { BUILT_IN_COMMANDS, commandList, registerCommand } from "./commands.js";
+import { createComposerStore, nextMode, PERMISSION_LABEL } from "./store.js";
+import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
+import { inputKey } from "./useComposerKeys.js";
+
+const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
+const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
+
+describe("the composer store", () => {
+  it("starts on Visual only with ×3 off (Decisions 29 Nov, Defaults; P0-3)", () => {
+    const s = createComposerStore().getState();
+    expect(s.mode).toBe("visual");
+    expect(s.x3).toBe(false);
+  });
+
+  it("⇧Tab cycles Ask → Visual only → Auto → Ask, and Auto reverts after its run (CM-3e)", () => {
+    expect([nextMode("ask"), nextMode("visual"), nextMode("auto")]).toEqual(["visual", "auto", "ask"]);
+    const st = createComposerStore();
+    st.getState().cycleMode();
+    expect(st.getState().mode).toBe("auto");
+    st.getState().afterRun();
+    expect(st.getState().mode).toBe("visual");
+    st.getState().setMode("ask");
+    st.getState().afterRun();
+    expect(st.getState().mode).toBe("ask");
+  });
+
+  it("sending clears the input and remembers the prompt; blur keeps the draft", () => {
+    const st = createComposerStore();
+    st.getState().setOpen(true);
+    st.getState().setText("Make overdue rows louder");
+    st.getState().setOpen(false);
+    expect(st.getState().text).toBe("Make overdue rows louder");
+    st.getState().sent("Make overdue rows louder");
+    expect(st.getState().text).toBe("");
+    expect(st.getState().lastPrompt).toBe("Make overdue rows louder");
+  });
+
+  it("Go to mode puts the draft aside and gives it back after a pick or Esc", () => {
+    const st = createComposerStore();
+    st.getState().setText("a draft");
+    st.getState().setGoTo(true);
+    expect(st.getState().text).toBe("");
+    st.getState().setText("invo");
+    st.getState().clear();
+    expect(st.getState()).toMatchObject({ goTo: false, text: "a draft" });
+    st.getState().setGoTo(true);
+    st.getState().setGoTo(false);
+    expect(st.getState().text).toBe("a draft");
+  });
+});
+
+describe("commands (CM-3b)", () => {
+  it("lists the built-ins, then what other slices register, and takes them off again", () => {
+    const off = registerCommand({ name: "make-component", description: "from the selection", key: "⌥⌘K" });
+    expect(commandList().map((c) => c.name)).toEqual(["go-to", "compare", "make-component"]);
+    off();
+    expect(commandList().map((c) => c.name)).toEqual(["go-to", "compare"]);
+  });
+
+  it("has no git words: /compare is with the live version (Decisions 29 Nov, No git words)", () => {
+    for (const c of BUILT_IN_COMMANDS) expect(`${c.name} ${c.description}`).not.toMatch(GIT_WORDS);
+    for (const l of Object.values(PERMISSION_LABEL)) expect(l).not.toMatch(GIT_WORDS);
+    expect(BUILT_IN_COMMANDS.find((c) => c.name === "compare")!.description).toBe("this screen with the live version");
+  });
+});
+
+describe("suggestions (CM-11)", () => {
+  const commands = [...BUILT_IN_COMMANDS, { name: "make-component", description: "from the selection", key: "⌥⌘K" }];
+
+  it("typing /make lists the command with its key first and the prompt last, highlighted", () => {
+    const rows = suggestions({ text: "/make", goTo: false, commands, frames: FRAMES });
+    expect(rows[0]).toMatchObject({ kind: "command", command: { name: "make-component", key: "⌥⌘K" } });
+    expect(rows.at(-1)).toEqual({ kind: "prompt", text: "/make" });
+    expect(activeIndex(rows, -1, false)).toBe(rows.length - 1);
+  });
+
+  it("a screen's name offers Go to before the prompt", () => {
+    const rows = suggestions({ text: "invoices", goTo: false, commands, frames: FRAMES });
+    expect(rows.map((r) => r.kind)).toEqual(["place", "place", "prompt"]);
+    expect(rows[0]).toMatchObject({ frame: { id: "inv" } });
+  });
+
+  it("go-to mode (⌘P) offers only places, the first highlighted", () => {
+    expect(suggestions({ text: "", goTo: true, commands, frames: FRAMES }).map((r) => r.kind)).toEqual(["place", "place", "place"]);
+    const rows = suggestions({ text: "sett", goTo: true, commands, frames: FRAMES });
+    expect(rows).toEqual([{ kind: "place", frame: FRAMES[2] }]);
+    expect(activeIndex(rows, -1, true)).toBe(0);
+  });
+
+  it("never shows more than 8 rows, the prompt always among them", () => {
+    const many = Array.from({ length: 40 }, (_, i) => frame(`f${i}`, `Invoices ${i}`));
+    const rows = suggestions({ text: "invoices", goTo: false, commands, frames: many });
+    expect(rows).toHaveLength(MAX_ROWS);
+    expect(rows.at(-1)!.kind).toBe("prompt");
+  });
+
+  it("an empty input suggests nothing", () => {
+    expect(suggestions({ text: "  ", goTo: false, commands, frames: FRAMES })).toEqual([]);
+  });
+
+  it("is well under 50 ms a key on a 500-frame canvas (SY-6)", () => {
+    const many = Array.from({ length: 500 }, (_, i) => frame(`f${i}`, `Screen ${i}`, `/route/${i}`));
+    const t0 = performance.now();
+    for (const text of ["s", "sc", "scr", "scre", "/go", "screen 49"]) suggestions({ text, goTo: false, commands, frames: many });
+    expect((performance.now() - t0) / 6).toBeLessThan(50);
+  });
+});
+
+describe("the input's keys", () => {
+  const k = (key: string, mods: Partial<KeyboardEvent> = {}, text = "x", atStart = false) =>
+    inputKey({ key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...mods }, text, atStart);
+
+  it("↵ sends, ⇧↵ is a new line, ⌘↵ sends as ×3, ⇧Tab is the next mode, ↑ in an empty input recalls", () => {
+    expect(k("Enter")).toBe("send");
+    expect(k("Enter", { shiftKey: true })).toBe("newline");
+    expect(k("Enter", { metaKey: true })).toBe("send-x3");
+    expect(k("Enter", { ctrlKey: true })).toBe("send-x3");
+    expect(k("Tab", { shiftKey: true })).toBe("mode");
+    expect(k("Tab")).toBe("accept");
+    expect(k("ArrowUp", {}, "")).toBe("recall");
+    expect(k("ArrowUp")).toBe("up");
+    expect(k("Escape")).toBe("leave");
+    expect(k("Backspace", {}, "x", true)).toBe("untarget");
+    expect(k("Backspace")).toBe(null);
+    expect(k("a")).toBe(null);
+  });
+});

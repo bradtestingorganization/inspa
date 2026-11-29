@@ -5,11 +5,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { colour, contrast, dark, decl, eDark, kit, light, over, read, ruleOf, tokenProblems, tokens } from "./css";
+import { colour, contrast, dark, decl, eDark, eNeutral, kit, light, over, read, ruleOf, tokenProblems, tokens } from "./css";
 
 const css = read("frames.css");
 const rule = ruleOf(css);
-const THEMES = { light, dark, ".e-dark": eDark };
+const THEMES = { light, dark, ".e-dark": eDark, ".e-neutral": eNeutral };
 
 /** A chip's ground: paper at 78% over the canvas it sits on. */
 const chipGround = (theme: string) => over(colour(theme, "--paper"), colour(theme, "--canvas"), 0.78);
@@ -210,6 +210,7 @@ describe("@inspa/kit frames (#313)", () => {
     // --white is the one colour the dark themes leave alone: the user's app is never recoloured.
     expect(dark).not.toMatch(/--white:/);
     expect(eDark).not.toMatch(/--white:/);
+    expect(eNeutral).not.toMatch(/--white:/);
   });
 
   it("state count (FR-4, .v-stackn): an 18 px ink pill, mono 10 px on-ink, a label that clicks fall through", () => {

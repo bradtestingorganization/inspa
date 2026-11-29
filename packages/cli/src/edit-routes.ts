@@ -16,7 +16,10 @@ import { createSetAttrApi } from "./set-attr-api.js";
 import { createIntentionalApi } from "./intentional-api.js";
 import { createProposalsApi } from "./proposals-api.js";
 import { createSystemApi } from "./system-api.js";
+import { createBlankDraftApi } from "./prototypes.js";
 import { createSketchDraftsApi } from "./sketch-drafts-api.js";
+import { createExploreDraftsApi } from "./explore-drafts-api.js";
+import { createDecisionsApi } from "./decisions-api.js";
 import { createTextEditApi } from "./edit-routes/text-edit.js";
 import { createPropEditApi } from "./edit-routes/prop-edit.js";
 import { createInsertMoveApi } from "./edit-routes/insert-move.js";
@@ -75,7 +78,10 @@ export const EDIT_ROUTES: readonly EditRouteFactory[] = [
   createSlotApi, // Slots: GET /api/slots, POST /api/slot-edit (audit gap #2)
   createProposalsApi, // Component proposals in Scratch: /api/proposals (Ink)
   createSystemApi, // Design system health and one-click fixes: /api/system/audit, /api/system/fix
+  createBlankDraftApi, // Blank-canvas drafts: /api/drafts/blank, /api/drafts/<name>/arrangement (#227)
   createSketchDraftsApi, // "Make this" on sketch marks: /api/sketch-drafts (#449)
+  createExploreDraftsApi, // Explore drafts on refs/inspa/explore: /api/explore-drafts (#656)
+  createDecisionsApi, // Decision memory: GET /api/decisions (#657)
 ];
 
 /**

@@ -16,17 +16,19 @@ const light = rootTokens("light");
 const darkOnly = rootTokens("dark");
 const reduce = rootTokens("reduce");
 
-/** The master doc's tokens (project/inspa.css of the founder's design canvas), with their values. */
+/** The master doc's tokens (project/inspa.css of the founder's design canvas), with their values. The grounds and
+ * lines are Neutral light's (#596, E14 SY-4 "Two themes", Decisions › Themes, 29 Nov, which wins over inspa.css): the
+ * warm values in inspa.css are the brand's, no longer the editor's. */
 const MASTER: Record<string, string> = {
-  "--paper": "#fbfaf6",
-  "--raised": "#f4f2ec",
-  "--canvas": "#e9e7e0",
+  "--paper": "#fafafa",
+  "--raised": "#f2f2f2",
+  "--canvas": "#e6e6e4",
   "--white": "#ffffff",
-  "--line": "#e0ddd3",
-  "--line-strong": "#cfcbbf",
-  "--fill": "#f0eee7",
-  "--fill-hover": "#e8e5dc",
-  "--fill-on": "#dedad0",
+  "--line": "#dddddd",
+  "--line-strong": "#cbcbcb",
+  "--fill": "#eeeeee",
+  "--fill-hover": "#e5e5e5",
+  "--fill-on": "#dadada",
   "--ink": "#1c1b18",
   "--ink-2": "#4a4740",
   "--muted": "#67635a",
@@ -144,7 +146,13 @@ describe("inspa design-system tokens (#21)", () => {
     expect(light.get("--sans")).toMatch(/^"Instrument Sans",/);
     expect(light.get("--serif")).toMatch(/^"Instrument Serif",/);
     expect(light.get("--mono")).toMatch(/^"IBM Plex Mono",/);
-    for (const [w, n] of [["regular", "400"], ["medium", "500"], ["semibold", "600"], ["bold", "700"]]) expect(light.get(`--fw-${w}`)).toBe(n);
+    for (const [w, n] of [
+      ["regular", "400"],
+      ["medium", "500"],
+      ["semibold", "600"],
+      ["bold", "700"],
+    ])
+      expect(light.get(`--fw-${w}`)).toBe(n);
     for (const [step, [size, lh]] of Object.entries(TYPE)) {
       expect(light.get(`--fs-${step}`), `--fs-${step}`).toBe(size);
       expect(light.get(`--lh-${step}`), `--lh-${step}`).toBe(lh);
@@ -155,7 +163,15 @@ describe("inspa design-system tokens (#21)", () => {
 
   it("defines the 4 px space grid and the Studio sizes", () => {
     for (const n of [4, 8, 12, 16, 24, 32, 48, 64]) expect(light.get(`--space-${n}`)).toBe(`${n}px`);
-    const sizes = { "--control": "30px", "--control-sm": "24px", "--control-lg": "38px", "--row": "28px", "--bar": "44px", "--pad-panel": "14px", "--pad-popover": "4px" };
+    const sizes = {
+      "--control": "30px",
+      "--control-sm": "24px",
+      "--control-lg": "38px",
+      "--row": "28px",
+      "--bar": "44px",
+      "--pad-panel": "14px",
+      "--pad-popover": "4px",
+    };
     for (const [name, value] of Object.entries(sizes)) expect(light.get(name), name).toBe(value);
   });
 
@@ -190,7 +206,34 @@ describe("inspa design-system tokens (#21)", () => {
   });
 
   it("gives every themed colour token a dark value", () => {
-    const themed = ["--paper", "--raised", "--canvas", "--line", "--line-strong", "--fill", "--fill-hover", "--fill-on", "--ink", "--ink-2", "--muted", "--on-ink", "--sel", "--sel-soft", "--sel-text", "--spark-1", "--spark-2", "--spark-3", "--agent", "--ok", "--warn", "--danger", "--component", "--sh-1", "--sh-2", "--sh-3"];
+    const themed = [
+      "--paper",
+      "--raised",
+      "--canvas",
+      "--line",
+      "--line-strong",
+      "--fill",
+      "--fill-hover",
+      "--fill-on",
+      "--ink",
+      "--ink-2",
+      "--muted",
+      "--on-ink",
+      "--sel",
+      "--sel-soft",
+      "--sel-text",
+      "--spark-1",
+      "--spark-2",
+      "--spark-3",
+      "--agent",
+      "--ok",
+      "--warn",
+      "--danger",
+      "--component",
+      "--sh-1",
+      "--sh-2",
+      "--sh-3",
+    ];
     for (const name of themed) {
       expect(darkOnly.has(name), `${name} in the dark block`).toBe(true);
       expect(darkOnly.get(name), name).not.toBe(light.get(name));

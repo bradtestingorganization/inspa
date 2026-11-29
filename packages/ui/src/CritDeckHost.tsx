@@ -37,7 +37,17 @@ export function blobDataUri(blob: Blob): Promise<string> {
 }
 
 /** `{ open(ids, title?) , sheet }`: call `open` from the canvas's Crit deck; render `sheet` over the canvas. */
-export function useCritDeck({ api, doc, boards, fetchImpl = (u) => fetch(u) }: { api: CritApi; doc: WorkspaceDoc | null; boards: Readonly<Record<string, BoardState>>; fetchImpl?: (url: string) => Promise<Response> }) {
+export function useCritDeck({
+  api,
+  doc,
+  boards,
+  fetchImpl = (u) => fetch(u),
+}: {
+  api: CritApi;
+  doc: WorkspaceDoc | null;
+  boards: Readonly<Record<string, BoardState>>;
+  fetchImpl?: (url: string) => Promise<Response>;
+}) {
   const [deck, setDeck] = useState<Deck | null>(null);
   const store = useScreenSrcsApi();
   const live = useRef({ doc, boards });
@@ -50,7 +60,10 @@ export function useCritDeck({ api, doc, boards, fetchImpl = (u) => fetch(u) }: {
   const open = useCallback(
     async (ids: string[], title?: string) => {
       const n = ++asked.current;
-      opener.current = dialogOpener();
+      // From ⌘K the palette's own field had focus; it is gone by the time the sheet opens, and the palette hands focus
+      // back to where it came from. Leave the opener unset then: the sheet notes what has focus when it opens.
+      const from = dialogOpener();
+      opener.current = from?.closest("[data-testid=command-palette]") ? null : from;
       // In the order asked (the canvas's order of the selection, or the flow's).
       const screens = ids.flatMap((id) => (live.current.doc?.screens ?? []).filter((s) => s.id === id));
       if (!screens.length) return;

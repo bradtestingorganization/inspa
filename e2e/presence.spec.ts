@@ -101,7 +101,8 @@ test.describe("with motion", () => {
       await expect(maya.locator("span")).toHaveText("Maya");
       await expect(maya.locator("svg path")).toHaveCSS("fill", "rgb(14, 159, 110)");
       await expect(maya.locator("span")).toHaveCSS("background-color", "rgb(14, 159, 110)");
-      await expect(maya.locator("span")).toHaveCSS("color", "rgb(255, 255, 255)");
+      // The name takes --on-person-1, ink on the green (#219, #637): white there is 3.4:1, under the 4.5:1 a name needs.
+      await expect(maya.locator("span")).toHaveCSS("color", "rgb(28, 27, 24)");
       await expect(maya).toHaveCSS("pointer-events", "none");
       const people = ["rgb(14, 159, 110)", "rgb(14, 116, 144)", "rgb(180, 83, 9)", "rgb(109, 40, 217)"];
       expect(people).toContain(await dev.locator("svg path").evaluate((p) => getComputedStyle(p).fill));
@@ -180,6 +181,57 @@ test("a teammate's selection: .k-sel in their colour, no handles, a 'Name · Com
   await expect(frame.locator('[data-inspa-overlay^="peer-sel"]')).toHaveCount(0);
 });
 
+test("a teammate's selection sent before its element renders is drawn once it does (#528)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const frame = await open(page);
+  const target = frame.locator("h1[data-inspa-src]").first();
+  const src = await target.getAttribute("data-inspa-src");
+  expect(src).toBeTruthy();
+  const post = (selections: unknown[]) =>
+    page.evaluate(({ sel, msg }) => (document.querySelector(sel) as HTMLIFrameElement).contentWindow!.postMessage(msg, "*"), {
+      sel: APP_FRAME,
+      msg: { type: "inspa:peer-selections", version: PROTOCOL_VERSION, selections },
+    });
+  const box = frame.locator('[data-inspa-overlay="peer-select"][data-peer-id="maya"]');
+  const chip = frame.locator('[data-inspa-overlay="peer-selchip"][data-peer-id="maya"]');
+  const maya = { id: "maya", name: "Maya", color: "#0e9f6e", src, label: "<StatCard>" };
+  // The overlay is listening (it may still be installing): drawn on the element that is there, then cleared.
+  await expect(async () => {
+    await post([maya]);
+    await expect(box).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  await post([]);
+  await expect(box).toHaveCount(0);
+
+  // The app has not drawn the element yet (as on a reload, when the editor re-sends at frame ready): take the h1 out.
+  await target.evaluate((h1) => {
+    const w = window as unknown as { __held: { h1: Element; mark: Comment } };
+    const mark = document.createComment("held");
+    h1.replaceWith(mark);
+    w.__held = { h1, mark };
+  });
+  await expect(frame.locator(`[data-inspa-src="${src}"]`)).toHaveCount(0);
+  await post([maya]);
+  await expect(box).toHaveCount(1);
+  await page.waitForTimeout(500);
+  await expect(box).toBeHidden();
+  await expect(chip).toBeHidden();
+
+  // It renders: no new message from the editor, and the selection is drawn on it.
+  await frame.locator("body").evaluate(() => {
+    const { h1, mark } = (window as unknown as { __held: { h1: Element; mark: Comment } }).__held;
+    mark.replaceWith(h1);
+  });
+  await expect(box).toBeVisible({ timeout: 2_000 });
+  await expect(chip).toHaveText("Maya · StatCard");
+  await expect(chip).toBeVisible();
+  const [t, b] = await Promise.all(
+    [target, box].map((l) => l.evaluate((el) => (({ left, top, width, height }) => ({ left, top, width, height }))(el.getBoundingClientRect()))),
+  );
+  expect(b).toEqual(t);
+  await post([]);
+});
+
 test.describe("reduced motion", () => {
   // The config already runs every spec with reduced motion (#744); this says so here.
   test.use({ contextOptions: { reducedMotion: "reduce" } });
@@ -189,9 +241,7 @@ test.describe("reduced motion", () => {
     const frame = await open(page);
     await sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 200, y: 150 }]);
     await expect(frame.locator('[data-peer-id="maya"]')).toBeVisible();
-    const xs = await sampleWhile(page, "maya", 500, () =>
-      sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 600, y: 150 }]),
-    );
+    const xs = await sampleWhile(page, "maya", 500, () => sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 600, y: 150 }]));
     expect(new Set(xs), `left per frame: ${xs.join(",")}`).toEqual(new Set([198, 598]));
     expect(xs.at(-1)).toBe(598);
   });

@@ -5,6 +5,9 @@
  * while the tab is visible and whenever it comes back to it) and who is here (the presence room), and turns the
  * editor's commands into the calls they stand for. The editor itself reads none of this API.
  *
+ * The client the project runs under (`/api/workspaces`, #278) goes in front of the project's name; a server without
+ * workspaces answers 404 and nothing is drawn.
+ *
  * It also feeds the editor's doc store from the canvas layout (`/api/workspace`): each screen becomes a free frame and
  * each flow's consecutive screens an arrow, and the layout's sections are left out (master doc › E00: no screen groups
  * on the canvas). Scratch drafts are frames with a Draft badge. The new editor only reads the layout in this slice:
@@ -15,6 +18,7 @@
  * kit's controls (kit.css, the buttons and avatars the islands hold) with the Ink aliases they use.
  */
 import {
+  type ClientInfo,
   createDocStore,
   createFakeSnapshotSource,
   createSessionStore,
@@ -22,6 +26,7 @@ import {
   NO_SNAPSHOTS,
   type Arrow,
   type DocData,
+  type DesignWrite,
   type DocStore,
   type EditorCommands,
   type Frame,
@@ -32,14 +37,18 @@ import {
   type Step,
 } from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";
+import { tailwindChanges } from "./designWrites.js";
 import "../tokens.css";
 import "../kit.css";
-import { createApi, resolveAppUrl, type InspaApi, type SessionInfo } from "../api.js";
+import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
 import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
 import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
+import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostRuns } from "./hostRuns.js";
+import { homeCommands } from "./homeHost.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -101,6 +110,17 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
     }
   }
   return { frames, arrows };
+}
+
+/**
+ * The client this project runs under (#278), from `GET /api/workspaces`: its name, the agent it sets and its house rules
+ * in one line. Null when the server has no workspaces (404) or the project is under none: nothing is drawn.
+ */
+export function clientOf(info: WorkspacesInfo | null): ClientInfo | null {
+  const w = info?.current ? info.workspaces.find((x) => x.id === info.current) : undefined;
+  if (!w) return null;
+  const agent = [w.provider, w.model].filter(Boolean).join(" · ");
+  return { name: w.name, ...(agent ? { agent } : {}), ...(w.rulesSummary ? { rules: w.rulesSummary } : {}) };
 }
 
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
@@ -168,6 +188,10 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       (s) => live && store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } }),
       () => undefined,
     );
+    api.getWorkspaces?.().then(
+      (w) => live && store.getState().mirror({ client: clientOf(w) }),
+      () => undefined,
+    );
     void resolveAppUrl(api, query).then(
       (url) =>
         live &&
@@ -229,11 +253,52 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         const url = store.getState().app.url;
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
       },
+      // Home (C02, #586): folders and context over #595's routes.
+      ...homeCommands(store),
+      // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
+      ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
+      ...(api.styleEdit || api.tailwindEdit
+        ? {
+            writeStyle: async (req: DesignWrite) => {
+              const tailwind = /tailwind/i.test(store.getState().facts.styling ?? "");
+              if (tailwind && api.tailwindEdit) {
+                await api.tailwindEdit({
+                  items: [{ src: req.src, changes: tailwindChanges(req) }],
+                  ...(req.route ? { route: req.route } : {}),
+                });
+              } else if (api.styleEdit) {
+                await api.styleEdit({ src: req.src, changes: req.changes, ...(req.route ? { route: req.route } : {}) });
+              } else return false;
+              return true;
+            },
+          }
+        : {}),
     }),
-    [go, store],
+    [go, store, api],
   );
 
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
+  const breakpoints = useBreakpoints(api);
+  const runs = useHostRuns(api, store);
 
-  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} />;
+  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} runs={runs} />;
+}
+
+/**
+ * The widths the project's CSS declares (`GET /api/breakpoints`), once, for the inspector's scope chip (IN-3, #545).
+ * Undefined until they arrive or when the API can't say: the chip then uses Tailwind's default screens.
+ */
+function useBreakpoints(api: InspaApi): readonly number[] | undefined {
+  const [widths, setWidths] = useState<readonly number[] | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    api.getBreakpoints?.("").then(
+      (info) => live && setWidths(info.breakpoints.map((b) => b.width)),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  return widths;
 }

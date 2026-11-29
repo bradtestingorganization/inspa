@@ -1,6 +1,7 @@
 // The run scheduler (#13): parallel runs with write leases, each landing on the session from its own run ref.
+import { RunMergeSchema } from "@inspa/protocol";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RunQuestionSchema } from "@inspa/protocol";
@@ -8,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listHeldRuns } from "../edit/held-runs.js";
 import { checkpoint, createSession, type Session } from "../session/session.js";
 import { FakeAgent } from "./fake.js";
-import { RunScheduler, runRef, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
+import { heldStepRef, RunScheduler, runRef, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const NAMES = ["A", "B", "C", "D"] as const;
@@ -268,8 +269,8 @@ describe("RunScheduler (#13)", () => {
     const s = scheduler();
     const wrote = gate();
     const go = gate();
-    const h = s.submit(
-      ask("A", async (ctx) => {
+    const h = s.submit({
+      ...ask("A", async (ctx) => {
         writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
         await ctx.commit();
         wrote.open();
@@ -277,25 +278,67 @@ describe("RunScheduler (#13)", () => {
         writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
         return { summary: "run" };
       }),
-    );
+      author: { person: "Sam", agent: "fake" },
+    });
     await wrote.promise;
     writeFileSync(join(root, "src/A.tsx"), component("A").replace(">A<", ">by hand<"));
-    const hand = await checkpoint(session, { kind: "manual", summary: "hand" });
+    const hand = await checkpoint(session, { kind: "manual", summary: "hand", author: { person: "Maya" } });
     go.open();
     const r = await h.done;
     expect(r.state).toBe("conflict");
     expect(r.conflict).toEqual({ files: ["src/A.tsx"] });
+    // The merge card (RN-7): the element both changed, as the run has it and as the session has it.
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
+    expect(r.merge).toEqual({
+      element: "A",
+      ours: { who: "Sam's", runId: r.id, source: '<div className="a">by the run</div>', location: "src/A.tsx:3:5" },
+      theirs: { who: "Maya's", source: '<div className="a">by hand</div>', location: "src/A.tsx:3:5" },
+    });
     expect(session.checkpoints.at(-1)?.sha).toBe(hand.sha);
     expect(git(top, "rev-parse", session.ref)).toBe(hand.sha);
     expect(git(top, "show", `${runRef(r.id)}:app/src/A.tsx`)).toContain(">by the run<");
     expect(s.heldLeases()).toEqual([]);
   });
 
+  it("a conflict on a file with no JSX shows the lines both changed, and names nobody it does not know", async () => {
+    const s = scheduler();
+    const wrote = gate();
+    const go = gate();
+    const h = s.submit(
+      ask(
+        "tokens",
+        async (ctx) => {
+          writeFileSync(join(ctx.root, "src/tokens.css"), ":root {\n  --space-2: 10px;\n}\n");
+          await ctx.commit();
+          wrote.open();
+          await go.promise;
+          writeFileSync(join(ctx.root, "src/tokens.css"), ":root {\n  --space-2: 10px;\n}\n");
+        },
+        { files: ["src/tokens.css"] },
+      ),
+    );
+    await wrote.promise;
+    writeFileSync(join(root, "src/tokens.css"), ":root {\n  --space-2: 12px;\n}\n");
+    git(top, "config", "user.name", ""); // the step names no person, whatever the host's git says
+    await checkpoint(session, { kind: "tokens", summary: "hand", author: { agent: "claude" } });
+    go.open();
+    const r = await h.done;
+    expect(r.state).toBe("conflict");
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
+    expect(r.merge).toEqual({
+      element: "tokens",
+      ours: { who: "This run's", runId: r.id, source: "  --space-2: 10px;", location: "src/tokens.css:2" },
+      theirs: { who: "Another agent's", source: "  --space-2: 12px;", location: "src/tokens.css:2" },
+    });
+  });
+
   it("stops runs: a queued one never starts, a running one is aborted", async () => {
     const s = scheduler();
     let aborted = false;
+    let working = false;
     const running = s.submit(
       ask("A", async (ctx) => {
+        working = true;
         await new Promise<void>((r) => ctx.signal.addEventListener("abort", () => r(), { once: true }));
         aborted = true;
       }),
@@ -306,7 +349,8 @@ describe("RunScheduler (#13)", () => {
         started = true;
       }),
     );
-    await until(() => s.get(running.id)?.state === "running", "the running run");
+    // `running` is set once its lease is taken; its work starts once the scheduler has noted where its files start.
+    await until(() => s.get(running.id)?.state === "running" && working, "the running run");
     expect(queued.stop("Not now")).toBe(true);
     expect((await queued.done).state).toBe("stopped");
     running.stop();
@@ -490,6 +534,37 @@ describe.skipIf(process.platform === "win32")("RunScheduler landing on older git
   });
   const calls = () => readFileSync(log, "utf8").trim().split("\n");
 
+  it("shows one element twice when the run and a hand edit changed different lines of it (RN-7)", async () => {
+    vi.stubEnv("INSPA_TEST_GIT_DENY", "--write-tree");
+    const multi = (cls: string, label: string) => `export function A() {\n  return (\n    <div className="${cls}">\n      ${label}\n    </div>\n  );\n}\n`;
+    writeFileSync(join(root, "src/A.tsx"), multi("a", "A"));
+    await checkpoint(session, { kind: "manual", summary: "multi-line", author: { person: "Maya" } });
+    const s = scheduler();
+    const wrote = gate();
+    const go = gate();
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), multi("run", "A"));
+        await ctx.commit();
+        wrote.open();
+        await go.promise;
+        writeFileSync(join(ctx.root, "src/A.tsx"), multi("run", "A"));
+      }),
+    );
+    await wrote.promise;
+    writeFileSync(join(root, "src/A.tsx"), multi("a", "by hand"));
+    await checkpoint(session, { kind: "manual", summary: "hand", author: { person: "Maya" } });
+    go.open();
+    const r = await h.done;
+    expect(r.state).toBe("conflict");
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
+    expect(r.merge).toMatchObject({
+      element: "A",
+      ours: { source: '<div className="run">\n      A\n    </div>', location: "src/A.tsx:3:5" },
+      theirs: { who: "Maya's", source: '<div className="a">\n      by hand\n    </div>', location: "src/A.tsx:3:5" },
+    });
+  });
+
   async function threeRuns(): Promise<void> {
     const s = scheduler();
     const gates = ["A", "B", "C"].map(() => gate());
@@ -645,7 +720,7 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
       error: { kind: "TypeError", message: "Unexpected token (1:20)" },
       triedFix: false,
       choices: ["fix", "undo-step", "retry-from-last-good"],
-      ref: runRef(h.id),
+      ref: heldStepRef(h.id),
     });
     expect({ len: session.checkpoints.length, cur: session.cur, sha: git(top, "rev-parse", session.ref) }).toEqual(before);
     // The held step never reached the run's ref either: the ref holds its last good step.
@@ -661,5 +736,92 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
     ).done;
     expect(r.failure).toEqual({ step: 1, error: { message: "The agent's step failed." }, triedFix: false, choices: ["fix", "undo-step"] });
     expect(session.checkpoints).toHaveLength(1);
+    expect(r.heldStep).toBeUndefined(); // it changed nothing, so nothing is held
+  });
+
+  it("a failed run's broken file is not landed by the next run (QA repro on #443)", async () => {
+    const s = scheduler();
+    const r1 = await s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+        throw new TypeError("Unexpected token");
+      }),
+    ).done;
+    const r2 = await s.submit(ask("B", fakeWork("B"), { files: ["src/A.tsx", "src/B.tsx"] })).done;
+    expect([r1.state, r2.state, onSession("src/A.tsx").includes("A( {")]).toEqual(["failed", "landed", false]);
+    expect(onSession("src/B.tsx")).toContain("data-inspa-edit=");
+  });
+
+  it("holds the failed step on its own ref and puts the run's files back as they were at its last good step", async () => {
+    const s = scheduler();
+    const r = await s.submit(
+      ask(
+        "A",
+        async (ctx) => {
+          await fakeWork("A")(ctx);
+          await ctx.commit("step 1");
+          writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+          writeFileSync(join(ctx.root, "src/New.tsx"), "export const New = 1;\n");
+          rmSync(join(ctx.root, "src/tokens.css"));
+          throw new SyntaxError("Unexpected token");
+        },
+        { files: ["src/A.tsx", "src/New.tsx", "src/tokens.css"] },
+      ),
+    ).done;
+    expect(r.state).toBe("failed");
+    expect(r.failure?.ref).toBe(heldStepRef(r.id));
+    // On disk: the last good step (step 1, the run's head), not the broken one, and not the base.
+    expect(onDisk("src/A.tsx")).toBe(`${git(top, "show", `${r.head}:app/src/A.tsx`)}\n`);
+    expect(onDisk("src/A.tsx")).toContain('data-inspa-edit="a"');
+    expect(existsSync(join(root, "src/New.tsx"))).toBe(false);
+    expect(onDisk("src/tokens.css")).toBe(":root {\n  --space-2: 8px;\n}\n");
+    // The held step is kept, on top of the last good one, so fix / undo-step have something to work from.
+    expect(r.heldStep).toBe(git(top, "rev-parse", heldStepRef(r.id)));
+    expect(git(top, "rev-parse", `${r.heldStep}^`)).toBe(r.head);
+    expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
+    expect(git(top, "show", `${r.heldStep}:app/src/New.tsx`)).toBe("export const New = 1;");
+    expect(git(top, "ls-tree", "--name-only", r.heldStep!, "app/src/tokens.css")).toBe("");
+    // The run's ref and the session are untouched, and a held step is not listed as a held run.
+    expect(git(top, "rev-parse", runRef(r.id))).toBe(r.head);
+    expect(session.checkpoints).toHaveLength(1);
+    expect(await listHeldRuns(root)).toEqual([]);
+    expect(s.heldLeases()).toEqual([]);
+  });
+
+  it("a run that fails on its first step goes back to its base on disk", async () => {
+    const s = scheduler();
+    const r = await s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+        throw new Error("boom");
+      }),
+    ).done;
+    expect(r.state).toBe("failed");
+    expect(r.head).toBeUndefined();
+    expect(onDisk("src/A.tsx")).toBe(component("A"));
+    expect(git(top, "rev-parse", `${r.heldStep}^`)).toBe(r.base);
+    expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
+  });
+
+  it("putting a failed first step back keeps a hand edit made before the run, and a file it never touched", async () => {
+    const handEdit = component("A").replace(">A<", ">Hand<");
+    writeFileSync(join(root, "src/A.tsx"), handEdit); // not on any checkpoint
+    writeFileSync(join(root, "src/Draft.tsx"), "export const Draft = 1;\n"); // untracked
+    const s = scheduler();
+    const r = await s.submit(
+      ask(
+        "A",
+        async (ctx) => {
+          writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+          throw new Error("boom");
+        },
+        { files: ["src/A.tsx", "src/Draft.tsx"] },
+      ),
+    ).done;
+    expect(r.state).toBe("failed");
+    expect(onDisk("src/A.tsx")).toBe(handEdit);
+    expect(onDisk("src/Draft.tsx")).toBe("export const Draft = 1;\n");
+    expect(r.failure?.ref).toBe(heldStepRef(r.id));
+    expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
   });
 });

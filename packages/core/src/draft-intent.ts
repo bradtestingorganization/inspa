@@ -51,6 +51,16 @@ export interface IntentTake {
   note?: string;
 }
 
+/**
+ * One vote in a pick (E15 › RN-13 "A vote", #657): the take it went to, who cast it and, optionally, why.
+ * Written as `<letter>  <who>  # <reason>` under `## Votes`.
+ */
+export interface IntentVote {
+  letter: string;
+  who?: string;
+  reason?: string;
+}
+
 /** A value the draft uses that the design system does not have: a proposed token. */
 export interface IntentOffSystem {
   token: string;
@@ -66,10 +76,20 @@ export interface IntentRecord {
   by?: string;
   /** Images, URLs and files the draft was made from. */
   references: string[];
+  /** What the pick is judged on (RN-13: "pick for: scannability, fewer clicks"), set before ×3 or later (#657). */
+  criteria?: string[];
+  /** When the pick was made, an ISO time (`picked-at:`, #657). */
+  pickedAt?: string;
+  /** The History step the pick made (`picked-step:`, #657): a step number of {@link IntentRecord.pickedSession}. */
+  pickedStep?: number;
+  /** The design (session id) the pick's step is in (`picked-session:`, #657). */
+  pickedSession?: string;
   /** What was asked, the prompt as it was typed. */
   asked?: string;
   takes: IntentTake[];
   offSystem: IntentOffSystem[];
+  /** The votes cast in the pick, in order (`## Votes`, #657). */
+  votes?: IntentVote[];
   /**
    * The file this record was parsed from. {@link formatIntent} keeps every part of it the record
    * leaves unchanged. Records made from scratch have none.
@@ -167,7 +187,8 @@ export function withReference(record: IntentRecord, ref: string): IntentRecord {
  * A run of spaces in the value becomes one space, because two spaces start the note.
  */
 export function withOffSystem(record: IntentRecord, item: IntentOffSystem): IntentRecord {
-  if (typeof item.token !== "string" || !OFF_TOKEN.test(item.token.trim())) throw new Error(`Not a token name: ${JSON.stringify(item.token)} (no spaces or ":")`);
+  if (typeof item.token !== "string" || !OFF_TOKEN.test(item.token.trim()))
+    throw new Error(`Not a token name: ${JSON.stringify(item.token)} (no spaces or ":")`);
   oneLine(item.value, "A proposed token's value");
   if (item.note !== undefined) oneLine(item.note, "A proposed token's note");
   const o = normOff(item);
@@ -176,9 +197,48 @@ export function withOffSystem(record: IntentRecord, item: IntentOffSystem): Inte
   return { ...record, offSystem: i >= 0 ? record.offSystem.map((x, j) => (j === i ? o : x)) : [...record.offSystem, o] };
 }
 
+/** Set the pick's criteria (RN-13): trimmed, one line each, empty ones and repeats dropped. */
+export function withCriteria(record: IntentRecord, criteria: readonly string[]): IntentRecord {
+  const out: string[] = [];
+  for (const c of criteria) {
+    oneLine(c, "A criterion");
+    const t = c.trim().replace(/\s+/g, " ");
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return { ...record, criteria: out };
+}
+
+/** Add a vote to `## Votes`. Throws on a letter the record has no take for. */
+export function withVote(record: IntentRecord, vote: IntentVote): IntentRecord {
+  if (!record.takes.some((t) => t.letter === vote.letter)) throw new Error(`No take ${JSON.stringify(vote.letter)} to vote for`);
+  if (vote.who !== undefined) oneLine(vote.who, "Who voted");
+  if (vote.reason !== undefined) oneLine(vote.reason, "A vote's reason");
+  if (vote.who !== undefined && LONE_HASH.test(vote.who)) throw new Error(`Who voted cannot hold a lone "#": ${JSON.stringify(vote.who)}`);
+  return { ...record, votes: [...(record.votes ?? []), normVote(vote)] };
+}
+
+/** Stamp when the pick was made (an ISO time). */
+export function withPickedAt(record: IntentRecord, at: string): IntentRecord {
+  oneLine(at, "When the pick was made");
+  if (Number.isNaN(Date.parse(at))) throw new Error(`Not a time: ${JSON.stringify(at)}`);
+  return { ...record, pickedAt: at.trim() };
+}
+
+/**
+ * Stamp the History step the pick made: its number and, when known, the design (session id) it is in. Throws on a
+ * step that is not a whole number from 0, or a session id that is not one plain word.
+ */
+export function withPickedStep(record: IntentRecord, step: number, session?: string): IntentRecord {
+  if (!Number.isInteger(step) || step < 0 || step > 999_999_999) throw new Error(`Not a step number: ${JSON.stringify(step)}`);
+  const s = session?.trim();
+  if (s !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s)) throw new Error(`Not a session id: ${JSON.stringify(session)}`);
+  return { ...record, pickedStep: step, ...(s ? { pickedSession: s } : {}) };
+}
+
 /** Set the status. Throws on a value that is not a stage or `picked <letter>`. */
 export function withStatus(record: IntentRecord, status: IntentStatus): IntentRecord {
-  if (!isIntentStatus(status)) throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")}, "picked <letter>" or "${PICKED_MIX}")`);
+  if (!isIntentStatus(status))
+    throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")}, "picked <letter>" or "${PICKED_MIX}")`);
   return { ...record, status };
 }
 
@@ -231,11 +291,13 @@ export function writeIntent(root: string, name: string, record: IntentRecord): I
 // The file, split into the parts the record maps to. Every part keeps its raw text, line ends
 // included, so whatever the record does not change is written back as it was.
 
-type FmKey = "draft" | "status" | "by" | "references";
-const FM_KEYS: readonly FmKey[] = ["draft", "status", "by", "references"];
-type SectionKey = "asked" | "takes" | "off-system";
-const SECTIONS: readonly SectionKey[] = ["asked", "takes", "off-system"];
-const SECTION_TITLE: Record<SectionKey, string> = { asked: "Asked", takes: "Takes", "off-system": "Off-system" };
+type FmKey = "draft" | "status" | "by" | "references" | "criteria" | "picked-at" | "picked-step" | "picked-session";
+const FM_KEYS: readonly FmKey[] = ["draft", "status", "by", "references", "criteria", "picked-at", "picked-step", "picked-session"];
+/** Front-matter keys whose value is a list (`[a, b]`, or one `- item` per line). */
+const FM_LISTS: ReadonlySet<FmKey> = new Set<FmKey>(["references", "criteria"]);
+type SectionKey = "asked" | "takes" | "votes" | "off-system";
+const SECTIONS: readonly SectionKey[] = ["asked", "takes", "votes", "off-system"];
+const SECTION_TITLE: Record<SectionKey, string> = { asked: "Asked", takes: "Takes", votes: "Votes", "off-system": "Off-system" };
 
 /** A front-matter key with its continuation lines, or a line that is not a key (blank, comment). */
 interface Part {
@@ -265,7 +327,11 @@ function cat(parts: readonly string[]): string {
   return out;
 }
 
-const sectionKey = (heading: string): string => heading.trim().toLowerCase().replace(/[\s_]+/g, "-");
+const sectionKey = (heading: string): string =>
+  heading
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
 const isFmKey = (k: string | undefined): k is FmKey => (FM_KEYS as readonly string[]).includes(k ?? "");
 const isSectionKey = (k: string | undefined): k is SectionKey => (SECTIONS as readonly string[]).includes(k ?? "");
 
@@ -383,7 +449,7 @@ function fmFirstValue(text: string): [string, string] {
 /** A known key's value as the record holds it; undefined when empty (or, for status, not one inspa knows). */
 function readFm(key: FmKey, text: string): string | string[] | undefined {
   const [v] = fmFirstValue(text);
-  if (key === "references") {
+  if (FM_LISTS.has(key)) {
     const s = v.trim();
     let items: string[];
     if (s.startsWith("[")) items = splitFlow(s.endsWith("]") ? s.slice(1, -1) : s.slice(1));
@@ -400,11 +466,17 @@ function readFm(key: FmKey, text: string): string | string[] | undefined {
   }
   const s = unquote(v);
   if (key === "status") return isIntentStatus(s) ? s : undefined;
+  // Like an unknown status: a step that is not a whole number is kept in the file and left out of the record.
+  if (key === "picked-step") return /^\d{1,9}$/.test(s) ? s : undefined;
   return s || undefined;
 }
 
 function wantFm(r: IntentRecord, key: FmKey): string | string[] | undefined {
   if (key === "references") return r.references?.length ? r.references : undefined;
+  if (key === "criteria") return r.criteria?.length ? r.criteria : undefined;
+  if (key === "picked-at") return r.pickedAt || undefined;
+  if (key === "picked-step") return r.pickedStep === undefined ? undefined : String(r.pickedStep);
+  if (key === "picked-session") return r.pickedSession || undefined;
   return r[key] || undefined;
 }
 
@@ -503,6 +575,28 @@ function parseOffLine(line: string): IntentOffSystem | undefined {
 
 const offLine = (o: IntentOffSystem): string => `${o.token}: ${o.value}${o.note ? `  ${o.note}` : ""}`;
 
+function normVote(v: IntentVote): IntentVote {
+  const who = v.who?.trim().replace(/\s+/g, " ");
+  const reason = v.reason?.trim();
+  return { letter: v.letter, ...(who ? { who } : {}), ...(reason ? { reason } : {}) };
+}
+
+/** `B  Maya  # scans fastest`: the take voted for, who, and the reason after a lone `#`. */
+function parseVoteLine(line: string): IntentVote | undefined {
+  const m = /^\s*([A-Z])(?:\s+(.*))?$/.exec(line.trimEnd());
+  if (!m) return undefined;
+  const rest = m[2] ?? "";
+  const k = rest.search(LONE_HASH);
+  if (k < 0) return normVote({ letter: m[1] ?? "", who: rest });
+  const hash = rest.indexOf("#", k);
+  return normVote({ letter: m[1] ?? "", who: rest.slice(0, hash), reason: rest.slice(hash + 1) });
+}
+
+function voteLine(v: IntentVote): string {
+  const head = v.who ? `${v.letter}  ${v.who}` : v.letter;
+  return v.reason ? `${head}  # ${v.reason}` : head;
+}
+
 /** The items of a Takes or Off-system section, the first one of each letter or token. */
 function readItems<T>(content: readonly string[], parse: (line: string) => T | undefined, id: (t: T) => string): T[] {
   const seen = new Set<string>();
@@ -536,18 +630,25 @@ function askedText(asked: string): string {
     .join("\n")}"\n`;
 }
 
-type SectionValue = string | IntentTake[] | IntentOffSystem[] | undefined;
+type SectionValue = string | IntentTake[] | IntentOffSystem[] | IntentVote[] | undefined;
 
 function readSection(key: SectionKey, text: string): SectionValue {
   const { content } = sectionParts(text, key);
   if (key === "asked") return parseAsked(content);
-  if (key === "takes") return readItems(content, (l) => parseTakeLine(l)?.take, (t) => t.letter);
+  if (key === "takes")
+    return readItems(
+      content,
+      (l) => parseTakeLine(l)?.take,
+      (t) => t.letter,
+    );
+  if (key === "votes") return content.map((l) => parseVoteLine(bare(l))).filter((v): v is IntentVote => v !== undefined);
   return readItems(content, parseOffLine, (o) => o.token);
 }
 
 function wantSection(r: IntentRecord, key: SectionKey): SectionValue {
   if (key === "asked") return r.asked || undefined;
   if (key === "takes") return (r.takes ?? []).map(normTake);
+  if (key === "votes") return (r.votes ?? []).map(normVote);
   return (r.offSystem ?? []).map(normOff);
 }
 
@@ -621,9 +722,43 @@ function formatSection(key: SectionKey, text: string | undefined, r: IntentRecor
     const fit = Math.max(0, ...takes.filter((t) => drawn.has(t.letter) && t.note).map(width)) + 2;
     const there = kept[0] ?? any[0];
     const col = there !== undefined ? Math.max(there, fit) : Math.max(0, ...takes.map(width)) + 2;
-    return mergeList(text, key, takes, (l) => parseTakeLine(l)?.take, (t) => t.letter, (t) => takeLine(t, col));
+    return mergeList(
+      text,
+      key,
+      takes,
+      (l) => parseTakeLine(l)?.take,
+      (t) => t.letter,
+      (t) => takeLine(t, col),
+    );
   }
+  if (key === "votes") return formatVotes(text, want as IntentVote[]);
   return mergeList(text, key, want as IntentOffSystem[], parseOffLine, (o) => o.token, offLine);
+}
+
+/**
+ * `## Votes`: one line per vote, in order (one voter may vote twice). A vote line still matching the record's vote at
+ * its place comes back as it was; a changed one is redrawn, extra ones go, new ones follow the last. Other lines stay.
+ */
+function formatVotes(text: string | undefined, want: readonly IntentVote[]): string | undefined {
+  const { head, content, trail } = sectionParts(text, "votes");
+  const out: string[] = [];
+  let n = 0;
+  let lastItem = -1;
+  for (const l of content) {
+    const v = parseVoteLine(bare(l));
+    if (v === undefined) {
+      out.push(l);
+      continue;
+    }
+    const w = want[n];
+    if (w === undefined) continue;
+    out.push(same(v, w) ? l : voteLine(w) + (eolOf(l) || "\n"));
+    lastItem = out.length - 1;
+    n++;
+  }
+  out.splice(lastItem >= 0 ? lastItem + 1 : out.length, 0, ...want.slice(n).map((v) => `${voteLine(v)}\n`));
+  if (!out.some((l) => !blank(l))) return undefined;
+  return cat([head, ...out, ...trail]);
 }
 
 function formatSections(r: IntentRecord, sections: readonly Part[]): string[] {
@@ -667,14 +802,25 @@ export function parseIntent(text: string): IntentRecord {
   };
   const status = fmValue("status") as IntentStatus | undefined;
   const by = fmValue("by") as string | undefined;
+  const criteria = fmValue("criteria") as string[] | undefined;
+  const pickedAt = fmValue("picked-at") as string | undefined;
+  const stepText = fmValue("picked-step") as string | undefined;
+  const pickedStep = stepText === undefined ? undefined : Number(stepText);
+  const pickedSession = fmValue("picked-session") as string | undefined;
   const asked = section("asked") as string | undefined;
+  const votes = section("votes") as IntentVote[] | undefined;
   return {
     draft: (fmValue("draft") as string | undefined) ?? "",
     ...(status ? { status } : {}),
     ...(by ? { by } : {}),
     references: (fmValue("references") as string[] | undefined) ?? [],
+    ...(criteria ? { criteria } : {}),
+    ...(pickedAt ? { pickedAt } : {}),
+    ...(pickedStep !== undefined ? { pickedStep } : {}),
+    ...(pickedSession ? { pickedSession } : {}),
     ...(asked ? { asked } : {}),
     takes: (section("takes") as IntentTake[] | undefined) ?? [],
+    ...(votes?.length ? { votes } : {}),
     offSystem: (section("off-system") as IntentOffSystem[] | undefined) ?? [],
     source: text,
   };

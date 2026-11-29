@@ -1,0 +1,91 @@
+<!doctype html>
+<!-- People on the canvas (#637) as E13 "On the canvas" draws it, on @inspa/kit/people.css and the parts it builds on.
+     Open it from disk; ?dark adds .e-dark. Click the pin to open or close the thread; ?idle starts Dev idle; the Maya
+     cursor glides on a transform. A polish fixture, not product code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit people fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../canvas.css">
+<link rel="stylesheet" href="../../frames.css">
+<link rel="stylesheet" href="../../surfaces.css">
+<link rel="stylesheet" href="../../runs.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../people.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .stage { position: relative; height: 470px; margin: 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  .fh { position: absolute; left: 60px; top: 70px; display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .fh .m { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .frame { position: absolute; left: 60px; top: 96px; width: 560px; height: 340px; border-radius: 4px; background: var(--white); box-shadow: var(--sh-1); }
+  .row { position: absolute; left: 20px; right: 20px; height: 26px; border-radius: 3px; background: var(--fill); }
+  .banner { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); }
+  .pres { position: absolute; right: 16px; top: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 340px); gap: 16px; margin: 0 12px 16px; align-items: start; }
+  .k-pin-hit { cursor: pointer; border: 0; }
+  .sw { display: flex; gap: 6px; margin: 0 12px 16px; }
+  .sw i { width: 22px; height: 22px; border-radius: 50%; }
+  [hidden] { display: none !important; }
+</style>
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");</script>
+</head>
+<body>
+<div class="stage" data-testid="stage">
+  <div class="v-banner v-banner--live banner" role="status">Following Maya<button type="button">Stop · Esc</button></div>
+  <span class="v-avs pres"><span class="v-av v-av--followed" data-person="1">MC</span><span class="v-av v-av--agent" aria-label="Maya's Codex"></span><span class="v-av" data-person="2">DP</span><span class="v-av" data-person="3">JO</span></span>
+  <div class="fh"><b>Invoices</b><span class="m">/invoices</span><span class="v-pin v-pin--detached v-pin--sm" title="Detached: its element is gone">4</span></div>
+  <div class="frame">
+    <span class="row" style="top: 18px"></span><span class="row" style="top: 60px"></span><span class="row" style="top: 102px"></span><span class="row" style="top: 144px"></span>
+  </div>
+  <div class="k-theirsel" data-person="1" data-testid="theirsel" style="left: 210px; top: 114px; width: 140px; height: 26px"><span class="k-theirsel-tab">Maya</span></div>
+  <div class="k-theirsel k-theirsel--waiting" data-person="2" style="left: 80px; top: 240px; width: 200px; height: 26px"><span class="k-theirsel-tab">Dev · editing waits</span></div>
+  <div class="k-cursor" data-person="1" data-testid="maya" style="transform: translate(330px, 128px)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1l11 6-5 1.5L6 14z"/></svg><span>Maya</span></div>
+  <div class="k-cursor" data-person="2" data-testid="dev" style="transform: translate(470px, 300px)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1l11 6-5 1.5L6 14z"/></svg><span>Dev</span></div>
+  <button type="button" class="v-pin k-pin-hit" data-testid="pin" aria-expanded="true" style="left: 588px; top: 196px">2</button>
+  <span class="v-pin v-pin--res" style="left: 150px; top: 330px">1</span>
+  <span class="v-pin v-pin--agent" style="left: 420px; top: 380px" aria-label="Ana's @agent proposal"></span>
+  <div class="v-pop v-pop--thread" data-testid="thread" style="position: absolute; left: 640px; top: 150px">
+    <div class="v-thread-h"><span class="v-pin v-pin--sm" style="position: static">2</span><span class="v-chip">◇ StatusPill</span><button type="button" class="v-act v-act--ghost r">Resolve</button></div>
+    <div class="v-msg"><span class="v-av" data-person="2">DP</span><span><span class="n">Dev</span><span class="age">2h</span><br>Overdue should read before the amount does.</span></div>
+    <div class="v-msg"><span class="v-av" data-person="4">BH</span><span><span class="n">You</span><span class="age">1h</span><br>Agreed. Trying a tinted row.</span></div>
+    <label><span hidden>Reply</span><input class="v-thread-f" placeholder="Reply, or @agent to propose a run"></label>
+    <div class="v-thread-a"><button type="button" class="v-act v-act--primary">Ask the agent</button><button type="button" class="v-act v-act--ghost">Copy link</button></div>
+  </div>
+  <div class="k-offscreen" data-person="3" data-testid="offscreen" style="right: 12px; top: 300px; --k-angle: 0deg"><svg class="k-offscreen-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l6 4-6 4z"/></svg><span class="v-av" data-person="3">JO</span></div>
+</div>
+<div class="cards">
+  <div class="v-card v-card--propose" data-testid="propose"><span class="t"><span class="v-pin v-pin--agent"></span>Ana proposed a run</span><span class="q">"@agent show overdue as its own bar on the chart."</span><span class="w">On Cash in, Dashboard.</span><div class="a"><button type="button" class="v-act v-act--primary">Run it with Claude Code</button><button type="button" class="v-act v-act--ghost">Decline</button></div></div>
+  <div class="v-card v-card--need" data-testid="approve"><span class="t"><span class="v-av" data-person="1">MC</span>Maya's Codex wants to edit StatusPill.tsx</span><span class="sbx">Runs on your computer in a sandbox: edit tools only, no shell, network or env. Visual only.</span><div class="a"><button type="button" class="v-act v-act--primary">Allow this run</button><button type="button" class="v-act">See the scope</button><button type="button" class="v-act v-act--ghost">Deny</button></div></div>
+  <div class="v-card" data-testid="member"><span class="t"><span class="v-avs"><span class="v-av" data-person="1">MC</span><span class="v-av v-av--agent" aria-label="Maya's Codex"></span></span>Maya, and her Codex while it runs</span></div>
+</div>
+<div class="sw" data-testid="swatches"><i style="background: var(--person-1)"></i><i style="background: var(--person-2)"></i><i style="background: var(--person-3)"></i><i style="background: var(--person-4)"></i><i style="background: var(--person-5)"></i><i style="background: var(--person-6)"></i><i style="background: var(--person-7)"></i><i style="background: var(--person-8)"></i></div>
+<script>
+  const pin = document.querySelector('[data-testid="pin"]');
+  const thread = document.querySelector('[data-testid="thread"]');
+  pin.addEventListener("click", () => {
+    thread.hidden = !thread.hidden;
+    pin.setAttribute("aria-expanded", String(!thread.hidden));
+  });
+  if (location.search.includes("closed")) pin.click();
+  const dev = document.querySelector('[data-testid="dev"]');
+  if (location.search.includes("idle")) dev.classList.add("k-cursor--idle");
+  // A teammate's cursor between network updates: eased toward the target every frame (spring.cursor's feel), by
+  // transform only. The editor uses @inspa/kit/follow once #614 lands.
+  const maya = document.querySelector('[data-testid="maya"]');
+  let x = 330, y = 128, vx = 0, vy = 0, tx = 330, ty = 128;
+  window.moveMaya = (nx, ny) => { tx = nx; ty = ny; };
+  window.idleDev = (on) => dev.classList.toggle("k-cursor--idle", on);
+  const k = 500, c = 40, dt = 1 / 60;
+  (function step() {
+    const ax = k * (tx - x) - c * vx, ay = k * (ty - y) - c * vy;
+    vx += ax * dt; vy += ay * dt; x += vx * dt; y += vy * dt;
+    maya.style.transform = `translate(${x}px, ${y}px)`;
+    requestAnimationFrame(step);
+  })();
+</script>
+</body>
+</html>

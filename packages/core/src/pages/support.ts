@@ -4,7 +4,9 @@
  * What can't work is said plainly, with Live and Private links offered instead:
  * - `not-github`: the remote isn't on github.com (GitLab Pages follows with P1-4);
  * - `private-free`: a private repo on GitHub Free (Pages needs a paid plan for private repos);
- * - `pages-off`: Pages isn't turned on; the message says how a repo admin turns it on;
+ * - `pages-off`: Pages isn't turned on; the message says how a repo admin turns it on. This one still publishes
+ *   (`canPublish`): GitHub's branch picker lists only branches that exist, so the first snapshot has to create
+ *   `inspa-pages` before an admin can select it, and the snapshot goes live once they do;
  * - `other-source`: Pages already serves something else (a docs site from another branch or folder, or a workflow).
  *
  * {@link classifyPagesSupport} is pure over what GitHub's REST API says. {@link readPagesRepoInfo} asks it through an
@@ -58,18 +60,28 @@ export type PagesSupport =
       message: string;
       /** For `pages-off`: what a repo admin clicks, in order. */
       steps?: string[];
+      /**
+       * For `pages-off`: a snapshot can be published anyway, and goes live once Pages serves `inspa-pages`. The first
+       * one creates that branch, which the admin then selects (the picker lists only branches that exist).
+       */
+      canPublish?: boolean;
+      /** For `pages-off`: the site's address once Pages is on, so a snapshot published now already has its link. */
+      siteUrl?: string;
       fallbacks: readonly PagesFallback[];
     };
 
 const OFFER = "Share a Live link (while inspa is open) or a Private link (inspa Cloud) instead.";
 
-/** How a repo admin turns Pages on for snapshots, step by step. */
+/**
+ * How Pages gets turned on for snapshots, step by step. Publishing comes first: GitHub's "Branch" picker lists only
+ * branches that exist, and the first snapshot is what creates `inspa-pages`.
+ */
 export function enablePagesSteps(ref: GitHubRepoRef): string[] {
   return [
+    `Publish a snapshot from inspa's Share once. It creates "${PAGES_BRANCH}", which GitHub serves snapshots from.`,
     `Open https://github.com/${ref.owner}/${ref.repo}/settings/pages (you need admin access to the repo).`,
     'Under "Build and deployment", set Source to "Deploy from a branch".',
-    `Set Branch to "${PAGES_BRANCH}" and the folder to "/ (root)", then Save.`,
-    "Share again: the first snapshot creates the branch if it isn't there yet.",
+    `Set Branch to "${PAGES_BRANCH}" and the folder to "/ (root)", then Save. Snapshots already published go live at their links within a few minutes.`,
   ];
 }
 
@@ -111,8 +123,10 @@ export function classifyPagesSupport(info: PagesRepoInfo): PagesSupport {
     return {
       ok: false,
       reason: "pages-off",
-      message: `GitHub Pages isn't turned on for ${name}. A repo admin turns it on once.${paid} ${OFFER}`,
+      message: `GitHub Pages isn't turned on for ${name}. You can publish a snapshot now; it goes live once a repo admin turns Pages on for "${PAGES_BRANCH}".${paid} Until then, share a Live link (while inspa is open) or a Private link (inspa Cloud).`,
       steps: enablePagesSteps(info),
+      canPublish: true,
+      siteUrl: pagesSiteUrl(info),
       fallbacks: PAGES_FALLBACKS,
     };
   }
@@ -181,4 +195,33 @@ async function readPlan(login: string, type: string | undefined, get: GitHubGet)
   } catch {
     return null;
   }
+}
+
+/** A GitHub REST POST with a JSON body: resolves the status and the parsed JSON body. */
+export type GitHubPost = (path: string, body: unknown) => Promise<{ status: number; body: unknown }>;
+
+export type EnablePagesResult = { ok: true; siteUrl: string } | { ok: false; status: number };
+
+/**
+ * Turn Pages on for `ref`, serving {@link PAGES_BRANCH} from the root (`POST /repos/{o}/{r}/pages`, REST v3:
+ * `build_type: "legacy"` and `source`, answered 201 with the site's `html_url`). Only call it when
+ * {@link classifyPagesSupport} said `pages-off`, so no other site is replaced, and after a snapshot is pushed: GitHub
+ * refuses a source branch that doesn't exist. Any other answer (no admin rights or scope, a plan that can't serve
+ * this repo, Pages already on) or a failure to reach GitHub is `ok: false` and changes nothing: the designer still
+ * gets {@link enablePagesSteps}.
+ */
+export async function enablePages(ref: GitHubRepoRef, post: GitHubPost): Promise<EnablePagesResult> {
+  let res: { status: number; body: unknown };
+  try {
+    res = await post(`/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pages`, {
+      build_type: "legacy",
+      source: { branch: PAGES_BRANCH, path: "/" },
+    });
+  } catch {
+    return { ok: false, status: 0 };
+  }
+  if (res.status < 200 || res.status > 299) return { ok: false, status: res.status };
+  const html = (res.body as { html_url?: unknown } | null)?.html_url;
+  const htmlUrl = typeof html === "string" && /^https:\/\//.test(html) ? html : null;
+  return { ok: true, siteUrl: pagesSiteUrl({ ...ref, pages: { buildType: "legacy", source: { branch: PAGES_BRANCH, path: "/" }, htmlUrl } }) };
 }

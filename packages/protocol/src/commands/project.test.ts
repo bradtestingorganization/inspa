@@ -13,6 +13,8 @@ describe("project commands", () => {
     const names: Array<["GET" | "POST" | "PUT", string, string]> = [
       ["GET", "/api/settings", "project.settings"],
       ["PUT", "/api/settings", "project.saveSettings"],
+      ["GET", "/api/settings/drafts-location", "project.draftsLocation"],
+      ["PUT", "/api/settings/drafts-location", "project.saveDraftsLocation"],
       ["GET", "/api/agent-provider", "project.agentProvider"],
       ["PUT", "/api/agent-provider", "project.saveAgentProvider"],
       ["GET", "/api/rules", "project.rules"],
@@ -73,7 +75,9 @@ describe("project commands", () => {
     expect(controls.request.safeParse({ visualOnly: "no" }).success).toBe(false);
     const approval = { maxFiles: 5, newDependencies: true, lockedElements: true };
     const guests = { allowRuns: true, approveEachRun: true };
-    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, visualOnly: true, approval, guests }).success).toBe(true);
+    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, visualOnly: true, approval, guests }).success).toBe(
+      true,
+    );
     expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, visualOnly: true, approval }).success).toBe(false);
     expect(controls.request.safeParse({ guests: { approveEachRun: false } }).success).toBe(true);
     expect(controls.request.safeParse({ guests: { allowRuns: "no" } }).success).toBe(false);
@@ -104,7 +108,24 @@ describe("project commands", () => {
       components: [{ id: "c", name: "Button", file: "src/Button.tsx", x: 0, y: 0, w: 1, h: 1, rows: [{ prop: "size", values: ["sm"] }] }],
       scratch: [
         { id: "n", kind: "note", x: 0, y: 0, w: 1, h: 1, text: "hi" },
-        { id: "k", kind: "sketch", x: 0, y: 0, w: 1, h: 1, name: "Sketch", marks: [{ kind: "pen", points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }] },
+        {
+          id: "k",
+          kind: "sketch",
+          x: 0,
+          y: 0,
+          w: 1,
+          h: 1,
+          name: "Sketch",
+          marks: [
+            {
+              kind: "pen",
+              points: [
+                { x: 0, y: 0 },
+                { x: 1, y: 1 },
+              ],
+            },
+          ],
+        },
       ],
     };
     const get = cmd("GET", "/api/workspace");
@@ -136,7 +157,13 @@ describe("project commands", () => {
       { kind: "bedrock", region: "eu-west-1" },
       { kind: "bedrock", region: "eu-west-1", profile: "design-team" },
       { kind: "vertex", projectId: "acme-design-42", region: "us-east5" },
-      { kind: "azure-openai", endpoint: "https://acme-ai.openai.azure.com", deployment: "gpt-6-sol-prod", apiVersion: "2025-04-01-preview", apiKeyEnv: "ACME_KEY" },
+      {
+        kind: "azure-openai",
+        endpoint: "https://acme-ai.openai.azure.com",
+        deployment: "gpt-6-sol-prod",
+        apiVersion: "2025-04-01-preview",
+        apiKeyEnv: "ACME_KEY",
+      },
     ]) {
       expect(put.request.safeParse(ok).success, JSON.stringify(ok)).toBe(true);
       expect(AgentProviderSchema.safeParse(ok).success).toBe(true);
@@ -152,7 +179,9 @@ describe("project commands", () => {
     }
     const get = cmd("GET", "/api/agent-provider");
     const file = "/home/d/.config/inspa/settings.json";
-    expect(get.response.safeParse({ provider: { kind: "bedrock", region: "eu-west-1" }, label: "Amazon Bedrock (eu-west-1)", problem: null, file }).success).toBe(true);
+    expect(
+      get.response.safeParse({ provider: { kind: "bedrock", region: "eu-west-1" }, label: "Amazon Bedrock (eu-west-1)", problem: null, file }).success,
+    ).toBe(true);
     expect(get.response.safeParse({ provider: null, label: null, problem: { message: "needs projectId", fix: "Set it" }, file }).success).toBe(true);
     expect(AgentNameSchema.options).toEqual(["claude", "openai", "fake"]);
   });

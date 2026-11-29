@@ -3,7 +3,37 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
-export type { EditorCommands } from "./stores.js";
+export type {
+  AgentConnection,
+  ConnectionsInfo,
+  ContextInput,
+  EditorCommands,
+  HomeDraft,
+  HomeFolder,
+  HomeFolderListing,
+  HomeInfo,
+  HomeItem,
+  HomeProject,
+  SettingsPatch,
+  StartKind,
+} from "./stores.js";
+export { HomeSheet } from "./home/HomeSheet.js";
+export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
+export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
+export { SHORTCUTS } from "./keys.js";
+export { type RunsHost } from "./runs/Runs.js";
+export {
+  createRunsStore,
+  LANDED_SHOWN_MS,
+  pillCounts,
+  pillParts,
+  runGroups,
+  SOLO,
+  type Run,
+  type RunsCommands,
+  type RunsStore,
+  type RunState,
+} from "./runs/store.js";
 export { readDepth, writeDepth } from "./depth.js";
 export {
   appStateLabel,
@@ -17,6 +47,7 @@ export {
   type AppState,
   type AppStatus,
   type Branch,
+  type ClientInfo,
   type Depth,
   type Person,
   type ProjectFacts,
@@ -79,3 +110,51 @@ export {
   type OpenResult,
 } from "./frames/checkInChrome.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
+export { Composer, registerCommand, type ComposerCommand, type ComposerCommands, type ComposerPrompt, type PromptTarget } from "./composer/Composer.js";
+export { Field, type FieldProps } from "./inspector/Field.js";
+export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
+export { AppliesTo, type AppliesToProps } from "./inspector/AppliesTo.js";
+export {
+  appliesOptions,
+  appliesTarget,
+  defaultAppliesTo,
+  validAppliesTo,
+  type AppliesFacts,
+  type AppliesOption,
+  type AppliesTo as AppliesToChoice,
+} from "./inspector/appliesToModel.js";
+export {
+  colourDistance,
+  moveRow,
+  pickerModel,
+  searchTokens,
+  startRow,
+  suggestFor,
+  type PickerGroup,
+  type PickerModel,
+  type PickerRow,
+} from "./inspector/tokenPickerModel.js";
+export {
+  completeToken,
+  cssValue,
+  fieldText,
+  isMixed,
+  isOffToken,
+  MIXED,
+  nearestToken,
+  parseLength,
+  scaleOf,
+  scrubValue,
+  sharedValue,
+  stepValue,
+  type FieldValue,
+  type Token,
+} from "./inspector/fieldModel.js";
+export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
+export type { DesignChange, DesignWrite } from "./inspector/commands.js";
+export { createToastQueue, MAX_TOASTS, toast, TOAST_MS, toasts, type Toast, type ToastClock, type ToastQueue } from "./surfaces/toasts.js";
+export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
+export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
+export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
+export { openMenu, surfaces } from "./surfaces/Surfaces.js";
+export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";

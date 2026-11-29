@@ -8,11 +8,13 @@ import { createEditRoutes } from "./edit-routes.js";
 import { createRoutes } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
 import { createDaemonListener } from "./router.js";
-import { createCanvasShotApi, type CanvasShooter } from "./canvas-shot-api.js";
+import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions } from "./canvas-shot-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
 import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
 import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
+import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
+import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
 
 export { readTokens } from "./routes/index.js";
 
@@ -48,12 +50,16 @@ export interface InspaServerOptions {
   setup?: () => unknown;
   /** Canvas screenshots (#415): the base branch's app URL while Compare with main runs. */
   mainUrl?: () => string | undefined;
+  /** Canvas screenshots of an option (#331, `option=<id>`): the current set's option by id. */
+  shotOption?: CanvasShotApiOptions["option"];
   /** Canvas screenshots (#415): injected in tests; default a headless Playwright browser. */
   canvasShooter?: CanvasShooter;
   /** Export as PNG (#471) overrides, e.g. a fake shooter in tests. */
   exportImage?: Omit<ExportImageApiOptions, "appUrl">;
   /** The event bus behind the event socket (#12); default a new one. */
   events?: EventBus;
+  /** Debounce for committing draft writes to `inspa/workspace` under side-branch (#431); tests shorten it. */
+  draftsSyncDebounceMs?: number;
 }
 
 export interface InspaServer {
@@ -64,6 +70,8 @@ export interface InspaServer {
   token: string;
   /** What the event socket (`/api/events`, #12) sends: publish the daemon's events here. */
   events: EventBus;
+  /** Frame snapshots and the live-frame lease (#439, `/api/frames/…`). */
+  frames: FrameSnapshotsApi;
   /** When the newest canvas shot of `route` was taken (ISO), for a frame on a snapshot (FR-8); undefined before one. */
   shotTakenAt: (route: string) => string | undefined;
   close: () => Promise<void>;
@@ -119,9 +127,15 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     appUrl: opts.appUrl,
     ...(projectRoot ? { root: projectRoot } : {}),
     ...(opts.mainUrl ? { mainUrl: opts.mainUrl } : {}),
+    ...(opts.shotOption ? { option: opts.shotOption } : {}),
     ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
   });
-  const routes = createRoutes({ appUrl: opts.appUrl, projectRoot, editEnabled: !!editRoutes, ...(opts.setup ? { setup: opts.setup } : {}) });
+  const routes = createRoutes({
+    appUrl: opts.appUrl,
+    projectRoot,
+    editEnabled: !!editRoutes,
+    ...(opts.setup ? { setup: opts.setup } : {}),
+  });
   // MCP read selection (#591): GET/PUT /api/selection. A selection also starts the edit agent (#1371),
   // so it is warm by the time the designer sends a prompt.
   const editOpts = opts.edit;
@@ -132,6 +146,16 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const token = newSessionToken();
   const events = opts.events ?? createEventBus();
   const eventSocket = createEventSocket(events);
+  // Frame snapshots and the live-frame lease (#439, SH-3): shot through the canvas shots, refreshed on hot reloads.
+  const frameSnapshots = createFrameSnapshots({
+    shots: canvasShots.frames,
+    events,
+  });
+  // Where drafts live (#431): applied on project open, and draft writes go to inspa/workspace under side-branch.
+  // Not awaited: it never blocks startup (#531); close() waits for it.
+  const drafts: DraftsSync | undefined = projectRoot
+    ? openDraftsLocation(projectRoot, opts.draftsSyncDebounceMs !== undefined ? { debounceMs: opts.draftsSyncDebounceMs } : {})
+    : undefined;
   let boundPort = -1;
   // The existing handlers, in their order, mounted behind the router (router.ts, #11), whose one
   // middleware is the session guard (guard.ts): a request reaches them only once the guard passed it.
@@ -139,12 +163,20 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     // The event socket (#12) is a WebSocket: a plain GET of its path is told to upgrade.
     if (path === EVENTS_PATH) {
-      res.writeHead(426, { "content-type": "application/json", upgrade: "websocket", connection: "Upgrade" });
-      return res.end(JSON.stringify({ error: "the event socket is a WebSocket: send Upgrade: websocket" }));
+      res.writeHead(426, {
+        "content-type": "application/json",
+        upgrade: "websocket",
+        connection: "Upgrade",
+      });
+      return res.end(
+        JSON.stringify({
+          error: "the event socket is a WebSocket: send Upgrade: websocket",
+        }),
+      );
     }
     // Project/read routes live in routes/index.ts (#962); edit-tool routes in edit-routes.ts (#552).
     if (routes(req, res, path)) return;
-    if (canvasShots.handle(req, res, path) || selectionApi(req, res, path)) return;
+    if (canvasShots.handle(req, res, path) || frameSnapshots.handle(req, res, path) || selectionApi(req, res, path)) return;
     // Edit-tool routes live in edit-routes.ts (#552). Each matches only its own paths, so
     // trying export-image after them is equivalent to the old interleaved order.
     if (editRoutes?.(req, res, path) || exportImageApi?.(req, res, path)) return;
@@ -155,7 +187,11 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
         },
         (e: unknown) => {
           if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+          res.end(
+            JSON.stringify({
+              error: e instanceof Error ? e.message : String(e),
+            }),
+          );
         },
       );
       return;
@@ -178,7 +214,9 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       res.writeHead(404);
       return res.end("Not found");
     }
-    res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+    res.writeHead(200, {
+      "content-type": MIME[extname(file)] ?? "application/octet-stream",
+    });
     createReadStream(file).pipe(res);
   };
   const server = createServer(createDaemonListener({ token, port: () => boundPort, handle }));
@@ -215,7 +253,9 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       server.closeAllConnections();
       server.close(() => ok());
     });
+    await frameSnapshots.close();
     await canvasShots.close();
+    await drafts?.close();
   };
   return {
     server,
@@ -223,6 +263,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`,
     token,
     events,
+    frames: frameSnapshots,
     shotTakenAt: (route) => canvasShots.takenAt(route),
     close,
   };

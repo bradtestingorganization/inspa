@@ -654,6 +654,12 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     // Before / after (#1369): where the designer is, when the request says (`route`, `view`).
     const pickRoute = parseRoute(body.route);
     const pickConditions = shotConditions(parseShotView(body.view), pickRoute);
+    // Flow-level options (#258): `keepRejected: true` (the session's name as the pick's name) or a name keeps
+    // the options that lost as Rejected explore drafts on `refs/inspa/explore/<session>`, never in the tree.
+    const keepName = keepRejectedName(body["keepRejected"], session.name);
+    const why = str(body, "why");
+    let kept: { ref: string; takes: core.KeptTake[] } | undefined;
+    let keptError: string | undefined;
     try {
       // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
       // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
@@ -678,6 +684,18 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         variant: picked,
         variants,
         prompt: lastPrompt,
+        ...(keepName
+          ? {
+              keepRejected: {
+                name: keepName,
+                ...(why ? { why } : {}),
+                done: (k: core.KeepRejectedOptionsResult | undefined, e?: unknown) => {
+                  if (k) kept = { ref: k.ref, takes: k.takes };
+                  if (e !== undefined) keptError = e instanceof Error ? e.message : String(e);
+                },
+              },
+            }
+          : {}),
         ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
         ...(lastSource?.component ? { component: lastSource.component } : {}),
         ...(opts.optionShots ? { shots: opts.optionShots } : {}),
@@ -713,11 +731,20 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         step: { n: session.cur, kind: step.kind, prompt: step.prompt, summary: step.summary },
         session: publicSession(session),
         ...(note ? { note } : {}),
+        ...(kept ? { kept } : {}),
+        ...(keptError ? { keptError } : {}),
       };
     } catch (e) {
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       throw e;
     }
+  }
+
+  /** #258: the pick's name its losing options are kept under: a name as given, or the session's name for `true`. */
+  function keepRejectedName(raw: unknown, sessionName: string): string | undefined {
+    if (typeof raw === "string" && raw.trim()) return raw.trim();
+    if (raw !== true) return undefined;
+    return core.slugify(sessionName).slice(0, 48).replace(/-+$/, "") || "options";
   }
 
   /** The picked tile's notes become a session note (#335), pinned to the selected element (else the first changed file). */

@@ -39,4 +39,6 @@ export type RunEdit = (
   out?: { message?: string },
   marks?: DrawnMark[],
   plan?: ApprovedPlan,
+  /** The failure's reason (`stale-source`), and `onFail` to put back what the caller cleared. */
+  failure?: { reason?: string; onFail?: () => void },
 ) => Promise<boolean>;

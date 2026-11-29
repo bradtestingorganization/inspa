@@ -1,28 +1,42 @@
 /**
- * Flow-level options (#232, the drafts half of the master doc's P1-2): when a designer asks for ×3
- * on a whole flow and picks one option, or mixes sections of several ("header from A, table from
- * B"), the options that lost are not thrown away. Each is kept as a draft take in
- * `inspa/drafts/<name>/<letter>/`, holding the files that option changed at their repo-relative
- * paths, and the draft's `intent.md` says what was asked, what each take did, which won and why.
+ * Flow-level options (#232, #594; master doc › Decisions › "Losing options", P1-2, P0-11, FR-19): when a designer
+ * asks for ×3 on a whole flow and picks one option, or mixes sections of several ("header from A, table from B"), the
+ * options that lost are not thrown away. Each is kept as an **explore draft** on `refs/inspa/explore/<session>`
+ * (`explore-drafts.ts`), Rejected, with the vote's reasons and the metrics the check pass measured. They never enter
+ * the working tree, the session branch or a hand-off; Make it real (`makeExploreDraftReal`) brings one back. The
+ * pick's intent record, kept on the same ref, lists every take, the winner and why each loser lost.
  *
- * Running the options and merging the winner are engine's (`variants.ts`, `combineVariants`); this
- * module only keeps, behind {@link keepRejectedOptions}. It reads the option branches with git and
- * never changes them, their worktrees, or the session: cleanup stays with the caller.
+ * Running the options and merging the winner are engine's (`variants.ts`, `combineVariants`); this module only
+ * keeps, behind {@link keepRejectedOptions}. It reads the option branches with git and never changes them, their
+ * worktrees, the session or the working tree: cleanup stays with the caller.
  *
  * The format is in `docs/drafts.md` ("Flow-level options").
  */
 import { execFile } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DESIGN_DIR, DRAFTS_PATH, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
-import { PICKED_MIX, readIntent, withPick, withStatus, withTake, writeIntent, type IntentRecord, type IntentTake } from "./draft-intent.js";
-import { draftTakes, freeTakeLetters, isTakeLetter } from "./draft-takes.js";
+import type { ExploreParent, OptionMetrics } from "@inspa/protocol";
+import { DESIGN_DIR, DRAFTS_PATH, isDraftName } from "./design-workspace.js";
+import {
+  PICKED_MIX,
+  withCriteria,
+  withPick,
+  withPickedAt,
+  withPickedStep,
+  withStatus,
+  withTake,
+  withVote,
+  type IntentRecord,
+  type IntentTake,
+  type IntentVote,
+} from "./draft-intent.js";
+import { freeTakeLetters, isTakeLetter } from "./draft-takes.js";
+import { createExploreDraft, exploreRef, readPickIntent, writePickIntent } from "./explore-drafts.js";
 import { repointImports } from "./proposals.js";
 import { SCRATCH_DIR } from "./scratch.js";
 
 /** One option of a flow-level ×N run, as engine has it after the run. */
 export interface FlowOption {
-  /** The option's letter (`a` or `A`). Becomes the take's letter unless the draft already has that take. */
+  /** The option's letter (`a` or `A`). Becomes the take's letter unless the pick's record already has that take. */
   letter: string;
   /** What the option tried: the planned direction's name (and changes), or a one-line summary. */
   direction?: string | { name: string; changes?: string[] };
@@ -30,8 +44,14 @@ export interface FlowOption {
   baseCommit: string;
   /** The option's branch (or any commit-ish naming its result). */
   branch: string;
-  /** Why this option lost, when someone said so (`too busy`). Written into its take's note. */
+  /** Why this option lost, when someone said so (`too busy`). Its one reason when `reasons` is not given. */
   why?: string;
+  /** The vote's reasons this option lost, each one line. */
+  reasons?: string[];
+  /** Votes this option got. */
+  votes?: number;
+  /** What the check pass measured for it (E15 › RN-13). Supplied by the caller, never computed here. */
+  metrics?: OptionMetrics;
 }
 
 /** One section of a mix: which option it came from (`A`) and what it is (`header`). */
@@ -44,7 +64,9 @@ export interface FlowMixPart {
 export type FlowPick = string | { mixed: FlowMixPart[] };
 
 export interface KeepRejectedOptionsInput {
-  /** The draft to keep the takes in: `inspa/drafts/<name>/`. A draft name (lower-case slug). */
+  /** The session the run belongs to: the losers go on its explore ref, `refs/inspa/explore/<session>`. */
+  session: string;
+  /** The pick's name (a lower-case draft name, `onboarding`): its intent record and the losers' `rejected.pick`. */
   name: string;
   /** What the designer asked for, as typed. Written as `## Asked`. */
   prompt: string;
@@ -52,24 +74,38 @@ export interface KeepRejectedOptionsInput {
   picked: FlowPick;
   /** Why the winner won, when given. */
   why?: string;
+  /** The criteria the pick was judged on (RN-13), kept on each loser. */
+  criteria?: string[];
+  /** The screen the run was on, kept as each loser's parent. */
+  parent?: ExploreParent | null;
+  /** Who asked (`Maya, with Claude Code`). */
+  by?: string;
+  /** The votes cast, by option letter, each with an optional reason (E15 › RN-13 "A vote"); written to the pick's `## Votes` (#657). */
+  votes?: IntentVote[];
+  /** When the pick was made (an ISO time), written as the pick's `picked-at:` (#657). */
+  at?: string;
+  /** The session's History step the pick made (`continueWithVariant`'s checkpoint), written as `picked-step:` (#657). */
+  step?: number;
 }
 
 export interface KeptTake {
   /** The option's letter as it was given. */
   option: string;
-  /** The take's letter in the draft (the option's letter, or the next free one on a re-run). */
+  /** The take's letter in the pick's record (the option's letter, or the next free one on a re-run). */
   letter: string;
   verdict: "picked" | "rejected";
-  /** For a rejected take: the files written, root-relative with `/` (`inspa/drafts/<name>/A/src/...`). Empty for a picked one. */
+  /** For a rejected take: the explore draft it now lives at (none when the option changed no file to keep). */
+  explore?: string;
+  /** For a rejected take: the explore draft's files, relative to it (`src/flow/Welcome.tsx`). Empty for a picked one. */
   files: string[];
 }
 
 export interface KeepRejectedOptionsResult {
-  /** The draft folder, root-relative (`inspa/drafts/<name>`). */
-  dir: string;
+  /** The explore ref the losers and the pick's record are on. */
+  ref: string;
   /** One entry per option, in the order given. */
   takes: KeptTake[];
-  /** The intent record as written. */
+  /** The pick's intent record as written (on the ref, `_picks/<name>/intent.md`). */
   intent: IntentRecord;
 }
 
@@ -77,40 +113,54 @@ export interface KeepRejectedOptionsResult {
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 /** What a relative specifier may leave off, probed when deciding whether it names a file of the same take. */
 const PROBE_EXT = ["", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
+/**
+ * Where a loser's files are re-pointed from: an explore draft's files are written as if it lived in
+ * `inspa/drafts/<id>/`, and only the folder's depth matters to a relative import, so any one draft name will do.
+ */
+const AS_IF_IN = `${DRAFTS_PATH}/explore`;
 
 /**
- * Keep the options that lost as takes of the draft `name`, and record the run in its `intent.md`.
+ * Keep the options that lost as explore drafts on the session's explore ref, and record the run in the pick's intent
+ * record on the same ref. Nothing is written to the working tree or `inspa/drafts/`.
  *
  * - A single pick keeps every other option. A mix keeps each option none of whose sections were used.
- * - A kept take is the files its option changed (`git diff --name-only base..branch`, deletions and
- *   anything under `inspa/` or `.inspa/` left out), read from the branch (`git show`) and written
- *   under `inspa/drafts/<name>/<letter>/` at their repo-relative paths. Relative imports are
- *   re-pointed so they still resolve from the new folder, except imports of files the same take
- *   holds, which keep pointing at the take's own copy.
- * - `intent.md`: `## Asked` is the prompt; one `## Takes` line per option, its direction and
- *   `rejected` or `picked` (a mix: `picked: header from A, table from B`); `status: picked <letter>`
- *   or `picked mix`; the why after the pick.
- * - Running it again for the same draft adds takes and never drops earlier ones: an option whose
- *   letter the draft already has gets the next free letter.
+ * - A loser is the files its option changed (`git diff --name-only base..branch`, deletions and anything under
+ *   `inspa/` or `.inspa/` left out), read from the branch (`git show`), kept at their repo-relative paths in one
+ *   explore draft (`<name>-<letter>`, fidelity `real`), with a `rejected` block: the pick, the winner, the vote's
+ *   reasons, its votes, the criteria and the metrics given. Relative imports are re-pointed as if the draft lived in
+ *   `inspa/drafts/<id>/`, except imports of files the same option holds.
+ * - The pick's intent: `## Asked` is the prompt; one `## Takes` line per option, its direction and
+ *   `rejected: <reasons> · explore/<id>` or `picked` (a mix: `picked: header from A, table from B`); `status: picked
+ *   <letter>` or `picked mix`; the why after the pick. It is kept at `_picks/<name>/intent.md` on the ref
+ *   (`readPickIntent`).
+ * - Running it again for the same pick adds takes and never drops earlier ones: an option whose letter the record
+ *   already has gets the next free letter.
  *
  * Every git read happens before anything is written, so a bad branch writes nothing.
  */
 export async function keepRejectedOptions(root: string, input: KeepRejectedOptionsInput): Promise<KeepRejectedOptionsResult> {
-  const { name, prompt, options, picked, why } = input;
+  const { session, name, prompt, options, picked, why } = input;
+  const ref = exploreRef(session);
   if (!isDraftName(name)) throw new Error(`Not a draft name: ${JSON.stringify(name)} (use lower-case letters, digits and hyphens)`);
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("The prompt the options were made for is required");
   if (!Array.isArray(options) || options.length === 0) throw new Error("No options to keep");
   if (why !== undefined) oneLine(why, "Why the winner won");
+  for (const c of input.criteria ?? []) oneLine(c, "A criterion");
+  if (input.step !== undefined && (!Number.isInteger(input.step) || input.step < 0)) throw new Error(`Not a step number: ${JSON.stringify(input.step)}`);
 
   const given = options.map((o) => normLetter(o.letter));
   if (new Set(given).size !== given.length) throw new Error(`Two options share a letter: ${given.join(", ")}`);
-  for (const o of options) if (o.why !== undefined) oneLine(o.why, "Why an option lost");
+  for (const o of options) {
+    if (o.why !== undefined) oneLine(o.why, "Why an option lost");
+    for (const r of o.reasons ?? []) oneLine(r, "A reason an option lost");
+  }
   const known = new Set(given);
   const mix = typeof picked === "string" ? undefined : picked.mixed;
   if (mix) {
     if (!Array.isArray(mix) || mix.length === 0) throw new Error("A mix needs at least one section");
     for (const part of mix) {
-      if (!known.has(normLetter(part.letter))) throw new Error(`The mix takes ${JSON.stringify(part.section)} from option ${JSON.stringify(part.letter)}, which is not one of the options`);
+      if (!known.has(normLetter(part.letter)))
+        throw new Error(`The mix takes ${JSON.stringify(part.section)} from option ${JSON.stringify(part.letter)}, which is not one of the options`);
       oneLine(part.section, "A mixed section");
       if (!part.section.trim()) throw new Error("A mixed section needs a name");
     }
@@ -120,17 +170,18 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
   const used = new Set(mix ? mix.map((p) => normLetter(p.letter)) : [normLetter(picked as string)]);
 
   const top = path.resolve(root);
-  const before = readIntent(top, name);
+  const before = await readPickIntent(top, session, name);
 
-  // Letters: an option keeps its own unless the draft has that take (draft-takes.ts: a `<L>.tsx`,
-  // a `<L>/` folder or an intent.md line); then it gets the first free letter.
-  const taken = new Set(draftTakes(top, name));
+  // Letters: an option keeps its own unless the pick's record has that take; then it gets the first free letter.
+  const taken = new Set((before?.takes ?? []).map((t) => t.letter));
   const letterOf = new Map<string, string>();
   for (const l of given) {
     const letter = !taken.has(l) ? l : freeTakeLetters(taken, 1)[0]!;
     taken.add(letter);
     letterOf.set(l, letter);
   }
+  const mixNote = mix ? mix.map((p) => `${p.section.trim()} from ${letterOf.get(normLetter(p.letter))}`).join(", ") : undefined;
+  const won = mixNote ?? letterOf.get(normLetter(picked as string))!;
 
   // Read every rejected option's files first.
   const reads: Array<{ option: FlowOption; letter: string; files: Array<{ rel: string; data: Buffer }> }> = [];
@@ -140,37 +191,59 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
     reads.push({ option, letter: letterOf.get(l)!, files: await changedFiles(top, option) });
   }
 
-  // Write the takes.
-  ensureDesignWorkspace(top);
-  const takes: KeptTake[] = [];
-  const written = new Map<string, string[]>();
+  // Keep each loser as an explore draft.
+  const kept = new Map<string, { id: string; files: string[] }>();
   for (const { option, letter, files } of reads) {
-    const takeRel = `${DRAFTS_PATH}/${name}/${letter}`;
+    if (files.length === 0) continue;
     const set = new Set(files.map((f) => f.rel));
-    const out: string[] = [];
+    const body: Record<string, Buffer> = {};
     for (const { rel, data } of files) {
-      const to = `${takeRel}/${rel}`;
-      const body = SOURCE_EXT.test(rel) ? Buffer.from(repointImports(data.toString("utf8"), rel, to, (spec) => sameTake(rel, spec, set)), "utf8") : data;
-      const abs = path.join(top, ...to.split("/"));
-      mkdirSync(path.dirname(abs), { recursive: true });
-      writeFileSync(abs, body);
-      out.push(to);
+      body[rel] = SOURCE_EXT.test(rel)
+        ? Buffer.from(
+            repointImports(data.toString("utf8"), rel, `${AS_IF_IN}/${rel}`, (spec) => sameTake(rel, spec, set)),
+            "utf8",
+          )
+        : data;
     }
-    written.set(normLetter(option.letter), out);
+    const reasons = (option.reasons ?? (option.why?.trim() ? [option.why] : [])).map((r) => r.trim()).filter(Boolean);
+    const record = await createExploreDraft(top, session, {
+      name: `${name}-${letter.toLowerCase()}`,
+      parent: input.parent ?? null,
+      intent: { asked: prompt.trim(), ...(input.by?.trim() ? { by: input.by } : {}) },
+      fidelity: "real",
+      files: body,
+      rejected: {
+        pick: name,
+        option: letter,
+        won,
+        reasons,
+        ...(option.votes !== undefined ? { votes: option.votes } : {}),
+        ...(input.criteria?.length ? { criteria: input.criteria.map((c) => c.trim()) } : {}),
+        ...(option.metrics ? { metrics: option.metrics } : {}),
+      },
+    });
+    kept.set(normLetter(option.letter), { id: record.id, files: record.files });
   }
 
-  // The intent record.
+  // The pick's intent record.
   let record: IntentRecord = before ?? { draft: name, references: [], takes: [], offSystem: [] };
   record = { ...record, asked: prompt.trim() };
-  const mixNote = mix ? mix.map((p) => `${p.section.trim()} from ${letterOf.get(normLetter(p.letter))}`).join(", ") : undefined;
+  if (input.by?.trim() && !record.by) record = { ...record, by: input.by.replace(/\s+/g, " ").trim() };
+  const takes: KeptTake[] = [];
   for (const option of options) {
     const l = normLetter(option.letter);
     const letter = letterOf.get(l)!;
     const summary = summaryOf(option, letter);
-    const lost = option.why?.trim();
-    const note = used.has(l) ? (mix ? `picked: ${mixNote}${why?.trim() ? `, ${why.trim()}` : ""}` : undefined) : lost ? `rejected: ${lost}` : "rejected";
+    let note: string | undefined;
+    if (used.has(l)) note = mix ? `picked: ${mixNote}${why?.trim() ? `, ${why.trim()}` : ""}` : undefined;
+    else {
+      const reasons = (option.reasons ?? (option.why ? [option.why] : [])).map((r) => r.trim()).filter(Boolean);
+      const where = kept.get(l) ? ` · explore/${kept.get(l)!.id}` : " · no changes to keep";
+      note = `rejected${reasons.length ? `: ${reasons.join("; ")}` : ""}${where}`;
+    }
     record = withTake(record, note ? { letter, summary, note } : { letter, summary });
-    takes.push({ option: option.letter, letter, verdict: used.has(l) ? "picked" : "rejected", files: written.get(l) ?? [] });
+    const k = kept.get(l);
+    takes.push({ option: option.letter, letter, verdict: used.has(l) ? "picked" : "rejected", ...(k ? { explore: k.id } : {}), files: k?.files ?? [] });
   }
   if (mix) {
     // An earlier run's pick is no longer the pick: its note goes, as withPick does for one letter.
@@ -179,8 +252,16 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
   } else {
     record = withPick(record, letterOf.get(normLetter(picked as string))!, why);
   }
-  const intent = writeIntent(top, name, record);
-  return { dir: `${DRAFTS_PATH}/${name}`, takes, intent };
+  // Decision memory (#657): what it was judged on, who voted for what and why, and when.
+  if (input.criteria?.length) record = withCriteria(record, input.criteria);
+  for (const v of input.votes ?? []) {
+    const letter = letterOf.get(normLetter(v.letter));
+    if (letter) record = withVote(record, { ...v, letter });
+  }
+  if (input.at) record = withPickedAt(record, input.at);
+  if (input.step !== undefined) record = withPickedStep(record, input.step);
+  const intent = await writePickIntent(top, session, name, record);
+  return { ref, takes, intent };
 }
 
 /** The files an option changed, relative to `root`, with their content on the option's branch. */

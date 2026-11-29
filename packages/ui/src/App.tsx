@@ -13,20 +13,7 @@ import {
 } from "react";
 import type { HostedFrame } from "./Canvas.js";
 import type { AddFontRequest } from "./FontLibrary.js";
-import {
-  ApiError,
-  STALE_SOURCE,
-  createApi,
-  describeEvent,
-  type InspaApi,
-  parseDiffs,
-  parseFindings,
-  resolveAppUrl,
-  type EditRequest,
-  type TailwindEditRequest,
-  type TailwindInfo,
-  tailwindNeedsAgent,
-} from "./api.js";
+import { ApiError, STALE_SOURCE, createApi, describeEvent, type InspaApi, parseDiffs, parseFindings, resolveAppUrl, type EditRequest } from "./api.js";
 import { EditResult } from "./EditResult.js";
 import { AgentFailureBanner, describeAgentFailure, failureReportOf, NO_CHANGE_FAILURE, streamErrorKind, useAgentFailure } from "./AgentFailure.js";
 import { useRevertElement } from "./RevertElement.js";
@@ -46,14 +33,13 @@ import { enqueue, moveQueued, removeQueued, takeNext, waitReason, type EditQueue
 import { useSelectionSync } from "./selection-sync.js";
 import { parseGroupResults } from "./editGroups.js";
 import { MultiScopeChoice } from "./MultiScopeChoice.js";
-import { multiOptionsBlocked, multiScopeTarget, selectedComponents, targetComponents, useComponentUses, type MultiScope } from "./multiScope.js";
+import { multiOptionsBlocked, multiScopeTarget, selectedComponents, useComponentUses, type MultiScope } from "./multiScope.js";
 import { PeekLayer } from "./Peek.js";
 import { TicketChips, ticketsOfSession, ticketsOnRoute, useTickets } from "./TicketDraft.js";
 import { type KeyPointer, parseKeyPointer } from "./protocol.js";
 import type { OmnibarIssue } from "./CommandPalette.js";
 import { frameLayout } from "./viewport.js";
-import { AgentOnlyLabel, DirectChip, useAgentOnly, useDirectPlan, writeDirect } from "./DirectChip.js";
-import type { DirectPlan } from "./directWrite.js";
+import { AgentOnlyLabel, DirectChip, useAgentOnly, useDirectPlan } from "./DirectChip.js";
 import { selectionEdited } from "./writeTarget.js";
 import { WriteFooter } from "./WriteFooter.js";
 import { uploadRequest, type DroppedAsset } from "./assets.js";
@@ -120,10 +106,9 @@ import { optionsPrompt, tokenChange } from "./inspectorModel.js";
 import type { MakeTokenApi } from "./MakeToken.js";
 import { Recipes } from "./Recipes.js";
 import { RunStrip } from "./RunStrip.js";
-import type { BoardProps, InspectTarget } from "./Board.js";
+import type { BoardProps } from "./Board.js";
 import { EditPlanSheet } from "./EditPlanSheet.js";
 import { suggestPlan } from "./planFirst.js";
-import type { HighlightTarget } from "./VariantFullscreen.js";
 import { insertAt, type Token } from "./tokens.js";
 import { nudgeOf, nudgeStep } from "./nudge.js";
 import { pasteLead } from "./styleClipboard.js";
@@ -131,19 +116,8 @@ import { libraryMatch, variantAdded } from "./library.js";
 import type { AddVariantInput, AddVariantOutcome } from "./AddVariant.js";
 import { type CatalogDetail, type ComponentView, harnessUrl } from "./components.js";
 import { canBack, canForward, routeOf } from "./pages.js";
-import { ComponentPreviewSheet, type PreviewState } from "./ComponentPreview.js";
-import {
-  createVariantsClient,
-  type ApprovedPlan,
-  type Direction,
-  type EditPlanInfo,
-  MAX_OPTIONS,
-  optionsFromPrompt,
-  slugify,
-  type VariantInfo,
-  type VariantsClient,
-  variantBranches,
-} from "./variantsApi.js";
+import { ComponentPreviewSheet } from "./ComponentPreview.js";
+import { createVariantsClient, type ApprovedPlan, MAX_OPTIONS, optionsFromPrompt, type VariantInfo, type VariantsClient } from "./variantsApi.js";
 import { type ViewportId } from "./viewport.js";
 import { useWorkspaceKeys } from "./Workspace.js";
 import { Shell } from "./shell/Shell.js";
@@ -170,6 +144,13 @@ import { perfMark } from "./perf.js";
 import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
 import { appCommands, type AppCommandContext } from "./palette/index.js";
 import { useAssets } from "./app/useAssets.js";
+import { useTailwind } from "./app/useTailwind.js";
+import { useOptionsRun } from "./app/useOptionsRun.js";
+import { useBoardState } from "./app/useBoardState.js";
+import { useComponentPreview } from "./app/useComponentPreview.js";
+import { useEditPlan } from "./app/useEditPlan.js";
+import { useDirectWrite } from "./app/useDirectWrite.js";
+import { useStylePreview } from "./app/useStylePreview.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
 import { useProjectDepth } from "./app/useProjectDepth.js";
 import { useDepthFlags } from "./modes/index.js";
@@ -221,63 +202,11 @@ import { MENTION_LIST_ID, MentionPopup, mentionOptionId } from "./MentionPopup.j
 import { isClientBoundary } from "./diff.js";
 import { drawingChip, drawSelection, type DrawnMark } from "./drawModel.js";
 import { useDrawing } from "./useDrawing.js";
-import { currentLiveCheck, showScreenCheck } from "./designCheckBus.js";
+import type { BoardState } from "./editorBoardState.js";
+import { hiddenIn, isOtherCanvasFrame, modeMessage, openScreenCheck, originOf, RefSlot } from "./editorHelpers.js";
 import "./styles.css";
 
-/** The System tab's health summary: open the screen's design check (its chip's popover, values outlined on the page). */
-function openScreenCheck(): void {
-  const check = currentLiveCheck();
-  if (check) showScreenCheck(check);
-}
-
-/** What the board compares (#188): the selected element and its styles before the options. */
-interface Comparison {
-  inspect?: InspectTarget;
-  beforeStyles?: Selection["styles"];
-  /** Accessibility facts of the selected element before the options (#281), to flag a contrast regression. */
-  beforeA11y?: A11yFacts;
-}
-
-/** The variant board (#10): nothing yet, directions to review (#188), agents running, or live variants to pick from. */
-/**
- * The options board of this editor: nothing, a plan to review (#188), N options generating, or N
- * options ready. Owned here, or by the canvas home view per screen (#521, `AppProps.board`).
- */
-export type BoardState =
-  | { kind: "none" }
-  | ({
-      kind: "plan";
-      prompt: string;
-      n: number;
-      sel: EditSelection;
-      directions: Direction[];
-      note?: string;
-    } & Comparison)
-  | {
-      kind: "pending";
-      branches: string[];
-      names?: string[];
-      /** What was asked, and of what (`<InvoiceSummary>`): the Options tab's header while the options are written. */
-      prompt?: string;
-      target?: string;
-    }
-  | ({
-      kind: "ready";
-      variants: VariantInfo[];
-      prompt: string;
-      /** What the options change (`<InvoiceSummary>`), for the Options tab's header. */
-      target?: string;
-      planNote?: string;
-      uncommittedNote?: string;
-      highlight: HighlightTarget | null;
-    } & Comparison);
-
-function modeMessage(mode: CanvasMode): UiToOverlayMessage {
-  // Plain `on` for Select/Interact so older overlays understand it; `design` falls back to edit there.
-  return mode === "design"
-    ? { type: "inspa:mode", version: PROTOCOL_VERSION, on: true, mode: "design" }
-    : { type: "inspa:mode", version: PROTOCOL_VERSION, on: mode === "edit" };
-}
+export type { BoardState } from "./editorBoardState.js";
 
 export interface AppProps {
   api?: InspaApi;
@@ -345,23 +274,6 @@ export interface AppProps {
    */
   full?: boolean;
   onFull?: (on: boolean) => void;
-}
-
-/** A frame of one of the canvas's screens (the canvas stays under a focused screen's editor), other than the editor's own. */
-function isOtherCanvasFrame(source: MessageEventSource): boolean {
-  if (typeof document === "undefined") return false;
-  for (const f of document.querySelectorAll<HTMLIFrameElement>(".ip-home iframe")) {
-    if (f.contentWindow === source) return true;
-  }
-  return false;
-}
-
-function originOf(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -437,8 +349,6 @@ function Editor({
   const [scope, setScope] = useState<EditScope>("instance");
   /** Several elements (#1368): each at its own place, or the selected instances' components. */
   const [multiScope, setMultiScope] = useState<MultiScope>("instances");
-  /** Component scope (#260): the edit previewed across usages before it is kept. */
-  const [preview, setPreview] = useState<PreviewState | null>(null);
   /** `location.href` of the app on the canvas (from the overlay), for the preview's usage close-ups. */
   const appHref = useRef<string | null>(null);
   useSelectionSync(selection, multi, appHref.current); // MCP get_selection (#591)
@@ -550,23 +460,8 @@ function Editor({
   const { defaultOptions: depthOptions, filePaths } = useDepthFlags();
   const [optionsChoice, setOptions] = useState<number | null>(null);
   const options = optionsChoice ?? depthOptions;
-  const [boardLocal, setBoardLocal] = useState<BoardState>({ kind: "none" });
   /** The board: the caller's per-screen one when given (#521), else this editor's own. */
-  const board = boardProp ?? boardLocal;
-  const onBoardRef = useRef(onBoard);
-  onBoardRef.current = onBoard;
-  const controlledBoard = boardProp !== undefined;
-  // Stable, and it keeps working after this editor is closed mid-run: the caller's state outlives it.
-  const setBoard = useCallback(
-    (next: BoardState) => {
-      if (controlledBoard) onBoardRef.current?.(next);
-      else setBoardLocal(next);
-    },
-    [controlledBoard],
-  );
-  /** The board as it is now, for an answer that arrives after it changed (More like this, #148). */
-  const boardRef = useRef(board);
-  boardRef.current = board;
+  const { board, setBoard, boardRef } = useBoardState(boardProp, onBoard);
   /** Options tab (#148): More like this running (the option it keeps and the ones it replaces), and the last error. */
   const [moreRun, setMoreRun] = useState<{ base: string; ids: string[] } | null>(null);
   const [optionsNote, setOptionsNote] = useState<string | null>(null);
@@ -574,8 +469,6 @@ function Editor({
   const [reviewFirst, setReviewFirst] = useState(false);
   /** Plan first (#736): ask the agent for a plan and questions before it edits anything. */
   const [planOn, setPlanOn] = useState(false);
-  /** The plan being reviewed (#736), with the prompt and selection it was made for. */
-  const [editPlan, setEditPlan] = useState<{ prompt: string; sel: MultiEditSelection; plan: EditPlanInfo; n: number } | null>(null);
   // Opened from a canvas screen that has options (#521): straight to its board.
   const [view, setView] = useState<"app" | "board">(() => (boardProp && boardProp.kind !== "none" && !optionsOnCanvas ? "board" : "app"));
   /** The `src` the last finished edit targeted, to label its changed files `path:line`. */
@@ -887,8 +780,11 @@ function Editor({
         if (ins && (msg.usage === ins.src || msg.src === ins.src) && msg.component === ins.name && (ins.text === undefined || msg.text === ins.text)) {
           if (ins.timer) clearTimeout(ins.timer);
           insertSelectRef.current = null;
-          setRightTab("inspector");
-          setRightCollapsed(false);
+          // A tab the person picked while it loaded stays (#618: Changes after a swap was sent back to Design).
+          if (viewApi.getState().rightTab === ins.tab) {
+            setRightTab("inspector");
+            setRightCollapsed(false);
+          }
         }
       }
       notesUi.noteSelected(msg);
@@ -1216,201 +1112,56 @@ function Editor({
     void refreshSession();
   }, [threadRunning, refreshSession]);
 
-  const comparison = (): Comparison => {
-    if (!selection) return {};
-    const inspect: InspectTarget = {
-      src: selection.src,
-      ...(selection.usage ? { usage: selection.usage } : {}),
-      ...(selection.component ? { component: selection.component } : {}),
-      ...(selection.tag ? { tag: selection.tag } : {}),
-    };
-    const before = a11y[groupKey(selection)];
-    return {
-      inspect,
-      ...(selection.styles ? { beforeStyles: selection.styles } : {}),
-      ...(before ? { beforeA11y: before } : {}),
-    };
-  };
-
-  // "Give me N options" (#10): plan N directions (#188), then N worktrees + agents + dev servers, then the board.
-  const runVariants = async (
-    sel: EditSelection,
-    text: string,
-    n: number,
-    directions?: Direction[],
-    compare: Comparison = comparison(),
-    /** Plan first (#736): every option carries out this approved plan, its own way. */
-    plan?: ApprovedPlan,
-  ) => {
-    const slug = slugify(text);
-    // What the designer clicked, outlined in each option when opened full screen (#187).
-    const t = compare.inspect;
-    const highlight: HighlightTarget | null = t ? { src: t.src, ...(t.usage ? { usage: t.usage } : {}), component: t.component ?? "", tag: t.tag ?? "" } : null;
-    const optionsOf = sel.component ? `<${sel.component}>` : sel.tag ? `<${sel.tag}>` : null;
-    setBoard({
-      kind: "pending",
-      branches: variantBranches(slug, n),
-      ...(directions ? { names: directions.map((d) => d.name) } : {}),
-      prompt: text,
-      ...(optionsOf ? { target: optionsOf } : {}),
-    });
-    // Focused on the canvas, the options are frames above the screen (the canvas draws the board's state).
-    setView(optionsOnCanvas ? "app" : "board");
-    // The Options tab (#148) opens as the options are asked for (the board over the editor has its own tiles).
-    setOptionsNote(null);
-    if (optionsOnCanvas) showRight("options");
-    setEdit({
-      kind: "pending",
-      progress: directions ? `Creating ${n} options…` : `Planning and creating ${n} options…`,
-    });
-    try {
-      const variants = await variantsClient.create({
-        prompt: text,
-        selection: sel,
-        n,
-        slug,
-        ...(directions ? { directions } : {}),
-        ...(plan ? { plan } : {}),
-      });
-      const planNote = variants.plan?.note;
-      const { uncommittedNote } = variants;
-      setBoard({
-        kind: "ready",
-        variants,
-        prompt: text,
-        ...(optionsOf ? { target: optionsOf } : {}),
-        highlight,
-        ...(planNote ? { planNote } : {}),
-        ...(uncommittedNote ? { uncommittedNote } : {}),
-        ...compare,
-      });
-      setEdit({ kind: "idle" });
-      setPrompt("");
-    } catch (err) {
-      setBoard({ kind: "none" });
-      setView("app");
-      setEdit({
-        kind: "error",
-        message: `Couldn't create options: ${err instanceof Error ? err.message : String(err)}`,
-      });
-    }
-  };
-
-  // "Review directions first" (#188): plan only, then show the editable plan on the board.
-  const planFirst = async (sel: EditSelection, text: string, n: number) => {
-    setEdit({ kind: "pending", progress: `Planning ${n} directions…` });
-    try {
-      const plan = await variantsClient.plan!({ prompt: text, selection: sel, n });
-      setBoard({
-        kind: "plan",
-        prompt: text,
-        n,
-        sel,
-        directions: plan.directions,
-        ...(plan.note ? { note: plan.note } : {}),
-        ...comparison(),
-      });
-      setView("board");
-      setEdit({ kind: "idle" });
-    } catch (err) {
-      setEdit({ kind: "error", message: `Couldn't plan options: ${err instanceof Error ? err.message : String(err)}` });
-    }
-  };
+  // "Give me N options" (#10) and "Review directions first" (#188).
+  const { comparison, runVariants, planFirst } = useOptionsRun({
+    variantsClient,
+    selection,
+    a11y,
+    optionsOnCanvas,
+    setBoard,
+    setView,
+    setOptionsNote,
+    showRight,
+    setEdit,
+    setPrompt,
+  });
 
   // Component scope (#260): run the edit in a scratch worktree, then Keep (one step) or Discard.
-  // Several elements (#1368): the preview covers every selected component and the usages of each.
-  const previewNames = multiOn
-    ? multiByComponent && target
-      ? targetComponents(target)
-      : []
-    : scope === "component" && shared?.usage
-      ? [shared.component]
-      : [];
-  const previewLabel = previewNames.map((n) => `<${n}>`).join(", ");
-  const canPreview = !!variantsClient.previewComponent && previewNames.length > 0 && optionCount === 1 && canSubmit && !pending && !!target;
-  const runPreview = async () => {
-    if (!canPreview || !target) return;
-    const text = prompt.trim();
-    let pagePath: string | undefined;
-    try {
-      if (appHref.current) {
-        const u = new URL(appHref.current);
-        pagePath = `${u.pathname}${u.search}`;
-      }
-    } catch {
-      pagePath = undefined;
-    }
-    setUndoable(false);
-    setUndoNote(null);
-    setPreview({ kind: "pending", component: previewNames[0]!, ...(previewNames.length > 1 ? { components: previewNames } : {}), prompt: text });
-    setEdit({ kind: "pending", progress: `Previewing the ${previewLabel} change across ${previewNames.length > 1 ? "their" : "its"} usages…` });
-    try {
-      const p = await variantsClient.previewComponent!({ prompt: text, selection: target, ...(pagePath ? { pagePath } : {}) });
-      setPreview({ kind: "ready", preview: p });
-      setEdit({ kind: "idle" });
-    } catch (err) {
-      setPreview(null);
-      setEdit({ kind: "error", message: `Couldn't preview the change: ${err instanceof Error ? err.message : String(err)}` });
-    }
-  };
-  const keepPreview = async () => {
-    if (preview?.kind !== "ready" || preview.busy || !variantsClient.keepPreview) return;
-    const p = preview.preview;
-    setPreview({ kind: "ready", preview: p, busy: "keep" });
-    try {
-      const res = await variantsClient.keepPreview();
-      setPreview(null);
-      setPrompt("");
-      setEdit({ kind: "done", summary: res.step.summary ?? p.summary ?? "Kept the component change", files: p.changedFiles, diffs: p.diffs });
-      setChain((c) => [...c, p.prompt]);
-      setHistoryNote(null);
-      void refreshSession();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const reason = err instanceof ApiError ? err.reason : undefined;
-      const files = err instanceof ApiError ? err.files : undefined;
-      setPreview({ kind: "ready", preview: p, error: { message, ...(files?.length ? { files } : {}), conflict: reason === "conflict" } });
-    }
-  };
-  const discardPreview = async () => {
-    if (preview?.kind !== "ready" || preview.busy) return;
-    setPreview({ kind: "ready", preview: preview.preview, busy: "discard" });
-    try {
-      await variantsClient.discardPreview?.();
-      setPreview(null);
-    } catch (err) {
-      setPreview({ kind: "ready", preview: preview.preview, error: { message: `Couldn't discard: ${err instanceof Error ? err.message : String(err)}` } });
-    }
-  };
+  const componentPreview = useComponentPreview({
+    variantsClient,
+    multiOn,
+    multiByComponent,
+    target,
+    scope,
+    shared,
+    optionCount,
+    canSubmit,
+    pending,
+    prompt,
+    appHref,
+    setPrompt,
+    setEdit,
+    setUndoable,
+    setUndoNote,
+    setChain,
+    setHistoryNote,
+    refreshSession,
+  });
+  const { preview, canPreview, runPreview, keepPreview, discardPreview } = componentPreview;
 
   // Plan first (#736): the agent proposes a plan and questions; nothing is edited until Run.
-  const planEditFirst = async (sel: MultiEditSelection, text: string, n: number) => {
-    setEditPlan(null);
-    setEdit({ kind: "pending", progress: "Planning the change…" });
-    try {
-      const plan = await variantsClient.planEdit!({ prompt: text, selection: sel as EditSelection });
-      setEditPlan({ prompt: text, sel, plan, n });
-      setEdit({ kind: "idle" });
-    } catch (err) {
-      setEdit({ kind: "error", message: `Couldn't plan the change: ${err instanceof Error ? err.message : String(err)}` });
-    }
-  };
-  const runEditPlan = async (plan: ApprovedPlan, n: number) => {
-    const draft = editPlan;
-    if (!draft || pending) return;
-    setEditPlan(null);
-    setUndoable(false);
-    setUndoNote(null);
-    if (n > 1) {
-      await runVariants(draft.sel as EditSelection, draft.prompt, n, undefined, comparison(), plan);
-      return;
-    }
-    if (await runEdit(draft.sel, draft.prompt, undefined, [], undefined, undefined, undefined, undefined, plan)) {
-      setPrompt("");
-    } else {
-      setEditPlan(draft); // keep the plan so the designer can run it again
-    }
-  };
+  // `runEdit` is declared further down: the wrapper reads it when a plan runs.
+  const { editPlan, setEditPlan, planEditFirst, runEditPlan } = useEditPlan({
+    variantsClient,
+    pending,
+    runEdit: (...args) => runEdit(...args),
+    runVariants,
+    comparison,
+    setEdit,
+    setPrompt,
+    setUndoable,
+    setUndoNote,
+  });
   const planFiles = multiOn ? multi.map((s) => s.src.replace(/:\d+(?::\d+)?$/, "")) : selection ? [selection.src.replace(/:\d+(?::\d+)?$/, "")] : [];
   const planHint = variantsClient.planEdit && !planOn && !rerunOf && !pending ? suggestPlan(prompt, { selected: !!selection, files: planFiles }) : null;
 
@@ -1497,17 +1248,18 @@ function Editor({
       setAttached([]);
       if (!marks) setImageNote(null);
     }
-    if (await runEdit(sel, text, undefined, images, undefined, undefined, undefined, marks)) {
+    // From the omnibar too: the failed prompt lands in the composer, ready to send again, with
+    // the right panel open so the error is seen.
+    const onFail = () => {
+      setPrompt((p) => (p === "" ? text : p));
+      if (omni) setRightCollapsed(false);
+      else setAttached((a) => (a.length ? a : sent));
+    };
+    if (await runEdit(sel, text, undefined, images, undefined, undefined, undefined, marks, undefined, { onFail })) {
       if (marks) {
         draw.reset();
         draw.setOn(false);
       }
-    } else {
-      // From the omnibar too: the failed prompt lands in the composer, ready to send again, with
-      // the right panel open so the error is seen.
-      setPrompt((p) => (p === "" ? text : p));
-      if (omni) setRightCollapsed(false);
-      else setAttached((a) => (a.length ? a : sent));
     }
   };
   const onSubmit = (e: FormEvent) => {
@@ -1542,102 +1294,39 @@ function Editor({
   const scopeBp = scopeSrc && isNarrow(scopeWidth) ? chooseBreakpoint(scopeWidth, scopeInfo?.breakpoints ?? []) : null;
 
   // Tailwind (#732): when the project uses it, Apply writes classes itself (POST /api/tailwind-edit).
-  const [tailwind, setTailwind] = useState<TailwindInfo | null>(null);
-  useEffect(() => {
-    if (!api.getTailwind) return;
-    let live = true;
-    api.getTailwind().then(
-      (t) => live && setTailwind(t),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [api]);
+  const { tailwind, applyTailwind } = useTailwind({
+    api,
+    sessionId,
+    routeField,
+    setEdit,
+    setUndoable,
+    setChain,
+    setHistoryNote,
+    refreshSession,
+    setPendingDesign,
+  });
 
   /**
    * Direct write (#1373): write the composer's plain request as one step, with no agent (Tailwind
    * classes, or the element's own CSS rule). True when it is handled (written, or failed with its
    * error shown); false when it was refused and the agent should get the prompt (a note says why).
    */
-  const writeDirectNow = async (plan: DirectPlan, text: string): Promise<boolean> => {
-    if (!selection) return false;
-    setUndoable(false);
-    setUndoNote(null);
-    setEdit({ kind: "pending", progress: "Writing the change…" });
-    const res = await writeDirect(api, { plan, src: selection.src, tailwind: !!tailwind, prompt: text, ...routeField() });
-    if (res.kind === "agent") {
-      setEdit({ kind: "idle" });
-      setMoveNote({ message: `Not written directly: ${res.message} Your agent is making the change.` });
-      return false;
-    }
-    if (res.kind === "error") {
-      setEdit({ kind: "error", message: `Couldn't write the change: ${res.message}`, ...(res.reason ? { reason: res.reason } : {}) });
-      return true;
-    }
-    setEdit({ kind: "done", summary: `Direct write: ${res.message}`, files: res.files, diffs: parseDiffs(res.diffs) });
-    setUndoable(res.files.length > 0 && !!api.undo);
-    if (res.files.length) {
-      setChain((c) => [...c, text]);
-      setHistoryNote(null);
-      void refreshSession();
-    }
-    recordRecent(sessionId, [plan.change]); // Recent tokens (#392)
-    setPrompt("");
-    historyAt.current = null;
-    return true;
-  };
-
-  /**
-   * Tailwind (#732): the pending groups as class edits. `done`: written (one step); `failed`: the
-   * error is shown and the changes are pending again; `skip`: not for here (a move); `{ agent }`:
-   * why the agent should do it instead.
-   */
-  const applyTailwind = async (groups: PendingGroup[], componentKey: string | false): Promise<"done" | "failed" | "skip" | { agent: string }> => {
-    if (groups.some((g) => g.move)) return "skip";
-    const items: TailwindEditRequest["items"] = [];
-    for (const g of groups) {
-      if (!g.changes.length) continue;
-      // A component instance's classes live in the component: only the component scope edits them.
-      if (g.usage && componentKey !== g.key) return { agent: `<${g.component || g.tag}> is a component instance, and its classes are shared by every use.` };
-      items.push({
-        src: g.src,
-        changes: g.changes.map((c) => ({ prop: c.prop, value: c.value, ...(c.token ? { token: c.token } : {}), ...(c.state ? { state: c.state } : {}) })),
-      });
-    }
-    if (!items.length || !api.tailwindEdit) return "skip";
-    setEdit({ kind: "pending", progress: "Writing Tailwind classes…" });
-    try {
-      const res = await api.tailwindEdit({ items, ...routeField() });
-      setEdit({ kind: "done", summary: res.message, files: res.files, diffs: parseDiffs(res.diffs) });
-      setUndoable(res.files.length > 0 && !!api.undo);
-      if (res.files.length) {
-        setChain((c) => [...c, res.message]);
-        setHistoryNote(null);
-        void refreshSession();
-      }
-      recordRecent(
-        sessionId,
-        groups.flatMap((g) => g.changes),
-      ); // Recent tokens (#392)
-      return "done";
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const reason = err instanceof ApiError ? err.reason : undefined;
-      if (tailwindNeedsAgent(reason)) {
-        setEdit({ kind: "idle" });
-        return { agent: message };
-      }
-      if (reason === "unchanged") {
-        setEdit({ kind: "idle" });
-        return "done";
-      }
-      setEdit({ kind: "error", message: `Couldn't write the Tailwind classes: ${message}`, ...(reason ? { reason } : {}) });
-      // #1754: a change whose element's location no longer holds is not kept for that location.
-      if (reason !== STALE_SOURCE) setPendingDesign(groups);
-      return "failed";
-    }
-  };
+  const { writeDirectNow } = useDirectWrite({
+    api,
+    selection,
+    tailwind,
+    sessionId,
+    routeField,
+    historyAt,
+    setPrompt,
+    setEdit,
+    setUndoable,
+    setUndoNote,
+    setChain,
+    setHistoryNote,
+    setMoveNote,
+    refreshSession,
+  });
 
   /** Pending design changes → one structured edit through the same job (#190). */
   /**
@@ -1699,12 +1388,16 @@ function Editor({
         agentPrompt = `${scoped}\n\nThis project styles with Tailwind${tailwind.version === 3 ? " v3" : ""}: write these changes as Tailwind utility classes (theme scale first, arbitrary values like p-[13px] only for off-system values), not CSS. Inspa couldn't edit the classes itself: ${tw.agent}`;
       }
     }
-    const failure: { reason?: string } = {};
+    // A failed edit keeps the changes, except #1754: refused because the element's location no longer holds of its
+    // file (the preview was behind): the change is dropped, not kept for that old location; the designer makes it
+    // again on the element as it is now.
+    const failure: { reason?: string; onFail?: () => void } = {
+      onFail: () => {
+        if (failure.reason !== STALE_SOURCE) setPendingDesign(groups);
+      },
+    };
     const ok = await runEdit(editSel, agentPrompt, undefined, [], undefined, made?.token, undefined, undefined, undefined, failure);
-    // #1754: refused because the element's location no longer holds of its file (the preview was behind):
-    // the change is dropped, not kept for that old location; the designer makes it again on the element as it is now.
-    if (!ok && failure.reason !== STALE_SOURCE) setPendingDesign(groups);
-    else
+    if (ok || failure.reason === STALE_SOURCE)
       recordRecent(
         sessionId,
         groups.flatMap((g) => g.changes),
@@ -1900,41 +1593,7 @@ function Editor({
   const selectionHidden = useMemo(() => !!selection && hiddenIn(selection, layersHidden, layerTree?.nodes ?? null), [selection, layersHidden, layerTree]);
 
   // Live preview of the inspector's changes: one inspa:style-preview per element whose set changed.
-  useEffect(() => {
-    const wanted = new Map<string, { g: PendingGroup; changes: StyleChange[] }>();
-    for (const g of pendingDesign) {
-      const changes = g.changes.filter((c) => inspectorOwned.includes(`${g.key}|${changeKey(c)}`));
-      if (changes.length) wanted.set(g.src, { g, changes });
-    }
-    const sent = previewSent.current;
-    for (const [src, { g, changes }] of wanted) {
-      const json = JSON.stringify(changes);
-      if (sent.get(src) === json) continue;
-      sent.set(src, json);
-      broadcast({
-        type: "inspa:style-preview",
-        version: PROTOCOL_VERSION,
-        src,
-        ...(g.usage ? { usage: g.usage } : {}),
-        component: g.component,
-        tag: g.tag,
-        changes,
-      });
-    }
-    for (const src of [...sent.keys()]) {
-      if (wanted.has(src)) continue;
-      sent.delete(src);
-      const g = selection && selection.src === src ? selection : null;
-      broadcast({
-        type: "inspa:style-preview",
-        version: PROTOCOL_VERSION,
-        src,
-        component: g?.component ?? "",
-        tag: g?.tag ?? "",
-        changes: [],
-      });
-    }
-  }, [pendingDesign, inspectorOwned, broadcast, selection]);
+  useStylePreview({ pendingDesign, inspectorOwned, broadcast, selection, previewSent });
 
   // "3 options" from the inspector: seed the prompt with its values; the designer presses Create.
   const selectedChanges = selection ? (pendingDesign.find((g) => g.key === groupKey(selection))?.changes ?? []) : [];
@@ -1961,13 +1620,18 @@ function Editor({
     marks?: DrawnMark[],
     /** Plan first (#736): the approved plan this edit carries out. */
     plan?: ApprovedPlan,
-    /** Gets the reason of a failure (#1754: `stale-source`). */
-    failure?: { reason?: string },
+    /**
+     * Gets the reason of a failure (#1754: `stale-source`). `onFail` puts back what the caller cleared as the
+     * edit started (the composer's text, the pending changes): it runs with the failure's own state updates,
+     * so the error never renders without them (#584).
+     */
+    failure?: { reason?: string; onFail?: () => void },
   ): Promise<boolean> => {
     const signedOut = signInGate.pending() ? await signInGate.check() : null;
     if (signedOut) {
       // Not sent: the banner (#1509) names the fix, and its "Check again" runs this same edit.
       agentFailure.report(signedOut, { selection: editSel, prompt: text, images });
+      failure?.onFail?.();
       setEdit({ kind: "error", message: signedOut.title, reason: "signed-out", ...(signedOut.fix ? { hint: signedOut.fix } : {}) });
       if (out) out.message = signedOut.title;
       return false;
@@ -2072,6 +1736,7 @@ function Editor({
       const reason = err instanceof ApiError ? err.reason : undefined;
       const hint = err instanceof ApiError ? err.hint : undefined;
       if (failure && reason) failure.reason = reason;
+      failure?.onFail?.();
       dispatchThread({ type: "failed", id: tid, message, ...(reason ? { reason } : {}) });
       void refreshThread();
       agentFailure.report(describeAgentFailure(failureReportOf(err, failKind)), { selection: editSel, prompt: text, images });
@@ -2427,7 +2092,7 @@ function Editor({
   const { styleClip, setPaste, clipNote, selectedKeys, pasteNow, siteLabel, copyStyleNow, pasteStyleNow, isPasteChecked, togglePaste, pasteSuggestion } =
     clipboard;
 
-  const insert = useInsert({ api, pending, historyBusy, send, broadcast, routeField, runEdit, landing });
+  const insert = useInsert({ api, pending, historyBusy, send, broadcast, routeField, runEdit, rightTab: () => viewApi.getState().rightTab, landing });
   const { inserting, beginInsert, cancelInsert, selectInserted, insertSelectRef } = insert;
   // Component proposals (Ink's Scratch rule): the "proposed <Name>" outlines on the screen, and Make component's proposals.
   const proposalMarkers = useProposalMarkers({ api, broadcast, sendTo, componentView: !!componentView });
@@ -3267,7 +2932,7 @@ function Editor({
                     Review first
                   </label>
                 )}
-                {variantsClient.previewComponent && previewNames.length > 0 && optionCount === 1 && (
+                {componentPreview.showButton && (
                   <button
                     type="button"
                     className="ip-preview-btn"
@@ -4246,25 +3911,4 @@ function Editor({
       {stepDiff && <DiffDialog diffs={stepDiff.diffs} title={`Step ${stepDiff.n} changes`} onClose={() => setStepDiff(null)} />}
     </Shell>
   );
-}
-
-/** Renders what a ref holds when it renders: a part of the tree built after the JSX that places it. */
-function RefSlot({ slot }: { slot: { current: ReactNode } }) {
-  return <>{slot.current}</>;
-}
-
-/** Is this element hidden: the fresher state the Inspector knows (`fresh`), else the layer tree's. */
-function hiddenIn(el: { src: string; usage?: string }, fresh: ReadonlyMap<string, boolean>, nodes: readonly LayerNode[] | null): boolean {
-  const key = groupKey(el);
-  const o = fresh.get(key);
-  if (o !== undefined) return o;
-  const find = (list: readonly LayerNode[]): LayerNode | undefined => {
-    for (const n of list) {
-      if (groupKey(n) === key) return n;
-      const sub = find(n.children);
-      if (sub) return sub;
-    }
-    return undefined;
-  };
-  return !!(nodes && find(nodes)?.hidden);
 }

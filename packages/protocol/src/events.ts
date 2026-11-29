@@ -14,6 +14,8 @@
  * - `hmr.applied`: the app frames picked up a change (the dev server's hot update reached the page).
  * - `presence.join` / `presence.update` / `presence.leave`: who else is in the editor (the members of `GET
  *   /api/presence`, Inspa Cloud's room).
+ * - `frames.snapshot.updated`: a frame has a newer snapshot tile (its first, or a re-shot after a hot reload; SH-3,
+ *   `./frame-snapshots.ts`).
  * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
  *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
  *
@@ -32,6 +34,7 @@
 import { z } from "zod";
 import { PresenceMemberSchema } from "./commands/presence.js";
 import { SessionStepSchema } from "./commands/session.js";
+import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
 import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
@@ -117,6 +120,7 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   PresenceJoinEventSchema,
   PresenceUpdateEventSchema,
   PresenceLeaveEventSchema,
+  FrameSnapshotUpdatedEventSchema,
   FrameStatusChangedEventSchema,
   ProjectBuildChangedEventSchema,
 ]);

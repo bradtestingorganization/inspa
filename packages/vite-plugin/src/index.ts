@@ -8,7 +8,8 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { createFilter, normalizePath, type FilterPattern, type HtmlTagDescriptor, type Plugin } from "vite";
+import { createFilter, normalizePath, searchForWorkspaceRoot, type FilterPattern, type HtmlTagDescriptor, type Plugin } from "vite";
+import { KIT_FILES, REACT_IMPORT, findKitDir, isDraftModule, isKitModule, kitMissingMessage } from "./kit.js";
 import { importBare, moduleCode } from "./codegen.js";
 import { previewDecision, previewLogLine } from "./preview-env.js";
 import { stampJsx } from "./transform.js";
@@ -39,6 +40,8 @@ import {
 } from "./harness.js";
 import {
   DRAFTS_DIR,
+  FIRST_TAKE,
+  isPrototypeTake,
   PROTOTYPE_TAKE,
   PROTO_MODULE,
   PROTO_PATH,
@@ -57,6 +60,7 @@ export {
   PROTO_PATH,
   PROTO_MODULE,
   isPrototypeSlug,
+  isPrototypeTake,
   listPrototypes,
   prototypeFile,
   prototypeSlug,
@@ -86,6 +90,7 @@ export {
   singleModuleSource,
 } from "./harness.js";
 export type { ComponentHarnessOptions, HarnessCase, LibraryState } from "./harness.js";
+export { KIT_DIR_ENV, KIT_FILES, findKitDir } from "./kit.js";
 
 /** URL the overlay client is served from in dev / preview builds (injected into index.html). */
 export const CLIENT_URL = "/@inspa/client";
@@ -171,6 +176,12 @@ export interface InspaPluginOptions {
    * reloads the canvas with that parameter. Unset: no Data section.
    */
   dataStates?: DataStates;
+  /**
+   * The folder of inspa's bundled @inspa/kit (#653), whose `wireframe.js` and `wireframe.css` drafts get for
+   * `@inspa/kit/wireframe` and `@inspa/kit/wireframe.css`. Default: env `INSPA_KIT_DIR`, else `@inspa/kit` as the
+   * plugin resolves it (see ./kit.ts).
+   */
+  kitDir?: string;
 }
 
 export { previewDecision, previewLogLine } from "./preview-env.js";
@@ -238,12 +249,12 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
   let enabled = options.enabled ?? false;
   let root = process.cwd();
   let isServe = true;
+  /** inspa's bundled @inspa/kit (./kit.ts), found when the dev server is configured. */
+  let kitDir: string | undefined;
   /** The component harness only exists on the dev server, and only with the plugin on. */
   const harnessOn = () => enabled && isServe && options.componentHarness !== false;
   if (options.dataStates && !parseDataStates(options.dataStates)) {
-    console.warn(
-      '[inspa] dataStates ignored: expected { query: "state", values: ["empty", "error"] } (letters, digits, _ . - only).',
-    );
+    console.warn('[inspa] dataStates ignored: expected { query: "state", values: ["empty", "error"] } (letters, digits, _ . - only).');
   }
   const filter = createFilter(options.include ?? /\.[jt]sx$/, options.exclude ?? /[\\/]node_modules[\\/]/);
 
@@ -258,9 +269,17 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
     // Load perf: the dev server transforms the app (its index.html and every module it imports) and the overlay as it
     // starts (`server.warmup`), so the first screens on the canvas do not each wait for it. A project's own warmup list
     // is kept (Vite adds the two lists together).
-    config(_config, env) {
+    // The wireframe kit (#653) is served to drafts from inspa's own copy, outside the project: the dev server may read
+    // its folder. Setting `server.fs.allow` turns Vite's default (the workspace root) off, so that is kept too unless
+    // the project set its own list (which Vite then adds ours to).
+    config(config, env) {
       if (env.command !== "serve") return;
-      return { server: { watch: { ignored: [INSPA_SCRATCH_GLOB] }, warmup: { clientFiles: warmupFiles() } } };
+      const server = { watch: { ignored: [INSPA_SCRATCH_GLOB] }, warmup: { clientFiles: warmupFiles() } };
+      kitDir = options.enabled === false || options.componentHarness === false ? undefined : findKitDir(options.kitDir);
+      if (!kitDir) return { server };
+      const projectRoot = config.root ? path.resolve(config.root) : process.cwd();
+      const allow = config.server?.fs?.allow ? [kitDir] : [searchForWorkspaceRoot(projectRoot), kitDir];
+      return { server: { ...server, fs: { allow } } };
     },
 
     configResolved(config) {
@@ -303,18 +322,23 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
       if (!harnessOn()) return;
       // Drafts (#28) are in the committed `inspa/drafts/`, inside Vite's watcher like app code, so an agent edit of a
       // prototype or a proposal hot-reloads it with no watcher of our own.
-      // Prototype screens (#332): `/__inspa/proto/<slug>` renders `inspa/drafts/<slug>/A.tsx`.
+      // Prototype screens (#332): `/__inspa/proto/<slug>` renders `inspa/drafts/<slug>/A.tsx`, `?take=B` its `B.tsx` (#138).
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");
         const slug = prototypeSlugFromPath(url.pathname);
         if (slug === null) return next();
-        if (!isPrototypeSlug(slug) || !prototypeExists(root, slug)) {
+        const take = url.searchParams.get("take") ?? FIRST_TAKE;
+        if (!isPrototypeSlug(slug) || !prototypeExists(root, slug, take)) {
           res.statusCode = 404;
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(`No prototype "${slug}" in ${DRAFTS_DIR} (expected ${PROTO_PATH}/<slug> for ${DRAFTS_DIR}/<slug>/${PROTOTYPE_TAKE}).`);
+          res.end(
+            take === FIRST_TAKE
+              ? `No prototype "${slug}" in ${DRAFTS_DIR} (expected ${PROTO_PATH}/<slug> for ${DRAFTS_DIR}/<slug>/${PROTOTYPE_TAKE}).`
+              : `No take "${take}" of prototype "${slug}" in ${DRAFTS_DIR} (expected ${PROTO_PATH}/<slug>?take=<A to Z> for ${DRAFTS_DIR}/<slug>/<take>.tsx).`,
+          );
           return;
         }
-        server.transformIndexHtml(req.url ?? PROTO_PATH, prototypeHtml(slug), req.originalUrl).then((html) => {
+        server.transformIndexHtml(req.url ?? PROTO_PATH, prototypeHtml(slug, take), req.originalUrl).then((html) => {
           res.statusCode = 200;
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.setHeader("Cache-Control", "no-store");
@@ -363,18 +387,26 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
         }
         q.set("t", String(Date.now())); // a fresh module per page load, so new call sites show up
         const html = single ? singleHtml(name, q.toString()) : harnessHtml(name, q.toString());
-        server
-          .transformIndexHtml(req.url ?? HARNESS_PATH, html, req.originalUrl)
-          .then((html) => {
-            res.statusCode = 200;
-            res.setHeader("Content-Type", "text/html; charset=utf-8");
-            res.setHeader("Cache-Control", "no-store");
-            res.end(html);
-          }, next);
+        server.transformIndexHtml(req.url ?? HARNESS_PATH, html, req.originalUrl).then((html) => {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(html);
+        }, next);
       });
     },
 
-    resolveId(id) {
+    // Synchronous except for the kit's React (a promise from `this.resolve`), so the virtual ids below stay synchronous.
+    resolveId(id, importer) {
+      // The wireframe kit in drafts (#653): its two specifiers from a draft go to inspa's copy, and the React the kit
+      // imports is the app's own (resolved as if the app's root imported it), never a second copy.
+      if (harnessOn() && id in KIT_FILES && isDraftModule(importer, root)) {
+        if (!kitDir) this.error(kitMissingMessage(id));
+        return path.join(kitDir, KIT_FILES[id]!);
+      }
+      if (kitDir && harnessOn() && REACT_IMPORT.test(id) && isKitModule(importer, kitDir)) {
+        return this.resolve(id, path.join(root, "index.html"), { skipSelf: true });
+      }
       if (id === CLIENT_VIRTUAL_ID || id === CLIENT_URL) return RESOLVED_CLIENT_ID;
       if (id.startsWith(`${HARNESS_MODULE}?`)) return harnessOn() ? RESOLVED_HARNESS_PREFIX + id.slice(HARNESS_MODULE.length) : null;
       if (id.startsWith(`${PROTO_MODULE}?`)) return harnessOn() ? RESOLVED_PROTO_PREFIX + id.slice(PROTO_MODULE.length) : null;
@@ -398,14 +430,16 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
       }
       if (id.startsWith(`${RESOLVED_PROTO_PREFIX}?`)) {
         if (!harnessOn()) return null;
-        const slug = new URLSearchParams(id.slice(RESOLVED_PROTO_PREFIX.length + 1)).get("slug") ?? "";
-        if (!isPrototypeSlug(slug)) return null;
+        const q = new URLSearchParams(id.slice(RESOLVED_PROTO_PREFIX.length + 1));
+        const slug = q.get("slug") ?? "";
+        const take = q.get("take") ?? FIRST_TAKE;
+        if (!isPrototypeSlug(slug) || !isPrototypeTake(take)) return null;
         const harness = options.componentHarness || {};
         const styles = (harness.styles ?? entryStyles(root)).map((s) => safeRelative(root, s)).filter((s): s is string => !!s);
         const wrapper = safeRelative(root, harness.wrapper);
         return prototypeModuleSource({
           slug,
-          ...(prototypeExists(root, slug) ? { file: prototypeFile(slug) } : {}),
+          ...(prototypeExists(root, slug, take) ? { file: prototypeFile(slug, take) } : {}),
           styles,
           ...(wrapper ? { wrapper } : {}),
         });

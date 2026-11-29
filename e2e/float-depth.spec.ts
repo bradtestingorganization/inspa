@@ -14,8 +14,8 @@ let app = "";
 let inspa: ChildProcess | undefined;
 let inspaUrl = "";
 
-// DS-Dark: --paper #fbfaf6 light, #211f1c dark; --raised #292724 dark (the floating ground there).
-const LIGHT_PAPER = "rgb(251, 250, 246)";
+// --paper #fafafa light (Neutral light, #596), #211f1c dark (DS-Dark); --raised #292724 dark (the floating ground there).
+const LIGHT_PAPER = "rgb(250, 250, 250)";
 const DARK_PAPER = "rgb(33, 31, 28)";
 const DARK_FLOAT = "rgb(41, 39, 36)";
 
