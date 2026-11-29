@@ -1,7 +1,15 @@
 /**
  * The islands' icons, as drawn on the E07 board: 16-unit grid, 1.5 stroke, round caps, in `currentColor`.
  */
-const base = { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+const base = {
+  viewBox: "0 0 16 16",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.5,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
 
 export function Chevron() {
   return (

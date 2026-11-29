@@ -29,7 +29,10 @@ const key = (code: string, init: KeyboardEventInit = {}, target: Element = docum
 describe("top islands (E07)", () => {
   it("the mark is ink at rest and winds while an agent works, through the host's inspa:agent bridge", async () => {
     const store = createSessionStore();
-    const api = { getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5173", project: "Ledgerly" })), getSession: vi.fn(async () => null) } as unknown as InspaApi;
+    const api = {
+      getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5173", project: "Ledgerly" })),
+      getSession: vi.fn(async () => null),
+    } as unknown as InspaApi;
     const empty: PresenceState = { peers: [], you: null, off: null, room: null, moved: new Map(), idleMs: 10_000 };
     const room = { subscribe: () => () => undefined, get: () => empty, where: () => undefined, pointer: () => undefined } as unknown as PresenceRoom;
     render(<EditorHost api={api} room={room} store={store} go={vi.fn()} search="?editor=2" />);
@@ -133,7 +136,10 @@ describe("top islands (E07)", () => {
   });
 
   it("each popover opens from its button; facts the session doesn't have say not found", () => {
-    mount({ session: "invoices-polish", facts: { framework: "Vite + React", styling: null, tokens: null, agent: null, devServer: "localhost:5173", screens: null } });
+    mount({
+      session: "invoices-polish",
+      facts: { framework: "Vite + React", styling: null, tokens: null, agent: null, devServer: "localhost:5173", screens: null },
+    });
     fireEvent.click(screen.getByTestId("editor-project"));
     expect(screen.getByTestId("editor-facts").textContent).toContain("Vite + React");
     expect(screen.getByTestId("editor-facts").textContent).toContain("not found");

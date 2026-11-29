@@ -57,7 +57,14 @@ function Presence() {
         );
       })}
       {more > 0 && (
-        <span className="ed-av ed-av--more" title={everyone.slice(shown.length).map((p) => personLine(p)).join("\n")} data-testid="editor-people-more">
+        <span
+          className="ed-av ed-av--more"
+          title={everyone
+            .slice(shown.length)
+            .map((p) => personLine(p))
+            .join("\n")}
+          data-testid="editor-people-more"
+        >
           +{more}
         </span>
       )}
@@ -136,7 +143,14 @@ function HandOff() {
   const session = useSessionApi();
   const can = !!commands.handOff && available && ready > 0;
   const word = simple ? "Make it real" : "Hand off";
-  const why = ready <= 0 ? "Nothing to hand off yet: make a change first" : !commands.handOff ? "Hand off arrives with its sheet (slice 7, #312)" : !available ? "Hand off can't start in this session" : null;
+  const why =
+    ready <= 0
+      ? "Nothing to hand off yet: make a change first"
+      : !commands.handOff
+        ? "Hand off arrives with its sheet (slice 7, #312)"
+        : !available
+          ? "Hand off can't start in this session"
+          : null;
   const count = ready === 1 ? "1 change" : `${ready} changes`;
   return (
     <button

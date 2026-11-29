@@ -145,7 +145,14 @@ function ZoomIsland({ onFit }: { onFit: () => void }) {
       <span className="e-name ed-zoom" data-testid="editor-zoom-pct" aria-label={`Zoom ${pct}%`}>
         {pct}%
       </span>
-      <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" title="Zoom to fit (⇧1)" aria-keyshortcuts="Shift+1" data-testid="editor-fit" onClick={onFit}>
+      <button
+        type="button"
+        className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+        title="Zoom to fit (⇧1)"
+        aria-keyshortcuts="Shift+1"
+        data-testid="editor-fit"
+        onClick={onFit}
+      >
         Fit
       </button>
     </div>

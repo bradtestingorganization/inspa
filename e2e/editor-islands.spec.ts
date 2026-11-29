@@ -181,10 +181,13 @@ test("over the frames: the keys work with a frame selected, a space stays in the
 });
 
 const spiral = (page: Page) =>
-  page.getByTestId("editor-mark").locator(".ed-mark-spiral").evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { animation: s.animationName, stroke: s.stroke };
-  });
+  page
+    .getByTestId("editor-mark")
+    .locator(".ed-mark-spiral")
+    .evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { animation: s.animationName, stroke: s.stroke };
+    });
 
 test("the mark winds while an agent works, and is ink at rest", async ({ page }) => {
   // The e2e default is reduced motion (playwright.config.ts); the turn shows only without it.

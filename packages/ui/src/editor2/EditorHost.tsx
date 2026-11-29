@@ -115,9 +115,7 @@ export function hostOf(url: string): string {
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
-  const steps: Step[] = session.steps
-    .filter((s) => s.n > 0)
-    .map((s) => ({ n: s.n, label: stepTitle(s), ...(s.route ? { route: s.route } : {}) }));
+  const steps: Step[] = session.steps.filter((s) => s.n > 0).map((s) => ({ n: s.n, label: stepTitle(s), ...(s.route ? { route: s.route } : {}) }));
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
 }
 
@@ -161,7 +159,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     void resolveAppUrl(api, query).then(
       (url) =>
         live &&
-        store.getState().mirror({ app: url ? { state: "running", url } : { state: "none", url: null }, facts: { ...facts(), devServer: url ? hostOf(url) : null } }),
+        store
+          .getState()
+          .mirror({ app: url ? { state: "running", url } : { state: "none", url: null }, facts: { ...facts(), devServer: url ? hostOf(url) : null } }),
     );
     return () => {
       live = false;

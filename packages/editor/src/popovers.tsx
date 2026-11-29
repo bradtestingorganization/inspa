@@ -92,7 +92,23 @@ export function Popovers() {
 }
 
 /** A kit floating panel under an island that slides in from its pose on mount (unless `animate` is off). */
-function Pop({ label, role, animate, testId, className, side = "l", children }: { label: string; role: "menu" | "dialog"; animate: boolean; testId: string; className?: string; side?: "l" | "r"; children: ReactNode }) {
+function Pop({
+  label,
+  role,
+  animate,
+  testId,
+  className,
+  side = "l",
+  children,
+}: {
+  label: string;
+  role: "menu" | "dialog";
+  animate: boolean;
+  testId: string;
+  className?: string;
+  side?: "l" | "r";
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -123,14 +139,42 @@ function Pop({ label, role, animate, testId, className, side = "l", children }: 
     items[next]?.focus();
   };
   return (
-    <section ref={ref} tabIndex={-1} className={`e-panel e-panel--${side} ed-pop ${className ?? ""}`} role={role} aria-label={label} data-testid={testId} onKeyDown={onKey}>
+    <section
+      ref={ref}
+      tabIndex={-1}
+      className={`e-panel e-panel--${side} ed-pop ${className ?? ""}`}
+      role={role}
+      aria-label={label}
+      data-testid={testId}
+      onKeyDown={onKey}
+    >
       {children}
     </section>
   );
 }
 
 /** A row that runs a host command and closes the popover; without the command it stays, aria-disabled, with why. */
-function Item({ cmd, children, kbd, right, role = "menuitem", testId, danger, title, keepOpen }: { cmd: (() => void) | undefined; children: ReactNode; kbd?: string; right?: ReactNode; role?: "menuitem" | undefined; testId?: string; danger?: boolean; title?: string; keepOpen?: boolean }) {
+function Item({
+  cmd,
+  children,
+  kbd,
+  right,
+  role = "menuitem",
+  testId,
+  danger,
+  title,
+  keepOpen,
+}: {
+  cmd: (() => void) | undefined;
+  children: ReactNode;
+  kbd?: string;
+  right?: ReactNode;
+  role?: "menuitem" | undefined;
+  testId?: string;
+  danger?: boolean;
+  title?: string;
+  keepOpen?: boolean;
+}) {
   const view = useViewApi();
   return (
     <button

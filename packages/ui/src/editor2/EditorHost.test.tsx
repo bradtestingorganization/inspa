@@ -147,7 +147,11 @@ describe("new editor shell (#312)", () => {
     mount({ room: fakeRoom(PRESENCE) });
     const island = screen.getByTestId("people-island");
     const avatars = within(island).getByRole("group", { name: "3 people here" });
-    expect(within(avatars).getAllByTestId("editor-avatar").map((a) => a.textContent)).toEqual(["AL", "MC", "BH"]);
+    expect(
+      within(avatars)
+        .getAllByTestId("editor-avatar")
+        .map((a) => a.textContent),
+    ).toEqual(["AL", "MC", "BH"]);
     expect(within(avatars).getByRole("button", { name: "Ana Lima (you)" }).getAttribute("data-person")).toBe("1");
     expect(within(island).getByRole("button", { name: "Share" })).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("editor-handoff").textContent).toBe("Hand off2"));
@@ -190,7 +194,13 @@ describe("host mapping", () => {
   });
 
   it("people: you first, then the others", () => {
-    expect(peopleOf(PRESENCE)).toEqual({ you: { id: "me", name: "Ana Lima" }, people: [{ id: "p1", name: "Maya Chen" }, { id: "p2", name: "Ben Howard" }] });
+    expect(peopleOf(PRESENCE)).toEqual({
+      you: { id: "me", name: "Ana Lima" },
+      people: [
+        { id: "p1", name: "Maya Chen" },
+        { id: "p2", name: "Ben Howard" },
+      ],
+    });
     expect(peopleOf(EMPTY_PRESENCE)).toEqual({ you: null, people: [] });
   });
 });

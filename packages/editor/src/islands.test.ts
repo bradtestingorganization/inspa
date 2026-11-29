@@ -9,7 +9,12 @@ import { createViewStore } from "./view.js";
 
 describe("app status (SH-10)", () => {
   const T = 1_000_000;
-  const at = (state: AppState, since?: number, preview?: string) => ({ state, url: "http://localhost:5173", ...(since === undefined ? {} : { since }), ...(preview ? { preview } : {}) });
+  const at = (state: AppState, since?: number, preview?: string) => ({
+    state,
+    url: "http://localhost:5173",
+    ...(since === undefined ? {} : { since }),
+    ...(preview ? { preview } : {}),
+  });
 
   it("all seven states, in Pro words and tones", () => {
     expect(appStatus(at("running"), "pro", T)).toMatchObject({ state: "running", label: "Running", tone: "live" });
@@ -17,7 +22,11 @@ describe("app status (SH-10)", () => {
     expect(appStatus(at("reloading", T - 500), "pro", T)).toMatchObject({ state: "reloading", label: "Reloading", tone: "sel" });
     expect(appStatus(at("broken"), "pro", T)).toMatchObject({ state: "broken", label: "Build broken", tone: "err" });
     expect(appStatus(at("stopped"), "pro", T)).toMatchObject({ state: "stopped", label: "Stopped", tone: "off" });
-    expect(appStatus(at("preview", undefined, "staging"), "pro", T)).toMatchObject({ state: "preview", label: "Preview · staging", hint: "Edits show after deploy" });
+    expect(appStatus(at("preview", undefined, "staging"), "pro", T)).toMatchObject({
+      state: "preview",
+      label: "Preview · staging",
+      hint: "Edits show after deploy",
+    });
     expect(appStatus(at("relay-lost"), "pro", T)).toMatchObject({ state: "relay-lost", label: "Relay lost · reconnecting", tone: "warn" });
     expect(appStatus({ state: "none", url: null }, "pro", T).label).toBe("No app");
   });
@@ -120,7 +129,8 @@ describe("depth memory (SH-15)", () => {
 describe("keys", () => {
   it("a text field owns the keyboard; buttons and nothing do not", () => {
     expect(isTextField(null)).toBe(false);
-    const el = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, closest: () => null, isContentEditable: false, ...extra }) as unknown as EventTarget;
+    const el = (tagName: string, extra: Record<string, unknown> = {}) =>
+      ({ tagName, closest: () => null, isContentEditable: false, ...extra }) as unknown as EventTarget;
     expect(isTextField(el("INPUT", { type: "email" }))).toBe(true);
     expect(isTextField(el("INPUT", { type: "checkbox" }))).toBe(false);
     expect(isTextField(el("TEXTAREA"))).toBe(true);
