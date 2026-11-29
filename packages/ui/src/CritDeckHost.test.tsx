@@ -29,12 +29,27 @@ const BOARDS: Record<string, BoardState> = {
     kind: "ready",
     prompt: "make late invoices obvious",
     highlight: null,
-    variants: ["a", "b", "c"].map((l) => ({ id: `late-${l}`, letter: l, branch: `inspa/late-${l}`, url: `http://localhost:5200/${l}`, diffs: [], changedFiles: [] })),
+    variants: ["a", "b", "c"].map((l) => ({
+      id: `late-${l}`,
+      letter: l,
+      branch: `inspa/late-${l}`,
+      url: `http://localhost:5200/${l}`,
+      diffs: [],
+      changedFiles: [],
+    })),
   } as unknown as BoardState,
 };
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
-function Host({ api, fetchImpl, open }: { api: Parameters<typeof useCritDeck>[0]["api"]; fetchImpl: (u: string) => Promise<Response>; open: { ids: string[] } }) {
+function Host({
+  api,
+  fetchImpl,
+  open,
+}: {
+  api: Parameters<typeof useCritDeck>[0]["api"];
+  fetchImpl: (u: string) => Promise<Response>;
+  open: { ids: string[] };
+}) {
   const crit = useCritDeck({ api, doc: DOC, boards: BOARDS, fetchImpl });
   // A stand-in for the ⌘K palette: its field has focus when the command runs, and on close it hands focus back to
   // where it came from (the canvas), as CommandPalette does.
@@ -77,7 +92,9 @@ function setup({ srcs = {} as Record<string, string[]>, addNote = vi.fn(async (_
   const exportImage = vi.fn(async (_r: ExportImageRequest) => new Blob([PNG_BYTES], { type: "image/png" }));
   const listNotes = vi.fn(async () => [{ id: "n1", n: 1, src: "src/Table.tsx:4:5", route: "/invoices", text: "kept 16px" }] as DesignerNoteInfo[]);
   // The shot of /customers fails (no browser for it): that slide falls back to a fresh export.
-  const fetchImpl = vi.fn(async (u: string) => (u.includes("customers") ? new Response("", { status: 503 }) : new Response(new Blob([PNG_BYTES]), { status: 200 })));
+  const fetchImpl = vi.fn(async (u: string) =>
+    u.includes("customers") ? new Response("", { status: 503 }) : new Response(new Blob([PNG_BYTES]), { status: 200 }),
+  );
   const api = { listNotes, addNote, exportImage };
   render(
     <ScreenSrcsScope store={store}>
@@ -169,7 +186,9 @@ describe("useCritDeck (P1-6)", () => {
       { src: "src/InvoicesPage.tsx:8:5", text: "B, but calmer.", route: "/invoices" },
       { src: "src/Dashboard.tsx:5:5", text: "Totals first.", route: "/dashboard" },
     ]);
-    expect(screen.getByTestId("crit-paste-result").textContent).toBe("Added 2 notes; 1 couldn't be placed (their screen hasn't loaded on the canvas yet) and is still below.");
+    expect(screen.getByTestId("crit-paste-result").textContent).toBe(
+      "Added 2 notes; 1 couldn't be placed (their screen hasn't loaded on the canvas yet) and is still below.",
+    );
     // Only the one left is still in the box: adding again never adds the others twice.
     const left = (screen.getByTestId("crit-paste") as HTMLTextAreaElement).value;
     expect(left).toContain("## Customers");

@@ -37,7 +37,17 @@ export function blobDataUri(blob: Blob): Promise<string> {
 }
 
 /** `{ open(ids, title?) , sheet }`: call `open` from the canvas's Crit deck; render `sheet` over the canvas. */
-export function useCritDeck({ api, doc, boards, fetchImpl = (u) => fetch(u) }: { api: CritApi; doc: WorkspaceDoc | null; boards: Readonly<Record<string, BoardState>>; fetchImpl?: (url: string) => Promise<Response> }) {
+export function useCritDeck({
+  api,
+  doc,
+  boards,
+  fetchImpl = (u) => fetch(u),
+}: {
+  api: CritApi;
+  doc: WorkspaceDoc | null;
+  boards: Readonly<Record<string, BoardState>>;
+  fetchImpl?: (url: string) => Promise<Response>;
+}) {
   const [deck, setDeck] = useState<Deck | null>(null);
   const store = useScreenSrcsApi();
   const live = useRef({ doc, boards });

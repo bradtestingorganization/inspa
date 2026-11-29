@@ -72,8 +72,12 @@ test("frames plus options → crit deck → offline review page → comments bac
 
   await test.step("select the three screens → ⋯ › Crit deck: 3 screen slides and 1 options slide", async () => {
     await screenEl(page, "s1").locator(".ip-screen-shield").click();
-    await screenEl(page, "s2").locator(".ip-screen-shield").click({ modifiers: ["Shift"] });
-    await screenEl(page, "s3").locator(".ip-screen-shield").click({ modifiers: ["Shift"] });
+    await screenEl(page, "s2")
+      .locator(".ip-screen-shield")
+      .click({ modifiers: ["Shift"] });
+    await screenEl(page, "s3")
+      .locator(".ip-screen-shield")
+      .click({ modifiers: ["Shift"] });
     await expect(page.locator('[data-testid="canvas-screen"][data-selected]')).toHaveCount(3);
     // From /dashboard's ⋯ (Invoices' title bar sits under its option row's Pick buttons at this zoom): the whole selection.
     await expect(screenEl(page, "s2").getByTestId("canvas-crit-deck")).toHaveAttribute("aria-label", "Crit deck of the selected screens");
