@@ -92,6 +92,7 @@ export * from "./icons.js";
 export * from "./init/configSyntax.js";
 export * from "./init/viteConfig.js";
 export * from "./naming.js";
+export * from "./pages/index.js";
 export * from "./plan.js";
 export * from "./pr-body.js";
 export * from "./proposals.js";
