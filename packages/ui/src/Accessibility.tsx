@@ -160,5 +160,3 @@ export function Accessibility({ facts, tokens, onSet, disabled = false, addLabel
     </section>
   );
 }
-
-// demo for #674 (throwaway draft PR, never merged)

@@ -171,3 +171,5 @@ export function AddLabel({ element, scope, uses, attrInfo, setAttr, route, busy 
     </form>
   );
 }
+
+// demo for #674 (throwaway draft PR, never merged)
