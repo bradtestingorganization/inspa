@@ -10,13 +10,14 @@
  * Each thumbnail is the screen's cached shot (CanvasShot), re-shot after a hot reload. Hidden when only the screen being
  * edited is reached, or outside the canvas.
  *
- * Named apart from ./blastRadius.ts, its model, so the two never clash on a case-insensitive disk.
+ * Named apart from ./blastRadius.ts, its selection model (the screens model is @inspa/editor's usedOn.ts), so the two never clash on a case-insensitive disk.
  *
  * Plain screen names only (no file paths), in Simple and Pro alike. It reads stores/screenSrcs.tsx in slices, so it
  * renders again only when a screen's page or the screens change, never on a hover; the card around it does not.
  */
 import { useMemo } from "react";
-import { affectedScreens, blastLabel, blastTarget, planTargets, usedOn, usedOnTarget, type BlastTarget } from "./blastRadius.js";
+import { affectedScreens, planTargets, usedOn, type BlastTarget } from "@inspa/editor";
+import { blastLabel, blastTarget, usedOnTarget } from "./blastRadius.js";
 import { CanvasShot } from "./CanvasShot.js";
 import { useDepth } from "./modes/index.js";
 import type { EditSelection, MultiEditSelection } from "./protocol.js";
