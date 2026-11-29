@@ -29,7 +29,20 @@ function mount(value: FieldValue, extra: Partial<Parameters<typeof Field>[0]> = 
   const onCommit = vi.fn<(v: FieldValue) => boolean | void | Promise<boolean | void>>();
   const onRevert = vi.fn();
   const onPick = vi.fn();
-  render(<Field label="X" name="Padding X" value={value} tokens={SPACE} onPreview={onPreview} onCommit={onCommit} onRevert={onRevert} onPick={onPick} testId="f" {...extra} />);
+  render(
+    <Field
+      label="X"
+      name="Padding X"
+      value={value}
+      tokens={SPACE}
+      onPreview={onPreview}
+      onCommit={onCommit}
+      onRevert={onRevert}
+      onPick={onPick}
+      testId="f"
+      {...extra}
+    />,
+  );
   const input = screen.getByLabelText("Padding X") as HTMLInputElement;
   return { input, field: screen.getByTestId("f"), onPreview, onCommit, onRevert, onPick };
 }
@@ -112,5 +125,16 @@ describe("IN-13 Field", () => {
     expect(onRevert).toHaveBeenCalled();
     expect(screen.getByTestId("f-note").textContent).toMatch(/back as it was/);
     expect(screen.getByTestId("f").hasAttribute("data-spring")).toBe(true);
+  });
+
+  it("a blur while the write is out doesn't write it again", async () => {
+    let done: (ok: boolean) => void = () => {};
+    const onCommit = vi.fn(() => new Promise<boolean>((r) => (done = r)));
+    const { input } = mount(at("space-2"), { onCommit });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    await act(async () => done(true));
   });
 });

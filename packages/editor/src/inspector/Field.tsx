@@ -63,6 +63,8 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
   const [spring, setSpring] = useState(false);
   const base = useRef<FieldValue>(value);
   const scrub = useRef<{ id: number; x: number; px: number } | null>(null);
+  // A write in flight: a blur while it is out doesn't write it again.
+  const pending = useRef(false);
   const shown = draft ?? value;
   const mixed = isMixed(shown);
   const off = isOffToken(shown, tokens);
@@ -94,6 +96,7 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
     if (had) onRevert?.();
   };
   const commit = (v: FieldValue | null = draft) => {
+    if (pending.current) return;
     setText(null);
     if (v === null || isMixed(v) || sameValue(v, base.current)) {
       setDraft(null);
@@ -114,10 +117,13 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
     }
     if (r === false) return back();
     if (r && typeof (r as Promise<unknown>).then === "function") {
-      void (r as Promise<boolean | void>).then(
-        (ok) => (ok === false ? back() : setDraft(null)),
-        () => back(),
-      );
+      pending.current = true;
+      void (r as Promise<boolean | void>)
+        .then(
+          (ok) => (ok === false ? back() : setDraft(null)),
+          () => back(),
+        )
+        .finally(() => (pending.current = false));
       return;
     }
     setDraft(null);
