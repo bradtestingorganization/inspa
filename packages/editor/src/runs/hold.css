@@ -1,0 +1,9 @@
+/* RN-4: the canvas hold's layer, screen space over the canvas (as RN-9's wash) and under the islands. The aura is the
+   kit's .k-agent at one CSS px and the chip the kit's .k-agentchip, both placed with transform by Hold.tsx. Only the
+   chip takes clicks: it opens the run. */
+.ed-hold { position: absolute; inset: 0; overflow: hidden; pointer-events: none; --k-zoom: 1; }
+.ed-hold > .k-agent, .ed-hold > .k-agentchip { left: 0; top: 0; will-change: transform; }
+.ed-hold > .k-agentchip { pointer-events: auto; border: 0; cursor: default; max-width: 320px; }
+.ed-hold > .k-agentchip[hidden], .ed-hold > .k-agent[hidden] { display: none; }
+.ed-hold-rest { overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.ed-hold-av { display: inline-grid; place-items: center; background: var(--line); color: var(--ink); font: var(--fw-semibold) 9px / 1 var(--sans); }
