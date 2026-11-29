@@ -3,7 +3,7 @@
  * HTTP/WebSocket API (#9) and the UI (#44) import, so the wire format lives here.
  * Every event is plain JSON-serialisable data.
  */
-import type { AgentErrorKind } from "../agent/errors.js";
+import type { AgentErrorKind } from "@inspa/agents";
 import type { AgentEvent, AgentUsage, EditContext } from "../agent/types.js";
 import type { FileDiff } from "./diff.js";
 import type { Finding } from "../guardrails/offSystem.js";

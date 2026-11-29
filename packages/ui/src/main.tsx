@@ -1,6 +1,5 @@
 import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
-import { applyChromeTheme, readChromeTheme } from "./chromeTheme.js";
 import { chooseEditor } from "./editor2/flag.js";
 import { Home } from "./Home.js";
 import { applyStoredAppearance } from "./kit/index.js";
@@ -11,10 +10,10 @@ migrateLegacyBrowserStorage();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");
-// The chrome theme (Ink v8): before the first paint, so a pinned theme never flashes the other one.
-applyChromeTheme(readChromeTheme());
-// The canvas tone (#249, Warm / Neutral in Settings): before the first render, so the canvas never shows warm first.
-// It runs before the editor is chosen, so both editors open in the stored tone.
+// The viewer's appearance (#249, Settings > Appearance): the theme (System / Light / Dark) and the canvas tone
+// (Warm / Neutral). index.html's head script (public/appearance-boot.js) already put them on <html> before the first
+// frame; this sets up the kit's store (and its OS listener under System) before the first render. It runs before the
+// editor is chosen, so both editors open in the stored appearance.
 applyStoredAppearance();
 
 /** `/api/config` as the server sends it: the new editor's switch (`editor: 2`) is read from it before it is parsed. */

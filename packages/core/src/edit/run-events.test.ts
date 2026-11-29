@@ -1,6 +1,6 @@
 import { type RunCard, RunCardSchema, type RunEvent, RunEventSchema } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
-import { applyRunEvent, editRunEvents, isRunEnded } from "./run-events.js";
+import { applyRunEvent, editRunEvents, isRunCardEnded } from "./run-events.js";
 
 const author = { person: "Maya", agent: "claude", model: "claude-sonnet" };
 const created = (runId: string, extra: Partial<Extract<RunEvent, { type: "run.created" }>> = {}): RunEvent => ({
@@ -43,7 +43,7 @@ describe("run events (#314)", () => {
     expect(landed.state).toBe("landed");
     expect(landed.headline).toBe("Overdue rows louder");
     expect(landed.activity).toBeUndefined();
-    expect(isRunEnded(landed.state)).toBe(true);
+    expect(isRunCardEnded(landed.state)).toBe(true);
     expect(RunCardSchema.safeParse(landed).success).toBe(true);
   });
 

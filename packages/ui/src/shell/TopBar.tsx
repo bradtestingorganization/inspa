@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { applyChromeTheme, CHROME_THEMES, readChromeTheme, type ChromeTheme } from "../chromeTheme.js";
 import { setupNotices, type SetupInfo } from "../api.js";
 import { formatKeys, shortcutKeys } from "../commands.js";
 import { InspaHome } from "./InspaHome.js";
 import { Menu } from "./Menu.js";
 import { Icon } from "../Icon.js";
+import { getTheme, setTheme, THEMES, type Theme } from "../kit/index.js";
 import { statusOf } from "../Workspace.js";
 import { AgentFailurePop, failureLabel, type LiveFailure } from "../AgentFailure.js";
 import { DepthGate, DepthSwitch, MakeItReal } from "../modes/index.js";
@@ -159,14 +159,14 @@ export function LiveMark({
   );
 }
 
-/** The chrome theme (Ink v8): System, Light or Dark for Inspa's own UI, in the main menu. */
+/** The editor theme (Ink v8, #218): System, Light or Dark for Inspa's own UI, in the main menu. Same store as Settings > Appearance. */
 export function ThemeChoice() {
-  const [theme, setTheme] = useState<ChromeTheme>(readChromeTheme);
+  const [theme, setChoice] = useState<Theme>(getTheme);
   return (
     <div className="ip-live-pop-theme" role="group" aria-label="Inspa theme">
       <span>Inspa theme</span>
       <span className="ip-seg ip-seg--sm">
-        {CHROME_THEMES.map((t) => (
+        {THEMES.map((t) => (
           <button
             key={t}
             type="button"
@@ -174,8 +174,8 @@ export function ThemeChoice() {
             aria-pressed={theme === t}
             data-testid={`chrome-theme-${t}`}
             onClick={() => {
-              applyChromeTheme(t);
               setTheme(t);
+              setChoice(getTheme());
             }}
           >
             {t === "system" ? "System" : t === "light" ? "Light" : "Dark"}

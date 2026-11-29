@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeHeadline } from "./fake.js";
-import { headlineFrom, MAX_HEADLINE, splitHeadline } from "./headline.js";
+import { headlineFrom, MAX_HEADLINE, splitHeadline } from "@inspa/agents";
 import type { EditTask } from "./types.js";
 
 describe("headlines (#334)", () => {
