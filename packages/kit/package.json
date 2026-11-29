@@ -57,6 +57,7 @@
       "default": "./wireframe.js"
     },
     "./people.css": "./people.css",
+    "./drag.css": "./drag.css",
     "./handoff.css": "./handoff.css",
     "./import.css": "./import.css"
   },
@@ -95,6 +96,7 @@
     "wireframe.js",
     "wireframe.d.ts",
     "people.css",
+    "drag.css",
     "handoff.css",
     "import.css"
   ],
