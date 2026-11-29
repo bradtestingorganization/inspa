@@ -13,8 +13,12 @@
  * - **Git words**: no branch names on option frames (C06's "inspa/late-a", "main"), no file names in run cards (C05's
  *   "InvoiceTable.tsx"), and any line that still says commit, branch, merge, push or pull request is replaced by a
  *   plain one (`shellLine`). Simple says take, keep and share instead (`SIMPLE_WORDS`).
+ *
+ * Part by part (master doc › E14 SY-3), `shellDepth(depth).show` says which of the shell's parts this depth shows, by
+ * E02 component ID, and `.words` gives each part's words at this depth; both come from the one table in parts.ts.
  */
 import { depthFlags, type Depth } from "./depth.js";
+import { SHELL_WORDS, shellShow, type ShellPartId, type ShellWords } from "./parts.js";
 
 /** What the new shell shows at one depth. Plain data, so the host can hand it to `@inspa/editor` as a prop. */
 export interface ShellDepth {
@@ -37,6 +41,15 @@ export interface ShellDepth {
   leaving: { kind: "make-it-real" | "hand-off"; label: string };
   /** The command bar's empty prompt. */
   placeholder: string;
+  /**
+   * SY-3, part by part: whether this depth shows each part of the shell, by its E02 ID (`show["PN-4"]` is Layers).
+   * The same keys at both depths; only the values differ (`shellParts` in parts.ts has the ordered table).
+   */
+  show: Readonly<Record<ShellPartId, boolean>>;
+  /** The words each part uses at this depth (Simple: "Pages", "Looks like", "Make it real", "Ready"…). */
+  words: Readonly<ShellWords>;
+  /** A run whose step breaks the build tries one fix by itself before it asks (E11 RN-10, E04 FR-8). Simple only. */
+  autoFix: boolean;
 }
 
 const LEAVING_LABEL = { "make-it-real": "Make it real", "hand-off": "Hand off" } as const;
@@ -61,6 +74,9 @@ export function shellDepth(depth: Depth): ShellDepth {
     defaultOptions: f.defaultOptions,
     leaving: { kind: f.leaving, label: LEAVING_LABEL[f.leaving] },
     placeholder: SHELL_PLACEHOLDER[depth],
+    show: shellShow(depth),
+    words: SHELL_WORDS[depth],
+    autoFix: depth === "simple",
   };
 }
 
@@ -86,24 +102,39 @@ export const SIMPLE_WORDS: Readonly<Record<string, string>> = {
   git: "history",
 };
 
-/** Matches a git word as a whole word (any case and the usual endings), and refs and branch names. */
+/**
+ * Matches a git word as a whole word (any case and the usual endings), refs and branch names, and "main" where it is
+ * the branch. Product words that only share a git word stay out: "push notifications", "Repository settings", "diff
+ * view", "the main menu".
+ */
 const GIT_WORD = new RegExp(
   [
-    String.raw`\b(?:git|commit(?:s|ted|ting)?|branch(?:es|ed|ing)?|merg(?:e|es|ed|ing)|rebas(?:e|es|ed|ing)|cherry-pick(?:s|ed|ing)?|push(?:es|ed|ing)?|pull requests?|checkouts?|stash(?:es|ed|ing)?|revert(?:s|ed|ing)?|worktrees?|diffs?|repos?|repositor(?:y|ies))\b|\borigin/\S+`,
-    // A ref or an inspa branch name: refs/inspa/sessions/…, inspa/late-a (but not the inspa/drafts/ folder).
-    String.raw`\brefs/\S+`,
+    String.raw`\b(?:git|commit(?:s|ted|ting)?|branch(?:es|ed|ing)?|merg(?:e|es|ed|ing)|rebas(?:e|es|ed|ing)|cherry-pick(?:s|ed|ing)?|pull[- ]requests?|checkouts?|checked out|stash(?:es|ed|ing)?|revert(?:s|ed|ing)?|worktrees?|repos?)\b`,
+    String.raw`\bpush(?:es|ed|ing)?\b(?!\s+notifications?\b)`,
+    String.raw`\bdiffs?\b(?!\s+view\b)`,
+    String.raw`\brepositor(?:y|ies)\b(?!\s+settings\b)`,
+    // A ref: origin/main, refs/inspa/sessions/… (without the full stop or comma after it).
+    String.raw`\b(?:origin|refs)/[\w./-]*[\w-]`,
+    // An inspa branch name: inspa/late-a (but not the inspa/drafts/ folder).
     String.raw`\binspa/(?!drafts/)[a-z0-9][\w.-]*\b`,
+    // "main" as the branch: after a word that puts it on the history ("on main", "into main", "behind main") at the
+    // end of a phrase, or before a commit ("main @ a1c3f9e"). "The main menu" is not.
+    String.raw`(?<=\b(?:on|from|into|onto|to|with|behind|ahead of|off|against)\s+)main\b(?=\s*(?:$|[.,;:!?)]|@))`,
+    String.raw`\bmain(?=\s*@\s*[0-9a-f]{4,}\b)`,
   ].join("|"),
   "gi",
 );
-/** "PR" and "HEAD" are git words only in capitals ("PR #12", "HEAD~1"); "a head start" is not. */
-const PR_WORD = /\b(?:PRs?|HEAD)\b/g;
+/**
+ * Git words only in this case: "PR" and "HEAD" in capitals ("PR #12", "HEAD~1"; "a head start" is not), and a lone
+ * lowercase "main", which is a branch name ("Main" as a heading is not).
+ */
+const PR_WORD = /\b(?:PRs?|HEAD)\b|^\s*main(?=\s*$)/g;
 
 /** Every git word in `text`, in order, as written. Empty when the text is fit for Simple. */
 export function gitWordsIn(text: string): string[] {
   const found: { at: number; word: string }[] = [];
-  for (const m of text.matchAll(GIT_WORD)) found.push({ at: m.index ?? 0, word: m[0] });
-  for (const m of text.matchAll(PR_WORD)) found.push({ at: m.index ?? 0, word: m[0] });
+  for (const m of text.matchAll(GIT_WORD)) found.push({ at: m.index ?? 0, word: m[0].trim() });
+  for (const m of text.matchAll(PR_WORD)) found.push({ at: m.index ?? 0, word: m[0].trim() });
   return found.sort((a, b) => a.at - b.at).map((f) => f.word);
 }
 
@@ -162,4 +193,20 @@ export function runCardLine(shell: Pick<ShellDepth, "filePaths">, run: RunLine):
   if (shell.filePaths && run.file) parts.push(run.file);
   if (run.step !== undefined && run.steps !== undefined) parts.push(`step ${run.step} of ${run.steps}`);
   return parts.join(" · ");
+}
+
+/** The chip on a canvas hold (E11 RN-4, C05's agent chip): who is working on what. */
+export interface HoldChip extends RunLine {
+  /** What the run holds, in plain words ("the table"), for Simple. */
+  target?: string;
+}
+
+/**
+ * "Claude Code · InvoiceTable.tsx · step 2 of 3" in Pro; "Working on the table" in Simple, with no agent, file or step
+ * (RN-4's Simple column). Simple says "Working…" when it has no plain target, or the target talks git.
+ */
+export function holdChipLine(shell: Pick<ShellDepth, "filePaths" | "gitWords" | "words">, run: HoldChip): string {
+  if (shell.filePaths) return runCardLine(shell, run);
+  const working = shell.words.runs.working;
+  return run.target ? shellLine(shell, `Working on ${run.target}`, working) : working;
 }
