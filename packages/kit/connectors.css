@@ -46,8 +46,9 @@
  *   .v-stepn        a step's number on its frame's top left corner: a 20 px ink disc (wider for 10 and up), on-ink
  *                   11 px mono. rail.css (#522) defines the same badge with the same values; this one adds the zoom
  *                   counter-scale.
- *   .v-flow-out     a frame (or its header) that is not in the picked flow: dimmed to 30%, over 220 ms. rail.css's
- *                   .v-flow-dim (#522) is the instant version; the editor uses one of the two.
+ *   .v-flow-out     a frame (or its header) that is not in the picked flow: dimmed to 30%, over 220 ms (at once under
+ *                   reduced motion). .v-flow-dim and [data-flow-dim] (rail.css's names, #522) are aliases with the same
+ *                   opacity and transition (#748): one flow-dim API, drawn only here.
  *   .v-flow-in      one that is: full strength. While a flow is picked give every frame one of the two, so leaving
  *                   the flow (all .v-flow-in for 220 ms) eases back too.
  *   The Flows list is rail.css's .v-pan rows; the step's number in a row is .v-li .n (menu.css) or the editor's own.
@@ -194,9 +195,12 @@
   scale: calc(1 / var(--k-zoom, 1));
 }
 .v-flow-in { opacity: 1; }
-.v-flow-out { opacity: 0.3; }
+.v-flow-out, .v-flow-dim, [data-flow-dim] { opacity: 0.3; }
 @media (prefers-reduced-motion: no-preference) {
-  .v-flow-in, .v-flow-out { transition: opacity var(--dur-3) var(--ease-out); }
+  /* The .v-frame form outranks frame.css's 120 ms crossfade on .v-frame, so a frame's flow dim eases in 220 ms in
+     either load order (#748). */
+  .v-flow-in, .v-flow-out, .v-flow-dim, [data-flow-dim],
+  .v-frame:is(.v-flow-in, .v-flow-out, .v-flow-dim, [data-flow-dim]) { transition: opacity var(--dur-3) var(--ease-out); }
 }
 
 /* FR-16 canvas note */
