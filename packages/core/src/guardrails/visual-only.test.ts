@@ -210,6 +210,52 @@ describe("classifyChange: gaps QA found in part 1 (#239)", () => {
   });
 });
 
+describe("classifyChange: follow-ups QA found in part 2 (#239)", () => {
+  it("a token config wrapped in a call: values inside its literals are visual, the call is not", () => {
+    const mt = 'const withMT = require("@material-tailwind/react/utils/withMT");\nmodule.exports = withMT({ theme: { extend: { colors: { brand: "#123" } } } });\n';
+    expect(classifyChange("tailwind.config.js", mt, mt.replace("#123", "#456"))).toEqual({ kind: "visual", reasons: [] });
+    const vite = 'import { defineConfig } from "tailwindcss/helpers";\nexport default defineConfig({ theme: { spacing: [0, 4, 8] } });\n';
+    expect(classifyChange("tailwind.config.ts", vite, vite.replace("8]", "8, 16]")).kind).toBe("visual");
+    const frozen = 'export const tokens = Object.freeze({ color: { ink: "#111" } });\n';
+    expect(classifyChange("src/tokens.ts", frozen, frozen.replace("#111", "#222")).kind).toBe("visual");
+    expect(classifyChange("src/tokens.ts", frozen, frozen.replace("Object.freeze", "Object.seal")).kind).toBe("behaviour");
+    // Code inside the literals still counts, and a call's other arguments are code.
+    const logged = classifyChange("src/tokens.ts", frozen, frozen.replace('"#111"', 'fetch("/api/t") && "#111"'));
+    expect(logged.kind).toBe("behaviour");
+    expect(logged.reasons[0]).toMatch(/^data fetching: /);
+    const shade = 'export const tokens = { ink: shade("#111", 0.2) };\n';
+    expect(classifyChange("src/tokens.ts", shade, shade.replace("0.2", "0.3")).kind).toBe("behaviour");
+  });
+
+  it("the file's own cva() / tv() helpers are class-list calls", () => {
+    const button = `import { cva } from "class-variance-authority";
+const button = cva("px-4", { variants: { size: { sm: "h-8", lg: "h-12" } } });
+export function Save({ size }) {
+  return <button className="rounded">Save</button>;
+}
+`;
+    expect(classifyChange("src/Save.tsx", button, button.replace('className="rounded"', "className={button({ size })}")).kind).toBe("visual");
+    expect(classifyChange("src/Save.tsx", button, button.replace('"h-8"', '"h-9"')).kind).toBe("visual");
+    const card = button.replace('import { cva } from "class-variance-authority";', 'import { tv } from "tailwind-variants";').replace("const button = cva(", "const card = tv(");
+    expect(classifyChange("src/Save.tsx", card, card.replace('className="rounded"', 'className={card({ size: "lg" })}')).kind).toBe("visual");
+    // A function that is not made with cva / tv is still a call.
+    const other = button.replace("const button = cva(", "const button = makeClasses(");
+    expect(classifyChange("src/Save.tsx", other, other.replace('className="rounded"', "className={button({ size })}"))).toEqual({
+      kind: "behaviour",
+      reasons: ['call in className: "button({ size })"'],
+    });
+  });
+
+  it("a token file's &&, || and ?? are conditions, like a ternary", () => {
+    const tokens = "export const tokens = { space: 2 };\n";
+    for (const cond of ["window.dark && 2", "window.dark || 2", "window.dark ?? 2"]) {
+      const r = classifyChange("src/tokens.ts", tokens, tokens.replace("space: 2", `space: ${cond}`));
+      expect(r.kind, cond).toBe("behaviour");
+      expect(r.reasons[0], cond).toMatch(/^condition: /);
+    }
+  });
+});
+
 describe("classifyChanges: one step over several files (#239)", () => {
   it("is behaviour when any file is, each reason naming its file", () => {
     const r = classifyChanges([

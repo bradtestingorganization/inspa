@@ -11,12 +11,14 @@
  *  - `className` / `class` / `style` attribute values, and Inspa's own `data-inspa-*` markers (but a call,
  *    `new`, assignment or `await` inside one is logic: `style={{ color: deleteAll() }}`);
  *  - an image's `src` / `srcSet` (`<img>`, `<source>`, and components named `…Image`, `…Icon`, `…Logo`, `…Avatar`);
- *  - the string arguments of `cn()` / `clsx()` (and `classnames`, `cx`, `twMerge`, `twJoin`, `cva`, `tv`);
+ *  - the string arguments of `cn()` / `clsx()` (and `classnames`, `cx`, `twMerge`, `twJoin`, `cva`, `tv`, and the
+ *    helpers a file makes with `cva` / `tv`: `const button = cva(…)`, then `button({ size })`);
  *  - JSX text (also `{"text"}` and the copy attributes `alt`, `title`, `placeholder`, `aria-label`);
  *  - adding, removing, wrapping or reordering JSX elements;
  *  - imports of stylesheets, images and fonts;
  *  - CSS, CSS Module and token files, images and fonts, Markdown (a token file in TS/JS is visual only while
- *    its calls, functions, control flow and non-token imports stay the same: values and keys may change);
+ *    its calls, functions, control flow, conditions and non-token imports stay the same: values and keys may
+ *    change, also inside the object and array literals a wrapping call is given, `defineConfig({ … })`);
  *  - Inspa's scratch and drafts (`.inspa/`, `inspa/drafts/`): the app never imports them.
  *
  * **Behaviour**: anything else in a TS/JS file (hooks, handlers, conditions, data fetching, sorting and
@@ -210,6 +212,22 @@ const COPY_ATTRS = new Set(["alt", "title", "placeholder", "aria-label"]);
 const CLASS_CALLS = new Set(["cn", "clsx", "classnames", "classNames", "cx", "twMerge", "twJoin", "cva", "tv"]);
 /** `buttonVariants({ size })` (cva / tv results, shadcn/ui): builds a class list too. */
 const isClassCall = (name: string | undefined) => !!name && (CLASS_CALLS.has(name) || /^[a-z]\w*Variants$/.test(name));
+/** Calls that make a class-list helper: `const button = cva(…)`, `const card = tv({ … })`. */
+const HELPER_MAKERS = new Set(["cva", "tv"]);
+
+/** The class-list helpers a file makes itself (`const button = cva(…)`): calling one builds a class list too. */
+function classHelpers(sf: ts.SourceFile): Set<string> {
+  const out = new Set<string>();
+  const walk = (n: ts.Node): void => {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
+      const init = unparen(n.initializer);
+      if (ts.isCallExpression(init) && HELPER_MAKERS.has(calleeName(init.expression) ?? "")) out.add(n.name.text);
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(sf);
+  return out;
+}
 
 type AtomKind = "statement" | "import" | "attr" | "spread" | "expr" | "call";
 interface Atom {
@@ -273,6 +291,8 @@ function isStatementParent(n: ts.Node): boolean {
 
 function read(file: string, text: string): Reading {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const helpers = classHelpers(sf);
+  const isClass = (name: string | undefined) => isClassCall(name) || (!!name && helpers.has(name));
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard);
   /** Tokens of `s` joined by one space: comments and formatting never count. */
   const tokens = (s: string): string => {
@@ -333,7 +353,7 @@ function read(file: string, text: string): Reading {
         reps.push({ start: n.getStart(sf), end: n.end, text: ' "" ' });
         return;
       }
-      if (ts.isCallExpression(n) && isClassCall(calleeName(n.expression))) {
+      if (ts.isCallExpression(n) && isClass(calleeName(n.expression))) {
         visit(n.expression, inClassCall);
         for (const a of n.arguments) visit(a, true);
         return;
@@ -354,7 +374,7 @@ function read(file: string, text: string): Reading {
       if (ts.isJsxAttribute(n)) {
         const name = attrName(n.name);
         if (isVisualAttr(name)) {
-          for (const e of sideEffects(n.initializer)) atoms.push({ kind: "call", name, key: `${name}:${render(e, { fold: false, collect: true })}`, quote: quote(e) });
+          for (const e of sideEffects(n.initializer, isClass)) atoms.push({ kind: "call", name, key: `${name}:${render(e, { fold: false, collect: true })}`, quote: quote(e) });
           return;
         }
         if ((name === "src" || name === "srcSet") && isImageTag(n.parent.parent.tagName.getText(sf))) return;
@@ -405,12 +425,13 @@ function read(file: string, text: string): Reading {
 
 /**
  * The outermost calls, `new`s, assignments, `delete`s, `await`s and `yield`s inside a visual attribute's value:
- * what in it can do something. Class-list calls (`cn()`) are looked into, not counted.
+ * what in it can do something. Class-list calls (`cn()`, and the file's own `cva` / `tv` helpers) are looked into,
+ * not counted.
  */
-function sideEffects(init: ts.Node | undefined): ts.Node[] {
+function sideEffects(init: ts.Node | undefined, isClass: (name: string | undefined) => boolean): ts.Node[] {
   const out: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
-    if (ts.isCallExpression(n) && isClassCall(calleeName(n.expression))) {
+    if (ts.isCallExpression(n) && isClass(calleeName(n.expression))) {
       ts.forEachChild(n, walk);
       return;
     }
@@ -500,13 +521,20 @@ function tokenText(sf: ts.SourceFile, n: ts.Node): string {
   return out.join(" ");
 }
 
-/** What can run in a token file: its outermost calls, functions, classes, control flow and imports of non-token modules. */
+/**
+ * What can run in a token file: its outermost calls (but not the object and array literals a call is given),
+ * functions, classes, control flow and conditions, and imports of non-token modules.
+ */
 function tokenModuleCode(file: string, text: string): Atom[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
   const atoms: Atom[] = [];
-  const add = (n: ts.Node, name?: string) => {
+  const add = (n: ts.Node, name?: string, key = tokenText(sf, n)) => {
     const one = n.getText(sf).replace(/\s+/g, " ").trim();
-    atoms.push({ kind: name ? "import" : "statement", key: tokenText(sf, n), quote: one.length <= MAX_QUOTE ? one : `${one.slice(0, MAX_QUOTE - 1).trimEnd()}…`, ...(name ? { name } : {}) });
+    atoms.push({ kind: name ? "import" : "statement", key, quote: one.length <= MAX_QUOTE ? one : `${one.slice(0, MAX_QUOTE - 1).trimEnd()}…`, ...(name ? { name } : {}) });
+  };
+  const isLiteral = (a: ts.Expression) => {
+    const u = unparen(a);
+    return ts.isObjectLiteralExpression(u) || ts.isArrayLiteralExpression(u);
   };
   const walk = (n: ts.Node): void => {
     if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) {
@@ -523,8 +551,17 @@ function tokenModuleCode(file: string, text: string): Atom[] {
       walk(n.right);
       return;
     }
+    // A call that wraps the tokens (`withMT({ … })`, `defineConfig({ … })`, `Object.freeze({ … })`): its callee and
+    // its other arguments count as code; the object and array literals it is given are read like any token values.
+    if (ts.isCallExpression(n)) {
+      const args = n.arguments.map((a) => (isLiteral(a) ? "{…}" : tokenText(sf, a)));
+      add(n, undefined, `${tokenText(sf, n.expression)} ( ${args.join(" , ")} )`);
+      for (const a of n.arguments) if (isLiteral(a)) walk(a);
+      return;
+    }
     if (
       isEffect(n) ||
+      isLogicalOperator(n) ||
       ts.isFunctionLike(n) ||
       ts.isClassLike(n) ||
       ts.isIfStatement(n) ||
@@ -541,6 +578,13 @@ function tokenModuleCode(file: string, text: string): Atom[] {
   };
   walk(sf);
   return atoms;
+}
+
+/** `a && b`, `a || b`, `a ?? b`: a condition, like a ternary. */
+function isLogicalOperator(n: ts.Node): boolean {
+  if (!ts.isBinaryExpression(n)) return false;
+  const k = n.operatorToken.kind;
+  return k === ts.SyntaxKind.AmpersandAmpersandToken || k === ts.SyntaxKind.BarBarToken || k === ts.SyntaxKind.QuestionQuestionToken;
 }
 
 function tokenModuleChange(file: string, before: string, after: string): ChangeClass {
