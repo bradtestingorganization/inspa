@@ -14,8 +14,8 @@ const created = (runId: string, extra: Partial<Extract<RunEvent, { type: "run.cr
 const held = { id: "r1", ref: "refs/inspa/runs/r1", reasons: ["files" as const], maxFiles: 5 };
 
 describe("run events (#314)", () => {
-  it("has the four run.* events", () => {
-    expect(RUN_EVENT_TYPES).toEqual(["run.created", "run.state", "run.progress", "run.cost", "run.question"]);
+  it("has the six run.* events", () => {
+    expect(RUN_EVENT_TYPES).toEqual(["run.created", "run.state", "run.progress", "run.cost", "run.question", "run.check"]);
     for (const e of [
       created("r1", { plan: ["Tint overdue rows", "Bold the amount", "Sort overdue first"], targets: ["src/InvoiceTable.tsx:42"] }),
       { type: "run.state", runId: "r1", at: "t", state: "waiting", needsApproval: held },

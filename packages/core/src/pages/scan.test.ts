@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fakeCredentialUrl, fakePemHeader, fakeSecret } from "../../test-secrets.js";
-import { describeScanFinding, maskSecret, parseDotenv, readBuiltEnv, scanSnapshot } from "./scan.js";
+import { describeScanFinding, expandDotenvValue, maskSecret, parseDotenv, readBuiltEnv, scanSnapshot } from "./scan.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -64,7 +64,48 @@ describe("built env", () => {
     writeFileSync(path.join(root, ".env"), "VITE_API_URL=https://api.ledgerly.test\nVITE_DEBUG=true\nSECRET_SERVER_ONLY=server-only-value\n");
     writeFileSync(path.join(root, ".env.local"), "VITE_API_URL=https://local.ledgerly.test\nNEXT_PUBLIC_PORT=3000\n");
     const env = readBuiltEnv(root, { NEXT_PUBLIC_SITE_KEY: "site-key-value-1", HOME: "/home/someone", VITE_SHORT: "abc" });
-    expect(Object.fromEntries(env)).toEqual({ VITE_API_URL: "https://local.ledgerly.test", NEXT_PUBLIC_SITE_KEY: "site-key-value-1" });
+    expect(Object.fromEntries(env)).toEqual({
+      VITE_API_URL: ["https://api.ledgerly.test", "https://local.ledgerly.test"],
+      NEXT_PUBLIC_SITE_KEY: ["site-key-value-1"],
+    });
+  });
+
+  it("looks for every env file's value, so the one Vite builds is found whichever file it is in", () => {
+    // Vite: .env < .env.local < .env.production < .env.production.local, so a production build inlines prodvalue.
+    const root = mkdtempSync(path.join(tmpdir(), "inspa-scan-"));
+    dirs.push(root);
+    writeFileSync(path.join(root, ".env.local"), "VITE_PROBE=localvalue12345\n");
+    writeFileSync(path.join(root, ".env.production"), "VITE_PROBE=prodvalue12345\n");
+    const env = readBuiltEnv(root, {});
+    expect(env.get("VITE_PROBE")).toEqual(["localvalue12345", "prodvalue12345"]);
+    const html = '<meta name="probe" content="prodvalue12345">';
+    expect(scanSnapshot([{ path: "app/index.html", data: html }], env).map(describeScanFinding)).toEqual([
+      "app/index.html:1:29: built env value VITE_PROBE (prod…)",
+    ]);
+  });
+
+  it("expands references, so a server-only secret a VITE_ key refers to is found", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "inspa-scan-"));
+    dirs.push(root);
+    writeFileSync(path.join(root, ".env"), "SERVER_SECRET=expandedsecret99\nVITE_PROBE=$SERVER_SECRET\nVITE_URL=${API_HOST:-https://api.ledgerly.test}/v1\n");
+    writeFileSync(path.join(root, ".env.production.local"), "VITE_BRACED=pre-${SERVER_SECRET}\n");
+    const env = readBuiltEnv(root, { API_HOST: "https://staging.ledgerly.test" });
+    expect(env.get("VITE_PROBE")).toEqual(["$SERVER_SECRET", "expandedsecret99"]);
+    expect(env.get("VITE_BRACED")).toEqual(["pre-${SERVER_SECRET}", "pre-expandedsecret99"]);
+    // The snapshot build has a bare env (the default); the designer's shell may set API_HOST.
+    expect(env.get("VITE_URL")).toEqual(["${API_HOST:-https://api.ledgerly.test}/v1", "https://api.ledgerly.test/v1", "https://staging.ledgerly.test/v1"]);
+    expect(env.has("SERVER_SECRET")).toBe(false);
+    const found = scanSnapshot([{ path: "app/index.html", data: '<meta content="expandedsecret99">' }], env);
+    expect(found.map((f) => f.what)).toEqual(["built env value VITE_PROBE"]);
+  });
+
+  it("expands as dotenv-expand does", () => {
+    const lookup = { A: "alpha-value", EMPTY: "", LOOP: "$LOOP" };
+    expect(expandDotenvValue("x-$A-${A}", lookup)).toBe("x-alpha-value-alpha-value");
+    expect(expandDotenvValue("${MISSING:-fallback}|${MISSING-dash}|${EMPTY:-empty}", lookup)).toBe("fallback|dash|empty");
+    expect(expandDotenvValue("${A:+set}|${MISSING:+set}", lookup)).toBe("set|");
+    expect(expandDotenvValue("price \\$A", lookup)).toBe("price $A");
+    expect(expandDotenvValue("$LOOP", lookup)).toBe("");
   });
 
   it("masks short values entirely", () => {

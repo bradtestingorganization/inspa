@@ -9,7 +9,9 @@ runs this, and publishes the one file it writes when the data changed:
 
 What it counts (nothing is guessed):
   - Editor overhaul v2 components (the IDs in E02's inventory): shipped when a merged PR's title names
-    the ID, in review when an open PR's title does. "SH-1 to SH-6" in a title names all six.
+    the ID and that PR is not a kit-lane PR (lane:kit builds the parts; a component ships when another
+    lane wires it into the editor); in review when an open PR's title names it; parts built when only
+    merged kit PRs name it. "SH-1 to SH-6" in a title names all six.
   - Designer panel items (P0-1 ... P2-8 in PANEL-Actions): every ticket and PR whose title names one.
     Done when there is at least one and all are closed (tickets as completed, PRs merged); in progress
     while any is open; not started when none names it.
@@ -47,7 +49,7 @@ BOARD_H = 2340
 # status -> (legend word per section kind is chosen by the section); colours are DS-Dark's tokens
 STATUSES = ("done", "review", "progress", "todo", "blocked")
 WORDS = {
-    "overhaul": {"done": "Shipped", "review": "In review", "todo": "Not started"},
+    "overhaul": {"done": "Shipped", "review": "In review", "progress": "Parts built (kit)", "todo": "Not started"},
     "panel": {"done": "Done", "progress": "In progress", "todo": "Not started"},
     "tickets": {"done": "Closed", "review": "In review", "progress": "In progress", "todo": "To do", "blocked": "Blocked"},
 }
@@ -226,6 +228,7 @@ def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.d
     prefixes = [g["key"] for g in inventory]
     shipped: dict[str, list[int]] = {}
     review: dict[str, list[int]] = {}
+    parts: dict[str, list[int]] = {}
     for it in issues:
         if not _is_pr(it):
             continue
@@ -233,8 +236,9 @@ def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.d
         if not ids:
             continue
         if _merged(it):
+            into = parts if _lane(it) == "kit" else shipped
             for i in ids:
-                shipped.setdefault(i, []).append(it["number"])
+                into.setdefault(i, []).append(it["number"])
         elif it.get("state") == "open":
             for i in ids:
                 review.setdefault(i, []).append(it["number"])
@@ -246,7 +250,9 @@ def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.d
             if item["id"] in shipped:
                 st, refs = "done", shipped[item["id"]]
             elif item["id"] in review:
-                st, refs = "review", review[item["id"]]
+                st, refs = "review", review[item["id"]] + parts.get(item["id"], [])
+            elif item["id"] in parts:
+                st, refs = "progress", parts[item["id"]]
             else:
                 st, refs = "todo", []
             cells.append({"id": item["id"], "label": item["label"], "status": st, "refs": sorted(refs)})

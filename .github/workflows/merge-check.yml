@@ -1,0 +1,130 @@
+# `check` on main plus one PR, as one job, on demand (#402). With the merge queue off, a PR's checks run on its branch
+# (refs/pull/N/merge as main was at its last push), so two PRs that are green alone can break main together (#350 and
+# #340 on 29 Nov). When main has moved since a PR's base in a package the PR touches or depends on, `board.py pr-merge`
+# dispatches this workflow instead of updating the branch: an update-branch push is a `pull_request` synchronize that
+# runs all 7 jobs of ci.yml (check, perf, e2e x4, desktop), and runners, not agents, set the pace. This is one job.
+#
+#   gh api -X POST repos/{owner}/{repo}/actions/workflows/merge-check.yml/dispatches \
+#     -f ref=main -f 'inputs[pr]=123' -f 'inputs[head]=<PR head sha>' -f 'inputs[base]=<main sha>'
+#
+# What a run does: checks out `base` (a main sha), merges `head` (the PR's head) into it with a merge commit, the way
+# GitHub builds refs/pull/N/merge (first parent main, so the format check's HEAD^1 is the same base), then runs ci.yml's
+# `check` steps. The PR branch gets no push, so its own green checks stay what they are. board.py finds the run by its
+# run-name (`check_title` in tools/board.py: keep the two the same) and merges the PR's head pinned to `head` when the
+# run is green and nothing overlapping has landed on main since `base`.
+#
+# Keep the steps after the merge the same as ci.yml's `check` job (tools/test_board.py checks that every `run:` line of
+# that job is here too). Two differences on purpose: no step saves a cache (a PR's code does not write a cache that
+# main's runs restore; the run is in main's cache scope), so setup-node has no `cache: npm`, whose post step saves
+# ~/.npm on a key miss, and ~/.npm and the incremental caches go through actions/cache/restore only (#516); and the job
+# is named `merge-check`, not `check`: a dispatched run's check runs land on main's tip commit, and a `check` there
+# would read as main's own verdict.
+#
+# Inputs reach the shell only through the environment and are validated there. Only a run dispatched on main, onto a
+# `base` that is a commit of main, for an open PR whose branch is in this repository (not a fork's) and whose head is
+# still `head`, is run. One run per PR at a time: a newer dispatch for the same PR cancels the older one (board.py
+# dispatches again for a cancelled run it is waiting on).
+name: merge-check
+run-name: "merge-check #${{ inputs.pr }} ${{ inputs.head }} onto ${{ inputs.base }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "the PR number"
+        required: true
+      head:
+        description: "the PR's head sha (40 hex characters)"
+        required: true
+      base:
+        description: "the main sha to merge it onto (40 hex characters)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: merge-check-${{ inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  merge-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      PR: ${{ inputs.pr }}
+      HEAD_SHA: ${{ inputs.head }}
+      BASE_SHA: ${{ inputs.base }}
+    steps:
+      - name: check the inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha='^[0-9a-f]{40}$'
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "dispatch this on main, not $GITHUB_REF" >&2; exit 2; }
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "pr must be a PR number, got '$PR'" >&2; exit 2; }
+          [[ "$HEAD_SHA" =~ $sha ]] || { echo "head must be a full commit sha, got '$HEAD_SHA'" >&2; exit 2; }
+          [[ "$BASE_SHA" =~ $sha ]] || { echo "base must be a full commit sha, got '$BASE_SHA'" >&2; exit 2; }
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state + " " + .head.repo.full_name + " " + .head.sha') \
+            || { echo "no PR #$PR in $GITHUB_REPOSITORY" >&2; exit 2; }
+          [ "$pr" = "open $GITHUB_REPOSITORY $HEAD_SHA" ] \
+            || { echo "#$PR must be open, its branch in $GITHUB_REPOSITORY, its head $HEAD_SHA; it is: $pr" >&2; exit 2; }
+      # main at `base`, with every branch's history: the PR's head is on its branch, and the merge needs the merge base.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # ci.yml's npm download cache, restored only: the same path and key setup-node's `cache: npm` uses there
+      # (node-cache-<os>-<arch>-npm-<lockfile hash>; ubuntu-latest is x64), so it hits what ci.yml saved on main.
+      - id: npm-cache
+        run: echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.npm-cache.outputs.dir }}
+          key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles('package-lock.json') }}
+      # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - name: merge the PR's head onto main
+        run: |
+          git cat-file -e "$HEAD_SHA^{commit}" || { echo "the PR's head $HEAD_SHA is not on any branch here" >&2; exit 2; }
+          git merge-base --is-ancestor "$BASE_SHA" origin/main \
+            || { echo "base $BASE_SHA is not a commit of main" >&2; exit 2; }
+          if ! git merge --no-ff --no-edit -m "Merge $HEAD_SHA into $BASE_SHA" "$HEAD_SHA"; then
+            git merge --abort || true
+            echo "#$PR conflicts with main at $BASE_SHA: merge origin/main into the branch" >&2
+            exit 1
+          fi
+          git log --oneline -3
+      - run: npm ci --no-audit --no-fund
+      # pnpm-lock.yaml must be what `pnpm import` makes of package-lock.json (#8; `npm install` regenerates it).
+      - run: npm run lockfile:pnpm:check
+      # Format-on-touch (#228): only the JS/TS/JSON files the PR changes, against the merge's first parent (main).
+      - name: format check (touched files)
+        run: npm run format:check -- --base HEAD^1
+      # ci.yml's incremental caches, restored only (see the top of this file).
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - run: npm run build
+      - run: npm run lint
+      - run: npm run typecheck:built
+      - run: npx vitest run
+      # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
+      - run: python3 -m unittest discover -s tools -p 'test_*.py'

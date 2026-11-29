@@ -150,4 +150,26 @@ describe("Ledgerly snapshot (#445)", () => {
     expect(r.message).not.toContain(key);
     expect(git(remote, "rev-parse", "inspa-pages")).toBe(before);
   });
+
+  it("blocks the value Vite really builds: .env.production over .env.local, and a reference expanded", { timeout: 120_000 }, async () => {
+    // Plain values, not credential-shaped: only the built-env half of the scan can find them.
+    git(app, "checkout", "--", "index.html");
+    rmSync(path.join(app, ".env.local"), { force: true });
+    const before = git(remote, "rev-parse", "inspa-pages");
+    writeFileSync(path.join(app, ".env"), "SERVER_SECRET=expandedsecret99\nVITE_EXPANDED=$SERVER_SECRET\n");
+    writeFileSync(path.join(app, ".env.local"), "VITE_PROBE=localvalue12345\n");
+    writeFileSync(path.join(app, ".env.production"), "VITE_PROBE=prodvalue12345\n");
+    const html = readFileSync(path.join(app, "index.html"), "utf8");
+    writeFileSync(
+      path.join(app, "index.html"),
+      html.replace("<head>", '<head>\n    <meta name="probe" content="%VITE_PROBE%">\n    <meta name="expanded" content="%VITE_EXPANDED%">'),
+    );
+    const r = await publishSnapshot({ root: app, remote, title: "Ledgerly invoices", frames, publicAcknowledged: true, support });
+    if (r.ok || r.reason !== "scan") throw new Error(`expected a scan block, got ${JSON.stringify(r)}`);
+    expect(r.findings.map((f) => [f.file, f.what, f.masked])).toEqual([
+      ["app/index.html", "built env value VITE_PROBE", "prod…"],
+      ["app/index.html", "built env value VITE_EXPANDED", "expa…"],
+    ]);
+    expect(git(remote, "rev-parse", "inspa-pages")).toBe(before);
+  });
 });

@@ -125,6 +125,21 @@ class Data(unittest.TestCase):
         self.assertEqual(self.status(data["overhaul"], "SH-5"), "todo")
         self.assertEqual(self.status(data["overhaul"], "SH-1"), "todo")
 
+    def test_kit_prs_build_parts_and_other_lanes_ship(self):
+        kit = ("lane:kit",)
+        data = self.build([
+            pr(1, "kit: islands (SH-7 to SH-9)", "closed", "2026-11-29T01:00:00Z", labels=kit),
+            pr(2, "editor: islands to E07 (SH-8)", "closed", "2026-11-29T02:00:00Z", labels=("lane:editor",)),
+            pr(3, "editor: project popover (SH-9)"),
+            pr(4, "kit: open, unmerged (SH-10)", labels=kit),
+        ])
+        self.assertEqual(self.status(data["overhaul"], "SH-7"), "progress")
+        self.assertEqual(self.status(data["overhaul"], "SH-8"), "done")
+        self.assertEqual(self.status(data["overhaul"], "SH-9"), "review")
+        self.assertEqual(self.status(data["overhaul"], "SH-10"), "review")
+        sh9 = next(c for g in data["overhaul"] for c in g["cells"] if c["id"] == "SH-9")
+        self.assertEqual(sh9["refs"], [1, 3])
+
     def test_panel_item_rules(self):
         data = self.build([
             issue(10, "Blank drafts (P0-7)", "closed", reason="completed"),
