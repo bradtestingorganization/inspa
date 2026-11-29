@@ -73,8 +73,7 @@ afterEach(async () => {
 });
 
 const headers = () => ({ "content-type": "application/json", origin: new URL(server!.url).origin });
-const post = (path: string, body: unknown = {}) =>
-  fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
+const post = (path: string, body: unknown = {}) => fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
 const get = (path: string) => fetch(new URL(path, server!.url), { headers: headers() });
 
 describe("prototype screens API (#436)", () => {
@@ -159,7 +158,9 @@ describe("prototype screens API (#436)", () => {
     expect(((await res.json()) as { prototype: { slug: string } }).prototype.slug).toBe("invoice-list-2");
     expect(existsSync(join(dir, "inspa/drafts/invoice-list/A.tsx"))).toBe(false);
     // Nor is a proposal's folder listed as a screen.
-    expect(((await (await get("/api/prototypes")).json()) as { prototypes: Array<{ slug: string }> }).prototypes.map((p) => p.slug)).toEqual(["invoice-list-2"]);
+    expect(((await (await get("/api/prototypes")).json()) as { prototypes: Array<{ slug: string }> }).prototypes.map((p) => p.slug)).toEqual([
+      "invoice-list-2",
+    ]);
   });
 });
 
@@ -172,7 +173,11 @@ describe("Build from a sketch (change list H3)", () => {
   ];
 
   it("keeps the sketch with the job, gives it to the agent as an image with layout instructions, and shows it on the thread", async () => {
-    const res = await post("/api/prototypes", { prompt: "Invoices: a new screen", name: "Invoices", sketch: { mediaType: "image/png", data: PNG, name: "invoices.png", blocks } });
+    const res = await post("/api/prototypes", {
+      prompt: "Invoices: a new screen",
+      name: "Invoices",
+      sketch: { mediaType: "image/png", data: PNG, name: "invoices.png", blocks },
+    });
     const body = (await res.json()) as { ok: boolean; files: string[]; thread: string };
     expect(res.status, JSON.stringify(body)).toBe(200);
     // Kept, git-ignored, beside the job; not a changed file of the edit.
@@ -189,7 +194,9 @@ describe("Build from a sketch (change list H3)", () => {
     expect(prompt).toContain('1. "header": left 3%, top 5%, 92% wide, 13% tall');
     expect(prompt).toContain('2. "table of invoices": left 33%, top 39%, 50% wide, 39% tall');
     // The thread entry carries the image, served for the UI's thumbnail.
-    const thread = (await (await get("/api/session/thread")).json()) as { entries: Array<{ id: string; prompt: string; images?: Array<{ ref: string; url?: string }> }> };
+    const thread = (await (await get("/api/session/thread")).json()) as {
+      entries: Array<{ id: string; prompt: string; images?: Array<{ ref: string; url?: string }> }>;
+    };
     const entry = thread.entries.find((e) => e.id === body.thread)!;
     expect(entry.prompt).toBe("New screen: Invoices: a new screen");
     expect(entry.images).toHaveLength(1);

@@ -243,7 +243,10 @@ export function prepareEditAgent(opts: Pick<EditApiOptions, "root" | "agent">): 
  * screen draft (no proposal sidecar). Undefined for an app file.
  */
 function selectionDraft(root: string, src: string, screenTake: boolean): string | undefined {
-  const file = src.replace(/#.*$/s, "").replace(/(:\d+){1,2}$/, "").replace(/\\/g, "/");
+  const file = src
+    .replace(/#.*$/s, "")
+    .replace(/(:\d+){1,2}$/, "")
+    .replace(/\\/g, "/");
   const rel = isAbsolute(file) ? relative(root, file).replace(/\\/g, "/") : file.replace(/^\.\//, "");
   const m = /^([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(rel);
   if (!m || m[1] !== DRAFTS_PATH || !isDraftName(m[2])) return undefined;
