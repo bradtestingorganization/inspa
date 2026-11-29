@@ -456,7 +456,16 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       uiDir,
       appUrl,
       port: opts.port,
-      edit: { root: opts.cwd, session, history, shots, events, ...opts.edit },
+      edit: {
+        root: opts.cwd,
+        session,
+        history,
+        shots,
+        events,
+        // #444: the check pass, opt-in until the default flips (the fake's default edit has a raw fallback).
+        ...(process.env.INSPA_CHECK_PASS === "1" ? { checkPass: true as const } : {}),
+        ...opts.edit,
+      },
       api: async (req, res) => (await frameStatusApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,

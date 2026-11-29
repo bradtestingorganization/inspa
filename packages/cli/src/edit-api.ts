@@ -145,6 +145,7 @@ import {
   sessionPrimer,
   snapshot,
   type AgentAdapter,
+  type CheckPassOptions,
   type EditErrorReason,
   type EditEvent,
   type EditJob,
@@ -220,6 +221,13 @@ export interface EditApiOptions {
    * Unset: no run events.
    */
   events?: EventBus;
+  /**
+   * The check pass (#444, RN-11/RN-12): after the agent writes, look at the step (off-token values, contrast,
+   * critics), send it back once with the findings, and land the second result marked if it still fails. The reply's
+   * and the stream's `done` carry `check`; the run events carry `run.check` with the on-system score. Unset: off.
+   * The CLI turns it on with `INSPA_CHECK_PASS=1` until the default flips (see #444).
+   */
+  checkPass?: CheckPassOptions | true;
 }
 
 export const NDJSON = "application/x-ndjson";
@@ -589,6 +597,7 @@ export function createEditApi(opts: EditApiOptions) {
       queuedAt,
       ...(input.sandbox ? { sandbox: input.sandbox } : {}),
       onSplit: (x) => (split = x),
+      ...(opts.checkPass ? { checkPass: opts.checkPass } : {}),
       // Ask first (#142): what the session step records if the run is held and then approved.
       askFirst: {
         step: {
@@ -699,6 +708,8 @@ export function createEditApi(opts: EditApiOptions) {
           ...(last.timing ? { timing: last.timing } : {}),
           // #239: the change touches logic; the hand-off flags the step "Behaviour change".
           ...(last.behaviourChange ? { behaviourChange: last.behaviourChange } : {}),
+          // #444: the check pass's look at the step (and the on-system score), for History.
+          ...(last.check ? { check: last.check } : {}),
         }).then(
           async (cp) => {
             thread.setStep(threadId, cp.at);
@@ -777,6 +788,7 @@ export function createEditApi(opts: EditApiOptions) {
         ...(last.groups ? { groups: last.groups } : {}),
         ...(last.partial ? { partial: true } : {}),
         ...(last.needsApproval ? { needsApproval: last.needsApproval } : {}),
+        ...(last.check ? { check: last.check } : {}),
         durationMs: last.durationMs,
         history: steps.length,
         thread: threadId,

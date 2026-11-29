@@ -272,9 +272,11 @@ export async function sessionDiff(s: Session | undefined, query: URLSearchParams
     return core.stepDiff(s, n);
   }
   const raw = query.get("exclude") ?? "";
-  const exclude = raw.split(",").filter((x) => x.trim() !== "").map((x) => x.trim());
-  if (exclude.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > s.cur))
-    throw bad(`exclude lists steps 1..${s.cur} (comma-separated).`);
+  const exclude = raw
+    .split(",")
+    .filter((x) => x.trim() !== "")
+    .map((x) => x.trim());
+  if (exclude.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > s.cur)) throw bad(`exclude lists steps 1..${s.cur} (comma-separated).`);
   if (s.cur === 0) return [];
   try {
     const copy = exclude.length ? await core.withoutSteps(s, exclude.map(Number)) : s;
@@ -359,6 +361,7 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
       ...(c.direct ? { direct: true } : {}),
       ...(c.behaviourChange?.reasons.length ? { behaviourChange: { reasons: [...c.behaviourChange.reasons] } } : {}),
       ...(c.timing ? { timing: { ...c.timing } } : {}),
+      ...(c.check ? { check: c.check } : {}),
       ...(files?.[n] ? { files: files[n] } : {}),
       at: c.at,
     })),
@@ -443,7 +446,10 @@ async function resumable(root: string): Promise<Session | undefined> {
   const list = await core.listSessions(root).catch(() => [] as Session[]);
   // The session the canvas was last switched to (#493), else the newest.
   const when = (x: Session) => (x.activeAt && x.activeAt > x.createdAt ? x.activeAt : x.createdAt);
-  return list.filter((x) => x.base === head).sort((a, b) => when(a).localeCompare(when(b))).pop();
+  return list
+    .filter((x) => x.base === head)
+    .sort((a, b) => when(a).localeCompare(when(b)))
+    .pop();
 }
 
 export function createSessionState(root: string, nameOrOpts: string | SessionStateOptions = {}): SessionState {
@@ -709,7 +715,9 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       if (typeof v !== "string") throw new ActionError(400, "invalid-request", `${k} must be a string.`);
       return v.trim().slice(0, max) || undefined;
     };
-    const summary = opt("summary", MAX_SUMMARY * 4)?.replace(/\s+/g, " ").slice(0, MAX_SUMMARY);
+    const summary = opt("summary", MAX_SUMMARY * 4)
+      ?.replace(/\s+/g, " ")
+      .slice(0, MAX_SUMMARY);
     if (!summary) throw new ActionError(400, "invalid-request", "Send summary: one line naming the change.");
     const prompt = opt("prompt", MAX_PROMPT);
     const src = opt("src", 500);
@@ -757,8 +765,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       return { status: 200, body: { ok: true, files: [], session: publicSession(s, [undefined]) } };
     }
     if (action === "rename") {
-      if (typeof body.name !== "string" || !body.name.trim())
-        throw new ActionError(400, "invalid-request", "Send a non-empty name.");
+      if (typeof body.name !== "string" || !body.name.trim()) throw new ActionError(400, "invalid-request", "Send a non-empty name.");
       // #1378: `id` renames another session (from its card); the canvas's session is not touched.
       if (typeof body.id === "string" && body.id && body.id !== session?.id) {
         const other = await findSession(body.id);
@@ -798,8 +805,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       try {
         await core.dropStep(s, n);
       } catch (e) {
-        if (e instanceof core.SessionConflictError)
-          throw new ActionError(409, "conflict", conflictMessage(e, `drop step ${n}`), e.files);
+        if (e instanceof core.SessionConflictError) throw new ActionError(409, "conflict", conflictMessage(e, `drop step ${n}`), e.files);
         throw e;
       }
       // Before / after (#1369): the dropped change's shots go with it, and so do those of the steps
@@ -893,13 +899,16 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
             );
           return true;
         }
-        const [id = "", name = "", ...rest] = path.slice(SHOT_PREFIX.length).split("/").map((p) => {
-          try {
-            return decodeURIComponent(p);
-          } catch {
-            return "";
-          }
-        });
+        const [id = "", name = "", ...rest] = path
+          .slice(SHOT_PREFIX.length)
+          .split("/")
+          .map((p) => {
+            try {
+              return decodeURIComponent(p);
+            } catch {
+              return "";
+            }
+          });
         const file = rest.length ? null : core.shotPath(root, id, name);
         if (!file || !existsSync(file)) {
           sendJson(res, 404, { error: "No such screenshot" });
@@ -957,7 +966,11 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
           (e: unknown) => {
             if (e instanceof ActionError) sendJson(res, e.status, { ok: false, reason: e.reason, error: e.message });
             else if (e instanceof core.NoteError)
-              sendJson(res, /^No note/.test(e.message) ? 404 : 400, { ok: false, reason: /^No note/.test(e.message) ? "no-note" : "invalid-request", error: e.message });
+              sendJson(res, /^No note/.test(e.message) ? 404 : 400, {
+                ok: false,
+                reason: /^No note/.test(e.message) ? "no-note" : "invalid-request",
+                error: e.message,
+              });
             else sendJson(res, 500, { ok: false, error: e instanceof Error ? e.message : String(e) });
           },
         );
