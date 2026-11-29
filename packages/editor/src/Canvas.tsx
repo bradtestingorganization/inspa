@@ -24,6 +24,8 @@ import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
+import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
+import { openMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
 
 /** One step of ⌘= / ⌘−. */
@@ -60,10 +62,16 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 
   useCanvasInput(view, root, fit);
   useCanvasArrival(root);
+  // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice.
+  useEffect(() => registerMenu("canvas", emptyCanvasItems({ fitAll: fit })), [fit]);
+  const onContextMenu = (e: React.MouseEvent) => {
+    if ((e.target as Element).closest(".ed-fr, .ed-isl, .ed-pop, .ed-ctx")) return;
+    if (openMenu("canvas", e.clientX, e.clientY)) e.preventDefault();
+  };
 
   const byId = new Map(frames.map((f) => [f.id, f]));
   return (
-    <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas">
+    <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas" onContextMenu={onContextMenu}>
       <div ref={world} className="ed-world" data-testid="editor-world">
         {arrows.map((a) => {
           const from = byId.get(a.from);

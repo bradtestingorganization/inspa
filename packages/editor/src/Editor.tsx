@@ -22,6 +22,7 @@ import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
+import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
@@ -60,6 +61,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
         <PeopleIsland />
         <Rail />
         <Popovers />
+        <Surfaces />
       </div>
     </EditorContext.Provider>
   );
