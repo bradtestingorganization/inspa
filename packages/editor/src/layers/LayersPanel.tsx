@@ -382,7 +382,7 @@ function LayerItem({
   return (
     <div
       role="treeitem"
-      className={`v-li${selected ? " v-li--on" : ""}${n.hidden ? " ed-layer--hidden" : ""}`}
+      className={`v-li${selected ? " v-li--sel" : ""}${n.hidden ? " ed-layer--hidden" : ""}`}
       aria-level={row.depth + 1}
       aria-expanded={row.parent ? row.open : undefined}
       aria-selected={selected}
@@ -424,7 +424,7 @@ function LayerItem({
           <span className="ed-pan-name">
             <Marked text={name} query={query} on={row.hit} />
           </span>
-          {text && (
+          {text && likeThis === null && (
             <span className="r">
               <Marked text={text} query={query} on={row.hit} />
             </span>
@@ -432,7 +432,7 @@ function LayerItem({
         </>
       )}
       {likeThis !== null && (
-        <span className="r" data-testid="layers-like-this">
+        <span className="r ed-layer-like" data-testid="layers-like-this">
           {likeThis} like this
         </span>
       )}
