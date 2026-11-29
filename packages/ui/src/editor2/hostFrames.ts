@@ -26,7 +26,7 @@ import { SCREEN_VIEWPORTS } from "../canvasModel.js";
 export function factsOf(ws: WorkspaceDoc): Record<string, FrameFacts> {
   const out: Record<string, FrameFacts> = {};
   for (const s of ws.screens) {
-    out[s.id] = { states: [], current: null, viewport: s.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
+    out[s.id] = { states: [], current: s.dataState || null, viewport: s.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
   }
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;

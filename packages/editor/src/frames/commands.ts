@@ -18,6 +18,12 @@ export interface FrameCommands {
   rename?: (id: string, name: string) => void;
   /** FR-3: show this state in this frame. */
   switchState?: (id: string, state: string) => void;
+  /** FR-3: ⌥-pick in the state menu: that state as its own frame, beside this one. */
+  openState?: (id: string, state: string) => void;
+  /** FR-3: "Add a state from a fixture": the recorder's fixtures (P0-1). */
+  addFixtureState?: (id: string) => void;
+  /** FR-7: "Spread states ⇧S" in the state menu. */
+  spreadStates?: (id: string) => void;
   /** FR-10: pin the app's current state as a frame. */
   pinState?: (id: string) => void;
   /** FR-5: ⌥-pick in the size menu: a sibling frame of the same screen at this viewport, beside this one. */
