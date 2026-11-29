@@ -48,9 +48,7 @@ describe("the HTML/CSS template as Shopify sections", () => {
     );
     const tokens = files.find((f) => f.path === "assets/inspa-tokens.css")!.data.toString();
     expect(tokens).toContain("--color-accent: #0f6e66;");
-    expect(files.find((f) => f.path === "snippets/inspa-tokens.liquid")!.data.toString()).toContain(
-      "'inspa-tokens.css' | asset_url | stylesheet_tag",
-    );
+    expect(files.find((f) => f.path === "snippets/inspa-tokens.liquid")!.data.toString()).toContain("'inspa-tokens.css' | asset_url | stylesheet_tag");
   });
 
   it("gives every section a schema that parses, with a preset and unique, Shopify-legal setting ids", () => {

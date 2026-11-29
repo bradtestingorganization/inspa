@@ -103,7 +103,20 @@ const title = (name: string) =>
 /** The `{{ … }}` placeholder pattern of `scripts/include.js`. */
 const PLACEHOLDER = /\{\{\s*([\w-]+)\s*\}\}/g;
 const TOKEN = /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<\/?[a-z][\w-]*\b(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+|</gi;
-const KIND: Record<string, string> = { h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", p: "text", a: "link", button: "button", li: "item", span: "text", label: "label" };
+const KIND: Record<string, string> = {
+  h1: "heading",
+  h2: "heading",
+  h3: "heading",
+  h4: "heading",
+  h5: "heading",
+  h6: "heading",
+  p: "text",
+  a: "link",
+  button: "button",
+  li: "item",
+  span: "text",
+  label: "label",
+};
 
 interface Built {
   liquid: string;
@@ -114,11 +127,7 @@ interface Built {
  * Markup → Liquid: text nodes become settings, placeholders become settings (defaults from `defaults`), images go
  * through `image(src)`, the rest is Liquid-escaped. `defaults` is null for page markup, whose `{{` is literal text.
  */
-export function toLiquid(
-  html: string,
-  defaults: Readonly<Record<string, string>> | null,
-  image: (src: string) => string | null,
-): Built {
+export function toLiquid(html: string, defaults: Readonly<Record<string, string>> | null, image: (src: string) => string | null): Built {
   const placeholders = defaults !== null;
   const settings: ShopifySetting[] = [];
   const ids = new Set<string>();
@@ -175,15 +184,15 @@ export function toLiquid(
         const parts = v.split(",").map((part) =>
           part.replace(/^(\s*)(\S+)/, (pm, ws: string, url: string) => {
             const liquid = image(url);
-            return liquid ? ws + `\u0000${liquid}\u0001` : pm;
+            return liquid ? ws + `\uE000${liquid}\uE001` : pm;
           }),
         );
         return `${pre}${q}${parts.join(",")}${q}`;
       });
       // Keep the asset_url Liquid we just wrote; escape and fill the rest.
       t = t
-        .split(/(\u0000[^\u0001]*\u0001)/)
-        .map((piece) => (piece.startsWith("\u0000") ? piece.slice(1, -1) : fill(piece)))
+        .split(/(\uE000[^\uE001]*\uE001)/)
+        .map((piece) => (piece.startsWith("\uE000") ? piece.slice(1, -1) : fill(piece)))
         .join("");
       out += t;
       continue;

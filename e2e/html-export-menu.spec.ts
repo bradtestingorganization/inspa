@@ -12,11 +12,29 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
-import { exportMenu, runExport } from "../packages/ui/src/modes/exportMenu.js";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const TEMPLATE = path.join(ROOT, "templates", "html-css");
 const EXPORT_JS = path.join(ROOT, "packages", "core", "dist", "html-export", "export.js");
+// @inspa/ui has no public entry for its modes (its exports are ./stores and the built app), so the spec loads the
+// module by path, the way it loads core's built export (Playwright compiles the TypeScript).
+const MENU_TS = path.join(ROOT, "packages", "ui", "src", "modes", "exportMenu.ts");
+
+interface Menu {
+  exportMenu: (input: {
+    projectKind: "html-css" | "repo";
+    targets: readonly string[];
+    depth: "draft" | "repo" | "repo+code";
+    cloud: boolean;
+  }) => { items: { target: string; label: string }[] } | null;
+  runExport: (
+    target: string,
+    fetchImpl: typeof fetch,
+    opts: { project?: string; save?: (blob: Blob, filename: string) => void | Promise<void>; base?: string },
+  ) => Promise<{ ok: boolean; error?: string }>;
+}
+let exportMenu: Menu["exportMenu"];
+let runExport: Menu["runExport"];
 const hasUnzip = spawnSync("unzip", ["-v"], { stdio: "ignore" }).status === 0;
 
 test.skip(!hasUnzip, "needs the system unzip");
@@ -35,6 +53,7 @@ test.beforeAll(async () => {
     staticExportResponse: (root: string, body: unknown) => { status: number; headers: Record<string, string>; body: Buffer | string };
   };
   targets = core.EXPORT_TARGETS;
+  ({ exportMenu, runExport } = (await import(pathToFileURL(MENU_TS).href)) as Menu);
   server = createServer((req, res) => {
     if (req.method !== "POST" || req.url !== "/api/static/export") {
       res.writeHead(404).end();

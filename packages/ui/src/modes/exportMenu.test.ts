@@ -16,8 +16,7 @@ import { FILE_DEPTHS } from "./fileDepth.js";
 import { gitWordsIn } from "./shell.js";
 
 const ALL = ["zip", "web-components", "shopify", "webflow"];
-const zipResponse = (bytes = 4) =>
-  new Response(new Uint8Array(bytes), { status: 200, headers: { "Content-Type": "application/zip" } });
+const zipResponse = (bytes = 4) => new Response(new Uint8Array(bytes), { status: 200, headers: { "Content-Type": "application/zip" } });
 
 describe("exportMenu", () => {
   it("offers only the targets the server serves, in C07's order, and none it doesn't know", () => {
