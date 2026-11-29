@@ -22,6 +22,10 @@
   /* Text drawn as the user's app on --white (the merge card's two versions, E11 RN-7): the app's own ink, so the same
      in both themes like --white (17.7:1 on it). Never chrome text, which is --ink. */
   --app-ink: #111827;
+  /* The canvas note (E05 FR-16): a sticky note is paper on the canvas, so the same in both themes like --white; its
+     ink is 10:1 on it. */
+  --sticky: #fff4d6;
+  --sticky-ink: #4a3a12;
   --line: #e0ddd3;
   --line-strong: #cfcbbf;
   --fill: #f0eee7;

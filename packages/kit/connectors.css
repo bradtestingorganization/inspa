@@ -1,0 +1,210 @@
+/*
+ * inspa connectors and flows (#313, E05): the arrows that join frames, their labels and popover, a flow's step
+ * numbers, and the canvas note. The master doc's project/editor2.css (Canvas screens › E05 Flow, FR-12 to FR-16).
+ * "A connector starts from the link that navigates, is routed around frames and says what it is." They replace
+ * frames.css's .e-flow (E00's straight arrows), which stays until the editor stops drawing it.
+ *
+ * Where they are drawn: on the canvas, under the camera transform, like the frames. Set `--k-zoom` to the camera's
+ * scale (as for canvas.css): strokes, heads and dots stay their screen size at every zoom, and the label and the step
+ * number scale back to screen size about their top left corner. The note is a canvas object and zooms with it.
+ * Routing (orthogonal, 8 px corners, 16 px clear of every frame, bundles 4 px apart) is the editor's; positions are
+ * computed, never stored (E05 › Data). Below 15% zoom the editor draws straight lines and no labels.
+ *
+ * FR-12 connector, in two ways:
+ *   .v-croute       an <svg> holding the routed path, its box anywhere (overflow is visible): <path> is the line,
+ *                   1.5 px at every zoom (non-scaling stroke), round joins, so the editor draws the 8 px corners as
+ *                   arcs in the path. path.hit is an invisible 12 px stroke that takes the click (Select) and the
+ *                   hover; nothing else in the svg takes the pointer.
+ *   .v-ch, .v-cv    one straight horizontal or vertical segment as a box: left and top where it starts, width (.v-ch)
+ *                   or height (.v-cv) its length. The master doc's drawing parts; fine for straight runs.
+ *   Kinds, on any of the three (E05 › kinds):
+ *     (none)        Link: found in the code, a <Link>, an href, a form action. Solid.
+ *     --dash        Redirect: a navigate or router.push in a handler ("after Create"). Dashed.
+ *     --dot         Opens: into a pinned state on the same route (a modal, a drawer). Dotted, 2 px.
+ *     --seen        Seen: not in the code, observed in Interact mode. Solid at half strength.
+ *   Strength (E05 › Strength), on lines, heads and dots:
+ *     --faint       35%: every connector not on the selected or hovered frame.
+ *     .v-conns--all on the layer that holds them, ⇧C: every connector at full strength (Seen stays at half).
+ *   --sel           the connector is the selection, or is hovered: --sel, at full strength.
+ *   --lead          the hover lead: a dashed --sel line from the source dot to the element that navigates (outline the
+ *                   element with canvas.css .k-hover).
+ *   .v-head         the arrow head, 7 px long and 9 px wide, pointing right (into a target's left edge). --down into
+ *                   a top edge; --up for a redirect drawn back up. left and top are its box's top left corner.
+ *   .v-cdot         the source: an 8 px dot on --white with a 1.5 px ring, on the frame edge nearest the element.
+ *   Each takes --sel and --faint; the colour is the local --v-c, so a caller can set it in one place.
+ *
+ * FR-13 label:
+ *   .v-cl           a 20 px pill at the middle of the longest segment: the link's text, then its kind ("Globex row ·
+ *                   link"). Paper, sh-1 and a line ring, 10.5 px ink-2. Shown on hover and for the selected frame,
+ *                   always with ⇧C (the editor's). --sel: the connector is selected, a --sel ring and --sel-text.
+ *
+ * Connector popover (Select): a surfaces.css .v-pop with
+ *   .v-kv           its From / To / Found rows: a 70 px key column (.k, muted) and the value; .code is mono.
+ *   .v-acts         the row of actions (Go to source, Play from here, Hide), 6 px apart, wrapping.
+ *
+ * FR-14 flows:
+ *   .v-stepn        a step's number on its frame's top left corner: a 20 px ink disc, on-ink 11 px mono.
+ *   .v-flow-out     a frame (or its header) that is not in the picked flow: dimmed to 30%, over 220 ms.
+ *   .v-flow-in      one that is: full strength. While a flow is picked give every frame one of the two, so leaving
+ *                   the flow (all .v-flow-in for 220 ms) eases back too.
+ *   The Flows list is rail.css's .v-pan rows; the step's number in a row is .v-li .n (menu.css) or the editor's own.
+ *
+ * FR-16 canvas note:
+ *   .v-note         a sticky note on the canvas: 240 px wide by default, 10 × 12 px padding, 3 px radius, sh-1,
+ *                   12 / 17 px --sticky-ink on --sticky. Text only. A note is paper on the canvas, so it is the same in
+ *                   both themes, like a frame's --white (it is never brighter than the frames around it).
+ *     --sel         selected: a 1.5 px --sel ring outside it. :focus-visible (editing) shows the kit focus ring.
+ *
+ * Markup, e.g.:
+ *   <svg class="v-croute v-croute--faint" style="left:0;top:0"><path d="M296 141 H 400 ..."/>
+ *     <path class="hit" d="M296 141 H 400 ..."/></svg>
+ *   <span class="v-cdot" style="left:296px;top:137px"></span><span class="v-head" style="left:409px;top:137px"></span>
+ *   <span class="v-cl" style="left:316px;top:150px">Globex row · link</span>
+ *
+ * Hover and selection change in the same frame (docs/polish.md); only the flow dim moves, opacity only, inside
+ * prefers-reduced-motion: no-preference.
+ */
+:where(.v-ch, .v-cv, .v-head, .v-cdot, .v-croute, .v-cl, .v-stepn, .v-note) {
+  --v-px: calc(1px / var(--k-zoom, 1));
+  position: absolute;
+  box-sizing: border-box;
+}
+:where(.v-ch, .v-cv, .v-head, .v-cdot, .v-croute) {
+  --v-c: var(--muted);
+  --v-strength: 1;
+  --v-seen: 1;
+  opacity: calc(var(--v-strength) * var(--v-seen));
+  pointer-events: none;
+}
+
+/* FR-12 straight segments */
+.v-ch { height: 0; border-top: calc(1.5 * var(--v-px)) solid var(--v-c); }
+.v-cv { width: 0; border-left: calc(1.5 * var(--v-px)) solid var(--v-c); }
+.v-ch--dash { border-top-style: dashed; }
+.v-cv--dash { border-left-style: dashed; }
+.v-ch--dot { border-top-style: dotted; border-top-width: calc(2 * var(--v-px)); }
+.v-cv--dot { border-left-style: dotted; border-left-width: calc(2 * var(--v-px)); }
+
+/* FR-12 routed path */
+.v-croute { overflow: visible; fill: none; }
+.v-croute path {
+  fill: none;
+  stroke: var(--v-c);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.v-croute--dash path { stroke-dasharray: 5 4; stroke-linecap: butt; }
+.v-croute--dot path { stroke-width: 2px; stroke-dasharray: 0 4; }
+.v-croute path.hit { stroke: transparent; stroke-width: 12px; stroke-dasharray: none; pointer-events: stroke; cursor: pointer; }
+
+/* FR-12 head: a triangle drawn with borders, right by default */
+.v-head {
+  width: 0;
+  height: 0;
+  border-top: calc(4.5 * var(--v-px)) solid transparent;
+  border-bottom: calc(4.5 * var(--v-px)) solid transparent;
+  border-left: calc(7 * var(--v-px)) solid var(--v-c);
+}
+.v-head--down {
+  border: 0;
+  border-left: calc(4.5 * var(--v-px)) solid transparent;
+  border-right: calc(4.5 * var(--v-px)) solid transparent;
+  border-top: calc(7 * var(--v-px)) solid var(--v-c);
+}
+.v-head--up {
+  border: 0;
+  border-left: calc(4.5 * var(--v-px)) solid transparent;
+  border-right: calc(4.5 * var(--v-px)) solid transparent;
+  border-bottom: calc(7 * var(--v-px)) solid var(--v-c);
+}
+
+/* FR-12 source dot */
+.v-cdot {
+  width: calc(8 * var(--v-px));
+  height: calc(8 * var(--v-px));
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: 0 0 0 calc(1.5 * var(--v-px)) var(--v-c);
+}
+
+/* Kinds and strength. Seen multiplies, so a faint Seen connector is fainter still. */
+:is(.v-ch, .v-cv, .v-head, .v-cdot, .v-croute):is(.v-ch--seen, .v-cv--seen, .v-head--seen, .v-croute--seen) { --v-seen: 0.5; }
+:is(.v-ch, .v-cv, .v-head, .v-cdot, .v-croute):is(.v-ch--faint, .v-cv--faint, .v-head--faint, .v-cdot--faint, .v-croute--faint) { --v-strength: 0.35; }
+.v-conns--all :is(.v-ch, .v-cv, .v-head, .v-cdot, .v-croute) { --v-strength: 1; }
+:is(.v-ch, .v-cv, .v-head, .v-cdot, .v-croute):is(.v-ch--sel, .v-cv--sel, .v-head--sel, .v-cdot--sel, .v-croute--sel) {
+  --v-c: var(--sel);
+  --v-strength: 1;
+  --v-seen: 1;
+}
+/* The hover lead: dashed --sel from the dot to the element */
+.v-ch--lead { --v-c: var(--sel); --v-strength: 1; border-top-style: dashed; }
+.v-cv--lead { --v-c: var(--sel); --v-strength: 1; border-left-style: dashed; }
+
+/* FR-13 label */
+.v-cl {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--paper);
+  box-shadow: var(--sh-1), inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font: var(--fw-regular) 10.5px / 1 var(--sans);
+  white-space: nowrap;
+  transform-origin: 0 0;
+  scale: calc(1 / var(--k-zoom, 1));
+}
+.v-cl--sel { box-shadow: var(--sh-1), inset 0 0 0 1px var(--sel); color: var(--sel-text); }
+
+/* Connector popover body, inside a .v-pop */
+.v-kv {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  row-gap: 6px;
+  column-gap: 12px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.v-kv > .k { color: var(--muted); }
+.v-kv .code { font-family: var(--mono); font-size: var(--fs-label); overflow-wrap: anywhere; }
+.v-kv .code.m { color: var(--muted); }
+.v-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* FR-14 flows */
+.v-stepn {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-label) / 20px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+  transform-origin: 0 0;
+  scale: calc(1 / var(--k-zoom, 1));
+}
+.v-flow-in { opacity: 1; }
+.v-flow-out { opacity: 0.3; }
+@media (prefers-reduced-motion: no-preference) {
+  .v-flow-in, .v-flow-out { transition: opacity var(--dur-3) var(--ease-out); }
+}
+
+/* FR-16 canvas note */
+.v-note {
+  width: 240px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  background: var(--sticky);
+  box-shadow: var(--sh-1);
+  color: var(--sticky-ink);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.v-note--sel { box-shadow: var(--sh-1), 0 0 0 calc(1.5 * var(--v-px)) var(--sel); }
+.v-note:focus-visible { outline: none; box-shadow: var(--sh-1), var(--focus-ring); }
