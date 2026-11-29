@@ -5,7 +5,7 @@
 // Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkDiff } from "@inspa/core/guardrails";
 import { discoverTokens, loadConfig } from "@inspa/core";
@@ -199,8 +199,10 @@ test("FR-19 / P0-12 / RN-11: an explore draft renders from the ref, and a prompt
   await page.goto(inspaUrl);
   await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
   const head = git("rev-parse", "HEAD");
-  const clean = () => git("status", "--porcelain", "--untracked-files=all");
-  expect(clean()).toBe("");
+  // The test before this one may leave its pick made real (Redo), so "clean" means nothing changed from here on.
+  const status = () => git("status", "--porcelain", "--untracked-files=all");
+  const baseline = status();
+  const clean = () => (status() === baseline ? "" : status());
 
   let first = "";
   await test.step('"make this" renders at its harness page, lo-fi, git status clean', async () => {
@@ -286,7 +288,11 @@ test.describe("acceptance 4: a repo with no component library", () => {
   test.beforeAll(async () => {
     test.setTimeout(120_000);
     bare = makeDemoCopy(".e2e-explore-starter-");
-    rmSync(join(bare, "src", "components"), { recursive: true, force: true });
+    // An app with no components of its own: one default-export page and its tokens, nothing a library scan picks up.
+    for (const d of ["components", "layout", "billing", "App.test.tsx", "states.test.tsx", "loader.test.tsx", "App.css"])
+      rmSync(join(bare, "src", d), { recursive: true, force: true });
+    writeFileSync(join(bare, "src", "App.tsx"), "export default function App() {\n  return (\n    <main>\n      <h1>Ledgerly</h1>\n    </main>\n  );\n}\n");
+    writeFileSync(join(bare, "src", "main.tsx"), readFileSync(join(bare, "src", "main.tsx"), "utf8").replace('import { App } from "./App.js";', 'import App from "./App.js";'));
     bareGit("add", "-A");
     bareGit("commit", "-q", "-m", "no component library", "--no-gpg-sign");
     seedWorkspace(bare, { schemaVersion: 2, screens: [{ id: "s1", route: "/invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] });
