@@ -136,8 +136,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       hover.classList.toggle("k-hover--lock", hoverLocked);
       const lockChipEl = el.querySelector<HTMLElement>("[data-testid=editor-lockchip-hover]");
       if (lockChipEl) {
-        const onSel = hoverLocked && s.selection.length > 0 && s.selection[0]!.frameId === s.hover!.frameId && s.selection[0]!.src === s.hover!.src && s.selection[0]!.nth === s.hover!.nth;
+        const onSel =
+          hoverLocked &&
+          s.selection.length > 0 &&
+          s.selection[0]!.frameId === s.hover!.frameId &&
+          s.selection[0]!.src === s.hover!.src &&
+          s.selection[0]!.nth === s.hover!.nth;
+        // The chip is display: inline-flex, which [hidden] alone would not hide.
         lockChipEl.hidden = !hoverLocked || onSel;
+        lockChipEl.style.display = lockChipEl.hidden ? "none" : "";
         if (hr && hoverLocked && !onSel) {
           const label = lockChipEl.querySelector<HTMLElement>(".k-label");
           if (label) label.textContent = lockChip(s.hover!.name);

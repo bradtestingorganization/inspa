@@ -28,7 +28,7 @@ export function LockLabel({ label }: { label: string }) {
 /** The hover's lock chip, hidden until the overlay places it over a locked element. */
 export function HoverLockChip() {
   return (
-    <span className="k-selchip k-selchip--lock ed-ov-at" data-testid="editor-lockchip-hover" hidden>
+    <span className="k-selchip k-selchip--lock ed-ov-at" data-testid="editor-lockchip-hover" hidden style={{ display: "none" }}>
       <LockGlyph />
       <span className="k-label" />
     </span>

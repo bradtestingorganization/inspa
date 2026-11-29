@@ -84,21 +84,21 @@ export function Editor({
   return (
     <EditorContext.Provider value={value}>
       <OverlayCommandsContext.Provider value={overlay ?? NO_OVERLAY}>
-      <InspectorProvider>
-        <div className="ed" data-testid="editor" data-editor="2">
-          {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-          <Canvas snapshots={snapshots} />
-          <ProjectIsland />
-          <PeopleIsland />
-          <Rail />
-          <Inspector breakpoints={breakpoints} />
-          <Composer />
-          <Popovers />
-          <Sheets settingsSections={settingsSections} />
-          <Surfaces />
-          {runs && <Runs host={runs} />}
-        </div>
-      </InspectorProvider>
+        <InspectorProvider>
+          <div className="ed" data-testid="editor" data-editor="2">
+            {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+            <Canvas snapshots={snapshots} />
+            <ProjectIsland />
+            <PeopleIsland />
+            <Rail />
+            <Inspector breakpoints={breakpoints} />
+            <Composer />
+            <Popovers />
+            <Sheets settingsSections={settingsSections} />
+            <Surfaces />
+            {runs && <Runs host={runs} />}
+          </div>
+        </InspectorProvider>
       </OverlayCommandsContext.Provider>
     </EditorContext.Provider>
   );
