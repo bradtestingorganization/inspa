@@ -55,7 +55,7 @@ test("?editor=2: the canvas is the whole window and the two islands sit 12 px fr
   const project = page.getByTestId("project-island");
   const people = page.getByTestId("people-island");
   await expect(page.getByTestId("editor-app-state")).toHaveText("Running", { timeout: 30_000 });
-  await expect(page.getByTestId("editor-steps")).toHaveText("No steps");
+  await expect(page.getByTestId("editor-steps")).toHaveAttribute("aria-label", "History, no steps");
   await expect(page.getByTestId("editor-project")).not.toHaveText("");
   const p = await box(project);
   expect(p.x).toBe(12);
@@ -63,9 +63,9 @@ test("?editor=2: the canvas is the whole window and the two islands sit 12 px fr
   const q = await box(people);
   expect(vp.width - (q.x + q.width)).toBe(12);
   expect(q.y).toBe(12);
-  // As drawn in C03: 6 px padding round the 28 px mark (40 px), and round the 24 px avatars and small buttons (36 px).
+  // As drawn in E07 (SH-7, SH-13): both islands are 40 px, a 4 px inset round 32 px buttons.
   expect(p.height).toBe(40);
-  expect(q.height).toBe(36);
+  expect(q.height).toBe(40);
   await expect(page.getByTestId("editor-handoff")).toHaveText("Hand off");
 });
 
