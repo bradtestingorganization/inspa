@@ -1,0 +1,347 @@
+/*
+ * inspa sheet bodies (#636, #313): what goes inside the Settings sheet (C10, CM-8; E12 SF-1 Medium) and the History
+ * panel (E12 SF-10), from the master doc's C10 Connections and E12 Surfaces boards on project/editor2.css. The sheet
+ * frame (.e-sheet--md: 720 wide, centred, up to 80% tall; header, scrim and motion) is islands.css's; rows, group
+ * headers, filters, avatars, fields and banners are menu.css's .v-li and .v-gh, rail.css's .v-filter and .v-ph,
+ * shell.css's .v-av, inspector.css's .v-f and .v-insp and surfaces.css's .v-banner. This file adds only the parts
+ * those don't draw. The editor mounts them (#586 Settings, #585 History); behaviour is the editor's.
+ *
+ * Settings
+ *   .v-set           the sheet body under .e-sheet-h: the nav column beside the scrolling body (fills the sheet)
+ *     .v-set-nav       the six sections (General, Appearance, Agents, Connections, Shortcuts, Account): a 168 px
+ *                      column with a hairline on its right; each is a <button class="v-li">, a 14 px muted glyph then
+ *                      its name; the on row is [aria-current="page"] (or .v-li--on): the fill, semibold, ink glyph
+ *     .v-set-body      the scrolling body, a 10 px column, 10 px 20 px in. The lede ("Agents drive inspa; inspa pulls
+ *                      from your tools. Keys stay on this computer.") is the sheet header's .sub, as C10 draws it
+ *   .v-set-sec       a section: a 4 px column, its <h3> 12 / 18 semibold ink, the one-line description in .n (muted,
+ *                    on the right: "They drive inspa and run your prompts", "In only. Nothing goes back out or syncs")
+ *   .v-set-list      a list of rows in a 10 px rounded hairline box
+ *   .v-set-row       a 32 px row, a hairline between rows; .v-set-row--2 the 40 px two-line one
+ *     .v-set-mono      the 22 px monogram tile (CC, Cx, Cu, F, P, v0, S, $), 6 px radius, mono 10 px ink-2 on the fill
+ *     .tx              the text: <b> the name, a <span> what it does or how it connects (muted; under it in --2)
+ *     .v-set-tag       the default agent's marker ("Default"): a 10.5 px pill on sel-soft in sel-text
+ *     .v-set-ok        a status at the right ("Connected", "Running"): a 6 px ok dot, then ok-text 11.5 px medium
+ *     .v-set-spend     today's spend, mono tabular ("$1.12 today"), ink-2, right before the cap field
+ *     .v-f             the cap field ("$5.00 / day", inspector.css), 96 px in a row
+ *     .v-sb            the row's button (Connect, Sign in, Import, Add server, Open folder, Copy)
+ *   .v-set-cmd       the MCP server's command row, 36 px: a .v-f that grows, its .tk the command in mono
+ *                    (claude mcp add inspa -- inspa mcp), and Copy; [data-copied] on the row turns Copy into
+ *                    "Copied" in ok-text on ok-soft (the editor swaps the label; the state reads at a glance)
+ *   .v-set-mcp       the transport line ("stdio · inspa mcp · tools from @inspa/protocol") in 11 px mono
+ *   .v-set-kinds     the extensions: a wrapping row of .v-set-kind chips, name · kind in 11 px mono on the fill
+ *                    (copy-voice · critic, no-raw-hex · check, chart-tokens · house rule)
+ *   .v-set-keys      the shortcuts: a .v-set-list whose rows are the action left and its keys right, each a <kbd>
+ *                    (18 px, mono 11 px ink-2 on the fill, 4 px radius); grouped under .v-gh headers
+ *   .v-set-themes    Appearance: System / Light / Dark, a radiogroup of .v-set-theme <button role="radio">s; each a
+ *                    96 x 60 swatch (.v-set-sw) over its name. The swatch draws the theme with the theme's own tokens:
+ *                    .e-neutral for Light and .e-dark for Dark on the swatch itself, both halves for System
+ *                    (.v-set-sw--sys holds one of each); a miniature canvas, an island and a selected frame. The
+ *                    chosen one is [aria-checked="true"]: a 2 px sel ring. #596 owns the choice model.
+ *
+ * History (SF-10)
+ *   .v-hist          on a .v-insp (same 296 px width and island), in the inspector's place (⇧H): a .v-ph header
+ *                    ("History" and "12 steps" in .n), .v-filters (All / Mine / Agents), .v-gh day headers (Today,
+ *                    Yesterday), the steps and the footer
+ *   .v-hist-list     the steps, a column that scrolls
+ *   .v-step          a step, a <button>: an 18 px .v-av (the person's colour, or .v-av--agent's spark), .tx (<b> the
+ *                    title, .d the sub-line in 12 / 16 muted with .m mono parts: "Claude Code · 3 steps · $0.05",
+ *                    "Direct edit · space-3 → space-2", "Picked option B · 3 votes to 1") and .when, the time in
+ *                    10.5 px tabular mono on the right. Hover is the fill (the editor outlines the frames that step
+ *                    changed); [aria-selected="true"] (or .v-step--on) is the one the canvas is viewing: sel-soft
+ *                    with a sel hairline; [aria-current="step"] is where you are.
+ *   .v-here          the "You are here" marker after the current step: 11 px semibold sel-text, a 1.5 px sel rule
+ *   .v-hist-f        the footer: Compare with main, Revert to here (.v-sb), Fork (.v-sb.g), a hairline above
+ *   Viewing a past step: surfaces.css's .v-banner--quiet ("Viewing 13:30" and a "Back to now" button), unchanged.
+ *
+ *   .v-sb            a 24 px button on the fill, 12 px medium ink, 6 px radius; .p the primary (ink), .g the ghost
+ *
+ * Markup:
+ *   <section class="e-sheet e-sheet--md" role="dialog"><div class="e-sheet-h"><span class="t"><h2>Settings</h2>
+ *     <span class="sub">Agents drive inspa; ...</span></span>...</div>
+ *     <div class="v-set"><nav class="v-set-nav"><button class="v-li" aria-current="page">...Connections</button></nav>
+ *     <div class="v-set-body"><section class="v-set-sec"><h3>Agents<span class="n">They drive ...</span></h3>
+ *     <div class="v-set-list"><div class="v-set-row"><span class="v-set-mono">CC</span><span class="tx"><b>Claude
+ *     Code</b><span>Over MCP · runs your prompts by default</span></span><span class="v-set-tag">Default</span>
+ *     <span class="v-set-ok">Connected</span></div>...</div></section></div></div></section>
+ *   <aside class="v-insp v-hist"><div class="v-ph"><b>History</b><span class="n">12 steps</span></div>
+ *     <div class="v-filters">...</div><div class="v-hist-list"><span class="v-gh">Today</span>
+ *     <button class="v-step" aria-current="step"><span class="v-av" data-person="1">BH</span><span class="tx">
+ *     <b>Overdue rows louder</b><span class="d">Claude Code · 3 steps · <span class="m">$0.05</span></span></span>
+ *     <span class="when">14:02</span></button><div class="v-here">You are here</div>...</div>
+ *     <div class="v-hist-f"><button class="v-sb">Compare with main</button>...</div></aside>
+ *
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css; .e-dark from @inspa/kit/tokens-dark.css, the Light
+ * swatch's .e-neutral from @inspa/kit/tokens-neutral.css): load them first.
+ *
+ * Deviations from the doc, deliberate (#636):
+ *  - The doc's .i-btn, .i-badge, .i-toggle and .i-kbd are not in the kit: .v-sb, .v-set-ok and the <kbd> here draw the
+ *    same sizes with the kit's hover and press (a fill steps to --fill-hover, then --fill-on; ink to --ink-2). The MCP
+ *    server switch is the editor's existing switch; this file draws no toggle.
+ *  - Extension chips: the doc's .v-chip2 is the composer's; here the chips are their own small class, in mono.
+ *  - History avatars: the doc paints people with literal colours; here they are .v-av's person tokens.
+ *  - Text under a row's name is --muted where it stands on paper (4.5:1), never on the pressed fill.
+ *
+ * States: hover and press change the fill in the same frame (never animated), and keyboard focus is the kit's focus
+ * ring (inset inside lists). Motion: none here. The sheet's rise and the panel's slide are islands.css's; switching a
+ * section, filtering, the copied state and selecting a step change at once (docs/polish.md: content answers at once).
+ */
+
+/* Settings: nav and body */
+.v-set { display: flex; flex: 1 1 auto; min-height: 0; }
+.v-set-nav {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 168px;
+  padding: 10px 0;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.v-set-nav .v-li { border: 0; font: inherit; font-size: var(--fs-small); text-align: left; width: auto; }
+.v-set-nav .v-li svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.v-set-nav .v-li:hover { background: var(--fill-hover); }
+.v-set-nav .v-li:is([aria-current="page"], .v-li--on) { background: var(--fill); font-weight: var(--fw-semibold); }
+.v-set-nav .v-li:is([aria-current="page"], .v-li--on) svg { color: var(--ink); }
+.v-set-nav .v-li:focus-visible { box-shadow: var(--focus-ring-inset); }
+.v-set-body {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 20px;
+  overflow: auto;
+}
+
+/* A section: its header and the hairline list */
+.v-set-sec { display: flex; flex: none; flex-direction: column; gap: 4px; }
+.v-set-sec h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
+  font: var(--fw-semibold) var(--fs-small) / var(--lh-ui) var(--sans);
+  white-space: nowrap;
+}
+.v-set-sec h3 .n { margin-left: auto; overflow: hidden; color: var(--muted); font-weight: var(--fw-medium); text-overflow: ellipsis; }
+.v-set-list { display: flex; flex-direction: column; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.v-set-list > .v-gh { padding: 8px 10px 2px; }
+
+/* Rows */
+.v-set-row {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  color: var(--ink);
+  font: var(--fw-regular) 12.5px / 16px var(--sans);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.v-set-row + .v-set-row { border-top: 1px solid var(--line); }
+.v-set-row--2 { height: 40px; }
+.v-set-row .tx { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; }
+.v-set-row--2 .tx { flex-direction: column; align-items: flex-start; gap: 0; }
+.v-set-row .tx b { flex: none; font-weight: var(--fw-semibold); }
+.v-set-row .tx > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 15px;
+  text-overflow: ellipsis;
+}
+.v-set-row .v-f { flex: none; width: 96px; }
+.v-set-mono {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-semibold) 10px / 1 var(--mono);
+}
+.v-set-mono svg, .v-set-mono img { width: 12px; height: 12px; }
+.v-set-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--sel-soft);
+  color: var(--sel-text);
+  font: var(--fw-semibold) 10.5px / 16px var(--sans);
+}
+.v-set-ok { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--ok-text); font: var(--fw-medium) 11.5px / 16px var(--sans); }
+.v-set-ok::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.v-set-spend { flex: none; color: var(--ink-2); font: var(--fw-regular) var(--fs-label) / 16px var(--mono); font-variant-numeric: tabular-nums; }
+.v-set-mcp { font: var(--fw-regular) 11px / 15px var(--mono); }
+.v-set-cmd { height: 36px; }
+.v-set-cmd .v-f { flex: 1; width: auto; }
+.v-set-cmd .v-f .tk { color: var(--ink); }
+.v-set-cmd[data-copied] .v-sb { background: var(--ok-soft); color: var(--ok-text); }
+.v-set-kinds { display: flex; flex-wrap: wrap; gap: 6px; height: auto; padding: 8px 10px; }
+.v-set-kind {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-regular) 11px / 20px var(--mono);
+  white-space: nowrap;
+}
+.v-set-keys .v-set-row { justify-content: space-between; }
+.v-set-keys .k { display: inline-flex; gap: 3px; }
+.v-set-row kbd {
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-regular) 11px / 18px var(--mono);
+  text-align: center;
+}
+
+/* Appearance: the theme swatches */
+.v-set-themes { display: flex; gap: 12px; padding: 10px; }
+.v-set-theme {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--sans);
+  cursor: default;
+  outline: none;
+}
+.v-set-sw {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  width: 96px;
+  height: 60px;
+  border-radius: 8px;
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  overflow: hidden;
+}
+.v-set-sw--sys { background: transparent; }
+.v-set-sw--sys > .v-set-sw { flex: 1; width: auto; height: auto; border-radius: 0; box-shadow: none; }
+/* The miniature: an island on the left and a selected frame */
+.v-set-sw:not(.v-set-sw--sys)::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: 14px;
+  border-radius: 3px;
+  background: var(--paper);
+  box-shadow: var(--sh-1);
+}
+.v-set-sw:not(.v-set-sw--sys)::after {
+  content: "";
+  position: absolute;
+  left: 28px;
+  top: 12px;
+  width: 36px;
+  height: 26px;
+  border-radius: 2px;
+  background: var(--white);
+  box-shadow: 0 0 0 1.5px var(--sel);
+}
+.v-set-sw--sys > .v-set-sw::after { left: 22px; width: 18px; }
+.v-set-sw--sys > .v-set-sw + .v-set-sw::before { display: none; }
+.v-set-sw--sys > .v-set-sw + .v-set-sw::after { left: 0; }
+.v-set-theme:hover { color: var(--ink); }
+.v-set-theme:hover .v-set-sw { box-shadow: inset 0 0 0 1px var(--muted); }
+.v-set-theme:is([aria-checked="true"], .v-set-theme--on) { color: var(--ink); font-weight: var(--fw-semibold); }
+.v-set-theme:is([aria-checked="true"], .v-set-theme--on) > .v-set-sw { box-shadow: 0 0 0 2px var(--sel); }
+.v-set-theme:focus-visible > .v-set-sw { box-shadow: var(--focus-ring); }
+
+/* Buttons: rows, the command row and the History footer */
+.v-sb {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+}
+.v-sb:hover { background: var(--fill-hover); }
+.v-sb:active { background: var(--fill-on); }
+.v-sb.p { background: var(--ink); color: var(--on-ink); }
+.v-sb.p:hover { background: var(--ink-2); }
+.v-sb.p:active { background: var(--muted); }
+.v-sb.g { background: transparent; }
+.v-sb.g:hover { background: var(--fill-hover); }
+.v-sb:focus-visible { box-shadow: var(--focus-ring); }
+.v-sb:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+
+/* History (SF-10) */
+.v-hist { height: 100%; }
+.v-hist-list { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-height: 0; padding-bottom: 8px; overflow: auto; }
+.v-step {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 34px;
+  margin: 0 6px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  text-align: left;
+  cursor: default;
+  outline: none;
+}
+.v-step .v-av { flex: none; width: 18px; height: 18px; margin-top: -1px; box-shadow: none; font-size: 8px; }
+.v-step .tx { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.v-step .tx b { overflow: hidden; font-size: 12.5px; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.v-step .d { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.v-step .d .m { font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.v-step .when { flex: none; margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 16px var(--mono); font-variant-numeric: tabular-nums; }
+.v-step:hover { background: var(--fill-hover); }
+.v-step:active { background: var(--fill-on); }
+.v-step:is([aria-selected="true"], .v-step--on) { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.v-step:is([aria-selected="true"], .v-step--on) :is(.d, .when) { color: var(--ink-2); }
+.v-step:focus-visible { box-shadow: var(--focus-ring-inset); }
+.v-here {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 14px;
+  color: var(--sel-text);
+  font: var(--fw-semibold) var(--fs-label) / 16px var(--sans);
+}
+.v-here::after { content: ""; flex: 1; height: 1.5px; background: var(--sel); }
+.v-hist-f { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
