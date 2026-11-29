@@ -72,3 +72,20 @@ test("no git words in Settings while I ship code is off", async ({ page }) => {
     expect(text, id).not.toMatch(git);
   }
 });
+
+test("Appearance › Theme: Dark pins the editor's <html> dark and survives a reload; System follows the OS again", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+Comma");
+  await page.getByTestId("editor-settings-tab-appearance").click();
+  await expect(page.getByTestId("editor-settings-theme-system")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("editor-settings-theme-dark").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.reload();
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.keyboard.press("ControlOrMeta+Comma");
+  await page.getByTestId("editor-settings-tab-appearance").click();
+  await expect(page.getByTestId("editor-settings-theme-dark")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("editor-settings-theme-system").click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /./);
+});

@@ -14,7 +14,8 @@
  *                                                    → { ok, made: { id, to, name?, page?, files, step, cleared } }
  *
  * Every route works on the current design session's explore ref (`opts.session`, started when needed). Make it real
- * is one session step, so History's Undo takes the files back out of the project.
+ * is one session step, so History's Undo takes the files back out of the project; the next call here then puts the
+ * explore draft back on the ref (core's `reconcileMadeReal`), and Redo clears it again.
  *
  * Refusals are plain sentences with no git words (SY-3: explore projects never show them): core's
  * `ExploreDraftError` messages are written for the designer and are passed on only when they hold none; anything
@@ -32,6 +33,7 @@ import {
   pickExploreDraft,
   type ExplorePickInput,
   readExploreDraft,
+  reconcileMadeReal,
   restoreExploreDraft,
   type ExploreDraftInput,
   type MakeItRealTarget,
@@ -186,11 +188,15 @@ const NO_SESSION = new ExploreDraftError("no-history", "Explore drafts need a de
 export function createExploreDraftsApi(opts: EditApiOptions) {
   async function session(): Promise<Session> {
     if (!opts.session) throw NO_SESSION;
+    let s: Session;
     try {
-      return await opts.session.ensure();
+      s = await opts.session.ensure();
     } catch {
       throw NO_SESSION;
     }
+    // An undone Make it real puts its explore draft back on the ref; a redone one clears it again (FR-19).
+    await reconcileMadeReal(s).catch(() => undefined);
+    return s;
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {

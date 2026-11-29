@@ -122,12 +122,12 @@ describe("top islands (E07)", () => {
     expect(again.view.getState().depth).toBe("simple");
   });
 
-  it("⌘⇧↵ hands off when something is ready; with nothing ready Hand off is disabled and says why", () => {
+  it("⌘⇧↵ hands off when something is ready; with nothing ready Send to dev is disabled and says why", () => {
     const handOff = vi.fn();
     const { session } = mount({ handoff: { ready: 0, available: true } }, { handOff });
     const btn = screen.getByTestId("editor-handoff");
     expect(btn.getAttribute("aria-disabled")).toBe("true");
-    expect(btn.title).toMatch(/Nothing to hand off/);
+    expect(btn.title).toMatch(/Nothing to send yet/);
     key("Enter", { ctrlKey: true, shiftKey: true });
     expect(handOff).not.toHaveBeenCalled();
     act(() => session.getState().mirror({ handoff: { ready: 3, available: true, behaviour: true } }));

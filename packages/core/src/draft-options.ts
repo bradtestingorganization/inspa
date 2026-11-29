@@ -21,6 +21,7 @@ import {
   withCriteria,
   withPick,
   withPickedAt,
+  withPickedStep,
   withStatus,
   withTake,
   withVote,
@@ -83,6 +84,8 @@ export interface KeepRejectedOptionsInput {
   votes?: IntentVote[];
   /** When the pick was made (an ISO time), written as the pick's `picked-at:` (#657). */
   at?: string;
+  /** The session's History step the pick made (`continueWithVariant`'s checkpoint), written as `picked-step:` (#657). */
+  step?: number;
 }
 
 export interface KeptTake {
@@ -143,6 +146,7 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
   if (!Array.isArray(options) || options.length === 0) throw new Error("No options to keep");
   if (why !== undefined) oneLine(why, "Why the winner won");
   for (const c of input.criteria ?? []) oneLine(c, "A criterion");
+  if (input.step !== undefined && (!Number.isInteger(input.step) || input.step < 0)) throw new Error(`Not a step number: ${JSON.stringify(input.step)}`);
 
   const given = options.map((o) => normLetter(o.letter));
   if (new Set(given).size !== given.length) throw new Error(`Two options share a letter: ${given.join(", ")}`);
@@ -255,6 +259,7 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
     if (letter) record = withVote(record, { ...v, letter });
   }
   if (input.at) record = withPickedAt(record, input.at);
+  if (input.step !== undefined) record = withPickedStep(record, input.step);
   const intent = await writePickIntent(top, session, name, record);
   return { ref, takes, intent };
 }

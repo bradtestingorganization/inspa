@@ -56,7 +56,8 @@
       "default": "./wireframe.js"
     },
     "./people.css": "./people.css",
-    "./drag.css": "./drag.css"
+    "./drag.css": "./drag.css",
+    "./import.css": "./import.css"
   },
   "files": [
     "bar.css",
@@ -92,7 +93,8 @@
     "wireframe.js",
     "wireframe.d.ts",
     "people.css",
-    "drag.css"
+    "drag.css",
+    "import.css"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

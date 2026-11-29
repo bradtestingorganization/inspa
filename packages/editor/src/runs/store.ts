@@ -6,6 +6,7 @@
  * A card shows only what an event carried: no step, file or cost until the engine sends them (#443, #444). Copy never
  * uses git words (Decisions 29 Nov, No git words).
  */
+import type { StepCheck } from "@inspa/protocol";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 /** The run states of `@inspa/protocol` (RunStateSchema); "needs you" is a flag on a live card, not a state. */
@@ -32,6 +33,8 @@ export interface Run {
   error?: string;
   /** What waits on the designer: today only an approval held by the house rules (RN-5). */
   needs?: { kind: "approval"; reasons?: string[] };
+  /** The check pass the step landed with (RN-11) and its on-system score (RN-12), only when the engine ran it (#444). */
+  check?: StepCheck;
   /** When it was sent and when it ended (ms). */
   at: number;
   endedAt?: number;

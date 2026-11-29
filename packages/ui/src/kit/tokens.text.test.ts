@@ -151,7 +151,9 @@ describe("kit text pairs reach 4.5:1 in light, dark and neutral light (#219, #46
 
   it("the pairs QA measured on #132 did fail: why the text tokens exist", () => {
     expect(contrast(rgba(light.get("--live")!), rgba(light.get("--paper")!))).toBeLessThan(AA);
-    expect(contrast(rgba("#ffffff"), rgba(light.get("--person-1")!))).toBeLessThan(AA);
+    // White on the green --person-1 was #0e9f6e then; #643 deepened it to #08875c, which takes white at 4.54:1.
+    expect(contrast(rgba("#ffffff"), rgba("#0e9f6e"))).toBeLessThan(AA);
+    expect(contrast(rgba("#ffffff"), rgba(light.get("--person-1")!))).toBeGreaterThanOrEqual(AA);
     for (const s of ["--ok", "--warn", "--note"])
       expect(contrast(rgba(light.get(s)!), over(light.get(`${s}-soft`)!, light.get("--paper")!)), s).toBeLessThan(AA);
   });

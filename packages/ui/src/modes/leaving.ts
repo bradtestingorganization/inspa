@@ -1,7 +1,9 @@
 /**
  * The words of the way out (master doc, MODE-Drafts, "What each depth shows": Leaving). Both depths open the same
  * hand-off sheet; Simple's says what happens in plain language (a developer gets the changes to review) and names no
- * branch, pull request or file, Pro's keeps today's Hand off words. The sheet reads this by `depthFlags().leaving`.
+ * branch, pull request or file. A repo file's says "Send to dev" (master doc › Terms retires "Hand off"; Decisions ›
+ * "Send to dev", #565); its note and the pushed title keep the branch and PR until "I ship code" reaches the classic
+ * sheet. The sheet reads this by `depthFlags().leaving`.
  */
 import type { DepthFlags } from "./depth.js";
 
@@ -37,13 +39,13 @@ const COPY: Readonly<Record<DepthFlags["leaving"], LeavingCopy>> = {
     pending: "Sending…",
   },
   "hand-off": {
-    dialogLabel: "Hand off this session",
-    title: (n) => `Hand off ${changes(n)}`,
-    doneTitle: (o) => (o === "pushed" ? "Branch pushed" : "Handed off"),
-    sticker: "Handed off",
+    dialogLabel: "Send to dev",
+    title: (n) => `Send ${changes(n)} to dev`,
+    doneTitle: (o) => (o === "pushed" ? "Branch pushed" : "Sent to dev"),
+    sticker: "Sent to dev",
     note: "One branch and a draft PR with every ticked step. Your files and the session stay as they are.",
-    submit: "Hand off",
-    pending: "Handing off…",
+    submit: "Send to dev",
+    pending: "Sending…",
   },
 };
 
