@@ -1,5 +1,5 @@
 {
-  "$comment": "Real-world apps the compat harness runs beside the fixtures (#229). Never vendored: `node scripts/compat/matrix.mjs --real-world <name>` fetches `sha` into INSPA_COMPAT_CACHE. Licence, framework and lockfile were read from each repo at its sha on 2026-11-28. `verified` turns true only once the harness has run the app green at that sha (until the canvas part of #229 lands, green means: fetched, installed, set up, started and served every route). Bump the shas monthly, in a PR of their own. `dev` gets a free port as PORT, and as `{port}` in its arguments and `env` values; a dev server that picks its own port is followed to the local URL it prints.",
+  "$comment": "Real-world apps the compat harness runs beside the fixtures (#229). Never vendored: `node scripts/compat/matrix.mjs --real-world <name>` fetches `sha` into INSPA_COMPAT_CACHE. Licence, framework and lockfile were read from each repo at its sha on 2026-11-28. `verified` turns true only once the harness has run the app green at that sha (green means: fetched, installed, set up, started and served every route; for an app with a `canvas` entry it also means the canvas opened on it through the proxy, an element was selectable and one direct text edit changed only `canvas.edit.file`). Bump the shas monthly, in a PR of their own. `dev` gets a free port as PORT, and as `{port}` in its arguments and `env` values; a dev server that picks its own port is followed to the local URL it prints.",
   "schemaVersion": 1,
   "apps": [
     {
@@ -59,6 +59,16 @@
       "install": ["npm", "install", "--no-audit", "--no-fund"],
       "dev": ["npm", "run", "dev", "--", "--port", "{port}"],
       "routes": ["/"],
+      "canvas": {
+        "$comment": "The React island's buttons (src/components/Counter.tsx) are selectable with a source. The <h1> is Astro markup passed into the island as children, so it has no React source: optional, and its miss is in the click-to-source score only.",
+        "route": "/",
+        "elements": [
+          { "id": "add", "selector": "button:text-is(\"+\")", "source": "src/components/Counter.tsx:20:5" },
+          { "id": "subtract", "selector": "button:text-is(\"-\")", "source": "src/components/Counter.tsx:18:5" },
+          { "id": "title", "selector": "h1", "source": "src/pages/index.astro:34:5", "optional": true }
+        ],
+        "edit": { "element": "add", "text": "Add one", "file": "src/components/Counter.tsx" }
+      },
       "verified": true
     },
     {

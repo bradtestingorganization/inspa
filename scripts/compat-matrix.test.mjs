@@ -8,7 +8,19 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { acquireLock, killRegisteredGroups, registerGroup, resolveFixture, unregisterGroup } from "./compat/lib/prepare.mjs";
-import { AFFECTED_RULES, affectedRules, budgetFor, cellDir, cellId, findFixtures, loadBudgets, planMatrix, renderPlan, resultCellId, validateBudgets } from "./compat/lib/matrix.mjs";
+import {
+  AFFECTED_RULES,
+  affectedRules,
+  budgetFor,
+  cellDir,
+  cellId,
+  findFixtures,
+  loadBudgets,
+  planMatrix,
+  renderPlan,
+  resultCellId,
+  validateBudgets,
+} from "./compat/lib/matrix.mjs";
 import { renderTable } from "./compat/lib/result.mjs";
 import { buildReport, cellWaiver, checkWaiver, flipMarker, judgeCell, sinceLastRun, TREND_HEAD } from "./compat/lib/trend.mjs";
 import { crashResult, main as matrixMain, parseArgs, runProcess, UsageError } from "./compat/matrix.mjs";
@@ -25,7 +37,10 @@ const fresh = () => {
 };
 
 /** A fixture as findFixtures returns it. */
-const fixture = (name, { modes = { plugin: {}, "zero-config": {} }, deps = { vite: "8.0.0", react: "19.0.0" }, rootDeps = deps, react = "19", browsers, lockfile = true } = {}) => ({
+const fixture = (
+  name,
+  { modes = { plugin: {}, "zero-config": {} }, deps = { vite: "8.0.0", react: "19.0.0" }, rootDeps = deps, react = "19", browsers, lockfile = true } = {},
+) => ({
   name,
   dir: `/x/${name}`,
   path: `scripts/compat/test/fixtures/${name}`,
@@ -55,7 +70,14 @@ const result = (fx, mode, over = {}) => ({
   ...over,
 });
 const failed = (fx, mode, over = {}) =>
-  result(fx, mode, { outcome: "fail", ok: false, reasons: ["click-to-source 18/20 exact"], sources: { total: 20, exact: 18, lineOnly: 2, skipped: 0, accuracy: 0.9, entries: [] }, log: "line one\nthe last line of the log", ...over });
+  result(fx, mode, {
+    outcome: "fail",
+    ok: false,
+    reasons: ["click-to-source 18/20 exact"],
+    sources: { total: 20, exact: 18, lineOnly: 2, skipped: 0, accuracy: 0.9, entries: [] },
+    log: "line one\nthe last line of the log",
+    ...over,
+  });
 
 function writeResults(dir, results, { checks = [], matrix = null } = {}) {
   for (const r of results) {
@@ -76,7 +98,9 @@ describe("finding the fixtures", () => {
   const found = findFixtures(PRODUCT);
 
   it("finds every compat.json under a test/fixtures folder of the repo, each with at least one mode", () => {
-    const onDisk = readdirSync(join(PRODUCT, "scripts", "compat", "test", "fixtures"), { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(PRODUCT, "scripts", "compat", "test", "fixtures", e.name, "compat.json")));
+    const onDisk = readdirSync(join(PRODUCT, "scripts", "compat", "test", "fixtures"), { withFileTypes: true }).filter(
+      (e) => e.isDirectory() && existsSync(join(PRODUCT, "scripts", "compat", "test", "fixtures", e.name, "compat.json")),
+    );
     expect(onDisk.length).toBeGreaterThan(5);
     for (const entry of onDisk) expect(found.map((f) => f.path)).toContain(`scripts/compat/test/fixtures/${entry.name}`);
     for (const f of found) expect(Object.keys(f.manifest.modes).length, f.name).toBeGreaterThan(0);
@@ -136,7 +160,13 @@ describe("the plan", () => {
     ]);
     expect(plan.full).toBe(true);
     expect(plan.cells.every((c) => c.required)).toBe(true);
-    expect(plan.cells.find((c) => c.id === "webpack-app/zero-config/chromium")).toMatchObject({ expected: "fail", ticket: 1530, react: "18", via: "proxy", framework: "other" });
+    expect(plan.cells.find((c) => c.id === "webpack-app/zero-config/chromium")).toMatchObject({
+      expected: "fail",
+      ticket: 1530,
+      react: "18",
+      via: "proxy",
+      framework: "other",
+    });
   });
 
   it("runs a browser a fixture does not list when asked to, without requiring it", () => {
@@ -163,7 +193,14 @@ describe("the plan", () => {
   });
 
   it("lets budgets.json say that a standalone check is not required, and names an entry that is about no check", () => {
-    const budgets = { schemaVersion: 1, checks: [{ id: "next-app/standalone", required: false }, { id: "webpack-app/standalone", required: false }, { id: "typo", required: true }] };
+    const budgets = {
+      schemaVersion: 1,
+      checks: [
+        { id: "next-app/standalone", required: false },
+        { id: "webpack-app/standalone", required: false },
+        { id: "typo", required: true },
+      ],
+    };
     expect(validateBudgets(budgets)).toEqual([]);
     const plan = planMatrix({ fixtures, budgets, root: PRODUCT });
     expect(plan.checks.map((c) => [c.id, c.required])).toEqual([
@@ -230,7 +267,9 @@ describe("the plan", () => {
   });
 
   it("prints the plan as a table with each cell's budget and each check's command", () => {
-    const text = renderPlan(planMatrix({ fixtures, budgets: { schemaVersion: 1, defaults: { firstSelectableMs: 45000 } }, root: PRODUCT }), { defaults: { firstSelectableMs: 45000 } });
+    const text = renderPlan(planMatrix({ fixtures, budgets: { schemaVersion: 1, defaults: { firstSelectableMs: 45000 } }, root: PRODUCT }), {
+      defaults: { firstSelectableMs: 45000 },
+    });
     expect(text).toMatch(/\| next-app\/plugin\/chromium +\| 19 +\| pass +\| yes +\| 45s/);
     expect(text).toMatch(/\| webpack-app\/zero-config\/chromium +\| 18 +\| fail \(#1530\) +\| yes +\| -/);
     expect(text).toContain("- check vite-app/standalone: node scripts/compat/standalone.mjs scripts/compat/test/fixtures/vite-app --mode plugin");
@@ -240,7 +279,11 @@ describe("the plan", () => {
 
 describe("budgets.json", () => {
   it("accepts budgets per default, per fixture/mode and per browser, and a later one wins", () => {
-    const cfg = { schemaVersion: 1, defaults: { firstSelectableMs: 60000, accuracy: 1 }, cells: { "a/plugin": { firstSelectableMs: 30000 }, "a/plugin/webkit": { required: false } } };
+    const cfg = {
+      schemaVersion: 1,
+      defaults: { firstSelectableMs: 60000, accuracy: 1 },
+      cells: { "a/plugin": { firstSelectableMs: 30000 }, "a/plugin/webkit": { required: false } },
+    };
     expect(validateBudgets(cfg)).toEqual([]);
     expect(budgetFor(cfg, "b/plugin/chromium")).toEqual({ firstSelectableMs: 60000, accuracy: 1 });
     expect(budgetFor(cfg, "a/plugin/chromium")).toEqual({ firstSelectableMs: 30000, accuracy: 1 });
@@ -249,7 +292,12 @@ describe("budgets.json", () => {
   });
 
   it("names every problem: unknown keys, a cell that is not fixture/mode, numbers out of range", () => {
-    const errors = validateBudgets({ schemaVersion: 2, extra: 1, defaults: { firstSelectableMs: -1, accuracy: 2, required: "yes" }, cells: { "a/sideways": {}, "a/plugin/opera": {}, "a/plugin": { speed: 1 } } });
+    const errors = validateBudgets({
+      schemaVersion: 2,
+      extra: 1,
+      defaults: { firstSelectableMs: -1, accuracy: 2, required: "yes" },
+      cells: { "a/sideways": {}, "a/plugin/opera": {}, "a/plugin": { speed: 1 } },
+    });
     expect(errors.join("\n")).toMatch(/schemaVersion must be 1/);
     expect(errors.join("\n")).toMatch(/unknown key "extra"/);
     expect(errors.join("\n")).toMatch(/defaults\.firstSelectableMs must be a number of milliseconds/);
@@ -262,13 +310,23 @@ describe("budgets.json", () => {
   });
 
   it("lets a check run only a script of the harness, on fixtures it names", () => {
-    const check = (over) => validateBudgets({ schemaVersion: 1, checks: [{ id: "x/y", run: ["scripts/compat/standalone.mjs", "x"], fixtures: ["x"], ...over }] });
+    const check = (over) =>
+      validateBudgets({ schemaVersion: 1, checks: [{ id: "x/y", run: ["scripts/compat/standalone.mjs", "x"], fixtures: ["x"], ...over }] });
     expect(check({})).toEqual([]);
-    for (const script of ["../outside.mjs", "/bin/sh", "scripts/compat/../../evil.mjs", "scripts/release.mjs", "scripts/compat/lib/x.mjs", "node"]) expect(check({ run: [script] }).join("\n"), script).toMatch(/must start with a script of the harness/);
+    for (const script of ["../outside.mjs", "/bin/sh", "scripts/compat/../../evil.mjs", "scripts/release.mjs", "scripts/compat/lib/x.mjs", "node"])
+      expect(check({ run: [script] }).join("\n"), script).toMatch(/must start with a script of the harness/);
     expect(check({ run: [] }).join("\n")).toMatch(/run must be a list/);
     expect(check({ fixtures: [] }).join("\n")).toMatch(/fixtures must name the fixture/);
     expect(check({ id: "A B" }).join("\n")).toMatch(/id must be lower-case/);
-    expect(validateBudgets({ schemaVersion: 1, checks: [{ id: "a", run: ["scripts/compat/run.mjs"], fixtures: ["x"] }, { id: "a", run: ["scripts/compat/run.mjs"], fixtures: ["x"] }] }).join("\n")).toMatch(/"a" is used twice/);
+    expect(
+      validateBudgets({
+        schemaVersion: 1,
+        checks: [
+          { id: "a", run: ["scripts/compat/run.mjs"], fixtures: ["x"] },
+          { id: "a", run: ["scripts/compat/run.mjs"], fixtures: ["x"] },
+        ],
+      }).join("\n"),
+    ).toMatch(/"a" is used twice/);
   });
 
   it("the committed budgets.json is valid, names only cells the fixtures have, and its checks are scripts of the harness", () => {
@@ -280,7 +338,9 @@ describe("budgets.json", () => {
     // Whatever is switched off says why, with a ticket.
     for (const [key, b] of Object.entries(budgets.cells ?? {})) if (b.required === false) expect(b.$comment, key).toMatch(/#\d+/);
     for (const c of budgets.checks ?? []) if (c.required === false) expect(c.$comment, c.id).toMatch(/#\d+/);
-    expect(unknownBudgetCells({ cells: { "no-such-fixture/plugin": {}, [`${plan.cells[0].fixture}/${plan.cells[0].mode}/webkit`]: {} } }, plan).length).toBe(plan.cells.some((c) => c.id === `${plan.cells[0].fixture}/${plan.cells[0].mode}/webkit`) ? 1 : 2);
+    expect(unknownBudgetCells({ cells: { "no-such-fixture/plugin": {}, [`${plan.cells[0].fixture}/${plan.cells[0].mode}/webkit`]: {} } }, plan).length).toBe(
+      plan.cells.some((c) => c.id === `${plan.cells[0].fixture}/${plan.cells[0].mode}/webkit`) ? 1 : 2,
+    );
   });
 
   it("a missing budgets.json is an empty one; a broken one says what is wrong", () => {
@@ -299,19 +359,30 @@ describe("judging a cell against its budget", () => {
     const slow = judgeCell(result("a", "plugin", { timings: { firstSelectableMs: 9100 } }), { firstSelectableMs: 9000 });
     expect(slow.status).toBe("regressed");
     expect(slow.problems).toEqual(["first selectable after 9.1s, over the 9.0s budget"]);
-    expect(judgeCell(result("a", "plugin", { sources: { total: 20, exact: 19, accuracy: 0.95 } }), { accuracy: 1 }).problems[0]).toMatch(/click-to-source 19 of 20, under the budget of 100%/);
+    expect(judgeCell(result("a", "plugin", { sources: { total: 20, exact: 19, accuracy: 0.95 } }), { accuracy: 1 }).problems[0]).toMatch(
+      /click-to-source 19 of 20, under the budget of 100%/,
+    );
     expect(judgeCell(result("a", "plugin"), {})).toMatchObject({ status: "pass" });
   });
 
   it("regresses a fail, a crash and a cell with no result, with the run's own reasons", () => {
     expect(judgeCell(failed("a", "plugin"), {})).toEqual({ status: "regressed", required: true, problems: ["click-to-source 18/20 exact"] });
-    expect(judgeCell(result("a", "plugin", { outcome: "crash", ok: false, reasons: ["the run did not finish in 600s and was stopped"] }), {}).problems).toEqual(["the run did not finish in 600s and was stopped"]);
+    expect(judgeCell(result("a", "plugin", { outcome: "crash", ok: false, reasons: ["the run did not finish in 600s and was stopped"] }), {}).problems).toEqual(
+      ["the run did not finish in 600s and was stopped"],
+    );
     expect(judgeCell(undefined, {})).toMatchObject({ status: "not-run", required: true });
   });
 
   it("does not measure an expected failure, and reports one that passes without calling it a regression", () => {
-    expect(judgeCell(result("a", "zero-config", { outcome: "expected-fail", expected: "fail", ticket: 1530, timings: { firstSelectableMs: 999999 } }), { firstSelectableMs: 1 })).toMatchObject({ status: "expected-fail", problems: [] });
-    expect(judgeCell(result("a", "zero-config", { outcome: "unexpected-pass", ok: false, expected: "fail", ticket: 1530 }), {})).toMatchObject({ status: "unexpected-pass", problems: [] });
+    expect(
+      judgeCell(result("a", "zero-config", { outcome: "expected-fail", expected: "fail", ticket: 1530, timings: { firstSelectableMs: 999999 } }), {
+        firstSelectableMs: 1,
+      }),
+    ).toMatchObject({ status: "expected-fail", problems: [] });
+    expect(judgeCell(result("a", "zero-config", { outcome: "unexpected-pass", ok: false, expected: "fail", ticket: 1530 }), {})).toMatchObject({
+      status: "unexpected-pass",
+      problems: [],
+    });
   });
 
   it("a cell is not required when the report's budgets say so, or the fixture does not list its browser; the plan's own `required` does not count", () => {
@@ -342,8 +413,15 @@ describe("since the last run", () => {
     expect(sinceLastRun(result("a", "plugin", { timings: { firstSelectableMs: 7300 } }), before)).toBe("+1.3s");
     expect(sinceLastRun(result("a", "plugin", { timings: { firstSelectableMs: 4500 } }), before)).toBe("-1.5s");
     expect(sinceLastRun(result("a", "plugin", { timings: { firstSelectableMs: 5970 } }), before)).toBe("+0.0s");
-    expect(sinceLastRun(failed("a", "plugin", { edit: { attempted: true, success: false } }), before)).toBe("pass → fail; +0.0s; 20 of 20 → 18 of 20; edit yes → no");
-    expect(sinceLastRun(result("a", "plugin", { outcome: "crash", timings: { firstSelectableMs: null }, sources: { total: 0 }, edit: { attempted: false } }), before)).toBe("pass → crash; first selectable 6.0s → -; 20 of 20 → -; edit yes → not tried");
+    expect(sinceLastRun(failed("a", "plugin", { edit: { attempted: true, success: false } }), before)).toBe(
+      "pass → fail; +0.0s; 20 of 20 → 18 of 20; edit yes → no",
+    );
+    expect(
+      sinceLastRun(
+        result("a", "plugin", { outcome: "crash", timings: { firstSelectableMs: null }, sources: { total: 0 }, edit: { attempted: false } }),
+        before,
+      ),
+    ).toBe("pass → crash; first selectable 6.0s → -; 20 of 20 → -; edit yes → not tried");
     expect(sinceLastRun(result("a", "plugin"), undefined)).toBe("new");
     expect(sinceLastRun(result("a", "plugin"), undefined, { hadPreviousRun: false })).toBe("no previous run");
     expect(sinceLastRun(undefined, before)).toBe("was pass");
@@ -351,15 +429,26 @@ describe("since the last run", () => {
 });
 
 describe("the report", () => {
-  const head = (markdown) => markdown.split("\n")[0].split("|").map((s) => s.trim()).filter(Boolean);
+  const head = (markdown) =>
+    markdown
+      .split("\n")[0]
+      .split("|")
+      .map((s) => s.trim())
+      .filter(Boolean);
 
   it("is one table: fixture, React version, mode, browser, first-selectable time, accuracy, direct edit, outcome, change", () => {
     const report = buildReport({
-      results: [result("vite-react19", "plugin"), result("vite-react19", "zero-config", { browser: "webkit", required: true, timings: { firstSelectableMs: 8200 } }), result("next-app-client", "zero-config", { sources: { total: 20, exact: 17, refused: 3, accuracy: 1 } })],
+      results: [
+        result("vite-react19", "plugin"),
+        result("vite-react19", "zero-config", { browser: "webkit", required: true, timings: { firstSelectableMs: 8200 } }),
+        result("next-app-client", "zero-config", { sources: { total: 20, exact: 17, refused: 3, accuracy: 1 } }),
+      ],
       previous: [result("vite-react19", "plugin", { timings: { firstSelectableMs: 5000 } })],
     });
     expect(head(report.markdown)).toEqual(TREND_HEAD);
-    expect(TREND_HEAD).toEqual(expect.arrayContaining(["Fixture", "React", "Mode", "Browser", "First selectable", "Accuracy", "Direct edit", "Since last run"]));
+    expect(TREND_HEAD).toEqual(
+      expect.arrayContaining(["Fixture", "React", "Mode", "Browser", "First selectable", "Accuracy", "Direct edit", "Since last run"]),
+    );
     expect(report.markdown).toMatch(/\| vite-react19 +\| 19 +\| plugin +\| chromium +\| 6\.0s +\| 20 of 20 +\| yes +\| pass +\| \+1\.0s/);
     expect(report.markdown).toMatch(/\| vite-react19 +\| 19 +\| zero-config +\| webkit +\| 8\.2s +\| 20 of 20 +\| yes +\| pass +\| new/);
     expect(report.markdown).toMatch(/\| next-app-client +\| 19 +\| zero-config +\| chromium +\| 6\.0s +\| 17 of 20 \+ 3 refused/);
@@ -385,7 +474,10 @@ describe("the report", () => {
 
   it("reports an expected failure that now passes so its mark can come off, and does not fail the run for it", () => {
     const report = buildReport({
-      results: [result("cra", "zero-config", { outcome: "unexpected-pass", ok: false, expected: "fail", ticket: 1614 }), result("wp", "zero-config", { outcome: "expected-fail", expected: "fail", ticket: 1530, sources: { total: 20, exact: 0, accuracy: 0 } })],
+      results: [
+        result("cra", "zero-config", { outcome: "unexpected-pass", ok: false, expected: "fail", ticket: 1614 }),
+        result("wp", "zero-config", { outcome: "expected-fail", expected: "fail", ticket: 1530, sources: { total: 20, exact: 0, accuracy: 0 } }),
+      ],
       previous: [result("cra", "zero-config", { outcome: "expected-fail", expected: "fail", ticket: 1614 })],
     });
     expect(report.ok).toBe(true);
@@ -404,12 +496,37 @@ describe("the report", () => {
   });
 
   it("has a row for a fixture that crashed and for a planned cell that never ran, and both fail a required cell", () => {
-    const cell = { id: "a/plugin/chromium", fixture: "a", mode: "plugin", browser: "chromium", path: "p/a", expected: "pass", ticket: null, listed: true, required: true, react: "18", via: "plugin" };
-    const crashed = crashResult(cell, { reason: "the run did not finish in 600s and was stopped", startedAt: "2026-11-16T00:00:00Z", durationMs: 600000, log: "stuck here", labels: { react: "18" } });
+    const cell = {
+      id: "a/plugin/chromium",
+      fixture: "a",
+      mode: "plugin",
+      browser: "chromium",
+      path: "p/a",
+      expected: "pass",
+      ticket: null,
+      listed: true,
+      required: true,
+      react: "18",
+      via: "plugin",
+    };
+    const crashed = crashResult(cell, {
+      reason: "the run did not finish in 600s and was stopped",
+      startedAt: "2026-11-16T00:00:00Z",
+      durationMs: 600000,
+      log: "stuck here",
+      labels: { react: "18" },
+    });
     const report = buildReport({
       results: [crashed],
       previous: [result("a", "plugin"), result("b", "plugin")],
-      plan: { cells: [cell, { ...cell, id: "b/plugin/chromium", fixture: "b", react: "19" }, { ...cell, id: "b/zero-config/webkit", fixture: "b", mode: "zero-config", browser: "webkit", listed: false, required: false }], checks: [] },
+      plan: {
+        cells: [
+          cell,
+          { ...cell, id: "b/plugin/chromium", fixture: "b", react: "19" },
+          { ...cell, id: "b/zero-config/webkit", fixture: "b", mode: "zero-config", browser: "webkit", listed: false, required: false },
+        ],
+        checks: [],
+      },
     });
     expect(report.markdown).toMatch(/\| a +\| 18 +\| plugin +\| chromium +\| - +\| - +\| not tried +\| crash +\| pass → crash/);
     expect(report.markdown).toMatch(/\| b +\| 19 +\| plugin +\| chromium +\| - +\| - +\| - +\| not run +\| was pass/);
@@ -425,10 +542,21 @@ describe("the report", () => {
     const check = (id, over = {}) => ({ id, kind: "standalone", ok: true, skipped: null, exitCode: 0, timedOut: false, required: true, tail: "", ...over });
     const report = buildReport({
       results: [result("a", "plugin")],
-      checks: [check("a/standalone", { ok: false, exitCode: 1, tail: "the page differs" }), check("b/standalone", { required: false }), check("later", { ok: false, skipped: "scripts/compat/later.mjs is not on this checkout", exitCode: null }), check("optional", { ok: false, exitCode: 1 })],
+      checks: [
+        check("a/standalone", { ok: false, exitCode: 1, tail: "the page differs" }),
+        check("b/standalone", { required: false }),
+        check("later", { ok: false, skipped: "scripts/compat/later.mjs is not on this checkout", exitCode: null }),
+        check("optional", { ok: false, exitCode: 1 }),
+      ],
       previousChecks: [check("a/standalone"), check("b/standalone")],
       previous: [result("a", "plugin")],
-      plan: { cells: [], checks: [{ id: "a/standalone", required: false }, { id: "never-ran", required: true }] },
+      plan: {
+        cells: [],
+        checks: [
+          { id: "a/standalone", required: false },
+          { id: "never-ran", required: true },
+        ],
+      },
       budgets: { schemaVersion: 1, checks: [{ id: "optional", required: false, $comment: "#42" }] },
     });
     expect(report.markdown).toMatch(/\| a\/standalone +\| FAILED \(exit 1\) +\| ok → failed/);
@@ -440,7 +568,11 @@ describe("the report", () => {
     expect(report.notRequired.map((r) => r.id)).toEqual(["optional"]);
     expect(report.regressions[0].log).toBe("the page differs");
     // budgets.json has the last word on a check too, also over results recorded before it said so.
-    const waived = buildReport({ results: [], checks: [check("a/standalone", { ok: false, exitCode: 1 })], budgets: { schemaVersion: 1, checks: [{ id: "a/standalone", required: false }] } });
+    const waived = buildReport({
+      results: [],
+      checks: [check("a/standalone", { ok: false, exitCode: 1 })],
+      budgets: { schemaVersion: 1, checks: [{ id: "a/standalone", required: false }] },
+    });
     expect(waived.ok).toBe(true);
     expect(waived.notRequired.map((r) => r.id)).toEqual(["a/standalone"]);
   });
@@ -467,8 +599,20 @@ describe("report.mjs --trend", () => {
   it("is asked for by its own flags; without them report.mjs is the table it always was", () => {
     expect(isTrendRun(["some/dir"])).toBe(false);
     expect(isTrendRun([])).toBe(false);
-    for (const flag of ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate", "--history"]) expect(isTrendRun(["dir", flag]), flag).toBe(true);
-    expect(parseTrendArgs(["d", "--trend", "--previous", "p", "--budgets", "b", "--summary", "s", "--regressions", "r", "--flips", "f"])).toEqual({ dir: "d", previous: "p", budgets: "b", summary: "s", regressions: "r", flips: "f", issues: null, gate: null, history: null, dryRun: false });
+    for (const flag of ["--trend", "--dry-run", "--previous", "--budgets", "--summary", "--regressions", "--flips", "--issues", "--gate", "--history"])
+      expect(isTrendRun(["dir", flag]), flag).toBe(true);
+    expect(parseTrendArgs(["d", "--trend", "--previous", "p", "--budgets", "b", "--summary", "s", "--regressions", "r", "--flips", "f"])).toEqual({
+      dir: "d",
+      previous: "p",
+      budgets: "b",
+      summary: "s",
+      regressions: "r",
+      flips: "f",
+      issues: null,
+      gate: null,
+      history: null,
+      dryRun: false,
+    });
     expect(parseTrendArgs(["d", "--issues", "i.json", "--gate", "g.md"])).toMatchObject({ issues: "i.json", gate: "g.md" });
     expect(parseTrendArgs(["d", "--history", "h.json"])).toMatchObject({ history: "h.json" });
     expect(() => parseTrendArgs(["--previous"])).toThrow(/--previous needs a value/);
@@ -481,21 +625,63 @@ describe("report.mjs --trend", () => {
     const prev = writeResults(fresh(), [result("a", "plugin", { timings: { firstSelectableMs: 5500 } })]);
     const files = fresh();
     const t = io();
-    const code = trendMain([dir, "--previous", prev, "--budgets", budgetsFile({}), "--summary", join(files, "summary.md"), "--regressions", join(files, "regressions.md"), "--flips", join(files, "flips.md")], t);
+    const code = trendMain(
+      [
+        dir,
+        "--previous",
+        prev,
+        "--budgets",
+        budgetsFile({}),
+        "--summary",
+        join(files, "summary.md"),
+        "--regressions",
+        join(files, "regressions.md"),
+        "--flips",
+        join(files, "flips.md"),
+      ],
+      t,
+    );
     expect(code).toBe(0);
     expect(t.lines.out.join("\n")).toMatch(/\| a +\| 19 +\| plugin +\| chromium +\| 6\.0s +\| 20 of 20 +\| yes +\| pass +\| \+0\.5s/);
-    expect(readFileSync(join(files, "summary.md"), "utf8")).toMatch(/^## Compat matrix at `abc1234`: no required cell regressed\n\nCompared with: the previous run \(1 cell\(s\), 0 check\(s\)\)\. {2}\n\n\| Fixture/);
+    expect(readFileSync(join(files, "summary.md"), "utf8")).toMatch(
+      /^## Compat matrix at `abc1234`: no required cell regressed\n\nCompared with: the previous run \(1 cell\(s\), 0 check\(s\)\)\. {2}\n\n\| Fixture/,
+    );
     expect(existsSync(join(files, "regressions.md"))).toBe(false);
     expect(existsSync(join(files, "flips.md"))).toBe(false);
   });
 
   it("exits 1 when a required cell regressed, and writes the issue text with the end of its log", () => {
-    const dir = writeResults(fresh(), [failed("a", "plugin"), result("b", "plugin", { outcome: "unexpected-pass", ok: false, expected: "fail", ticket: 1614 })], {
-      matrix: { schemaVersion: 1, full: false, notes: ["affected by a change to the proxy"], stopped: null, environment: { commit: "fedcba9" }, plan: { cells: [], checks: [] } },
-    });
+    const dir = writeResults(
+      fresh(),
+      [failed("a", "plugin"), result("b", "plugin", { outcome: "unexpected-pass", ok: false, expected: "fail", ticket: 1614 })],
+      {
+        matrix: {
+          schemaVersion: 1,
+          full: false,
+          notes: ["affected by a change to the proxy"],
+          stopped: null,
+          environment: { commit: "fedcba9" },
+          plan: { cells: [], checks: [] },
+        },
+      },
+    );
     const files = fresh();
     const t = io();
-    const code = trendMain([dir, "--trend", "--budgets", budgetsFile({}), "--summary", join(files, "summary.md"), "--regressions", join(files, "regressions.md"), "--flips", join(files, "flips.md")], t);
+    const code = trendMain(
+      [
+        dir,
+        "--trend",
+        "--budgets",
+        budgetsFile({}),
+        "--summary",
+        join(files, "summary.md"),
+        "--regressions",
+        join(files, "regressions.md"),
+        "--flips",
+        join(files, "flips.md"),
+      ],
+      t,
+    );
     expect(code).toBe(1);
     const issue = readFileSync(join(files, "regressions.md"), "utf8");
     expect(issue).toContain("- `a/plugin/chromium`: click-to-source 18/20 exact");
@@ -512,13 +698,29 @@ describe("report.mjs --trend", () => {
   it("a budget of one cell decides: the same result passes under the default and fails under its own", () => {
     const dir = writeResults(fresh(), [result("a", "plugin", { timings: { firstSelectableMs: 20000 } })]);
     expect(trendMain([dir, "--budgets", budgetsFile({ defaults: { firstSelectableMs: 60000 } })], io())).toBe(0);
-    expect(trendMain([dir, "--budgets", budgetsFile({ defaults: { firstSelectableMs: 60000 }, cells: { "a/plugin": { firstSelectableMs: 15000 } } })], io())).toBe(1);
-    expect(trendMain([dir, "--budgets", budgetsFile({ defaults: { firstSelectableMs: 60000 }, cells: { "a/plugin": { firstSelectableMs: 15000, required: false } } })], io())).toBe(0);
+    expect(
+      trendMain([dir, "--budgets", budgetsFile({ defaults: { firstSelectableMs: 60000 }, cells: { "a/plugin": { firstSelectableMs: 15000 } } })], io()),
+    ).toBe(1);
+    expect(
+      trendMain(
+        [dir, "--budgets", budgetsFile({ defaults: { firstSelectableMs: 60000 }, cells: { "a/plugin": { firstSelectableMs: 15000, required: false } } })],
+        io(),
+      ),
+    ).toBe(0);
   });
 
   it("counts a planned cell the matrix never reached, and says why the matrix stopped", () => {
     const cell = { id: "a/plugin/chromium", fixture: "a", mode: "plugin", browser: "chromium", path: "p/a", expected: "pass", required: true, react: "19" };
-    const dir = writeResults(fresh(), [], { matrix: { schemaVersion: 1, full: true, notes: [], stopped: "the time budget of 120 min ran out before a/plugin/chromium", environment: { commit: "abc1234" }, plan: { cells: [cell], checks: [] } } });
+    const dir = writeResults(fresh(), [], {
+      matrix: {
+        schemaVersion: 1,
+        full: true,
+        notes: [],
+        stopped: "the time budget of 120 min ran out before a/plugin/chromium",
+        environment: { commit: "abc1234" },
+        plan: { cells: [cell], checks: [] },
+      },
+    });
     const t = io();
     expect(trendMain([dir, "--trend", "--budgets", budgetsFile({})], t)).toBe(1);
     expect(t.lines.out.join("\n")).toMatch(/\| a .*\| not run/);
@@ -543,7 +745,9 @@ describe("report.mjs --trend", () => {
     const dir = fresh();
     const files = fresh();
     const t = io();
-    expect(trendMain([dir, "--dry-run", "--summary", join(files, "summary.md"), "--regressions", join(files, "r.md"), "--flips", join(files, "f.md")], t)).toBe(0);
+    expect(trendMain([dir, "--dry-run", "--summary", join(files, "summary.md"), "--regressions", join(files, "r.md"), "--flips", join(files, "f.md")], t)).toBe(
+      0,
+    );
     const text = t.lines.out.join("\n");
     expect(text).toMatch(/\| vite-react19\/zero-config\/chromium +\| 19 +\| pass +\| yes/);
     expect(text).toMatch(/- check vite-react19\/standalone: node scripts\/compat\/standalone\.mjs scripts\/compat\/test\/fixtures\/vite-react19 --mode plugin/);
@@ -560,7 +764,12 @@ describe("report.mjs --trend", () => {
   });
 
   it("reads check.json files next to the results", () => {
-    const dir = writeResults(fresh(), [result("a", "plugin")], { checks: [{ id: "b/standalone", ok: true }, { id: "a/standalone", ok: false, exitCode: 1 }] });
+    const dir = writeResults(fresh(), [result("a", "plugin")], {
+      checks: [
+        { id: "b/standalone", ok: true },
+        { id: "a/standalone", ok: false, exitCode: 1 },
+      ],
+    });
     expect(collectChecks(dir).map((c) => c.id)).toEqual(["a/standalone", "b/standalone"]);
     expect(collectChecks(fresh())).toEqual([]);
     expect(collectResults(dir).length).toBe(1);
@@ -569,8 +778,39 @@ describe("report.mjs --trend", () => {
 
 describe("matrix.mjs", () => {
   it("parses its options and refuses anything else", () => {
-    expect(parseArgs([])).toEqual({ out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false, realWorld: null, start: true });
-    expect(parseArgs(["--out", "o", "--fixtures", "vite-*,next-app-client", "--changed-file", "c", "--browsers", "firefox,webkit", "--cell-timeout", "30", "--budget-min", "2", "--no-checks", "--dry-run", "--list-browsers"])).toEqual({
+    expect(parseArgs([])).toEqual({
+      out: null,
+      fixtures: null,
+      changedFile: null,
+      browsers: null,
+      cellTimeoutMs: 600_000,
+      budgetMs: null,
+      checks: true,
+      dryRun: false,
+      listBrowsers: false,
+      realWorld: null,
+      start: true,
+      canvas: true,
+    });
+    expect(
+      parseArgs([
+        "--out",
+        "o",
+        "--fixtures",
+        "vite-*,next-app-client",
+        "--changed-file",
+        "c",
+        "--browsers",
+        "firefox,webkit",
+        "--cell-timeout",
+        "30",
+        "--budget-min",
+        "2",
+        "--no-checks",
+        "--dry-run",
+        "--list-browsers",
+      ]),
+    ).toEqual({
       out: "o",
       fixtures: ["vite-*", "next-app-client"],
       changedFile: "c",
@@ -582,8 +822,20 @@ describe("matrix.mjs", () => {
       listBrowsers: true,
       realWorld: null,
       start: true,
+      canvas: true,
     });
-    for (const bad of [["--fixtures", "a b"], ["--fixtures", "../x"], ["--fixtures", "a;rm"], ["--fixtures"], ["--browsers", "opera"], ["--cell-timeout", "0"], ["--budget-min", "soon"], ["--wat"], ["stray"]]) expect(() => parseArgs(bad), bad.join(" ")).toThrow(UsageError);
+    for (const bad of [
+      ["--fixtures", "a b"],
+      ["--fixtures", "../x"],
+      ["--fixtures", "a;rm"],
+      ["--fixtures"],
+      ["--browsers", "opera"],
+      ["--cell-timeout", "0"],
+      ["--budget-min", "soon"],
+      ["--wat"],
+      ["stray"],
+    ])
+      expect(() => parseArgs(bad), bad.join(" ")).toThrow(UsageError);
   });
 
   /** A product folder with two fixtures and a built CLI marker, and a stand-in for the processes. */
@@ -601,7 +853,10 @@ describe("matrix.mjs", () => {
     mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
     writeFileSync(join(root, "packages", "cli", "dist", "index.js"), "");
     writeFileSync(join(root, "scripts", "compat", "standalone.mjs"), "");
-    writeFileSync(join(root, "scripts", "compat", "budgets.json"), JSON.stringify({ schemaVersion: 1, checks: [{ id: "later", run: ["scripts/compat/later.mjs"], fixtures: ["alpha"] }] }));
+    writeFileSync(
+      join(root, "scripts", "compat", "budgets.json"),
+      JSON.stringify({ schemaVersion: 1, checks: [{ id: "later", run: ["scripts/compat/later.mjs"], fixtures: ["alpha"] }] }),
+    );
     return root;
   }
   const outArg = (args) => args[args.indexOf("--out") + 1];
@@ -671,7 +926,13 @@ describe("matrix.mjs", () => {
     const out = fresh();
     const seen = [];
     const run = async (args) => {
-      if (args[0].endsWith("run.mjs")) seen.push(args.slice(1).map((a) => a.replace(out, "<out>")).join(" "));
+      if (args[0].endsWith("run.mjs"))
+        seen.push(
+          args
+            .slice(1)
+            .map((a) => a.replace(out, "<out>"))
+            .join(" "),
+        );
       return { code: 0, signal: null, timedOut: false, output: "", durationMs: 1 };
     };
     await matrixMain(["--out", out, "--fixtures", "alpha", "--browsers", "webkit", "--no-checks"], { root, run, log: () => {} });
@@ -696,11 +957,19 @@ describe("matrix.mjs", () => {
     const out = fresh();
     const seen = [];
     const run = async (args) => {
-      seen.push(args.slice(0, 2).map((a) => a.replace(root, "<root>")).join(" "));
+      seen.push(
+        args
+          .slice(0, 2)
+          .map((a) => a.replace(root, "<root>"))
+          .join(" "),
+      );
       return { code: 0, signal: null, timedOut: false, output: "", durationMs: 1 };
     };
     await matrixMain(["--out", out, "--fixtures", "gamma"], { root, run, log: () => {} });
-    expect(seen).toEqual(["<root>/scripts/compat/run.mjs packages/next/test/fixtures/compat/gamma", "<root>/scripts/compat/standalone.mjs packages/next/test/fixtures/compat/gamma"]);
+    expect(seen).toEqual([
+      "<root>/scripts/compat/run.mjs packages/next/test/fixtures/compat/gamma",
+      "<root>/scripts/compat/standalone.mjs packages/next/test/fixtures/compat/gamma",
+    ]);
     // The folder resolves from the repository root, as run.mjs and standalone.mjs resolve it.
     expect(resolveFixture(seen[0].split(" ")[1], { cwd: fresh(), product: root, fixtures: join(root, "scripts", "compat", "test", "fixtures") })).toBe(dir);
   });
@@ -867,7 +1136,10 @@ setInterval(() => {}, 1000);
     const out = join(root, "out");
     const cache = join(root, "cache");
     const wrapper = join(root, "wrapper.mjs");
-    writeFileSync(wrapper, `const { main } = await import(${JSON.stringify(join(PRODUCT, "scripts", "compat", "matrix.mjs"))});\nmain(["--out", ${JSON.stringify(out)}, "--no-checks"], { root: ${JSON.stringify(root)}, graceMs: 500, log: () => {} }).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });\n`);
+    writeFileSync(
+      wrapper,
+      `const { main } = await import(${JSON.stringify(join(PRODUCT, "scripts", "compat", "matrix.mjs"))});\nmain(["--out", ${JSON.stringify(out)}, "--no-checks"], { root: ${JSON.stringify(root)}, graceMs: 500, log: () => {} }).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });\n`,
+    );
     const firstCell = () => {
       const names = readdirSync(started);
       return names.length ? { cell: Number(names[0]), server: Number(readFileSync(join(started, names[0]), "utf8")) } : null;
@@ -899,7 +1171,10 @@ setInterval(() => {}, 1000);
 
   it("through the workflow's shell line (exec node): SIGINT then SIGTERM, as the runner sends them, to a cell stuck in its clean-up", async () => {
     const box = signalSandbox(true);
-    const shell = spawn("bash", ["-e", "-c", `exec node ${JSON.stringify(box.wrapper)}`], { env: { ...process.env, INSPA_COMPAT_CACHE: box.cache }, stdio: "ignore" });
+    const shell = spawn("bash", ["-e", "-c", `exec node ${JSON.stringify(box.wrapper)}`], {
+      env: { ...process.env, INSPA_COMPAT_CACHE: box.cache },
+      stdio: "ignore",
+    });
     const exited = exitOf(shell);
     await until(() => box.firstCell());
     const { cell, server } = box.firstCell();
@@ -943,7 +1218,11 @@ describe("results that cannot be trusted, marks that no longer hold, fixtures th
     writeFileSync(join(before, "c", "plugin", "result.json"), "[1,2]");
     mkdirSync(join(before, "_checks", "x"), { recursive: true });
     writeFileSync(join(before, "_checks", "x", "check.json"), "null");
-    expect(readRun(before)).toMatchObject({ results: [expect.objectContaining({ fixture: "a" })], checks: [], unreadable: [join("_checks", "x", "check.json"), join("b", "plugin", "result.json"), join("c", "plugin", "result.json")] });
+    expect(readRun(before)).toMatchObject({
+      results: [expect.objectContaining({ fixture: "a" })],
+      checks: [],
+      unreadable: [join("_checks", "x", "check.json"), join("b", "plugin", "result.json"), join("c", "plugin", "result.json")],
+    });
     const t = capture();
     expect(trendMain([now, "--trend", "--previous", before], t)).toBe(0);
     const text = t.lines.join("\n");
@@ -967,8 +1246,20 @@ describe("results that cannot be trusted, marks that no longer hold, fixtures th
   });
 
   it("an unreadable result of this run is a planned cell without a result: red", () => {
-    const cell = { id: "a/plugin/chromium", fixture: "a", mode: "plugin", browser: "chromium", path: "p/a", expected: "pass", listed: true, required: true, react: "19" };
-    const now = writeResults(fresh(), [], { matrix: { schemaVersion: 1, full: true, notes: [], stopped: null, environment: {}, plan: { cells: [cell], checks: [] } } });
+    const cell = {
+      id: "a/plugin/chromium",
+      fixture: "a",
+      mode: "plugin",
+      browser: "chromium",
+      path: "p/a",
+      expected: "pass",
+      listed: true,
+      required: true,
+      react: "19",
+    };
+    const now = writeResults(fresh(), [], {
+      matrix: { schemaVersion: 1, full: true, notes: [], stopped: null, environment: {}, plan: { cells: [cell], checks: [] } },
+    });
     mkdirSync(join(now, "a", "plugin"), { recursive: true });
     writeFileSync(join(now, "a", "plugin", "result.json"), "{");
     const t = capture();
@@ -1022,7 +1313,9 @@ describe("results that cannot be trusted, marks that no longer hold, fixtures th
 
   it("budgets.json takes a relative slowdown, and refuses one that makes no sense", () => {
     expect(validateBudgets({ schemaVersion: 1, defaults: { maxSlowdown: 5, slowdownFloorMs: 30000 } })).toEqual([]);
-    expect(validateBudgets({ schemaVersion: 1, defaults: { maxSlowdown: 1, slowdownFloorMs: -1 } }).join("\n")).toMatch(/maxSlowdown must be a factor above 1[\s\S]*slowdownFloorMs must be a number/);
+    expect(validateBudgets({ schemaVersion: 1, defaults: { maxSlowdown: 1, slowdownFloorMs: -1 } }).join("\n")).toMatch(
+      /maxSlowdown must be a factor above 1[\s\S]*slowdownFloorMs must be a number/,
+    );
     const committed = loadBudgets();
     expect(committed.defaults.maxSlowdown).toBeGreaterThan(1);
     expect(committed.defaults.slowdownFloorMs).toBeGreaterThan(0);
@@ -1033,8 +1326,18 @@ describe("results that cannot be trusted, marks that no longer hold, fixtures th
   });
 
   it("a plan refuses a fixture that asks for a browser the harness does not have", () => {
-    const fx = { name: "odd", dir: "/x", path: "p/odd", manifest: { name: "odd", modes: { plugin: {} }, browsers: ["chromium", "safari --headed"] }, pkg: {}, rootPkg: {}, lockfile: true };
-    expect(() => planMatrix({ fixtures: [fx], root: PRODUCT })).toThrow(/p\/odd\/compat\.json: browsers lists "safari --headed", not one of chromium, firefox, webkit/);
+    const fx = {
+      name: "odd",
+      dir: "/x",
+      path: "p/odd",
+      manifest: { name: "odd", modes: { plugin: {} }, browsers: ["chromium", "safari --headed"] },
+      pkg: {},
+      rootPkg: {},
+      lockfile: true,
+    };
+    expect(() => planMatrix({ fixtures: [fx], root: PRODUCT })).toThrow(
+      /p\/odd\/compat\.json: browsers lists "safari --headed", not one of chromium, firefox, webkit/,
+    );
   });
 });
 
@@ -1072,7 +1375,9 @@ describe("the workflow", () => {
   it("brings the last full run's results and the fixtures' installs to a runner that starts empty", () => {
     // The previous results: the newest completed run on main with a `compat-results` artifact, which
     // only a full run of main uploads.
-    expect(stepScript("check the inputs")).toMatch(/if \[ "\$REF" = main \] && \[ "\$FIXTURES" = all \]; then full=true; artifact=compat-results; else full=false; artifact="compat-results-\$REF-\$GITHUB_RUN_ID"; fi/);
+    expect(stepScript("check the inputs")).toMatch(
+      /if \[ "\$REF" = main \] && \[ "\$FIXTURES" = all \]; then full=true; artifact=compat-results; else full=false; artifact="compat-results-\$REF-\$GITHUB_RUN_ID"; fi/,
+    );
     const prev = stepScript(`the last full run's results (for "since last run")`);
     expect(prev).toMatch(/actions\/workflows\/compat\.yml\/runs\?branch=main&status=completed/);
     expect(prev).toMatch(/\[ "\$id" = "\$GITHUB_RUN_ID" \] && continue/);
@@ -1082,11 +1387,17 @@ describe("the workflow", () => {
     // writes what main reuses), and without a lock left by another machine.
     expect(stepScript("check the inputs")).toMatch(/echo "INSPA_COMPAT_CACHE=\$HOME\/\.cache\/inspa-compat" >> "\$GITHUB_ENV"/);
     const m = job("matrix");
-    expect(m).toMatch(/uses: actions\/cache\/restore@v\d+\n\s+with:\n\s+path: ~\/\.cache\/inspa-compat\n\s+key: compat-installs-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('scripts\/compat\/test\/fixtures\/\*\/package-lock\.json'\) \}\}/);
+    expect(m).toMatch(
+      /uses: actions\/cache\/restore@v\d+\n\s+with:\n\s+path: ~\/\.cache\/inspa-compat\n\s+key: compat-installs-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('scripts\/compat\/test\/fixtures\/\*\/package-lock\.json'\) \}\}/,
+    );
     expect(m.match(/uses: actions\/cache@/g)).toBeNull(); // never the combined action, which saves on any run
     const save = m.slice(m.lastIndexOf("\n      - ", m.indexOf("uses: actions/cache/save@")));
-    expect(save).toMatch(/if: always\(\) && steps\.plan\.outputs\.full == 'true' && steps\.installs\.outputs\.cache-hit != 'true'\n\s+with:\n\s+path: ~\/\.cache\/inspa-compat\n\s+key: \$\{\{ steps\.installs\.outputs\.cache-primary-key \}\}/);
-    const order = ["actions/cache/restore@", 'rm -rf "$INSPA_COMPAT_CACHE/run.lock"', "exec node scripts/compat/matrix.mjs", "actions/cache/save@"].map((s) => m.indexOf(s));
+    expect(save).toMatch(
+      /if: always\(\) && steps\.plan\.outputs\.full == 'true' && steps\.installs\.outputs\.cache-hit != 'true'\n\s+with:\n\s+path: ~\/\.cache\/inspa-compat\n\s+key: \$\{\{ steps\.installs\.outputs\.cache-primary-key \}\}/,
+    );
+    const order = ["actions/cache/restore@", 'rm -rf "$INSPA_COMPAT_CACHE/run.lock"', "exec node scripts/compat/matrix.mjs", "actions/cache/save@"].map((s) =>
+      m.indexOf(s),
+    );
     expect(order.every((at, i) => at > -1 && (i === 0 || at > order[i - 1]))).toBe(true);
   });
 
@@ -1094,7 +1405,10 @@ describe("the workflow", () => {
     const cond = /\n\s+if: (.+)\n/.exec(job("notify"))[1];
     // The condition, evaluated the way GitHub would for each case.
     const evaluate = (event, result, full) =>
-      new Function("github", "needs", `return ${cond.replace("always() && ", "").replaceAll("==", "===").replaceAll("!=", "!==").replaceAll("'", '"')};`)({ event_name: event }, { matrix: { result, outputs: { full } } });
+      new Function("github", "needs", `return ${cond.replace("always() && ", "").replaceAll("==", "===").replaceAll("!=", "!==").replaceAll("'", '"')};`)(
+        { event_name: event },
+        { matrix: { result, outputs: { full } } },
+      );
     expect(evaluate("schedule", "cancelled", "")).toBe(true);
     expect(evaluate("schedule", "failure", "true")).toBe(true);
     expect(evaluate("schedule", "success", "true")).toBe(true); // the flips step still runs; the bug step needs a red result
@@ -1107,7 +1421,9 @@ describe("the workflow", () => {
     const bug = stepScript("open or update the bug issue");
     expect(bug).toMatch(/if \[ "\$RESULT" = cancelled \]; then/);
     // In this repository: the open issue with that title gets a comment, or a new one is opened.
-    expect(bug).toMatch(/gh api "repos\/\$GITHUB_REPOSITORY\/issues\?state=open&per_page=100"[\s\S]+select\(\.pull_request == null and \.title == env\.BUG_TITLE\)/);
+    expect(bug).toMatch(
+      /gh api "repos\/\$GITHUB_REPOSITORY\/issues\?state=open&per_page=100"[\s\S]+select\(\.pull_request == null and \.title == env\.BUG_TITLE\)/,
+    );
     expect(bug).toMatch(/gh api "repos\/\$GITHUB_REPOSITORY\/issues\/\$NUM\/comments" -F "body=@\$BODY"/);
     expect(bug).toMatch(/gh api "repos\/\$GITHUB_REPOSITORY\/issues" -f "title=\$BUG_TITLE" -F "body=@\$BODY"/);
     expect(job("notify").match(/repos\/(?!\$GITHUB_REPOSITORY\/)/g)).toBeNull();
@@ -1117,16 +1433,33 @@ describe("the workflow", () => {
     const dir = fresh();
     mkdirSync(join(dir, "bin"));
     // A stand-in for gh, first on the PATH: the PR's state and where its branch lives.
-    writeFileSync(join(dir, "bin", "gh"), '#!/bin/sh\ncase "$*" in *pulls/7*) echo "open o/r" ;; *pulls/8*) echo "open someone/fork" ;; *pulls/9*) echo "closed o/r" ;; *) exit 1 ;; esac\n', { mode: 0o755 });
+    writeFileSync(
+      join(dir, "bin", "gh"),
+      '#!/bin/sh\ncase "$*" in *pulls/7*) echo "open o/r" ;; *pulls/8*) echo "open someone/fork" ;; *pulls/9*) echo "closed o/r" ;; *) exit 1 ;; esac\n',
+      { mode: 0o755 },
+    );
     const script = stepScript("check the inputs");
     const runIt = (REF, FIXTURES) =>
       new Promise((done) => {
         const out = join(dir, `out-${Math.random()}`);
-        const env = { ...process.env, PATH: [join(dir, "bin"), process.env.PATH].join(delimiter), HOME: dir, REF, FIXTURES, GITHUB_OUTPUT: out, GITHUB_ENV: `${out}.env`, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "5", RUNNER_TEMP: dir };
+        const env = {
+          ...process.env,
+          PATH: [join(dir, "bin"), process.env.PATH].join(delimiter),
+          HOME: dir,
+          REF,
+          FIXTURES,
+          GITHUB_OUTPUT: out,
+          GITHUB_ENV: `${out}.env`,
+          GITHUB_REPOSITORY: "o/r",
+          GITHUB_RUN_ID: "5",
+          RUNNER_TEMP: dir,
+        };
         const child = spawn("bash", ["-e", "-c", script], { env });
         let err = "";
         child.stderr.on("data", (d) => (err += d));
-        child.on("close", (code) => done({ code, err, out: existsSync(out) ? readFileSync(out, "utf8") : "", env: existsSync(`${out}.env`) ? readFileSync(`${out}.env`, "utf8") : "" }));
+        child.on("close", (code) =>
+          done({ code, err, out: existsSync(out) ? readFileSync(out, "utf8") : "", env: existsSync(`${out}.env`) ? readFileSync(`${out}.env`, "utf8") : "" }),
+        );
       });
     const ok = await runIt("main", "all");
     expect(ok.code, ok.err).toBe(0);
@@ -1158,7 +1491,10 @@ describe("the workflow", () => {
   }, 30_000);
 
   it("never pastes an input into a script, and the job that runs the checkout's code cannot write anything", () => {
-    const scripts = yml.split(/\n\s+run: \|\n/).slice(1).map((block) => block.split(/\n\s+- (?:name|uses):/)[0]);
+    const scripts = yml
+      .split(/\n\s+run: \|\n/)
+      .slice(1)
+      .map((block) => block.split(/\n\s+- (?:name|uses):/)[0]);
     expect(scripts.length).toBeGreaterThan(5);
     for (const script of scripts) expect(script).not.toMatch(/\$\{\{/);
     for (const line of yml.match(/\n\s+(?:- )?run: [^|\n].*/g) ?? []) expect(line).not.toMatch(/\$\{\{/);
@@ -1185,7 +1521,9 @@ describe("the workflow", () => {
     expect(job("matrix")).toMatch(/ref: main\n\s+path: \.compat-judge\n\s+sparse-checkout: scripts\/compat\n\s+persist-credentials: false/);
     const table = stepScript("the table, against the budgets and the last run");
     expect(table).toContain('JUDGE="$GITHUB_WORKSPACE/.compat-judge/scripts/compat"');
-    expect(table).toMatch(/node "\$JUDGE\/report\.mjs" "\$OUT" --trend --budgets "\$JUDGE\/budgets\.json" --previous "\$PREV" \\\n\s+--summary "\$GITHUB_STEP_SUMMARY" --regressions "\$OUT\/regressions\.md" --flips "\$OUT\/flips\.md" \\\n\s+--issues "\$ISSUES" --gate "\$OUT\/webkit-only-stale\.md" --history "\$OUT\/not-passing-since\.json"/);
+    expect(table).toMatch(
+      /node "\$JUDGE\/report\.mjs" "\$OUT" --trend --budgets "\$JUDGE\/budgets\.json" --previous "\$PREV" \\\n\s+--summary "\$GITHUB_STEP_SUMMARY" --regressions "\$OUT\/regressions\.md" --flips "\$OUT\/flips\.md" \\\n\s+--issues "\$ISSUES" --gate "\$OUT\/webkit-only-stale\.md" --history "\$OUT\/not-passing-since\.json"/,
+    );
     expect(job("matrix")).toMatch(/- name: the table, against the budgets and the last run\n\s+if: always\(\) && steps\.plan\.outcome == 'success'\n/);
     for (const flag of ["--summary", "--regressions", "--flips"]) expect(parseTrendArgs(["d", flag, "x"])).toBeTruthy();
     expect(parseArgs(["--out", "o", "--budget-min", "140", "--changed-file", "c", "--dry-run"]).budgetMs).toBe(140 * 60_000);

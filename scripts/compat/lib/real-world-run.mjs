@@ -2,8 +2,8 @@
 // and install recipe), run its setup steps, start its own dev server on a free port, and open every
 // route it lists. What a run found goes into one result per app and one Markdown table for all.
 //
-// Opening the canvas through the proxy, the element pick and the fake-agent edit are the next part;
-// this one answers the question that comes first: does the app start here, without secrets?
+// It answers the question that comes first: does the app start here, without secrets? Opening the
+// canvas on it (the pick and the direct edit) is lib/real-world-canvas.mjs, for apps with a `canvas` entry.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -34,7 +34,22 @@ export function devEnv(app, port) {
  * runs the app the way its owner would; under an agent's session Astro 7 would start its dev server
  * in the background and exit, out of reach of the harness's process group.
  */
-const AGENT_ENV = ["AI_AGENT", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "CURSOR_AGENT", "GEMINI_CLI", "OPENCODE", "AUGMENT_AGENT", "COPILOT_AGENT", "COPILOT_CLI", "JUNIE_DATA", "JUNIE_SHIM_PATH", "GOOSE_PROVIDER", "REPL_ID"];
+const AGENT_ENV = [
+  "AI_AGENT",
+  "CLAUDECODE",
+  "CODEX_SANDBOX",
+  "CODEX_THREAD_ID",
+  "CURSOR_AGENT",
+  "GEMINI_CLI",
+  "OPENCODE",
+  "AUGMENT_AGENT",
+  "COPILOT_AGENT",
+  "COPILOT_CLI",
+  "JUNIE_DATA",
+  "JUNIE_SHIM_PATH",
+  "GOOSE_PROVIDER",
+  "REPL_ID",
+];
 
 /**
  * The env an app's commands get: no agent markers, no telemetry, and no NODE_ENV from the harness
@@ -77,7 +92,14 @@ export function installKey(app, appDir, runtime = { node: process.versions.node,
 /** Run one command to its end. Never throws: returns `{ argv, code, ms, tail }`. */
 export function runCommand(argv, { cwd, env, timeoutMs = 20 * 60_000 }) {
   const t0 = Date.now();
-  const r = spawnSync(argv[0], argv.slice(1), { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(argv[0], argv.slice(1), {
+    cwd,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: timeoutMs,
+    maxBuffer: 64 * 1024 * 1024,
+  });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
   return { argv, code: r.error?.code === "ETIMEDOUT" ? null : r.status, timedOut: r.error?.code === "ETIMEDOUT", ms: Date.now() - t0, tail: out.slice(-3000) };
 }
@@ -92,7 +114,8 @@ export function installApp(app, { repoDir, appDir, log = () => {}, run = runComm
   const stampFile = join(repoDir, INSTALL_STAMP);
   const key = installKey(app, appDir);
   try {
-    if (JSON.parse(readFileSync(stampFile, "utf8")).key === key && existsSync(join(appDir, "node_modules"))) return { ok: true, cached: true, ms: Date.now() - t0, steps: [], error: null };
+    if (JSON.parse(readFileSync(stampFile, "utf8")).key === key && existsSync(join(appDir, "node_modules")))
+      return { ok: true, cached: true, ms: Date.now() - t0, steps: [], error: null };
   } catch {
     // not installed yet, or by another recipe
   }
@@ -130,11 +153,21 @@ async function answers(url, fetchImpl) {
  * server answers HTTP, on `port` or on the local URL it printed; rejects when it exits first or
  * does not answer within `timeoutMs` (the error carries `child` and the end of its output).
  */
-export function startDev(app, appDir, { port, env = process.env, timeoutMs = 240_000, pollMs = 500, fetchImpl = fetch, spawnImpl = spawn, onSpawn = () => {} } = {}) {
+export function startDev(
+  app,
+  appDir,
+  { port, env = process.env, timeoutMs = 240_000, pollMs = 500, fetchImpl = fetch, spawnImpl = spawn, onSpawn = () => {} } = {},
+) {
   const t0 = Date.now();
   const argv = app.dev.map((a) => withPort(a, port));
   let out = "";
-  const child = spawnImpl(argv[0], argv.slice(1), { cwd: appDir, env: appEnv(cleanEnv(devEnv(app, port), env), app), stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
+  const child = spawnImpl(argv[0], argv.slice(1), {
+    cwd: appDir,
+    env: appEnv(cleanEnv(devEnv(app, port), env), app),
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+    windowsHide: true,
+  });
   registerGroup(child.pid, env);
   onSpawn(child);
   const keep = (buf) => {
@@ -156,7 +189,10 @@ export function startDev(app, appDir, { port, env = process.env, timeoutMs = 240
       const printed = LOCAL_URL_RE.exec(out.replace(ANSI_RE, ""));
       const candidates = [`http://localhost:${port}`, ...(printed && Number(printed[1]) !== port ? [`http://localhost:${printed[1]}`] : [])];
       for (const url of candidates) if (await answers(`${url}/`, fetchImpl)) return { child, url, readyMs: Date.now() - t0, log: () => out };
-      if (exited) fail(`\`${argv.join(" ")}\` ${exited.error ? `could not start: ${exited.error}` : `exited (${exited.signal ?? `code ${exited.code}`})`} before its server answered`);
+      if (exited)
+        fail(
+          `\`${argv.join(" ")}\` ${exited.error ? `could not start: ${exited.error}` : `exited (${exited.signal ?? `code ${exited.code}`})`} before its server answered`,
+        );
       if (Date.now() >= deadline) fail(`\`${argv.join(" ")}\` did not answer on port ${port} within ${Math.round(timeoutMs / 1000)}s`);
       await sleep(pollMs);
     }
@@ -196,7 +232,8 @@ export async function probeRoutes(url, routes, { fetchImpl = fetch, timeoutMs = 
       const type = res.headers.get("content-type") ?? "";
       const body = await res.text();
       const html = /html/i.test(type) || /^\s*<(!doctype|html)/i.test(body);
-      const error = res.status < 200 || res.status >= 300 ? `HTTP ${res.status}` : html ? null : `HTTP ${res.status}, not an HTML page (${type || "no content-type"})`;
+      const error =
+        res.status < 200 || res.status >= 300 ? `HTTP ${res.status}` : html ? null : `HTTP ${res.status}, not an HTML page (${type || "no content-type"})`;
       results.push({ route, status: res.status, ok: error === null, ms: Date.now() - t0, error });
     } catch (err) {
       results.push({ route, status: null, ok: false, ms: Date.now() - t0, error: String(err.cause?.message ?? err.message ?? err) });
@@ -212,18 +249,28 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
   const rows = results.map((r) => {
     const install = r.install ? (r.install.ok ? (r.install.cached ? "cached" : secs(r.install.ms)) : "failed") : "-";
     const dev = r.dev ? (r.dev.ok ? secs(r.dev.readyMs) : "failed") : "-";
+    const canvas = !r.canvas ? "-" : r.canvas.ok ? `pass (${r.canvas.sources?.exact ?? 0}/${r.canvas.sources?.total ?? 0} exact)` : "failed";
     const routes = r.routes?.length ? r.routes.map((p) => `${p.route} ${p.ok ? "ok" : (p.status ?? "x")}`).join(", ") : "-";
-    return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${r.ok ? "pass" : `**fail**: ${String(r.error ?? "").split("\n")[0].replaceAll("|", "\\|").slice(0, 160)}`} |`;
+    return `| ${r.name} | ${r.framework} | \`${r.sha.slice(0, 12)}\` | ${install} | ${dev} | ${routes} | ${canvas} | ${
+      r.ok
+        ? "pass"
+        : `**fail**: ${String(r.error ?? "")
+            .split("\n")[0]
+            .replaceAll("|", "\\|")
+            .slice(0, 160)}`
+    } |`;
   });
   const passed = results.filter((r) => r.ok).length;
+  const noCanvas = results.filter((r) => !r.canvas).map((r) => r.name);
   return [
-    `Real-world apps: ${passed}/${results.length} started and rendered every route`,
+    `Real-world apps: ${passed}/${results.length} passed (started, rendered every route, and the canvas where the app has a canvas entry)`,
     "",
-    "| App | Framework | Pinned | Install | Dev ready | Routes | Outcome |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| App | Framework | Pinned | Install | Dev ready | Routes | Canvas | Outcome |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
     ...(missing.length ? ["", `No app yet for: ${missing.join(", ")}`] : []),
+    ...(noCanvas.length ? ["", `Canvas not run (no canvas entry yet, or the run stopped before it): ${noCanvas.join(", ")}.`] : []),
     "",
-    "Opening the canvas on each app (frames, a pick, a fake-agent edit, hand-off) is the next part of #229.",
+    "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and the hand-off are not checked on the canvas yet (#229).",
   ].join("\n");
 }

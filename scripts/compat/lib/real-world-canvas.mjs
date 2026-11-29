@@ -1,0 +1,128 @@
+// Real-world apps, part 3 (#229): open the canvas on a running app. Once the app's own dev server is
+// up and every route rendered, start the built `inspa` in the app's folder with `--url <dev server>
+// --proxy` (the zero-config path a designer gets), and drive its editor the way the fixture matrix
+// does (lib/measure.mjs `measure`): the app shows in the canvas frame, a click selects an element with
+// a source, and one direct text edit writes the file and shows on the page after a reload. The edit
+// must touch only the file the app's `canvas.edit.file` names.
+//
+// An app opts in with a `canvas` entry in real-world.json, the fixtures' manifest shape:
+//   { "route": "/", "elements": [{ "id", "selector", "source": "file:line:col", "optional"? }],
+//     "edit": { "element": "<id>", "text": "<new text>", "file": "<path in the app>" } }
+// Apps without one stop after the routes, as before.
+//
+// The checkout is cached between runs, so the edited file is put back byte for byte when the stage
+// ends, pass or fail; otherwise the next run would start with the new text already there.
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { measure, startInspa, stopInspa } from "./measure.mjs";
+
+const CANVAS_KEYS = ["$comment", "route", "elements", "edit"];
+const ELEMENT_KEYS = ["id", "selector", "source", "optional"];
+const EDIT_KEYS = ["element", "text", "file"];
+const SOURCE_RE = /^[^:\s]+:\d+:\d+$/;
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isText = (v) => typeof v === "string" && v.length > 0;
+const isInnerPath = (v) => isText(v) && !v.startsWith("/") && !v.includes("\\") && !v.split("/").includes("..");
+
+/** What Inspa itself writes into a project it opens: its workspace and caches, never the app's code. */
+export const INSPA_OWN = (file) => file === "inspa" || file.startsWith("inspa/") || file.startsWith(".inspa/");
+
+/** Every problem with an app's `canvas` entry, as readable lines (`where` is `apps["name"]`). */
+export function validateCanvas(canvas, where) {
+  const errors = [];
+  const at = `${where}.canvas`;
+  if (!isObject(canvas)) return [`${at} must be an object with elements and edit`];
+  for (const key of Object.keys(canvas)) if (!CANVAS_KEYS.includes(key)) errors.push(`${at}: unknown key "${key}"`);
+  if (canvas.route !== undefined && !(isText(canvas.route) && canvas.route.startsWith("/"))) errors.push(`${at}.route must start with "/"`);
+  const ids = new Set();
+  if (!Array.isArray(canvas.elements) || canvas.elements.length === 0) errors.push(`${at}.elements must list at least one element to click`);
+  else
+    canvas.elements.forEach((el, i) => {
+      const w = `${at}.elements[${i}]`;
+      if (!isObject(el)) return void errors.push(`${w} must be an object`);
+      for (const key of Object.keys(el)) if (!ELEMENT_KEYS.includes(key)) errors.push(`${w}: unknown key "${key}"`);
+      if (!isText(el.id)) errors.push(`${w}.id must be a name`);
+      else if (ids.has(el.id)) errors.push(`${w}.id "${el.id}" is used twice`);
+      else ids.add(el.id);
+      if (!isText(el.selector)) errors.push(`${w}.selector must be a Playwright selector`);
+      if (!(isText(el.source) && SOURCE_RE.test(el.source) && isInnerPath(el.source.split(":")[0])))
+        errors.push(`${w}.source must be file:line:col, the file relative to the app's folder`);
+      if (el.optional !== undefined && typeof el.optional !== "boolean") errors.push(`${w}.optional must be true or false`);
+    });
+  const edit = canvas.edit;
+  if (!isObject(edit)) errors.push(`${at}.edit must name the element to edit, the new text and the file it lands in`);
+  else {
+    for (const key of Object.keys(edit)) if (!EDIT_KEYS.includes(key)) errors.push(`${at}.edit: unknown key "${key}"`);
+    if (!isText(edit.element) || (ids.size && !ids.has(edit.element))) errors.push(`${at}.edit.element must be the id of one of the elements`);
+    if (!isText(edit.text) || /[\r\n]/.test(edit.text)) errors.push(`${at}.edit.text must be one line of text`);
+    if (!isInnerPath(edit.file)) errors.push(`${at}.edit.file must be the edited file's path in the app's folder`);
+  }
+  return errors;
+}
+
+/** The `measure` manifest for an app's canvas entry. */
+export function canvasManifest(app) {
+  const c = app.canvas;
+  return { name: app.name, route: c.route ?? "/", elements: c.elements, edit: c.edit };
+}
+
+/**
+ * The verdict on what `measure` saw. Pass: an element was selectable, the edit changed the file and the
+ * page, and the only app files that changed are the edit's file (Inspa's own `inspa/` and `.inspa/` aside).
+ */
+export function judgeCanvas(measured, canvas) {
+  const changed = (measured.edit?.changedFiles ?? []).filter((f) => !INSPA_OWN(f));
+  const stray = changed.filter((f) => f !== canvas.edit.file);
+  let error = null;
+  if (measured.error) error = measured.error;
+  else if (measured.firstSelectableMs == null) error = "nothing in the canvas frame was selectable";
+  else if (!measured.edit?.success) error = `direct edit: ${measured.edit?.error ?? "did not land"}`;
+  else if (stray.length) error = `the edit also changed ${stray.join(", ")} (expected only ${canvas.edit.file})`;
+  return { ok: error === null, error, changedFiles: changed };
+}
+
+/**
+ * Open the canvas on `devUrl` and run the edit. Never throws for what the app or Inspa did: returns
+ * `{ ok, error, readyMs, firstSelectableMs, sources, edit, changedFiles }`. `deps` swap the browser
+ * and the process for tests.
+ */
+export async function runCanvas(
+  app,
+  appDir,
+  devUrl,
+  { log = () => {}, timeoutMs = 240_000, start = startInspa, stop = stopInspa, drive = measure, env = {} } = {},
+) {
+  const canvas = app.canvas;
+  const target = join(appDir, canvas.edit.file);
+  const original = existsSync(target) ? readFileSync(target) : null;
+  const out = { ok: false, error: null, readyMs: null, firstSelectableMs: null, sources: null, edit: null, changedFiles: [] };
+  let inspa = null;
+  try {
+    inspa = await start(appDir, { args: ["--url", devUrl, "--proxy"], env, timeoutMs });
+    out.readyMs = inspa.readyMs;
+    log(`${app.name}: inspa up after ${(inspa.readyMs / 1000).toFixed(1)}s at ${inspa.url}`);
+    const measured = await drive({
+      url: inspa.url,
+      t0: inspa.t0,
+      manifest: canvasManifest(app),
+      workDir: appDir,
+      via: "proxy",
+      timeoutMs,
+      log: (m) => log(`${app.name}: ${m}`),
+    });
+    out.firstSelectableMs = measured.firstSelectableMs;
+    out.sources = measured.sources;
+    out.edit = measured.edit;
+    Object.assign(out, judgeCanvas(measured, canvas));
+  } catch (err) {
+    out.error = `inspa: ${String(err.message ?? err).split("\n")[0]}`;
+    inspa = inspa ?? (err.child ? { child: err.child } : null);
+  } finally {
+    if (inspa?.child) await stop(inspa.child);
+    // Put the checkout back as it was: the cache is reused by the next run.
+    if (original === null) rmSync(target, { force: true });
+    else writeFileSync(target, original);
+  }
+  if (inspa?.log) out.log = inspa.log();
+  return out;
+}
