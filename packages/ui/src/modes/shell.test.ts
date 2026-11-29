@@ -156,7 +156,11 @@ describe("optionFrameHeader (C06)", () => {
   });
 
   it("no Simple header carries a git word", () => {
-    const frames = [{ branch: "main" }, { letter: "A", branch: "inspa/late-a", summary: "Writing…" }, { letter: "B", branch: "inspa/late-b", summary: "merged into main" }];
+    const frames = [
+      { branch: "main" },
+      { letter: "A", branch: "inspa/late-a", summary: "Writing…" },
+      { letter: "B", branch: "inspa/late-b", summary: "merged into main" },
+    ];
     for (const f of frames) {
       const h = optionFrameHeader(simple, f);
       expect(gitWordsIn([h.title, h.meta, h.note].filter(Boolean).join(" "))).toEqual([]);
