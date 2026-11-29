@@ -17,12 +17,20 @@
  *   sets the frames this module put on a snapshot back to `live`.
  * - **Build broken**: the dev server's hot-reload messages (./build-status.ts) set the project's build status; one
  *   `project.build.changed` when it changes, however many frames heard the same error, and never a frame status.
+ * - **Crashed**: the editor's report ({@link FrameStatusTracker.report}, `POST /api/frames/status`): the overlay's
+ *   `inspa:frame-error`, relayed with the frame it came from. Its `source.file` is kept only when it is a file of the
+ *   project. A frame on a snapshot keeps it (the page's own errors then are what the app stopping caused). A crash is
+ *   cleared by the editor's `live` report (the frame loaded again), by Vite's `full-reload`, and by a Vite hot update
+ *   of the file it was thrown in. Each of those runs the page's code again, and the overlay posts the error again
+ *   when it still throws (a new load, or the updated module's new `?t=` URL, which its dedupe key carries). Any other
+ *   hot update leaves the crash: the overlay might not post it again, and the frame would read live over a blank page.
  *
  * Frames are the canvas's screens (`.inspa/workspace.json`, read with no side effect, a missing file being the default
  * layout); the base branch's screens (`branch: "main"`) show another app and are left out. A screen's route is matched
  * on its path alone (`/settings?x=1` is `/settings`; a trailing `/` does not count).
  *
- * Only what this module set is changed back: a frame the editor knows crashed is never set `live` from here.
+ * Only what this module set is changed back, and only by the rule that set it: a sign-in by the next page of its route,
+ * a snapshot by the dev server answering, a crash as above. A `live` report never clears a sign-in or a snapshot.
  */
 import { readFile } from "node:fs/promises";
 import net from "node:net";
@@ -30,12 +38,14 @@ import { defaultWorkspace, parseWorkspace, workspacePath } from "@inspa/core";
 import {
   type DaemonEvent,
   type FrameStatus,
+  type FrameStatusEntry,
+  type FrameStatusReport,
   FrameStatusChangedEventSchema,
   type ProjectBuildStatus,
   ProjectBuildChangedEventSchema,
   type SnapshotReason,
 } from "@inspa/protocol";
-import { buildStatusOf } from "./build-status.js";
+import { buildStatusOf, projectFile } from "./build-status.js";
 import type { EventBus } from "./event-bus.js";
 import type { AppSignal } from "./proxy/app-signals.js";
 
@@ -71,6 +81,13 @@ export interface FrameStatusTracker {
   build(): ProjectBuildStatus;
   /** What this module last set a frame to; undefined for `live`. */
   status(frameId: string): FrameStatus | undefined;
+  /** Every frame this module set to something other than `live`. */
+  all(): FrameStatusEntry[];
+  /**
+   * The editor's report of what a frame's page did (`crashed` or `live` again). Resolves with the frame's status
+   * after it, or null when `frameId` is not one of the frames.
+   */
+  report(report: FrameStatusReport): Promise<FrameStatus | null>;
   /** Settles once the work started by the signals so far is done (tests). */
   idle(): Promise<void>;
   /** Stop the probe timer. */
@@ -258,6 +275,46 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     );
   };
 
+  /** Set every crashed frame `which` picks back to `live`. */
+  const clearCrashes = (which: (status: Extract<FrameStatus, { kind: "crashed" }>) => boolean): void => {
+    for (const [id, status] of [...set]) if (status.kind === "crashed" && which(status)) setFrame(id, { kind: "live" });
+  };
+
+  /** A Vite message that ran the pages' code again: a full reload, or a hot update of the files a crash was in. */
+  const viteRan = (message: unknown): void => {
+    const msg = message && typeof message === "object" ? (message as { type?: unknown; ifFallback?: unknown; updates?: unknown }) : null;
+    if (!msg || ![...set.values()].some((s) => s.kind === "crashed")) return;
+    if (msg.type === "full-reload") {
+      if (!msg.ifFallback) clearCrashes(() => true);
+      return;
+    }
+    if (msg.type !== "update" || !Array.isArray(msg.updates)) return;
+    const files = new Set<string>();
+    for (const u of msg.updates as unknown[]) {
+      const update = u && typeof u === "object" ? (u as { type?: unknown; path?: unknown; acceptedPath?: unknown }) : null;
+      if (update?.type !== "js-update") continue;
+      for (const p of [update.path, update.acceptedPath]) {
+        const file = typeof p === "string" ? projectFile(p, opts.root) : null;
+        if (file) files.add(file);
+      }
+    }
+    if (files.size) clearCrashes((s) => !!s.source && files.has(s.source.file));
+  };
+
+  const report = async ({ frameId, status }: FrameStatusReport): Promise<FrameStatus | null> => {
+    if (!(await frames()).some((f) => f.id === frameId)) return null;
+    const now = set.get(frameId);
+    if (closed) return now ?? { kind: "live" };
+    if (status.kind === "live") {
+      if (now?.kind === "crashed") setFrame(frameId, status);
+    } else if (now?.kind !== "snapshot") {
+      const { source, ...rest } = status;
+      const file = source ? projectFile(source.file, opts.root) : null;
+      setFrame(frameId, source && file ? { ...rest, source: { ...source, file } } : rest);
+    }
+    return set.get(frameId) ?? { kind: "live" };
+  };
+
   const setBuild = (status: ProjectBuildStatus): void => {
     if (same(status, build)) return;
     const event = ProjectBuildChangedEventSchema.safeParse({ type: "project.build.changed", ...status });
@@ -294,6 +351,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
           case "hmr": {
             const status = buildStatusOf(signal.via, signal.message, opts.root);
             if (status) setBuild(status);
+            if (signal.via === "vite") viteRan(signal.message);
             break;
           }
         }
@@ -303,6 +361,12 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     },
     build: () => build,
     status: (frameId) => set.get(frameId),
+    all: () => [...set].map(([frameId, status]) => ({ frameId, status })),
+    report(r) {
+      const work = report(r);
+      track(work);
+      return work;
+    },
     async idle() {
       while (pending.size) await Promise.all([...pending]);
     },
