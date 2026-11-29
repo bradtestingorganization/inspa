@@ -30,6 +30,8 @@ import math
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from typing import Callable, Iterable
 
 REPO = "bradtestingorganization/inspa"
@@ -141,18 +143,45 @@ def pitems_in_title(title: str) -> set[str]:
 
 # ---------------------------------------------------------------- GitHub
 
-def gh_issues(repo: str = REPO, run: Callable = subprocess.run) -> list[dict]:
-    """Every issue and PR (the issues endpoint lists both), all pages. Raises on any failed page."""
+def _gh_page(repo: str, page: int, run: Callable) -> list | None:
+    """One page through the gh CLI; None when gh is refused (a session without access to the repo)."""
+    res = run(["gh", "api", f"repos/{repo}/issues?state=all&per_page=100&page={page}"], capture_output=True, text=True)
+    if res.returncode != 0:
+        return None
+    try:
+        return json.loads(res.stdout)
+    except json.JSONDecodeError as err:
+        raise BoardError(f"GitHub page {page} was not JSON: {err}") from err
+
+
+def _public_page(repo: str, page: int, opener: Callable) -> list:
+    """One page from the public REST API, no token: the repo is public."""
+    url = f"https://api.github.com/repos/{repo}/issues?state=all&per_page=100&page={page}"
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "inspa-progress-board"})
+    try:
+        with opener(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, json.JSONDecodeError) as err:
+        raise BoardError(f"GitHub page {page} failed through gh and the public API: {err}") from err
+
+
+def gh_issues(repo: str = REPO, run: Callable = subprocess.run, opener: Callable | None = None) -> list[dict]:
+    """Every issue and PR (the issues endpoint lists both), all pages. Raises on any failed page.
+
+    Uses the gh CLI; if gh is refused on the first page (a scheduled session with no access to the
+    repo), reads the public REST API instead for every page.
+    """
+    opener = opener or urllib.request.urlopen
     out: list[dict] = []
+    use_gh = True
     page = 1
     while True:
-        res = run(["gh", "api", f"repos/{repo}/issues?state=all&per_page=100&page={page}"], capture_output=True, text=True)
-        if res.returncode != 0:
-            raise BoardError(f"GitHub page {page} failed: {(res.stderr or '').strip()[:300]}")
-        try:
-            batch = json.loads(res.stdout)
-        except json.JSONDecodeError as err:
-            raise BoardError(f"GitHub page {page} was not JSON: {err}") from err
+        batch = _gh_page(repo, page, run) if use_gh else None
+        if batch is None:
+            if use_gh and page > 1:
+                raise BoardError(f"GitHub page {page} failed through gh")
+            use_gh = False
+            batch = _public_page(repo, page, opener)
         if not isinstance(batch, list):
             raise BoardError(f"GitHub page {page} was not a list")
         out.extend(batch)

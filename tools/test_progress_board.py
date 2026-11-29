@@ -268,11 +268,30 @@ class Main(unittest.TestCase):
         self.assertEqual(len(pb.gh_issues("o/r", run=run)), 103)
         self.assertEqual(len(calls), 2)
 
-        def bad(cmd, **kw):
+        def refused(cmd, **kw):
             return R("", 1)
-        with self.assertRaises(pb.BoardError):
-            pb.gh_issues("o/r", run=bad)
 
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        urls = []
+
+        def opener(req, timeout=None):
+            urls.append(req.full_url)
+            page = int(req.full_url.rsplit("=", 1)[1])
+            return Resp(("[" + ",".join(["{}"] * (100 if page == 1 else 5)) + "]").encode())
+        self.assertEqual(len(pb.gh_issues("o/r", run=refused, opener=opener)), 105)
+        self.assertEqual(len(urls), 2)
+        self.assertTrue(urls[0].startswith("https://api.github.com/repos/o/r/issues?"))
+
+        def down(req, timeout=None):
+            raise pb.urllib.error.URLError("proxy refused")
+        with self.assertRaises(pb.BoardError):
+            pb.gh_issues("o/r", run=refused, opener=down)
 
 if __name__ == "__main__":
     unittest.main()
