@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rootTokens } from "../test/css.js";
 import { Chip, followOmnibarLine, OMNIBAR_LINE_VAR, Row, Toast, ToastRegion, TOAST_DURATION } from "./index.js";
 
 afterEach(() => {
@@ -315,8 +316,9 @@ function body(file: string, selector: string): string {
   return out.join(";");
 }
 const decl = (b: string, prop: string) => b.match(new RegExp(`(?:^|[;\\s])${prop}\\s*:\\s*([^;]+)`))?.[1]?.trim();
-const tokens = css("tokens.css");
-const token = (name: string) => decl(tokens, name);
+// tokens.css with the kit's inspa tokens in place of its import (#266), as the browser reads it.
+const tokens = rootTokens("light");
+const token = (name: string) => tokens.get(name);
 
 describe("kit.css: chips, rows and toasts match the master doc (#221)", () => {
   it("the chip is Mono 11/500, 24 px, 0 8 px, 3 px; component is soft blue with the blue line, token the plain fill", () => {
