@@ -16,8 +16,11 @@ import {
   listExploreDrafts,
   makeExploreDraftReal,
   readExploreDraft,
+  readPickIntent,
+  rejectedOf,
   restoreExploreDraft,
 } from "./explore-drafts.js";
+import { keepRejectedOptions } from "./draft-options.js";
 import { defaultRunner, type CommandRunner } from "./handoff.js";
 import { handoffSession } from "./session/handoff.js";
 import { checkpoint, createSession, stepDiff, type Session } from "./session/session.js";
@@ -312,5 +315,106 @@ describe("explore drafts (#446, FR-19)", () => {
     expect(exploreDraftId("Café crème")).toBe("cafe-creme");
     expect(exploreDraftId("!!!")).toBe("explore");
     expect(exploreDraftId("one two three four five six seven eight")).toBe("one-two-three-four-five-six");
+  });
+});
+
+describe("losing options kept as explore drafts (#594)", () => {
+  /** A ×3 on the Welcome screen as engine leaves it (one branch per option), then pick B. */
+  async function pickB() {
+    const base = sh(root, "rev-parse", "HEAD");
+    const looks: Array<[string, string]> = [
+      ["a", "Stat first"],
+      ["b", "Big preview"],
+      ["c", "Split layout"],
+    ];
+    for (const [l, look] of looks) {
+      sh(root, "checkout", "-q", "-b", `inspa/opt-${l}`, base);
+      write("src/pages/Welcome.tsx", welcome(look));
+      sh(root, "commit", "-q", "-am", `option ${l}`);
+      sh(root, "checkout", "-q", "main");
+    }
+    return keepRejectedOptions(root, {
+      session: s.id,
+      name: "welcome",
+      prompt: "Calmer welcome",
+      options: looks.map(([l, look]) => ({ letter: l, direction: look, baseCommit: base, branch: `inspa/opt-${l}`, ...(l === "c" ? { why: "weak on phone" } : {}) })),
+      picked: "b",
+      why: "3 votes to 1",
+      parent: { route: "/welcome", file: "src/pages/Welcome.tsx" },
+    });
+  }
+
+  it("Make it real on loser C puts exactly C in inspa/drafts/, and its intent no longer says rejected", async () => {
+    await pickB();
+    expect(sh(root, "status", "--porcelain")).toBe("");
+    expect(existsSync(path.join(root, "inspa"))).toBe(false);
+    expect((await listExploreDrafts(root, s.id)).map((r) => [r.id, r.rejected?.pick, r.rejected?.won])).toEqual([
+      ["welcome-a", "welcome", "B"],
+      ["welcome-c", "welcome", "B"],
+    ]);
+
+    const made = await makeExploreDraftReal(s, "welcome-c");
+    expect(made).toMatchObject({ id: "welcome-c", to: "draft", name: "welcome-c", cleared: true });
+    expect(readdirSync(path.join(root, "inspa", "drafts"))).toEqual(["welcome-c"]);
+    expect(made.files).toEqual(["inspa/drafts/welcome-c/intent.md", "inspa/drafts/welcome-c/src/pages/Welcome.tsx"]);
+    expect(readFileSync(path.join(root, "inspa/drafts/welcome-c/src/pages/Welcome.tsx"), "utf8")).toContain("<h1>Split layout</h1>");
+
+    const intent = readIntent(root, "welcome-c")!;
+    expect(intent.status).toBe("draft");
+    expect(intent.takes).toEqual([{ letter: "C", summary: expect.any(String), note: "lost to welcome (B won): weak on phone; made real" }]);
+    expect(readFileSync(path.join(root, "inspa/drafts/welcome-c/intent.md"), "utf8")).not.toMatch(/rejected/i);
+
+    // A stays a Rejected explore draft; the pick's record still says why C lost.
+    expect((await rejectedOf(root, s.id, "welcome")).map((r) => r.id)).toEqual(["welcome-a"]);
+    expect((await readPickIntent(root, s.id, "welcome"))!.takes.map((t) => [t.letter, t.note])).toEqual([
+      ["A", "rejected · explore/welcome-a"],
+      ["B", "picked, 3 votes to 1"],
+      ["C", "rejected: weak on phone · explore/welcome-c"],
+    ]);
+  });
+
+  it("a hand-off of the session holds none of the losers, and they are never pushed", async () => {
+    await pickB();
+    write("src/Button.tsx", "export const Button = () => <button>Get started</button>;\n");
+    await checkpoint(s, { kind: "inspector", summary: "Button label: Get started", direct: true });
+
+    const pushes: string[][] = [];
+    let body = "";
+    const run: CommandRunner = async (cmd, args, opts) => {
+      if (cmd === "gh") {
+        if (args[0] === "--version") return { code: 0, stdout: "gh version 2.0.0", stderr: "" };
+        if (args[0] === "auth") return { code: 0, stdout: "", stderr: "Logged in" };
+        if (args[0] === "repo") return { code: 0, stdout: "WRITE\n", stderr: "" };
+        body = readFileSync(args[args.indexOf("--body-file") + 1]!, "utf8");
+        return { code: 0, stdout: "https://github.com/acme/app/pull/9\n", stderr: "" };
+      }
+      if (cmd === "git" && args[0] === "push") pushes.push(args);
+      return defaultRunner(cmd, args, opts);
+    };
+    const res = await handoffSession(s, { baseRef: "main", run, gh: true });
+    expect(res.prUrl).toBe("https://github.com/acme/app/pull/9");
+
+    // The hand-off's files are the session's own; Welcome is the app's, not a loser's.
+    expect(sh(root, "ls-tree", "-r", "--name-only", res.branch).split("\n")).toEqual([".gitignore", "src/Button.tsx", "src/pages/Welcome.tsx"]);
+    expect(sh(root, "diff", "--name-only", "main", res.branch)).toBe("src/Button.tsx");
+    expect(sh(root, "show", `${res.branch}:src/pages/Welcome.tsx`)).toBe(welcome("Welcome").trim());
+    expect(body).toContain("Get started");
+    expect(body).not.toMatch(/welcome-a|welcome-c|_picks|explore|Split layout|Stat first|rejected/i);
+    expect(pushes.length).toBeGreaterThan(0);
+    for (const args of pushes) expect(args.join(" ")).not.toContain("refs/inspa/explore");
+    expect(sh(bare, "for-each-ref", "refs/inspa/explore/")).toBe("");
+    expect(await listExploreDrafts(root, s.id)).toHaveLength(2);
+  });
+
+  it("old records without a rejected block still parse, and a bad block is refused", async () => {
+    const [old] = await threeBesideWelcome();
+    expect(old!.rejected).toBeUndefined();
+    expect(ExploreDraftRecordSchema.parse({ ...old })).toEqual(old);
+    await expect(
+      createExploreDraft(root, s.id, { intent: { asked: "x" }, files: { "A.tsx": "x" }, rejected: { pick: "", reasons: [] } }),
+    ).rejects.toThrow(/Not a rejected option/);
+    await expect(
+      createExploreDraft(root, s.id, { intent: { asked: "x" }, files: { "A.tsx": "x" }, rejected: { pick: "p", reasons: [], votes: -1 } }),
+    ).rejects.toThrow(/Not a rejected option/);
   });
 });

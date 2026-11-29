@@ -1,4 +1,4 @@
-/** Flow-level options (#232): the options that lost stay as draft takes, with intent.md. */
+/** Flow-level options (#232, #594): the options that lost stay as explore drafts, Rejected, with their reasons and metrics. */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,12 +6,13 @@ import path from "node:path";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkDraftImports } from "./draft-imports.js";
-import { readIntent } from "./draft-intent.js";
+import { parseIntent } from "./draft-intent.js";
 import { keepRejectedOptions, type FlowOption } from "./draft-options.js";
-import { draftTakes, nextTakeLetter } from "./draft-takes.js";
+import { listExploreDrafts, readExploreDraft, readPickIntent, rejectedOf } from "./explore-drafts.js";
 import * as core from "./index.js";
 
 let root: string;
+const SESSION = "s-onboarding";
 
 const SCREENS = ["src/flow/Welcome.tsx", "src/flow/Plan.tsx", "src/flow/Invite.tsx", "src/flow/Done.tsx"];
 
@@ -36,7 +37,6 @@ function screen(file: string, look: string): string {
 function option(branch: string, look: string, base = "main"): void {
   git("checkout", "-q", "-b", branch, base);
   for (const f of SCREENS) write(f, screen(f, look));
-  // Only the screens: a kept draft sits untracked in the same checkout.
   git("add", "--", ...SCREENS);
   git("commit", "-q", "-m", `option ${look}`);
   git("checkout", "-q", "main");
@@ -45,7 +45,15 @@ function option(branch: string, look: string, base = "main"): void {
 function opts(): FlowOption[] {
   const base = git("rev-parse", "main");
   return [
-    { letter: "a", direction: { name: "Stat-first", changes: ["two cards"] }, baseCommit: base, branch: "inspa/onboarding-a" },
+    {
+      letter: "a",
+      direction: { name: "Stat-first", changes: ["two cards"] },
+      baseCommit: base,
+      branch: "inspa/onboarding-a",
+      reasons: ["too busy"],
+      votes: 1,
+      metrics: { onSystem: 0.82, contrastIssues: 2, bundleDeltaKb: 3.5, lcpDeltaMs: 40 },
+    },
     { letter: "b", direction: "Big preview, one button", baseCommit: base, branch: "inspa/onboarding-b" },
     { letter: "c", direction: "Split layout", baseCommit: base, branch: "inspa/onboarding-c", why: "weak on phone" },
   ];
@@ -101,106 +109,145 @@ afterEach(() => {
 });
 
 describe("keepRejectedOptions", () => {
-  it("pick B keeps A and C, four screens each, and records the run in intent.md", async () => {
+  it("pick B keeps A and C as explore drafts with their reasons and metrics; nothing on disk changes", async () => {
     const heads = ["a", "b", "c"].map((l) => git("rev-parse", `inspa/onboarding-${l}`));
-    const res = await keepRejectedOptions(root, { name: "onboarding", prompt: "Make onboarding calmer", options: opts(), picked: "b", why: "3 votes to 1" });
+    const res = await keepRejectedOptions(root, {
+      session: SESSION,
+      name: "onboarding",
+      prompt: "Make onboarding calmer",
+      options: opts(),
+      picked: "b",
+      why: "3 votes to 1",
+      criteria: ["calm", "works on phone"],
+      parent: { route: "/welcome", file: "src/flow/Welcome.tsx" },
+    });
 
-    expect(res.dir).toBe("inspa/drafts/onboarding");
-    expect(res.takes.map((t) => [t.letter, t.verdict, t.files.length])).toEqual([["A", "rejected", 4], ["B", "picked", 0], ["C", "rejected", 4]]);
-    expect(filesUnder("inspa/drafts/onboarding/A")).toEqual(SCREENS.map((f) => `inspa/drafts/onboarding/A/${f}`).sort());
-    expect(filesUnder("inspa/drafts/onboarding/C")).toEqual(SCREENS.map((f) => `inspa/drafts/onboarding/C/${f}`).sort());
-    expect(existsSync(path.join(root, "inspa/drafts/onboarding/B"))).toBe(false);
-    expect(readFileSync(path.join(root, "inspa/drafts/onboarding/A/src/flow/Done.tsx"), "utf8")).toContain('data-look="stat-first"');
-    expect(readFileSync(path.join(root, "inspa/drafts/onboarding/C/src/flow/Done.tsx"), "utf8")).toContain('data-look="split"');
+    // AC1: the working tree, inspa/drafts/ and the index are untouched.
+    expect(git("status", "--porcelain")).toBe("");
+    expect(existsSync(path.join(root, "inspa"))).toBe(false);
+    expect(res.ref).toBe(`refs/inspa/explore/${SESSION}`);
+    expect(git("for-each-ref", "--format=%(refname)", "refs/inspa/explore/")).toBe(`refs/inspa/explore/${SESSION}`);
+    expect(res.takes.map((t) => [t.letter, t.verdict, t.explore, t.files.length])).toEqual([
+      ["A", "rejected", "onboarding-a", 4],
+      ["B", "picked", undefined, 0],
+      ["C", "rejected", "onboarding-c", 4],
+    ]);
 
-    const intent = readIntent(root, "onboarding")!;
+    const listed = await listExploreDrafts(root, SESSION);
+    expect(listed.map((r) => r.id)).toEqual(["onboarding-a", "onboarding-c"]);
+    expect(listed[0]!.rejected).toEqual({ pick: "onboarding", option: "A", won: "B", reasons: ["too busy"], votes: 1, criteria: ["calm", "works on phone"], metrics: { onSystem: 0.82, contrastIssues: 2, bundleDeltaKb: 3.5, lcpDeltaMs: 40 } });
+    expect(listed[1]!.rejected).toEqual({ pick: "onboarding", option: "C", won: "B", reasons: ["weak on phone"], criteria: ["calm", "works on phone"] });
+    expect(listed[0]).toMatchObject({ parent: { route: "/welcome", file: "src/flow/Welcome.tsx" }, intent: { asked: "Make onboarding calmer" }, fidelity: "real" });
+    expect(listed[0]!.files).toEqual([...SCREENS].sort());
+    expect((await rejectedOf(root, SESSION, "onboarding")).map((r) => r.id)).toEqual(["onboarding-a", "onboarding-c"]);
+    expect(await rejectedOf(root, SESSION, "checkout")).toEqual([]);
+    const a = (await readExploreDraft(root, SESSION, "onboarding-a"))!;
+    expect(a.files.get("src/flow/Done.tsx")!.toString("utf8")).toContain('data-look="stat-first"');
+    expect((await readExploreDraft(root, SESSION, "onboarding-c"))!.files.get("src/flow/Done.tsx")!.toString("utf8")).toContain('data-look="split"');
+
+    // AC2: the pick's intent lists A, B, C, the winner, and each loser's reason and explore id.
+    const intent = (await readPickIntent(root, SESSION, "onboarding"))!;
+    expect(res.intent).toEqual(intent);
     expect(intent.status).toBe("picked B");
     expect(intent.asked).toBe("Make onboarding calmer");
     expect(intent.takes).toEqual([
-      { letter: "A", summary: "Stat-first, two cards", note: "rejected" },
+      { letter: "A", summary: "Stat-first, two cards", note: "rejected: too busy · explore/onboarding-a" },
       { letter: "B", summary: "Big preview, one button", note: "picked, 3 votes to 1" },
-      { letter: "C", summary: "Split layout", note: "rejected: weak on phone" },
+      { letter: "C", summary: "Split layout", note: "rejected: weak on phone · explore/onboarding-c" },
     ]);
-    const text = readFileSync(path.join(root, "inspa/drafts/onboarding/intent.md"), "utf8");
-    expect(text).toContain("status: picked B\n");
+    const text = git("show", `${res.ref}:_picks/onboarding/intent.md`);
+    expect(text).toContain("status: picked B");
     expect(text).toContain('## Asked\n"Make onboarding calmer"\n');
+    expect(parseIntent(text).takes).toEqual(intent.takes);
 
     // The option branches, the session and the app's files are left alone.
     expect(["a", "b", "c"].map((l) => git("rev-parse", `inspa/onboarding-${l}`))).toEqual(heads);
     expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     expect(readFileSync(path.join(root, "src/flow/Done.tsx"), "utf8")).toContain('data-look="original"');
-    expect(git("status", "--porcelain", "--", "src")).toBe("");
   });
 
-  it("a mix of header from A and table from B keeps only C", async () => {
+  it("a mix of header from A and table from B keeps only C, the unused option", async () => {
     const res = await keepRejectedOptions(root, {
+      session: SESSION,
       name: "onboarding",
       prompt: "Make onboarding calmer",
       options: opts(),
       picked: { mixed: [{ letter: "a", section: "header" }, { letter: "B", section: "table" }] },
     });
     expect(res.takes.map((t) => [t.letter, t.verdict, t.files.length])).toEqual([["A", "picked", 0], ["B", "picked", 0], ["C", "rejected", 4]]);
-    expect(readdirSync(path.join(root, "inspa/drafts/onboarding")).sort()).toEqual(["C", "intent.md"]);
-    const intent = readIntent(root, "onboarding")!;
+    expect(git("status", "--porcelain")).toBe("");
+    const listed = await listExploreDrafts(root, SESSION);
+    expect(listed.map((r) => [r.id, r.rejected?.won])).toEqual([["onboarding-c", "header from A, table from B"]]);
+    const intent = (await readPickIntent(root, SESSION, "onboarding"))!;
     expect(intent.status).toBe("picked mix");
     expect(intent.takes).toEqual([
       { letter: "A", summary: "Stat-first, two cards", note: "picked: header from A, table from B" },
       { letter: "B", summary: "Big preview, one button", note: "picked: header from A, table from B" },
-      { letter: "C", summary: "Split layout", note: "rejected: weak on phone" },
+      { letter: "C", summary: "Split layout", note: "rejected: weak on phone · explore/onboarding-c" },
     ]);
   });
 
   it("a second call adds takes and never drops earlier ones", async () => {
-    await keepRejectedOptions(root, { name: "onboarding", prompt: "Make onboarding calmer", options: opts(), picked: "b" });
+    await keepRejectedOptions(root, { session: SESSION, name: "onboarding", prompt: "Make onboarding calmer", options: opts(), picked: "b" });
     // Three more like B, from B's result: engine letters them a, b, c again.
     const base = git("rev-parse", "inspa/onboarding-b");
     option("inspa/more-a", "preview-dense", "inspa/onboarding-b");
     option("inspa/more-b", "preview-airy", "inspa/onboarding-b");
     option("inspa/more-c", "preview-dark", "inspa/onboarding-b");
     const more: FlowOption[] = ["a", "b", "c"].map((l) => ({ letter: l, direction: `More like B, ${l}`, baseCommit: base, branch: `inspa/more-${l}` }));
-    const res = await keepRejectedOptions(root, { name: "onboarding", prompt: "Three more like B", options: more, picked: "c", why: "airy wins on phone" });
+    const res = await keepRejectedOptions(root, { session: SESSION, name: "onboarding", prompt: "Three more like B", options: more, picked: "c", why: "airy wins on phone" });
 
-    expect(res.takes.map((t) => [t.option, t.letter, t.verdict])).toEqual([["a", "D", "rejected"], ["b", "E", "rejected"], ["c", "F", "picked"]]);
-    expect(readdirSync(path.join(root, "inspa/drafts/onboarding")).sort()).toEqual(["A", "C", "D", "E", "intent.md"]);
-    expect(filesUnder("inspa/drafts/onboarding/A")).toHaveLength(4);
-    expect(filesUnder("inspa/drafts/onboarding/D")).toHaveLength(4);
-    expect(readFileSync(path.join(root, "inspa/drafts/onboarding/E/src/flow/Plan.tsx"), "utf8")).toContain('data-look="preview-airy"');
-    const intent = readIntent(root, "onboarding")!;
+    expect(res.takes.map((t) => [t.option, t.letter, t.verdict, t.explore])).toEqual([
+      ["a", "D", "rejected", "onboarding-d"],
+      ["b", "E", "rejected", "onboarding-e"],
+      ["c", "F", "picked", undefined],
+    ]);
+    expect((await listExploreDrafts(root, SESSION)).map((r) => r.id)).toEqual(["onboarding-a", "onboarding-c", "onboarding-d", "onboarding-e"]);
+    expect((await readExploreDraft(root, SESSION, "onboarding-e"))!.files.get("src/flow/Plan.tsx")!.toString("utf8")).toContain('data-look="preview-airy"');
+    const intent = (await readPickIntent(root, SESSION, "onboarding"))!;
     expect(intent.status).toBe("picked F");
     expect(intent.asked).toBe("Three more like B");
     expect(intent.takes.map((t) => [t.letter, t.note])).toEqual([
-      ["A", "rejected"],
+      ["A", "rejected: too busy · explore/onboarding-a"],
       ["B", undefined],
-      ["C", "rejected: weak on phone"],
-      ["D", "rejected"],
-      ["E", "rejected"],
+      ["C", "rejected: weak on phone · explore/onboarding-c"],
+      ["D", "rejected · explore/onboarding-d"],
+      ["E", "rejected · explore/onboarding-e"],
       ["F", "picked, airy wins on phone"],
     ]);
+    expect(git("status", "--porcelain")).toBe("");
   });
 
-  it("shares draft-takes.ts's take letters: screen takes on disk are taken even with no intent line (#138)", async () => {
-    // A screen draft with takes A.tsx B.tsx C.tsx and an intent.md that lists only B.
-    for (const l of ["A", "B", "C"]) write(`inspa/drafts/onboarding/${l}.tsx`, `export default function Take${l}() { return null; }\n`);
-    write("inspa/drafts/onboarding/intent.md", "---\ndraft: onboarding\n---\n## Takes\nB  big preview\n");
-    const res = await keepRejectedOptions(root, { name: "onboarding", prompt: "Make onboarding calmer", options: opts(), picked: "b" });
-    expect(res.takes.map((t) => [t.option, t.letter])).toEqual([["a", "D"], ["b", "E"], ["c", "F"]]);
-    expect(readdirSync(path.join(root, "inspa/drafts/onboarding")).sort()).toEqual(["A.tsx", "B.tsx", "C.tsx", "D", "F", "intent.md"]);
-    expect(draftTakes(root, "onboarding")).toEqual(["A", "B", "C", "D", "E", "F"]);
-    expect(nextTakeLetter(root, "onboarding")).toBe("G");
+  it("an option that changed nothing to keep is noted, not kept", async () => {
+    const base = git("rev-parse", "main");
+    const res = await keepRejectedOptions(root, {
+      session: SESSION,
+      name: "onboarding",
+      prompt: "x3",
+      options: [...opts().slice(0, 2), { letter: "c", direction: "Nothing", baseCommit: base, branch: "main" }],
+      picked: "b",
+    });
+    expect(res.takes[2]).toEqual({ option: "c", letter: "C", verdict: "rejected", files: [] });
+    expect((await readPickIntent(root, SESSION, "onboarding"))!.takes[2]).toEqual({ letter: "C", summary: "Nothing", note: "rejected · no changes to keep" });
+    expect((await listExploreDrafts(root, SESSION)).map((r) => r.id)).toEqual(["onboarding-a"]);
   });
 
-  it("kept files' imports resolve from their new folder and pass checkDraftImports", async () => {
-    await keepRejectedOptions(root, { name: "onboarding", prompt: "Make onboarding calmer", options: opts(), picked: "b" });
+  it("kept files' imports resolve once made real in inspa/drafts/<id>/ and pass checkDraftImports", async () => {
+    await keepRejectedOptions(root, { session: SESSION, name: "onboarding", prompt: "Make onboarding calmer", options: opts(), picked: "b" });
+    // Written as if the explore draft lived in inspa/drafts/<id>/: lay it out there, as Make it real does.
+    for (const id of ["onboarding-a", "onboarding-c"]) {
+      for (const [file, data] of (await readExploreDraft(root, SESSION, id))!.files) write(`inspa/drafts/${id}/${file}`, data.toString("utf8"));
+    }
     expect(checkDraftImports(root)).toEqual([]);
-    for (const f of [...filesUnder("inspa/drafts/onboarding/A"), ...filesUnder("inspa/drafts/onboarding/C")]) resolvedImports(f);
-    // The app's Button and tokens are the app's; the next screen of the flow is the take's own copy.
-    expect(resolvedImports("inspa/drafts/onboarding/A/src/flow/Welcome.tsx")).toEqual([
+    for (const f of [...filesUnder("inspa/drafts/onboarding-a"), ...filesUnder("inspa/drafts/onboarding-c")]) resolvedImports(f);
+    // The app's Button and tokens are the app's; the next screen of the flow is the option's own copy.
+    expect(resolvedImports("inspa/drafts/onboarding-a/src/flow/Welcome.tsx")).toEqual([
       "src/tokens.css",
       "src/components/Button.tsx",
-      "inspa/drafts/onboarding/A/src/flow/Plan.tsx",
+      "inspa/drafts/onboarding-a/src/flow/Plan.tsx",
     ]);
-    const welcome = readFileSync(path.join(root, "inspa/drafts/onboarding/A/src/flow/Welcome.tsx"), "utf8");
-    expect(welcome).toContain('from "../../../../../../src/components/Button"');
+    const welcome = readFileSync(path.join(root, "inspa/drafts/onboarding-a/src/flow/Welcome.tsx"), "utf8");
+    expect(welcome).toContain('from "../../../../../src/components/Button"');
     expect(welcome).toContain('from "./Plan"');
   });
 
@@ -221,6 +268,7 @@ describe("keepRejectedOptions", () => {
     git("checkout", "-q", "main");
     const app = path.join(root, "web");
     const res = await keepRejectedOptions(app, {
+      session: SESSION,
       name: "sub",
       prompt: "x3",
       options: [
@@ -229,25 +277,28 @@ describe("keepRejectedOptions", () => {
       ],
       picked: "b",
     });
-    expect(res.takes[0]!.files).toEqual(SCREENS.map((f) => `inspa/drafts/sub/A/${f}`).sort());
-    expect(existsSync(path.join(app, "inspa/drafts/sub/A/src/flow/Plan.tsx"))).toBe(true);
-    expect(readIntent(app, "sub")!.takes[0]).toEqual({ letter: "A", summary: "option A", note: "rejected" });
+    expect(res.takes[0]!.files).toEqual([...SCREENS].sort());
+    expect((await readExploreDraft(app, SESSION, "sub-a"))!.files.get("src/flow/Plan.tsx")!.toString("utf8")).toContain('data-look="sub"');
+    expect((await readPickIntent(app, SESSION, "sub"))!.takes[0]).toEqual({ letter: "A", summary: "option A", note: "rejected · explore/sub-a" });
+    expect(git("status", "--porcelain")).toBe("");
   });
 
   it("refuses bad input and writes nothing when a branch is missing", async () => {
-    await expect(keepRejectedOptions(root, { name: "Bad Name", prompt: "x", options: opts(), picked: "b" })).rejects.toThrow(/Not a draft name/);
-    await expect(keepRejectedOptions(root, { name: "onboarding", prompt: "x", options: opts(), picked: "d" })).rejects.toThrow(/not one of the options/);
-    await expect(
-      keepRejectedOptions(root, { name: "onboarding", prompt: "x", options: opts(), picked: { mixed: [{ letter: "z", section: "header" }] } }),
-    ).rejects.toThrow(/not one of the options/);
-    await expect(keepRejectedOptions(root, { name: "onboarding", prompt: "x", options: [...opts(), { ...opts()[0]! }], picked: "b" })).rejects.toThrow(/share a letter/);
+    const base = { session: SESSION, prompt: "x", options: opts() };
+    await expect(keepRejectedOptions(root, { ...base, session: "bad session", name: "onboarding", picked: "b" })).rejects.toThrow(/Not a session/);
+    await expect(keepRejectedOptions(root, { ...base, name: "Bad Name", picked: "b" })).rejects.toThrow(/Not a draft name/);
+    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", picked: "d" })).rejects.toThrow(/not one of the options/);
+    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", picked: { mixed: [{ letter: "z", section: "header" }] } })).rejects.toThrow(/not one of the options/);
+    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", options: [...opts(), { ...opts()[0]! }], picked: "b" })).rejects.toThrow(/share a letter/);
+    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", options: opts().map((o) => ({ ...o, reasons: ["two\nlines"] })), picked: "b" })).rejects.toThrow(/one line/);
     const broken = opts().map((o) => (o.letter === "c" ? { ...o, branch: "inspa/gone" } : o));
-    await expect(keepRejectedOptions(root, { name: "onboarding", prompt: "x", options: broken, picked: "b" })).rejects.toThrow(/No such branch/);
+    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", options: broken, picked: "b" })).rejects.toThrow(/No such branch/);
     expect(existsSync(path.join(root, "inspa"))).toBe(false);
+    expect(git("for-each-ref", "refs/inspa/explore/")).toBe("");
   });
 
   it("is public from @inspa/core", () => {
-    expect(typeof (core as Record<string, unknown>).keepRejectedOptions).toBe("function");
+    for (const f of ["keepRejectedOptions", "rejectedOf", "readPickIntent", "writePickIntent"]) expect(typeof (core as Record<string, unknown>)[f]).toBe("function");
     expect((core as Record<string, unknown>).PICKED_MIX).toBe("picked mix");
   });
 });
