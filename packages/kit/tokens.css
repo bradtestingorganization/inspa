@@ -24,6 +24,9 @@
   --fill: #f0eee7;
   --fill-hover: #e8e5dc;
   --fill-on: #dedad0;
+  /* The floating ground (#297): menus, selects, popovers, dialogs and the paper toast. Paper in light; in dark one
+     step lighter than the panel under it (DS-Dark › Depth without shadows: "Lighter is closer"). */
+  --float: var(--paper);
   /* Ink */
   --ink: #1c1b18;
   --ink-2: #4a4740;
@@ -185,6 +188,9 @@
     /* Lighter is closer: the canvas is darkest, panels one step up, menus one more; a light app frame is the
        brightest thing on screen. */
     --canvas: #141311;
+    /* Menus, popovers and dialogs one step above the panel (#297): --raised, the doc's next step. Ink 13.1:1, ink-2
+       9.0:1 and muted 5.5:1 on it, so DS-Dark's 5:1 holds. */
+    --float: var(--raised);
     --line: #36342f;
     --line-strong: #4a4740;
     --fill: #2d2b27;

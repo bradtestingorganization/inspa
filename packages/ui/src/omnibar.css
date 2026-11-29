@@ -7,6 +7,14 @@
 .ip-omni-chip { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; max-width: 100%; min-height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-xs); color: var(--ink-2); background: var(--fill); border: 0; border-radius: var(--r-2); cursor: pointer; }
 .ip-omni-chip:last-of-type { font-weight: 600; color: var(--ink); }
 .ip-omni-chip:hover:not(:disabled) { background: var(--fill-hover); }
+/* Dark (#297): the omnibar menu (.ip-palette.ip-omni) sits on --float, which --fill barely clears (1.05:1); its chips
+   take one step more, --fill-hover (1.18:1, light's --fill on --paper is 1.11:1), and --fill-on on hover. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ip-palette .ip-omni-chip { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .ip-palette .ip-omni-chip:hover:not(:disabled) { background: var(--fill-on); }
+}
+:root[data-theme="dark"] .ip-palette .ip-omni-chip { background: var(--fill-hover); }
+:root[data-theme="dark"] .ip-palette .ip-omni-chip:hover:not(:disabled) { background: var(--fill-on); }
 .ip-omni-chip:disabled { opacity: 1; cursor: default; }
 .ip-omni-chip:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-omni-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

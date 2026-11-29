@@ -278,6 +278,7 @@
   --ip-present-stage: #000000;
   --paper: #211f1c;
   --raised: #292724;
+  --float: var(--raised);
   --canvas: #141311;
   --line: #36342f;
   --line-strong: #4a4740;
