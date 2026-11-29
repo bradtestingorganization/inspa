@@ -169,10 +169,7 @@ describe("DraftShotQueue", () => {
     expect(inner.calls).toHaveLength(0); // nothing waited for
     await queue.idle();
     expect(most).toBe(1);
-    expect(order.map((f) => path.relative(root, f))).toEqual([
-      path.join("inspa/drafts/one/shots/A.png"),
-      path.join("inspa/drafts/two/shots/A.png"),
-    ]);
+    expect(order.map((f) => path.relative(root, f))).toEqual([path.join("inspa/drafts/one/shots/A.png"), path.join("inspa/drafts/two/shots/A.png")]);
     expect(results.map(([n]) => n)).toEqual(["one", "two"]);
   });
 

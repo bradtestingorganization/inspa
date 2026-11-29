@@ -137,7 +137,12 @@ export function pickTake(root: string, name: string, letter: string, reasons: Dr
   }
   const listed = new Set(readIntent(root, name)?.takes.map((t) => t.letter) ?? []);
   const unlisted = onDisk.filter((l) => !listed.has(l));
-  if (unlisted.length > 0) recordDraftTakes(root, name, unlisted.map((l) => ({ letter: l, summary: "" })));
+  if (unlisted.length > 0)
+    recordDraftTakes(
+      root,
+      name,
+      unlisted.map((l) => ({ letter: l, summary: "" })),
+    );
   return recordDraftPick(root, name, letter, reasons);
 }
 
