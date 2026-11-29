@@ -59,7 +59,8 @@ describe("@inspa/kit rail and panels (#461)", () => {
 
   it("PN-2 panel frame: 264 px held to 220 to 400, a column that lets its list scroll, a col-resize edge", () => {
     const p = rule(".v-pan");
-    expect(decl(p, "width")).toBe("clamp(220px, var(--v-pan-w, 264px), 400px)");
+    expect(decl(p, "width")).toBe("clamp(220px, var(--v-pan-w, var(--v-pan-base)), 400px)");
+    expect(decl(p, "--v-pan-base")).toBe("264px");
     expect(decl(p, "box-sizing")).toBe("border-box");
     expect(decl(p, "flex-direction")).toBe("column");
     expect(decl(p, "flex")).toBe("none");
@@ -226,7 +227,7 @@ describe("@inspa/kit rail and panels (#461)", () => {
     // --v-c (a token swatch's colour, the user's value) too (#522). --measure is the canvas kit's measurement pink,
     // the same in both themes by design (tokens.css "Canvas kit"; SAME_IN_BOTH in css.ts): the spacing bar is that
     // measurement, so it has no dark value to need.
-    expect(tokenProblems(css, ["--v-pan-w", "--v-depth", "--v-w", "--v-c"])).toEqual([]);
+    expect(tokenProblems(css, ["--v-pan-w", "--v-pan-base", "--v-depth", "--v-w", "--v-c"])).toEqual([]);
     expect(light).toMatch(/--measure:\s*#e2366f;/);
     expect(dark).not.toMatch(/--measure:/);
     expect(eDark).not.toMatch(/--measure:/);

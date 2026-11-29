@@ -4,7 +4,13 @@
  * ("inspector pieces", E00). "The scope chip says what an edit writes to; 'Used on' is the blast radius."
  *
  * v2 (E09; #419), the parts the new shell uses:
- *   .v-insp         IN-1 the frame: 296 px (280 to 420 by dragging), 12 px radius, paper, sh-2, a column, clipped
+ *   .v-insp         IN-1 the frame: 296 px (280 to 420 by dragging), 12 px radius, paper, sh-2, a column, clipped.
+ *                   Its width is --v-insp-w (the editor sets it inline only after a drag), else --v-insp-base: 296 px
+ *                   at 1440 and up, 280 px below 1440 (E14 SY-5). The breakpoint is a width media query on the window,
+ *                   the same one rail.css uses for the panel: the kit sheets load in the editor's window, so the query
+ *                   reads the real window and the editor sets no class. Below 1280 the editor shows one side panel at
+ *                   a time (opening the inspector closes the rail panel); that is behaviour, not a width, so it is not
+ *                   here.
  *   .v-ih           IN-2 the header: .t the title row (kind icon, .n the name, then the scope chip), .src the file and
  *                   line in mono (an <a> or <button> opens it in the editor app)
  *   .v-scope        IN-3 the scope chip: a 22 px mono pill on the selection tint ("md · light"); a <button> opens the
@@ -87,7 +93,8 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 296px;
+  --v-insp-base: 296px;
+  width: var(--v-insp-w, var(--v-insp-base));
   min-width: 280px;
   max-width: 420px;
   min-height: 0;
@@ -192,6 +199,10 @@ button.v-scope:is(:hover, [aria-expanded="true"], [data-popup-open]) { box-shado
   line-height: var(--lh-small);
 }
 .v-sh .n { margin-left: auto; color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+/* E14 SY-5: 1280 to 1439 (and the 1024 to 1279 band under it) draws the inspector at 280 px */
+@media (max-width: 1439px) {
+  .v-insp { --v-insp-base: 280px; }
+}
 /* A header that folds its section: the same line, a 29 px hit target drawn into the gaps around it (SY-2: 28 in panels) */
 button.v-sh {
   box-sizing: border-box;

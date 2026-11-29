@@ -10,7 +10,12 @@
  *   .v-railcol      the 40 px rail: 32 px .v-ib buttons, 2 px apart, 4 px inset. Screens, Layers, Library, Checks,
  *                   Comments (and Decisions, ⌘6). The open one is filled: .v-ib--on or aria-expanded="true" (shell.css).
  *                   Counts are a .v-count on the button: .v-count--ink for Checks, plain (--note) for Comments
- *   .v-pan          the panel frame (PN-2): 264 px (--v-pan-w, held to 220 to 400), a hairline from the rail
+ *   .v-pan          the panel frame (PN-2): 264 px (--v-pan-w, held to 220 to 400), a hairline from the rail.
+ *                   Its width when nobody has dragged it is --v-pan-base: 264 px at 1440 and up, 248 px below 1440
+ *                   (E14 SY-5). The breakpoint is a width media query on the window, not a class the editor sets: the kit
+ *                   sheets load in the editor's own window, so the query reads the real window and the editor has
+ *                   nothing to keep in sync; the inspector (inspector.css) uses the same query, so one value per
+ *                   surface changes. The editor sets --v-pan-w inline only after a drag, which then wins at every size.
  *     .v-pan-edge     its drag edge: 6 px on the right, col-resize; role="separator" so arrows resize it too
  *   .v-ph           the 40 px header: b the title, .n a mono count or scope, then 26 px .v-ib buttons
  *   .v-search       the 30 px search field: a 13 px glyph, an <input>, then a kbd hint
@@ -64,7 +69,7 @@
  *     <div class="v-railcol" role="toolbar" aria-orientation="vertical">
  *       <button class="v-ib" aria-expanded="true" aria-controls="p" aria-label="Screens (⌘1)">…</button> …
  *       <button class="v-ib" aria-label="Checks, 4 issues">…<span class="v-count v-count--ink">4</span></button></div>
- *     <section class="v-pan" id="p" aria-label="Screens" style="--v-pan-w: 264px">
+ *     <section class="v-pan" id="p" aria-label="Screens">   (style="--v-pan-w: 300px" once dragged)
  *       <header class="v-ph"><b>Screens</b><span class="n">12</span></header>
  *       <label class="v-search"><svg …/><input placeholder="Find a screen"><kbd>⌘P</kbd></label>
  *       <div class="v-filters"><button class="v-filter" aria-pressed="true">All</button> …</div>
@@ -135,9 +140,14 @@
   display: flex;
   flex-direction: column;
   flex: none;
-  width: clamp(220px, var(--v-pan-w, 264px), 400px);
+  --v-pan-base: 264px;
+  width: clamp(220px, var(--v-pan-w, var(--v-pan-base)), 400px);
   min-width: 0;
   min-height: 0;
+}
+/* E14 SY-5: 1280 to 1439 (and the 1024 to 1279 band under it) draws the panel at 248 px */
+@media (max-width: 1439px) {
+  .v-pan { --v-pan-base: 248px; }
 }
 .v-pan[hidden] { display: none; }
 .v-pan-edge {
