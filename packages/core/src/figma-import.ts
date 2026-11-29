@@ -1,0 +1,289 @@
+/**
+ * Figma on-ramp, frames (#557, was #450; master doc › Product features › Explore without Figma, FR-20, P1-1):
+ * a pasted Figma frame link comes in as a lo-fi explore draft built from the repo's components.
+ *
+ * One way in, permanently (Decisions › Figma, 29 Nov): this module only ever sends `GET` requests to Figma's REST
+ * API, with the user's own token. There is no export, no sync and no write of any kind to Figma.
+ *
+ * - {@link fetchFigmaFrame} reads one frame (`GET /v1/files/:key/nodes?ids=…`) and, when asked, its rendered image
+ *   (`GET /v1/images/:key`), which lands beside the draft as `reference.png`.
+ * - {@link mapFigmaFrame} maps layers to the repo's components: a Code Connect mapping first (by component key or
+ *   node id), else the nearest repo component by name (the instance's main component, its component set, then the
+ *   layer's own name). Layers that map to nothing become plain markup and are listed, never guessed silently.
+ * - {@link importFigmaFrame} keeps the result as an explore draft (`createExploreDraft`), so nothing reaches the
+ *   working tree, the branch or a hand-off until Make it real.
+ *
+ * `fetch` is a parameter so tests never call Figma.
+ */
+import type { ExploreDraftRecord, ExploreParent, FigmaReference } from "@inspa/protocol";
+import { discoverComponents, loadConfig, type DesignSystemComponent } from "./context.js";
+import { createExploreDraft } from "./explore-drafts.js";
+import { parseFigmaUrl } from "./figma.js";
+
+export const FIGMA_API = "https://api.figma.com";
+
+/** The subset of Figma's REST node shape the on-ramp reads. */
+export interface FigmaNode {
+  id: string;
+  name: string;
+  type: string;
+  children?: FigmaNode[];
+  /** INSTANCE only: the main component's node id (a key of the response's `components`). */
+  componentId?: string;
+  /** TEXT only. */
+  characters?: string;
+  layoutMode?: "NONE" | "HORIZONTAL" | "VERTICAL";
+  itemSpacing?: number;
+}
+
+interface FigmaComponentMeta {
+  key?: string;
+  name?: string;
+  componentSetId?: string;
+}
+
+/** `GET /v1/files/:key/nodes` (one entry of `nodes`). */
+export interface FigmaNodesEntry {
+  document: FigmaNode;
+  components?: Record<string, FigmaComponentMeta>;
+  componentSets?: Record<string, { key?: string; name?: string }>;
+}
+
+export interface FigmaFrame {
+  ref: FigmaReference;
+  entry: FigmaNodesEntry;
+  /** The frame rendered as PNG, when it was asked for and Figma gave one. */
+  image?: Uint8Array;
+}
+
+export type FigmaFetch = (url: string, init: { method: "GET"; headers: Record<string, string> }) => Promise<{
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}>;
+
+export type FigmaImportErrorCode = "bad-link" | "no-token" | "figma" | "not-found";
+
+/** A Figma import that can't be done. The message is written for the designer. */
+export class FigmaImportError extends Error {
+  constructor(
+    readonly code: FigmaImportErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "FigmaImportError";
+  }
+}
+
+export interface FigmaReadOptions {
+  /** The user's own Figma token (Settings › Connections). Sent only to api.figma.com. */
+  token: string;
+  /** Defaults to the global `fetch`. Tests pass a fake. */
+  fetch?: FigmaFetch;
+  /** Also read the frame as a PNG for the reference image. */
+  image?: boolean;
+}
+
+/** Only GETs, only with the token header. The one door to Figma. */
+async function figmaGet(fetchFn: FigmaFetch, url: string, token: string, what: string) {
+  const res = await fetchFn(url, { method: "GET", headers: { "X-Figma-Token": token } });
+  if (res.status === 403 || res.status === 401) throw new FigmaImportError("figma", `Figma refused the token reading ${what}: check it in Settings › Connections`);
+  if (res.status === 404) throw new FigmaImportError("not-found", `Figma has no ${what} at that link`);
+  if (!res.ok) throw new FigmaImportError("figma", `Figma answered ${res.status} reading ${what}`);
+  return res;
+}
+
+/** Read one frame from a figma.com link through Figma's REST API. Read-only. */
+export async function fetchFigmaFrame(link: string | FigmaReference, opts: FigmaReadOptions): Promise<FigmaFrame> {
+  const ref = typeof link === "string" ? parseFigmaUrl(link) : link;
+  if (!ref) throw new FigmaImportError("bad-link", "That isn't a Figma design link");
+  if (!ref.nodeId) throw new FigmaImportError("bad-link", "Pick a frame in Figma and copy its link (it needs a node-id)");
+  const token = String(opts.token ?? "").trim();
+  if (!token) throw new FigmaImportError("no-token", "Add your Figma token in Settings › Connections first");
+  const fetchFn = opts.fetch ?? (globalThis.fetch as unknown as FigmaFetch);
+  const key = encodeURIComponent(ref.fileKey);
+  const ids = encodeURIComponent(ref.nodeId);
+  const res = await figmaGet(fetchFn, `${FIGMA_API}/v1/files/${key}/nodes?ids=${ids}`, token, "that frame");
+  const body = (await res.json()) as { nodes?: Record<string, FigmaNodesEntry | null> };
+  const entry = body.nodes?.[ref.nodeId];
+  if (!entry?.document) throw new FigmaImportError("not-found", "Figma has no frame at that link");
+  const frame: FigmaFrame = { ref, entry };
+  if (opts.image) {
+    const img = await figmaGet(fetchFn, `${FIGMA_API}/v1/images/${key}?ids=${ids}&format=png&scale=1`, token, "the frame's image");
+    const url = ((await img.json()) as { images?: Record<string, string | null> }).images?.[ref.nodeId];
+    // The rendered image is served from Figma's image host; still a GET, still read-only.
+    if (url && /^https:\/\//.test(url)) {
+      const bytes = await fetchFn(url, { method: "GET", headers: {} });
+      if (bytes.ok) frame.image = new Uint8Array(await bytes.arrayBuffer());
+    }
+  }
+  return frame;
+}
+
+// ---- mapping -----------------------------------------------------------
+
+export interface FigmaLayerRef {
+  id: string;
+  name: string;
+  type: string;
+}
+
+export interface FigmaMappedLayer extends FigmaLayerRef {
+  component: string;
+  file: string;
+  via: "code-connect" | "component" | "component-set" | "layer-name";
+}
+
+export interface FigmaMapping {
+  mapped: FigmaMappedLayer[];
+  /** Layers that became plain markup. Always listed. */
+  unmapped: FigmaLayerRef[];
+  /** mapped / (mapped + unmapped); 1 for a frame with nothing to map. */
+  score: number;
+}
+
+/** Figma component id, component key or node id → repo component name. */
+export type CodeConnectMap = Readonly<Record<string, string>>;
+
+const CONTAINERS = new Set(["FRAME", "GROUP", "SECTION", "COMPONENT", "COMPONENT_SET"]);
+
+/** "Button/Primary", "Type=Primary, Size=L", "  card " → a lookup key ("button", "type", "card"). */
+export function figmaNameKey(name: string): string {
+  const head = name.split("/")[0]!.split(/[=,]/)[0]!;
+  return head.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Which layers count, and what each maps to. A layer counts when it is an INSTANCE (its children are the
+ * component's own and are not walked), a leaf that isn't text (rectangles, vectors, images), or a container whose
+ * name is a repo component. Text is content and plain containers are structure: neither counts, so the score says
+ * how much of the frame's parts are the repo's components.
+ */
+export function mapFigmaFrame(entry: FigmaNodesEntry, components: readonly DesignSystemComponent[], codeConnect: CodeConnectMap = {}): FigmaMapping {
+  const byKey = new Map<string, DesignSystemComponent>();
+  for (const c of components) if (!byKey.has(figmaNameKey(c.name))) byKey.set(figmaNameKey(c.name), c);
+  const byName = new Map(components.map((c) => [c.name, c]));
+  const mapped: FigmaMappedLayer[] = [];
+  const unmapped: FigmaLayerRef[] = [];
+
+  const resolve = (node: FigmaNode): Omit<FigmaMappedLayer, keyof FigmaLayerRef> | null => {
+    const meta = node.componentId ? entry.components?.[node.componentId] : undefined;
+    for (const k of [node.componentId, meta?.key, node.id]) {
+      const c = k ? byName.get(codeConnect[k] ?? "") : undefined;
+      if (c) return { component: c.name, file: c.file, via: "code-connect" };
+    }
+    const set = meta?.componentSetId ? entry.componentSets?.[meta.componentSetId]?.name : undefined;
+    const tries: Array<[string | undefined, FigmaMappedLayer["via"]]> = [
+      [meta?.name, "component"],
+      [set, "component-set"],
+      [node.name, "layer-name"],
+    ];
+    for (const [name, via] of tries) {
+      const c = name ? byKey.get(figmaNameKey(name)) : undefined;
+      if (c) return { component: c.name, file: c.file, via };
+    }
+    return null;
+  };
+
+  const walk = (node: FigmaNode, top: boolean) => {
+    const layer = { id: node.id, name: node.name, type: node.type };
+    if (node.type === "TEXT") return;
+    const isInstance = node.type === "INSTANCE";
+    const isContainer = CONTAINERS.has(node.type) && !isInstance;
+    const hit = top ? null : resolve(node);
+    if (isInstance || (!isContainer && !node.children?.length) || hit) {
+      if (hit) mapped.push({ ...layer, ...hit });
+      else unmapped.push(layer);
+      if (isInstance || hit) return;
+    }
+    for (const child of node.children ?? []) walk(child, false);
+  };
+  walk(entry.document, true);
+  const total = mapped.length + unmapped.length;
+  return { mapped, unmapped, score: total ? mapped.length / total : 1 };
+}
+
+// ---- the draft's code ---------------------------------------------------
+
+const jsxText = (s: string) => s.replace(/[{}<>&]/g, (c) => `{${JSON.stringify(c)}}`);
+const jsxComment = (s: string) => s.replace(/\*\//g, "* /");
+
+/** Where a repo file is from `inspa/drafts/<id>/A.tsx`, without its extension. */
+function importPath(file: string): string {
+  return `../../../${file.replace(/\.[jt]sx?$/, "")}`;
+}
+
+/** The lo-fi take: mapped layers as the repo's components, the rest as plain flex markup, each one named. */
+export function figmaFrameToTsx(entry: FigmaNodesEntry, mapping: FigmaMapping): string {
+  const hits = new Map(mapping.mapped.map((m) => [m.id, m]));
+  const misses = new Set(mapping.unmapped.map((m) => m.id));
+  const imports = new Map<string, string>();
+  for (const m of mapping.mapped) imports.set(m.component, m.file);
+
+  const render = (node: FigmaNode, depth: number): string => {
+    const pad = "  ".repeat(depth);
+    const hit = hits.get(node.id);
+    if (hit) return `${pad}<${hit.component} />`;
+    if (node.type === "TEXT") return `${pad}<p>${jsxText(node.characters ?? node.name)}</p>`;
+    if (misses.has(node.id)) return `${pad}{/* Figma layer not mapped to a component: ${jsxComment(node.name)} (${node.type}) */}\n${pad}<div data-figma-layer=${JSON.stringify(node.name)} />`;
+    const dir = node.layoutMode === "HORIZONTAL" ? "row" : "column";
+    const gap = typeof node.itemSpacing === "number" && node.itemSpacing > 0 ? `, gap: ${Math.round(node.itemSpacing)}` : "";
+    const kids = (node.children ?? []).map((c) => render(c, depth + 1)).join("\n");
+    const open = `${pad}<div data-figma-layer=${JSON.stringify(node.name)} style={{ display: "flex", flexDirection: "${dir}"${gap} }}>`;
+    return kids ? `${open}\n${kids}\n${pad}</div>` : `${open}</div>`;
+  };
+
+  const head = [...imports]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, file]) => `import { ${name} } from ${JSON.stringify(importPath(file))};`)
+    .join("\n");
+  const body = render(entry.document, 2);
+  return `${head ? `${head}\n\n` : ""}/** Brought in from Figma: ${jsxComment(entry.document.name)}. A lo-fi explore draft; nothing is in the code until Make it real. */\nexport default function FigmaFrame() {\n  return (\n${body}\n  );\n}\n`;
+}
+
+// ---- landing ------------------------------------------------------------
+
+export interface FigmaImportOptions extends FigmaReadOptions {
+  /** The screen the draft sits beside, if any. */
+  parent?: ExploreParent | null;
+  /** Who brought it in, for the intent record. */
+  by?: string;
+  /** Code Connect mappings, when the file has them. */
+  codeConnect?: CodeConnectMap;
+}
+
+export interface FigmaImportResult {
+  draft: ExploreDraftRecord;
+  mapping: FigmaMapping;
+}
+
+/**
+ * Bring a Figma frame in as a lo-fi explore draft: `A.tsx` built from the repo's components, `figma.json` (the
+ * mapping, with every unmapped layer listed) and `reference.png` (the original frame) when Figma rendered one.
+ * Nothing on disk changes and nothing is written to Figma.
+ */
+export async function importFigmaFrame(root: string, sessionId: string, link: string | FigmaReference, opts: FigmaImportOptions): Promise<FigmaImportResult> {
+  const frame = await fetchFigmaFrame(link, { ...opts, image: opts.image ?? true });
+  let components: DesignSystemComponent[] = [];
+  try {
+    components = discoverComponents(root, loadConfig(root));
+  } catch {
+    // No inventory: every layer comes in as plain markup, and is listed.
+  }
+  const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect);
+  const files: Record<string, string | Uint8Array> = {
+    "A.tsx": figmaFrameToTsx(frame.entry, mapping),
+    "figma.json": `${JSON.stringify({ source: frame.ref.url, frame: frame.entry.document.name, ...mapping }, null, 2)}\n`,
+  };
+  if (frame.image) files["reference.png"] = frame.image;
+  const name = frame.entry.document.name;
+  const draft = await createExploreDraft(root, sessionId, {
+    name,
+    parent: opts.parent ?? null,
+    intent: { asked: `Bring in the Figma frame "${name}"`, ...(opts.by ? { by: opts.by } : {}), references: [frame.ref.url] },
+    fidelity: "lo-fi",
+    files,
+  });
+  return { draft, mapping };
+}

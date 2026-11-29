@@ -81,6 +81,7 @@ export * from "./edit/unwrap.js";
 export * from "./edit/wrap.js";
 export * from "./explore-drafts.js";
 export * from "./figma.js";
+export * from "./figma-import.js";
 export * from "./fixtures.js";
 export * from "./fonts.js";
 export * from "./frame-states.js";
