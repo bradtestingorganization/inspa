@@ -169,6 +169,24 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+for (const theme of ["light", "dark"] as const) {
+  test(`the agent picker and the + menu; Connect another agent opens Settings › Connections (${theme})`, async ({ page }, info) => {
+    await open(page, theme);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByTestId("composer-plus").click();
+    const plus = page.getByTestId("composer-plus-menu");
+    await expect(plus.getByTestId("composer-plus-context")).toContainText("Add context from the project");
+    await expect(plus.getByTestId("composer-plus-connect-mcp")).toContainText("Connect an MCP tool…");
+    await page.screenshot({ path: info.outputPath(`composer-plus-menu-${theme}.png`) });
+    await page.getByTestId("composer-agent").click();
+    const menu = page.getByTestId("composer-agent-menu");
+    await expect(menu.locator('[role="menuitemradio"]')).toHaveText([/Claude Code/, /Codex/, /Cursor/, /All three/]);
+    await page.screenshot({ path: info.outputPath(`composer-agent-menu-${theme}.png`) });
+    await menu.getByTestId("composer-agent-connect").click();
+    await expect(page.getByTestId("editor-settings-connections")).toBeVisible();
+  });
+}
+
 test("Esc leaves with the draft kept, Esc again clears it", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");

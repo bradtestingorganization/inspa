@@ -19,7 +19,7 @@ import { flyTarget } from "../panels/geometry.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { EditorCommands } from "../stores.js";
 import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
-import { createComposerStore, PERMISSION_LABEL, type ComposerStore, type PermissionMode } from "./store.js";
+import { createComposerStore, PERMISSION_LABEL, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
@@ -159,7 +159,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const isHidden = useCallback(() => view.getState().chromeHidden || view.getState().sheet !== null, [view]);
   useComposerKeys(store, focus, isHidden);
   usePlacement(wrapRef, setLeft, setRight);
-  useAnchor(wrapRef, hidden);
+  useAnchor(wrapRef, hidden, left, right);
   useSecondEscape(store, inputRef, leftAt);
 
   const fly = useCallback(
@@ -184,7 +184,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       try {
         // Several targets: one run each, sent in turn until the server-side queue (#556) lands.
         const mentions = st.mentions;
-      for (const target of to) await commands.prompt({ text, target, mode: st.mode, x3: x3 || st.x3, agent: st.agent, mentions });
+        for (const target of to) await commands.prompt({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st), mentions });
       } finally {
         setBusy((n) => n - 1);
         store.getState().afterRun();
@@ -241,6 +241,12 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.length, next.length));
   }, [store]);
 
+  // Settings › Connections (Decisions 29 Nov, Settings and agents): the host's command, else the editor's own sheet.
+  const openConnections = useCallback(() => {
+    if (commands.connections) commands.connections();
+    else view.getState().openSheet("settings", "connections");
+  }, [commands, view]);
+
   const closeThen = (fn: () => void) => () => {
     store.getState().setMenu(null);
     fn();
@@ -250,7 +256,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   if (commands.attach) plusItems.push({ id: "attach", label: "Attach file or image", key: "⌘U", run: closeThen(() => commands.attach!()) });
   plusItems.push({ id: "context", label: "Add context from the project", key: "@", run: openMention });
   if (commands.pasteReference) plusItems.push({ id: "paste", label: "Paste a reference", key: "⌘⇧V", run: closeThen(() => commands.pasteReference!()) });
-  if (commands.screenshot && targets.length) plusItems.push({ id: "screenshot", label: "Take a screenshot of the selection", run: closeThen(() => commands.screenshot!()) });
+  if (commands.screenshot && targets.length)
+    plusItems.push({ id: "screenshot", label: "Take a screenshot of the selection", run: closeThen(() => commands.screenshot!()) });
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -382,26 +389,56 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   if (hidden) return null;
   const open = s.open;
   const hasText = s.text.trim().length > 0;
-  const agent = s.agent === "claude" && commands.agentName ? commands.agentName : agentName(s.agent);
+  const runsWith = promptAgent(s);
+  const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
   const toggleMenu = (m: "plus" | "agent") => store.getState().setMenu(menu === m ? null : m);
+  // No agent connected: the picker lists every agent as not connected; each opens Connections (CM-8, "none").
+  const connected = canPrompt ? (commands.connectedAgents ?? null) : [];
+  const plusButton = (
+    <button
+      type="button"
+      className={`v-cib${menu === "plus" ? " v-cib--on" : ""}`}
+      aria-label="Add"
+      aria-expanded={menu === "plus"}
+      data-testid="composer-plus"
+      title="Attach, add context or a reference"
+      onClick={() => toggleMenu("plus")}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+  const agentButton = (
+    <button
+      type="button"
+      className={`v-mod v-mod--agent${menu === "agent" ? " v-mod--open" : ""}`}
+      aria-expanded={menu === "agent"}
+      aria-haspopup="menu"
+      data-testid="composer-agent"
+      data-agent={runsWith}
+      title="Which agent runs it"
+      onClick={() => toggleMenu("agent")}
+    >
+      <b>{canPrompt ? agent : "No agent"}</b>
+    </button>
+  );
 
   return (
     <div className="ed-compwrap" ref={wrapRef} style={{ left, right }} data-testid="composer-wrap" onBlur={onBlur} {...dropProps}>
       {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
-      {open && menu === "plus" && (
-        <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={commands.connections ? closeThen(() => commands.connections!()) : undefined} />
-      )}
+      {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
       {open && menu === "agent" && (
         <AgentMenu
-          agent={s.agent}
-          connected={commands.connectedAgents ?? null}
+          agent={canPrompt ? s.agent : ""}
+          connected={connected}
           spend={commands.agentSpend}
           onPick={(id) => {
             store.getState().setAgent(id);
             store.getState().setMenu(null);
             inputRef.current?.focus();
           }}
-          onConnect={commands.connections ? closeThen(() => commands.connections!()) : undefined}
+          onConnect={closeThen(openConnections)}
         />
       )}
       {open && rows.length > 0 && (
@@ -470,30 +507,18 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
           </div>
           {open && !canPrompt && (
             <div className="v-cctl ed-noagent" data-testid="composer-noagent">
+              {plusButton}
+              {agentButton}
               <span className="v-chint">Commands and search work. To prompt, connect an agent.</span>
               <span className="v-csp" />
-              {commands.connections && (
-                <button type="button" className="v-mod v-mod--agent" onClick={() => commands.connections!()}>
-                  <b>Sign in to Claude</b>
-                </button>
-              )}
+              <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openConnections}>
+                <b>Sign in to Claude</b>
+              </button>
             </div>
           )}
           {open && canPrompt && (
             <div className="v-cctl" data-testid="composer-controls">
-              <button
-                type="button"
-                className={`v-cib${menu === "plus" ? " v-cib--on" : ""}`}
-                aria-label="Add"
-                aria-expanded={menu === "plus"}
-                data-testid="composer-plus"
-                title="Attach, add context or a reference"
-                onClick={() => toggleMenu("plus")}
-              >
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </button>
+              {plusButton}
               <button
                 type="button"
                 className={`v-mod${s.mode === "auto" ? " v-mod--auto" : ""}`}
@@ -504,18 +529,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               >
                 {PERMISSION_LABEL[s.mode]}
               </button>
-              <button
-                type="button"
-                className={`v-mod v-mod--agent${menu === "agent" ? " v-mod--open" : ""}`}
-                aria-expanded={menu === "agent"}
-                aria-haspopup="menu"
-                data-testid="composer-agent"
-                data-agent={s.agent}
-                title="Which agent runs it"
-                onClick={() => toggleMenu("agent")}
-              >
-                <b>{agent}</b>
-              </button>
+              {agentButton}
               <button
                 type="button"
                 className={`v-mod${s.x3 ? " v-mod--on" : ""}`}
@@ -643,7 +657,7 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
 }
 
 /** CM-1: publishes the capsule's rect for the runs pill (RN-1, `useComposerAnchor()`). */
-function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean) {
+function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean, left: number, right: number) {
   useLayoutEffect(() => {
     const comp = ref.current?.querySelector<HTMLElement>(".ed-comp");
     const host = ref.current?.parentElement;
@@ -663,7 +677,8 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean)
       window.removeEventListener("resize", write);
       setComposerRect(null);
     };
-  }, [ref, hidden]);
+    // A panel opening moves the capsule without resizing it, so its placement re-runs this too.
+  }, [ref, hidden, left, right]);
 }
 
 /** "Esc leaves, again clears": an Esc that reaches the document soon after the composer was left clears the draft. */

@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "../doc.js";
 import { BUILT_IN_COMMANDS, commandList, registerCommand } from "./commands.js";
-import { createComposerStore, nextMode, PERMISSION_LABEL } from "./store.js";
+import { createComposerStore, nextMode, PERMISSION_LABEL, promptAgent } from "./store.js";
 import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
@@ -173,7 +173,8 @@ describe("the @ list (CM-3c, CM-5) and the agents (CM-8)", () => {
     expect(st.getState().agent).toBe("claude");
     st.getState().addMention({ kind: "agent", id: "codex", label: "Codex" });
     st.getState().addMention({ kind: "agent", id: "codex", label: "Codex" });
-    expect(st.getState().agent).toBe("codex");
+    expect(promptAgent(st.getState())).toBe("codex");
+    expect(st.getState().agent).toBe("claude");
     expect(st.getState().mentions).toHaveLength(1);
     st.getState().sent("x");
     expect(st.getState().mentions).toEqual([]);
@@ -182,7 +183,14 @@ describe("the @ list (CM-3c, CM-5) and the agents (CM-8)", () => {
   });
 
   it("no git words in the menus' text", () => {
-    const words = [...AGENTS.map((a) => a.name), "Attach file or image", "Add context from the project", "Paste a reference", "Connect an MCP tool…", "Connect another agent"];
+    const words = [
+      ...AGENTS.map((a) => a.name),
+      "Attach file or image",
+      "Add context from the project",
+      "Paste a reference",
+      "Connect an MCP tool…",
+      "Connect another agent",
+    ];
     for (const w of words) expect(w).not.toMatch(GIT_WORDS);
   });
 });

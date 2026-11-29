@@ -43,7 +43,17 @@ export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem
   );
 }
 
-export function MentionMenu({ rows, kind, active, onPick }: { rows: readonly Mention[]; kind: MentionKind | null; active: number; onPick: (m: Mention) => void }) {
+export function MentionMenu({
+  rows,
+  kind,
+  active,
+  onPick,
+}: {
+  rows: readonly Mention[];
+  kind: MentionKind | null;
+  active: number;
+  onPick: (m: Mention) => void;
+}) {
   return (
     <div className="v-menu v-cmenu ed-cmenu" role="listbox" id="composer-mentions" aria-label="Mention" data-testid="composer-mention-menu">
       {kind && (

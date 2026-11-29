@@ -37,7 +37,7 @@ export interface ComposerData {
   stash: string;
   /** CM-5: picked mentions, grey chips that travel with the prompt. */
   mentions: Mention[];
-  /** CM-8: the agent that runs the prompt ("claude", "codex", "cursor" or "all"). */
+  /** CM-8: the picker's agent ("claude", "codex", "cursor" or "all"); an @agent chip overrides it for one prompt. */
   agent: string;
   menu: ComposerMenu;
   /** CM-1: the drag over the composer carries files ("Drop to attach"). */
@@ -68,6 +68,12 @@ export interface ComposerState extends ComposerData {
 }
 
 export type ComposerStore = StoreApi<ComposerState>;
+
+/** CM-3c: an @agent chip runs this prompt with that agent (the last one wins); otherwise the picker's agent. */
+export function promptAgent(s: Pick<ComposerData, "agent" | "mentions">): string {
+  for (let i = s.mentions.length - 1; i >= 0; i--) if (s.mentions[i]!.kind === "agent") return s.mentions[i]!.id;
+  return s.agent;
+}
 
 export function nextMode(mode: PermissionMode): PermissionMode {
   const i = PERMISSION_MODES.indexOf(mode);
@@ -102,8 +108,7 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], menu: null }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
     clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
-    addMention: (m) =>
-      set((s) => (s.mentions.some((x) => x.kind === m.kind && x.id === m.id) ? s : { mentions: [...s.mentions, m], ...(m.kind === "agent" ? { agent: m.id } : {}) })),
+    addMention: (m) => set((s) => (s.mentions.some((x) => x.kind === m.kind && x.id === m.id) ? s : { mentions: [...s.mentions, m] })),
     removeMention: (m) => set((s) => ({ mentions: s.mentions.filter((x) => !(x.kind === m.kind && x.id === m.id)) })),
     setAgent: (agent) => set({ agent }),
     setMenu: (menu) => set((s) => (s.menu === menu ? s : { menu, active: -1 })),

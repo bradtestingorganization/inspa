@@ -35,7 +35,14 @@ export const KIND_LABEL: Readonly<Record<MentionKind, string>> = Object.freeze({
   mcp: "MCP",
 });
 
-const PREFIX: Readonly<Record<string, MentionKind>> = Object.freeze({ file: "file", token: "token", mcp: "mcp", screen: "screen", component: "component", agent: "agent" });
+const PREFIX: Readonly<Record<string, MentionKind>> = Object.freeze({
+  file: "file",
+  token: "token",
+  mcp: "mcp",
+  screen: "screen",
+  component: "component",
+  agent: "agent",
+});
 
 export const MAX_MENTIONS = 8;
 

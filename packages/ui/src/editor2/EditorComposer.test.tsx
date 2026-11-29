@@ -7,6 +7,7 @@ import {
   createSessionStore,
   createViewStore,
   registerCommand,
+  useComposerAnchor,
   type ComposerPrompt,
   type EditorCommands,
   type Frame,
@@ -210,6 +211,8 @@ describe("the composer, part 2: @, +, the agent picker and the frame", () => {
     type("Try it");
     await act(async () => void fireEvent.keyDown(input(), { key: "Enter" }));
     expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ agent: "codex" }));
+    // @Codex is for that prompt only: the next one goes back to the picked agent.
+    expect(screen.getByTestId("composer-agent").textContent).toBe("Claude Code");
   });
 
   it("the agent picker lists the agents and today's spend, and opens Connections (CM-8, Decisions 29 Nov)", async () => {
@@ -272,7 +275,32 @@ describe("the composer, part 2: @, +, the agent picker and the frame", () => {
     act(() => input().focus());
     fireEvent.click(screen.getByTestId("composer-plus"));
     const ids = Array.from(screen.getByTestId("composer-plus-menu").querySelectorAll("[data-testid]")).map((e) => e.getAttribute("data-testid"));
-    expect(ids).toEqual(["composer-plus-context"]);
+    expect(ids).toEqual(["composer-plus-context", "composer-plus-connect-mcp"]);
+  });
+
+  it("useComposerAnchor() gives the capsule's rect while the composer is mounted, null after (CM-1, for RN-1)", () => {
+    const seen: unknown[] = [];
+    function Probe() {
+      seen.push(useComposerAnchor());
+      return null;
+    }
+    render(<Probe />);
+    mount({ prompt: vi.fn() });
+    expect(seen[seen.length - 1]).toEqual(expect.objectContaining({ left: expect.any(Number), top: expect.any(Number), width: expect.any(Number) }));
+    cleanup();
+    render(<Probe />);
+    expect(seen[seen.length - 1]).toBeNull();
+  });
+
+  it("with no agent the picker lists every agent as not connected and opens Settings › Connections (CM-8)", () => {
+    const { view } = mount({});
+    act(() => input().focus());
+    expect(screen.getByTestId("composer-agent").textContent).toBe("No agent");
+    fireEvent.click(screen.getByTestId("composer-agent"));
+    for (const id of ["claude", "codex", "cursor", "all"]) expect(screen.getByTestId(`composer-agent-${id}`).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByTestId("composer-agent-connect"));
+    expect(view.getState().sheet).toBe("settings");
+    expect(view.getState().settingsSection).toBe("connections");
   });
 
   it("Esc leaves with the draft kept; Esc again clears it (CM-1, Keys)", async () => {
