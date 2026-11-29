@@ -109,7 +109,8 @@ export function createFixturesApi(options: FixturesApiOptions) {
       return true;
     }
 
-    if (!control) return refuse(res, 409, "no-proxy", "Your app is opened without the Inspa proxy, so there is nothing to record or replay. Start inspa with --proxy.");
+    if (!control)
+      return refuse(res, 409, "no-proxy", "Your app is opened without the Inspa proxy, so there is nothing to record or replay. Start inspa with --proxy.");
     const other = (name: string | undefined) =>
       name !== undefined && name !== nameOf(control)
         ? refuse(res, 409, "other-file", `This run uses inspa/fixtures/${nameOf(control)}.json. Start inspa with --fixtures-name ${name} to use that file.`)

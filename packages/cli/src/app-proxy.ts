@@ -210,7 +210,11 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
       : `Opening it through the Inspa proxy at ${main.url} (no Inspa plugin in this project's config; --no-proxy opens it directly)\n`,
   );
   if (fixtures.mode !== "off") {
-    const what = { record: "recording your app's API answers into", replay: "answering your app's API from", fallback: "answering your app's API, when it is down, from" };
+    const what = {
+      record: "recording your app's API answers into",
+      replay: "answering your app's API from",
+      fallback: "answering your app's API, when it is down, from",
+    };
     out(`Fixtures (--fixtures ${fixtures.mode}): ${what[fixtures.mode]} ${fixtures.file}\n`);
   }
   if (main.adjustsHeaders) {

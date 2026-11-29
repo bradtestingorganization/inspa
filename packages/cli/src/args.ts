@@ -183,7 +183,10 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   }
   if (opts.writeAgentsMd && opts.agent !== "codex") throw new UsageError("--write-agents-md only works with --agent codex");
   if (opts.remove && !opts.agent) throw new UsageError("--remove only works with `inspa init --agent`");
-  for (const [on, flag] of [[opts.yes, "--yes"], [opts.dryRun, "--dry-run"]] as const) {
+  for (const [on, flag] of [
+    [opts.yes, "--yes"],
+    [opts.dryRun, "--dry-run"],
+  ] as const) {
     if (on && opts.command !== "init") throw new UsageError(`${flag} only works with \`inspa init\``);
   }
   if (opts.dryRun && opts.agent) throw new UsageError("--dry-run doesn't apply to `inspa init --agent` (it shows its diff and asks before writing anyway)");
@@ -192,13 +195,20 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   if (opts.proxy !== undefined && opts.command) throw new UsageError(`${opts.proxy ? "--proxy" : "--no-proxy"} doesn't apply to \`inspa ${opts.command}\``);
   if (opts.keepHeaders && opts.command) throw new UsageError(`--keep-headers doesn't apply to \`inspa ${opts.command}\``);
   if (opts.keepHeaders && opts.proxy === false) throw new UsageError("--keep-headers only applies to the proxy; drop it or --no-proxy");
-  for (const [on, flag] of [[opts.fixtures, "--fixtures"], [opts.fixturesName, "--fixtures-name"]] as const) {
+  for (const [on, flag] of [
+    [opts.fixtures, "--fixtures"],
+    [opts.fixturesName, "--fixtures-name"],
+  ] as const) {
     if (on !== undefined && opts.command) throw new UsageError(`${flag} doesn't apply to \`inspa ${opts.command}\``);
     if (on !== undefined && opts.proxy === false) throw new UsageError(`${flag} only applies to the proxy; drop it or --no-proxy`);
   }
   if (opts.app !== undefined && opts.command && opts.command !== "doctor") throw new UsageError(`--app doesn't apply to \`inspa ${opts.command}\``);
   if (opts.timings && opts.command !== "doctor") throw new UsageError("--timings only works with `inspa doctor`");
-  for (const [on, flag] of [[opts.json, "--json"], [opts.deep, "--deep"], [opts.failOn, "--fail-on"]] as const) {
+  for (const [on, flag] of [
+    [opts.json, "--json"],
+    [opts.deep, "--deep"],
+    [opts.failOn, "--fail-on"],
+  ] as const) {
     if (on && opts.command !== "doctor") throw new UsageError(`${flag} only works with \`inspa doctor\``);
     if (on && opts.timings) throw new UsageError(`${flag} doesn't apply to \`inspa doctor --timings\``);
   }
