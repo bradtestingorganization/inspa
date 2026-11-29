@@ -1,0 +1,255 @@
+/*
+ * @inspa/kit/import.css: the Figma on-ramp, one way in and never out (#692; master doc › Product features › Explore
+ * without Figma › The Figma on-ramp, FR-20 / P1-1; E12 SF-1 Medium sheet; E15 RN-12). The engine lane does the import
+ * (#557: frames as explore drafts, variables and styles as token proposals); this file is every piece the editor
+ * draws for it. Load it after tokens.css (and tokens-dark.css), islands.css (the .e-sheet--md sheet), runs.css
+ * (.v-card, .v-score), sheets.css (.v-sb) and canvas.css (.k-skel). Every colour, size step and motion is an inspa
+ * token. Nothing here exports, syncs or writes to Figma, and no class suggests it.
+ *
+ *   .v-imp              the import sheet's body, inside .e-sheet--md > .e-sheet-b: a 12 px column
+ *     .v-imp-link       the link field row: "Paste a Figma frame or file link" (an <input> inside), 32 px on the fill
+ *     .v-imp-sec        a page/section header row over a picker grid: the page name, then .c the frame count
+ *     .v-imp-grid       the frame picker: a wrapping grid of .v-imp-thumb
+ *     .v-imp-thumb      one frame (a <button role="checkbox">): a 120 x 80 picture (.v-thumb inside, or an <img>), its
+ *                       name under it; [aria-checked="true"] (or .on) rings the picture 1.5 px in --sel and shows the
+ *                       .tick; --skel the loading thumb (put .k-skel on its picture: it breathes)
+ *     .v-imp-hint       no Figma token yet: a .v-card that says "Connect Figma in Settings › Connections"
+ *     .v-imp-empty      an empty file: one muted centred line
+ *     .v-imp-err        the API error: an inline danger line on paper (the .v-banner--err look) with a Retry .v-sb
+ *   .v-imp-map          the mapping report: rows of .v-imp-map-row
+ *     .v-imp-map-row    Figma layer (.l, mono) → repo component (.v-imp-comp: the ◇ glyph and its name in --component),
+ *                       then the match kind as a .v-imp-chip. --unmapped names the plain markup the layer became: an
+ *                       unmapped layer is listed, never hidden (PF-Explore)
+ *     .v-imp-sum        the summary line: a .v-score (runs.css) for the share on-system, then the counts
+ *   .v-imp-chip         a 18 px status chip, always with its word: --cc Code Connect, --name by name, --unmapped
+ *                       Unmapped (warn), --new New (sel), --changed Changed (note), --conflict Conflict (danger)
+ *   .v-imp-ref          the reference beside the explore draft: the original Figma frame as an image card (frame
+ *                       shadow, the image never recoloured) and a .cap caption "From Figma · <file> · <date>" in 11 px
+ *                       mono
+ *   .v-imp-never        "inspa never writes back to Figma": one muted line
+ *   .v-tokprop          token proposals: a .v-tokprop-h header (title, then "Accept all new", a .v-sb) and rows
+ *     .v-tokprop-row    one variable or style: a sample, .fn the Figma name, .tk the repo token, .v the values (mono,
+ *                       tabular; a change is .old → .new), a .v-imp-chip and .a the Accept / Skip .v-sb buttons;
+ *                       --done collapses it to its .done ticked line; --skel a loading row of .k-skel bars
+ *     .v-tokprop-sw     samples: --color a swatch (`--v-sw` is the proposed colour, set inline: it is the file's value,
+ *                       drawn as data), --type "Aa 14/20", --space a bar `--v-len` long, --radius a corner of `--v-len`
+ *     .v-tokprop-ok     every proposal handled: one ok line with a tick
+ *
+ * Motion (POL-Motion): thumbs and rows arrive 40 ms apart (`--i` is the item's index, set inline), rising 4 px and
+ * fading in on --dur-2; an accepted row's ticked line comes in on opacity and transform only, 120 ms. All of it sits
+ * inside prefers-reduced-motion: no-preference, so it is instant under reduced motion.
+ *
+ *   <div class="e-sheet e-sheet--md" role="dialog" aria-labelledby="imp-t">...
+ *     <div class="e-sheet-b"><div class="v-imp">
+ *       <label class="v-imp-link"><input type="url" placeholder="Paste a Figma frame or file link"></label>
+ *       <div class="v-imp-sec">Invoices<span class="c">3 of 6</span></div>
+ *       <div class="v-imp-grid">
+ *         <button type="button" class="v-imp-thumb" role="checkbox" aria-checked="true" style="--i: 0">
+ *           <span class="v-thumb"><img src="..." alt=""></span><span class="n">Invoice list</span>
+ *           <span class="tick" aria-hidden="true"><svg>...</svg></span></button>...</div></div></div>
+ *     <div class="e-sheet-f"><button type="button" class="v-sb p">Bring in 3 frames</button></div></div>
+ */
+
+/* Import sheet body */
+.v-imp { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: var(--ink-2); font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans); }
+.v-imp-link {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-2);
+  background: var(--fill);
+  color: var(--muted);
+}
+.v-imp-link:hover { background: var(--fill-hover); }
+.v-imp-link:focus-within { background: var(--paper); box-shadow: var(--focus-ring); }
+.v-imp-link svg { flex: none; width: 14px; height: 14px; }
+.v-imp-link input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.v-imp-link input::placeholder { color: var(--muted); opacity: 1; }
+
+/* Page / section header over a picker grid */
+.v-imp-sec {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-top: 4px;
+  color: var(--ink);
+  font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-imp-sec .c { margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono); font-variant-numeric: tabular-nums; }
+
+/* Frame picker */
+.v-imp-grid { display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 12px 16px; }
+.v-imp-thumb {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 120px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.v-imp-thumb .v-thumb { display: block; width: 120px; height: 80px; overflow: hidden; border-radius: var(--r-2); }
+.v-imp-thumb .v-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.v-imp-thumb .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-imp-thumb:hover .v-thumb { box-shadow: inset 0 0 0 1px var(--ink-2); }
+.v-imp-thumb:is([aria-checked="true"], .on) .v-thumb { box-shadow: 0 0 0 1.5px var(--sel); }
+.v-imp-thumb:is([aria-checked="true"], .on) .n { color: var(--ink); }
+.v-imp-thumb:focus-visible { outline: none; }
+.v-imp-thumb:focus-visible .v-thumb { box-shadow: var(--focus-ring); }
+.v-imp-thumb .tick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  background: var(--sel);
+  color: var(--on-sel);
+}
+.v-imp-thumb .tick svg { width: 10px; height: 10px; }
+.v-imp-thumb:is([aria-checked="true"], .on) .tick { display: flex; }
+.v-imp-thumb--skel { cursor: default; }
+.v-imp-thumb--skel .k-skel { width: 120px; height: 80px; border-radius: var(--r-2); }
+.v-imp-thumb--skel .n.k-skel { width: 72px; height: 10px; border-radius: var(--r-1); }
+
+/* No Figma token, an empty file, the API error */
+.v-imp-hint { box-shadow: var(--sh-1), inset 0 0 0 1px var(--line); }
+.v-imp-hint b { color: var(--ink); font-weight: var(--fw-semibold); }
+.v-imp-empty { padding: 32px 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); text-align: center; }
+.v-imp-err {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 5px 5px 12px;
+  border-radius: var(--r-3);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+  color: var(--danger);
+  font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-imp-err .m { flex: 1; min-width: 0; }
+.v-imp-err .v-sb { margin-left: auto; }
+
+/* Status chips: always a word, never colour alone */
+.v-imp-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+}
+.v-imp-chip--cc { background: var(--fill); color: var(--ink); }
+.v-imp-chip--name { background: var(--fill); color: var(--ink-2); }
+.v-imp-chip--unmapped { background: var(--warn-soft); color: var(--warn-text); }
+.v-imp-chip--new { background: var(--sel-soft); color: var(--sel-text); }
+.v-imp-chip--changed { background: var(--note-soft); color: var(--note-text); }
+.v-imp-chip--conflict { background: var(--danger-soft); color: var(--danger); }
+
+/* Mapping report */
+.v-imp-map { display: flex; flex-direction: column; min-width: 0; }
+.v-imp-map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) 96px;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--row);
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+.v-imp-map-row:first-child { border-top: 0; }
+.v-imp-map-row .l { overflow: hidden; color: var(--ink-2); font: var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.v-imp-map-row .ar { color: var(--muted); text-align: center; }
+.v-imp-map-row .v-imp-chip { justify-self: end; }
+.v-imp-comp { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--component); font-weight: var(--fw-medium); white-space: nowrap; }
+.v-imp-comp .g { flex: none; width: 14px; text-align: center; }
+.v-imp-map-row--unmapped .v-imp-comp { color: var(--muted); font-weight: var(--fw-regular); }
+.v-imp-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 6px; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
+.v-imp-sum b { color: var(--ink); font-weight: var(--fw-semibold); }
+.v-imp-sum .n { font-variant-numeric: tabular-nums; }
+
+/* The reference beside the explore draft */
+.v-imp-ref { display: flex; flex-direction: column; gap: 6px; width: max-content; max-width: 100%; margin: 0; }
+.v-imp-ref img { display: block; max-width: 100%; height: auto; border-radius: 4px; background: var(--white); box-shadow: var(--sh-2); }
+.v-imp-ref .cap { color: var(--muted); font: var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v-imp-never { margin: 0; color: var(--muted); font-size: var(--fs-label); line-height: var(--lh-label); }
+
+/* Token proposals */
+.v-tokprop { display: flex; flex-direction: column; min-width: 0; color: var(--ink-2); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); }
+.v-tokprop-h { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; color: var(--ink); font-weight: var(--fw-semibold); }
+.v-tokprop-h .c { color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--mono); font-variant-numeric: tabular-nums; }
+.v-tokprop-h .v-sb { margin-left: auto; }
+.v-tokprop-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr) 72px 118px;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.v-tokprop-row .fn { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.v-tokprop-row .tk { overflow: hidden; color: var(--ink-2); font: var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.v-tokprop-row .v { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink); font: var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v-tokprop-row .v .old { color: var(--muted); }
+.v-tokprop-row .v .to { color: var(--muted); }
+.v-tokprop-row .a { display: flex; justify-content: flex-end; gap: 4px; }
+.v-tokprop-row .done { display: none; }
+.v-tokprop-row--done { grid-template-columns: minmax(0, 1fr); min-height: 28px; }
+.v-tokprop-row--done > :not(.done) { display: none; }
+.v-tokprop-row--done .done { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.v-tokprop-row--done .done svg { flex: none; width: 12px; height: 12px; color: var(--ok); }
+.v-tokprop-row--done .done .tk { color: var(--ink-2); }
+.v-tokprop-row--skel .k-skel { height: 10px; border-radius: var(--r-1); }
+.v-tokprop-row--skel .k-skel:first-child { width: 28px; height: 28px; border-radius: var(--r-2); }
+
+/* Samples */
+.v-tokprop-sw { box-sizing: border-box; display: block; width: 28px; height: 28px; border-radius: var(--r-2); }
+.v-tokprop-sw--color { background: var(--v-sw, var(--fill)); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.v-tokprop-sw--type { display: flex; align-items: center; justify-content: center; background: var(--fill); color: var(--ink); font: var(--fw-medium) var(--fs-ui) / 1 var(--sans); }
+.v-tokprop-sw--space { display: flex; align-items: center; background: var(--fill); }
+.v-tokprop-sw--space::before { content: ""; display: block; width: min(var(--v-len, 8px), 28px); height: 6px; border-radius: 1px; background: var(--measure); }
+.v-tokprop-sw--radius { background: var(--fill); }
+.v-tokprop-sw--radius::before { content: ""; display: block; width: 18px; height: 18px; margin: 5px; box-sizing: border-box; border-top: 1.5px solid var(--ink-2); border-left: 1.5px solid var(--ink-2); border-top-left-radius: var(--v-len, 4px); }
+.v-tokprop-ok { display: flex; align-items: center; gap: 6px; padding: 10px 0 4px; border-top: 1px solid var(--line); color: var(--ok-text); font-weight: var(--fw-semibold); }
+.v-tokprop-ok svg { flex: none; width: 12px; height: 12px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.v-imp-thumb, .v-imp-map-row, .v-tokprop-row) {
+    animation: v-imp-in var(--dur-2) var(--ease-out) calc(var(--i, 0) * var(--stagger)) backwards;
+  }
+  .v-tokprop-row--done .done { animation: v-imp-done 120ms var(--ease-out) both; }
+}
+@keyframes v-imp-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes v-imp-done { from { opacity: 0; transform: translateY(-3px) scaleY(0.9); } }
