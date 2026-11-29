@@ -30,7 +30,7 @@
  *   .v-tokprop          token proposals: a .v-tokprop-h header (title, then "Accept all new", a .v-sb) and rows
  *     .v-tokprop-row    one variable or style: a sample, .fn the Figma name, .tk the repo token, .v the values (mono,
  *                       tabular; a change is .old → .new), a .v-imp-chip and .a the Accept / Skip .v-sb buttons;
- *                       --done collapses it to its .done ticked line; --skel a loading row of .k-skel bars
+ *                       --done collapses it to its .done ticked line (add --skip for a skipped one: a muted tick); --skel a loading row of .k-skel bars
  *     .v-tokprop-sw     samples: --color a swatch (`--v-sw` is the proposed colour, set inline: it is the file's value,
  *                       drawn as data), --type "Aa 14/20", --space a bar `--v-len` long, --radius a corner of `--v-len`
  *     .v-tokprop-ok     every proposal handled: one ok line with a tick
@@ -234,6 +234,7 @@
 .v-tokprop-row--done .done { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
 .v-tokprop-row--done .done svg { flex: none; width: 12px; height: 12px; color: var(--ok); }
 .v-tokprop-row--done .done .tk { color: var(--ink-2); }
+.v-tokprop-row--skip .done svg { color: var(--muted); }
 .v-tokprop-row--skel .k-skel { height: 10px; border-radius: var(--r-1); }
 .v-tokprop-row--skel .k-skel:first-child { width: 28px; height: 28px; border-radius: var(--r-2); }
 

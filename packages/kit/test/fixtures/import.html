@@ -29,7 +29,7 @@
   .mini i:nth-child(2) { top: 26px; }
   .mini i:nth-child(3) { top: 38px; }
   .mini i:nth-child(4) { top: 50px; right: 40px; }
-  .mini i:nth-child(5) { top: 62px; left: 70px; height: 10px; background: var(--sel); }
+  .mini i:nth-child(5) { top: 62px; left: 70px; height: 10px; background: var(--ink-2); }
   .side { display: grid; grid-template-columns: 300px 300px; gap: 8px 16px; align-items: start; }
   .side > .v-imp-never { grid-column: 1 / -1; }
   .draft { width: 300px; height: 200px; border-radius: 4px; background: var(--white); box-shadow: var(--sh-1); outline: 1px dashed var(--ink-2); outline-offset: 2px; }
@@ -151,6 +151,7 @@
   const close = (row, accepted) => {
     row.querySelector(".done .w").textContent = accepted ? "Accepted" : "Skipped";
     row.classList.add("v-tokprop-row--done");
+    if (!accepted) row.classList.add("v-tokprop-row--skip");
     const left = rows().filter((r) => !r.classList.contains("v-tokprop-row--done")).length;
     document.getElementById("left").textContent = left ? `${left} to review` : "done";
     document.getElementById("allok").hidden = left > 0;
