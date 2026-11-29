@@ -2,7 +2,7 @@
   "name": "@inspa/kit",
   "version": "0.2.0",
   "private": true,
-  "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim), and the fidelity layer drawn in app frames, today; the Base UI components follow (docs/architecture.md).",
+  "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim), the fidelity layer drawn in app frames and the wireframe kit for drafts, today; the Base UI components follow (docs/architecture.md).",
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "test": "vitest run --root ../.. packages/kit"
@@ -46,6 +46,11 @@
     "./follow": {
       "types": "./follow.d.ts",
       "default": "./follow.js"
+    },
+    "./wireframe.css": "./wireframe.css",
+    "./wireframe": {
+      "types": "./wireframe.d.ts",
+      "default": "./wireframe.js"
     }
   },
   "files": [
@@ -74,7 +79,10 @@
     "fidelity.js",
     "fidelity.d.ts",
     "follow.js",
-    "follow.d.ts"
+    "follow.d.ts",
+    "wireframe.css",
+    "wireframe.js",
+    "wireframe.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

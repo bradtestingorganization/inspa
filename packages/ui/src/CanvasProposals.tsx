@@ -12,6 +12,7 @@
 import { type FormEvent, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { ProposalInfo, ProposalSpot } from "./api/proposals.js";
 import { Icon } from "./Icon.js";
+import { draftImportNotice, useDepth } from "./modes/index.js";
 import { PROPOSAL_NAME, type ScratchItem } from "./scratchModel.js";
 
 /** What the canvas can do with a proposal (Home wires each to the API and refreshes the list). */
@@ -40,7 +41,7 @@ export function proposalPrompt(p: Pick<ProposalInfo, "name" | "proposalFile">, a
     "",
     "Rules for this file:",
     `- Change only ${p.proposalFile}. Keep the component exported as ${p.name}.`,
-    "- Each variant is an entry of the `proposalVariants` export: its name, and the sample props it renders with. Add a prop to the component when a variant needs one (a union value such as `tone: \"danger\"`), with a default so existing uses keep working.",
+    '- Each variant is an entry of the `proposalVariants` export: its name, and the sample props it renders with. Add a prop to the component when a variant needs one (a union value such as `tone: "danger"`), with a default so existing uses keep working.',
     "- Use the app's own components and design tokens (relative imports from this file into the app's source).",
   ].join("\n");
 }
@@ -134,6 +135,32 @@ export function CanvasProposals({ items, proposals, appUrl, zoom, selected, relo
   );
 }
 
+/**
+ * The draft import warning on a selected proposal (#392; master doc › MODE-Drafts, "Rules that keep drafts honest" and
+ * "What each depth shows": Errors). `GET /api/proposals` adds `draftImports` to a proposal whose draft imports
+ * something the app couldn't, or that an app file imports. Every depth gets the plain sentence; a depth that shows file
+ * paths also lists each `file:line specifier (rule)`. A clean proposal renders nothing.
+ */
+export function DraftImportsNote({ raw }: { raw: unknown }) {
+  const depth = useDepth();
+  const notice = draftImportNotice(raw, depth);
+  if (!notice) return null;
+  return (
+    <div className="ip-cp-section ip-guard ip-guard-warn" role="alert" data-testid="proposal-draft-imports">
+      <span className="ip-guard-head">{notice.sentence}</span>
+      {notice.lines.length > 0 && (
+        <ul className="ip-guard-list" aria-label="Imports across the draft boundary">
+          {notice.lines.map((l) => (
+            <li key={l}>
+              <code>{l}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** The right panel's Design for a selected proposal. */
 export function ProposalPanel({ proposal, actions, onClose }: { proposal: ProposalInfo; actions: ProposalActions; onClose: () => void }) {
   const [name, setName] = useState(proposal.name);
@@ -204,6 +231,7 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
           From the &lt;{proposal.tag}&gt; in {proposal.file.split("/").pop()} · Promote writes {proposal.target}
         </span>
       </div>
+      <DraftImportsNote raw={(proposal as ProposalInfo & { draftImports?: unknown }).draftImports} />
       <div className="ip-cp-section">
         <div className="ip-cp-title">Props it would take</div>
         {proposal.props.length ? (
@@ -296,7 +324,13 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
               <button type="button" className="ip-submit ip-cp-grow" data-testid="proposal-promote" disabled={!!busy} onClick={() => void startPromote()}>
                 Promote…
               </button>
-              <button type="button" className="ip-toggle" data-testid="proposal-discard" disabled={!!busy} onClick={() => void run("discard", () => actions.discard(proposal.name))}>
+              <button
+                type="button"
+                className="ip-toggle"
+                data-testid="proposal-discard"
+                disabled={!!busy}
+                onClick={() => void run("discard", () => actions.discard(proposal.name))}
+              >
                 Discard
               </button>
             </>
