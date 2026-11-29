@@ -234,22 +234,22 @@ describe("@inspa/kit surfaces (#462)", () => {
 
   it("share link (FR-17): a 340 px popover; each kind a row with its name, cost and what it is; the notice; the copy row", () => {
     expect(decl(rule(".v-pop--share"), "width")).toBe("340px");
-    const k = rule(".v-kind");
+    const k = rule(".v-link-kind");
     expect(decl(k, "display")).toBe("grid");
     expect(decl(k, "grid-template-columns")).toBe("minmax(0, 1fr) auto");
     expect(decl(k, "padding")).toBe("8px");
     expect(decl(k, "border-radius")).toBe("var(--r-3)");
     expect(decl(k, "color")).toBe("var(--ink-2)");
-    expect(decl(rule(".v-kind .n"), "color")).toBe("var(--ink)");
-    expect(decl(rule(".v-kind .n"), "font-weight")).toBe("var(--fw-semibold)");
-    expect(decl(rule(".v-kind .c"), "font")).toBe("var(--fw-medium) var(--fs-label) / var(--lh-label) var(--mono)");
-    expect(decl(rule(".v-kind .d"), "grid-column")).toBe("1 / -1");
-    expect(decl(rule(".v-kind:hover"), "background")).toBe("var(--fill-hover)");
-    expect(decl(rule(".v-kind:active"), "background")).toBe("var(--fill-on)");
-    const on = rule('.v-kind:is([aria-checked="true"], .v-kind--on)');
+    expect(decl(rule(".v-link-kind .n"), "color")).toBe("var(--ink)");
+    expect(decl(rule(".v-link-kind .n"), "font-weight")).toBe("var(--fw-semibold)");
+    expect(decl(rule(".v-link-kind .c"), "font")).toBe("var(--fw-medium) var(--fs-label) / var(--lh-label) var(--mono)");
+    expect(decl(rule(".v-link-kind .d"), "grid-column")).toBe("1 / -1");
+    expect(decl(rule(".v-link-kind:hover"), "background")).toBe("var(--fill-hover)");
+    expect(decl(rule(".v-link-kind:active"), "background")).toBe("var(--fill-on)");
+    const on = rule('.v-link-kind:is([aria-checked="true"], .v-link-kind--on)');
     expect(decl(on, "background")).toBe("var(--sel-soft)");
     expect(decl(on, "box-shadow")).toBe("inset 0 0 0 1px var(--sel)");
-    expect(decl(rule(".v-kind:focus-visible"), "box-shadow")).toBe("var(--focus-ring-inset)");
+    expect(decl(rule(".v-link-kind:focus-visible"), "box-shadow")).toBe("var(--focus-ring-inset)");
     const n = rule(".v-notice");
     expect(decl(n, "background")).toBe("var(--warn-soft)");
     expect(decl(n, "color")).toBe("var(--warn-text)");

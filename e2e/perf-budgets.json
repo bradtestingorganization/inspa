@@ -92,15 +92,14 @@
       "p95": 1500
     },
     "hoverV2": {
-      "$comment": "hoverV2, hoverFramesV2, clickV2 and longTaskV2 (#416) are `hover`, `hoverFrames`, `click` and `longTask` (SY-6, E03-Canvas › Done when) on the new editor (`?editor=2`, @inspa/editor) on the same one-screen demo, at 75% zoom, so the budgets are measured there before SY-7 deletes the old shell. The new editor draws its hover outline in its own layer with no performance mark, so the hover rows read the outline node's attribute change (a MutationObserver) from the pointermove's event time, and count frames as `hoverFrames` does. The clicks are the minimap on and off, the frame selected by its header and the selection cleared on empty canvas; the long-task gestures are a hover across the live app, a marquee drag from empty canvas into the frame and a middle-button drag pan, watched by the editor page's observer (it sees the live frame's tasks too, checked first). They were reported only until main's perf runs gave them a baseline, as #180 did. In the 11 PR-tier perf jobs that had them, from #661's own (14:33) to 15:52 UTC on 2026-11-29 (the table is on #416), hoverV2 read 12.8 to 14.7 ms and clickV2 7.3 to 14.9 ms, every one on a fit machine and far inside their 19.2 and 120 ms fail lines, so both are enforced since #416's part 8. hoverFramesV2 read 1 in all 11, but a 1-frame budget has no headroom and `hoverFrames` waited for 47 readings, so it stays reported only for a longer baseline; longTaskV2 read 0 in 10 and 247 ms once (on a fit machine), so it stays reported only and the long task is the editor lane's to find.",
+      "$comment": "hoverV2, hoverFramesV2, clickV2 and longTaskV2 (#416) are `hover`, `hoverFrames`, `click` and `longTask` (SY-6, E03-Canvas › Done when) on the new editor (`?editor=2`, @inspa/editor) on the same one-screen demo, at 75% zoom, so the budgets are measured there before SY-7 deletes the old shell. The new editor draws its hover outline in its own layer with no performance mark, so the hover rows read the outline node's attribute change (a MutationObserver) from the pointermove's event time, and count frames as `hoverFrames` does. The clicks are the minimap on and off, the frame selected by its header and the selection cleared on empty canvas; the long-task gestures are a hover across the live app, a marquee drag from empty canvas into the frame and a middle-button drag pan, watched by the editor page's observer (it sees the live frame's tasks too, checked first). They were reported only until main's perf runs gave them a baseline, as #180 did. In the 11 PR-tier perf jobs that had them, from #661's own (14:33) to 15:52 UTC on 2026-11-29 (the table is on #416), hoverV2 read 12.8 to 14.7 ms and clickV2 7.3 to 14.9 ms, every one on a fit machine and far inside their 19.2 and 120 ms fail lines, so both are enforced since #416's part 8. hoverFramesV2 read 1 in all 11 too, but a 1-frame budget has no headroom and `hoverFrames` waited for 47 readings, so it stayed reported only for a longer baseline: it is enforced since #416's part 9, after it read 1 in all 30 PR-tier perf jobs from 16:03 to 17:18 UTC on 2026-11-29 as well (41 of 41 from 14:33 on; the tables are on #416). Each of those readings was one reported-only round; an enforced metric is the median of up to 3 rounds, so one late round alone does not fail it. longTaskV2 read 0 in 10 and 247 ms once (on a fit machine), so it stays reported only and the long task is the editor lane's to find.",
       "label": "Hover outline placed, new editor (pointer → outline placed in the editor's layer)",
       "p95": 16
     },
     "hoverFramesV2": {
       "label": "Hover outline follows the pointer, new editor (animation frames from the pointer event to the frame that places the outline; 1 = the next frame)",
       "p95": 1,
-      "unit": "frames",
-      "enforce": false
+      "unit": "frames"
     },
     "clickV2": {
       "label": "Any click → visible change, new editor (pointerdown → the frame that paints it: minimap on/off, frame select/clear)",
@@ -115,6 +114,12 @@
       "$comment": "composerSuggest (#416, SY-6 'composer suggestions after a key: < 50 ms'; E10 CM-11) is the new editor's composer (`?editor=2`, packages/editor/src/composer), on the same tab as the V2 rows: the input focused and empty, then \"/\" typed with the real keyboard; the time from the keydown's event time to the animation frame after the suggestion list and its rows are in the DOM (the click rows' method, armed on keydown). Backspace empties the input between samples. It replaces the old shell's ⌘K palette filter as the stand-in now that the E10 composer has landed (#625). Reported only until main's perf runs give it a baseline, as #180 did.",
       "label": "Composer suggestions after a key, new editor (keydown of \"/\" in the empty composer → the frame that paints the suggestion rows)",
       "p95": 50,
+      "enforce": false
+    },
+    "teammateCursor": {
+      "$comment": "#724, SY-6 'teammate cursor, end to end: 150 ms' (E13-People › PP-1): pointermove in editor A's frame → the first animation frame in editor B's frame where A's cursor has moved, through inspa's presence relay and e2e/fake-presence-room.ts, an in-repo stand-in for Cloud's editor-presence room (so it measures inspa's side, not Cloud's network). Reduced motion, so the spring's easing is not in it: the budget is arrival. Reported only until main's perf runs give it a baseline, as #180 did.",
+      "label": "Teammate cursor, end to end (pointer move in editor A → A's cursor moved in editor B's frame; presence relay and a fake Cloud room)",
+      "p95": 150,
       "enforce": false
     }
   }

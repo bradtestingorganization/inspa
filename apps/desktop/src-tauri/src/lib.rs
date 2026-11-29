@@ -26,6 +26,7 @@ pub mod procs;
 mod quit_hook;
 #[cfg(feature = "smoke")]
 mod smoke;
+pub mod system;
 pub mod update_config;
 mod updater;
 #[cfg(windows)]
@@ -38,7 +39,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::CapabilityBuilder;
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl};
+use tauri::window::Color;
+use tauri::{AppHandle, Manager, RunEvent, Theme, WebviewUrl};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -354,10 +356,21 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let first_load = std::sync::Once::new();
     let nav = app.clone();
     let popup = app.clone();
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_url))
+    // SY-5 (system.rs): 1280 × 820, clamped to a smaller screen, never under 1024 × 640.
+    let work_area = app.primary_monitor().ok().flatten().map(|m| {
+        let (size, scale) = (m.work_area().size, m.scale_factor());
+        (f64::from(size.width) / scale, f64::from(size.height) / scale)
+    });
+    let (width, height) = system::initial_size(work_area);
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_url))
         .title("Inspa")
-        .inner_size(1280.0, 820.0)
-        .min_inner_size(720.0, 480.0)
+        .inner_size(width, height)
+        .min_inner_size(system::WINDOW_MIN.0, system::WINDOW_MIN.1)
+        // SY-4: follow the system appearance, and paint the theme's ground before the page does. The window opens
+        // hidden so its ground is the right one (only the built window knows the system theme) before it is seen.
+        .theme(None)
+        .background_color(color(system::background(false)))
+        .visible(false)
         .on_page_load(move |window, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {
                 first_load.call_once(|| eprintln!("[shell] first page loaded {} ms after start", started_at.elapsed().as_millis()));
@@ -385,7 +398,15 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .build()?;
+    if matches!(window.theme(), Ok(Theme::Dark)) {
+        let _ = window.set_background_color(Some(color(system::background(true))));
+    }
+    window.show()?;
     Ok(())
+}
+
+fn color([r, g, b, a]: [u8; 4]) -> Color {
+    Color(r, g, b, a)
 }
 
 /// Start the launcher off the main thread; the lifecycle hears `Started` or `StartFailed`, and later

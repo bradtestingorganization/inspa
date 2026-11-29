@@ -49,13 +49,19 @@ const StyleRuleChangeSchema = z.object({
   from: z.string().refine((v) => v.trim() !== "", "the element's computed value"),
 });
 
+/** A media condition from the scope chip (IN-3): `(min-width: 768px)`, `(min-width: 768px) and (max-width: 1023px)` (core `MEDIA`). */
+const MediaConditionSchema = z
+  .string()
+  .max(200)
+  .refine((v) => v.trim() !== "" && /^[a-z0-9 ().:,-]+$/i.test(v), "a media condition");
+
 export const styleEditCommand = defineCommand({
   name: "edit.style",
   group: "edit",
   method: "POST",
   path: "/api/style-edit",
   summary:
-    "Write CSS property changes into the element's own stylesheet rule (a CSS-token project), as one `inspector` step. 422 `no-class`, `no-rule`, `ambiguous`, `shared`, `mismatch`, `not-found` (with `agent: true`), `unchanged`.",
+    "Write CSS property changes into the element's own stylesheet rule (a CSS-token project), or the scope chip's `@media` / dark rule, as one `inspector` step. 422 `no-class`, `no-rule`, `ambiguous`, `shared`, `mismatch`, `not-found`, `no-dark` (with `agent: true`), `unchanged`.",
   request: z.object({
     /** The element (its JSX start). */
     src: SourceLocationSchema,
@@ -64,6 +70,18 @@ export const styleEditCommand = defineCommand({
       .min(1)
       .max(20)
       .refine((cs) => new Set(cs.map((c) => c.prop)).size === cs.length, "one change per property"),
+    /** Write into `@media <media> { .class { … } }`: an existing one for the class, else a new one after its rule. */
+    media: MediaConditionSchema.optional(),
+    /**
+     * The themes the write is for. `["dark"]` writes the project's dark rule (`.dark .class`, `[data-theme=dark] .class` or
+     * `@media (prefers-color-scheme: dark)`), 422 `no-dark` when it has none; both themes also update a dark rule that sets
+     * the property; light alone (or none) is the element's own rule.
+     */
+    themes: z
+      .array(z.enum(["light", "dark"]))
+      .min(1)
+      .max(2)
+      .optional(),
     direct: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),
@@ -71,7 +89,16 @@ export const styleEditCommand = defineCommand({
     ...WriteReplyShape,
     /** One per change: the rule it went into, and the declaration before (null: added) and after. */
     changes: z.array(
-      z.object({ prop: z.string(), file: z.string(), selector: z.string(), before: z.string().nullable(), after: z.string() }),
+      z.object({
+        prop: z.string(),
+        file: z.string(),
+        /** The rule's selector: `.card`, `.dark .card`. */
+        selector: z.string(),
+        /** The `@media` condition the rule sits in, when it does. */
+        media: z.string().optional(),
+        before: z.string().nullable(),
+        after: z.string(),
+      }),
     ),
   }),
 });
@@ -323,7 +350,11 @@ export const selectionColoursCommand = defineCommand({
   summary: "Swap a colour (a token or a raw value) for a token in the style rules that colour the selection, as one `inspector` step. 422 `not-found`.",
   request: z
     .object({
-      from: z.string().trim().max(80).pipe(z.union([TokenNameSchema, RawColourSchema])),
+      from: z
+        .string()
+        .trim()
+        .max(80)
+        .pipe(z.union([TokenNameSchema, RawColourSchema])),
       to: z.string().trim().pipe(TokenNameSchema),
       /** The rules the overlay found colouring the selection: file root-relative (or absolute inside the root). */
       rules: z

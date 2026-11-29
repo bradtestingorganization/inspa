@@ -116,7 +116,12 @@ describe("createReorder (#298)", () => {
     const settle = calls.get(one)!.at(-1)!;
     expect(settle.keyframes.map((k) => k.transform)).toEqual(["translate(0px, 35px)", "none"]);
     expect(settle.options).toMatchObject({ duration: 180, easing: ease.out });
-    expect(calls.get(two)!.at(-1)!.keyframes.map((k) => k.transform)).toEqual(["translate(0px, -30px)", "none"]);
+    expect(
+      calls
+        .get(two)!
+        .at(-1)!
+        .keyframes.map((k) => k.transform),
+    ).toEqual(["translate(0px, -30px)", "none"]);
   });
 
   it("Esc cancels: no onMove, the order and every transform are back where they were", async () => {
@@ -185,11 +190,77 @@ describe("createReorder (#298)", () => {
     expect(live.getAttribute("role")).toBe("status");
     expect(live.textContent).toBe("Moved to position 2 of 3.");
     items[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true, cancelable: true }));
-    expect(moves).toEqual([[0, 1], [1, 0]]);
+    expect(moves).toEqual([
+      [0, 1],
+      [1, 0],
+    ]);
     // No ⌥, or off the end of the list: nothing moves.
     items[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     items[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true, cancelable: true }));
     expect(moves).toHaveLength(2);
+  });
+
+  it("after Esc, releasing over the same row sends it no click; the next press-and-release is a click again (#375)", async () => {
+    const { items, destroy } = setup();
+    cleanup = destroy;
+    const [one] = items as [HTMLElement];
+    let clicks = 0;
+    one.addEventListener("click", () => void clicks++);
+    pointer(one, "pointerdown", 15);
+    pointer(window, "pointermove", 50);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    // The button stays down past the old 0 ms guard.
+    await frame();
+    pointer(one, "pointerup", 15);
+    one.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(clicks).toBe(0);
+    await frame();
+    pointer(one, "pointerdown", 15);
+    pointer(one, "pointerup", 15);
+    one.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(clicks).toBe(1);
+  });
+
+  it("a drop swallows the click that follows its release, and only that one", async () => {
+    const { items, destroy } = setup();
+    cleanup = destroy;
+    const [one] = items as [HTMLElement];
+    let clicks = 0;
+    one.addEventListener("click", () => void clicks++);
+    pointer(one, "pointerdown", 15);
+    pointer(window, "pointermove", 50);
+    pointer(window, "pointerup", 50);
+    one.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(clicks).toBe(0);
+    await frame();
+    one.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(clicks).toBe(1);
+  });
+
+  it("marks the list with its axis, for reorder.css's touch-action", () => {
+    const { list, destroy } = setup();
+    cleanup = destroy;
+    expect(list.getAttribute("data-reorder")).toBe("y");
+    const row = document.createElement("div");
+    document.body.append(row);
+    const r = createReorder(row, { onMove: () => {}, axis: "x" });
+    expect(row.getAttribute("data-reorder")).toBe("x");
+    r.destroy();
+  });
+
+  it("reducedMotion: false animates the neighbours for 180 ms with reorder.css loaded (#375)", () => {
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    try {
+      const { items, calls, destroy } = setup(3, { reducedMotion: false });
+      cleanup = destroy;
+      pointer(items[0]!, "pointerdown", 15);
+      pointer(window, "pointermove", 50);
+      expect(calls.get(items[1]!)?.[0]?.options.duration).toBe(REORDER_MS);
+    } finally {
+      style.remove();
+    }
   });
 
   it("destroy removes the live region and stops listening", () => {
@@ -205,7 +276,7 @@ describe("createReorder (#298)", () => {
 describe("reorder.css (#298)", () => {
   /** The declarations of the rule whose selector is exactly `selector`, outside any at-rule. */
   const rule = (selector: string) => {
-    const m = new RegExp(`(?:^|})\\s*${selector.replace(/[[\]]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css);
+    const m = new RegExp(`(?:^|})\\s*${selector.replace(/[[\]():*>="]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css);
     return m?.[1] ?? "";
   };
 
@@ -217,10 +288,20 @@ describe("reorder.css (#298)", () => {
     expect(lifted).toMatch(/transition:\s*none/);
   });
 
-  it("names POL-Motion's 180 ms as --reorder-dur, 0 under reduced motion", () => {
+  it("names POL-Motion's 180 ms as --reorder-dur and leaves reduced motion to reorder.js (no media query, #375)", () => {
     expect(rule("[data-reorder]")).toMatch(/--reorder-dur:\s*180ms/);
-    const reduce = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
-    expect(reduce).toMatch(/--reorder-dur:\s*0ms/);
+    expect(css).not.toMatch(/prefers-reduced-motion/);
+  });
+
+  it("items keep only the cross-axis pan, so touch and pen drags are not taken by the browser (#375)", () => {
+    expect(rule('[data-reorder="y"] > *')).toMatch(/touch-action:\s*pan-x\s*;/);
+    expect(rule('[data-reorder="x"] > *')).toMatch(/touch-action:\s*pan-y\s*;/);
+    expect(css).not.toMatch(/pan-x pan-y/);
+  });
+
+  it("the lift's position: relative has no specificity, so an absolutely positioned item stays absolute (#375)", () => {
+    expect(rule("[data-lifted]")).not.toMatch(/position/);
+    expect(rule(":where([data-lifted])")).toMatch(/position:\s*relative/);
   });
 
   it("transitions nothing on width, height, top or left, and uses no literal colour", () => {

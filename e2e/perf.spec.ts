@@ -8,7 +8,9 @@
 // an agent is working (prompt sent → run strip on screen). And (#416, master doc › E14-System › SY-6, E03-Canvas › Done
 // when) any click to a visible change, the longest main-thread task during hover, drag and camera moves (E03's
 // frame-timing check), and the daemon's start; and the same pan/zoom and long tasks on the new editor's canvas of 40
-// frames with 8 live (SY-6, SH-3 level of detail), and the first frame after opening Ledgerly there (SY-6, SH-6). Each metric gets warm-up runs that are thrown away, then `samples`
+// frames with 8 live (SY-6, SH-3 level of detail), and the first frame after opening Ledgerly there (SY-6, SH-6). And
+// (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
+// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network. Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -27,6 +29,7 @@ import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
 import { APP_FRAME, expectInApp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
+import { startFakePresenceRoom } from "./fake-presence-room";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -1312,6 +1315,96 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     } finally {
       if (child) await killTree(child);
       if (dev) await stopDevServer(dev);
+      await removeDir(dir);
+    }
+  });
+
+  // Teammate cursor, end to end (#724, master doc › E14-System › SY-6 'teammate cursor, end to end: 150 ms'; E13-People
+  // › PP-1). Two editors on a second inspa server whose presence relay is pointed at e2e/fake-presence-room.ts, an
+  // in-repo stand-in for Cloud's editor-presence room: the number is inspa's side (editor A's frame → A's editor →
+  // inspa's relay → the room → the relay → editor B → B's frame, painted), not Cloud's network. The clock starts at
+  // the pointermove in A's frame and stops at the first animation frame in B's frame where A's cursor has left the
+  // point it was on. Both tabs have reduced motion, so the cursor jumps there: the spring's easing is not in the number
+  // (the budget is arrival). Moves are spaced past the editor's 80 ms pointer throttle, so each one is sent at once.
+  await test.step("teammate cursor, end to end through the presence relay", async () => {
+    const room = await startFakePresenceRoom();
+    const dir = makeDemoCopy(".e2e-perf-room-");
+    seedWorkspace(dir);
+    let child: ChildProcess | undefined;
+    try {
+      const started = await startInspa(dir, room.env);
+      child = started.child;
+      const editorUrl = new URL("/?view=editor", started.url).toString();
+      const tabs: Page[] = [];
+      for (let i = 0; i < 2; i++) {
+        const tab = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+        tabs.push(tab);
+        await tab.goto(editorUrl);
+        await expectInApp(tab, () => expect(tab.frameLocator(APP_FRAME).locator("h1").first()).toBeVisible({ timeout: 30_000 }));
+      }
+      const [a, b] = tabs as [Page, Page];
+      try {
+        await expect.poll(() => room.members(), { timeout: 15_000 }).toBe(2);
+        const frameA = (await (await a.locator(APP_FRAME).elementHandle())!.contentFrame())!;
+        const frameB = (await (await b.locator(APP_FRAME).elementHandle())!.contentFrame())!;
+        const box = (await a.locator(APP_FRAME).boundingBox())!;
+        const points = [
+          { x: box.x + box.width * 0.35, y: box.y + box.height * 0.4 },
+          { x: box.x + box.width * 0.6, y: box.y + box.height * 0.55 },
+        ];
+        // A's cursor shows up in B's frame once A is watched and has moved (re-moved until it does).
+        let moves = 0;
+        const cursorB = b.frameLocator(APP_FRAME).locator('[data-inspa-overlay="peer-cursor"]');
+        await expect(async () => {
+          const p = points[moves++ % 2]!;
+          await a.mouse.move(p.x, p.y);
+          await expect(cursorB).toHaveCount(1, { timeout: 1_000 });
+        }).toPass({ timeout: 20_000 });
+        await a.waitForTimeout(300);
+        // A's frame: the epoch time of every pointermove. B's frame: the epoch time of every animation frame where the
+        // cursor's box moved.
+        await frameA.evaluate(() => {
+          const w = window as unknown as { __tcMoves: number[] };
+          w.__tcMoves = [];
+          addEventListener("pointermove", (e) => w.__tcMoves.push(performance.timeOrigin + e.timeStamp), { capture: true, passive: true });
+        });
+        await frameB.evaluate(() => {
+          const w = window as unknown as { __tcSeen: number[] };
+          w.__tcSeen = [];
+          let last = "";
+          const tick = () => {
+            const el = document.querySelector('[data-inspa-overlay="peer-cursor"]');
+            const r = el?.getBoundingClientRect();
+            const at = r ? `${Math.round(r.left)},${Math.round(r.top)}` : "";
+            if (at && last && at !== last) w.__tcSeen.push(performance.timeOrigin + performance.now());
+            if (at) last = at;
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        const read = (f: Frame, key: string) => f.evaluate((k) => (window as unknown as Record<string, number[]>)[k] ?? [], key);
+        await metric("teammateCursor", async () => {
+          const out: number[] = [];
+          for (let i = 0; i < WARMUP + SAMPLES; i++) {
+            const sentBefore = (await read(frameA, "__tcMoves")).length;
+            const seenBefore = (await read(frameB, "__tcSeen")).length;
+            const p = points[moves++ % 2]!;
+            await a.mouse.move(p.x, p.y);
+            await expect.poll(async () => (await read(frameB, "__tcSeen")).length, { timeout: 5_000, intervals: [5] }).toBeGreaterThan(seenBefore);
+            const sent = (await read(frameA, "__tcMoves"))[sentBefore]!;
+            const seen = (await read(frameB, "__tcSeen"))[seenBefore]!;
+            if (i >= WARMUP) out.push(seen - sent);
+            // Past the editor's 80 ms pointer throttle, so the next move is sent as it happens.
+            await a.waitForTimeout(120);
+          }
+          return out;
+        });
+      } finally {
+        for (const t of tabs) await t.close();
+      }
+    } finally {
+      if (child) await killTree(child);
+      await room.close();
       await removeDir(dir);
     }
   });

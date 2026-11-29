@@ -1,14 +1,14 @@
 /**
  * Drawing on the empty canvas (Ink v8, change list H3): with the Pen on, a stroke started on empty canvas lands in a
  * sketch frame (a Scratch item of kind `sketch`, 1200 × 760, dotted paper) made around where it started; later marks
- * inside that frame belong to it, and the frame grows to hold them. The marks are the editor's (./drawModel.ts: pen,
+ * inside that frame belong to it, and the frame grows to hold them. The marks are @inspa/editor's (overlay/drawModel.ts: pen,
  * box, arrow, note), kept in the sketch's own coordinates so they move with it.
  *
  * Build turns the sketch into a draft (./scratchModel.ts): every closed shape (a box, or a stroke that ends where it
  * started) becomes a block in the same place, a note inside a shape names its block, and the prompt says where each
  * part is and what the arrows and other notes say. Pure; unit-tested (sketchCanvasModel.test.ts).
  */
-import { isClosed, type Mark, markRect, MIN_DRAG, type Point, type Rect } from "./drawModel.js";
+import { isClosed, type Mark, markRect, MIN_DRAG, type Point, type Rect } from "@inspa/editor";
 import { DRAFT_SIZE, draftPrompt, MAX_SKETCH_MARKS, type ScratchBlock, type ScratchItem } from "./scratchModel.js";
 
 /** A new sketch's size, as the prototype's. */
@@ -74,7 +74,15 @@ export function nextSketchName(items: readonly ScratchItem[]): string {
 /** A new, empty sketch around `at` (canvas coordinates): `at` is `SKETCH_START` in from its top-left. */
 export function newSketchAt(items: readonly ScratchItem[], at: Point): { items: ScratchItem[]; id: string } {
   const id = newId();
-  const s: ScratchItem = { id, kind: "sketch", x: Math.round(at.x - SKETCH_START.x), y: Math.round(at.y - SKETCH_START.y), ...SKETCH_SIZE, name: nextSketchName(items), marks: [] };
+  const s: ScratchItem = {
+    id,
+    kind: "sketch",
+    x: Math.round(at.x - SKETCH_START.x),
+    y: Math.round(at.y - SKETCH_START.y),
+    ...SKETCH_SIZE,
+    name: nextSketchName(items),
+    marks: [],
+  };
   return { items: [...items, s], id };
 }
 
@@ -153,7 +161,14 @@ export function sketchShapes(s: ScratchItem): Array<{ rect: Rect; label: string 
     .filter(isClosedShape)
     .map((m) => markRect(m))
     .sort(byPlace)
-    .map((rect) => ({ rect, label: notes.filter((n) => inRect(n.at, rect)).map((n) => n.text.trim()).filter(Boolean).join("; ") }));
+    .map((rect) => ({
+      rect,
+      label: notes
+        .filter((n) => inRect(n.at, rect))
+        .map((n) => n.text.trim())
+        .filter(Boolean)
+        .join("; "),
+    }));
 }
 
 /**
@@ -194,7 +209,10 @@ export function sketchPrompt(s: ScratchItem): string {
   const blocks = sketchBlocks(s);
   const base = draftPrompt({ name: s.name?.trim() || "New screen", blocks });
   const ms = marksOf(s);
-  const lines: string[] = parts.map(({ rect, label }, i) => `block ${i + 1} at ${pct(rect.x, s.w)} from the left and ${pct(rect.y, s.h)} from the top, ${pct(rect.w, s.w)} wide and ${pct(rect.h, s.h)} tall${label ? ` (“${label}”)` : ""}`);
+  const lines: string[] = parts.map(
+    ({ rect, label }, i) =>
+      `block ${i + 1} at ${pct(rect.x, s.w)} from the left and ${pct(rect.y, s.h)} from the top, ${pct(rect.w, s.w)} wide and ${pct(rect.h, s.h)} tall${label ? ` (“${label}”)` : ""}`,
+  );
   const blockAt = (p: Point) => parts.findIndex(({ rect }) => inRect(p, rect, 0));
   const where = (p: Point) => {
     const i = blockAt(p);
