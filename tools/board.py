@@ -19,7 +19,9 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py pr-approve 40                # QA: label qa-approved, merge when green
   python3 tools/board.py pr-merge 40                  # merge if every check run is green (enqueue when main needs a merge queue);
                                                       # if main moved in a package the PR touches or depends on, update the
-                                                      # branch onto main and merge only once check is green again (#402)
+                                                      # branch onto main once and return PENDING; a later pr-merge merges
+                                                      # that head when green (#402). INSPA_MERGE_OVERLAP=off (env var or
+                                                      # repo Actions variable) turns that check off
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
@@ -58,7 +60,7 @@ PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes 
 FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
 LOCK_MINUTES = 75
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MAX_UPDATES = 2  # pr-merge updates a branch onto main at most this many times per call before it gives up for now
+MAX_UPDATES = 1  # pr-merge updates a PR onto main at most this many times since its last send-back (#402)
 COMPARE_FILE_CAP = 300  # GitHub's compare reply lists at most this many files; a full list may be cut, so it overlaps
 LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
 
@@ -392,13 +394,25 @@ def cmd_pr_merge(a):
     if "qa-approved" not in labels_of(pr) and not labels_of(pr) & FAST:
         print("NEEDS_QA: P1/P2 PRs merge only after board.py pr-approve")
         return
-    minutes = getattr(a, "minutes", 30)
-    sha, c = wait_head(a.number, minutes)
-    state, bad = verdict(c)
-    if state != "GREEN":
-        print(f"{state}: {bad}")
-        return
     base = pr["base"]["ref"]
+    off = overlap_check_off()
+    hist = {"updates": [], "main_red": set()} if off else update_history(a.number)
+    # A head an earlier pr-merge made by updating the branch onto main (#402): judge it now, never wait for its re-run.
+    mine = next((u for u in hist["updates"] if u["to"] == pr["head"]["sha"]), None)
+    if mine:
+        sha, c = wait_head(a.number, 0, sha=mine["to"])
+    else:
+        sha, c = wait_head(a.number, getattr(a, "minutes", 30))
+        mine = next((u for u in hist["updates"] if u["to"] == sha), None)
+    state, bad = verdict(c)
+    if mine and state == "RED":
+        if red_after_update(a.number, sha, base, bad, mine, hist):
+            update_onto_base(a.number, sha, base, f"{base} was red in the same jobs when check re-ran on `{sha[:7]}`, "
+                                                  "and is not any more")
+        return
+    if state != "GREEN":
+        print(f"{state}{' after update onto ' + base if mine else ''}: {bad}")
+        return
     if merge_queue_required(base):
         how = enqueue(pr)
         if how:
@@ -410,48 +424,39 @@ def cmd_pr_merge(a):
             return
         print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
               "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
-    # #402: with no queue, check ran on the branch alone. If main moved since the PR's base in a package the PR touches
-    # or depends on (or the other way round), run check again on main plus the PR before merging; otherwise merge as is.
-    updated = []
-    for rnd in range(MAX_UPDATES + 1):
+    # #402: with no queue, check ran on the branch alone. If main moved since the PR's base (or since its last update
+    # onto main) in a package the PR touches or depends on, or the other way round, update the branch and return at
+    # once: a later pr-merge merges that head when its check is green. At most MAX_UPDATES updates per PR since its
+    # last send-back, so a PR costs at most that many extra CI runs; once they are used, the green head merges anyway.
+    if off:
+        path, note = "merged as is", f"Merged as is: the overlap check (#402) is off ({off})."
+    else:
         behind, hits = overlap_with_base(a.number, sha, base)
-        if not hits:
-            break
-        why = (f"{base} moved {behind} commit{'s' * (behind != 1)} since this PR's base, "
-               f"overlapping it in {', '.join(sorted(hits))}")
-        if rnd == MAX_UPDATES:
-            print(f"STILL_BEHIND: {why}, after {MAX_UPDATES} updates in this call; run pr-merge again")
+        used = [u for u in hist["updates"] if u["to"] not in hist["main_red"]]
+        why = (f"{base} moved {behind} commit{'s' * (behind != 1)} since this PR's "
+               f"{'last update onto it' if mine else 'base'}, overlapping it in {', '.join(sorted(hits))}")
+        if hits and len(used) < MAX_UPDATES:
+            update_onto_base(a.number, sha, base, why)
             return
-        print(f"path: {why}; updating the branch onto {base} and re-running check")
-        sha = update_branch(a.number, sha)
-        if not sha:
-            return
-        sha, c = wait_head(a.number, minutes, sha=sha)
-        state, bad = verdict(c)
-        if state == "RED":
-            logs = failed_logs(sha, 40)[-20000:]  # a comment holds 65536 characters
-            reject(a.number, f"Updated onto {base} because {why}, and check re-ran on `{sha[:7]}`: RED "
-                             f"({', '.join(f'{k}={v}' for k, v in bad.items())}). The branch now has a merge commit "
-                             f"from {base}: pull it, fix what {base} plus this PR breaks, push.\n\n"
-                             f"```\n{logs or 'no failed job log found'}\n```")
-            print(f"RED after update: {bad}")
-            return
-        if state != "GREEN":
-            print(f"{state} after update: {bad}")
-            return
-        updated.append(why)
-    print(f"path: direct merge on {base}" + (f" (updated onto {base}, check re-run)" if updated else " (merged as is)"))
+        if hits:
+            path = "update budget used, merged without another re-run"
+            note = (f"Updated onto {base} {len(used)} time{'s' * (len(used) != 1)} already (at most {MAX_UPDATES} per "
+                    f"PR), so merged without another re-run although {why}. Those commits were not checked with it.")
+        elif mine:
+            path = f"updated onto {base}, check re-run"
+            note = (f"Updated onto {base}, check re-run: check on `{sha[:7]}` ({base} plus this PR) was green, and "
+                    f"nothing on {base} since overlaps it, so it merged.")
+        else:
+            path = "merged as is"
+            note = (f"Merged as is: {base} had no commit since this PR's base in a package this PR touches or depends "
+                    "on, so check was not re-run.")
+    print(f"path: direct merge on {base} ({path})")
     try:
         gh("PUT", R(f"pulls/{a.number}/merge"), {"merge_method": "squash", "sha": sha})
     except RuntimeError as e:
         print(f"MERGE_REFUSED: {e}")
         return
-    if updated:
-        comment(a.number, f"<!-- merge-path -->\nUpdated onto {base}, check re-run: {'; then '.join(updated)}. "
-                          f"check on `{sha[:7]}` ({base} plus this PR) was green, so it merged.")
-    else:
-        comment(a.number, f"<!-- merge-path -->\nMerged as is: {base} had no commit since this PR's base in a package "
-                          "this PR touches or depends on, so check was not re-run.")
+    comment(a.number, f"<!-- merge-path -->\n{note}")
     t = ticket_of_pr(pr)
     if t:
         comment(t, f"PR #{a.number} merged.")
@@ -459,6 +464,76 @@ def cmd_pr_merge(a):
 
 
 CONFLICT = "The PR conflicts with main. Merge origin/main into the branch, keep both sides' intent, rerun the tests."
+OVERLAP_SWITCH = "INSPA_MERGE_OVERLAP"  # env var, else repo variable: off / 0 / false / no turns the #402 check off
+SWITCH_OFF = {"off", "0", "false", "no"}
+UPDATE_MARK = re.compile(r"<!-- merge-update from=(\w+) to=(\w+) -->")
+MAIN_RED_MARK = re.compile(r"<!-- merge-main-red sha=(\w+) -->")
+
+
+def overlap_check_off() -> str | None:
+    """Why pr-merge's overlap check (#402) is off, or None when it is on. The env var wins; else the repo variable,
+    which the founder can set without a PR (Settings > Secrets and variables > Actions > Variables). A variable this
+    token cannot read counts as unset, so the check stays on."""
+    env = os.environ.get(OVERLAP_SWITCH, "").strip()
+    if env:
+        return f"{OVERLAP_SWITCH}={env}" if env.lower() in SWITCH_OFF else None
+    try:
+        var = gh("GET", R(f"actions/variables/{OVERLAP_SWITCH}"), ok404=True) or {}
+    except RuntimeError:
+        return None
+    v = str(var.get("value", "")).strip()
+    return f"repo variable {OVERLAP_SWITCH}={v}" if v.lower() in SWITCH_OFF else None
+
+
+def update_history(n: int) -> dict:
+    """The updates onto main that pr-merge made on PR n since its last send-back ({from, to} head shas, oldest first),
+    and the updated heads whose red check was main's own failure (those do not use up the PR's updates)."""
+    out = {"updates": [], "main_red": set()}
+    for c in comments(n) or []:
+        body = c.get("body") or ""
+        if "<!-- sent-back -->" in body:
+            out = {"updates": [], "main_red": set()}
+        out["updates"] += [{"from": f, "to": t} for f, t in UPDATE_MARK.findall(body)]
+        out["main_red"] |= set(MAIN_RED_MARK.findall(body))
+    return out
+
+
+def update_onto_base(n: int, sha: str, base: str, why: str) -> None:
+    """Update the branch onto `base` and return (#402): check re-runs on the new head, and a later pr-merge judges it.
+    Never waits for that run."""
+    print(f"path: {why}; updating the branch onto {base}")
+    new = update_branch(n, sha)
+    if not new:
+        return
+    comment(n, f"<!-- merge-update from={sha} to={new} -->\nUpdated onto {base} because {why}. check re-runs on "
+               f"`{new[:7]}` ({base} plus this PR); a later pr-merge merges that head when it is green and nothing "
+               f"overlapping has landed on {base} since (#402).")
+    print(f"PENDING: updated onto {base}, check re-runs on {new[:7]}; run pr-merge again once it is done")
+
+
+def red_after_update(n: int, sha: str, base: str, bad: dict, upd: dict, hist: dict) -> bool:
+    """The updated head `sha` is red. Send it back with the failing jobs and their log tail, unless every red job is
+    red on `base`'s head too: then main is broken, not this PR, so say so (once) and keep it. True when main was red
+    in those jobs earlier and is not now: the caller then updates the branch again, and that update is not counted."""
+    red = sorted(k for k, v in bad.items() if v not in WAITING)
+    main_sha = gh("GET", R(f"commits/{base}"))["sha"]
+    on_main = checks_of(main_sha)
+    if all(on_main.get(k) not in WAITING | PASSED for k in red):
+        print(f"MAIN_RED: {base} (`{main_sha[:7]}`) is red in {', '.join(red)} too, so #{n} is not sent back; "
+              "run pr-merge again once main is green")
+        if sha not in hist["main_red"]:
+            comment(n, f"<!-- merge-main-red sha={sha} -->\ncheck on `{sha[:7]}` ({base} plus this PR) is red in "
+                       f"{', '.join(red)}, and so is {base} (`{main_sha[:7]}`), so this PR is not sent back. Once "
+                       f"{base} is green, pr-merge updates the branch again.")
+        return False
+    if sha in hist["main_red"]:
+        return True
+    logs = failed_logs(sha, 40)[-20000:]  # a comment holds 65536 characters
+    reject(n, f"Updated onto {base} (`{upd['from'][:7]}` to `{sha[:7]}`), and check re-ran: RED "
+              f"({', '.join(f'{k}={v}' for k, v in bad.items())}). The branch now has a merge commit from {base}: "
+              f"pull it, fix what {base} plus this PR breaks, push.\n\n```\n{logs or 'no failed job log found'}\n```")
+    print(f"SENT_BACK: red after update onto {base}: {bad}")
+    return False
 
 
 def workspace_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
@@ -564,15 +639,20 @@ def overlap_with_base(n: int, sha: str, base: str) -> tuple[int, set[str]]:
 
 
 def update_branch(n: int, sha: str) -> str | None:
-    """Merge the base into the PR's branch (REST update-branch) and wait for the new head: its sha, or None (said why)."""
+    """Merge the base into the PR's branch (REST update-branch) and wait for the new head (seconds, not the CI run):
+    its sha, or None (said why). Only GitHub's merge-conflict 422 sends the PR back; any other error (403, 404, a 5xx
+    after gh()'s retries, another 422) is printed and stops, since it says nothing about the PR."""
     try:
         gh("PUT", R(f"pulls/{n}/update-branch"), {"expected_head_sha": sha})
     except RuntimeError as e:
-        if "expected head sha" in str(e).lower():
+        msg = str(e)
+        if "expected head sha" in msg.lower():
             print(f"HEAD_MOVED: #{n} got a new push while pr-merge ran; run pr-merge again")
-            return None
-        reject(n, CONFLICT)
-        print(f"CONFLICT on update-branch: {str(e)[:200]}")
+        elif "422" in msg and "conflict" in msg.lower():
+            reject(n, CONFLICT)
+            print(f"CONFLICT on update-branch: {msg[:200]}")
+        else:
+            print(f"UPDATE_FAILED: #{n} was not updated or sent back: {msg[:300]}")
         return None
     deadline = time.time() + 180
     while True:
