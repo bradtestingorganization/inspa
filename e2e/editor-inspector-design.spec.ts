@@ -335,10 +335,13 @@ test("polish: the Design tab in light and dark", async ({ page }) => {
     await page.waitForTimeout(300);
     await inspector(page).screenshot({ path: `${out}/inspector-design-${theme}.png` });
     await page.screenshot({ path: `${out}/editor-design-${theme}.png` });
-    await page.getByTestId("editor-field-fill").click({ modifiers: ["Alt"] });
+    // A click on the Fill token pill opens the picker (IN-13, IN-14).
+    await page.getByTestId("editor-field-fill").getByRole("textbox", { name: "Fill" }).click();
     await expect(page.getByTestId("editor-tokpick")).toBeVisible();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${out}/editor-tokpick-${theme}.png` });
     await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    await inspector(page).screenshot({ path: `${out}/inspector-fill-focused-${theme}.png` });
   }
 });
