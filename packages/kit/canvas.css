@@ -18,6 +18,12 @@
  *   .k-option-in    an option frame arriving: rises 8 px and fades in, `--k-i` (0, 1, 2 ...) times --stagger late
  *   .k-option-out   a losing take on a pick: folds down from its top edge and fades; the pick FLIPs with flipTo()
  *                   from @inspa/kit/motion
+ *   .k-generating   a generating option or frame: the page's layout as .k-skel bars that shimmer; add .k-agent for the comet
+ *   .k-skel         one skeleton bar, sized like the part of the page it stands for
+ *   .k-new          a new sheet: white, with a dashed placement line where the content will go
+ *   .k-frame-loading, .k-frame-ready
+ *                   a frame while its app loads: a skeleton in `--k-last` (the frame's last colour, else --white) only
+ *                   after 300 ms, then the content crossfades in over 120 ms linear. Never a white flash.
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
@@ -165,6 +171,49 @@
   box-shadow: var(--sh-1);
 }
 
+/* Pending (DS-Canvas "Pending: generating and new"): what is not real yet is a clean sheet or a skeleton of the page's
+   own layout, never a checkerboard. Frame grounds are --white in both themes: the user's app is never recoloured.
+   Their pseudo-elements are ::after, so each composes with .k-agent, whose comet is its ::before. */
+:where(.k-new, .k-frame-loading, .k-frame-ready) { position: relative; }
+.k-generating { border-radius: 4px; background: var(--paper); }
+.k-skel {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--fill);
+}
+.k-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--paper), transparent);
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+.k-new { border-radius: 4px; background: var(--white); }
+.k-new::after {
+  content: "";
+  position: absolute;
+  inset: 20px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 4px;
+  pointer-events: none;
+}
+/* Frame loads (POL-Motion): the app is hidden until it is ready, so its first white paint never shows, and the kit
+   draws nothing for 300 ms, so a fast load shows no skeleton. Then the skeleton, the frame's last colour; when the
+   content arrives it crossfades in over that same colour. */
+.k-frame-loading { background: transparent; }
+.k-frame-loading > * { opacity: 0; }
+.k-frame-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--k-last, var(--white));
+  pointer-events: none;
+}
+.k-frame-ready { background: var(--k-last, var(--white)); }
+
 /* Three states, always visible (#271, master doc › DS-Canvas "Three states"). In the repo is the default and carries no
    mark: a .k-state without a variant draws nothing. Edited (this session's branch) is the doc's Edited badge, the
    i-badge--sel pair (--sel-soft under --sel-text) on paper so the user's app never shows through; never the solid
@@ -202,7 +251,8 @@
 
 /* Motion (docs/polish.md): a selection that follows another travels 140 ms and its handles fade in 80 ms; from nothing
    selected it appears at once (script sets data-glide only when one selection follows another). The chip rides with
-   the box and its label crossfades; its width changes at once. Hover never animates. */
+   the box and its label crossfades; its width changes at once. Hover never animates. A skeleton bar's glint sweeps
+   across every 1.8 s. A loading frame's skeleton waits 300 ms; its content crossfades in over 120 ms. */
 @media (prefers-reduced-motion: no-preference) {
   .k-sel[data-glide], .k-selchip[data-glide] { transition: transform var(--dur-2) var(--ease-out); }
   .k-sel[data-glide] > i { animation: k-fade var(--dur-1) var(--ease-out) both; }
@@ -212,12 +262,16 @@
   .k-agent.k-landed::before { animation: k-settle var(--dur-2) var(--ease-out) both; }
   .k-option-in { animation: k-rise var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
   .k-option-out { animation: k-fold var(--dur-3) var(--ease-exit) both; }
+  .k-skel::after { animation: k-shimmer 1.8s linear infinite; }
+  .k-frame-loading::after { animation: k-fade 120ms linear 300ms backwards; }
+  .k-frame-ready > * { animation: k-fade 120ms linear both; }
 }
 @keyframes k-fade { from { opacity: 0; } }
 @keyframes k-comet { to { --k-a: 360deg; } }
 @keyframes k-settle { from { opacity: 1; } to { opacity: 0; } }
 @keyframes k-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes k-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scaleY(0); } }
+@keyframes k-shimmer { to { transform: translateX(100%); } }
 
 /* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. A landing or an
    undo draws no wash, only the still outline, for as long as script keeps the class on. */
