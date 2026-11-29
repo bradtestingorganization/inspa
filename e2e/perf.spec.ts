@@ -679,7 +679,9 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // app frame while one gesture runs, in turn a hover across the live app, a drag of the screen by its title (there
   // and back) and a pan and zoom of the camera. Each sample is the longest task of one gesture (0: none over 50 ms), and
   // a round's value is the longest of them, not a p95: SY-6 and E03 say no task, so two slow gestures must show.
-  // Enforced since #416's part 6 (0 in all 39 perf jobs of its baseline; perf-budgets.json has the numbers).
+  // Enforced in #416's part 6 (0 in all 39 perf jobs of its baseline), reported only again since #743 (main read 93.2
+  // and 65.2 ms; which script, the old shell's or its live screen's overlay, is #312's to find; perf-budgets.json has
+  // the numbers).
   await test.step("long tasks during hover, drag and camera", async () => {
     // The hover must reach a live app (the overlay's hover), not a picture of one.
     await expect(page.locator("iframe.ip-screen-frame")).toHaveCount(1, { timeout: 30_000 });
