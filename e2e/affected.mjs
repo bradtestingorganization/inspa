@@ -6,6 +6,11 @@
 //   node e2e/affected.mjs --projects         print the computed project -> globs map (for debugging)
 //   node e2e/affected.mjs --ci-plan <file>   the pull request's e2e plan for ci.yml (`ciPlan`, #322) from a file
 //                                             of changed paths, as key=value lines for $GITHUB_OUTPUT
+//   node e2e/affected.mjs --perf-plan <file> whether ci.yml's `perf` job runs (`perfPlan`, #674), the same way
+//   node e2e/affected.mjs --unit-plan <changed files...>  the unit plan as JSON (`unitPlan`, #674, for debugging)
+//   node e2e/affected.mjs --vitest           ci.yml's `check` (and merge-check.yml): `npx vitest run` for only the
+//                                             workspaces the change (HEAD^1..HEAD) touches and their dependents
+//                                             (`unitPlan`, #674); INSPA_UNIT_ALL=1 or any planning error runs it all
 //
 // `--write` / `--check` are no-ops since #680: nothing is generated or committed any more.
 //
@@ -24,7 +29,8 @@
 // So adding a spec (or a matching source file) needs no edit to affected.json.
 // Inspa Cloud and the website (with the docs) are outside product/ (cloud/), with their own specs and tests.
 // See the testing docs (Affected-only CI).
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { specProjects } from "./projects.mjs";
@@ -95,6 +101,7 @@ const DEFAULTS = {
     "new-screen": ["packages/ui/src/PrototypeLink.tsx"],
     perf: ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json"],
   },
+  perfPaths: ["packages/**", "examples/**", "e2e/perf*", "scripts/**", "playwright.config.ts", "**/vite.config.*", "turbo.json", "package.json", "package-lock.json"],
 };
 
 /** "BoxModel" -> "box-model", "a11yModel" -> "a11y-model", "swap-api" -> "swap-api". */
@@ -180,6 +187,7 @@ export function loadHandWritten() {
     shared: raw.shared ?? DEFAULTS.shared,
     unitAll: raw.unitAll ?? DEFAULTS.unitAll,
     manual: raw.manual ?? DEFAULTS.manual,
+    perfPaths: raw.perfPaths ?? DEFAULTS.perfPaths,
   };
 }
 
@@ -361,11 +369,257 @@ export function ciPlanOutput(plan) {
   ].join("\n");
 }
 
+/**
+ * Whether ci.yml's `perf` job runs on a pull request (#674), from the same changed paths and map as `ciPlan`.
+ * Returns { run, summary }. perf runs when a .github/ file changed, a shared file changed, a changed source maps to no
+ * e2e project (`unmapped`), or a changed product file is one perf measures (`perfPaths` in affected.json, plus the
+ * `perf` project's own globs). It skips only when no product file changed or none of them is one of those.
+ */
+export function perfPlan(files, map = loadMap()) {
+  const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
+  const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
+  const run = (why) => ({ run: true, summary: `perf: run (${why})` });
+  const ci = changed.filter((f) => f.startsWith(".github/"));
+  if (ci.length) return run(`CI changed: ${list(ci)}`);
+  const sel = select(changed, map);
+  if (!sel.productFiles.length) return { run: false, summary: "perf skipped: no product file changed" };
+  if (sel.all) return run(`shared file changed: ${list(sel.because)}`);
+  if (sel.unmapped.length) return run(`no project maps ${list(sel.unmapped)}`);
+  const globs = [...(map.perfPaths ?? DEFAULTS.perfPaths), ...(map.manual?.perf ?? [])];
+  const measured = sel.productFiles.filter((f) => matches(globs, f));
+  if (measured.length) return run(`it measures ${list(measured)}`);
+  return { run: false, summary: "perf skipped: no path it measures changed" };
+}
+
+/** perfPlan as `key=value` lines for $GITHUB_OUTPUT. */
+export function perfPlanOutput(plan) {
+  return [`run=${plan.run}`, `summary=${plan.summary.replace(/[\r\n]+/g, " ")}`].join("\n");
+}
+
+/** The roots whose subfolders are unit-test workspaces (a folder, with or without a package.json: apps/desktop). */
+const UNIT_ROOTS = ["packages", "apps", "examples"];
+/** Folders whose tests check runs on every product change: they scan the whole tree (board.py's TREE_SCRIPTS). */
+export const UNIT_ALWAYS = ["e2e/", "scripts/"];
+/**
+ * Product paths that run the whole unit suite (#674): what every workspace's tests are built, configured or run
+ * with, and the selector itself. Unlike affected.json's `unitAll`, core and cli are not here: they run their own
+ * tests and their dependents' like any other workspace.
+ */
+export const UNIT_ALL = [
+  "package.json",
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "tsconfig.base.json",
+  "turbo.json",
+  "vitest.config.*",
+  "**/vitest.config.*",
+  "**/vitest.workspace.*",
+  "**/vitest.setup.*",
+  "**/test-setup.*",
+  "**/setupTests.*",
+  "**/test-secrets.*",
+  "scripts/**",
+  "e2e/affected.*",
+  "e2e/projects.*",
+];
+
+/** The unit-test workspaces: every non-dot folder of packages/, apps/ and examples/ (product-relative, sorted). */
+export function unitDirs(root = product) {
+  const out = [];
+  for (const r of UNIT_ROOTS) {
+    const dir = join(root, r);
+    if (!existsSync(dir)) continue;
+    for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith(".")) out.push(`${r}/${e.name}`);
+  }
+  return out.sort();
+}
+
+function walkText(dir, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === "node_modules" || e.name === "dist" || e.name === "target" || e.name.startsWith(".")) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walkText(p, out);
+    else if (/\.(m?[jt]sx?|cjs|json|css|html)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/** Source text without its block comments and its `//` line comments (not `://` in a URL). Rough on purpose. */
+const uncomment = (text) => text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`\w])\/\/.*$/gm, "$1");
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Module specifiers in source text: `from "x"`, `import "x"`, `import("x")`, `require("x")`, `vi.mock("x")`. */
+const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*|\bvi\.mock\s*\(\s*|@import\s+(?:url\(\s*)?)["'`]([^"'`\n]+)["'`]/g;
+
+/**
+ * {workspace: { imports, reads }}, the workspaces it uses directly (#674). W *imports* V when W's package.json lists
+ * V's package name, or a module specifier in W's code is V's package (`@inspa/<v>`, `@inspa/vite-plugin/overlay`
+ * through vitest.config.ts's aliases) or a relative path that resolves into V (`../../core/src/x`). W *reads* V when
+ * anything else in W's code names V's files: a relative path that resolves into V (`new URL("../../../cli/src/")`),
+ * `packages/<v>`, `"..", "<v>"`, or V's package name in quotes (tests that read another package's sources or CSS as
+ * text). Comments are dropped first ("see packages/ui" is not a use). Over-matching only runs more tests; a missed
+ * edge would skip one, so the scan is wide on purpose.
+ */
+export function unitDeps(root = product, dirs = unitDirs(root)) {
+  const names = {};
+  const pkg = {};
+  for (const d of dirs) {
+    try {
+      pkg[d] = JSON.parse(readFileSync(join(root, d, "package.json"), "utf8"));
+      if (pkg[d].name) names[pkg[d].name] = d;
+    } catch {
+      pkg[d] = {};
+    }
+  }
+  const byBase = Object.fromEntries(dirs.map((d) => [d.split("/").pop(), d]));
+  const pkgOf = (spec) => {
+    if (names[spec]) return names[spec];
+    const scoped = spec.match(/^(@[\w.-]+\/[\w.-]+)/)?.[1];
+    if (scoped && names[scoped]) return names[scoped];
+    const inspa = spec.match(/^@inspa\/([\w.-]+)/)?.[1];
+    if (inspa && byBase[inspa]) return byBase[inspa];
+    const bare = spec.match(/^([\w.-]+)(?:\/|$)/)?.[1];
+    return bare && names[bare] ? names[bare] : undefined;
+  };
+  const refs = Object.fromEntries(
+    dirs.map((v) => {
+      const base = escapeRe(v.split("/").pop());
+      const name = pkg[v].name ? `|["']${escapeRe(pkg[v].name)}["'/]` : "";
+      return [v, new RegExp(`(?:@inspa/${base}\\b|\\b${escapeRe(v)}\\b|["']\\.\\.["']\\s*,\\s*["']${base}["']${name})`)];
+    }),
+  );
+  const ownerOf = (abs) => {
+    const rel = relative(root, abs).split(sep).join("/");
+    return dirs.find((d) => rel === d || rel.startsWith(`${d}/`));
+  };
+  const out = {};
+  for (const w of dirs) {
+    const m = pkg[w];
+    const listed = Object.keys({ ...m.dependencies, ...m.devDependencies, ...m.peerDependencies, ...m.optionalDependencies });
+    const imports = new Set(listed.map((n) => names[n]).filter((d) => d && d !== w));
+    const reads = new Set();
+    const texts = walkText(join(root, w))
+      .filter((f) => !f.endsWith(`${sep}package.json`))
+      .map((f) => [f, uncomment(readFileSync(f, "utf8"))]);
+    texts.push([join(root, w, "package.json"), JSON.stringify(m.scripts ?? {})]);
+    for (const [f, t] of texts) {
+      for (const s of t.matchAll(SPECIFIER)) {
+        const d = s[1].startsWith(".") ? ownerOf(join(dirname(f), s[1])) : pkgOf(s[1]);
+        if (d && d !== w) imports.add(d);
+      }
+      for (const r of t.matchAll(/(?:\.\.\/)+[\w@.-]+/g)) {
+        const d = ownerOf(join(dirname(f), r[0]));
+        if (d && d !== w && !imports.has(d)) reads.add(d);
+      }
+      for (const v of dirs) if (v !== w && !imports.has(v) && refs[v].test(t)) reads.add(v);
+    }
+    for (const d of imports) reads.delete(d);
+    out[w] = { imports, reads };
+  }
+  return out;
+}
+
+/**
+ * {workspace V: the workspaces whose tests a change to V can break} (#674), from `unitDeps`: the workspaces that read
+ * V's files, then everything that imports V or one of those, transitively. A reader's importers are included too (a
+ * reader's source may read V at run time, like the CLI serving the UI's files).
+ */
+export function unitGraph(root = product, dirs = unitDirs(root)) {
+  const deps = unitDeps(root, dirs);
+  const out = {};
+  for (const v of dirs) {
+    const seen = new Set();
+    const todo = dirs.filter((w) => deps[w].imports.has(v) || deps[w].reads.has(v));
+    while (todo.length) {
+      const x = todo.pop();
+      if (seen.has(x) || x === v) continue;
+      seen.add(x);
+      todo.push(...dirs.filter((w) => deps[w].imports.has(x)));
+    }
+    out[v] = [...seen].sort();
+  }
+  return out;
+}
+
+/**
+ * Which unit tests check runs on a pull request (#674). `files` are the changed paths (as for ciPlan). Returns
+ * { run, all, dirs, summary }:
+ *   run false  no product file changed (only tools/, .claude/, a root *.md): no vitest (the board tool's own
+ *              Python tests are a step of their own and always run).
+ *   all        the whole suite: a .github/ file, a UNIT_ALL path, or a path in no workspace (root configs, docs/)
+ *              changed, or the selection is every workspace.
+ *   dirs       otherwise the workspaces touched, the ones that depend on them (unitGraph), and UNIT_ALWAYS, each
+ *              with a trailing slash (vitest's file filters match substrings of the path).
+ * main runs the whole suite every 2 hours (main-e2e.yml's `unit` job), the net for an edge the graph misses.
+ */
+export function unitPlan(files, { graph, dirs } = {}) {
+  const changed = files.map((f) => f.trim().replace(/\\/g, "/")).filter(Boolean);
+  const list = (fs) => `${fs.slice(0, 5).join(", ")}${fs.length > 5 ? ", ..." : ""}`;
+  const all = (why) => ({ run: true, all: true, dirs: [], summary: `vitest: the whole suite (${why})` });
+  const ci = changed.filter((f) => f.startsWith(".github/"));
+  if (ci.length) return all(`CI changed: ${list(ci)}`);
+  const { productFiles } = select(changed, { always: [], shared: [], unitAll: [], manual: {}, projects: {} });
+  if (!productFiles.length) return { run: false, all: false, dirs: [], summary: "vitest: none (no product file changed)" };
+  const forced = productFiles.filter((f) => matches(UNIT_ALL, f));
+  if (forced.length) return all(`it covers every workspace: ${list(forced)}`);
+  dirs ??= unitDirs();
+  const owner = (f) => dirs.find((d) => f.startsWith(`${d}/`));
+  const outside = productFiles.filter((f) => !owner(f) && !UNIT_ALWAYS.some((d) => f.startsWith(d)));
+  if (outside.length) return all(`in no workspace: ${list(outside)}`);
+  graph ??= unitGraph(product, dirs);
+  const touched = [...new Set(productFiles.map(owner).filter(Boolean))].sort();
+  const picked = new Set(touched);
+  for (const d of touched) for (const x of graph[d] ?? []) picked.add(x);
+  if (dirs.every((d) => picked.has(d))) return all(`every workspace is affected by ${list(touched)}`);
+  const selected = [...picked].sort();
+  return {
+    run: true,
+    all: false,
+    dirs: [...selected.map((d) => `${d}/`), ...UNIT_ALWAYS],
+    summary: `vitest: ${[...selected, ...UNIT_ALWAYS.map((d) => d.slice(0, -1))].join(", ")} (changed: ${touched.length ? list(touched) : "e2e/ or scripts/ only"})`,
+  };
+}
+
+/** check's vitest step: plan from `git diff HEAD^1 HEAD`, write the job summary, run vitest. Any planning error runs it all. */
+function runVitest() {
+  let plan;
+  let changed = "";
+  if (process.env.INSPA_UNIT_ALL === "1") plan = { run: true, all: true, dirs: [], summary: "vitest: the whole suite (INSPA_UNIT_ALL=1)" };
+  else {
+    try {
+      changed = execFileSync("git", ["diff", "--no-renames", "--name-only", "HEAD^1", "HEAD"], { cwd: product, encoding: "utf8" });
+      plan = unitPlan(changed.split("\n"));
+    } catch (e) {
+      plan = { run: true, all: true, dirs: [], summary: `vitest: the whole suite (the plan failed: ${String(e?.message ?? e).split("\n")[0]})` };
+    }
+  }
+  console.log(plan.summary);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const paths = changed.trim() ? changed.trim().split("\n").map((l) => `    ${l}`).join("\n") : "    (not read)";
+    try {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### unit plan\n${plan.summary}\n\n<details><summary>changed paths</summary>\n\n${paths}\n</details>\n\n`);
+    } catch {}
+  }
+  if (!plan.run) return 0;
+  const args = ["vitest", "run", ...(plan.all ? [] : ["--passWithNoTests", ...plan.dirs])];
+  console.log(`npx ${args.join(" ")}`);
+  return spawnSync("npx", args, { cwd: product, stdio: "inherit" }).status ?? 1;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   if (args[0] === "--ci-plan") {
     // node e2e/affected.mjs --ci-plan <file with one changed path per line>   (each of ci.yml's e2e shards, in its `plan e2e` step)
     console.log(ciPlanOutput(ciPlan(readFileSync(args[1], "utf8").split("\n"))));
+  } else if (args[0] === "--perf-plan") {
+    // node e2e/affected.mjs --perf-plan <file with one changed path per line>   (ci.yml's perf job, its `plan perf` step)
+    console.log(perfPlanOutput(perfPlan(readFileSync(args[1], "utf8").split("\n"))));
+  } else if (args[0] === "--unit-plan") {
+    console.log(JSON.stringify(unitPlan(args.slice(1)), null, 2));
+  } else if (args[0] === "--vitest") {
+    process.exitCode = runVitest();
   } else if (args[0] === "--write" || args[0] === "--check") {
     console.log(
       `${args[0]} is a no-op since #680: the projects map is computed from the e2e/*.spec.ts files at selection time, nothing to regenerate or commit.`,
