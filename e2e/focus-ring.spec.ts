@@ -131,8 +131,10 @@ async function outside(page: Page, scale: number, n: number): Promise<{ top: Rgb
           return [d[0], d[1], d[2]] as [number, number, number];
         };
         // The element's edges and middles in device pixels of the clip.
-        const left = Math.round(ox * scale), top = Math.round(oy * scale);
-        const midX = Math.round((ox + w / 2) * scale), midY = Math.round((oy + h / 2) * scale);
+        const left = Math.round(ox * scale),
+          top = Math.round(oy * scale);
+        const midX = Math.round((ox + w / 2) * scale),
+          midY = Math.round((oy + h / 2) * scale);
         return {
           top: Array.from({ length: n }, (_, i) => at(midX, top - 1 - i)),
           left: Array.from({ length: n }, (_, i) => at(left - 1 - i, midY)),
@@ -178,7 +180,10 @@ for (const scale of [1, 2]) {
         const want: Rgb[] = [...Array<Rgb>(scale).fill(paper), ...Array<Rgb>(2 * scale).fill(sel)];
         const px = await outside(page, scale, 3 * scale);
         for (const side of ["top", "left"] as const) {
-          expect(px[side].map((p, i) => near(p, want[i])), `focused tab ${tab.label}: ${side} band ${JSON.stringify(px[side])}, want ${JSON.stringify(want)}`).toEqual(want.map(() => true));
+          expect(
+            px[side].map((p, i) => near(p, want[i])),
+            `focused tab ${tab.label}: ${side} band ${JSON.stringify(px[side])}, want ${JSON.stringify(want)}`,
+          ).toEqual(want.map(() => true));
         }
 
         const field = await tabTo(page, (s) => s.field);
@@ -189,8 +194,14 @@ for (const scale of [1, 2]) {
           return [s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor];
         });
         const blue = `rgb(${sel.join(", ")})`;
-        expect(border.filter((c) => c === blue), `focused field ${field.label} border ${border.join(", ")}`).toEqual([]);
-        expect(border.every((c) => c === "rgba(0, 0, 0, 0)" || c === "transparent"), `focused field ${field.label} border ${border.join(", ")} is not transparent`).toBe(true);
+        expect(
+          border.filter((c) => c === blue),
+          `focused field ${field.label} border ${border.join(", ")}`,
+        ).toEqual([]);
+        expect(
+          border.every((c) => c === "rgba(0, 0, 0, 0)" || c === "transparent"),
+          `focused field ${field.label} border ${border.join(", ")} is not transparent`,
+        ).toBe(true);
         await shoot(page, `field-${slug}`);
       });
     }
