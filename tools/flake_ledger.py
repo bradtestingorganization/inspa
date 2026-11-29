@@ -29,6 +29,7 @@ MARK = "<!-- flake-ledger -->"
 DATA = re.compile(r"<!-- flake-ledger-data (.*?) -->", re.S)
 FIX_NEXT = 3
 KEEP_RUNS = 5  # run links kept per row (the newest)
+KEEP_IDS = 30  # run ids kept per row to count a run once; few, so the comment stays under GitHub's 65,536 characters
 WORKFLOWS = ("ci.yml", "main-e2e.yml")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -82,7 +83,7 @@ def merge(rows: dict, entries: list[dict], run: dict, table: list[tuple[str, str
         row["last"] = max(row["last"], run["at"])
         row["line"] = e.get("line", row.get("line"))
         row["error"] = (e.get("errors") or [row.get("error", "")])[0]
-        row["ids"] = (row.get("ids", []) + [str(run["id"])])[-200:]
+        row["ids"] = (row.get("ids", []) + [str(run["id"])])[-KEEP_IDS:]
         row["runs"] = sorted(row["runs"] + [{"id": str(run["id"]), "url": run["url"], "at": run["at"]}],
                              key=lambda r: r["at"])[-KEEP_RUNS:]
         rows[k] = row
