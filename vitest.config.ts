@@ -26,7 +26,14 @@ const packagesTest = {
     "@inspa/vite-plugin/overlay": fileURLToPath(new URL("./packages/overlay/src/client.ts", import.meta.url)),
   },
 };
-const packagesInclude = ["e2e/*.test.mjs", "scripts/*.test.mjs", "packages/*/src/**/*.test.ts", "packages/*/test/**/*.test.ts", "apps/*/src/**/*.test.ts", "apps/*/test/**/*.test.ts"];
+const packagesInclude = [
+  "e2e/*.test.mjs",
+  "scripts/*.test.mjs",
+  "packages/*/src/**/*.test.ts",
+  "packages/*/test/**/*.test.ts",
+  "apps/*/src/**/*.test.ts",
+  "apps/*/test/**/*.test.ts",
+];
 const packagesExclude = ["**/node_modules/**", "**/dist/**", "packages/ui/**"];
 
 // The files of the `packages` set that need a module registry of their own (see `packages-isolated` below).

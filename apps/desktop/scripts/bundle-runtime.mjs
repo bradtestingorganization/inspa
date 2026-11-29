@@ -34,7 +34,22 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, closeSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  closeSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { arch as hostArch, platform as hostPlatform, tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
@@ -62,8 +77,14 @@ export function defaultTarget(os = hostPlatform(), cpu = hostArch()) {
 
 /** Where things are inside resources/runtime for a target (Node's own layout on that system). */
 export function layoutOf(t, runtime) {
-  if (t.os === "win32") return { node: join(runtime, "node.exe"), bin: runtime, modules: join(runtime, "node_modules"), shim: (name) => join(runtime, `${name}.cmd`) };
-  return { node: join(runtime, "bin", "node"), bin: join(runtime, "bin"), modules: join(runtime, "lib", "node_modules"), shim: (name) => join(runtime, "bin", name) };
+  if (t.os === "win32")
+    return { node: join(runtime, "node.exe"), bin: runtime, modules: join(runtime, "node_modules"), shim: (name) => join(runtime, `${name}.cmd`) };
+  return {
+    node: join(runtime, "bin", "node"),
+    bin: join(runtime, "bin"),
+    modules: join(runtime, "lib", "node_modules"),
+    shim: (name) => join(runtime, "bin", name),
+  };
 }
 
 /** The inventory of native executables for a target: its file name and the only entries it may hold. */
@@ -275,7 +296,11 @@ const onWindows = hostPlatform() === "win32";
 /** The host's npm. On Windows it is npm.cmd, which only a shell can start; arguments with spaces are quoted for it. */
 function hostNpm(argv, opts = {}) {
   if (!onWindows) return spawnSync("npm", argv, opts);
-  return spawnSync("npm", argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)), { ...opts, shell: true });
+  return spawnSync(
+    "npm",
+    argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)),
+    { ...opts, shell: true },
+  );
 }
 
 /** process.env without its PATH (whatever its case: Windows spells it `Path`), plus the one given. */
@@ -412,10 +437,20 @@ function checkOutside(t, runtime, app) {
       if (app) cpSync(app, join(copy, "app"), { recursive: true, verbatimSymlinks: true });
       const layout = layoutOf(t, join(copy, "runtime"));
       // Nothing of this machine's environment but what Windows itself needs; no Node on PATH.
-      const env = { PATH: systemPath(), SystemRoot: process.env.SystemRoot ?? "C:\\Windows", USERPROFILE: copy, APPDATA: join(copy, "AppData"), LOCALAPPDATA: join(copy, "AppData"), TEMP: copy, TMP: copy };
+      const env = {
+        PATH: systemPath(),
+        SystemRoot: process.env.SystemRoot ?? "C:\\Windows",
+        USERPROFILE: copy,
+        APPDATA: join(copy, "AppData"),
+        LOCALAPPDATA: join(copy, "AppData"),
+        TEMP: copy,
+        TMP: copy,
+      };
       const lines = [];
       const exec = (label, cmd, argv, viaCmd = false) => {
-        const r = viaCmd ? spawnSync(`"${cmd}" ${argv.join(" ")}`, { encoding: "utf8", cwd: copy, env, shell: join(systemPath(), "cmd.exe") }) : spawnSync(cmd, argv, { encoding: "utf8", cwd: copy, env });
+        const r = viaCmd
+          ? spawnSync(`"${cmd}" ${argv.join(" ")}`, { encoding: "utf8", cwd: copy, env, shell: join(systemPath(), "cmd.exe") })
+          : spawnSync(cmd, argv, { encoding: "utf8", cwd: copy, env });
         if (r.status !== 0) throw new Error(`check outside the repo failed: ${label}: ${r.error?.message ?? (r.stderr || r.stdout)}`);
         lines.push(`  ${label.padEnd(9)} ${r.stdout.trim().split("\n")[0]}`);
       };
@@ -484,7 +519,8 @@ export async function main(argv) {
     const macho = [...natives(runtime).map((f) => `runtime/${f}`), ...(app ? natives(app).map((f) => `app/${f}`) : [])];
     // By file, not only by package name: a renamed package with an executable in it is caught here.
     const unexpected = macho.filter((f) => !inventory.allowed.includes(f));
-    if (unexpected.length && !opts.withAgents) throw new Error(`executables other than ${inventory.allowed.join(", ")} in the resources (nothing else may ship unsigned): ${unexpected.join(", ")}`);
+    if (unexpected.length && !opts.withAgents)
+      throw new Error(`executables other than ${inventory.allowed.join(", ")} in the resources (nothing else may ship unsigned): ${unexpected.join(", ")}`);
     writeFileSync(join(opts.out, `${inventory.file}.partial`), macho.length ? `${macho.join("\n")}\n` : "");
     console.log(`\n${inventory.kind} files (resources/${inventory.file}, what a signed build signs): ${macho.length}`);
     for (const f of macho) console.log(`  ${f}`);
@@ -494,7 +530,11 @@ export async function main(argv) {
       else console.log(`\nnot checked: ${opts.target} does not run on this machine`);
     }
     // Every check passed: replace the previous output.
-    for (const [partial, final] of [[runtime, "runtime"], [app, "app"], [join(opts.out, `${inventory.file}.partial`), inventory.file]]) {
+    for (const [partial, final] of [
+      [runtime, "runtime"],
+      [app, "app"],
+      [join(opts.out, `${inventory.file}.partial`), inventory.file],
+    ]) {
       if (!partial) continue;
       rmSync(join(opts.out, final), { recursive: true, force: true });
       renameSync(partial, join(opts.out, final));
