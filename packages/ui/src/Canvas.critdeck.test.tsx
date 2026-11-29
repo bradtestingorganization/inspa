@@ -85,6 +85,43 @@ describe("Crit deck on the canvas (P1-6)", () => {
     expect(onCritDeck).toHaveBeenLastCalledWith(["a", "b"], undefined);
   });
 
+  it("⌘K does not open the palette over an open sheet (E12 SF-1: one at a time), and still closes the palette", () => {
+    renderCanvas(vi.fn());
+    const sheet = document.createElement("section");
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    sheet.setAttribute("data-testid", "crit-deck");
+    document.body.appendChild(sheet);
+    try {
+      openPalette();
+      expect(screen.queryByTestId("command-palette")).toBeNull();
+    } finally {
+      sheet.remove();
+    }
+    openPalette();
+    expect(screen.getByTestId("command-palette")).toBeTruthy();
+    openPalette();
+    expect(screen.queryByTestId("command-palette")).toBeNull();
+  });
+
+  it("Enter on the focused ⋯ › Crit deck item is the item's (it runs), not the canvas's open-the-screen", () => {
+    const onOpen = vi.fn();
+    render(
+      <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.3 } }}>
+        <Canvas appUrl="http://localhost:5173/" doc={DOC} onChange={() => {}} routes={[]} onOpen={onOpen} onCritDeck={vi.fn()} />
+      </ViewScope>,
+    );
+    fireEvent.pointerDown(screenEl("b"));
+    const item = within(screenEl("b")).getByTestId("canvas-crit-deck");
+    item.focus();
+    // Not prevented: the browser's own Enter-to-click on the button goes ahead.
+    expect(fireEvent.keyDown(item, { key: "Enter" })).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
+    // On the canvas itself, Enter still opens the selected screen.
+    fireEvent.keyDown(screen.getByTestId("canvas-space"), { key: "Enter" });
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+  });
+
   it("is not there when the canvas is given no crit deck", () => {
     renderCanvas();
     expect(within(screenEl("a")).queryByTestId("canvas-crit-deck")).toBeNull();

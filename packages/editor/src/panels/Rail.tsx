@@ -10,7 +10,7 @@
  * the island popovers do); switching from one panel to another swaps its body in place. Each panel has an empty, a
  * loading and an error state: the error state is a boundary round the panel's body, with Try again.
  *
- * Screens (PN-3) is the first real panel (ScreensPanel.tsx); the others show "Coming in the new editor" until their
+ * Screens (PN-3) is the first real panel (ScreensPanel.tsx), Layers (PN-4) the second (../layers/LayersPanel.tsx); the others show "Coming in the new editor" until their
  * slices (#312 slice 5's follow-ups). Count badges (.v-count) are wired once their data exists: none does yet, so
  * none show. When a panel opens over the selected frame, the camera eases the frame clear (E02 Geometry).
  *
@@ -41,6 +41,7 @@ import { clearOfPanel } from "./geometry.js";
 import { PanelGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
+import { LayersPanel } from "../layers/LayersPanel.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
 
@@ -187,6 +188,8 @@ function PanelFrame({
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
           <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
+        ) : id === "layers" ? (
+          <LayersPanel title={title} onClose={close} />
         ) : (
           <ComingSoon id={id} title={title} onClose={close} />
         )}
@@ -197,15 +200,14 @@ function PanelFrame({
 }
 
 /** What each panel without a body yet will hold, under "Coming in the new editor". */
-const COMING: Record<Exclude<PanelId, "screens">, string> = {
-  layers: "The selected screen's tree, as the code has it.",
+const COMING: Record<Exclude<PanelId, "screens" | "layers">, string> = {
   library: "Your repo's components, tokens and assets, to drag onto a frame.",
   checks: "Off-token values and contrast, each fixed in one step.",
   comments: "Every thread on the canvas, and reviewers' requests.",
   decisions: "What was picked, what it beat, and why.",
 };
 
-function ComingSoon({ id, title, onClose }: { id: Exclude<PanelId, "screens">; title: string; onClose: () => void }) {
+function ComingSoon({ id, title, onClose }: { id: Exclude<PanelId, "screens" | "layers">; title: string; onClose: () => void }) {
   return (
     <>
       <PanelHeader title={title} onClose={onClose} />

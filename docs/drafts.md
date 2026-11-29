@@ -59,7 +59,7 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - `draft-imports-outside`: a file under `inspa/drafts/` that imports a bare package not in the root `package.json` `dependencies` or `devDependencies`, a path through a `.inspa/` folder, or a path that leaves the project root.
   - Allowed from a draft: the app's own files (`src/` and anything else in the project outside `.inspa/`), the draft's other files, **other drafts** (a take can reuse a proposal's component before it is promoted), Node built-ins, and the app's declared packages.
   - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
-  - Its callers (#392). **On write**, `checkDraftImports(root, { draft })` keeps one draft's findings: its own files' imports and app files whose import resolves into its folder. `draftImportWarning(root, draft)` (`packages/cli/src/prototypes.ts`) turns them into a step warning, `{ findings, lines, sentence }`: Pro shows `lines` (`file:line specifier (rule: why)`), Simple shows `sentence`, one plain sentence with no path ("This draft uses something the app doesn't have."). A clean draft gives no warning and no extra step text. Make component's create and rename (`proposals-api.ts`) answer it as `draftImports` and end the step's summary with the sentence. New screen's run has `prototypeImportWarning(root, slug, status)` beside `afterPrototypeRun`, for the call in `edit-api.ts` (engine, #361); ×3 takes have no CLI write path yet (engine, #258). In the editor, `draftImportNotice(reply.draftImports, depth)` (`packages/ui/src/modes/draftImports.ts`) picks what a step shows: the sentence at both depths, and the lines only where `depthFlags(depth).filePaths` (Pro); `draftImportText` gives the same as summary text without repeating a sentence the summary already ends with. The editor's proposals client and step still have to pass the field through (editor, #312). This only reports: Simple's one automatic fix (FR-8) and Pro's Fix it may take it later. **For lint**, `node packages/core/dist/draft-imports-cli.js <root>` prints one finding per line and exits 1 when there are any, 0 when there are none, 2 for a root that is missing or not a folder; `npm run lint` (platform, #322) and `inspa check` (engine, #10) are asked to run it.
+  - Its callers (#392). **On write**, `checkDraftImports(root, { draft })` keeps one draft's findings: its own files' imports and app files whose import resolves into its folder. `draftImportWarning(root, draft)` (`packages/cli/src/prototypes.ts`) turns them into a step warning, `{ findings, lines, sentence }`: Pro shows `lines` (`file:line specifier (rule: why)`), Simple shows `sentence`, one plain sentence with no path ("This draft uses something the app doesn't have."). A clean draft gives no warning and no extra step text. Make component's create and rename (`proposals-api.ts`) answer it as `draftImports` and end the step's summary with the sentence. New screen's run has `prototypeImportWarning(root, slug, status)` beside `afterPrototypeRun`, for the call in `edit-api.ts` (engine, #361); ×3 takes have no CLI write path yet (engine, #258). In the editor, `draftImportNotice(reply.draftImports, depth)` (`packages/ui/src/modes/draftImports.ts`) picks what a step shows: the sentence at both depths, and the lines only where `depthFlags(depth).filePaths` (Pro); `draftImportText` gives the same as summary text without repeating a sentence the summary already ends with. The list, `GET /api/proposals`, carries the same `draftImports` on each proposal whose draft crosses the boundary now (`proposalsWithImports`: one whole-project check, then one per proposal only when it found something), and the proposal's Design panel shows it (`DraftImportsNote` in `packages/ui/src/CanvasProposals.tsx`: the sentence, plus the lines where file paths are shown), so the warning stays visible whenever the proposal is selected. The editor's step for create and rename still has to pass the reply's field through (editor, #312). This only reports: Simple's one automatic fix (FR-8) and Pro's Fix it may take it later. **For lint**, `node packages/core/dist/draft-imports-cli.js <root>` prints one finding per line and exits 1 when there are any, 0 when there are none, 2 for a root that is missing or not a folder; `npm run lint` (platform, #322) and `inspa check` (engine, #10) are asked to run it.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
   - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
@@ -184,7 +184,20 @@ Helpers the callers use: `draftBy({ person, agent })` (`Maya, with Claude Code`)
 
 The calls throw on bad input (a bad draft name or take letter). A caller recording beside real work catches and logs, so a broken `intent.md` never fails + New screen or Promote.
 
-Where this stands: the recorder and its tests are in (#29 part 2). Wiring it into + New screen (`packages/cli/src/prototypes.ts`), Make component and Promote (`packages/core/src/proposals.ts`), takes and picks (#138) and the hand-off (engine) waits for the move to `inspa/drafts/` (#28, PR #118): until then a draft's code is still in `.inspa/`, and the hand-off on `main` does not yet leave `inspa/drafts/` out, so an `intent.md` written now would travel into hand-off branches.
+Who calls it (#564):
+
+| Action | Caller | Records |
+| --- | --- | --- |
+| + New screen | `recordPrototypeAsk(root, slug, { prompt, agent?, sketch?, by? })` in `packages/cli/src/prototypes.ts`, also run by `afterPrototypeRun(..., ask)` when the draft folder exists. The one-line call from `POST /api/prototypes` (`handleNewPrototype` in engine's `edit-api.ts`) is engine's to add. | `recordDraftAsked`: `## Asked` = the typed description, `by` = git's `user.name` with the agent, take A, the kept sketch (`.inspa/sketches/<slug>.png`) in `references`. |
+| Make component | `recordProposalAsk(root, name, src)` in `packages/cli/src/proposals-api.ts`, after `createProposal` on `POST /api/proposals` | `recordDraftAsked`: `## Asked` = `Make component <Name> from <src>`, `by`. No take: a proposal has no `A.tsx`. |
+| Rename a proposal | `renameProposal` (`packages/core/src/proposals.ts`) | The record moves to the new folder with `draft:` renamed. |
+| Discard a proposal | `discardProposal` | The record is removed with the draft, so the folder (and the name) is free again. |
+| Promote a component | `promoteProposal` | `recordDraftStage(..., "proposal")` when the draft has a record; the proposal's files go and the folder stays, holding only `intent.md` (marked, not deleted). |
+| Promote a screen in a hand-off | `promotePrototypesInTree` (`packages/core/src/prototypes.ts`) | `recordDraftStage(..., "proposal")` in the working tree for each screen it promoted. |
+| Takes and a pick | `pickTake` and friends (`draft-takes.ts`, #138) | `recordDraftTakes`, `recordDraftPick`. |
+| A hand-off carries it | engine's `handoff.ts` (#564's hand-off part) | `recordDraftStage(..., "handed-off")`, not wired yet. |
+
+Every caller catches and logs (`inspa: could not write …/intent.md`): the action's files and answer are the same when the record can't be written.
 
 ### Takes (#138)
 
@@ -198,38 +211,63 @@ One take model for every drafts caller (screen takes, flow-level options, the ca
 
 `pickTake(root, name, L, { why?, rejected? })` picks a take that is on disk (`L.tsx` or `L/`; otherwise `DraftTakeError` `no-take`, nothing written): every take on disk with no `## Takes` line gets one, then `recordDraftPick` (above) writes the pick, so `status: picked L` and the others `rejected`, as on the MODE-Drafts board. No take's files are touched. `draftPick(root, name)` reads the picked letter back for the canvas.
 
-### Flow-level options (#232)
+### Flow-level options (#232, #594)
 
-From the master doc's P1-2 (Designer panel › PANEL-Actions; gate test 7) and C06 ("the others stay as drafts marked rejected, with the reason in intent.md"). When a designer runs ×3 on a whole flow and picks one option, or mixes sections of several ("header from A, table from B"), the options that lost are kept as takes of one draft. Engine runs the options and merges the winner (`variants.ts`, `combineVariants`); it then calls one function, `keepRejectedOptions` (`packages/core/src/draft-options.ts`, public from `@inspa/core`):
+From the master doc's P1-2 (Designer panel › PANEL-Actions; gate test 7), P0-11 (Decision memory) and the 29 Nov decision "Losing options": options that lose a pick stay as **explore drafts** on `refs/inspa/explore/<session>` (see "Explore drafts"), Rejected, with their metrics and the reasons from the vote. They never enter the working tree, the session branch or a hand-off; Make it real brings one back. The pick's intent record still lists every take and why it lost. (#232 kept them as committed takes in `inspa/drafts/<name>/<letter>/`, which put rejected code in every designer's PR; #594 replaced that.)
+
+Engine runs the options and merges the winner (`variants.ts`, `combineVariants`); it then calls one function, `keepRejectedOptions` (`packages/core/src/draft-options.ts`, public from `@inspa/core`). The session id is an **input field** (`session`), not read from the session, so the function needs no `Session` object and engine passes the one it already has:
 
 ```ts
 await keepRejectedOptions(root, {
-  name: "onboarding",                       // the draft: inspa/drafts/onboarding/
+  session: s.id,                            // losers go on refs/inspa/explore/<session>
+  name: "onboarding",                       // the pick's name: its intent record, and each loser's rejected.pick
   prompt: "Make onboarding calmer",         // ## Asked
   options: [                                // one per option, as engine has them after the run
-    { letter: "a", direction: { name: "Stat-first", changes: ["two cards"] }, baseCommit, branch: "inspa/onboarding-a" },
+    { letter: "a", direction: { name: "Stat-first", changes: ["two cards"] }, baseCommit, branch: "inspa/onboarding-a",
+      reasons: ["too busy"], votes: 1, metrics: { onSystem: 0.82, contrastIssues: 2, bundleDeltaKb: 3.5, lcpDeltaMs: 40 } },
     { letter: "b", direction: "Big preview", baseCommit, branch: "inspa/onboarding-b" },
     { letter: "c", direction: "Split layout", baseCommit, branch: "inspa/onboarding-c", why: "weak on phone" },
   ],
   picked: "b",                              // or { mixed: [{ letter: "a", section: "header" }, { letter: "b", section: "table" }] }
   why: "3 votes to 1",                      // optional
-}); // -> { dir, takes: [{ option, letter, verdict, files }], intent }
+  criteria: ["calm", "works on phone"],     // optional (RN-13), kept on each loser
+  parent: { route: "/onboarding" },         // optional: the screen, each loser's parent
+  by: "Maya, with Claude Code",             // optional
+}); // -> { ref, takes: [{ option, letter, verdict, explore?, files }], intent }
 ```
 
 ```
-inspa/drafts/onboarding/
-  A/src/flow/Welcome.tsx  A/src/flow/Plan.tsx ...   a rejected take: the files that option changed, at their repo paths
-  C/src/flow/Welcome.tsx  ...
-  intent.md
+refs/inspa/explore/<session>        (a ref: nothing in the working tree, git status stays clean)
+  onboarding-a/explore.json         the loser's record, with its rejected block
+  onboarding-a/src/flow/Welcome.tsx ...   the files option A changed, at their repo paths
+  onboarding-c/...
+  _picks/onboarding/intent.md       the pick's intent record
 ```
 
 - A single pick keeps every other option; a mix keeps each option none of whose sections were used. The picked options' files are not copied (they are in the session).
-- A take is the files its option changed (`git diff --name-only --relative base..branch`, deletions and anything under `inspa/` or `.inspa/` left out), read from the branch with `git show`, so a 4-screen flow's rejected take is 4 files in one take folder. Paths are relative to `root`, which may sit below the repository's top. Branches and worktrees are left alone: cleanup stays engine's.
-- Relative imports are re-pointed (`repointImports`, `proposals.ts`) so they still resolve from the take folder, except an import of another file the same take holds, which keeps pointing at the take's copy (Welcome's `./Plan` is the rejected Plan, not the app's). The kept files pass `checkDraftImports`.
-- `intent.md`, through `draft-intent.ts`: `## Asked` is the prompt (the latest run's); one `## Takes` line per option, its direction as the summary and `rejected` (or `rejected: <option's why>`) or the pick: `picked, <why>` for a single pick, `picked: header from A, table from B` (then `, <why>`) on each take a mix used. `status:` is `picked <letter>` or `picked mix`; an earlier run's pick loses its note.
-- Running it again for the same draft adds takes and never drops earlier ones: an option whose letter the draft already has (any take, as Takes above counts them: `L.tsx`, `L/` or an `intent.md` line) gets the first free letter, so a second ×3 lands as D, E, F, and a ×3 on a draft with screen takes A.tsx B.tsx C.tsx lands as D, E, F too.
-- Every git read happens before anything is written: a missing branch writes nothing.
-- Hand-offs must leave these takes out (they are unpromoted drafts). Today the session hand-off (`packages/core/src/session/handoff.ts`, engine) leaves out `.inspa/prototypes/` and `.inspa/proposals/` but not `inspa/drafts/`; that filter lands with the engine half of #28 (#45).
+- A loser is the files its option changed (`git diff --name-only --relative base..branch`, deletions and anything under `inspa/` or `.inspa/` left out), read from the branch with `git show`, kept through `createExploreDraft` as one explore draft with id `<name>-<letter>` (`-2`, `-3` ... when the session has one), fidelity `real` (they are the app's real code), the prompt as its ask. Paths are relative to `root`, which may sit below the repository's top. Branches and worktrees are left alone: cleanup stays engine's. An option that changed no file to keep gets no explore draft; its take says `rejected · no changes to keep`.
+- Relative imports are re-pointed as if the draft lived in `inspa/drafts/<id>/` (as every explore draft's files are), so they resolve once Make it real moves it there, except an import of another file the same option holds, which keeps pointing at the option's copy (Welcome's `./Plan` is the rejected Plan, not the app's). Made real, the files pass `checkDraftImports`.
+- The loser's record (`ExploreDraftRecord` in `@inspa/protocol`) carries an optional `rejected` block. Records without it (every explore draft that is not a loser, and older ones) still parse.
+
+  ```ts
+  rejected?: {
+    pick: string;          // the pick it lost: the run's name ("onboarding")
+    option?: string;       // its letter in that run ("A")
+    won?: string;          // what won: "B", or "header from A, table from B"
+    reasons: string[];     // the vote's reasons it lost (an option's `reasons`, else its `why`)
+    votes?: number;        // a non-negative integer
+    criteria?: string[];   // what the pick was judged on
+    metrics?: { onSystem?: number; contrastIssues?: number; bundleDeltaKb?: number; lcpDeltaMs?: number };
+  }
+  ```
+
+  Metrics are supplied by the caller (E15: the check pass computes them, never the agent); drafts stores them and computes nothing.
+- Listing: `listExploreDrafts` returns the losers with their block (the canvas shows them with a Rejected chip, editor's #560); `rejectedOf(root, session, pick)` lists one pick's losers, so PN-10 can search their reasons.
+- The pick's intent record, through `draft-intent.ts`, is kept on the same ref at `_picks/<name>/intent.md` (`readPickIntent(root, session, name)`, `writePickIntent`). The master doc says the pick's intent record lists every take but not where it lives; it can't be a file in the working tree (the losers must leave `git status` clean), so it sits beside them. `_` can't start a draft id, so the folder never meets an explore draft's, and listing skips it. `## Asked` is the prompt (the latest run's); one `## Takes` line per option, its direction as the summary and, for a loser, `rejected` or `rejected: <reasons>` then ` · explore/<id>` (`A  Stat-first, two cards  # rejected: too busy · explore/onboarding-a`); for the pick `picked, <why>`, or `picked: header from A, table from B` (then `, <why>`) on each take a mix used. `status:` is `picked <letter>` or `picked mix`; an earlier run's pick loses its note.
+- Running it again for the same pick adds takes and never drops earlier ones: an option whose letter the pick's record already has gets the first free letter, so a second ×3 lands as D, E, F (explore drafts `onboarding-d`, `onboarding-e`).
+- Every git read happens before anything is written: a missing branch writes nothing. The losers and the record are separate ref updates (each a compare-and-swap); a failure part way leaves the losers kept so far.
+- Make it real (`makeExploreDraftReal(s, "onboarding-c")`) on a loser moves it into `inspa/drafts/<id>/` like any explore draft: its intent is a plain draft (status `draft`, no Rejected), and its take's note says the pick it lost to: `C  Calmer welcome  # lost to onboarding (B won): weak on phone; made real`. A loser holds the app's files at their paths and no `A.tsx` take, so Make it real onto a route refuses it ("has no take A"); make it real as a draft instead. The pick's record keeps its line for C as it was (the history of the vote).
+- Hand-offs leave the losers out because they are refs, not files: the session hand-off pushes only the session branch, and never `refs/inspa/explore/` (`explore-drafts.test.ts` proves it for a ×3 pick).
 
 ### `shots/`
 

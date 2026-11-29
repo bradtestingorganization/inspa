@@ -21,7 +21,9 @@
  * Create and rename then check the draft import boundary for that proposal's draft (#392): when the
  * draft imports something the app couldn't, or an app file imports the draft, the reply also carries
  * `draftImports: { findings, lines, sentence }` (`DraftImportWarning`, prototypes.ts) and the step's
- * summary ends with the plain sentence. A clean proposal's reply and step are as before.
+ * summary ends with the plain sentence. A clean proposal's reply and step are as before. The list
+ * (`GET /api/proposals`) carries the same `draftImports` on each proposal whose draft crosses the
+ * boundary now, so its Design panel can say so after the reply is gone (`proposalsWithImports`).
  *
  * Explore project (#448, master doc › PF-Explore, P0-12), served here so it needs no new line in the
  * engine's route registry:
@@ -34,18 +36,23 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  checkDraftImports,
   checkpoint,
   createProposal,
   discardProposal,
+  draftBy,
   exploreDesignSystem,
+  gitUserName,
   handEditedFiles,
   historyStep,
   isEditRunning,
   listProposals,
+  type ProposalInfo,
   promoteProposal,
   proposalDraftName,
   proposalMatches,
   ProposalError,
+  recordDraftAsked,
   recordEdit,
   renameProposal,
   snapshot,
@@ -86,6 +93,45 @@ function checkWritten(root: string, meta: { summary: string }, proposalName: str
   if (!warning) return {};
   meta.summary = `${meta.summary}. ${warning.sentence}`;
   return { draftImports: warning };
+}
+
+/**
+ * The proposals for `GET /api/proposals` (#392): each one whose draft folder crosses the import
+ * boundary right now (its own imports, or an app file importing it) carries `draftImports`, so the
+ * panel shows the warning whenever the proposal is selected, not only on the step that wrote it.
+ * One whole-project check first; only when it finds anything is each proposal's draft checked on
+ * its own, so a clean project (the usual case) reads its sources once. Never throws.
+ */
+export function proposalsWithImports(root: string): Array<ProposalInfo & { draftImports?: DraftImportWarning }> {
+  const list = listProposals(root);
+  if (!list.length) return list;
+  let any: boolean;
+  try {
+    any = checkDraftImports(root).length > 0;
+  } catch {
+    return list;
+  }
+  if (!any) return list;
+  return list.map((p) => {
+    const draft = proposalDraftName(p.name);
+    const warning = draft ? draftImportWarning(root, draft) : undefined;
+    return warning ? { ...p, draftImports: warning } : p;
+  });
+}
+
+/**
+ * Make component's intent record (#564): the proposal's draft folder gets `intent.md` with
+ * `## Asked` saying what was made from where, and `by`. Never fails the create: an error is logged.
+ */
+export function recordProposalAsk(root: string, name: string, src: string): void {
+  const draft = proposalDraftName(name);
+  if (!draft) return;
+  try {
+    const by = draftBy({ person: gitUserName(root) });
+    recordDraftAsked(root, draft, { prompt: `Make component ${name} from ${src}`, ...(by ? { by } : {}) });
+  } catch (e) {
+    console.warn(`inspa: could not write inspa/drafts/${draft}/intent.md: ${(e as Error).message}`);
+  }
 }
 
 export function createProposalsApi(opts: EditApiOptions) {
@@ -168,7 +214,7 @@ export function createProposalsApi(opts: EditApiOptions) {
   };
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<void> {
-    if (path === "/api/proposals" && req.method === "GET") return sendJson(res, 200, { proposals: listProposals(opts.root) });
+    if (path === "/api/proposals" && req.method === "GET") return sendJson(res, 200, { proposals: proposalsWithImports(opts.root) });
     if (path === "/api/proposals/matches" && req.method === "GET") {
       try {
         return sendJson(res, 200, { matches: proposalMatches(opts.root, url.searchParams.get("name") ?? "") });
@@ -202,6 +248,7 @@ export function createProposalsApi(opts: EditApiOptions) {
         };
         return step(res, meta, async () => {
           const proposal = await createProposal(opts.root, { src, name });
+          recordProposalAsk(opts.root, proposal.name, src);
           return { proposal, files: [proposal.proposalFile], ...checkWritten(opts.root, meta, proposal.name) };
         });
       }

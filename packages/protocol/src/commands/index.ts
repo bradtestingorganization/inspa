@@ -33,6 +33,7 @@ import { appViewportsCommands } from "./app.js";
 import { shareCommands } from "./share.js";
 import { sketchDraftsCommands } from "./sketch-drafts.js";
 import { homeCommands } from "./home.js";
+import { blankDraftsCommands } from "./blank-drafts.js";
 
 export * from "./command.js";
 export * from "./setup.js";
@@ -68,6 +69,7 @@ export * from "./app.js";
 export * from "./share.js";
 export * from "./sketch-drafts.js";
 export * from "./home.js";
+export * from "./blank-drafts.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -99,6 +101,7 @@ export const COMMANDS: readonly Command[] = [
   ...shareCommands,
   ...sketchDraftsCommands,
   ...homeCommands,
+  ...blankDraftsCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */
