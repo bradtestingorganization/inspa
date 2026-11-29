@@ -2,7 +2,7 @@
  * The new editor's composer, from the host (#609, part 3; master doc › Canvas screens › E10 Composer, CM-8, CM-10,
  * CM-3c, state 5 "No agent yet"). It gives the composer what only the host knows:
  *
- * - `prompt` (CM-10), only while an agent is connected: the fake agent, or a signed-in one (`GET /api/setup`). Left
+ * - `prompt` (CM-10), only while an agent is connected: the fake agent, or a signed-in one (EditorHost's `GET /api/setup`). Left
  *   out, the composer shows its no-agent state and commands and Go to still work.
  * - Each target is a frame; `POST /api/edit` needs a source location, so a frame's route is resolved to the file and
  *   line that declare it (`GET /api/routes`, exact match). A target that resolves to nothing fails visibly as its own
@@ -17,12 +17,12 @@
  * ×3 (the variants route), which fails as a card saying so rather than quietly sending one result.
  */
 import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
-export function agentConnected(setup: { agent: string; signIn: { signedIn: boolean } | null } | null): boolean {
+export function agentConnected(setup: AgentSetup | null): boolean {
   if (!setup?.agent) return false;
   return setup.signIn === null || setup.signIn.signedIn;
 }
@@ -125,21 +125,23 @@ export async function hostMentionables(api: ComposerHostDeps["api"]): Promise<Me
   ];
 }
 
-/** The host's composer commands, spread into `<Editor commands>`. */
-export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost): ComposerCommands {
-  const [setup, setSetup] = useState<{
-    agent: string;
-    signIn: { signedIn: boolean } | null;
-  } | null>(null);
+/** What the composer needs from `GET /api/setup`: which agent, and whether it is signed in. */
+export interface AgentSetup {
+  agent: string;
+  signIn: { signedIn: boolean } | null;
+}
+
+/**
+ * The host's composer commands, spread into `<Editor commands>`. `setup` is EditorHost's own `GET /api/setup` answer
+ * (null until it arrives): the hook never asks a second time, so the composer flips to connected in the render that
+ * learns the agent, not in a later one of its own.
+ */
+export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, setup: AgentSetup | null): ComposerCommands {
   // Kept in a ref, read when the @ list opens: their arrival re-renders nothing (the editor's commands stay the same
   // object, so nothing under them churns while the canvas loads).
   const mentions = useRef<readonly Mention[]>([]);
   useEffect(() => {
     let live = true;
-    api.getSetup?.().then(
-      (s) => live && setSetup({ agent: s.agent, signIn: s.signIn }),
-      () => undefined,
-    );
     void hostMentionables(api).then((m) => {
       if (live) mentions.current = m;
     });
