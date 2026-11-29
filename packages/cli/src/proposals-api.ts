@@ -21,10 +21,13 @@
  * Create and rename then check the draft import boundary for that proposal's draft (#392): when the
  * draft imports something the app couldn't, or an app file imports the draft, the reply also carries
  * `draftImports: { findings, lines, sentence }` (`DraftImportWarning`, prototypes.ts) and the step's
- * summary ends with the plain sentence. A clean proposal's reply and step are as before.
+ * summary ends with the plain sentence. A clean proposal's reply and step are as before. The list
+ * (`GET /api/proposals`) carries the same `draftImports` on each proposal whose draft crosses the
+ * boundary now, so its Design panel can say so after the reply is gone (`proposalsWithImports`).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  checkDraftImports,
   checkpoint,
   createProposal,
   discardProposal,
@@ -32,6 +35,7 @@ import {
   historyStep,
   isEditRunning,
   listProposals,
+  type ProposalInfo,
   promoteProposal,
   proposalDraftName,
   proposalMatches,
@@ -59,6 +63,30 @@ function checkWritten(root: string, meta: { summary: string }, proposalName: str
   if (!warning) return {};
   meta.summary = `${meta.summary}. ${warning.sentence}`;
   return { draftImports: warning };
+}
+
+/**
+ * The proposals for `GET /api/proposals` (#392): each one whose draft folder crosses the import
+ * boundary right now (its own imports, or an app file importing it) carries `draftImports`, so the
+ * panel shows the warning whenever the proposal is selected, not only on the step that wrote it.
+ * One whole-project check first; only when it finds anything is each proposal's draft checked on
+ * its own, so a clean project (the usual case) reads its sources once. Never throws.
+ */
+export function proposalsWithImports(root: string): Array<ProposalInfo & { draftImports?: DraftImportWarning }> {
+  const list = listProposals(root);
+  if (!list.length) return list;
+  let any = false;
+  try {
+    any = checkDraftImports(root).length > 0;
+  } catch {
+    return list;
+  }
+  if (!any) return list;
+  return list.map((p) => {
+    const draft = proposalDraftName(p.name);
+    const warning = draft ? draftImportWarning(root, draft) : undefined;
+    return warning ? { ...p, draftImports: warning } : p;
+  });
 }
 
 export function createProposalsApi(opts: EditApiOptions) {
@@ -141,7 +169,7 @@ export function createProposalsApi(opts: EditApiOptions) {
   };
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<void> {
-    if (path === "/api/proposals" && req.method === "GET") return sendJson(res, 200, { proposals: listProposals(opts.root) });
+    if (path === "/api/proposals" && req.method === "GET") return sendJson(res, 200, { proposals: proposalsWithImports(opts.root) });
     if (path === "/api/proposals/matches" && req.method === "GET") {
       try {
         return sendJson(res, 200, { matches: proposalMatches(opts.root, url.searchParams.get("name") ?? "") });
