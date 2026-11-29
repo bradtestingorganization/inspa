@@ -210,8 +210,7 @@ const blank = (s: string) => " ".repeat(s.length);
  * the value, alone on its line with its property name, decides whether it is a proposal.
  */
 function fileHits(take: string, file: string, text: string, tokens: readonly Token[]): Hit[] {
-  const match = (t: string) =>
-    checkDiff({ before: {}, after: { [file]: t }, tokens: [...tokens, ...SCALE_PROBES] }).filter((f) => VALUE_KINDS.has(f.kind));
+  const match = (t: string) => checkDiff({ before: {}, after: { [file]: t }, tokens: [...tokens, ...SCALE_PROBES] }).filter((f) => VALUE_KINDS.has(f.kind));
   const lines = text.split(/\r?\n/);
   const hits: Hit[] = [];
   const blanked = lines.map((lineText, i) => {
