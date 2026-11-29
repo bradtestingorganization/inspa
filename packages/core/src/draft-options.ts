@@ -16,7 +16,18 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import type { ExploreParent, OptionMetrics } from "@inspa/protocol";
 import { DESIGN_DIR, DRAFTS_PATH, isDraftName } from "./design-workspace.js";
-import { PICKED_MIX, withPick, withStatus, withTake, type IntentRecord, type IntentTake } from "./draft-intent.js";
+import {
+  PICKED_MIX,
+  withCriteria,
+  withPick,
+  withPickedAt,
+  withStatus,
+  withTake,
+  withVote,
+  type IntentRecord,
+  type IntentTake,
+  type IntentVote,
+} from "./draft-intent.js";
 import { freeTakeLetters, isTakeLetter } from "./draft-takes.js";
 import { createExploreDraft, exploreRef, readPickIntent, writePickIntent } from "./explore-drafts.js";
 import { repointImports } from "./proposals.js";
@@ -68,6 +79,10 @@ export interface KeepRejectedOptionsInput {
   parent?: ExploreParent | null;
   /** Who asked (`Maya, with Claude Code`). */
   by?: string;
+  /** The votes cast, by option letter, each with an optional reason (E15 › RN-13 "A vote"); written to the pick's `## Votes` (#657). */
+  votes?: IntentVote[];
+  /** When the pick was made (an ISO time), written as the pick's `picked-at:` (#657). */
+  at?: string;
 }
 
 export interface KeptTake {
@@ -233,6 +248,13 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
   } else {
     record = withPick(record, letterOf.get(normLetter(picked as string))!, why);
   }
+  // Decision memory (#657): what it was judged on, who voted for what and why, and when.
+  if (input.criteria?.length) record = withCriteria(record, input.criteria);
+  for (const v of input.votes ?? []) {
+    const letter = letterOf.get(normLetter(v.letter));
+    if (letter) record = withVote(record, { ...v, letter });
+  }
+  if (input.at) record = withPickedAt(record, input.at);
   const intent = await writePickIntent(top, session, name, record);
   return { ref, takes, intent };
 }

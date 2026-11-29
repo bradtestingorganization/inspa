@@ -25,16 +25,20 @@ import {
   formatIntent,
   isIntentStatus,
   readIntent,
+  withCriteria,
   withOffSystem,
   withPick,
+  withPickedAt,
   withReference,
   withStatus,
   withTake,
+  withVote,
   writeIntent,
   type DraftStage,
   type IntentOffSystem,
   type IntentRecord,
   type IntentStatus,
+  type IntentVote,
 } from "./draft-intent.js";
 
 /** The longest summary {@link takeSummary} makes, in characters. */
@@ -135,6 +139,12 @@ export function recordDraftTakes(root: string, name: string, takes: ReadonlyArra
 export interface DraftPickReasons {
   why?: string;
   rejected?: Readonly<Record<string, string>>;
+  /** What the pick was judged on (RN-13), set in the composer before ×3; replaces the record's criteria (#657). */
+  criteria?: readonly string[];
+  /** The votes cast, each with an optional reason (E15 › RN-13 "A vote"); added to `## Votes` (#657). */
+  votes?: readonly IntentVote[];
+  /** When the pick was made (an ISO time), written as `picked-at:` (#657). Left out, the record keeps what it had. */
+  at?: string;
 }
 
 /**
@@ -152,6 +162,9 @@ export function recordDraftPick(root: string, name: string, letter: string, reas
       if (reason) next = withTake(next, { ...t, note: `rejected: ${reason}` });
       else if (t.note === undefined) next = withTake(next, { ...t, note: "rejected" });
     }
+    if (reasons.criteria?.length) next = withCriteria(next, reasons.criteria);
+    for (const v of reasons.votes ?? []) next = withVote(next, v);
+    if (reasons.at) next = withPickedAt(next, reasons.at);
     return next;
   });
 }
