@@ -77,8 +77,8 @@ export function StateChip({ frame }: { frame: Frame }) {
   ];
   const pick = (s: FrameStateFact, alt: boolean) => {
     close(true);
-    if (alt && commands.openState) commands.openState(frame.id, s.id);
-    else if (s.id !== cur) commands.switchState?.(frame.id, s.id);
+    if (alt) return commands.openState?.(frame.id, s.id);
+    if (s.id !== cur) commands.switchState?.(frame.id, s.id);
   };
   const pin = commands.pinState;
   return (

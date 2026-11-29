@@ -39,6 +39,9 @@ const WORKSPACE = {
   ],
 };
 
+// Polish evidence: INSPA_E2E_VIDEO=1 records each test.
+if (process.env.INSPA_E2E_VIDEO) test.use({ video: { mode: "on", size: { width: 1440, height: 900 } } });
+
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
