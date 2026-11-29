@@ -343,6 +343,213 @@ describe("@inspa/kit composer (#420)", () => {
   }
 });
 
+// #521: the rest of E10 (states 1 to 6, CM-3's controls, CM-5 to CM-8, Simple) in the same sheet, same rules.
+describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
+  it("CM-1 / CM-3 focused: the capsule grows upward around a 720 px box; six lines of 13/19 and then it scrolls", () => {
+    const open = rule(".v-comp--open");
+    expect(decl(open, "height")).toBe("auto");
+    // Grows upward only: the tools sit on the bottom edge, which never moves.
+    expect(decl(open, "align-items")).toBe("flex-end");
+    expect(decl(rule(".v-comp--open > :is(.v-ib, .v-div)"), "margin-bottom")).toBe("6px");
+    const box = rule(".v-cbox");
+    expect(decl(box, "width")).toBe("720px");
+    expect(decl(box, "max-width")).toBe("100%");
+    expect(decl(box, "padding")).toBe("8px 6px 6px 10px");
+    // Inside the capsule's 14 px radius and 6 px padding (E10's .v-x-box).
+    expect(decl(box, "border-radius")).toBe("10px");
+    expect(decl(box, "background")).toBe("var(--paper)");
+    expect(decl(box, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
+    expect(decl(rule(".v-cbox--mini"), "width")).toBe("320px");
+    expect(decl(rule(".v-cbox--mini"), "box-shadow")).toBe("var(--sh-2)");
+    const text = rule(".v-ctext");
+    expect(decl(text, "font")).toBe("var(--fw-regular) var(--fs-ui) / 19px var(--sans)");
+    expect(decl(text, "min-height")).toBe("28px");
+    expect(decl(text, "max-height")).toBe(`${6 * 19}px`);
+    expect(decl(text, "overflow-y")).toBe("auto");
+    const area = rule(".v-ctext textarea");
+    expect(decl(area, "max-height")).toBe(`${6 * 19}px`);
+    expect(decl(area, "overflow-y")).toBe("auto");
+    expect(decl(area, "resize")).toBe("none");
+    expect(decl(area, "background")).toBe("transparent");
+    expect(decl(rule(".v-ctext textarea::placeholder"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-ctext .v-heard"), "color")).toBe("var(--muted)");
+    // Growth is layout: nothing animates a width or height (and nothing here animates at all, checked above).
+    expect(css).not.toMatch(/transition/);
+  });
+
+  it("CM-3 control row: 28 px tools, a spacer, the key hint muted at 11 px; tools hover and press in place", () => {
+    const ctl = rule(".v-cctl");
+    expect(decl(ctl, "display")).toBe("flex");
+    expect(decl(ctl, "gap")).toBe("4px");
+    expect(decl(rule(".v-csp"), "flex")).toBe("1");
+    const ib = rule(".v-cib");
+    expect(decl(ib, "width")).toBe("28px");
+    expect(decl(ib, "height")).toBe("28px");
+    expect(decl(ib, "border-radius")).toBe("7px");
+    expect(decl(ib, "color")).toBe("var(--ink-2)");
+    expect(decl(rule(".v-cib:hover"), "background")).toBe("var(--fill-hover)");
+    expect(decl(rule(".v-cib:active"), "background")).toBe("var(--fill-on)");
+    expect(decl(rule(".v-cib--on"), "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
+    expect(decl(rule(".v-cib:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+    const hint = rule(".v-chint");
+    expect(decl(hint, "color")).toBe("var(--muted)");
+    expect(decl(hint, "font")).toBe("var(--fw-regular) var(--fs-label) / 1 var(--sans)");
+    expect(decl(hint, "white-space")).toBe("nowrap");
+  });
+
+  it("CM-1 other states: drop is a dashed --sel ring, offline a muted note, no agent an inline ink action", () => {
+    expect(decl(rule(".v-comp--drop"), "outline")).toBe("1.5px dashed var(--sel)");
+    expect(decl(rule(".v-cdrop"), "color")).toBe("var(--sel-text)");
+    expect(decl(rule(".v-cnote"), "color")).toBe("var(--muted)");
+    const act = rule(".v-in .v-cact");
+    expect(decl(act, "height")).toBe("24px");
+    expect(decl(act, "background")).toBe("var(--ink)");
+    expect(decl(act, "color")).toBe("var(--on-ink)");
+    expect(decl(rule(".v-in .v-cact:is(:hover, :active)"), "background")).toBe("var(--ink-2)");
+    expect(decl(rule(".v-in .v-cact:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+  });
+
+  it("CM-7 / CM-8 / CM-3e .v-mod: 26 px at 6 px radius, paper with a line-strong inset, mono 600 11 in ink-2", () => {
+    const mod = rule(".v-mod");
+    expect(decl(mod, "height")).toBe("26px");
+    expect(decl(mod, "border-radius")).toBe("6px");
+    expect(decl(mod, "padding")).toBe("0 7px");
+    expect(decl(mod, "background")).toBe("var(--paper)");
+    expect(decl(mod, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
+    expect(decl(mod, "font")).toBe("var(--fw-semibold) var(--fs-label) / 1 var(--mono)");
+    expect(decl(mod, "color")).toBe("var(--ink-2)");
+    expect(decl(rule(".v-mod:hover"), "background")).toBe("var(--fill-hover)");
+    expect(decl(rule(".v-mod:active"), "background")).toBe("var(--fill-on)");
+    const on = rule(".v-mod--on");
+    expect(decl(on, "background")).toBe("var(--ink)");
+    expect(decl(on, "color")).toBe("var(--on-ink)");
+    expect(decl(on, "box-shadow")).toBe("none");
+    // ×3 on stays ink under the pointer: its hover comes after the base hover and outranks it.
+    expect(decl(rule(".v-mod--on:is(:hover, :active)"), "background")).toBe("var(--ink-2)");
+    expect(css.indexOf(".v-mod--on:is(:hover")).toBeGreaterThan(css.indexOf(".v-mod:active"));
+    expect(decl(rule(".v-mod--open"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--ink)");
+    // Auto (the permission mode's amber state; CM-9's rule chip became this chip on E10).
+    const auto = rule(".v-mod--auto");
+    expect(decl(auto, "background")).toBe("var(--warn-soft)");
+    expect(decl(auto, "color")).toBe("var(--warn-text)");
+    expect(decl(rule(".v-mod:focus-visible"), "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong), var(--focus-ring)");
+    expect(decl(rule(".v-mod--on:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+  });
+
+  it("CM-8 agent: the name is plain ink (no spark on text, 29 Nov); the spend row is mono with tabular figures", () => {
+    const name = rule(".v-mod--agent b");
+    expect(decl(name, "color")).toBe("var(--ink)");
+    expect(decl(name, "font")).toBe("var(--fw-semibold) var(--fs-label) / 1 var(--sans)");
+    // The spark gradient means an agent is at work: never on text, never clipped into a name.
+    expect(css).not.toMatch(/--spark|background-clip|text-fill-color/);
+    const spend = rule(".v-spend");
+    expect(decl(spend, "font-family")).toBe("var(--mono)");
+    expect(decl(spend, "font-variant-numeric")).toBe("tabular-nums");
+    expect(decl(spend, "color")).toBe("var(--muted)");
+  });
+
+  it("CM-5 mentions: 20 px grey chips at 4 px radius, fill with a line-strong inset, mono 500 11.5 in ink", () => {
+    const m = rule(".v-mention");
+    expect(decl(m, "height")).toBe("20px");
+    expect(decl(m, "border-radius")).toBe("4px");
+    expect(decl(m, "padding")).toBe("0 5px");
+    expect(decl(m, "background")).toBe("var(--fill)");
+    expect(decl(m, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
+    expect(decl(m, "font")).toBe("var(--fw-medium) 11.5px / 1 var(--mono)");
+    expect(decl(m, "color")).toBe("var(--ink)");
+    // The @ list is .v-sugg; its group heads carry a right-hand hint ("@file: narrows").
+    expect(decl(rule(".v-sugg .v-gh .r"), "margin-left")).toBe("auto");
+  });
+
+  it("CM-6 attachments: 30 px at 6 px radius on the fill, a 22 px thumbnail; uploading, failed and marks", () => {
+    const a = rule(".v-att");
+    expect(decl(a, "height")).toBe("30px");
+    expect(decl(a, "border-radius")).toBe("6px");
+    expect(decl(a, "padding")).toBe("0 8px 0 4px");
+    expect(decl(a, "background")).toBe("var(--fill)");
+    expect(decl(a, "color")).toBe("var(--ink-2)");
+    expect(decl(a, "text-overflow")).toBe("ellipsis");
+    const th = rule(".v-att .th");
+    expect(decl(th, "width")).toBe("22px");
+    expect(decl(th, "height")).toBe("22px");
+    expect(decl(th, "border-radius")).toBe("4px");
+    expect(decl(rule(".v-att--up"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-att--fail"), "color")).toBe("var(--danger)");
+    expect(decl(rule(".v-att--fail .why"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-att--marks"), "color")).toBe("var(--note-text)");
+    expect(decl(rule(".v-att--marks .th"), "background")).toBe("var(--note-soft)");
+  });
+
+  it("Simple: a 56 px capsule with 8 px padding, a 40 px input, a 32 px ×3 and a 40 px ink Go, as a modifier", () => {
+    const simple = rule(".v-comp--simple");
+    expect(decl(simple, "height")).toBe("56px");
+    expect(decl(simple, "padding")).toBe("8px");
+    expect(decl(rule(".v-comp--simple .v-in"), "height")).toBe("40px");
+    expect(decl(rule(".v-comp--simple .v-mod"), "height")).toBe("32px");
+    const go = rule(".v-go");
+    expect(decl(go, "height")).toBe("40px");
+    expect(decl(go, "border-radius")).toBe("9px");
+    expect(decl(go, "background")).toBe("var(--ink)");
+    expect(decl(go, "color")).toBe("var(--on-ink)");
+    expect(decl(rule(".v-go:is(:hover, :active)"), "background")).toBe("var(--ink-2)");
+    expect(decl(rule(".v-go:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+    // One component: Simple only resizes; it sets no colour of its own.
+    for (const sel of [".v-comp--simple", ".v-comp--simple .v-in", ".v-comp--simple .v-mod"]) {
+      expect(decl(rule(sel), "background"), sel).toBeUndefined();
+      expect(decl(rule(sel), "color"), sel).toBeUndefined();
+    }
+  });
+
+  it("QA on #426: a selected (blue) suggestion row stays blue under the pointer", () => {
+    expect(decl(rule(".v-sugg .v-li.v-li--sel"), "background")).toBe("var(--sel-soft)");
+    expect(decl(rule(".v-sugg .v-li.v-li--sel:hover"), "background")).toBe("var(--sel-soft)");
+    expect(specificity(".v-sugg .v-li.v-li--sel")).toEqual(specificity(".v-sugg .v-li:hover"));
+    expect(css.indexOf(".v-sugg .v-li.v-li--sel {")).toBeGreaterThan(css.indexOf(".v-sugg .v-li:hover"));
+  });
+
+  it("the new status colours are defined in light, OS dark and .e-dark", () => {
+    for (const name of ["--warn-soft", "--warn-text", "--danger", "--note-text", "--note-soft", "--sel"]) {
+      expect(css, name).toContain(`var(${name})`);
+      expect(names(light), name).toContain(name);
+      expect(names(darkMedia), name).toContain(name);
+      expect(names(eDark), name).toContain(name);
+    }
+  });
+
+  for (const [theme, sheet] of Object.entries(themes)) {
+    it(`#521 text reads at AA (4.5:1) in ${theme}: box, controls, chips, mentions, attachments, Simple`, () => {
+      const aa = (text: string, ...grounds: string[]) =>
+        expect(ratio(sheet, text, ...grounds), `${text} on ${grounds.join(" + ")}`).toBeGreaterThanOrEqual(4.5);
+      // Focused box: typed text, placeholder and heard words, the key hint and the offline note on paper.
+      aa("--ink", "--paper");
+      aa("--muted", "--paper");
+      // Control tools at rest, hovered, pressed and open.
+      aa("--ink-2", "--paper");
+      aa("--ink", "--paper", "--fill-hover");
+      aa("--ink", "--paper", "--fill-on");
+      aa("--ink", "--paper", "--fill");
+      // .v-mod at rest, hovered and pressed; on (and on hovered); the agent name; Auto in amber.
+      aa("--ink-2", "--paper", "--fill-hover");
+      aa("--ink-2", "--paper", "--fill-on");
+      aa("--on-ink", "--ink");
+      aa("--on-ink", "--ink-2");
+      aa("--warn-text", "--paper", "--warn-soft");
+      // Mentions and attachments on the fill: names, uploading, failed and its reason, marks.
+      aa("--ink-2", "--paper", "--fill");
+      aa("--muted", "--paper", "--fill");
+      aa("--danger", "--paper", "--fill");
+      aa("--note-text", "--paper", "--fill");
+      // Drop to attach, in the input at rest.
+      aa("--sel-text", "--paper", "--fill");
+      // Agent picker spend row and the @ list's group-head hint, on the floating ground.
+      aa("--muted", "--float");
+      aa("--ink", "--float", "--fill");
+      // A selected suggestion row.
+      aa("--ink", "--float", "--sel-soft");
+    });
+  }
+});
+
 // QA on #426: #313 says a component loads menu.css (#418) first and its own sheet after, but nothing enforces it. The
 // suggestion rows' hover and press must not depend on that order, so this runs the cascade for `background` over both
 // sheets in both orders: each rule that sets it, matched with jsdom (hover and press as attributes, since jsdom never
