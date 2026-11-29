@@ -67,6 +67,8 @@ const canvas = (page: Page) => page.getByTestId("editor-canvas");
 const frame = (page: Page, name: string) => page.getByRole("group", { name: new RegExp(`^${name}, `) });
 /** An empty spot of the canvas: under the frames, which sit in a row through the middle once fitted. */
 const emptyAt = { x: 720, y: 820 };
+/** The canvas writes the camera to the DOM on the next animation frame: wait for it before reading a frame's box. */
+const drawn = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
 test("⌘+ / ⌘− walk the presets and stop at the ends; the grid thins out as the camera zooms away", async ({ page }) => {
   await open(page);
@@ -120,6 +122,7 @@ test("⇧1 fits all, ⇧2 zooms to the selection (nothing selected: nothing), �
   await expect(invoices).toHaveAttribute("data-selected", "");
   await page.keyboard.press("Shift+@");
   await expect(pct(page)).not.toHaveText(fitted!);
+  await drawn(page);
   const f = await box(invoices);
   expect(Math.abs(f.x + f.width / 2 - 720)).toBeLessThan(2);
   expect(f.width).toBeGreaterThan(1000);
@@ -139,6 +142,7 @@ test.describe("with motion", () => {
     // Where ⇧2 puts it is where F lands.
     await page.keyboard.press("Shift+@");
     const target = await pct(page).textContent();
+    await drawn(page);
     const landed = await box(customers);
     await page.keyboard.press("Shift+!");
     await expect(pct(page)).toHaveText(fitted!);
@@ -165,6 +169,7 @@ test.describe("with motion", () => {
     expect(new Set(flyingFor.map((s) => s.pct)).size).toBeGreaterThan(2);
     await expect(canvas(page)).not.toHaveAttribute("data-flying", "", { timeout: 2_000 });
     await expect(pct(page)).toHaveText(target!);
+    await drawn(page);
     const end = await box(customers);
     expect(Math.abs(end.x - landed.x)).toBeLessThan(1.5);
     expect(Math.abs(end.width - landed.width)).toBeLessThan(1.5);

@@ -246,11 +246,15 @@
   background: transparent;
   color: var(--ink);
   font: inherit;
+  justify-content: flex-start;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
 }
-.ed-ctx-li:not(:disabled):hover, .ed-ctx-li:not(:disabled):focus-visible { background: var(--fill-hover); }
+.ed-ctx-li:not(:disabled):hover { background: var(--fill-hover); }
+/* The focused item is the highlighted row, as in every menu (the board's v-li--on), not a blue ring: blue means
+   selected only. */
+.ed-ctx-li:focus-visible { outline: none; box-shadow: none; background: var(--fill); }
 .ed-ctx-li:disabled { color: var(--muted); cursor: default; }
 .ed-ctx-kbd { margin-left: auto; font: var(--fs-label) var(--mono); color: var(--muted); }
 .ed-ctx-sep { height: 1px; background: var(--line); margin: 4px 6px; }
