@@ -19,14 +19,14 @@
   z-index: 1;
 }
 
-/* IN-1: the left edge drags the width; a 6 px band over the panel's edge, the resize cursor on it. */
+/* IN-1: the left edge drags the width; a 10 px band inside the panel's edge (its 14 px padding), the resize cursor on it. */
 .ed-insp-grip {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 0;
   z-index: 1;
-  width: 6px;
+  width: 10px;
   cursor: ew-resize;
   touch-action: none;
 }

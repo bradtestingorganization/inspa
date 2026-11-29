@@ -58,8 +58,8 @@ async function open(page: Page) {
   await expect(inspector(page)).toBeHidden();
 }
 
-/** The on-screen centre of the `n`th `.pill` in frame `id`. */
-async function pillAt(page: Page, id: string, n: number) {
+/** The on-screen rect of the `n`th `.pill` in frame `id`. */
+async function pillRect(page: Page, id: string, n: number) {
   const f = await page.locator(`[data-frame="${id}"] iframe.ed-app`).evaluate((el: HTMLIFrameElement) => {
     const r = el.getBoundingClientRect();
     return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
@@ -70,9 +70,15 @@ async function pillAt(page: Page, id: string, n: number) {
     .nth(n)
     .evaluate((el) => {
       const b = el.getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
     });
-  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
+  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k, width: r.width * f.k, height: r.height * f.k };
+}
+
+/** The on-screen centre of the `n`th `.pill` in frame `id`. */
+async function pillAt(page: Page, id: string, n: number) {
+  const r = await pillRect(page, id, n);
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 }
 
 /** Hovers then clicks the `n`th pill of frame `id` (the overlay hit-tests on the pointer's moves). */
@@ -108,6 +114,22 @@ test("IN-1: a click on an element opens the inspector at 296 px on the right; Es
   await page.mouse.down();
   await page.mouse.up();
   await expect(inspector(page)).toBeHidden();
+
+  // E02 Geometry: a selection the opening inspector would cover is eased clear of it by the overlap plus 24 px.
+  const under = await pillRect(page, "s3", 0);
+  expect(under.x + under.width, "the laptop frame's pill starts under where the inspector opens").toBeGreaterThan(1440 - 12 - 296);
+  await clickPill(page, "s3", 0);
+  await expect(region).toBeVisible();
+  await expect
+    .poll(async () => {
+      const p = await pillRect(page, "s3", 0);
+      return Math.round(1440 - 12 - 296 - 24 - (p.x + p.width));
+    })
+    .toBeGreaterThanOrEqual(-1);
+  // And the selection box went with it.
+  const pill = await pillRect(page, "s3", 0);
+  const sel = await page.getByTestId("editor-sel").boundingBox();
+  expect(Math.abs((sel?.x ?? 0) - pill.x)).toBeLessThanOrEqual(1);
 });
 
 test("IN-2, IN-3, IN-11: a component instance's header, scope chip, source and Used on; a thumbnail flies to its frame", async ({ page }) => {
