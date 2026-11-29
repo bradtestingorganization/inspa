@@ -1,3 +1,4 @@
+// Scratch change to measure affected-only e2e for #322 (PR #345); never merged.
 import { useState } from "react";
 import { boxChange, boxModel, setSide, SIDES, stepSide, type BoxProp, type Side, type SideLabel } from "./boxSpacing.js";
 import { InkSelect, TokenValue, tokenItems } from "./InkSelect.js";
