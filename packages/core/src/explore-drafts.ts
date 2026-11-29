@@ -18,7 +18,7 @@
  * The format is in `docs/drafts.md` ("Explore drafts").
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -608,6 +608,26 @@ export async function restoreExploreDraft(root: string, sessionId: string, id: s
 // ---- Make it real -------------------------------------------------------
 
 /** Where Make it real puts an explore draft: a committed draft (the default), or its take as a page on a route. */
+/**
+ * Words in an explore draft's intent references that name the real screen a take started from (FR-19, #775): the
+ * prompt beside a screen writes it, and Make it real onto that screen reads it back to see the screen hasn't changed.
+ */
+const SEED_PREFIX = "started from screen ";
+
+/** The intent reference naming the screen a take started from, its file and the version of the project it was read at. */
+export function parentSeedReference(route: string, file: string, version: string): string {
+  return `${SEED_PREFIX}${route} (${file}, version ${version})`;
+}
+
+/** The screen a take started from, read back from its intent references; undefined when it started elsewhere. */
+export function parentSeedOf(references: readonly string[]): { route: string; file: string; version: string } | undefined {
+  for (const r of references) {
+    const m = /^started from screen (\/\S*) \((.+), version ([0-9a-f]{7,64})\)$/.exec(r);
+    if (m) return { route: m[1]!, file: m[2]!, version: m[3]! };
+  }
+  return undefined;
+}
+
 export type MakeItRealTarget =
   | { to: "draft" /** The draft folder's name; the draft's id (or the next free name after it) when left out. */; name?: string }
   | {
@@ -670,11 +690,24 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f) && !ownStyle(f) && !kitFile(f) && !otherTake(f));
     if (others.length)
       throw new ExploreDraftError("bad-input", `Explore draft "${id}" has more than its takes (${others.join(", ")}); make it real as a draft instead`);
-    const auto = promotionTarget(root, id);
+    // A draft that started from a real screen goes back onto it (FR-19, #775): it replaces that screen's file, but
+    // only while the file is still what the draft started from.
+    const seed = parentSeedOf(record.intent.references);
+    const ontoParent =
+      !!seed && target.file === undefined && target.route === undefined && record.parent?.route === seed.route && record.parent?.file === seed.file;
+    const auto = ontoParent ? { file: seed!.file, route: seed!.route } : promotionTarget(root, id);
     const page = { file: target.file ?? auto.file, route: target.route ?? auto.route };
     if (!validPromotionFile(page.file)) throw new ExploreDraftError("bad-input", `A page can't go at ${JSON.stringify(page.file)}`);
     if (!validPromotionRoute(page.route)) throw new ExploreDraftError("bad-input", `Not a route: ${JSON.stringify(page.route)}`);
-    if (existsSync(path.join(root, page.file))) throw new ExploreDraftError("taken", `${page.file} already exists`);
+    if (ontoParent) {
+      const then = await run(root, ["show", `${seed!.version}:./${page.file}`]);
+      const now = existsSync(path.join(root, page.file)) ? readFileSync(path.join(root, page.file)) : undefined;
+      if (then.code !== 0 || !now || !then.out.equals(now))
+        throw new ExploreDraftError(
+          "taken",
+          `The ${page.route} screen has changed since this explore draft started from it, so it can't go onto it. Make it real as a draft instead.`,
+        );
+    } else if (existsSync(path.join(root, page.file))) throw new ExploreDraftError("taken", `${page.file} already exists`);
     // The take's stylesheet goes beside the page under the page's name. A starter draft's kit goes into the app's
     // source once (P0-12, #656: `src/components/kit/`); a kit file the app already has is kept as it is.
     const moved = new Map<string, string>();

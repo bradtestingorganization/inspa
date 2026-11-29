@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ExploreDraftError, exploreRef, getAgent } from "@inspa/core";
+import { ExploreDraftError, exploreRef, getAgent, parentSeedOf, parentSeedReference } from "@inspa/core";
 import { findCommand } from "@inspa/protocol";
 import { createEditRoutes } from "./edit-routes.js";
 import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest } from "./explore-drafts-api.js";
-import { parentSeedOf, parentSeedReference, rewriteRelativeImports, takeRootSrc } from "./explore-prompt.js";
+import { rewriteRelativeImports, takeRootSrc } from "./explore-prompt.js";
 import { createSketchDraftsApi } from "./sketch-drafts-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -508,6 +508,70 @@ describe("a prompt beside a real screen (FR-19, #775)", () => {
     expect((missing.body.explore as Array<{ intent: { references: string[] } }>)[0]!.intent.references.join(" ")).toMatch(/blank page/);
     expect(((await call("GET", "/api/explore-drafts/gone")).body.files as Record<string, string>)["A.tsx"]).toMatch(/data-inspa-edit="a"/);
     expect(status()).toBe("");
+  });
+});
+
+describe("Make it real back onto the parent screen (FR-19, #775)", () => {
+  const INVOICES =
+    'import { Card } from "../components/Card";\n\nexport default function Invoices() {\n  return (\n    <main>\n      <Card title="Invoices" />\n    </main>\n  );\n}\n';
+  const parent = { route: "/invoices", file: "src/pages/Invoices.tsx" };
+
+  beforeEach(async () => {
+    await write("src/tokens.css", ":root {\n  --space-2: 8px;\n  --space-4: 16px;\n  --color-surface: #fffbeb;\n}\n");
+    await write("src/pages/Invoices.tsx", INVOICES);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "invoices");
+  });
+
+  it("x3, pick one with a reason, and the pick replaces the screen's file as one step; Undo puts both back", async () => {
+    await call("POST", "/api/explore-drafts", { prompt: "explore a calmer Invoices", name: "calm", parent, takes: 3 });
+    const picked = await call("POST", "/api/explore-drafts/calm-b/pick", {
+      losers: ["calm-a", "calm-c"],
+      why: "calmest",
+      reasons: { "calm-a": ["too loud"], "calm-c": ["too busy"] },
+    });
+    expect(picked.status, JSON.stringify(picked.body)).toBe(200);
+    const listed = (await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string; rejected?: { reasons: string[] } }>;
+    expect(listed.map((d) => [d.id, d.rejected?.reasons ?? null])).toEqual([
+      ["calm-a", ["too loud"]],
+      ["calm-b", null],
+      ["calm-c", ["too busy"]],
+    ]);
+    const take = ((await call("GET", "/api/explore-drafts/calm-b")).body.files as Record<string, string>)["A.tsx"]!;
+    const steps = session.current()!.checkpoints.length;
+
+    const r = await call("POST", "/api/explore-drafts/calm-b/make-real", { to: "route" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const made = r.body.made as { page: { file: string; route: string }; files: string[] };
+    expect(made.page).toEqual(parent);
+    expect(made.files).toEqual(["src/pages/Invoices.tsx"]);
+    const page = await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8");
+    expect(page).not.toBe(INVOICES);
+    expect(page).toMatch(/data-inspa-edit="b"/);
+    expect(page).toContain('from "../components/Card"');
+    expect(take).toContain('from "../../../src/components/Card"');
+    expect(session.current()!.checkpoints.length).toBe(steps + 1);
+    expect(session.current()!.checkpoints.at(-1)!.summary).toMatch(/calm-b at \/invoices/);
+    expect(((await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["calm-a", "calm-c"]);
+
+    expect((await fetch(`${base}/api/session/undo`, { method: "POST" })).status).toBe(200);
+    expect(await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8")).toBe(INVOICES);
+    expect(((await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["calm-a", "calm-b", "calm-c"]);
+    expect(status()).toBe("");
+  });
+
+  it("refuses onto the screen in plain words once its file changed since the seed; as a draft still works", async () => {
+    await call("POST", "/api/explore-drafts", { prompt: "explore a calmer Invoices", name: "calm", parent });
+    const changed = INVOICES.replace('title="Invoices"', 'title="All invoices"');
+    await write("src/pages/Invoices.tsx", changed);
+    const r = await call("POST", "/api/explore-drafts/calm/make-real", { to: "route" });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/\/invoices screen has changed since this explore draft started from it.*Make it real as a draft instead/);
+    expect(await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8")).toBe(changed);
+    const asDraft = await call("POST", "/api/explore-drafts/calm/make-real", {});
+    expect(asDraft.status, JSON.stringify(asDraft.body)).toBe(200);
+    expect(existsSync(path.join(dir, "inspa/drafts/calm/A.tsx"))).toBe(true);
+    expect(readFileSync(path.join(dir, "inspa/drafts/calm/intent.md"), "utf8")).toContain("started from screen /invoices");
   });
 });
 

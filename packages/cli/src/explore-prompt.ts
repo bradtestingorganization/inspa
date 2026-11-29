@@ -40,6 +40,7 @@ import {
   ExploreDraftError,
   exploreDraftId,
   loadConfig,
+  parentSeedReference,
   parseCssTokens,
   readExploreDraft,
   toEditContext,
@@ -79,23 +80,6 @@ export function takeRootSrc(file: string, source: string): string | undefined {
   if (at < 0) return undefined;
   const before = source.slice(0, start + at).split("\n");
   return `${file}:${before.length}:${before[before.length - 1]!.length + 1}`;
-}
-
-/** Words in an explore draft's intent references that name the real screen a take started from. */
-const SEED_PREFIX = "started from screen ";
-
-/** The intent reference naming the screen a take started from, its file and the version of the project it was read at. */
-export function parentSeedReference(route: string, file: string, version: string): string {
-  return `${SEED_PREFIX}${route} (${file}, version ${version})`;
-}
-
-/** The screen a take started from, read back from its intent references; undefined when it started elsewhere. */
-export function parentSeedOf(references: readonly string[]): { route: string; file: string; version: string } | undefined {
-  for (const r of references) {
-    const m = /^started from screen (\/\S*) \((.+), version ([0-9a-f]{7,64})\)$/.exec(r);
-    if (m) return { route: m[1]!, file: m[2]!, version: m[3]! };
-  }
-  return undefined;
 }
 
 /** Relative module specifiers in a module: static and side-effect imports, re-exports and dynamic `import()`. */
