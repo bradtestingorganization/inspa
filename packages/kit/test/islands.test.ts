@@ -124,7 +124,7 @@ describe("@inspa/kit editor islands (#313)", () => {
     expect(decl(h, "flex")).toBe("none");
     // The E00 header itself keeps its box (packages/editor uses it).
     expect(decl(rule(".e-sheet-h"), "padding")).toBe("16px 20px");
-    const sub = rule(".e-sheet-h .sub");
+    const sub = rule(":is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) .e-sheet-h .sub");
     expect(decl(sub, "color")).toBe("var(--muted)");
     expect(decl(sub, "white-space")).toBe("nowrap");
     expect(decl(sub, "text-overflow")).toBe("ellipsis");

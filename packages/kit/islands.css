@@ -162,8 +162,8 @@
 .e-sheet--lg { inset: 48px; }
 .e-sheet--full { inset: 0; border-radius: 0; box-shadow: none; }
 :is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) > .e-sheet-h { box-sizing: border-box; flex: none; height: 56px; padding: 0 12px 0 20px; }
-.e-sheet-h .t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.e-sheet-h .sub { color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) .e-sheet-h .t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+:is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) .e-sheet-h .sub { color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .e-sheet-b { flex: 1 1 auto; min-height: 0; padding: 16px 20px; overflow: auto; }
 .e-sheet-f { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
 
