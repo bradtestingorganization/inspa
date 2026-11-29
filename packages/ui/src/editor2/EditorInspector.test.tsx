@@ -214,7 +214,9 @@ describe("header, scope chip and tabs (IN-2, IN-3, IN-12)", () => {
     const { win } = mount();
     await answer(win("inv"));
     press(INV, 310, 48);
-    expect((screen.getByTestId("editor-inspector-src") as HTMLButtonElement).disabled).toBe(true);
+    const src = screen.getByTestId("editor-inspector-src");
+    expect(src.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(src);
   });
 
   it("the scope menu lists the sizes and themes with their prefixes; a pick is recorded; Esc closes only the menu", async () => {

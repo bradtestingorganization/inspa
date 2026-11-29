@@ -350,9 +350,10 @@ function SourceLine({ src, frame, open }: { src: string; frame: Frame | null; op
       type="button"
       className="src"
       data-testid="editor-inspector-src"
-      disabled={!open}
+      // Like every command the host doesn't have yet: in place, aria-disabled, with a tooltip that says so.
+      aria-disabled={open ? undefined : true}
       title={open ? `Open ${label} in your editor` : "Opening the source isn't wired in this editor yet (#312)"}
-      onClick={() => open?.(src)}
+      onClick={open ? () => open(src) : undefined}
     >
       {label}
       {frame ? ` · on ${frame.name}` : ""}

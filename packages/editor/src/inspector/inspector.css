@@ -57,8 +57,12 @@
 .ed-insp-pin[aria-pressed="true"] { background: var(--fill-on); color: var(--ink); }
 .ed-insp-pin:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-/* A disabled source line (no editor app wired): the path still reads, at rest. */
-.v-ih button.src:disabled { color: var(--muted); }
+/*
+ * A source line with no editor app wired (aria-disabled): the path is still information, so it keeps its full muted
+ * colour (a host's dimmed-disabled button rule would take it under 4.5:1), and hovering doesn't ink it.
+ */
+.v-ih button.src[aria-disabled="true"] { opacity: 1; }
+.v-ih button.src[aria-disabled="true"]:hover { color: var(--muted); }
 
 /* Pinned with nothing selected: the one line, and the pin. */
 .ed-insp-empty {
@@ -89,4 +93,6 @@
 .ed-insp-actions > .ed-insp-note { flex: 1 1 100%; }
 
 /* IN-3: the scope menu, placed under its chip in window coordinates. */
+/* Its rows are <button>s: the label starts at the left whatever a page's button rules say. */
 .ed-insp-menu { position: fixed; z-index: 4; }
+.ed-insp-menu .v-li { justify-content: flex-start; }
