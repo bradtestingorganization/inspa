@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { cellDir } from "./compat/lib/matrix.mjs";
 import { HISTORY_FILE, notPassingSince, readHistory } from "./compat/lib/trend.mjs";
-import { ageWords, STALE_DAYS, staleIssueBody, WEBKIT_LABEL, webkitCell, webkitIssues, webkitOnly } from "./compat/lib/webkit-only.mjs";
+import { ageWords, PLAN_LINE, STALE_DAYS, staleIssueBody, WEBKIT_LABEL, webkitCell, webkitIssues, webkitOnly } from "./compat/lib/webkit-only.mjs";
 import { readIssues, trendMain } from "./compat/report.mjs";
 
 const PRODUCT = fileURLToPath(new URL("..", import.meta.url));
@@ -63,6 +63,20 @@ describe("what counts as a WebKit-only bug, and its age", () => {
     expect(gate.markdown).not.toContain("| Bug |");
     expect(gate.markdown.split("\n").at(-1)).toBe("Verdict: **gate 10 holds**.");
     expect(gate.markdown).not.toMatch(/electron/i);
+  });
+
+  it("says the macOS fidelity plan (#231): Check in Chrome now, Chromium frames through Tauri's CEF runtime later", () => {
+    expect(PLAN_LINE).toContain("(master doc, Decisions, Desktop shell)");
+    expect(PLAN_LINE).toContain("Check in Chrome");
+    expect(PLAN_LINE).toContain("Tauri's CEF runtime once it is stable");
+    expect(PLAN_LINE).not.toMatch(/electron/i);
+    for (const gate of [webkitOnly({ issues: [], at: NOW }), webkitOnly({ issues: null, partial: true, at: NOW }), webkitOnly({ issues: [issue(5, { created_at: daysAgo(8) })], at: NOW })]) {
+      const paragraphs = gate.markdown.split("\n\n");
+      expect(paragraphs).toContain(PLAN_LINE);
+      expect(paragraphs[1]).toMatch(/^Gate 10 /);
+      expect(gate.markdown.split("\n").at(-1)).toMatch(/^Verdict: /);
+      expect(staleIssueBody(gate)).toContain(PLAN_LINE);
+    }
   });
 
   it("a 6-day-old bug holds; an 8-day-old one breaks gate 10", () => {
@@ -267,7 +281,9 @@ describe("report.mjs", () => {
       expect(text).toContain(`| #100 rendering bug 100 | issue labelled \`webview-rendering\` | ${opened} days`);
       expect(text).toContain("| #40 | `a/plugin/webkit`: expected failure | 4 days (since 2026-11-24) |");
       expect(text).not.toMatch(/electron/i);
+      expect(text).toContain(PLAN_LINE);
       const summary = readFileSync(join(files, "summary.md"), "utf8");
+      expect(summary).toContain(PLAN_LINE);
       expect(summary).toMatch(/^## Compat matrix at `fedcba9`: no required cell regressed\n/);
       expect(summary).toContain("### WebKit-only bugs\n\nGate 10");
       expect(summary.trimEnd().endsWith(broken ? "Verdict: **gate 10 broken: 1 WebKit-only bug older than a week**." : "Verdict: **gate 10 holds**.")).toBe(true);
@@ -304,6 +320,7 @@ describe("report.mjs", () => {
     expect(text).toContain("| #100 rendering bug 100 | issue labelled `webview-rendering` | 3 days (since 2026-11-25) |");
     expect(text).toMatch(/Verdict: \*\*gate 10 (holds|broken: \d+ WebKit-only bugs? older than a week)\*\*\./);
     expect(text).not.toMatch(/electron/i);
+    expect(text).toContain(PLAN_LINE);
     expect(text.indexOf("### WebKit-only bugs")).toBeLessThan(text.indexOf("dry run: nothing was started"));
   });
 });

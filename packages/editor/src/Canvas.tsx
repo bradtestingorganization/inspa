@@ -132,8 +132,9 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
 /** The zoom island, bottom right: the zoom in percent and Fit. Renders only when the rounded percentage changes. */
 function ZoomIsland({ onFit }: { onFit: () => void }) {
   const pct = useView((s) => Math.round(s.camera.zoom * 100));
+  const hidden = useView((s) => s.chromeHidden);
   return (
-    <div className="e-isl ed-br ed-isl" role="group" aria-label="Zoom" data-testid="editor-zoom">
+    <div className="e-isl ed-br ed-isl" role="group" aria-label="Zoom" data-testid="editor-zoom" data-hidden={hidden ? "" : undefined} inert={hidden}>
       <span className="e-name ed-zoom" data-testid="editor-zoom-pct" aria-label={`Zoom ${pct}%`}>
         {pct}%
       </span>

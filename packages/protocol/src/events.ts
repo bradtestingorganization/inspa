@@ -14,6 +14,8 @@
  * - `hmr.applied`: the app frames picked up a change (the dev server's hot update reached the page).
  * - `presence.join` / `presence.update` / `presence.leave`: who else is in the editor (the members of `GET
  *   /api/presence`, Inspa Cloud's room).
+ * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
+ *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
  *
  * ## The socket ({@link EventSocketFrameSchema}): the daemon sends, the editor only listens
  * Every event gets a `seq` (1, 2, 3, … for one daemon process, `boot`) and the time it was sent. The daemon keeps the
@@ -30,6 +32,7 @@
 import { z } from "zod";
 import { PresenceMemberSchema } from "./commands/presence.js";
 import { SessionStepSchema } from "./commands/session.js";
+import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
 export const EVENT_SOCKET_PATH = "/api/events";
@@ -86,7 +89,11 @@ export const HmrAppliedEventSchema = z.object({
   /** The files the update was for, when the dev server said. */
   files: FileList.optional(),
   /** The app route of the frame that applied it, `/invoices`. */
-  route: z.string().max(2000).regex(/^\/(?!\/)/).optional(),
+  route: z
+    .string()
+    .max(2000)
+    .regex(/^\/(?!\/)/)
+    .optional(),
   /** From the write to the update applied, when known. */
   ms: z.number().nonnegative().optional(),
 });
@@ -110,6 +117,8 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   PresenceJoinEventSchema,
   PresenceUpdateEventSchema,
   PresenceLeaveEventSchema,
+  FrameStatusChangedEventSchema,
+  ProjectBuildChangedEventSchema,
 ]);
 
 /** One event the daemon sends on the event socket. */
@@ -160,7 +169,10 @@ export type EventSocketFrame = z.infer<typeof EventSocketFrameSchema>;
 export const EventSocketQuerySchema = z
   .object({
     boot: Boot.optional(),
-    after: z.string().regex(/^(0|[1-9]\d{0,15})$/).optional(),
+    after: z
+      .string()
+      .regex(/^(0|[1-9]\d{0,15})$/)
+      .optional(),
   })
   .refine((q) => (q.boot === undefined) === (q.after === undefined), "send boot and after together");
 export type EventSocketQuery = z.infer<typeof EventSocketQuerySchema>;

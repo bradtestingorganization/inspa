@@ -3,9 +3,9 @@ import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupVariants, SCRATCH_DIR } from "@inspa/core";
+import { cleanupVariants, SCRATCH_DIR, writeAgentControls } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { MAX_COUNT, OPEN_HINT, tool, type McpVariant } from "./variants.js";
+import { lockedRefusal, MAX_COUNT, OPEN_HINT, tool, type McpVariant } from "./variants.js";
 
 const FIXTURE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../core/test/fixtures/basic");
 
@@ -53,9 +53,9 @@ afterEach(async () => {
   rmSync(repo, { recursive: true, force: true });
 });
 
-describe("variants MCP tool", () => {
+describe("make_options MCP tool (was variants)", () => {
   it("has an object schema requiring prompt and src", () => {
-    expect(tool.name).toBe("variants");
+    expect(tool.name).toBe("make_options");
     expect(tool.inputSchema.type).toBe("object");
     expect(tool.inputSchema.required).toEqual(["prompt", "src"]);
   });
@@ -102,5 +102,14 @@ describe("variants MCP tool", () => {
   it("missing prompt is an error", async () => {
     const r = await tool.run({ src: "src/App.tsx:7" }, { root: repo });
     expect(r.isError).toBe(true);
+  });
+
+  it("guardrails: refuses a locked element before any agent runs, with the edit runner's sentence (#143)", async () => {
+    writeAgentControls(repo, { lock: "src/App.tsx:7" });
+    const r = await tool.run({ prompt: "Make the summary stand out", src: "src/App.tsx:7:7", count: 2 }, { root: repo });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toBe(lockedRefusal("src/App.tsx:7"));
+    expect(text(r)).toMatch(/is locked from the agent/);
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
   });
 });

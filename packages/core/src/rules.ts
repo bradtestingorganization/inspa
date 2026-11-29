@@ -14,8 +14,9 @@
  * Reading never writes and never uses the network. A missing or unreadable file means "no house
  * rules", never an error.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeFileAtomicSync } from "./atomic-write.js";
 import { DESIGN_DIR, DESIGN_RULES_FILE } from "./design-workspace.js";
 
 /**
@@ -101,7 +102,7 @@ export const VISUAL_ONLY_RULE: readonly string[] = [
   "Visual only (inspa's built-in house rule for this project): change how things look, not how they work.",
   "- You may change classNames and the class strings in cn() / clsx(), inline styles, CSS and CSS Module files, design tokens, text, and the JSX structure (add, remove, wrap or reorder elements).",
   "- Do not change behaviour: no new or changed hooks, state, event handlers, conditions, data fetching, sorting or filtering, props other than className and style, imports of anything but stylesheets and images, or dependencies in package.json.",
-  "- If the request needs a behaviour change, make the visual part only and say in your summary what logic it would also need. Inspa flags any logic change as a \"Behaviour change\" for the reviewing engineer.",
+  '- If the request needs a behaviour change, make the visual part only and say in your summary what logic it would also need. Inspa flags any logic change as a "Behaviour change" for the reviewing engineer.',
 ];
 
 /**
@@ -148,6 +149,6 @@ export function writeHouseRules(root: string, text: unknown): HouseRules | undef
   const file = path.join(root, rel);
   mkdirSync(path.dirname(file), { recursive: true });
   const body = text.replace(/\r\n/g, "\n").trim();
-  writeFileSync(file, body ? `${body}\n` : "", "utf8");
+  writeFileAtomicSync(file, body ? `${body}\n` : "", "utf8");
   return parseHouseRules(body, rel);
 }

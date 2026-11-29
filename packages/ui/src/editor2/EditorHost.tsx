@@ -103,6 +103,18 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
   return { frames, arrows };
 }
 
+/** The window event that tells the host an agent started or stopped working here (until run events, #18). */
+export const AGENT_EVENT = "inspa:agent";
+
+/** `http://localhost:5173/` → `localhost:5173`, the project popover's Dev server fact. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
@@ -147,15 +159,37 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
 
   useEffect(() => {
     let live = true;
+    const facts = () => store.getState().facts;
     api.getConfig?.().then(
-      (c) => live && store.getState().mirror({ project: c.project ?? null }),
+      (c) => live && store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } }),
       () => undefined,
     );
-    void resolveAppUrl(api, query).then((url) => live && store.getState().mirror({ app: url ? { state: "running", url } : { state: "none", url: null } }));
+    api.getSetup?.().then(
+      (s) => live && store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } }),
+      () => undefined,
+    );
+    void resolveAppUrl(api, query).then(
+      (url) =>
+        live &&
+        store
+          .getState()
+          .mirror({ app: url ? { state: "running", url } : { state: "none", url: null }, facts: { ...facts(), devServer: url ? hostOf(url) : null } }),
+    );
     return () => {
       live = false;
     };
   }, [api, query, store]);
+
+  // SH-8: the mark winds while an agent works. No run feed reaches this host until the protocol client (#18), so it
+  // listens for `inspa:agent` window events ({ detail: "working" | "idle" }) that whatever runs an agent here sends.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<unknown>).detail;
+      if (d === "working" || d === "idle") store.getState().mirror({ agent: d });
+    };
+    window.addEventListener(AGENT_EVENT, on);
+    return () => window.removeEventListener(AGENT_EVENT, on);
+  }, [store]);
 
   useEffect(() => {
     if (!api.getSession) return;
@@ -191,8 +225,12 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         writeNewEditorSetting(false);
         go(withoutEditorParam(window.location.href));
       },
+      copyPreviewUrl: () => {
+        const url = store.getState().app.url;
+        if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
+      },
     }),
-    [go],
+    [go, store],
   );
 
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
