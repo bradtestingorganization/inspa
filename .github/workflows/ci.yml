@@ -29,6 +29,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The merge commit and its first parent, the base it was built on, for the format check below.
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -38,6 +41,20 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # pnpm-lock.yaml must be what `pnpm import` makes of package-lock.json (#8; `npm install` regenerates it).
       - run: npm run lockfile:pnpm:check
+      # Format-on-touch (#228): Biome checks only the JS/TS/JSON files this change touches, never the whole repo. A pull
+      # request compares with its merge commit's first parent (the base the merge was built on); a merge group compares
+      # with the queue's base, fetched on its own. A base that can't be found fails the step, never "no files".
+      - name: format check (touched files)
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            git fetch --no-tags --depth=1 origin "$QUEUE_BASE"
+            base="$QUEUE_BASE"
+          else
+            base=HEAD^1
+          fi
+          npm run format:check -- --base "$base"
       # The incremental caches (TypeScript build info, ESLint's content cache, vitest's timings, Turborepo's task
       # cache), restored after `npm ci` because it empties node_modules. Saved under the lockfile and a hash of the
       # sources; a miss falls back to the newest entry for the same lockfile, then to any. A stale entry is safe: tsc,
