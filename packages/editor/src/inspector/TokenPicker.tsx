@@ -39,6 +39,7 @@ const GAP = 8;
 export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPreview, onPick, onClose }: TokenPickerProps) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const model = useMemo(() => pickerModel(tokens, value, query, kind), [tokens, value, query, kind]);
   const [at, setAt] = useState(() => startRow(model.rows, value));
@@ -53,6 +54,11 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
     const top = Math.max(GAP, Math.min(r.top - 8, window.innerHeight - 420));
     setPos({ left: Math.max(GAP, right - WIDTH - GAP), top });
   }, [anchor]);
+  // Focus starts in the search once the picker is placed (a hidden input can't take focus).
+  const placed = pos !== null;
+  useEffect(() => {
+    if (placed) search.current?.focus();
+  }, [placed]);
   useEffect(() => {
     const down = (e: PointerEvent) => {
       if (box.current && !box.current.contains(e.target as Node)) onClose();
@@ -133,7 +139,7 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
     >
       <label className="q">
         <input
-          autoFocus
+          ref={search}
           role="combobox"
           aria-expanded="true"
           aria-controls={`${id}-list`}

@@ -215,6 +215,13 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
             onPick();
           }
         }}
+        onMouseDownCapture={(e) => {
+          if (e.altKey && onPick) e.preventDefault();
+        }}
+        onClickCapture={(e) => {
+          // The ⌥-click opened the picker: the label's click mustn't take focus back to the input.
+          if (e.altKey && onPick) e.preventDefault();
+        }}
       >
         <span
           className="k ed-f-k"

@@ -67,7 +67,8 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
   const target = useDesignTarget(frame, els);
   const [picking, setPicking] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [openBorder, setOpenBorder] = useState(false);
+  // IN-10 folded until used: null follows the styles; a click on the header decides.
+  const [fold, setFold] = useState<boolean | null>(null);
   const anchors = useRef(new Map<string, HTMLElement>());
   const space = tokensOf("space", tokens);
   const colour = tokensOf("colour", tokens);
@@ -191,7 +192,7 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
   const first = all[0] ?? {};
   const used = (s: Styles) =>
     (s["border-top-style"] ?? "none") !== "none" || !/^(0px)?$/.test(s["border-top-left-radius"] ?? "") || !/^(none)?$/.test(s["box-shadow"] ?? "");
-  const borderOpen = openBorder || all.some(used);
+  const borderOpen = fold ?? all.some(used);
   /** IN-14: the picker for the field it opened from (read after the fields above have registered). */
   const picker = () => {
     const open = picking ? specs.get(picking) : undefined;
@@ -266,7 +267,7 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
             type="button"
             className="n"
             aria-expanded={borderOpen}
-            onClick={() => setOpenBorder((o) => !o)}
+            onClick={() => setFold(!borderOpen)}
             data-testid="editor-design-border-toggle"
           >
             Border, radius, effects
