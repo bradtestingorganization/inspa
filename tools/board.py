@@ -539,7 +539,9 @@ def cmd_pr_merge(a):
         # though: that red may be its own, so it runs once more by itself first.
         last = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
         red_last = bool(last and last.get("batch") and (last["head"], last["base"]) in hist["batch_red"])
-        if hits and (len(used) < MAX_CHECKS or red_last):
+        # A green batch that main outran (stopped) gets one run more than MAX_CHECKS (#655): the remaining members
+        # are checked again together on the new main, not each merged unchecked on the budget.
+        if hits and (len(used) < MAX_CHECKS + bool(stopped) or red_last):
             dispatch_check(a.number, sha, base, why, alone=sha in hist["batch_red_heads"])
             return
         if hits:
@@ -645,7 +647,7 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
     print(f"path: {why}; running check on {base} plus this PR")
     try:
         tip = gh("GET", R(f"commits/{base}"))["sha"]
-        mates = [] if alone else batch_mates(n, base, tip)
+        mates = [] if alone else still_free(batch_mates(n, base, tip), base, tip)
         batch = sorted([(n, sha)] + mates) if mates else None
         inputs = {"pr": str(n), "head": sha, "base": tip}
         if batch:
@@ -676,6 +678,43 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
           "once it is done")
 
 
+CHECK_TITLE = re.compile(r"^merge-check #(\d+) \w+ onto \w+(?: batch ([\d,]+))?$")
+
+
+def in_flight(runs: dict, base: str) -> set[int]:
+    """The PRs named in a merge-check run on `base` that has not finished (#655): a PR in one is not a batch mate, so
+    parallel pr-merge calls do not each put it in a batch of their own."""
+    out = set()
+    for r in runs.get("workflow_runs") or []:
+        m = CHECK_TITLE.match(r.get("display_title") or "")
+        if m and r.get("head_branch") == base and r.get("status") != "completed":
+            out |= {int(m.group(1))} | {int(x) for x in (m.group(2) or "").split(",") if x}
+    return out
+
+
+def still_free(mates: list[tuple[int, str]], base: str, tip: str) -> list[tuple[int, str]]:
+    """The mates that no other pr-merge took while batch_mates looked (#655), read again just before the dispatch:
+    batch_mates reads many PRs, and a parallel pr-merge may have dispatched a run naming one of them meanwhile."""
+    if not mates:
+        return []
+    try:
+        busy = in_flight(gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100"))
+                         or {}, base)
+    except RuntimeError:
+        return []
+    out = []
+    for m, head in mates:
+        if m in busy:
+            continue
+        try:
+            k = latest_check(check_history(m), head)
+        except RuntimeError:
+            continue
+        if k and k["base"] != tip:
+            out.append((m, head))
+    return out
+
+
 def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
     """The other open PRs that wait on a check now (#655), [(pr, head)], at most MAX_BATCH - 1, lowest numbers first:
     green on their own CI, their head's latest merge-check green but on an older main than `tip`, something
@@ -687,11 +726,12 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
         runs = (gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {})
     except RuntimeError:
         return []
+    busy = in_flight(runs, base)
     for p in open_prs:
         if len(out) >= MAX_BATCH - 1:
             break
         m, head = p["number"], (p.get("head") or {}).get("sha")
-        if m == n or not head or p.get("draft") or (p.get("base") or {}).get("ref") != base \
+        if m == n or m in busy or not head or p.get("draft") or (p.get("base") or {}).get("ref") != base \
                 or "changes-requested" in labels_of(p) \
                 or ((p.get("head") or {}).get("repo") or {}).get("full_name", repo()) != repo():
             continue
@@ -701,7 +741,7 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
             if not k or k["base"] == tip or head in hist["batch_red_heads"]:
                 continue
             used = [c for c in hist["checks"] if c["head"] == head and (c["head"], c["base"]) not in hist["main_red"]]
-            if len(used) >= MAX_CHECKS:
+            if len(used) >= MAX_CHECKS + bool(k.get("batch")):  # a green batch main outran: one run more (#655)
                 continue
             want = check_title(m, k["head"], k["base"], k.get("batch")) if not k.get("batch") else \
                 check_title(k["batch"][0][0], k["batch"][0][1], k["base"], k["batch"])
@@ -712,7 +752,10 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
             note_flake(m, run)  # #675: a green rerun joining a batch before its own pr-merge judged it is still noted
             if verdict(checks_of(head))[0] != "GREEN":
                 continue
-            if not overlap_with_base(m, k["base"], base)[1]:
+            # A batch's own members' merges were checked with it: only other commits can overlap it.
+            hits = batch_overlap(m, k, base, merged_shas([o for o, _ in k["batch"] if o != m]))[1] \
+                if k.get("batch") else overlap_with_base(m, k["base"], base)[1]
+            if not hits:
                 continue  # its own pr-merge merges it as is: no run needed
         except RuntimeError:
             continue
