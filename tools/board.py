@@ -591,6 +591,7 @@ def judge_check_run(n: int, sha: str, base: str, k: dict, run: dict | None, hist
         print(f"PENDING: {label} is {run.get('status')} ({run.get('html_url')}); run pr-merge again once it is done")
         return "PENDING"
     if run.get("conclusion") in PASSED:
+        note_flake(n, run)
         return "GREEN"
     if run.get("conclusion") == "cancelled":  # a person, or a runner gone: it says nothing about the PR
         dispatch_check(n, sha, base, f"{label} was cancelled ({run.get('html_url')})")
@@ -635,12 +636,72 @@ def red_after_check(n: int, sha: str, base: str, k: dict, run: dict, hist: dict)
     if pair in hist["main_red"]:
         return True
     logs = run_failed_logs(run, 40)[-20000:]  # a comment holds 65536 characters
-    reject(n, f"check on {base} plus this PR failed: {MERGE_CHECK} merged `{sha[:7]}` onto {base} `{k['base'][:7]}` "
-              f"and ran check ({run.get('conclusion')}, {run.get('html_url')}). The PR is green on its own and breaks "
-              f"together with {base}: merge origin/main into the branch, fix what {base} plus this PR breaks, push."
+    first = rerun_once(n, sha, base, k, run, logs)
+    if first is None:
+        return False
+    reject(n, f"check on {base} plus this PR failed: {MERGE_CHECK} merged `{sha[:7]}` onto {base} "
+              f"`{k['base'][:7]}` and ran check ({run.get('conclusion')}; {first}). The PR is green on its own and "
+              f"breaks together with {base}: merge origin/main into the branch, fix what {base} plus this PR breaks, push."
               f"\n\n```\n{logs or 'no failed job log found'}\n```")
     print(f"SENT_BACK: check on {base} plus this PR failed ({run.get('conclusion')})")
     return False
+
+
+FLAKE_TICKET = 322  # the flaky-tests area: a merge-check red that a rerun turned green is noted there (#675)
+RERUN_MARK = re.compile(r"<!-- merge-check-rerun run=(\d+) attempt=(\d+) head=(\w+) base=(\w+) -->")
+FLAKE_NOTED = "<!-- flake-noted run={} -->"
+FAILED_LINE = re.compile(r"(FAIL|✗|×|\berror\b|AssertionError)", re.IGNORECASE)
+
+
+def attempt_url(run: dict, attempt: int) -> str:
+    return f"{run.get('html_url')}/attempts/{attempt}"
+
+
+def rerun_once(n: int, sha: str, base: str, k: dict, run: dict, logs: str) -> str | None:
+    """A red merge-check gets one automatic rerun of its failed jobs per (head, base) before a send-back (#675): a lone
+    flake must not cost a feature a send-back. It does not count against MAX_CHECKS (no new dispatch). Returns None
+    when the PR waits (rerun started, or the rerun has not registered yet: GitHub still shows the old attempt), else
+    the runs' links for the send-back. A rerun GitHub refuses falls through to the send-back."""
+    attempt = int(run.get("run_attempt") or 1)
+    done = [m for c in comments(n) for m in RERUN_MARK.findall(c.get("body") or "")
+            if (m[2], m[3]) == (k["head"], k["base"])]
+    if done:
+        if attempt <= int(done[-1][1]):
+            print(f"PENDING: the rerun of {MERGE_CHECK} ({run.get('html_url')}) has not started yet; run pr-merge again")
+            return None
+        return f"first run {attempt_url(run, int(done[-1][1]))}, rerun {run.get('html_url')}: red twice"
+    try:
+        gh("POST", R(f"actions/runs/{run['id']}/rerun-failed-jobs"))
+    except (RuntimeError, KeyError) as e:
+        print(f"RERUN_FAILED: {str(e)[:200]}; sending back")
+        return f"{attempt_url(run, attempt)}; the automatic rerun was refused: {str(e)[:200]}"
+    failed = [line.strip() for line in logs.splitlines() if FAILED_LINE.search(line)][-10:]
+    comment(n, f"<!-- merge-check-rerun run={run['id']} attempt={attempt} head={k['head']} base={k['base']} -->\n"
+               f"check on {base} `{k['base'][:7]}` plus `{sha[:7]}` failed ({attempt_url(run, attempt)}). Rerunning "
+               f"its failed jobs once before a send-back, in case it is a flake. What failed:\n\n```\n"
+               f"{chr(10).join(failed) or 'no failing line found in the log'}\n```")
+    print(f"PENDING: {MERGE_CHECK} failed ({run.get('html_url')}); rerunning its failed jobs once; run pr-merge again")
+    return None
+
+
+def note_flake(n: int, run: dict) -> None:
+    """A merge-check run that went green on the rerun pr-merge started: note the flake on #322's checklist, once per
+    run, naming what failed and both attempts. Only for runs past their first attempt, so a plain green costs nothing."""
+    if int(run.get("run_attempt") or 1) < 2:
+        return
+    cs = comments(n)
+    if any(FLAKE_NOTED.format(run.get("id")) in (c.get("body") or "") for c in cs):
+        return
+    mine = [c.get("body") or "" for c in cs if f"<!-- merge-check-rerun run={run.get('id')} " in (c.get("body") or "")]
+    if not mine:
+        return
+    m = RERUN_MARK.search(mine[-1])
+    what = mine[-1].split("```", 2)[1].strip() if mine[-1].count("```") >= 2 else "see the first run"
+    comment(FLAKE_TICKET, f"Flake on PR #{n}: {MERGE_CHECK} failed on attempt {m.group(2)} "
+                          f"({attempt_url(run, int(m.group(2)))}) and passed on the rerun ({run.get('html_url')}), so "
+                          f"the PR went on as green. What failed:\n\n```\n{what}\n```")
+    comment(n, f"{FLAKE_NOTED.format(run.get('id'))}\nThe rerun of {MERGE_CHECK} passed, so this PR goes on as green; "
+               f"the flake is noted on #{FLAKE_TICKET}.")
 
 
 def workspace_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
@@ -932,20 +993,106 @@ def enqueue(pr) -> str | None:
     return None
 
 
+SENT_BACK = "<!-- sent-back -->"
+CONFLICT_MARK = "<!-- conflict -->"
+HOLD_LIMIT = 3  # quality send-backs since the ticket's last cleared hold that put it on needs-human
+
+
+def names_conflict(text: str) -> bool:
+    """A send-back whose reason names a merge conflict (#675): "conflict" and "main", any case, in its first 400
+    characters. It catches the send-backs posted before the conflict mark existed and hand-written ones such as
+    "CONFLICT with main: merge origin/main in"."""
+    head = (text or "")[:400]
+    # "no conflicts with main" / "merges without conflict" report a clean merge, not a conflict.
+    named = [m for m in re.finditer(r"conflict", head, re.IGNORECASE)
+             if not re.search(r"\b(no|not|without|zero)\s+(merge\s+)?$", head[max(0, m.start() - 16):m.start()],
+                              re.IGNORECASE)]
+    return bool(named and re.search(r"\bmain\b", head, re.IGNORECASE))
+
+
+def is_conflict_back(body: str) -> bool:
+    """A send-back comment that is a conflict: marked, or its reason (after "Sent back by `x`:") names one."""
+    return CONFLICT_MARK in body or names_conflict(body.split("`:", 1)[-1])
+
+
+def count_backs(pr_comments: list, after: str | None = None, until: str | None = None) -> tuple[list, list]:
+    """The send-backs among a PR's comments that count toward the needs-human limit, and those that do not (each with
+    why). Counted: marked `sent-back`, posted after `after` (the ticket's last cleared hold) and not after `until`,
+    and not a conflict (marked, or a reason that names one)."""
+    counted, excluded = [], []
+    for c in pr_comments:
+        body = c.get("body") or ""
+        if SENT_BACK not in body:
+            continue
+        at = c.get("created_at")
+        if until and at and parse_time(at) > parse_time(until):
+            continue
+        if after and at and parse_time(at) <= parse_time(after):
+            excluded.append((c, "before the hold was cleared"))
+        elif is_conflict_back(body):
+            excluded.append((c, "conflict"))
+        else:
+            counted.append(c)
+    return counted, excluded
+
+
+def last_unhold(t: int, before: str | None = None) -> str | None:
+    """When ticket t's needs-human label was last removed (at or before `before`, when given), or None: a hold someone
+    cleared starts the count from zero (#675)."""
+    last = None
+    for page in range(1, 51):
+        got = gh("GET", R(f"issues/{t}/events?per_page=100&page={page}"))
+        got = got if isinstance(got, list) else []
+        for e in got:
+            if e.get("event") == "unlabeled" and (e.get("label") or {}).get("name") == "needs-human":
+                at = e.get("created_at")
+                if at and (not before or parse_time(at) <= parse_time(before)):
+                    if not last or parse_time(at) > parse_time(last):
+                        last = at
+        if len(got) < 100:
+            break
+    return last
+
+
+def pr_dirty(n: int, pr: dict | None = None, tries: int = 5) -> bool:
+    """GitHub's own answer to "does PR n conflict with main" (#675): mergeable_state `dirty`. GitHub computes it in
+    the background and answers null meanwhile, so ask again a few times. Only `dirty` is a conflict (blocked, behind
+    and unstable are not); still unknown counts as no conflict."""
+    for i in range(tries):
+        if pr is None:
+            try:
+                pr = gh("GET", R(f"pulls/{n}")) or {}
+            except RuntimeError:
+                return False
+        if pr.get("mergeable") is not None:
+            return pr.get("mergeable_state") == "dirty"
+        pr = None
+        if i < tries - 1:
+            time.sleep(2)
+    return False
+
+
+def link(c: dict) -> str:
+    return c.get("html_url") or f"comment at {c.get('created_at') or '?'}"
+
+
 def reject(n: int, reason: str) -> None:
     pr = gh("GET", R(f"pulls/{n}"))
     gh("DELETE", R(f"issues/{n}/labels/qa-approved"), ok404=True)
     gh("POST", R(f"issues/{n}/labels"), {"labels": ["changes-requested"]})
-    conflict = reason == CONFLICT or "conflicts with main" in reason[:300].lower()
-    mark = "<!-- sent-back -->" + ("<!-- conflict -->" if conflict else "")
+    conflict = reason == CONFLICT or names_conflict(reason) or pr_dirty(n, pr)
+    mark = SENT_BACK + (CONFLICT_MARK if conflict else "")
     comment(n, f"{mark}\nSent back by `{agent_id()}`:\n\n{reason}")
     t = ticket_of_pr(pr)
     if t:
-        # A merge conflict is not a quality problem: it never counts toward the needs-human limit.
-        backs = sum("<!-- sent-back -->" in c["body"] and "<!-- conflict -->" not in c["body"] for c in comments(n))
-        if backs >= 3:
+        # A merge conflict is not a quality problem: it never counts toward the needs-human limit. Neither does a
+        # send-back from before the ticket's hold was last cleared (#675).
+        counted, _ = count_backs(comments(n), after=last_unhold(t))
+        if len(counted) >= HOLD_LIMIT:
             set_labels(t, add=["needs-human"], remove=["in-review", "in-progress"])
-            comment(t, f"PR #{n} was sent back {backs} times; needs a human look.")
+            listed = "\n".join(f"- {link(c)}" for c in counted)
+            comment(t, f"<!-- hold pr={n} -->\nPR #{n} was sent back {len(counted)} times; needs a human look. The "
+                       f"send-backs counted (conflicts and those before the last cleared hold are not):\n{listed}")
         else:
             comment(t, f"<!-- release -->\nPR #{n} sent back: {reason}\nContinue on branch `{pr['head']['ref']}`.")
             set_labels(t, add=["todo"], remove=["in-review", "in-progress"])
@@ -1035,10 +1182,31 @@ def cmd_merged(a):
             print(f"#{p['number']} {p['merged_at']} {p['title']}")
 
 
+HOLD_TEXT = re.compile(r"PR #(\d+) was sent back (\d+) times; needs a human look")
+
+
+def recount_hold(t: int) -> str:
+    """Whether the #675 rule would have put ticket t on needs-human, with the send-backs it counts. Read-only: GETs
+    only. The hold judged is the counter's latest one ("PR #N was sent back K times"); the send-backs counted are that
+    PR's up to that moment, after the ticket's last cleared hold before it."""
+    holds = [(c, m) for c in comments(t) for m in [HOLD_TEXT.search(c.get("body") or "")] if m]
+    if not holds:
+        return f"#{t}: not placed by the send-back counter (no counter comment); left to whoever placed it"
+    c, m = holds[-1]
+    pr, at = int(m.group(1)), c.get("created_at")
+    counted, excluded = count_backs(comments(pr), after=last_unhold(t, before=at), until=at)
+    stands = len(counted) >= HOLD_LIMIT
+    lines = [f"#{t} (PR #{pr}, hold {at}, old count {m.group(2)}): new rule counts {len(counted)} -> "
+             f"{'STANDS' if stands else 'would NOT have been placed'}"]
+    lines += [f"  counted: {link(x)}" for x in counted]
+    lines += [f"  not counted ({why}): {link(x)}" for x, why in excluded]
+    return "\n".join(lines)
+
+
 def cmd_held(a):
     for i in issues(labels="needs-human"):
         if not a.lane or lane_of(i) == a.lane:
-            print(f"#{i['number']} {i['title']}")
+            print(recount_hold(i["number"]) if a.recount else f"#{i['number']} {i['title']}")
 
 
 def job_log(job_id: int) -> str:
@@ -1094,7 +1262,7 @@ def main():
     s = sub.add_parser("pr-diff"); s.add_argument("number", type=int); s.set_defaults(f=cmd_pr_diff)
     s = sub.add_parser("unlabel"); s.add_argument("number", type=int); s.add_argument("label"); s.set_defaults(f=cmd_unlabel)
     s = sub.add_parser("merged"); s.add_argument("--hours", type=float, default=24); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_merged)
-    s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_held)
+    s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.add_argument("--recount", action="store_true", help="read-only: would the #675 rule have placed each hold"); s.set_defaults(f=cmd_held)
     s = sub.add_parser("ci-log"); s.add_argument("target", help="a PR number, or main"); s.add_argument("--lines", type=int, default=80); s.set_defaults(f=cmd_ci_log)
     a = p.parse_args()
     a.f(a)
