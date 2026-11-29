@@ -258,11 +258,15 @@ jobs:
           for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
               --jq '.jobs[] | select((.name | startswith("e2e")) or .name == "unit" or .name == "perf") | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .id' 2>/dev/null); do
             gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" 2>/dev/null \
-              | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+' | sed -E 's/^ +[0-9]+\) //' >> "$SPECS" || true
+              | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+|^ *FAIL +.*\.test\.[cm]?[jt]sx?' | sed -E 's/^ +[0-9]+\) //; s/^ *FAIL +//' >> "$SPECS" || true
           done
+          # Which jobs were red: the e2e shards, `unit` (the whole vitest suite) or `perf` (#674).
+          JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
+            --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .name] | join(", ")' 2>/dev/null) || JOBS=
           {
             echo "**main-e2e is red on main** at \`${GITHUB_SHA::7}\` ([run]($RUN_URL))."
             echo
+            if [ -n "$JOBS" ]; then echo "Red jobs: $JOBS."; echo; fi
             if [ -s "$SPECS" ]; then
               echo "Tests that failed (with retries: 1, a flaky one that passed on its retry is listed too):"
               echo
