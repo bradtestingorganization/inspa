@@ -3,6 +3,7 @@
 // actually uses from kit.css, resolves them against tokens.css in light and dark, blends each soft fill over the
 // grounds a badge sits on, and fails any pair under 4.5:1 (WCAG AA). Parses the CSS itself: vitest stubs CSS imports.
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -15,7 +16,10 @@ const kitCss = strip(readFileSync(join(here, "..", "kit.css"), "utf8"));
 // tokens.css with the kit's inspa tokens (#220), as the browser reads it.
 const light = rootTokens("light");
 const dark = new Map([...light, ...rootTokens("dark")]);
-const THEMES = { light, dark } as const;
+// Neutral light (#463): the light tokens with @inspa/kit/tokens-neutral.css over them.
+const neutralCss = strip(readFileSync(createRequire(import.meta.url).resolve("@inspa/kit/tokens-neutral.css"), "utf8"));
+const neutral = new Map([...light, ...[...neutralCss.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()] as const)]);
+const THEMES = { light, dark, neutral } as const;
 
 /** A declaration in the kit.css rule whose selector is exactly `selector`. */
 function kitDecl(selector: string, prop: string): string {
@@ -69,7 +73,7 @@ function contrast(a: RGBA, b: RGBA): number {
 const GROUNDS = ["--paper", "--raised", "--fill"];
 const AA = 4.5;
 
-describe("kit text pairs reach 4.5:1 in light and dark (#219)", () => {
+describe("kit text pairs reach 4.5:1 in light, dark and neutral light (#219, #463)", () => {
   for (const [theme, vars] of Object.entries(THEMES)) {
     const tok = (name: string) => resolve(`var(${name})`, vars);
 

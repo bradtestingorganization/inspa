@@ -26,6 +26,7 @@
     "./runs.css": "./runs.css",
     "./surfaces.css": "./surfaces.css",
     "./tokens-dark.css": "./tokens-dark.css",
+    "./tokens-neutral.css": "./tokens-neutral.css",
     "./motion": {
       "types": "./motion.d.ts",
       "default": "./motion.js"
@@ -55,6 +56,7 @@
     "runs.css",
     "surfaces.css",
     "tokens-dark.css",
+    "tokens-neutral.css",
     "motion.js",
     "motion.d.ts",
     "reorder.css",

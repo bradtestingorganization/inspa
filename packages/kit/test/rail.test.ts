@@ -6,13 +6,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { block, colour, contrast, dark, decl, eDark, kit, light, over, read, ruleOf, rules, tokenProblems, tokens } from "./css";
+import { block, colour, contrast, dark, decl, eDark, eNeutral, kit, light, over, read, ruleOf, rules, tokenProblems, tokens } from "./css";
 
 const css = read("rail.css");
 const rule = ruleOf(css);
 const menu = ruleOf(read("menu.css"));
 const shell = read("shell.css");
-const THEMES = { light, dark, ".e-dark": eDark };
+const THEMES = { light, dark, ".e-dark": eDark, ".e-neutral": eNeutral };
 const px = (v: string | undefined) => {
   const t = v?.match(/^var\((--[\w-]+)\)$/)?.[1];
   const resolved = t ? light.match(new RegExp(`${t}:\\s*([^;]+);`))?.[1] : v;

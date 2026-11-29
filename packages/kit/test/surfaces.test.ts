@@ -5,11 +5,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { block, colour, contrast, dark, decl, eDark, kit, light, over, read, ruleOf, tokenProblems, tokens } from "./css";
+import { block, colour, contrast, dark, decl, eDark, eNeutral, kit, light, over, read, ruleOf, tokenProblems, tokens } from "./css";
 
 const css = read("surfaces.css");
 const rule = ruleOf(css);
-const THEMES = { light, dark, ".e-dark": eDark };
+const THEMES = { light, dark, ".e-dark": eDark, ".e-neutral": eNeutral };
 
 describe("@inspa/kit surfaces (#462)", () => {
   it("is a public export of the kit, shipped with it", () => {

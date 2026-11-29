@@ -1,6 +1,7 @@
-// E2E for the neutral canvas (#249; master doc > Designer panel actions > P1-7): Settings > Appearance > Canvas:
-// Neutral -> reload the canvas home -> its ground is #e7e7e7 in light and #131313 in dark, and the very first time
-// the canvas ground is in the DOM it is already grey (no warm first frame). Warm puts #e9e7e0 back.
+// E2E for the neutral canvas (#249; master doc > Designer panel actions > P1-7), now Neutral light (#463, E14 SY-4):
+// Settings > Appearance > Canvas: Neutral -> reload the canvas home -> its ground is E14's #e6e6e4 and the panels'
+// paper #fafafa, on a light OS and on a dark one (Neutral light has no dark form), and the very first time the canvas
+// ground is in the DOM it is already grey (no warm first frame). Warm puts Warm light's #e9e7e0 back.
 // Also Settings > Appearance > Theme: a Dark pick holds from the first frame after a reload; System follows the OS.
 import { type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -57,23 +58,20 @@ test("Settings > Canvas: Neutral is grey behind the frames after a reload, light
     await expect(canvas.getByRole("button", { name: "Warm" })).toHaveAttribute("aria-pressed", "true");
     await canvas.getByRole("button", { name: "Neutral" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-canvas", "neutral");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   });
 
-  await test.step("reload the canvas home in light: #e7e7e7 from the first frame", async () => {
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(homeUrl);
-    await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
-    expect(await firstGround(page)).toBe("rgb(231, 231, 231)");
-    expect(await ground(page)).toBe("rgb(231, 231, 231)");
-  });
-
-  await test.step("and in dark: #131313 from the first frame", async () => {
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.goto(homeUrl);
-    await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
-    expect(await firstGround(page)).toBe("rgb(19, 19, 19)");
-    expect(await ground(page)).toBe("rgb(19, 19, 19)");
-  });
+  const paper = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--paper").trim());
+  for (const os of ["light", "dark"] as const) {
+    await test.step(`reload the canvas home on a ${os} OS: #e6e6e4 from the first frame, paper #fafafa`, async () => {
+      await page.emulateMedia({ colorScheme: os });
+      await page.goto(homeUrl);
+      await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+      expect(await firstGround(page)).toBe("rgb(230, 230, 228)");
+      expect(await ground(page)).toBe("rgb(230, 230, 228)");
+      expect(await paper()).toBe("#fafafa");
+    });
+  }
 
   await test.step("Warm puts the warm ground back, and it stays after a reload", async () => {
     await page.emulateMedia({ colorScheme: "light" });

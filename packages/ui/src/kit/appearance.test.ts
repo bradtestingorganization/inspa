@@ -1,4 +1,4 @@
-// Appearance (#216): the canvas tone lives on <html data-canvas>, is remembered per viewer, and still works when
+// Appearance (#216, now a view of Neutral light, #463): the canvas tone lives on <html data-canvas>, is remembered per viewer, and still works when
 // storage throws.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ const html = () => document.documentElement;
 beforeEach(() => {
   localStorage.clear();
   html().removeAttribute("data-canvas");
+  html().removeAttribute("data-theme");
 });
 
 /** jsdom's own localStorage, put back after a test replaces it. */
@@ -25,6 +26,7 @@ afterEach(() => {
   if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage);
   localStorage.clear();
   html().removeAttribute("data-canvas");
+  html().removeAttribute("data-theme");
 });
 
 describe("canvas tone (#216)", () => {
