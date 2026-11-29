@@ -10,6 +10,7 @@
   },
   "exports": {
     "./package.json": "./package.json",
+    "./bar.css": "./bar.css",
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
     "./canvas.css": "./canvas.css",
@@ -20,6 +21,7 @@
     }
   },
   "files": [
+    "bar.css",
     "tokens.css",
     "fonts.css",
     "canvas.css",
