@@ -22,12 +22,16 @@ export interface Land {
 /**
  * What moved between two reads of the session: `landed` when `cur` went up to a step that was not there before,
  * `undone` when Undo took `cur` down or Redo brought back a step that was there before, null when nothing moved, on
- * the first read, on a switch to another session, or for a direct write (it applies at once: nothing moves).
+ * a switch to another session, or for a direct write (it applies at once: nothing moves). With no session before
+ * (the first change makes it), its step lands only when it was made after `since` (ms): a session that was already
+ * there when the editor opened lands nothing.
  */
-export function landingKind(prev: SessionInfo | null | undefined, next: SessionInfo | null | undefined): LandKind | null {
-  if (!prev || !next || prev.id !== next.id || prev.cur === next.cur) return null;
-  if (next.cur < prev.cur) return "undone";
+export function landingKind(prev: SessionInfo | null | undefined, next: SessionInfo | null | undefined, since = Infinity): LandKind | null {
+  if (!next) return null;
   const step = next.steps.find((s) => s.n === next.cur);
+  if (!prev) return step && next.cur > 0 && !step.direct && Date.parse(step.at) >= since ? "landed" : null;
+  if (prev.id !== next.id || prev.cur === next.cur) return null;
+  if (next.cur < prev.cur) return "undone";
   const before = prev.steps.find((s) => s.n === next.cur);
   if (before && step && before.at === step.at) return "undone";
   return step?.direct ? null : "landed";
@@ -36,12 +40,13 @@ export function landingKind(prev: SessionInfo | null | undefined, next: SessionI
 /** The session's last landing, for CanvasArea's wash: null until something lands or comes back. */
 export function useLand(session: SessionInfo | null | undefined): Land | null {
   const last = useRef(session);
+  const [since] = useState(() => Date.now());
   const [land, setLand] = useState<Land | null>(null);
   useEffect(() => {
-    const kind = landingKind(last.current, session);
+    const kind = landingKind(last.current, session, since);
     last.current = session;
     if (kind) setLand((l) => ({ key: (l?.key ?? 0) + 1, kind }));
-  }, [session]);
+  }, [session, since]);
   return land;
 }
 

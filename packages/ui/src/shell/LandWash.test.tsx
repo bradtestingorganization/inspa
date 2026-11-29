@@ -38,6 +38,12 @@ describe("landingKind", () => {
     const undone = session(1, [step(1, "t1"), step(2, "t2")]);
     expect(landingKind(undone, session(2, [step(1, "t1"), step(2, "t3")]))).toBe("landed");
   });
+  it("the first change makes the session: it lands when it was made after the editor opened", () => {
+    const first = session(1, [step(1, "2026-11-29T10:00:00.000Z")]);
+    expect(landingKind(null, first, Date.parse("2026-11-29T09:59:00.000Z"))).toBe("landed");
+    expect(landingKind(null, first, Date.parse("2026-11-29T10:01:00.000Z"))).toBeNull();
+    expect(landingKind(null, session(0, []), 0)).toBeNull();
+  });
   it("a direct write applies at once: no wash", () => {
     expect(landingKind(session(0, []), session(1, [step(1, "t1", { kind: "text", direct: true })]))).toBeNull();
   });
