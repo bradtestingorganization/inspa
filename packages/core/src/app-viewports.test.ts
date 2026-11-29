@@ -159,8 +159,13 @@ describe("appDarkMode (#441)", () => {
     expect(dark(`"media"`)).toMatchObject({ mechanism: "media", selector: "(prefers-color-scheme: dark)" });
     expect(dark(`["class", ".night"]`)).toMatchObject({ mechanism: "class", selector: ".night" });
     expect(dark(`["selector", '[data-mode="dark"]']`)).toMatchObject({ mechanism: "attribute", selector: '[data-mode="dark"]' });
-    expect(dark(`["variant", "&:not(.light *)"]`)).toMatchObject({ mechanism: "class", selector: ".light" });
-    expect(dark(`["variant", ["@media (prefers-color-scheme: dark) { &:not(.light *) }", "&:is(.dark *)"]]`)).toMatchObject({ mechanism: "media" });
+    // `.light` turns dark mode off here: never reported as the selector that turns it on.
+    expect(dark(`["variant", "&:not(.light *)"]`)).toEqual({ has: true, file: "t.js" });
+    expect(dark(`["variant", "@media (prefers-color-scheme: dark) { &:not(.light *) }"]`)).toMatchObject({ mechanism: "media" });
+    expect(dark(`["variant", ["@media (prefers-color-scheme: dark) { &:not(.light *) }", "&:is(.dark *)"]]`)).toMatchObject({
+      mechanism: "class",
+      selector: ".dark",
+    });
     // No setting is no evidence: the app may never write a dark: class.
     expect(dark(`undefined`)).toBeUndefined();
   });
@@ -191,6 +196,10 @@ describe("appDarkMode (#441)", () => {
       mechanism: "attribute",
       selector: "[data-theme=dark]",
     });
+  });
+
+  it("never reports a :not(…) qualifier as what turns dark mode on", () => {
+    expect(cssDarkMode(`@custom-variant dark (&:where(:not([data-theme=light]), :not([data-theme=light]) *));`, "a.css")).toEqual({ has: true, file: "a.css" });
   });
 
   it("an app with neither has no dark mode", () => {

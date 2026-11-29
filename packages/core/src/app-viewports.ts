@@ -232,13 +232,39 @@ function readScreens(expr: ts.Expression | null, values: Map<string, ts.Expressi
   return out;
 }
 
-/** What a dark-mode selector turns on: `.dark` → class, `[data-mode="dark"]` → attribute, `@media` → media. */
+/** `text` without its `:not(…)` groups (balanced parens): what they name is what turns dark mode off. */
+function withoutNot(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; ) {
+    if (text.slice(i, i + 5).toLowerCase() === ":not(") {
+      let depth = 0;
+      let j = i + 4;
+      for (; j < text.length; j++) {
+        if (text[j] === "(") depth++;
+        else if (text[j] === ")" && --depth === 0) break;
+      }
+      i = j + 1;
+      continue;
+    }
+    out += text[i++];
+  }
+  return out;
+}
+
+/**
+ * What a dark-mode selector turns on: `.dark` → class, `[data-mode="dark"]` → attribute, else `@media` → media.
+ * A class or attribute wins over a media query (the frame can set it). Qualifiers inside `:not(…)` are what turns
+ * dark mode off (`&:not(.light *)`), so they are never reported; with nothing else to go on, there is a dark mode
+ * and no selector.
+ */
 function darkFromSelector(text: string, file: string): AppDarkMode {
+  const positive = withoutNot(text.replace(/@media[^{]*/gi, ""));
+  const attr = /\[[^\]]+\]/.exec(positive);
+  const cls = /\.[A-Za-z_][\w-]*/.exec(positive);
+  if (attr && (!cls || attr.index < cls.index)) return { has: true, mechanism: "attribute", selector: attr[0], file };
+  if (cls) return { has: true, mechanism: "class", selector: cls[0], file };
   if (/@media|prefers-color-scheme/i.test(text)) return { has: true, mechanism: "media", selector: MEDIA_DARK, file };
-  const attr = /\[[^\]]+\]/.exec(text)?.[0];
-  const cls = /\.[A-Za-z_][\w-]*/.exec(text)?.[0];
-  if (attr && (!cls || text.indexOf(attr) < text.indexOf(cls))) return { has: true, mechanism: "attribute", selector: attr, file };
-  return { has: true, mechanism: "class", selector: cls ?? ".dark", file };
+  return { has: true, file };
 }
 
 interface TailwindConfigFacts {
