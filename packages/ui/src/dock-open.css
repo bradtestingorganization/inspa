@@ -32,7 +32,7 @@
    just above the bar, as the prototype's #omni: chips, Ask / Options / Ticket, Recent, then the keys. */
 .ip-dock-ask {
   display: flex; flex-direction: column; width: 100%; max-height: min(440px, calc(100vh - 220px)); padding: var(--ip-space-6);
-  background: var(--paper); border-radius: var(--r-4); box-shadow: var(--sh-3); transform-origin: 50% 100%;
+  background: var(--float); border-radius: var(--r-4); box-shadow: var(--sh-3); transform-origin: 50% 100%;
 }
 .ip-dock-ask[hidden] { display: none; }
 .ip-dock-ask .ip-omni-chips { padding: 0 var(--ip-space-6) var(--ip-space-6); border-bottom: 1px solid var(--line); }
