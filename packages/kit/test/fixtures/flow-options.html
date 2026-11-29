@@ -181,7 +181,7 @@
       row.classList.remove("k-option-in");
       row.classList.add("v-optrow--picked");
       row.querySelector(".v-opt").textContent = "Kept";
-      flipTo(row, from);
+      document.body.dataset.flip = flipTo(row, from) ? "ran" : "none";
       document.querySelector("[data-note]").textContent = "Kept as one step. A, B and C are explore drafts marked Rejected.";
       document.querySelector("[data-keep]").setAttribute("aria-disabled", "true");
       document.body.dataset.kept = "true";

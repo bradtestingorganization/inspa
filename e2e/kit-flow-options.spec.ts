@@ -101,6 +101,8 @@ for (const theme of ["light", "dark"] as const) {
       }
 
       await voteMixKeep(page);
+      // The kept mix FLIPs from where it stood into the takes' place (flipTo returned an Animation).
+      await expect(page.locator("body")).toHaveAttribute("data-flip", "ran");
       await page.waitForTimeout(600);
       await info.attach(`kept-${theme}.png`, { path: await shot(page, info.outputPath(`kept-${theme}.png`)), contentType: "image/png" });
     });
@@ -115,6 +117,7 @@ test.describe("reduced motion (#768)", () => {
     expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
     await info.attach("options-reduced.png", { path: await shot(page, info.outputPath("options-reduced.png")), contentType: "image/png" });
     await voteMixKeep(page);
+    await expect(page.locator("body")).toHaveAttribute("data-flip", "none");
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   });
 });
