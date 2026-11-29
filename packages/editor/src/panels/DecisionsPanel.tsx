@@ -222,9 +222,14 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
         </p>
       )}
       {d.losers.length > 0 && (
-        <ul className="lost" aria-label="Beat" data-testid="decision-losers" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        <ul
+          className="lost"
+          aria-label="Beat"
+          data-testid="decision-losers"
+          style={{ listStyle: "none", margin: 0, padding: 0, flexDirection: "column", alignItems: "flex-start" }}
+        >
           {d.losers.map((l) => (
-            <li key={l.letter} style={{ display: "contents" }}>
+            <li key={l.letter} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
               <span className="v-thumb v-thumb--draft" aria-hidden="true" />
               <button
                 type="button"
