@@ -128,6 +128,14 @@ describe("component proposals API", () => {
     expect(git("status", "--porcelain")).toBe("?? inspa/\n");
   });
 
+  it("undo of Make component takes its intent record too, so the same name can be proposed again (#564)", async () => {
+    expect((await post("/api/proposals", { src: cell(), name: "StatusCell" })).status).toBe(200);
+    expect(existsSync(join(dir, "inspa/drafts/status-cell/intent.md"))).toBe(true);
+    expect((await post("/api/undo")).status).toBe(200);
+    expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false);
+    expect((await post("/api/proposals", { src: cell(), name: "StatusCell" })).status).toBe(200);
+  });
+
   it("rename, refusals and bad requests", async () => {
     await post("/api/proposals", { src: cell(), name: "StatusCell" });
     const r = await post("/api/proposals/rename", { name: "StatusCell", to: "PillCell" });
