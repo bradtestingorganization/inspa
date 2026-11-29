@@ -9,6 +9,11 @@
  *   `not-found`; 409 `conflict` (with `files`) when one of its files changed since, and nothing is written; 409 `busy`
  *   while an edit or a history action runs.
  * - `POST /api/runs/reject { id }`: drop it; the files are not touched. 404 `not-found`.
+ *
+ * The cards that need the designer (#443, master doc › Canvas screens › E11 Runs › RN-6, RN-7, RN-10), not yet routed:
+ * - `POST /api/runs/answer { runId, questionId, answer }`: answer a run's `run.question`; the run waits until then.
+ * - `POST /api/runs/resolve { kind, runId, choice }`: `merge` (a run in `conflict`: keep ours, keep theirs, combine,
+ *   send back) or `failure` (a run that `failed`: fix, undo the step, retry from the last good step).
  */
 
 import { z } from "zod";
@@ -39,6 +44,12 @@ export const NeedsApprovalSchema = z.object({
   locked: z.array(z.string()).optional(),
   /** Packages the run added to a `package.json`. */
   dependencies: z.array(z.string()).optional(),
+  /** What would change if it lands (RN-5 "See the change"): the files, root-relative. */
+  files: z.array(z.string().min(1)).optional(),
+  /** The held change in a sentence: "Sort overdue invoices first, in useInvoices.ts." */
+  summary: z.string().max(1000).optional(),
+  /** The plan step it holds (RN-5 "Allow step 3"), 1-based, when the run has a plan. */
+  step: z.number().int().positive().optional(),
 });
 
 /** A held run as listed (core `HeldRunInfo`, without the step it records once approved). */
@@ -89,4 +100,58 @@ export const rejectRunCommand = defineCommand({
   response: z.object({ ok: z.literal(true), id: RunIdSchema }),
 });
 
+/** A question's id, unique within its run. */
+export const RunQuestionIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
+
+/** The designer's answer to a run's question (RN-6): a quick answer's words or what they typed. */
+export const AnswerRunRequestSchema = z.object({
+  runId: RunIdSchema,
+  questionId: RunQuestionIdSchema,
+  answer: z
+    .string()
+    .max(2000)
+    .refine((s) => s.trim() !== "", "an answer"),
+});
+
+export const answerRunCommand = defineCommand({
+  name: "runs.answer",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/answer",
+  summary: "Answer the question a waiting run asked (ask_designer); the run goes on. 404 not-found, 409 not-asked.",
+  request: AnswerRunRequestSchema,
+  response: z.object({ ok: z.literal(true), runId: RunIdSchema, questionId: RunQuestionIdSchema }),
+});
+
+/** What the designer picks on a merge card (RN-7). `combine`: an agent merges both; `send-back`: the run tries again. */
+export const RunMergeChoiceSchema = z.enum(["keep-ours", "keep-theirs", "combine", "send-back"]);
+/** What the designer picks on a failure card (RN-10). */
+export const RunFailureChoiceSchema = z.enum(["fix", "undo-step", "retry-from-last-good"]);
+
+/** One pick on a merge card (a run in `conflict`) or a failure card (a run that `failed`). */
+export const ResolveRunRequestSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("merge"), runId: RunIdSchema, choice: RunMergeChoiceSchema }),
+  z.object({ kind: z.literal("failure"), runId: RunIdSchema, choice: RunFailureChoiceSchema }),
+]);
+
+export const resolveRunCommand = defineCommand({
+  name: "runs.resolve",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/resolve",
+  summary: "Pick on a run's merge or failure card. 404 not-found, 409 not-conflict / not-failed or a choice the card does not offer.",
+  request: ResolveRunRequestSchema,
+  response: z.object({
+    ok: z.literal(true),
+    runId: RunIdSchema,
+    /** The run that does it (combine, send-back, fix, retry), when one starts. */
+    followUpRunId: RunIdSchema.optional(),
+  }),
+});
+
+/**
+ * `runs.answer` and `runs.resolve` join this list (and `COMMANDS`) with their routes, once the scheduler holds a run
+ * on a question and the landing path sends merge and failure details; `commands.test.ts` holds every listed command
+ * to a route the CLI serves.
+ */
 export const runsCommands = [listHeldRunsCommand, approveRunCommand, rejectRunCommand] as const;

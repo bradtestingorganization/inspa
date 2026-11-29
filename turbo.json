@@ -40,6 +40,12 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-protocol-tsconfig.build.tsbuildinfo"]
     },
+    // @inspa/editor's build is a typecheck (tsc --noEmit, #416): no dist/, the bundle is @inspa/ui's. Its one output
+    // is the check build info, so a cache hit restores it and the next tsc run stays incremental.
+    "@inspa/editor#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["$TURBO_ROOT$/node_modules/.cache/tsc/packages-editor-tsconfig.check.tsbuildinfo"]
+    },
     // @inspa/overlay's build runs tsc on @inspa/protocol first (a no-op after protocol's own build, whose task caches
     // that build info) and then on its own tsconfig.json.
     "@inspa/overlay#build": {

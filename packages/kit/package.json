@@ -2,7 +2,7 @@
   "name": "@inspa/kit",
   "version": "0.2.0",
   "private": true,
-  "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim) today; the Base UI components follow (docs/architecture.md).",
+  "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim), and the fidelity layer drawn in app frames, today; the Base UI components follow (docs/architecture.md).",
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "test": "vitest run --root ../.. packages/kit"
@@ -19,10 +19,12 @@
     "./fonts.css": "./fonts.css",
     "./frames.css": "./frames.css",
     "./menu.css": "./menu.css",
+    "./rail.css": "./rail.css",
     "./canvas.css": "./canvas.css",
     "./islands.css": "./islands.css",
     "./shell.css": "./shell.css",
     "./runs.css": "./runs.css",
+    "./surfaces.css": "./surfaces.css",
     "./tokens-dark.css": "./tokens-dark.css",
     "./motion": {
       "types": "./motion.d.ts",
@@ -32,6 +34,11 @@
     "./reorder": {
       "types": "./reorder.d.ts",
       "default": "./reorder.js"
+    },
+    "./fidelity.css": "./fidelity.css",
+    "./fidelity": {
+      "types": "./fidelity.d.ts",
+      "default": "./fidelity.js"
     }
   },
   "files": [
@@ -41,16 +48,21 @@
     "fonts.css",
     "frames.css",
     "menu.css",
+    "rail.css",
     "canvas.css",
     "islands.css",
     "shell.css",
     "runs.css",
+    "surfaces.css",
     "tokens-dark.css",
     "motion.js",
     "motion.d.ts",
     "reorder.css",
     "reorder.js",
-    "reorder.d.ts"
+    "reorder.d.ts",
+    "fidelity.css",
+    "fidelity.js",
+    "fidelity.d.ts"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

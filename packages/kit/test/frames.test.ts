@@ -258,6 +258,57 @@ describe("@inspa/kit frames (#313)", () => {
     }
   });
 
+  it("fidelity dial (FR-18, .v-dial): a 22 px fill track, 2 px padded, of 18 px items; the level showing on paper and sh-1", () => {
+    const d = rule(".v-dial");
+    expect(decl(d, "display")).toBe("inline-flex");
+    expect(decl(d, "box-sizing")).toBe("border-box");
+    expect(decl(d, "height")).toBe("22px");
+    expect(decl(d, "padding")).toBe("2px");
+    expect(decl(d, "gap")).toBe("2px");
+    expect(decl(d, "border-radius")).toBe("6px");
+    expect(decl(d, "background")).toBe("var(--fill)");
+    const item = rule(".v-dial > *");
+    expect(decl(item, "height")).toBe("18px");
+    expect(decl(item, "padding")).toBe("0 7px");
+    expect(decl(item, "border-radius")).toBe("4px");
+    expect(decl(item, "color")).toBe("var(--muted)");
+    expect(decl(item, "font")).toBe("var(--fw-medium) var(--fs-label) / 1 var(--sans)");
+    expect(decl(item, "border")).toBe("0");
+    expect(decl(item, "background")).toBe("transparent");
+    const on = rule('.v-dial > :is(.on, [aria-pressed="true"], [aria-checked="true"])');
+    expect(decl(on, "background")).toBe("var(--paper)");
+    expect(decl(on, "color")).toBe("var(--ink)");
+    expect(decl(on, "box-shadow")).toBe("var(--sh-1)");
+    // Same weight as the others: a bolder label is wider and the header would shift on every ⇧F.
+    expect(decl(on, "font-weight")).toBeUndefined();
+    expect(decl(rule(".v-dial > :hover"), "color")).toBe("var(--ink)");
+  });
+
+  it("fidelity dial: 24 px hit areas that never overlap (SY-2), the kit focus ring raised, disabled dims", () => {
+    // 18 px drawn + 3 px above and below = 24 px; nothing sideways, so the 2 px gap keeps neighbours apart.
+    expect(decl(rule(".v-dial > *"), "position")).toBe("relative");
+    const hit = rule(".v-dial > *::before");
+    expect(decl(hit, "content")).toBe('""');
+    expect(decl(hit, "position")).toBe("absolute");
+    expect(decl(hit, "inset")).toBe("-3px 0");
+    const focus = rule(".v-dial > :focus-visible");
+    expect(decl(focus, "z-index")).toBe("1");
+    expect(decl(focus, "outline")).toBe("none");
+    expect(decl(focus, "box-shadow")).toBe("var(--focus-ring)");
+    expect(decl(rule('.v-dial > :is(.on, [aria-pressed="true"], [aria-checked="true"]):focus-visible'), "box-shadow")).toBe("var(--sh-1), var(--focus-ring)");
+    const off = rule('.v-dial > :is(:disabled, [aria-disabled="true"])');
+    expect(decl(off, "opacity")).toBe("0.45");
+    expect(decl(off, "pointer-events")).toBe("none");
+  });
+
+  it("fidelity dial text reads at 4.5:1 in light, the dark block and .e-dark: muted on the track, ink on paper", () => {
+    for (const [name, theme] of Object.entries(THEMES)) {
+      expect(contrast(colour(theme, "--muted"), colour(theme, "--fill")), `${name} rest`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colour(theme, "--ink"), colour(theme, "--fill")), `${name} hover`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colour(theme, "--ink"), colour(theme, "--paper")), `${name} on`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("flow arrow: a 1.5 px muted line with a 6 x 8 px head, kept that size on screen at any zoom; --down turns it", () => {
     const f = rule(".e-flow");
     expect(decl(f, "--e-px")).toBe("calc(1px / var(--k-zoom, 1))");

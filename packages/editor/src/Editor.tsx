@@ -22,6 +22,7 @@ import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import type { Depth, SessionStore } from "./session.js";
+import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { createViewStore, type ViewStore } from "./view.js";
@@ -38,11 +39,13 @@ export interface EditorProps {
   depth?: Depth;
   /** The frame facts the host feeds and the frame commands it offers (#486); by default none. */
   frames?: FramesProp;
+  /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
+  snapshots?: SnapshotSource;
 }
 
 const NO_COMMANDS: EditorCommands = {};
 
-export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", frames }: EditorProps) {
+export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", frames, snapshots }: EditorProps) {
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
@@ -55,7 +58,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
       <FramesProvider value={frames}>
         <div className="ed" data-testid="editor" data-editor="2">
           {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-          <Canvas />
+          <Canvas snapshots={snapshots} />
           <ProjectIsland />
           <PeopleIsland />
           <Popovers />
