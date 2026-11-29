@@ -250,9 +250,12 @@ jobs:
   # the last schedule (pull requests' ci.yml shards and perf, and the vitest names of a red attempt a rerun turned
   # green). It only reports, and never opens a ticket: a red run still reaches the board through `notify`, as before.
   # A run is counted once per test, so the overlapping 3-hour window adds nothing twice.
+  # continue-on-error: a ledger that can't reach the API must never turn the run red (board.py's base_red and `gate`
+  # read the run's conclusion).
   ledger:
     needs: [gate, e2e, perf]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

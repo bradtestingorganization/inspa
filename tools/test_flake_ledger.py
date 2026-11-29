@@ -186,10 +186,10 @@ class Collect(unittest.TestCase):
         with mock.patch.object(fl.board, "gh", side_effect=fake_gh(routes)), \
              mock.patch.object(fl.board, "job_log", side_effect=lambda j: logs.append(j) or PW_LOG), \
              mock.patch.object(fl.board, "repo", return_value="o/r"):
-            self.assertEqual(fl.collect(24, logs=False), [])
-            found = fl.collect(24, logs=True)
-        self.assertEqual(set(logs), {1})  # only the test jobs' logs
-        self.assertEqual(len(found), 2)  # ci.yml and main-e2e both answered with the run (the mock has one list)
+            self.assertEqual(fl.collect(24), [])
+            found = fl.collect(24, logs=("main-e2e.yml",))
+        self.assertEqual(logs, [1])  # only the test jobs' logs, and only main-e2e's run (the mock answers ci.yml too)
+        self.assertEqual(len(found), 1)
         self.assertEqual(found[0][0], {"id": 46263060815, "url": RUN1["url"], "at": RUN1["at"]})
         self.assertEqual(found[0][1][0]["file"], "e2e/canvas-tone.spec.ts")
 

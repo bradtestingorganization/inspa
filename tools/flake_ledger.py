@@ -12,7 +12,7 @@ the reporter (the 24 h seed) or without its artifact; and the vitest tests that 
 attempt when board.py's automatic rerun (#675) turned it green (vitest has no retry, so that rerun is its retry).
 
   python3 tools/flake_ledger.py post --run-url URL --run-id ID [--at ISO] flaky.json...   # merge one run's files
-  python3 tools/flake_ledger.py gather [--hours 24] [--logs]                              # merge the recent runs
+  python3 tools/flake_ledger.py gather [--hours 24] [--logs main-e2e.yml]                 # merge the recent runs
 """
 from __future__ import annotations
 
@@ -302,17 +302,17 @@ def recent_runs(wf: str, since: dt.datetime, pages: int = 10) -> list[dict]:
     return out
 
 
-def collect(hours: int, logs: bool) -> list[tuple[dict, list[dict]]]:
+def collect(hours: int, logs: tuple[str, ...] = ()) -> list[tuple[dict, list[dict]]]:
     """(run record, entries) for the completed runs of the last `hours`: each ci.yml and main-e2e run's flaky-*
-    artifacts (with `logs`, its job logs when it has none), and the vitest failures of any run's red attempts
-    before a green rerun (ci.yml, main-e2e and merge-check)."""
+    artifacts (for a workflow in `logs`, its job logs when it has none), and the vitest failures of any run's red
+    attempts before a green rerun (ci.yml, main-e2e and merge-check)."""
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
     found = []
     for wf in WORKFLOWS + (board.MERGE_CHECK,):
         for r in recent_runs(wf, since):
             if wf in WORKFLOWS:
                 entries = run_entries(r)
-                if entries is None and logs:
+                if entries is None and wf in logs:
                     entries = log_entries(r)
                 if entries:
                     found.append(({"id": r["id"], "url": r["html_url"], "at": r["created_at"]}, entries))
@@ -320,7 +320,7 @@ def collect(hours: int, logs: bool) -> list[tuple[dict, list[dict]]]:
     return found
 
 
-def gather(hours: int, logs: bool = False, dry_run: bool = False) -> str:
+def gather(hours: int, logs: tuple[str, ...] = (), dry_run: bool = False) -> str:
     found = collect(hours, logs)
     tbl = table()
 
@@ -349,7 +349,9 @@ def main(argv=None) -> int:
     g = sub.add_parser("gather", help="merge the flaky-* artifacts of the recent ci.yml and main-e2e runs, and the "
                                       "vitest failures of red attempts a rerun turned green")
     g.add_argument("--hours", type=int, default=24)
-    g.add_argument("--logs", action="store_true", help="read the job logs of runs without a flaky-* artifact (the seed)")
+    g.add_argument("--logs", action="append", default=[], choices=WORKFLOWS, metavar="WORKFLOW",
+                   help="for this workflow's runs without a flaky-* artifact, read their e2e and perf job logs (the "
+                        "seed). main-e2e.yml is a dozen runs a day; ci.yml is hundreds, so it is left to the artifacts")
     g.add_argument("--dry-run", action="store_true", help="print the ledger instead of posting it")
     a = ap.parse_args(argv)
     if a.cmd == "post":
@@ -357,7 +359,7 @@ def main(argv=None) -> int:
         tbl = table()
         url = upsert(lambda rows: merge(rows, entries, {"id": a.run_id, "url": a.run_url, "at": a.at}, tbl))
     else:
-        url = gather(a.hours, a.logs, a.dry_run)
+        url = gather(a.hours, tuple(a.logs), a.dry_run)
     print(f"flake ledger: {url}")
     return 0
 
