@@ -2,7 +2,7 @@
 // components (#566 part 2, P2-5). A project made from templates/html-css is exported with `--web-components`; each
 // page is rebuilt with only the generated `<site-*>` tags and `components/index.js` (no partials, no include runtime),
 // and every section is screenshotted next to the same section of the exported page: the pixel difference stays under
-// 1%. Starts no inspa; a tiny static server on a free port serves the unzipped export (module scripts don't run from
+// 1% (PNGs decoded in a blank page's canvas). Starts no inspa; a tiny static server on a free port serves the unzipped export (module scripts don't run from
 // file://) and is closed after.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -10,9 +10,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
-import pixelmatch from "pixelmatch";
-import { PNG } from "pngjs";
+import { expect, type Page, test } from "@playwright/test";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const TEMPLATE = path.join(ROOT, "templates", "html-css");
@@ -77,6 +75,37 @@ test.beforeAll(async () => {
   base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
 });
 
+/**
+ * Two PNG screenshots compared in a blank page's canvas: their sizes, and the share of pixels where any channel
+ * differs by more than 24 (anti-aliasing noise stays under that).
+ */
+function compare(blank: Page, a: Buffer, b: Buffer): Promise<{ a: [number, number]; b: [number, number]; ratio: number }> {
+  return blank.evaluate(
+    async ([x, y]) => {
+      const decode = async (b64: string) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const g = c.getContext("2d")!;
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, c.width, c.height);
+      };
+      const [p, q] = [await decode(x), await decode(y)];
+      let off = 0;
+      if (p.width === q.width && p.height === q.height) {
+        for (let i = 0; i < p.data.length; i += 4) {
+          if ([0, 1, 2, 3].some((k) => Math.abs(p.data[i + k]! - q.data[i + k]!) > 24)) off++;
+        }
+      }
+      return { a: [p.width, p.height] as [number, number], b: [q.width, q.height] as [number, number], ratio: off / (p.width * p.height) };
+    },
+    [a.toString("base64"), b.toString("base64")] as const,
+  );
+}
+
 test.afterAll(async () => {
   await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
   if (tmp) rmSync(tmp, { recursive: true, force: true });
@@ -107,18 +136,18 @@ for (const page of ["index.html", "pricing.html"]) {
     expect(count).toBeGreaterThan(3);
     expect(await tagged.locator(SECTIONS).count()).toBe(count);
     expect(await tagged.locator("html-include").count()).toBe(0);
+    const decoder = await browser.newContext();
+    const blank = await decoder.newPage();
     for (let i = 0; i < count; i++) {
-      const a = PNG.sync.read(await original.locator(SECTIONS).nth(i).screenshot());
-      const b = PNG.sync.read(await tagged.locator(SECTIONS).nth(i).screenshot());
-      expect([b.width, b.height], `section ${i} size`).toEqual([a.width, a.height]);
-      const diff = pixelmatch(a.data, b.data, undefined, a.width, a.height, { threshold: 0.1 });
-      expect(diff / (a.width * a.height), `section ${i} differs`).toBeLessThan(0.01);
+      const res = await compare(blank, await original.locator(SECTIONS).nth(i).screenshot(), await tagged.locator(SECTIONS).nth(i).screenshot());
+      expect(res.b, `section ${i} size`).toEqual(res.a);
+      expect(res.ratio, `section ${i} differs`).toBeLessThan(0.01);
     }
-    const full = [PNG.sync.read(await original.screenshot({ fullPage: true })), PNG.sync.read(await tagged.screenshot({ fullPage: true }))];
-    expect([full[1]!.width, full[1]!.height]).toEqual([full[0]!.width, full[0]!.height]);
-    const diff = pixelmatch(full[0]!.data, full[1]!.data, undefined, full[0]!.width, full[0]!.height, { threshold: 0.1 });
-    expect(diff / (full[0]!.width * full[0]!.height)).toBeLessThan(0.01);
+    const full = await compare(blank, await original.screenshot({ fullPage: true }), await tagged.screenshot({ fullPage: true }));
+    expect(full.b).toEqual(full.a);
+    expect(full.ratio).toBeLessThan(0.01);
     expect(errors).toEqual([]);
     await ctx.close();
+    await decoder.close();
   });
 }
