@@ -120,10 +120,9 @@ import { optionsPrompt, tokenChange } from "./inspectorModel.js";
 import type { MakeTokenApi } from "./MakeToken.js";
 import { Recipes } from "./Recipes.js";
 import { RunStrip } from "./RunStrip.js";
-import type { BoardProps, InspectTarget } from "./Board.js";
+import type { BoardProps } from "./Board.js";
 import { EditPlanSheet } from "./EditPlanSheet.js";
 import { suggestPlan } from "./planFirst.js";
-import type { HighlightTarget } from "./VariantFullscreen.js";
 import { insertAt, type Token } from "./tokens.js";
 import { nudgeOf, nudgeStep } from "./nudge.js";
 import { pasteLead } from "./styleClipboard.js";
@@ -135,14 +134,11 @@ import { ComponentPreviewSheet } from "./ComponentPreview.js";
 import {
   createVariantsClient,
   type ApprovedPlan,
-  type Direction,
   type EditPlanInfo,
   MAX_OPTIONS,
   optionsFromPrompt,
-  slugify,
   type VariantInfo,
   type VariantsClient,
-  variantBranches,
 } from "./variantsApi.js";
 import { type ViewportId } from "./viewport.js";
 import { useWorkspaceKeys } from "./Workspace.js";
@@ -170,6 +166,8 @@ import { perfMark } from "./perf.js";
 import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
 import { appCommands, type AppCommandContext } from "./palette/index.js";
 import { useAssets } from "./app/useAssets.js";
+import { useOptionsRun } from "./app/useOptionsRun.js";
+import { useBoardState } from "./app/useBoardState.js";
 import { useComponentPreview } from "./app/useComponentPreview.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
 import { useProjectDepth } from "./app/useProjectDepth.js";
@@ -222,7 +220,7 @@ import { MENTION_LIST_ID, MentionPopup, mentionOptionId } from "./MentionPopup.j
 import { isClientBoundary } from "./diff.js";
 import { drawingChip, drawSelection, type DrawnMark } from "./drawModel.js";
 import { useDrawing } from "./useDrawing.js";
-import type { BoardState, Comparison } from "./editorBoardState.js";
+import type { BoardState } from "./editorBoardState.js";
 import { hiddenIn, isOtherCanvasFrame, modeMessage, openScreenCheck, originOf, RefSlot } from "./editorHelpers.js";
 import "./styles.css";
 
@@ -480,23 +478,8 @@ function Editor({
   const { defaultOptions: depthOptions, filePaths } = useDepthFlags();
   const [optionsChoice, setOptions] = useState<number | null>(null);
   const options = optionsChoice ?? depthOptions;
-  const [boardLocal, setBoardLocal] = useState<BoardState>({ kind: "none" });
   /** The board: the caller's per-screen one when given (#521), else this editor's own. */
-  const board = boardProp ?? boardLocal;
-  const onBoardRef = useRef(onBoard);
-  onBoardRef.current = onBoard;
-  const controlledBoard = boardProp !== undefined;
-  // Stable, and it keeps working after this editor is closed mid-run: the caller's state outlives it.
-  const setBoard = useCallback(
-    (next: BoardState) => {
-      if (controlledBoard) onBoardRef.current?.(next);
-      else setBoardLocal(next);
-    },
-    [controlledBoard],
-  );
-  /** The board as it is now, for an answer that arrives after it changed (More like this, #148). */
-  const boardRef = useRef(board);
-  boardRef.current = board;
+  const { board, setBoard, boardRef } = useBoardState(boardProp, onBoard);
   /** Options tab (#148): More like this running (the option it keeps and the ones it replaces), and the last error. */
   const [moreRun, setMoreRun] = useState<{ base: string; ids: string[] } | null>(null);
   const [optionsNote, setOptionsNote] = useState<string | null>(null);
@@ -1149,106 +1132,19 @@ function Editor({
     void refreshSession();
   }, [threadRunning, refreshSession]);
 
-  const comparison = (): Comparison => {
-    if (!selection) return {};
-    const inspect: InspectTarget = {
-      src: selection.src,
-      ...(selection.usage ? { usage: selection.usage } : {}),
-      ...(selection.component ? { component: selection.component } : {}),
-      ...(selection.tag ? { tag: selection.tag } : {}),
-    };
-    const before = a11y[groupKey(selection)];
-    return {
-      inspect,
-      ...(selection.styles ? { beforeStyles: selection.styles } : {}),
-      ...(before ? { beforeA11y: before } : {}),
-    };
-  };
-
-  // "Give me N options" (#10): plan N directions (#188), then N worktrees + agents + dev servers, then the board.
-  const runVariants = async (
-    sel: EditSelection,
-    text: string,
-    n: number,
-    directions?: Direction[],
-    compare: Comparison = comparison(),
-    /** Plan first (#736): every option carries out this approved plan, its own way. */
-    plan?: ApprovedPlan,
-  ) => {
-    const slug = slugify(text);
-    // What the designer clicked, outlined in each option when opened full screen (#187).
-    const t = compare.inspect;
-    const highlight: HighlightTarget | null = t ? { src: t.src, ...(t.usage ? { usage: t.usage } : {}), component: t.component ?? "", tag: t.tag ?? "" } : null;
-    const optionsOf = sel.component ? `<${sel.component}>` : sel.tag ? `<${sel.tag}>` : null;
-    setBoard({
-      kind: "pending",
-      branches: variantBranches(slug, n),
-      ...(directions ? { names: directions.map((d) => d.name) } : {}),
-      prompt: text,
-      ...(optionsOf ? { target: optionsOf } : {}),
-    });
-    // Focused on the canvas, the options are frames above the screen (the canvas draws the board's state).
-    setView(optionsOnCanvas ? "app" : "board");
-    // The Options tab (#148) opens as the options are asked for (the board over the editor has its own tiles).
-    setOptionsNote(null);
-    if (optionsOnCanvas) showRight("options");
-    setEdit({
-      kind: "pending",
-      progress: directions ? `Creating ${n} options…` : `Planning and creating ${n} options…`,
-    });
-    try {
-      const variants = await variantsClient.create({
-        prompt: text,
-        selection: sel,
-        n,
-        slug,
-        ...(directions ? { directions } : {}),
-        ...(plan ? { plan } : {}),
-      });
-      const planNote = variants.plan?.note;
-      const { uncommittedNote } = variants;
-      setBoard({
-        kind: "ready",
-        variants,
-        prompt: text,
-        ...(optionsOf ? { target: optionsOf } : {}),
-        highlight,
-        ...(planNote ? { planNote } : {}),
-        ...(uncommittedNote ? { uncommittedNote } : {}),
-        ...compare,
-      });
-      setEdit({ kind: "idle" });
-      setPrompt("");
-    } catch (err) {
-      setBoard({ kind: "none" });
-      setView("app");
-      setEdit({
-        kind: "error",
-        message: `Couldn't create options: ${err instanceof Error ? err.message : String(err)}`,
-      });
-    }
-  };
-
-  // "Review directions first" (#188): plan only, then show the editable plan on the board.
-  const planFirst = async (sel: EditSelection, text: string, n: number) => {
-    setEdit({ kind: "pending", progress: `Planning ${n} directions…` });
-    try {
-      const plan = await variantsClient.plan!({ prompt: text, selection: sel, n });
-      setBoard({
-        kind: "plan",
-        prompt: text,
-        n,
-        sel,
-        directions: plan.directions,
-        ...(plan.note ? { note: plan.note } : {}),
-        ...comparison(),
-      });
-      setView("board");
-      setEdit({ kind: "idle" });
-    } catch (err) {
-      setEdit({ kind: "error", message: `Couldn't plan options: ${err instanceof Error ? err.message : String(err)}` });
-    }
-  };
+  // "Give me N options" (#10) and "Review directions first" (#188).
+  const { comparison, runVariants, planFirst } = useOptionsRun({
+    variantsClient,
+    selection,
+    a11y,
+    optionsOnCanvas,
+    setBoard,
+    setView,
+    setOptionsNote,
+    showRight,
+    setEdit,
+    setPrompt,
+  });
 
   // Component scope (#260): run the edit in a scratch worktree, then Keep (one step) or Discard.
   const componentPreview = useComponentPreview({
