@@ -138,6 +138,18 @@ The calls throw on bad input (a bad draft name or take letter). A caller recordi
 
 Where this stands: the recorder and its tests are in (#29 part 2). Wiring it into + New screen (`packages/cli/src/prototypes.ts`), Make component and Promote (`packages/core/src/proposals.ts`), takes and picks (#138) and the hand-off (engine) waits for the move to `inspa/drafts/` (#28, PR #118): until then a draft's code is still in `.inspa/`, and the hand-off on `main` does not yet leave `inspa/drafts/` out, so an `intent.md` written now would travel into hand-off branches.
 
+### Takes (#138)
+
+One take model for every drafts caller (screen takes, flow-level options, the canvas): `packages/core/src/draft-takes.ts`, public from `@inspa/core`. A take's letter is one capital letter, A to Z (`TAKE_LETTERS`, `isTakeLetter`). Draft `<name>` has take `L` when any of these holds:
+
+- `inspa/drafts/<name>/L.tsx` is a file: a screen take (+ New screen writes `A.tsx`; more takes, ×3 on a screen draft, write `B.tsx`, `C.tsx` beside it; `takeFile(name, L)`);
+- `inspa/drafts/<name>/L/` is a folder: a flow take, the files a ×3 option changed (below);
+- `intent.md` has a `## Takes` line for `L`, so a take whose files were deleted by hand keeps its letter while the record names it.
+
+`draftTakes(root, name)` lists them. A new take gets the **first free letter**, one no take has by any of the three rules (`nextTakeLetter`, `nextTakeLetters(root, name, n)`, and `freeTakeLetters(taken, n)` for a caller that already holds the set). A letter is reused only once nothing names it: A.tsx and C.tsx with no B anywhere give B; the same with `B` still in `intent.md` gives D. When fewer than `n` letters are free they throw `DraftTakeError` (`full`) before anything is written.
+
+`pickTake(root, name, L, { why?, rejected? })` picks a take that is on disk (`L.tsx` or `L/`; otherwise `DraftTakeError` `no-take`, nothing written): every take on disk with no `## Takes` line gets one, then `recordDraftPick` (above) writes the pick, so `status: picked L` and the others `rejected`, as on the MODE-Drafts board. No take's files are touched. `draftPick(root, name)` reads the picked letter back for the canvas.
+
 ### Flow-level options (#232)
 
 From the master doc's P1-2 (Designer panel › PANEL-Actions; gate test 7) and C06 ("the others stay as drafts marked rejected, with the reason in intent.md"). When a designer runs ×3 on a whole flow and picks one option, or mixes sections of several ("header from A, table from B"), the options that lost are kept as takes of one draft. Engine runs the options and merges the winner (`variants.ts`, `combineVariants`); it then calls one function, `keepRejectedOptions` (`packages/core/src/draft-options.ts`, public from `@inspa/core`):
@@ -167,7 +179,7 @@ inspa/drafts/onboarding/
 - A take is the files its option changed (`git diff --name-only --relative base..branch`, deletions and anything under `inspa/` or `.inspa/` left out), read from the branch with `git show`, so a 4-screen flow's rejected take is 4 files in one take folder. Paths are relative to `root`, which may sit below the repository's top. Branches and worktrees are left alone: cleanup stays engine's.
 - Relative imports are re-pointed (`repointImports`, `proposals.ts`) so they still resolve from the take folder, except an import of another file the same take holds, which keeps pointing at the take's copy (Welcome's `./Plan` is the rejected Plan, not the app's). The kept files pass `checkDraftImports`.
 - `intent.md`, through `draft-intent.ts`: `## Asked` is the prompt (the latest run's); one `## Takes` line per option, its direction as the summary and `rejected` (or `rejected: <option's why>`) or the pick: `picked, <why>` for a single pick, `picked: header from A, table from B` (then `, <why>`) on each take a mix used. `status:` is `picked <letter>` or `picked mix`; an earlier run's pick loses its note.
-- Running it again for the same draft adds takes and never drops earlier ones: an option whose letter the draft already has (in `intent.md` or as a folder) gets the next free letter, so a second ×3 lands as D, E, F.
+- Running it again for the same draft adds takes and never drops earlier ones: an option whose letter the draft already has (any take, as Takes above counts them: `L.tsx`, `L/` or an `intent.md` line) gets the first free letter, so a second ×3 lands as D, E, F, and a ×3 on a draft with screen takes A.tsx B.tsx C.tsx lands as D, E, F too.
 - Every git read happens before anything is written: a missing branch writes nothing.
 - Hand-offs must leave these takes out (they are unpromoted drafts). Today the session hand-off (`packages/core/src/session/handoff.ts`, engine) leaves out `.inspa/prototypes/` and `.inspa/proposals/` but not `inspa/drafts/`; that filter lands with the engine half of #28 (#45).
 
