@@ -79,7 +79,11 @@ export function frameStatesFromFixtures(input: FrameStatesInput): FrameStates {
   for (const value of declared ? declared.values : []) {
     if (!declared) continue;
     const kind = declaredKind(value);
-    const id = value.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 64);
+    const id = value
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^[^a-z0-9]+/, "")
+      .slice(0, 64);
     if (!id) continue;
     found.push({ id, name: stateName(value, kind), kind, source: { from: "declared", query: declared.query, value } });
   }

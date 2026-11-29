@@ -59,7 +59,10 @@ export const FrameStateSourceSchema = z.discriminatedUnion("from", [
     /** The state the modal opens over (a non-modal state of the same frame). */
     base: FrameStateIdSchema,
     /** The clicks that reopen it, in order. */
-    open: z.array(z.object({ action: z.literal("click"), target: StateAnchorSchema })).min(1).max(MAX_PIN_STEPS),
+    open: z
+      .array(z.object({ action: z.literal("click"), target: StateAnchorSchema }))
+      .min(1)
+      .max(MAX_PIN_STEPS),
     /** The modal's own root element, outlined in the frame. */
     root: StateAnchorSchema,
   }),
@@ -93,7 +96,8 @@ export const FrameStatesSchema = z
     for (const [i, s] of f.states.entries()) {
       if (s.source.from !== "pinned") continue;
       const base = f.states.find((b) => b.id === (s.source as { base: string }).base);
-      if (!base || base.kind === "modal") ctx.addIssue({ code: "custom", message: "a pinned state opens over a non-modal state of its frame", path: ["states", i, "source", "base"] });
+      if (!base || base.kind === "modal")
+        ctx.addIssue({ code: "custom", message: "a pinned state opens over a non-modal state of its frame", path: ["states", i, "source", "base"] });
     }
   });
 export type FrameStates = z.infer<typeof FrameStatesSchema>;
@@ -117,7 +121,10 @@ export const FRAME_STATE_COMMANDS = {
     request: FrameRefSchema.extend({
       name: FrameStateNameSchema,
       base: FrameStateIdSchema,
-      open: z.array(z.object({ action: z.literal("click"), target: StateAnchorSchema })).min(1).max(MAX_PIN_STEPS),
+      open: z
+        .array(z.object({ action: z.literal("click"), target: StateAnchorSchema }))
+        .min(1)
+        .max(MAX_PIN_STEPS),
       root: StateAnchorSchema,
     }),
     response: FrameStatesSchema,
