@@ -1,5 +1,6 @@
 /** Explore drafts over the local API (#656): "make this" keeps its takes, and the explore-draft routes over the ref. */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -466,7 +467,11 @@ describe("a prompt beside a real screen (FR-19, #775)", () => {
     expect(explore[0]!.files).toEqual(["A.tsx"]);
     expect(explore[0]!.intent.asked).toBe("explore a calmer Invoices");
     // intent.md names the screen, its file and the version it was read at.
-    expect(parentSeedOf(explore[0]!.intent.references)).toEqual({ route: "/invoices", file: "src/pages/Invoices.tsx", version: head });
+    expect(parentSeedOf(explore[0]!.intent.references)).toEqual({
+      route: "/invoices",
+      file: "src/pages/Invoices.tsx",
+      version: createHash("sha256").update(INVOICES).digest("hex"),
+    });
     const take = ((await call("GET", "/api/explore-drafts/invoices")).body.files as Record<string, string>)["A.tsx"]!;
     // The screen's own code, its imports rewritten for inspa/drafts/invoices/, and the fake agent's edit on it.
     expect(take).toContain('<Card title="Invoices" />');
@@ -558,6 +563,16 @@ describe("Make it real back onto the parent screen (FR-19, #775)", () => {
     expect(await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8")).toBe(INVOICES);
     expect(((await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["calm-a", "calm-b", "calm-c"]);
     expect(status()).toBe("");
+  });
+
+  it("starts from the screen as it is now, unsaved session edits included, and goes back onto it", async () => {
+    const edited = INVOICES.replace('title="Invoices"', 'title="Invoices this month"');
+    await write("src/pages/Invoices.tsx", edited);
+    await call("POST", "/api/explore-drafts", { prompt: "explore a calmer Invoices", name: "calm", parent });
+    expect(((await call("GET", "/api/explore-drafts/calm")).body.files as Record<string, string>)["A.tsx"]).toContain("Invoices this month");
+    const r = await call("POST", "/api/explore-drafts/calm/make-real", { to: "route" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(await readFile(path.join(dir, "src/pages/Invoices.tsx"), "utf8")).toContain("Invoices this month");
   });
 
   it("refuses onto the screen in plain words once its file changed since the seed; as a draft still works", async () => {

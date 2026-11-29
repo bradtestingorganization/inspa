@@ -12,7 +12,7 @@
  * (#138's takes and pick model).
  *
  * A prompt beside a real screen (`parent` with a `file`, FR-19, #775) starts each take from a copy of that screen's
- * file as it is in the version the take runs on, placed at the draft's `A.tsx` with its relative imports rewritten to
+ * file as the designer sees it now (session edits included), placed at the draft's `A.tsx` with its relative imports rewritten to
  * resolve from `inspa/drafts/<name>/` (the local modules it imports are already in the scratch copy, and stay where
  * they are once the draft is made real). Its `intent.md` names the screen, its file and the version it started from;
  * a parent with no file the copy has falls back to the placeholder page and says so in the intent.
@@ -23,6 +23,7 @@
  * choose it, and the losers stay as explore drafts with their reasons (Decisions › "Losing options").
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -124,12 +125,12 @@ export function withDefaultExport(source: string): string {
   return named ? `${source.replace(/\n*$/, "\n")}${seedDefaultExportLine(named)}\n` : source;
 }
 
-/** The parent screen's file, `/`-separated and relative to the project folder, when the scratch copy has it. */
-function parentFileIn(cwd: string, parent: ExploreParent | null | undefined): string | undefined {
+/** The parent screen's file, `/`-separated and relative to the project folder `dir`, when it has it. */
+function parentFileIn(dir: string, parent: ExploreParent | null | undefined): string | undefined {
   if (!parent?.file) return undefined;
-  const rel = path.relative(cwd, path.resolve(cwd, parent.file)).split(path.sep).join("/");
+  const rel = path.relative(dir, path.resolve(dir, parent.file)).split(path.sep).join("/");
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
-  if (!existsSync(path.join(cwd, ...rel.split("/")))) return undefined;
+  if (!existsSync(path.join(dir, ...rel.split("/")))) return undefined;
   return rel;
 }
 
@@ -209,8 +210,9 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       await rm(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       let task: EditTask;
-      const parentFile = !seedFiles ? parentFileIn(cwd, input.parent) : undefined;
-      const parentText = parentFile ? readFileSync(path.join(cwd, ...parentFile.split("/")), "utf8") : undefined;
+      // The screen as the designer sees it now (the project's folder, session edits included), not as last saved.
+      const parentFile = !seedFiles ? parentFileIn(abs, input.parent) : undefined;
+      const parentText = parentFile ? readFileSync(path.join(abs, ...parentFile.split("/")), "utf8") : undefined;
       const parentSrc = parentText !== undefined ? seedRootSrc(file, parentText) : undefined;
       if (parentFile && parentText !== undefined && parentSrc) {
         writeFileSync(path.join(cwd, file), withDefaultExport(rewriteRelativeImports(parentText, parentFile, file)));
@@ -251,7 +253,7 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       const references = source
         ? [...source.record.intent.references, `explore draft ${source.record.id}`]
         : input.parent && parentFile && parentSrc
-          ? [parentSeedReference(input.parent.route, parentFile, head)]
+          ? [parentSeedReference(input.parent.route, parentFile, createHash("sha256").update(parentText!).digest("hex"))]
           : input.parent
             ? [`screen ${input.parent.route} has no file to start from, so this started from a blank page`]
             : undefined;
