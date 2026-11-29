@@ -629,32 +629,41 @@ export async function findRunningDevServer(project: DetectedProject, opts: FindO
     timeoutMs: opts.timeoutMs,
   };
   const usual = opts.ports ?? candidatePorts(project);
-  // Then wherever a process of this folder listens: the usual ports can all be taken by other apps (#1569).
-  const listeners = opts.ports ? [] : (await projectListeners(project, deps.owners)).filter((l) => !usual.includes(l.port));
-  const extra = [...new Set(listeners.map((l) => l.port))];
-  const ports = [...usual, ...extra];
+  // Then wherever a process of this folder listens: the usual ports can all be taken by other apps (#1569). The
+  // listener lookup (`ss` or `lsof`, tens of ms) runs while the usual ports are probed, and is waited for only when
+  // none of them is this project's server (daemon start < 1 s, #531): the usual port answering is the common case.
+  const lookup = opts.ports ? Promise.resolve([]) : projectListeners(project, deps.owners);
   const hosts = opts.hosts ?? LOCAL_HOSTS;
   const checked: ServerCheck[] = [];
-  for (const port of ports) {
-    const strict = extra.includes(port);
+  const look = async (port: number, strict: boolean): Promise<FindResult | undefined> => {
     const round = await Promise.all(hosts.map((host) => checkServer(project, host, port, deps, strict)));
     checked.push(...round);
     const hit = round.find((c) => c.verdict === "accepted");
-    if (hit) {
-      const server: AttachedDevServer = {
-        kind: "attached",
-        owned: false,
-        url: hit.url,
-        host: hit.host,
-        port: hit.port,
-        pid: hit.pid,
-        verifiedBy: hit.verifiedBy ?? "fingerprint",
-        reason: hit.reason,
-        stop: () => Promise.resolve(),
-      };
-      return { server, reason: hit.reason, checked };
-    }
+    if (!hit) return undefined;
+    const server: AttachedDevServer = {
+      kind: "attached",
+      owned: false,
+      url: hit.url,
+      host: hit.host,
+      port: hit.port,
+      pid: hit.pid,
+      verifiedBy: hit.verifiedBy ?? "fingerprint",
+      reason: hit.reason,
+      stop: () => Promise.resolve(),
+    };
+    return { server, reason: hit.reason, checked };
+  };
+  for (const port of usual) {
+    const found = await look(port, false);
+    if (found) return found;
   }
+  const listeners = (await lookup).filter((l) => !usual.includes(l.port));
+  const extra = [...new Set(listeners.map((l) => l.port))];
+  for (const port of extra) {
+    const found = await look(port, true);
+    if (found) return found;
+  }
+  const ports = [...usual, ...extra];
   if (!ports.length) return { server: null, reason: `no port to look at: ${project.reason ?? "the project has no known dev server port"}`, checked };
   // The folder's own servers off the usual ports that were not taken: the caller says so when it starts another.
   const unconfirmed: UnconfirmedServer[] = [];
