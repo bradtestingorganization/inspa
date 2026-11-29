@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { cssValue, isMixed, parseLength, sharedValue, type FieldValue, type Token } from "./field.js";
+import { cssValue, isMixed, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
 
 /** A token as the project declares it (`--space-3: 12px`), and what a write puts in CSS for it. */
 export const tokenRef = (t: Token) => (t.name.startsWith("--") ? `var(${t.name})` : t.name);

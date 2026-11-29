@@ -15,7 +15,7 @@ import {
   sharedValue,
   stepValue,
   type Token,
-} from "./field.js";
+} from "./fieldModel.js";
 import { namedBreakpoints, sizeAt } from "./scope.js";
 import { cssScope, flattens, scopedClasses, sizePrefix } from "./write.js";
 

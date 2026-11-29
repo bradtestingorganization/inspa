@@ -1,7 +1,7 @@
 // The Design tab's data (#547): computed values read as tokens, padding from its longhands, and what a write puts in CSS.
 import { describe, expect, it } from "vitest";
-import { asField, boxSides, cssOf, normColour, paddingFrom, sharedStyles, tokensOf } from "./design.js";
-import { MIXED, type Token } from "./field.js";
+import { asField, boxSides, cssOf, normColour, paddingFrom, sharedStyles, tokensOf } from "./designModel.js";
+import { MIXED, type Token } from "./fieldModel.js";
 
 const TOKENS: Token[] = [
   { name: "--space-1", value: "4px" },

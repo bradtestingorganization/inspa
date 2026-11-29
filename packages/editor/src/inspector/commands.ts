@@ -3,7 +3,7 @@
  * are changing at the same time (#312's collision rules). Inspector.tsx imports this file, so every program that
  * imports @inspa/editor sees them.
  */
-import type { Token } from "./field.js";
+import type { Token } from "./fieldModel.js";
 
 export {};
 

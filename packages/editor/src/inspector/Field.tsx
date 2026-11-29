@@ -1,6 +1,6 @@
 /**
  * IN-13 Field (master doc › E09 Inspector, #547): the kit's `.v-f`, 28 px, the label inside on the left, then the
- * value, then the unit on the right. Its logic is ./field.ts.
+ * value, then the unit on the right. Its logic is ./fieldModel.ts.
  *
  * - States: rest, focused (real focus on its input), off-token (`.v-f--warn`, "off-token" in the unit) and Mixed
  *   (`.v-f--mixed`).
@@ -28,7 +28,7 @@ import {
   stepValue,
   type FieldValue,
   type Token,
-} from "./field.js";
+} from "./fieldModel.js";
 
 export interface FieldProps {
   /** The label inside the field: "X", "W", "Gap". */

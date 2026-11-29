@@ -1,6 +1,6 @@
 /**
  * The Design tab's first sections (#547, master doc › E09 Inspector): IN-6 Layout, IN-7 Spacing and IN-9 Colour, each
- * made of IN-13 fields fed by the selected elements' computed values (./design.ts) and the project's tokens. Every
+ * made of IN-13 fields fed by the selected elements' computed values (./designModel.ts) and the project's tokens. Every
  * field previews on the frame as it changes (`inspa:style-preview`) and writes through the host's `writeStyle`; a
  * write that fails springs the field back. Several things selected (IN-15): a value they share, "Mixed" for the rest,
  * and an edit writes to every one. Simple: Layout shows the size only, Spacing Tight / Normal / Roomy, Colour swatches.
@@ -13,9 +13,9 @@ import type { Frame } from "../doc.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { DesignChange } from "./commands.js";
-import { asField, boxSides, cssOf, paddingFrom, previewOf, sharedStyles, tokensOf, useDesignTarget } from "./design.js";
+import { asField, boxSides, cssOf, paddingFrom, previewOf, sharedStyles, tokensOf, useDesignTarget } from "./designModel.js";
 import { Field } from "./Field.js";
-import { fieldText, isMixed, MIXED, scaleOf, type FieldValue, type Token } from "./field.js";
+import { fieldText, isMixed, MIXED, scaleOf, type FieldValue, type Token } from "./fieldModel.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
