@@ -1,4 +1,5 @@
 // The run scheduler (#13): parallel runs with write leases, each landing on the session from its own run ref.
+import { RunMergeSchema } from "@inspa/protocol";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -282,6 +283,7 @@ describe("RunScheduler (#13)", () => {
     expect(r.state).toBe("conflict");
     expect(r.conflict).toEqual({ files: ["src/A.tsx"] });
     // The merge card (RN-7): the element both changed, as the run has it and as the session has it.
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
     expect(r.merge).toEqual({
       element: "A",
       ours: { who: "Sam's", runId: r.id, source: '<div className="a">by the run</div>', location: "src/A.tsx:3:5" },
@@ -317,6 +319,7 @@ describe("RunScheduler (#13)", () => {
     go.open();
     const r = await h.done;
     expect(r.state).toBe("conflict");
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
     expect(r.merge).toEqual({
       element: "tokens",
       ours: { who: "This run's", runId: r.id, source: "  --space-2: 10px;", location: "src/tokens.css:2" },
@@ -539,6 +542,7 @@ describe.skipIf(process.platform === "win32")("RunScheduler landing on older git
     go.open();
     const r = await h.done;
     expect(r.state).toBe("conflict");
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
     expect(r.merge).toMatchObject({
       element: "A",
       ours: { source: '<div className="run">\n      A\n    </div>', location: "src/A.tsx:3:5" },
