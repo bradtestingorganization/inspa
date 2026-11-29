@@ -106,6 +106,16 @@ describe("@inspa/kit people on the canvas (#637)", () => {
     }
   });
 
+  it("name tabs draw in the person's own text colour: the cursor's (canvas.css) and their selection's", () => {
+    const canvas = ruleOf(read("canvas.css"));
+    expect(decl(canvas(".k-cursor span"), "color")).toBe("var(--k-on-color, var(--white))");
+    expect(decl(rule(".k-theirsel-tab"), "color")).toBe("var(--k-on-color, var(--white))");
+    for (const n of EIGHT) {
+      const body = n <= 4 ? canvas(`.k-cursor[data-person="${n}"]`) : rule(`.k-cursor[data-person="${n}"]`);
+      expect(decl(body, "--k-on-color")).toBe(`var(--on-person-${n})`);
+    }
+  });
+
   it("person name tabs: their text is AA on each person colour, light, OS dark and .e-dark", () => {
     for (const theme of [light, dark, eDark]) {
       for (const n of EIGHT) {

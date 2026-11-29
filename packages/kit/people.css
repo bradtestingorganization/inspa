@@ -32,10 +32,10 @@
 :where(.k-offscreen, .k-theirsel)[data-person="7"] { --k-color: var(--person-7); --k-on-color: var(--on-person-7); }
 :where(.k-offscreen, .k-theirsel)[data-person="8"] { --k-color: var(--person-8); --k-on-color: var(--on-person-8); }
 /* Teammates 5 to 8 on the canvas kit's cursor (canvas.css has 1 to 4) and on presence avatars (shell.css has 1 to 4). */
-.k-cursor[data-person="5"] { --k-color: var(--person-5); }
-.k-cursor[data-person="6"] { --k-color: var(--person-6); }
-.k-cursor[data-person="7"] { --k-color: var(--person-7); }
-.k-cursor[data-person="8"] { --k-color: var(--person-8); }
+.k-cursor[data-person="5"] { --k-color: var(--person-5); --k-on-color: var(--on-person-5); }
+.k-cursor[data-person="6"] { --k-color: var(--person-6); --k-on-color: var(--on-person-6); }
+.k-cursor[data-person="7"] { --k-color: var(--person-7); --k-on-color: var(--on-person-7); }
+.k-cursor[data-person="8"] { --k-color: var(--person-8); --k-on-color: var(--on-person-8); }
 .v-av[data-person="5"] { --v-person: var(--person-5); --v-on-person: var(--on-person-5); }
 .v-av[data-person="6"] { --v-person: var(--person-6); --v-on-person: var(--on-person-6); }
 .v-av[data-person="7"] { --v-person: var(--person-7); --v-on-person: var(--on-person-7); }

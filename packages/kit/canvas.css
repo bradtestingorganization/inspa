@@ -37,6 +37,11 @@
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="2"] { --k-color: var(--person-2); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="3"] { --k-color: var(--person-3); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="4"] { --k-color: var(--person-4); }
+/* The cursor's name tab takes the person's own text colour (#637: AA on every person colour; ink on the green). */
+.k-cursor[data-person="1"] { --k-on-color: var(--on-person-1); }
+.k-cursor[data-person="2"] { --k-on-color: var(--on-person-2); }
+.k-cursor[data-person="3"] { --k-on-color: var(--on-person-3); }
+.k-cursor[data-person="4"] { --k-on-color: var(--on-person-4); }
 :where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state) {
   --k-px: calc(1px / var(--k-zoom, 1));
   position: absolute;
@@ -153,7 +158,7 @@
   padding: 2px 6px;
   border-radius: var(--r-1);
   background: var(--k-color);
-  color: var(--white);
+  color: var(--k-on-color, var(--white));
   font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans);
   white-space: nowrap;
 }
