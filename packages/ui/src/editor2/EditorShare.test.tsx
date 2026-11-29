@@ -12,7 +12,17 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const frame = (id: string, name: string, route: string, extra: Partial<Frame> = {}): Frame => ({ id, name, route, x: 0, y: 0, w: 1280.4, h: 800, src: null, ...extra });
+const frame = (id: string, name: string, route: string, extra: Partial<Frame> = {}): Frame => ({
+  id,
+  name,
+  route,
+  x: 0,
+  y: 0,
+  w: 1280.4,
+  h: 800,
+  src: null,
+  ...extra,
+});
 const FRAMES = [frame("a", "Invoices", "/invoices"), frame("b", "Empty", "/invoices?state=empty"), frame("d", "Idea", "", { draft: true })];
 const GIT = /\b(PRs?|branch|commit|push|pull|merge)\b/i;
 
@@ -114,8 +124,18 @@ describe("shareHost: /api/share/snapshot in the editor's words", () => {
 
   it("maps support, the notice and a publish with Pages off (link to come, a plain note)", async () => {
     const { cmds, calls } = fake({
-      get: { support: { ok: false, reason: "pages-off", message: "Pages is off.", canPublish: true }, publicAcknowledged: false, publicNotice: "Public by URL." },
-      post: { ok: true, url: null, commit: "abc", branch: "inspa-pages", pagesSetup: { message: "Select the inspa-pages branch", steps: [], url: "https://o.github.io/r/s/1/" } },
+      get: {
+        support: { ok: false, reason: "pages-off", message: "Pages is off.", canPublish: true },
+        publicAcknowledged: false,
+        publicNotice: "Public by URL.",
+      },
+      post: {
+        ok: true,
+        url: null,
+        commit: "abc",
+        branch: "inspa-pages",
+        pagesSetup: { message: "Select the inspa-pages branch", steps: [], url: "https://o.github.io/r/s/1/" },
+      },
     });
     expect(await cmds.shareSupport!()).toEqual({ snapshot: true, noticeAccepted: false, notice: "Public by URL." });
     const r = await cmds.publishSnapshot!({ title: "T", frames: [{ name: "A", route: "/" }], acceptNotice: true });

@@ -120,9 +120,7 @@ export interface SnapshotRequest {
 }
 
 /** A published snapshot's link (null until Pages is on, with `note` saying what's left), or why it didn't publish. */
-export type SnapshotResult =
-  | { ok: true; url: string | null; note?: string }
-  | { ok: false; message: string; needsNotice?: boolean; notice?: string };
+export type SnapshotResult = { ok: true; url: string | null; note?: string } | { ok: false; message: string; needsNotice?: boolean; notice?: string };
 
 export interface SettingsPatch {
   costCap?: { agent: string; dollars: number };

@@ -90,7 +90,11 @@ export function ShareLinks() {
     try {
       const s = await c.shareSupport();
       if (!s.snapshot) {
-        const why = plainReason(s.reason ?? "Snapshot links can't be published for this project.", shipCode, "Snapshot links can't be published for this project.");
+        const why = plainReason(
+          s.reason ?? "Snapshot links can't be published for this project.",
+          shipCode,
+          "Snapshot links can't be published for this project.",
+        );
         setSnap({ at: "error", message: `${why} Live and Private links still work.` });
       } else if (!s.noticeAccepted) setSnap({ at: "notice", notice: s.notice });
       else await publish(false);
@@ -113,7 +117,7 @@ export function ShareLinks() {
       : `A static copy of ${targets.length === 1 ? title : `${targets.length} screens`} on your GitHub Pages`;
 
   return (
-    <div className="ed-col" data-testid="editor-share-links" aria-label="Share a link">
+    <div role="group" data-testid="editor-share-links" aria-label="Share a link" style={LIST}>
       <button
         type="button"
         className="ed-li ed-press"
@@ -150,7 +154,12 @@ export function ShareLinks() {
         <div className="ed-share-notice" role="alertdialog" aria-label="Snapshot links are public" data-testid="editor-share-notice" style={BOX}>
           <span>{snap.notice}</span>
           <span className="ed-row">
-            <button type="button" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary" data-testid="editor-share-notice-ok" onClick={() => void publish(true)}>
+            <button
+              type="button"
+              className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary"
+              data-testid="editor-share-notice-ok"
+              onClick={() => void publish(true)}
+            >
               Publish snapshot
             </button>
             <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-share-notice-cancel" onClick={() => setSnap({ at: "idle" })}>
@@ -203,6 +212,9 @@ export function ShareLinks() {
 
 /** What a snapshot published while Pages is off says, in plain words. */
 const PAGES_OFF = "The link works once GitHub Pages is turned on for this project.";
+
+/** The rows line up with the popover's other rows (Session rules), not the people list's wider ones. */
+const LIST = { display: "flex", flexDirection: "column", gap: 2 } as const;
 
 /** The notice, link and reason sit inside the list, aligned with its rows (no stylesheet of its own: CSS is kit's). */
 const BOX = { display: "flex", flexDirection: "column", gap: 8, padding: "6px 8px 8px" } as const;
