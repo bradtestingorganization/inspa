@@ -75,7 +75,7 @@ function checkWritten(root: string, meta: { summary: string }, proposalName: str
 export function proposalsWithImports(root: string): Array<ProposalInfo & { draftImports?: DraftImportWarning }> {
   const list = listProposals(root);
   if (!list.length) return list;
-  let any = false;
+  let any: boolean;
   try {
     any = checkDraftImports(root).length > 0;
   } catch {
