@@ -480,8 +480,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       }
       return (await durations(frame, "inspa:hover")).slice(-SAMPLES);
     });
-    // The same moves, counted in animation frames (#416, SY-6 "1 frame"). Not enforced until main's perf runs give
-    // it a baseline.
+    // The same moves, counted in animation frames (#416, SY-6 "1 frame"). Enforced since main's perf runs gave it a
+    // baseline (#416, part 5).
     await metric("hoverFrames", async () => {
       await hoverFramesStart(frame);
       try {
@@ -918,8 +918,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // reach and 8 are live, and every live frame has loaded before anything is timed. `frame40x8` is the p95 of the rAF
   // intervals of a pan there and back and a zoom out and in (as `frame`); `longTask40x8` is the longest task of 40 of
   // those gestures in turn, each watched by a `longtask` observer in the editor's page (as `longTask`), which also
-  // sees the live frames' tasks: checked first, so a 0 is a real "none over 50 ms". Not enforced until main's perf
-  // runs give them a baseline.
+  // sees the live frames' tasks: checked first, so a 0 is a real "none over 50 ms". `frame40x8` is enforced since
+  // main's perf runs gave it a baseline (#416, part 5); `longTask40x8` is not until they give it one.
   await test.step("canvas pan/zoom with 40 frames, 8 live (new editor)", async () => {
     const dir = makeDemoCopy(".e2e-perf-40x8-");
     let child: ChildProcess | undefined;
