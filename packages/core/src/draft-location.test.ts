@@ -192,10 +192,7 @@ describe("side-branch", () => {
       removed: ["inspa/drafts/pricing", "inspa/drafts/welcome/A.tsx", "src/app.tsx", "inspa/drafts/../settings.json"],
     });
     expect(commit).toBeTruthy();
-    expect(git("ls-tree", "-r", "--name-only", DRAFTS_SIDE_BRANCH).split("\n")).toEqual([
-      "inspa/drafts/about/A.tsx",
-      "inspa/drafts/welcome/A.tsx",
-    ]);
+    expect(git("ls-tree", "-r", "--name-only", DRAFTS_SIDE_BRANCH).split("\n")).toEqual(["inspa/drafts/about/A.tsx", "inspa/drafts/welcome/A.tsx"]);
   });
 
   it("two syncs at once both land: the slower one rebuilds on the new tip (#431)", async () => {

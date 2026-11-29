@@ -194,11 +194,7 @@ export interface SideBranchSync {
  * branch but not on disk stays there (a fresh clone that has not restored yet never wipes it).
  * No commit when the tree is unchanged. A project outside git does nothing.
  */
-export async function syncDraftsToSideBranch(
-  root: string,
-  message = "inspa: update drafts",
-  opts: SideBranchSyncOptions = {},
-): Promise<SideBranchSync> {
+export async function syncDraftsToSideBranch(root: string, message = "inspa: update drafts", opts: SideBranchSyncOptions = {}): Promise<SideBranchSync> {
   const abs = path.resolve(root);
   const repo = await repoOf(abs);
   if (!repo) return {};
