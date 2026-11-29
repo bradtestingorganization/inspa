@@ -23,7 +23,15 @@ describe("components commands", () => {
     expect(edit.request.safeParse({ src: "src/a.tsx:3:5", name: "disabled", value: { kind: "remove" } }).success).toBe(true);
     expect(edit.request.safeParse({ src: "src/a.tsx:3:5", name: "n", value: { kind: "number", value: "3" } }).success).toBe(false);
     expect(edit.request.safeParse({ src: "", name: "variant", value: { kind: "remove" } }).success).toBe(false);
-    const answer = { ok: true, file: diff.file, src: "src/billing/InvoicesPage.tsx:32:13", files: [diff.file], diffs: [diff], message: "<Button> variant", step: 1 };
+    const answer = {
+      ok: true,
+      file: diff.file,
+      src: "src/billing/InvoicesPage.tsx:32:13",
+      files: [diff.file],
+      diffs: [diff],
+      message: "<Button> variant",
+      step: 1,
+    };
     expect(edit.response.safeParse(answer).success).toBe(true);
     expect(edit.response.safeParse({ ...answer, diffs: [{ ...diff, status: "changed" }] }).success).toBe(false);
   });
@@ -31,7 +39,9 @@ describe("components commands", () => {
   it("check a slot edit: a fill names a Library component, a move goes one place", () => {
     const slot = findCommand("POST", "/api/slot-edit")!;
     const src = "src/a.tsx:3:5";
-    expect(slot.request.safeParse({ src, op: { op: "fill", slot: "action", component: { name: "Button", file: "src/components/Button.tsx" } } }).success).toBe(true);
+    expect(slot.request.safeParse({ src, op: { op: "fill", slot: "action", component: { name: "Button", file: "src/components/Button.tsx" } } }).success).toBe(
+      true,
+    );
     expect(slot.request.safeParse({ src, op: { op: "fill", slot: "action", jsx: "<Button />" } }).success).toBe(false);
     expect(slot.request.safeParse({ src, op: { op: "move", slot: "children", index: 1, to: 2 } }).success).toBe(true);
     expect(slot.request.safeParse({ src, op: { op: "move", slot: "children", index: 0, to: 2 } }).success).toBe(false);
@@ -49,7 +59,18 @@ describe("components commands", () => {
       props: [{ name: "variant", type: '"primary" | "secondary"', optional: true, values: ["primary", "secondary"], default: "primary" }],
       extends: ["ButtonHTMLAttributes<HTMLButtonElement>"],
       uses: 1,
-      callSites: [{ tag: "Button", file: "src/a.tsx", line: 3, column: 5, src: "src/a.tsx:3:5", props: [{ name: "variant", value: "secondary", literal: true }], spreads: [], text: '<Button variant="secondary">' }],
+      callSites: [
+        {
+          tag: "Button",
+          file: "src/a.tsx",
+          line: 3,
+          column: 5,
+          src: "src/a.tsx:3:5",
+          props: [{ name: "variant", value: "secondary", literal: true }],
+          spreads: [],
+          text: '<Button variant="secondary">',
+        },
+      ],
       tokens: ["--color-accent"],
     };
     expect(detail.response.safeParse(button).success).toBe(true);
@@ -60,7 +81,9 @@ describe("components commands", () => {
 
   it("check a canvas shot's query: whole sides from 100 to 4000, same-origin route", () => {
     const shot = findCommand("GET", "/api/canvas/shot")!;
-    expect(shot.request.safeParse({ route: "/invoices", w: "1280", h: "800", theme: "dark", scheme: "dark", branch: "main", v: "3", cache: "only" }).success).toBe(true);
+    expect(
+      shot.request.safeParse({ route: "/invoices", w: "1280", h: "800", theme: "dark", scheme: "dark", branch: "main", v: "3", cache: "only" }).success,
+    ).toBe(true);
     expect(shot.request.safeParse({ w: "99", h: "800" }).success).toBe(false);
     expect(shot.request.safeParse({ w: "1280.5", h: "800" }).success).toBe(false);
     expect(shot.request.safeParse({ route: "//evil.example", w: "1280", h: "800" }).success).toBe(false);
@@ -71,8 +94,13 @@ describe("components commands", () => {
 
   it("start a component preview from a selection or a context, never neither", () => {
     const start = findCommand("POST", "/api/component-preview")!;
-    expect(start.request.safeParse({ prompt: "rounder", selection: { src: "src/components/Button.tsx:10:10", component: "Button", scope: "component" } }).success).toBe(true);
-    expect(start.request.safeParse({ prompt: "rounder", context: { target: { file: "src/components/Button.tsx", line: 10, component: "Button" }, tokens: [] } }).success).toBe(true);
+    expect(
+      start.request.safeParse({ prompt: "rounder", selection: { src: "src/components/Button.tsx:10:10", component: "Button", scope: "component" } }).success,
+    ).toBe(true);
+    expect(
+      start.request.safeParse({ prompt: "rounder", context: { target: { file: "src/components/Button.tsx", line: 10, component: "Button" }, tokens: [] } })
+        .success,
+    ).toBe(true);
     expect(start.request.safeParse({ prompt: "rounder" }).success).toBe(false);
     expect(start.request.safeParse({ prompt: "", selection: { src: "src/a.tsx:1:1" } }).success).toBe(false);
   });
@@ -91,6 +119,15 @@ describe("components commands", () => {
     expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "component", prompt: "rounder" }, session }).success).toBe(true);
     expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "preview" }, session }).success).toBe(false);
     expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "component" }, session: { ...session, cur: -1 } }).success).toBe(false);
-    expect(keep.response.safeParse({ ok: true, step: { n: 1, kind: "component" }, session: { ...session, steps: [{ n: 0, kind: "base", at: "x" }] } }).success).toBe(false);
+    expect(
+      keep.response.safeParse({ ok: true, step: { n: 1, kind: "component" }, session: { ...session, steps: [{ n: 0, kind: "base", at: "x" }] } }).success,
+    ).toBe(false);
+    // Visual only (#239): a client that can show the held answer asks for it; an edit that changes behaviour is then held.
+    expect(keep.request.safeParse({}).success).toBe(true);
+    expect(keep.request.safeParse({ holdForApproval: true }).success).toBe(true);
+    expect(keep.request.safeParse({ holdForApproval: 1 }).success).toBe(false);
+    const needsApproval = { id: "preview-1", ref: "refs/inspa/runs/preview-1", reasons: ["behaviour"], maxFiles: 5 };
+    expect(keep.response.safeParse({ ok: true, needsApproval, session }).success).toBe(true);
+    expect(keep.response.safeParse({ ok: true, needsApproval: { ...needsApproval, id: "../x" }, session }).success).toBe(false);
   });
 });

@@ -20,6 +20,8 @@ import { arrowBetween, chromeScale, fitCamera, zoomAt, type Camera, type Frame }
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { Navigator } from "./Navigator.js";
+import { OverlayLayer } from "./overlay/OverlayLayer.js";
+import { overlayHandled } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
@@ -94,6 +96,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           ))}
         </LodProvider>
       </div>
+      <OverlayLayer />
       <EmptyCanvas />
       <Navigator onFit={fit} canvas={root} />
     </div>
@@ -211,7 +214,8 @@ function useCanvasInput(view: ViewStore, root: React.RefObject<HTMLDivElement | 
       // jsdom sends pointer events without a button; a browser always says which.
       const button = e.button ?? 0;
       if (button === 0 && frame && !space) {
-        view.getState().select(frame);
+        // The overlay selected an element in the frame (and the frame with it).
+        if (!overlayHandled(e)) view.getState().select(frame);
         return;
       }
       if (button !== 0 && button !== 1) return;

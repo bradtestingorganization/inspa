@@ -4,14 +4,14 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EditHistory, FakeAgent, type DevServerStarter, type ScreenshotRequest } from "@inspa/core";
+import { EditHistory, FakeAgent, landHeldRun, listHeldRuns, type DevServerStarter, type ScreenshotRequest } from "@inspa/core";
 import { createVariantsApi, type VariantsApi } from "./api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -98,15 +98,24 @@ afterEach(async () => {
 describe("/api/component-preview for several components (#1368)", () => {
   it("previews every selected component's edit, with the usages of each", async () => {
     // A second shared component, used once in App.tsx.
-    await writeFile(path.join(repo, "src/Chip.tsx"), 'export function Chip(props: { children?: unknown }) {\n  return <span {...props} className="chip" />;\n}\n');
+    await writeFile(
+      path.join(repo, "src/Chip.tsx"),
+      'export function Chip(props: { children?: unknown }) {\n  return <span {...props} className="chip" />;\n}\n',
+    );
     const app = await readFile(path.join(repo, "src/App.tsx"), "utf8");
     await writeFile(
       path.join(repo, "src/App.tsx"),
-      app.replace('import { Button } from "./Button";', 'import { Button } from "./Button";\nimport { Chip } from "./Chip";').replace("<h1>Invoices</h1>", "<h1>Invoices</h1>\n      <Chip>New</Chip>"),
+      app
+        .replace('import { Button } from "./Button";', 'import { Button } from "./Button";\nimport { Chip } from "./Chip";')
+        .replace("<h1>Invoices</h1>", "<h1>Invoices</h1>\n      <Chip>New</Chip>"),
     );
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "chip");
-    const both = { ...selection, usage: "src/App.tsx:15:9", also: [{ src: "src/Chip.tsx:2:10", component: "Chip", usage: "src/App.tsx:8:7", scope: "component" }] };
+    const both = {
+      ...selection,
+      usage: "src/App.tsx:15:9",
+      also: [{ src: "src/Chip.tsx:2:10", component: "Chip", usage: "src/App.tsx:8:7", scope: "component" }],
+    };
     const res = await post("/api/component-preview", { prompt: "Rounder corners", selection: both });
     expect(res.status).toBe(200);
     const { preview } = (await res.json()) as { preview: PublicPreview };
@@ -198,5 +207,88 @@ describe("/api/component-preview (#260)", () => {
   it("needs a prompt and a component", async () => {
     expect((await post("/api/component-preview", { selection })).status).toBe(400);
     expect((await post("/api/component-preview", { prompt: "x", context: { target: { file: "src/App.tsx", line: 7 } } })).status).toBe(400);
+  });
+});
+
+describe("Keep with Visual only on (#239)", () => {
+  const SORT = /^src\/Button\.tsx: sorting\/logic: "const fakeOverdueFirst = /;
+  /** A client that can show the held answer (`needsApproval`, no `step`) says so. */
+  const HOLD = { holdForApproval: true };
+
+  it("without holdForApproval (a client that reads only `step`), a behaviour change is kept flagged, not held", async () => {
+    expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
+    const res = await post("/api/component-preview/keep");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { step: { n: number; kind: string }; needsApproval?: unknown };
+    expect(body.step).toMatchObject({ n: 1, kind: "prompt" });
+    expect(body.needsApproval).toBeUndefined();
+    expect(await readFile(path.join(repo, "src/Button.tsx"), "utf8")).toContain("const fakeOverdueFirst = ");
+    expect(session.current()!.checkpoints[1]!.behaviourChange!.reasons).toEqual([expect.stringMatching(SORT)]);
+    expect(api.preview()).toBeUndefined();
+    expect(await listHeldRuns(repo)).toEqual([]);
+  });
+
+  it("refuses a holdForApproval that is not a boolean (400), keeping the preview", async () => {
+    expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
+    expect((await post("/api/component-preview/keep", { holdForApproval: "yes" })).status).toBe(400);
+    expect(api.preview()).toBeDefined();
+  });
+
+  it("holds a preview whose edit changes behaviour for approval: no step, the files untouched, the preview removed", async () => {
+    const file = path.join(repo, "src/Button.tsx");
+    const original = await readFile(file, "utf8");
+    expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
+    const res = await post("/api/component-preview/keep", HOLD);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: true; step?: unknown; needsApproval: { id: string; ref: string; reasons: string[] } };
+    expect(body.step).toBeUndefined();
+    expect(body.needsApproval).toMatchObject({ id: expect.stringMatching(/^preview-/), reasons: ["behaviour"] });
+    expect(body.needsApproval.ref).toBe(`refs/inspa/runs/${body.needsApproval.id}`);
+    expect(await readFile(file, "utf8")).toBe(original);
+    expect(session.current()?.cur ?? 0).toBe(0);
+    expect(history.size).toBe(0);
+    expect(api.preview()).toBeUndefined();
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+    expect(git(repo, "status", "--porcelain")).toBe("");
+
+    const [held, ...rest] = await listHeldRuns(repo);
+    expect(rest).toEqual([]);
+    expect(held).toMatchObject({ id: body.needsApproval.id, prompt: "Rounder buttons fake:sort", reasons: ["behaviour"], files: ["src/Button.tsx"] });
+    expect(held!.summary).toContain(
+      "Held for your approval before it lands: it changes how the app behaves, and Visual only is on: src/Button.tsx: sorting/logic",
+    );
+    expect(held!.step).toMatchObject({ kind: "prompt", component: "Button", summary: "<Button> component edit, previewed across 1 usage" });
+    expect((held!.step as { behaviourChange: { reasons: string[] } }).behaviourChange.reasons).toEqual([expect.stringMatching(SORT)]);
+
+    // Approved (the #142 path), the preview's edit is written as it was made.
+    await landHeldRun(repo, held!.id);
+    const now = await readFile(file, "utf8");
+    expect(now).toContain("data-inspa-edit");
+    expect(now).toContain("const fakeOverdueFirst = ");
+  });
+
+  it("holds nothing on a clash with hand edits (409) and keeps the preview", async () => {
+    expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
+    const file = path.join(repo, "src/Button.tsx");
+    const lines = (await readFile(file, "utf8")).split("\n");
+    lines[1] = `${lines[1]} // hand edit`;
+    await writeFile(file, lines.join("\n"));
+    const res = await post("/api/component-preview/keep", HOLD);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ reason: "conflict", files: ["src/Button.tsx"] });
+    expect(api.preview()).toBeDefined();
+    expect(await listHeldRuns(repo)).toEqual([]);
+  });
+
+  it("keeps it at once, still flagged, with visualOnly: false (even when the client can show a hold)", async () => {
+    await mkdir(path.join(repo, ".inspa"), { recursive: true });
+    await writeFile(path.join(repo, ".inspa", "controls.json"), JSON.stringify({ visualOnly: false }));
+    expect((await post("/api/component-preview", { prompt: "Rounder buttons fake:sort", selection })).status).toBe(200);
+    const res = await post("/api/component-preview/keep", HOLD);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { step: { n: number } }).step.n).toBe(1);
+    expect(await readFile(path.join(repo, "src/Button.tsx"), "utf8")).toContain("const fakeOverdueFirst = ");
+    expect(session.current()!.checkpoints[1]!.behaviourChange!.reasons).toEqual([expect.stringMatching(SORT)]);
+    expect(await listHeldRuns(repo)).toEqual([]);
   });
 });

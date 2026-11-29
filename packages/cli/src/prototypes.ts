@@ -25,11 +25,14 @@
  * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
  * rule as the plugin's `listPrototypes`.
  */
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  blankDraftStyling,
   checkDraftImports,
   DRAFT_FIRST_TAKE,
+  draftDir,
   DraftShotQueue,
   DRAFTS_PATH,
   formatDraftImportFinding,
@@ -37,9 +40,18 @@ import {
   playwrightScreenshotter,
   screenDraftFile,
   screenDraftSlugs,
+  sketchDraft,
+  SketchDraftError,
+  type BlankDraftStyling,
   type DraftImportFinding,
+  type DraftLayoutNode,
+  type DraftPlacement,
   type Screenshotter,
+  type SketchDraft,
+  type SketchLibraryComponent,
+  type SketchMark,
 } from "@inspa/core";
+import { starterFiles } from "./launcher/starter.js";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
 export const SKETCHES_DIR = ".inspa/sketches";
@@ -278,4 +290,107 @@ export function prototypePrompt(file: string, description: string, sketch?: Prot
     }
   }
   return lines.join("\n");
+}
+
+/**
+ * The inspa starter kit inside an explore draft (#448, master doc › PF-Explore, P0-12): when the repo has no
+ * component library, an explore project starts from the kit, and each explore draft carries its own copy of it in
+ * this folder (`kit/tokens.css`, `kit/Button.tsx`, `kit/Card.tsx`). The copy lives with the draft's other files, so
+ * it is never in the working tree while the draft is an explore draft (#446 keeps those on
+ * `refs/inspa/explore/<session>`), and Make it real carries it into `inspa/drafts/<name>/kit/`, where a draft may
+ * import its own files (`checkDraftImports`). The app never sees it.
+ */
+export const EXPLORE_KIT_DIR = "kit";
+
+/** Which launcher starter file becomes which kit file (`launcher/starter.ts`'s `kit` starter: one copy of the kit). */
+const EXPLORE_KIT_SOURCES: ReadonlyArray<readonly [from: string, to: string]> = [
+  ["src/tokens.css", "tokens.css"],
+  ["src/components/Button.tsx", "Button.tsx"],
+  ["src/components/Card.tsx", "Card.tsx"],
+];
+
+/** The kit's files, relative to an explore draft's folder (`kit/tokens.css`, ...), taken from the launcher's `kit` starter. */
+export function exploreStarterKitFiles(): Record<string, string> {
+  const kit = starterFiles("Explore", "explore", "*", "kit");
+  const out: Record<string, string> = {};
+  for (const [from, to] of EXPLORE_KIT_SOURCES) {
+    const text = kit[from];
+    if (text === undefined) throw new Error(`The starter kit has no ${from}`);
+    out[`${EXPLORE_KIT_DIR}/${to}`] = text;
+  }
+  return out;
+}
+
+/** The kit's components as a sketch library, imported relative to the draft (`./kit/Button`). Both take a label as children. */
+export const EXPLORE_STARTER_LIBRARY: readonly SketchLibraryComponent[] = [
+  { name: "Button", importPath: `./${EXPLORE_KIT_DIR}/Button`, textProp: "children" },
+  { name: "Card", importPath: `./${EXPLORE_KIT_DIR}/Card`, textProp: "children" },
+];
+
+/** The line every starter take starts with, so the kit's `var(--space-*)` and colours resolve on the harness page. */
+export const EXPLORE_KIT_TOKENS_IMPORT = `import "./${EXPLORE_KIT_DIR}/tokens.css";`;
+
+export interface ExploreStarterDraftOptions {
+  /** The explore draft's name (a draft name); names the component. Default `sketch`. */
+  name?: string;
+  /** How many takes, 1 to 3. Default 1. */
+  takes?: number;
+  /** Default: the repo's (`blankDraftStyling`), with Tailwind read as CSS Modules: the kit's spaces are `--space-*`, not Tailwind's scale. */
+  styling?: Exclude<BlankDraftStyling, "tailwind">;
+}
+
+export interface ExploreStarterDraft extends SketchDraft {
+  /**
+   * Every file of the explore draft, relative to its folder: each take (`A.tsx`, its `A.module.css` or `A.css`) and
+   * the kit under `kit/`. What `createExploreDraft(..., { files })` (#446) stores; `intent` is its record's intent.
+   */
+  files: Record<string, string>;
+}
+
+/**
+ * "Make this" in an explore project that starts from the inspa starter kit (#448): `sketchDraft` (#449) with the kit
+ * as the library, so a repo with no component library still gets lo-fi takes built only from components, with every
+ * gap a kit spacing token. Placements import `./kit/Button` and `./kit/Card`, and each take starts with
+ * {@link EXPLORE_KIT_TOKENS_IMPORT}.
+ *
+ * Writes nothing to `root` (it only reads its styling system): the kit is laid out in a scratch folder, removed before
+ * this returns, so the layout snaps to the kit's tokens and imports resolve to the draft's own `kit/` folder. Throws
+ * `SketchDraftError` on a bad name or a selection with no box.
+ */
+export function exploreStarterSketchDraft(root: string, marks: readonly SketchMark[], options: ExploreStarterDraftOptions = {}): ExploreStarterDraft {
+  const name = options.name ?? "sketch";
+  if (!isDraftName(name)) throw new SketchDraftError(`"${name}" can't name a draft: use lower-case letters, digits and hyphens.`);
+  const repoStyling = options.styling ?? blankDraftStyling(root);
+  const styling: BlankDraftStyling = repoStyling === "tailwind" ? "css-modules" : repoStyling;
+  const kit = exploreStarterKitFiles();
+
+  const scratch = mkdtempSync(path.join(tmpdir(), "inspa-explore-kit-"));
+  try {
+    const dir = draftDir(scratch, name);
+    for (const [file, text] of Object.entries(kit)) {
+      const at = path.join(dir, file);
+      mkdirSync(path.dirname(at), { recursive: true });
+      writeFileSync(at, text, "utf8");
+    }
+    // In the scratch folder the kit sits inside the draft, so `blankDraftSource` writes `./kit/Button` itself.
+    const inScratch = path.relative(scratch, dir).split(path.sep).join("/");
+    const fromScratch = new Map(EXPLORE_STARTER_LIBRARY.map((c) => [`${inScratch}/${c.importPath.slice(2)}`, c.importPath]));
+    const library = EXPLORE_STARTER_LIBRARY.map((c) => ({ ...c, importPath: `${inScratch}/${c.importPath.slice(2)}` }));
+    const out = sketchDraft(scratch, marks, library, { name, styling, ...(options.takes !== undefined ? { takes: options.takes } : {}) });
+
+    // Hand back draft-relative import paths, never the scratch folder's.
+    const draftRelative = (p: DraftPlacement): DraftPlacement => ({ ...p, importPath: fromScratch.get(p.importPath) ?? p.importPath });
+    const relayout = (n: DraftLayoutNode): DraftLayoutNode =>
+      n.kind === "item" ? { ...n, placement: draftRelative(n.placement) } : { ...n, children: n.children.map(relayout) };
+    const files: Record<string, string> = {};
+    const takes = out.takes.map((t) => {
+      const source = { ...t.source, code: `${EXPLORE_KIT_TOKENS_IMPORT}\n${t.source.code}` };
+      files[`${t.letter}.tsx`] = source.code;
+      if (source.cssFile && source.css !== undefined) files[source.cssFile] = source.css;
+      return { ...t, placements: t.placements.map(draftRelative), layout: { ...t.layout, root: relayout(t.layout.root) }, source };
+    });
+    return { ...out, takes, files: { ...files, ...kit } };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
