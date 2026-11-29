@@ -1749,6 +1749,20 @@ class PartMerged(unittest.TestCase):
             board.part_merged(part_pr())
         self.assertIn("reap releases it later", out.getvalue())
 
+    def test_move_in_review_with_only_a_part_pr_open_goes_to_todo(self):
+        t = FakeTicket(n=128, labels=("in-progress", "lane:editor"))
+        t.comments.append({"body": "<!-- claim agent=fixer -->\nClaimed by `fixer`.", "created_at": t.stamp(), "user": {}})
+        t.open_prs = [part_pr(), {"number": 9, "title": "other", "body": "Ticket #12\n\nCloses #12"}]
+        t.move("in-review", agent="fixer", note="fixed the conflict")
+        self.assertEqual(t.labels, {"todo", "lane:editor"})
+        self.assertTrue(any(c["body"].startswith("<!-- release agent=fixer -->") and "fixed the conflict" in c["body"]
+                            for c in t.comments))
+        self.assertTrue(t.claim("next"))
+        t = FakeTicket(n=128, labels=("in-progress", "lane:editor"))
+        t.open_prs = [part_pr(closes=True)]  # a whole-feature PR: in-review as asked
+        t.move("in-review", note="fixed")
+        self.assertEqual(t.labels, {"in-review", "lane:editor"})
+
     def test_pr_merge_of_a_part_sends_the_ticket_to_todo(self):
         labels, posted = {"in-review", "lane:editor"}, []
 

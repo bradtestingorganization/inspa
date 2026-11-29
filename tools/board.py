@@ -354,6 +354,19 @@ def cmd_comment(a):
 
 def cmd_move(a):
     status = a.status
+    # #787: a fixer runs `move <T> in-review` after fixing a part PR; a part leaves its area open, so in-review would
+    # outlive the merge and claim never hands the area out again. Its open PRs all parts: todo, as pr-open --part does.
+    if status == "in-review":
+        try:
+            mine = [p for p in prs() if ticket_of_pr(p) == a.number]
+        except RuntimeError as e:
+            mine = []
+            print(f"move: can't list open PRs, moving as asked: {str(e)[:200]}")
+        if mine and not any(closes_ticket(p, a.number) for p in mine):
+            status = "todo"
+            names = ", ".join("#" + str(p["number"]) for p in mine)
+            print(f"#{a.number}: its open PR {names} is a part, so the area "
+                  "stays in todo (as pr-open --part leaves it), not in-review")
     # #464: moving back to todo posts a release marker (before the label, so no claim lands ahead of it); without it
     # the old claim stays first and every later claim loses.
     if status == "todo":
