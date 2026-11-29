@@ -2,7 +2,7 @@
 //
 // E2E with the fake agent on a throwaway copy of examples/ledgerly (a repo with a component library, so it opens in
 // Pro): Simple is one click on the top bar's switch and the Layers tab and the activity pane (⌘`) go; Pro brings them
-// back; the composer's ×3 is on by default in Simple and off in Pro. After one fake edit, Simple hides its diff
+// back; the composer asks for one result by default at both depths (P1-9, #565), ×3 a tap away. After one fake edit, Simple hides its diff
 // buttons (History's Diff, the thread's Diff, the result's View changes) and Pro shows them again. File paths and
 // token names are the ticket's next part.
 import type { ChildProcess } from "node:child_process";
@@ -26,7 +26,7 @@ test.afterAll(async () => {
   removeDir(tmp);
 });
 
-test("Simple hides the Layers tab and the terminal and asks for ×3; Pro shows them again and asks for one edit", async ({ page }, info) => {
+test("Simple hides the Layers tab and the terminal and asks for one edit; Pro shows them again and asks for one edit", async ({ page }, info) => {
   await page.goto(inspaUrl);
   const sw = page.getByTestId("depth-switch");
   const sidebar = page.getByRole("tablist").filter({ has: page.getByRole("tab", { name: "System" }) });
@@ -50,8 +50,8 @@ test("Simple hides the Layers tab and the terminal and asks for ×3; Pro shows t
   await expect(sidebar.getByRole("tab", { name: "System" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("activity")).toHaveCount(0);
   await expect(terminal).toHaveCount(0);
-  await expect(x3).toHaveAttribute("aria-pressed", "true");
-  await expect(x3).toHaveAttribute("data-value", "3");
+  // One result by default in Simple too (Decisions › Defaults, P1-9; #565): ×3 stays a tap away.
+  await expect(x3).toHaveAttribute("aria-pressed", "false");
   await info.attach("editor-simple", { body: await page.screenshot(), contentType: "image/png" });
 
   await sw.getByRole("button", { name: "Pro" }).click();
