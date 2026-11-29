@@ -79,7 +79,10 @@ describe("the edit route with the check pass (#444)", () => {
 
     expect(agent.tasks).toHaveLength(2);
     expect(agent.tasks[0]!.check).toBeUndefined();
-    expect(agent.tasks[1]!.check).toMatchObject({ attempt: 2, findings: [{ kind: "off-token", value: hex("4f46e6"), suggestion: "--color-accent", blocking: true }] });
+    expect(agent.tasks[1]!.check).toMatchObject({
+      attempt: 2,
+      findings: [{ kind: "off-token", value: hex("4f46e6"), suggestion: "--color-accent", blocking: true }],
+    });
     expect(await app()).toContain('color: "var(--color-accent)"');
     expect(await app()).not.toContain(hex("4f46e6"));
 

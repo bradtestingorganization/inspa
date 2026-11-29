@@ -15,9 +15,10 @@ import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
 import { demo } from "./inspa-process";
 
 const REL = "src/components/StateMessage.tsx";
-const LINE = readFileSync(join(demo, REL), "utf8")
-  .split(/\r?\n/)
-  .findIndex((l) => l.includes('className="state-message__title"')) + 1;
+const LINE =
+  readFileSync(join(demo, REL), "utf8")
+    .split(/\r?\n/)
+    .findIndex((l) => l.includes('className="state-message__title"')) + 1;
 const SELECTION = { src: `${REL}:${LINE}:7`, component: "StateMessage", tag: "p" };
 const hex = (s: string) => `#${s}`;
 const RED = hex("d92d20");
@@ -64,7 +65,12 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
 
   const fixed = await edit(`make the title red\n- color: ${RED}`);
   expect(fixed.files).toEqual([REL]);
-  expect(fixed.check).toMatchObject({ retried: true, marked: false, first: { attempt: 1, passed: false, score: { share: 0 } }, result: { attempt: 2, passed: true, score: { share: 1 } } });
+  expect(fixed.check).toMatchObject({
+    retried: true,
+    marked: false,
+    first: { attempt: 1, passed: false, score: { share: 0 } },
+    result: { attempt: 2, passed: true, score: { share: 1 } },
+  });
   expect(fixed.message).toContain("Check: Checked · on-system 100%.");
   expect(read()).toContain("var(--color-danger)");
   expect(read()).not.toContain(RED);
