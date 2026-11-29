@@ -115,19 +115,27 @@ const PROTOTYPE_TAKE = DRAFT_FIRST_TAKE.replace(/\.tsx$/, "");
 const prototypeShots = new DraftShotQueue();
 
 /**
- * After a prototype's take is written or picked: shoot it to `inspa/drafts/<slug>/shots/A.png`
- * (#305) from its hidden route on the running app, `appUrl` + `/__inspa/proto/<slug>`, in the
+ * After a prototype's takes (`letters`, default A) are written or picked: shoot each to
+ * `inspa/drafts/<slug>/shots/<L>.png` (#305) from its hidden route on the running app, `appUrl` +
+ * `/__inspa/proto/<slug>` for A, `?take=<L>` for the others (#138), in the
  * background. Returns at once; without a screenshot browser the shot is skipped quietly and
  * stays stale. Returns the queue so a caller (or a test) can wait for it.
  */
-export function queuePrototypeShot(root: string, slug: string, appUrl: string, screenshot: Screenshotter = playwrightScreenshotter): DraftShotQueue {
+export function queuePrototypeShot(
+  root: string,
+  slug: string,
+  appUrl: string,
+  screenshot: Screenshotter = playwrightScreenshotter,
+  letters: readonly string[] = [PROTOTYPE_TAKE],
+): DraftShotQueue {
   if (!isPrototypeSlug(slug)) return prototypeShots;
   const base = appUrl.replace(/\/+$/, "");
   prototypeShots.enqueue({
     root,
     name: slug,
-    letters: [PROTOTYPE_TAKE],
-    takeUrl: (letter) => (letter === PROTOTYPE_TAKE ? `${base}${prototypeRoute(slug)}` : undefined),
+    letters,
+    // Each take from its own page: A at the plain route, B on at `?take=B` (#138).
+    takeUrl: (letter) => (isTakeLetter(letter) ? `${base}${prototypeTakeRoute(slug, letter)}` : undefined),
     screenshot,
   });
   return prototypeShots;
@@ -186,7 +194,7 @@ export function afterPrototypeRun(
   // A finished or stopped run whose take was written keeps its ask (#564); a failed one too, so the draft says what was asked.
   if (ask && isPrototypeSlug(slug) && existsSync(path.join(root, DRAFTS_PATH, slug))) recordPrototypeAsk(root, slug, ask);
   if (status !== "done" || !shots?.url) return undefined;
-  return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter);
+  return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter, ask?.takes?.length ? ask.takes : [PROTOTYPE_TAKE]);
 }
 
 /**
