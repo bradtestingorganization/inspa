@@ -468,8 +468,9 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  *
  * A placement is core's `DraftPlacement` (`{ id, component, importPath, x, y, width, height, props? }`) or the
  * editor's item (`{ component, import, props, x, y, w, h }`, `draftLayout` in packages/ui/src/blankDraftModel.ts);
- * {@link parseBlankPlacements} is the one place that maps them. Each must name a component of the project's
- * library (core's `componentCatalog`: its name and its file), with finite numbers; at most {@link MAX_BLANK_PLACEMENTS}.
+ * {@link parseBlankPlacements} is the one place that maps them. Each must name a component of the draft's library
+ * ({@link blankDraftLibrary}: the project's own by name and file, or the wireframe kit's from `@inspa/kit/wireframe`
+ * when it has none, #639), with finite numbers; at most {@link MAX_BLANK_PLACEMENTS}.
  *
  * Each write is one session step, like + New screen's (the session tracks `inspa/drafts/`; the designer scope
  * applies), so Undo takes back the last arrangement change; with no session there is no undo point. Bad input is
@@ -508,6 +509,8 @@ export interface BlankLibraryEntry {
 
 /** The module a draft imports the wireframe kit from (master doc › Decisions › Wireframe kit, #569). */
 export const WIREFRAME_IMPORT = "@inspa/kit/wireframe";
+/** The design workspace folder (`inspa/`): drafts, scratch and proposals, never the project's own library. */
+const WORKSPACE_DIR = DRAFTS_PATH.split("/")[0]!;
 
 /**
  * The wireframe kit's parts and export names, in `WIREFRAME_COMPONENTS` order (`@inspa/kit/wireframe`). The cli
@@ -539,7 +542,10 @@ export function wireframeKitOptIn(root: string): boolean {
 export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
   let own: BlankLibraryEntry[];
   try {
-    own = componentCatalog(root).map((c) => ({ name: c.name, file: c.file }));
+    // A draft's own take (`inspa/drafts/<name>/A.tsx`) is not the project's library, or a folder of drafts would have one.
+    own = componentCatalog(root)
+      .filter((c) => !c.file.replace(/\\/g, "/").startsWith(`${WORKSPACE_DIR}/`))
+      .map((c) => ({ name: c.name, file: c.file }));
   } catch {
     own = [];
   }
