@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { directEditCommands, GUEST_COMMAND_NAMES, GuestCommandEnvelopeSchema, GuestRefusalCodeSchema, GuestSettingsSchema } from "../index.js";
+import { directEditCommands, findCommand, GUEST_COMMAND_NAMES, GuestRefusalSchema, GuestCommandEnvelopeSchema, GuestRefusalCodeSchema, GuestSettingsSchema } from "../index.js";
 
 /** Core `GUEST_DIRECT_EDITS` (packages/core/src/guests.ts): keep the two lists the same. */
 const CORE_GUEST_DIRECT_EDITS = ["edit.insert", "edit.move", "edit.structure", "edit.text", "edit.textEdit", "edit.wrap", "edit.unwrap", "edit.link"];
@@ -40,5 +40,16 @@ describe("guest commands (#198, Guest runs on host files)", () => {
     expect(GUEST_COMMAND_NAMES).toEqual(["runs.enqueue", "runs.approve", "runs.reject", ...edits]);
     expect(edits.filter((n) => n !== "edit.undo")).toEqual(CORE_GUEST_DIRECT_EDITS);
     for (const name of GUEST_COMMAND_NAMES) expect(GuestCommandEnvelopeSchema.safeParse({ from, command: { name, input: {} } }).success, name).toBe(true);
+  });
+
+  it("describe the daemon's guest routes: the command, the guest runs and the host leaving", () => {
+    const command = findCommand("POST", "/api/guest/command");
+    expect(command?.name).toBe("runs.guestCommand");
+    expect(command?.request.safeParse({ from, command: enqueue }).success).toBe(true);
+    expect(command?.response.safeParse({ ok: true, id: "g-1", state: "waiting", needsApproval: "host" }).success).toBe(true);
+    expect(GuestRefusalSchema.safeParse({ ok: false, code: "locked", reason: "locked by the host", lock: "src/App.tsx:7" }).success).toBe(true);
+    expect(GuestRefusalSchema.safeParse({ ok: false, code: "nope", reason: "x" }).success).toBe(false);
+    expect(findCommand("GET", "/api/guest/runs")?.response.safeParse({ runs: [{ id: "g-1", state: "waiting", person: "Maya Guest", prompt: "tighter", at: "2026-11-29T20:00:00Z" }] }).success).toBe(true);
+    expect(findCommand("POST", "/api/guest/host-left")?.response.safeParse({ ok: true, stopped: ["g-1"] }).success).toBe(true);
   });
 });

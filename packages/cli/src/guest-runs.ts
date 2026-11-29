@@ -68,6 +68,8 @@ interface GuestRun {
 export interface GuestRunsOptions {
   root: string;
   session?: SessionState;
+  /** True while another edit or a history action runs (a host's approve then leaves the guest run waiting). */
+  busy?: () => boolean;
   /** edit-api.ts `handleEdit` with a guest start. */
   start: (req: IncomingMessage, res: ServerResponse, guest: GuestStart) => Promise<void>;
 }
@@ -150,6 +152,11 @@ export function createGuestRuns(opts: GuestRunsOptions) {
   async function hostDecides(req: IncomingMessage, res: ServerResponse, id: string, action: "approve" | "reject"): Promise<boolean> {
     const g = runs.get(id);
     if (!g || g.state !== "waiting") return false;
+    if (action === "approve" && opts.busy?.()) {
+      // It stays waiting: the host can approve it again once the other edit is done.
+      sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish, then approve this run again.", reason: "busy" });
+      return true;
+    }
     runs.delete(id);
     if (action === "reject") {
       sendJson(res, 200, { ok: true, id });

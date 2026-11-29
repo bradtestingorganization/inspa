@@ -293,7 +293,12 @@ export function createEditApi(opts: EditApiOptions) {
   };
 
   /** Guest runs on host files (#198): a guest's admitted `runs.enqueue` runs through `handleEdit` below. */
-  const guests = createGuestRuns({ root: opts.root, ...(opts.session ? { session: opts.session } : {}), start: (req, res, g) => handleEdit(req, res, g) });
+  const guests = createGuestRuns({
+    root: opts.root,
+    ...(opts.session ? { session: opts.session } : {}),
+    busy: () => st.busy || isEditRunning(opts.root) || !!opts.session?.isBusy(),
+    start: (req, res, g) => handleEdit(req, res, g),
+  });
 
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
 
