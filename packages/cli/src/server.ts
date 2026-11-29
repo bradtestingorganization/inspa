@@ -67,6 +67,8 @@ export interface InspaServer {
   events: EventBus;
   /** Frame snapshots and the live-frame lease (#439, `/api/frames/…`). */
   frames: FrameSnapshotsApi;
+  /** When the newest canvas shot of `route` was taken (ISO), for a frame on a snapshot (FR-8); undefined before one. */
+  shotTakenAt: (route: string) => string | undefined;
   close: () => Promise<void>;
 }
 
@@ -221,5 +223,14 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     await frameSnapshots.close();
     await canvasShots.close();
   };
-  return { server, port, url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`, token, events, frames: frameSnapshots, close };
+  return {
+    server,
+    port,
+    url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`,
+    token,
+    events,
+    frames: frameSnapshots,
+    shotTakenAt: (route) => canvasShots.takenAt(route),
+    close,
+  };
 }

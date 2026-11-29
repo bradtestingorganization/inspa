@@ -23,6 +23,7 @@ import { readdirSync, statSync, type Dirent } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { discoverComponents, discoverTokens, loadConfig, type DesignSystemComponent, type InspaConfig } from "./context.js";
 import { DRAFT_FIRST_TAKE, DRAFTS_PATH, isDraftName, screenDraftFile } from "./design-workspace.js";
 import { repoPaths } from "./edit/git.js";
 
@@ -103,7 +104,8 @@ export function validPromotionFile(file: string): boolean {
   if (typeof file !== "string" || !/\.(?:tsx|jsx)$/.test(file)) return false;
   if (file.startsWith("/") || file.includes("\\") || /^[a-zA-Z]:/.test(file)) return false;
   const norm = path.posix.normalize(file);
-  if (norm !== file || norm.startsWith("../") || norm === ".." || norm.startsWith(".inspa/") || norm.startsWith(`${DRAFTS_PATH}/`) || norm.startsWith(".git/")) return false;
+  if (norm !== file || norm.startsWith("../") || norm === ".." || norm.startsWith(".inspa/") || norm.startsWith(`${DRAFTS_PATH}/`) || norm.startsWith(".git/"))
+    return false;
   return norm.split("/").every((seg) => seg && seg !== "." && seg !== "..");
 }
 
@@ -131,15 +133,17 @@ export function promotePrototypeSource(
 ): { code: string; unresolvedLinks: string[] } {
   const fromDir = path.posix.dirname(from);
   const toDir = path.posix.dirname(to);
-  const reImport = (spec: string) =>
-    spec.startsWith("./") || spec.startsWith("../") ? relativeSpecifier(toDir, path.posix.join(fromDir, spec)) : spec;
+  const reImport = (spec: string) => (spec.startsWith("./") || spec.startsWith("../") ? relativeSpecifier(toDir, path.posix.join(fromDir, spec)) : spec);
   let out = code
     // import x from "…" / export … from "…" / import "…"
     .replace(/(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`)
     // import("…")
     .replace(/(\bimport\(\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`);
   // The seed's header comment says it's a dev-only prototype; it isn't any more.
-  out = out.replace(/^\/\/ Prototype screen made with Inspa\.[^\n]*\n(?:\/\/ Build the page from[^\n]*\n)?/, "// Page made with Inspa (promoted from a prototype screen).\n");
+  out = out.replace(
+    /^\/\/ Prototype screen made with Inspa\.[^\n]*\n(?:\/\/ Build the page from[^\n]*\n)?/,
+    "// Page made with Inspa (promoted from a prototype screen).\n",
+  );
   const unresolved = new Set<string>();
   const link = new RegExp(`${PROTO_ROUTE.replace(/[/.]/g, "\\$&")}/([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)(?![a-z0-9-])`, "g");
   out = out.replace(link, (m, slug: string) => {
@@ -153,15 +157,10 @@ export function promotePrototypeSource(
 
 function git(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(
-      "git",
-      args,
-      { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env }, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
-        else resolve(stdout);
-      },
-    );
+    const child = execFile("git", args, { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env }, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
+      else resolve(stdout);
+    });
     if (input !== undefined) {
       child.stdin?.end(input);
     }
@@ -263,4 +262,40 @@ export function prototypePromotions(root: string): Array<{ slug: string; file: s
 /** A prototype link's href: `/__inspa/proto/<slug>`. */
 export function prototypeHref(slug: string): string {
   return `${PROTO_ROUTE}/${slug}`;
+}
+
+/**
+ * The inspa starter kit an explore project falls back to (#448): tokens, a Button and a Card. Its files are the
+ * launcher's `kit` starter (`packages/cli/src/launcher/starter.ts`); callers resolve the id there, core keeps no copy.
+ */
+export const EXPLORE_STARTER_KIT = "kit";
+
+/**
+ * What an explore project starts from (#448, master doc › PF-Explore, P0-12): the repo's design system, before any
+ * route exists for the new product area.
+ *
+ * - `source: "repo"`: the repo has a component library (at least one shared component, `discoverComponents`), so
+ *   `components` and `tokens` are the repo's.
+ * - `source: "starter"`: the repo has no components, so the explore project uses the inspa starter kit
+ *   ({@link EXPLORE_STARTER_KIT}); `tokens` still lists any tokens the repo has.
+ */
+export interface ExploreDesignSystem {
+  source: "repo" | "starter";
+  /** Set when `source` is `"starter"`. */
+  starterKit?: typeof EXPLORE_STARTER_KIT;
+  components: DesignSystemComponent[];
+  /** Token names and base values, as the repo declares them (relative POSIX `file`). */
+  tokens: Array<{ name: string; value: string; file: string }>;
+}
+
+/**
+ * Reads the design system an explore project starts from (#448). Read-only: it writes nothing to the working tree,
+ * the index or any ref, so starting an explore project never shows in `git status` (master doc › E15, FR-19). It
+ * needs no routes: it never looks at the app's pages.
+ */
+export function exploreDesignSystem(root: string, config: InspaConfig = loadConfig(root)): ExploreDesignSystem {
+  const components = discoverComponents(root, config);
+  const tokens = discoverTokens(root, config).tokens.map((t) => ({ name: t.name, value: t.value, file: t.file }));
+  if (components.length > 0) return { source: "repo", components, tokens };
+  return { source: "starter", starterKit: EXPLORE_STARTER_KIT, components, tokens };
 }

@@ -3,10 +3,6 @@ import { createRoot } from "react-dom/client";
 import { chooseEditor } from "./editor2/flag.js";
 import { Home } from "./Home.js";
 import { applyStoredAppearance } from "./kit/index.js";
-import { migrateLegacyBrowserStorage } from "./legacy-storage.js";
-
-// Preferences saved before the rename (#1641) keep working.
-migrateLegacyBrowserStorage();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");

@@ -70,6 +70,8 @@ export interface Metric {
   slack?: number;
   /** false: reported in the table, never fails or skips the run. */
   enforce?: boolean;
+  /** What the numbers count when it is not ms (`hoverFrames` counts animation frames, #416); shown after each one. */
+  unit?: string;
 }
 export interface Result extends Metric {
   /** Each round's statistic (a p95 or a median), ms. */
@@ -116,12 +118,13 @@ export function resultsTable(results: Result[]): string {
     return r.verdict === "over" ? "OVER" : "NOT MEASURED: machine busy";
   };
   const busy = (r: Result) => [...new Set(r.machine.flatMap((m) => m.why))];
+  const n = (r: Result, v: number | string) => (r.unit ? `${v} ${r.unit}` : `${v}`);
   return [
     "| metric | rounds ms | median ms | budget ms | fails over ms | machine (load per core; CPU benchmark ms) | |",
     "|---|---|---|---|---|---|---|",
     ...results.map(
       (r) =>
-        `| ${r.label} | ${r.rounds.join(", ")} | ${median(r.rounds)} | ${r.budget}${r.slack ? ` + ${r.slack}` : ""} | ${limitOf(r)} | ${busy(r).length ? `BUSY: ${busy(r).join("; ")}` : "fit"} (${r.machine.map((m) => `${m.loadPerCore}; ${m.benchMs}`).join(" / ")}) | ${word(r)} |`,
+        `| ${r.label} | ${n(r, r.rounds.join(", "))} | ${n(r, median(r.rounds))} | ${n(r, `${r.budget}${r.slack ? ` + ${r.slack}` : ""}`)} | ${n(r, limitOf(r))} | ${busy(r).length ? `BUSY: ${busy(r).join("; ")}` : "fit"} (${r.machine.map((m) => `${m.loadPerCore}; ${m.benchMs}`).join(" / ")}) | ${word(r)} |`,
     ),
   ].join("\n");
 }
@@ -144,7 +147,7 @@ export async function conclude(title: string, results: Result[], info: TestInfo)
   if (over.length) throw new Error(`${title} over budget: ${over.map((r) => r.key).join(", ")}\n${table}`);
   const unmeasured = enforced.filter((r) => r.verdict === "unmeasured");
   if (!unmeasured.length) return;
-  const line = `${NOT_MEASURED} (${basename(info.file, ".spec.ts")}: ${unmeasured.map((r) => `${r.key} ${median(r.rounds)} ms over ${r.budget}`).join(", ")})`;
+  const line = `${NOT_MEASURED} (${basename(info.file, ".spec.ts")}: ${unmeasured.map((r) => `${r.key} ${median(r.rounds)} ${r.unit ?? "ms"} over ${r.budget}`).join(", ")})`;
   console.log(`\n!!!!!!!! SPEED BUDGETS NOT CHECKED !!!!!!!!\n${line}\n`);
   info.annotations.push({ type: "perf-not-measured", description: line });
   test.skip(true, line);

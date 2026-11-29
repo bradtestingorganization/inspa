@@ -15,6 +15,14 @@
  *     .v-li--dim      a row that is there but not live: muted text
  *   .v-tn           a state's 44 x 30 thumbnail on app white with a line-strong ring; .v-tn--loading on the fill, while
  *                   it is drawn; .v-tn--err a danger ring, the state that fails
+ *     .v-tn--explore, .v-thumb--explore   FR-19 (#459): the row is an explore draft (or a pasted Figma frame, FR-20,
+ *                   which lands as one): the frame chip's dashed ink-2 ring (.v-chip--explore, frames.css), drawn 1 px
+ *                   outside the thumbnail, on the row's ground. Outside, because the thumbnail is the user's app and
+ *                   stays white in dark, where an ink-2 ring on it would vanish; the row's 4 px (5 px for .v-thumb)
+ *                   above and below hold it, so overflow: hidden never clips it. For the state menu (.v-tn) and the
+ *                   Screens panel's drafts group (.v-thumb, the 26 x 18 panel thumbnail that @inspa/kit/rail.css draws,
+ *                   #461; this file owns only the modifier, so the rail sets the box and never an outline). Put the
+ *                   word in the row too (".r" explore) when the list has no Explore group of its own.
  *   .v-sep          a 1 px divider between groups
  *
  * Markup for the state menu, e.g. with Base UI's Menu (Popup, Group, GroupLabel, Item, Separator):
@@ -120,6 +128,8 @@ button.v-li { width: auto; border: 0; font-family: inherit; text-align: left; }
 }
 .v-tn--loading { background: var(--fill); }
 .v-tn--err { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.v-tn--explore,
+.v-thumb--explore { outline: 1px dashed var(--ink-2); outline-offset: 1px; }
 
 /* Separators */
 .v-sep { flex: none; height: 1px; margin: 4px 6px; border: 0; background: var(--line); }

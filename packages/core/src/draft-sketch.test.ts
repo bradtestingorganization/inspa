@@ -1,0 +1,176 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { blankDraftTokens } from "./draft-blank.js";
+import { checkDraftImports } from "./draft-imports.js";
+import { formatIntent, parseIntent } from "./draft-intent.js";
+import { describeSketch, MAX_SKETCH_TAKES, sketchDraft, SketchDraftError, type SketchLibraryComponent, type SketchMark } from "./draft-sketch.js";
+import { checkDiff } from "./guardrails/offSystem.js";
+
+const REPO_NODE_MODULES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../node_modules");
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function write(root: string, rel: string, text: string): void {
+  const file = path.join(root, rel);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+/** A small React app with a components index; `kind` picks its styling system. */
+function fixture(kind: "tailwind" | "css-vars"): string {
+  const root = mkdtempSync(path.join(tmpdir(), `inspa-sketch-${kind}-`));
+  dirs.push(root);
+  symlinkSync(REPO_NODE_MODULES, path.join(root, "node_modules"), "dir");
+  const devDependencies: Record<string, string> = { typescript: "^5.0.0", "@types/react": "^18.0.0" };
+  if (kind === "css-vars") devDependencies.vite = "^6.0.0";
+  else devDependencies.tailwindcss = "^4.0.0";
+  write(root, "package.json", JSON.stringify({ name: "app", private: true, dependencies: { react: "^18.0.0" }, devDependencies }, null, 2));
+  write(root, "tsconfig.json", JSON.stringify({ compilerOptions: { jsx: "react-jsx", baseUrl: ".", paths: { "@/*": ["src/*"] } } }, null, 2));
+  write(root, "src/components/Button.tsx", "export function Button({ label }: { label: string }) {\n  return <button>{label}</button>;\n}\n");
+  write(root, "src/components/Card.tsx", "export function Card({ title }: { title: string }) {\n  return <section>{title}</section>;\n}\n");
+  write(root, "src/components/Heading.tsx", "export function Heading({ children }: { children: string }) {\n  return <h1>{children}</h1>;\n}\n");
+  write(
+    root,
+    "src/components/Input.tsx",
+    "export function Input({ placeholder }: { placeholder?: string }) {\n  return <input placeholder={placeholder} />;\n}\n",
+  );
+  write(
+    root,
+    "src/components/index.ts",
+    'export { Button } from "./Button";\nexport { Card } from "./Card";\nexport { Heading } from "./Heading";\nexport { Input } from "./Input";\n',
+  );
+  if (kind === "tailwind") write(root, "src/index.css", '@import "tailwindcss";\n');
+  else write(root, "src/tokens.css", ":root {\n  --space-1: 4px;\n  --space-2: 8px;\n  --space-4: 16px;\n  --space-6: 24px;\n  --space-8: 32px;\n}\n");
+  return root;
+}
+
+const LIBRARY: SketchLibraryComponent[] = [
+  { name: "Card", importPath: "@/components/Card", textProp: "title" },
+  { name: "Button", importPath: "@/components/Button", textProp: "label" },
+  { name: "Heading", importPath: "@/components/Heading", textProp: "children" },
+  { name: "Input", importPath: "@/components/Input", textProp: "placeholder" },
+];
+
+/** Boxes and arrows: a title band, two plan cards side by side, a button under them; arrows from each card to the button. */
+function boxesAndArrows(): SketchMark[] {
+  return [
+    { kind: "box", x: 116, y: 100, w: 400, h: 48 + 16 },
+    { kind: "note", at: { x: 130, y: 120 }, text: "Pick a plan" },
+    { kind: "box", x: 116, y: 188, w: 192, h: 160 },
+    { kind: "box", x: 324, y: 188, w: 192, h: 160 },
+    { kind: "note", at: { x: 130, y: 200 }, text: "Basic" },
+    { kind: "note", at: { x: 340, y: 200 }, text: "Pro" },
+    { kind: "box", x: 116, y: 372, w: 160, h: 40 },
+    { kind: "note", at: { x: 120, y: 380 }, text: "Continue" },
+    { kind: "arrow", from: { x: 200, y: 300 }, to: { x: 150, y: 390 } },
+    { kind: "arrow", from: { x: 420, y: 300 }, to: { x: 200, y: 395 } },
+    { kind: "note", at: { x: 600, y: 120 }, text: "Keep it calm, one choice" },
+    {
+      kind: "pen",
+      points: [
+        { x: 600, y: 200 },
+        { x: 640, y: 240 },
+      ],
+    },
+  ];
+}
+
+/** The design check on a take's files as new files: every line counts as added. */
+function designCheck(root: string, files: Record<string, string>): ReturnType<typeof checkDiff> {
+  return checkDiff({ before: {}, after: files, tokens: blankDraftTokens(root) });
+}
+
+describe.each(["tailwind", "css-vars"] as const)("make this on a sketch in a %s project", (kind) => {
+  it("turns a boxes-and-arrows sketch into one lo-fi take of library components with 0 off-token values", () => {
+    const root = fixture(kind);
+    const out = sketchDraft(root, boxesAndArrows(), LIBRARY, { name: "plans" });
+
+    expect(out.takes).toHaveLength(1);
+    const [take] = out.takes;
+    expect(take.letter).toBe("A");
+    expect(take.placements.map((p) => [p.component, p.props])).toEqual([
+      ["Heading", { children: "Pick a plan" }],
+      ["Card", { title: "Basic" }],
+      ["Card", { title: "Pro" }],
+      ["Button", { label: "Continue" }],
+    ]);
+    expect(take.layout.offToken).toEqual([]);
+
+    const code = take.source.code;
+    expect(code).toContain('import { Button, Card, Heading } from "../../../src/components";');
+    expect(code).toContain("export default function PlansDraft()");
+    expect(code).toContain("<Heading>Pick a plan</Heading>");
+    expect(code).toContain('<Card title="Basic" />');
+    expect(code).toContain('<Button label="Continue" />');
+    expect(code).not.toMatch(/style=|\d+px|#[0-9a-f]{3,6}\b/i);
+
+    // Only what the app could import, and the check pass finds 0 off-token values.
+    const files: Record<string, string> = { "inspa/drafts/plans/A.tsx": code };
+    if (take.source.cssFile && take.source.css) files[`inspa/drafts/plans/${take.source.cssFile}`] = take.source.css;
+    for (const [rel, text] of Object.entries(files)) write(root, rel, text);
+    expect(checkDraftImports(root)).toEqual([]);
+    expect(designCheck(root, files)).toEqual([]);
+  });
+});
+
+describe("sketchDraft", () => {
+  it("records the sketch in the draft's intent, and the record round-trips through intent.md", () => {
+    const root = fixture("css-vars");
+    const out = sketchDraft(root, boxesAndArrows(), LIBRARY, { name: "plans" });
+    expect(out.sketch).toEqual({ boxes: 4, flows: ["Card → Button", "Card → Button"], notes: ["Keep it calm, one choice"], strokes: 1 });
+    expect(out.intent.status).toBe("sketch");
+    expect(out.intent.asked).toBe('make this: 4 boxes, 2 arrows (Card → Button, Card → Button), 1 stroke, notes: "Keep it calm, one choice"');
+    expect(out.intent.takes).toEqual([{ letter: "A", summary: "Lo-fi from the sketch: Heading, 2 Card, Button" }]);
+    const parsed = parseIntent(formatIntent(out.intent));
+    expect(parsed.asked).toBe(out.intent.asked);
+    expect(parsed.status).toBe("sketch");
+    expect(parsed.takes.map((t) => t.summary)).toEqual(["Lo-fi from the sketch: Heading, 2 Card, Button"]);
+  });
+
+  it("makes ×3 when asked: takes A, B and C read the open boxes differently, never past the library", () => {
+    const root = fixture("tailwind");
+    const out = sketchDraft(root, boxesAndArrows(), LIBRARY, { takes: 3 });
+    expect(out.takes.map((t) => t.letter)).toEqual(["A", "B", "C"]);
+    const pick = out.takes.map((t) => t.placements.map((p) => p.component).join(","));
+    expect(new Set(pick).size).toBe(3);
+    for (const t of out.takes) {
+      for (const p of t.placements) expect(LIBRARY.map((c) => c.name)).toContain(p.component);
+      expect(t.layout.offToken).toEqual([]);
+    }
+    expect(sketchDraft(root, boxesAndArrows(), LIBRARY, { takes: 10 }).takes).toHaveLength(MAX_SKETCH_TAKES);
+    expect(sketchDraft(root, boxesAndArrows(), LIBRARY, { takes: 0 }).takes).toHaveLength(1);
+  });
+
+  it("picks by shape when a box has no label, and by name when the label names a component", () => {
+    const root = fixture("css-vars");
+    const marks: SketchMark[] = [
+      { kind: "box", x: 0, y: 0, w: 320, h: 40 },
+      { kind: "box", x: 0, y: 56, w: 120, h: 40 },
+      { kind: "box", x: 0, y: 112, w: 320, h: 200 },
+      { kind: "note", at: { x: 10, y: 120 }, text: "search field" },
+    ];
+    const out = sketchDraft(root, marks, LIBRARY);
+    expect(out.takes[0].placements.map((p) => p.component)).toEqual(["Input", "Button", "Input"]);
+    // No label, no props: nothing made up.
+    expect(out.takes[0].placements[0].props).toBeUndefined();
+  });
+
+  it("says plainly when there is nothing to build from", () => {
+    const root = fixture("css-vars");
+    expect(() => sketchDraft(root, [{ kind: "note", at: { x: 0, y: 0 }, text: "hi" }], LIBRARY)).toThrow(SketchDraftError);
+    expect(() => sketchDraft(root, boxesAndArrows(), [])).toThrow("no components");
+  });
+
+  it("describes a sketch in the designer's words", () => {
+    expect(describeSketch({ boxes: 1, flows: [], notes: [], strokes: 0 })).toBe("1 box");
+    expect(describeSketch({ boxes: 2, flows: ["Card → Button"], notes: ["a\nb"], strokes: 2 })).toBe(
+      '2 boxes, 1 arrow (Card → Button), 2 strokes, notes: "a b"',
+    );
+  });
+});
