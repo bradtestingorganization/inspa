@@ -1,11 +1,11 @@
 {
-  "$comment": "Real-world apps the compat harness runs beside the fixtures (#229). Never vendored: `node scripts/compat/matrix.mjs --real-world <name>` fetches `sha` into INSPA_COMPAT_CACHE. Licence, framework and lockfile were read from each repo at its sha on 2026-11-28. `verified` turns true only once the harness has run the app green at that sha. Bump the shas monthly, in a PR of their own. `dev` gets a free port as PORT, and as `{port}` in its arguments and `env` values; a dev server that picks its own port is followed to the local URL it prints.",
+  "$comment": "Real-world apps the compat harness runs beside the fixtures (#229). Never vendored: `node scripts/compat/matrix.mjs --real-world <name>` fetches `sha` into INSPA_COMPAT_CACHE. Licence, framework and lockfile were read from each repo at its sha on 2026-11-28. `verified` turns true only once the harness has run the app green at that sha (green means: fetched, installed, set up, started and served every route; for an app with a `canvas` entry it also means the canvas opened on it through the proxy, an element was selectable and one direct text edit changed only `canvas.edit.file`). Bump the shas monthly, in a PR of their own. `dev` gets a free port as PORT, and as `{port}` in its arguments and `env` values; a dev server that picks its own port is followed to the local URL it prints.",
   "schemaVersion": 1,
   "apps": [
     {
       "name": "excalidraw",
       "repo": "https://github.com/excalidraw/excalidraw",
-      "sha": "f4e5226a3d84d51758e5967c23674f3671c11ea5",
+      "sha": "a0d99e7191a5a0c6c08268c7a3742a36bb5c0fe6",
       "licence": "MIT",
       "framework": "vite-react",
       "packageManager": "yarn",
@@ -14,7 +14,7 @@
       "dev": ["npx", "--yes", "yarn@1.22.22", "start"],
       "env": { "VITE_APP_PORT": "{port}" },
       "routes": ["/"],
-      "verified": false
+      "verified": true
     },
     {
       "name": "epic-stack",
@@ -29,13 +29,13 @@
       "setup": [["cp", ".env.example", ".env"], ["npx", "prisma", "migrate", "deploy"], ["npx", "prisma", "generate", "--sql"]],
       "dev": ["npm", "run", "dev"],
       "routes": ["/", "/login"],
-      "verified": false
+      "verified": true
     },
     {
       "name": "tanstack-start-basic",
       "$comment": "examples/react/start-basic of the TanStack Router monorepo. The example has no lockfile of its own (the monorepo's is pnpm workspaces), so its install is not reproducible.",
       "repo": "https://github.com/TanStack/router",
-      "sha": "10b22c276ea785fcc9cc051011a4a1541ec2d0b4",
+      "sha": "75f1d84f17c92f275cc7c16e9a4c004e1229edc6",
       "licence": "MIT",
       "framework": "tanstack-start",
       "dir": "examples/react/start-basic",
@@ -44,7 +44,12 @@
       "install": ["npm", "install", "--no-audit", "--no-fund"],
       "dev": ["npm", "run", "dev", "--", "--port", "{port}", "--strictPort"],
       "routes": ["/", "/posts"],
-      "verified": false
+      "canvas": {
+        "route": "/",
+        "elements": [{ "id": "welcome", "selector": "h3:text-is(\"Welcome Home!!!\")", "source": "src/routes/index.tsx:10:7" }],
+        "edit": { "element": "welcome", "text": "Welcome to inspa", "file": "src/routes/index.tsx" }
+      },
+      "verified": true
     },
     {
       "name": "astro-framework-react",
@@ -59,7 +64,17 @@
       "install": ["npm", "install", "--no-audit", "--no-fund"],
       "dev": ["npm", "run", "dev", "--", "--port", "{port}"],
       "routes": ["/"],
-      "verified": false
+      "canvas": {
+        "$comment": "The React island's buttons (src/components/Counter.tsx) are selectable with a source. The <h1> is Astro markup passed into the island as children, so it has no React source: optional, and its miss is in the click-to-source score only.",
+        "route": "/",
+        "elements": [
+          { "id": "add", "selector": "button:text-is(\"+\")", "source": "src/components/Counter.tsx:20:5" },
+          { "id": "subtract", "selector": "button:text-is(\"-\")", "source": "src/components/Counter.tsx:18:5" },
+          { "id": "title", "selector": "h1", "source": "src/pages/index.astro:34:5", "optional": true }
+        ],
+        "edit": { "element": "add", "text": "Add one", "file": "src/components/Counter.tsx" }
+      },
+      "verified": true
     },
     {
       "name": "tailwind-nextjs-blog",
@@ -73,7 +88,13 @@
       "install": ["corepack", "yarn", "install", "--immutable"],
       "dev": ["corepack", "yarn", "dev"],
       "routes": ["/", "/blog"],
-      "verified": false
+      "canvas": {
+        "$comment": "/blog's tag list heading, in the client layout (layouts/ListLayoutWithTags.tsx has 'use client'). The home page's headings are Server Components, which the proxy cannot give a source.",
+        "route": "/blog",
+        "elements": [{ "id": "all-posts", "selector": "h3:text-is(\"All Posts\")", "source": "layouts/ListLayoutWithTags.tsx:94:17" }],
+        "edit": { "element": "all-posts", "text": "Every post", "file": "layouts/ListLayoutWithTags.tsx" }
+      },
+      "verified": true
     },
     {
       "name": "react-hook-form-docs",
@@ -88,7 +109,15 @@
       "setup": [["npx", "--yes", "pnpm@9.15.0", "exec", "contentlayer2", "build"], ["npx", "--yes", "pnpm@9.15.0", "run", "markdown"]],
       "dev": ["npx", "--yes", "pnpm@9.15.0", "exec", "next", "dev", "--port", "{port}"],
       "routes": ["/", "/get-started", "/docs/useform"],
-      "verified": false
+      "canvas": {
+        "route": "/",
+        "elements": [
+          { "id": "headline-tail", "selector": "h1 span:text-is(\"without the friction.\")", "source": "src/components/Hero.tsx:23:34" },
+          { "id": "api-docs", "selector": "a:text-is(\"API Documentation\")", "source": "src/components/Hero.tsx:31:11", "optional": true }
+        ],
+        "edit": { "element": "headline-tail", "text": "with no friction at all.", "file": "src/components/Hero.tsx" }
+      },
+      "verified": true
     },
     {
       "name": "startbootstrap-agency",
@@ -102,7 +131,7 @@
       "install": ["npm", "ci", "--no-audit", "--no-fund"],
       "dev": ["npm", "start"],
       "routes": ["/"],
-      "verified": false
+      "verified": true
     }
   ]
 }

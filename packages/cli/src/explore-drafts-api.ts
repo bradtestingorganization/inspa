@@ -1,0 +1,262 @@
+/**
+ * Explore drafts over the local API (#656, master doc › Product features › Explore without Figma; E15 › FR-19): the
+ * designer's loose work beside a screen, kept on `refs/inspa/explore/<session>` by core's `explore-drafts.ts` and
+ * never in the working tree, the session branch or a hand-off until Make it real.
+ *
+ *   GET    /api/explore-drafts                       → { drafts: ExploreDraftRecord[] }
+ *   POST   /api/explore-drafts { intent, files, ... } → { ok, draft }
+ *   GET    /api/explore-drafts/<id>                  → { draft, files: { "A.tsx": "..." } }
+ *   DELETE /api/explore-drafts/<id>                  → { ok, id }
+ *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
+ *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
+ *                                                    → { ok, winner, rejected, intent }
+ *   POST   /api/explore-drafts/<id>/make-real { to: "draft", name? } | { to: "route", take?, file?, route? }
+ *                                                    → { ok, made: { id, to, name?, page?, files, step, cleared } }
+ *
+ * Every route works on the current design session's explore ref (`opts.session`, started when needed). Make it real
+ * is one session step, so History's Undo takes the files back out of the project.
+ *
+ * Refusals are plain sentences with no git words (SY-3: explore projects never show them): core's
+ * `ExploreDraftError` messages are written for the designer and are passed on only when they hold none; anything
+ * else (a raw `git ... failed`) becomes one fixed sentence. 400 `invalid-request`, 404 `not-found`, 409 `taken` or
+ * `busy`, 422 `no-history` (no session, or a folder with no history yet), 500 `explore-failed`.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  createExploreDraft,
+  deleteExploreDraft,
+  ExploreDraftError,
+  isDraftName,
+  listExploreDrafts,
+  makeExploreDraftReal,
+  pickExploreDraft,
+  type ExplorePickInput,
+  readExploreDraft,
+  restoreExploreDraft,
+  type ExploreDraftInput,
+  type MakeItRealTarget,
+  type Session,
+} from "@inspa/core";
+import { FIDELITIES, type Fidelity } from "@inspa/protocol";
+import type { EditApiOptions } from "./edit-api.js";
+import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
+
+export const EXPLORE_DRAFTS_PATH = "/api/explore-drafts";
+/** Most files one explore draft sends. */
+export const MAX_EXPLORE_FILES = 100;
+/** Longest file one explore draft sends, in characters. */
+export const MAX_EXPLORE_FILE = 1_000_000;
+const MAX_ASKED = 2000;
+const MAX_REFERENCES = 50;
+
+/** Words the app never shows unless "I ship code" is on (master doc › Terms; Decisions › "No git words"). */
+const GIT_WORDS = /\b(?:git|commits?|branch(?:es)?|push(?:ed)?|pull(?:ed)?|merges?|rebase|diffs?|refs?|HEAD|PRs?|pull requests?|worktrees?)\b/i;
+
+/** True when `text` holds a word the app does not say to a designer. */
+export function hasGitWords(text: string): boolean {
+  return GIT_WORDS.test(text);
+}
+
+const FAILED = "Couldn't change the explore drafts. Try again.";
+
+const STATUS: Record<ExploreDraftError["code"], number> = { "bad-input": 400, "not-found": 404, taken: 409, busy: 409, "no-history": 422 };
+const REASON: Record<ExploreDraftError["code"], string> = {
+  "bad-input": "invalid-request",
+  "not-found": "not-found",
+  taken: "taken",
+  busy: "busy",
+  "no-history": "no-history",
+};
+
+/** The reply for an error: a designer's sentence, never a raw git message. */
+export function exploreFailure(e: unknown): { status: number; body: { ok: false; error: string; reason: string } } {
+  if (e instanceof BadRequest) return { status: 400, body: { ok: false, error: e.message, reason: "invalid-request" } };
+  if (e instanceof ExploreDraftError) {
+    const error = hasGitWords(e.message) ? FAILED : e.message;
+    return { status: STATUS[e.code], body: { ok: false, error, reason: REASON[e.code] } };
+  }
+  return { status: 500, body: { ok: false, error: FAILED, reason: "explore-failed" } };
+}
+
+function text(v: unknown, what: string, max: number): string {
+  if (typeof v !== "string" || v.length > max) throw new BadRequest(`${what} must be text of at most ${max} characters`);
+  return v;
+}
+
+/** The body of `POST /api/explore-drafts`, checked. */
+export function parseExploreDraftRequest(raw: unknown): ExploreDraftInput {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+  const o = raw as Record<string, unknown>;
+  const intent = o.intent as Record<string, unknown> | undefined;
+  if (!intent || typeof intent !== "object" || Array.isArray(intent)) throw new BadRequest("Say what was asked: intent must be { asked }");
+  const asked = text(intent.asked, "intent.asked", MAX_ASKED).trim();
+  if (!asked) throw new BadRequest("Say what was asked: intent.asked can't be empty");
+  const out: ExploreDraftInput = { intent: { asked }, files: {} };
+  if (intent.by !== undefined) out.intent.by = text(intent.by, "intent.by", 200);
+  if (intent.references !== undefined) {
+    if (!Array.isArray(intent.references) || intent.references.length > MAX_REFERENCES)
+      throw new BadRequest(`intent.references must be a list of at most ${MAX_REFERENCES}`);
+    out.intent.references = intent.references.map((r, i) => text(r, `intent.references[${i}]`, 2000));
+  }
+  if (o.name !== undefined) {
+    if (!isDraftName(o.name)) throw new BadRequest("name must be lower-case letters, digits and hyphens");
+    out.name = o.name;
+  }
+  if (o.fidelity !== undefined) {
+    if (!(FIDELITIES as readonly unknown[]).includes(o.fidelity)) throw new BadRequest(`fidelity must be ${FIDELITIES.join(", ")}`);
+    out.fidelity = o.fidelity as Fidelity;
+  }
+  if (o.parent !== undefined && o.parent !== null) {
+    const p = o.parent as Record<string, unknown>;
+    if (!p || typeof p !== "object" || Array.isArray(p) || typeof p.route !== "string" || !p.route.startsWith("/"))
+      throw new BadRequest("parent must be a screen { route } or null");
+    out.parent = { route: text(p.route, "parent.route", 500), ...(p.file !== undefined ? { file: text(p.file, "parent.file", 500) } : {}) };
+  }
+  const files = o.files as Record<string, unknown> | undefined;
+  if (!files || typeof files !== "object" || Array.isArray(files)) throw new BadRequest("files must be an object of file name to text");
+  const entries = Object.entries(files);
+  if (entries.length === 0 || entries.length > MAX_EXPLORE_FILES) throw new BadRequest(`An explore draft holds 1 to ${MAX_EXPLORE_FILES} files`);
+  const checked: Record<string, string> = {};
+  entries.forEach(([f, v], i) => (checked[f] = text(v, `file ${i + 1}`, MAX_EXPLORE_FILE)));
+  out.files = checked;
+  return out;
+}
+
+/** The body of `POST /api/explore-drafts/<id>/make-real`, checked. An empty body is `{ to: "draft" }`. */
+export function parseMakeRealRequest(raw: unknown): MakeItRealTarget {
+  if (raw === undefined || raw === null) return { to: "draft" };
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+  const o = raw as Record<string, unknown>;
+  if (o.to === undefined || o.to === "draft") {
+    if (o.name === undefined) return { to: "draft" };
+    if (!isDraftName(o.name)) throw new BadRequest("name must be lower-case letters, digits and hyphens");
+    return { to: "draft", name: o.name };
+  }
+  if (o.to !== "route") throw new BadRequest('to must be "draft" or "route"');
+  const t: MakeItRealTarget = { to: "route" };
+  if (o.take !== undefined) {
+    if (typeof o.take !== "string" || !/^[A-Z]$/.test(o.take)) throw new BadRequest("take must be one capital letter");
+    t.take = o.take;
+  }
+  if (o.file !== undefined) t.file = text(o.file, "file", 500);
+  if (o.route !== undefined) t.route = text(o.route, "route", 500);
+  return t;
+}
+
+/**
+ * The body of `POST /api/explore-drafts/<winner>/pick`, checked. The pick's name defaults to the winner's without its
+ * take (`plans-b` → `plans`).
+ */
+export function parsePickRequest(winner: string, raw: unknown): ExplorePickInput {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.losers) || o.losers.length > MAX_EXPLORE_FILES || !o.losers.every(isDraftName))
+    throw new BadRequest("losers must be a list of the other explore drafts");
+  const out: ExplorePickInput = { name: winner.replace(/-[a-z]$/, ""), winner, losers: o.losers as string[] };
+  if (o.name !== undefined) {
+    if (!isDraftName(o.name)) throw new BadRequest("name must be lower-case letters, digits and hyphens");
+    out.name = o.name;
+  }
+  if (o.why !== undefined) out.why = text(o.why, "why", 500);
+  if (o.by !== undefined) out.by = text(o.by, "by", 200);
+  if (o.reasons !== undefined) {
+    if (!o.reasons || typeof o.reasons !== "object" || Array.isArray(o.reasons)) throw new BadRequest("reasons must be an object of draft to reasons");
+    const reasons: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(o.reasons as Record<string, unknown>)) {
+      if (!Array.isArray(v) || v.length > 20) throw new BadRequest("each draft's reasons must be a list of at most 20");
+      reasons[k] = v.map((r, i) => text(r, `reason ${i + 1}`, 300));
+    }
+    out.reasons = reasons;
+  }
+  return out;
+}
+
+async function body(req: IncomingMessage): Promise<unknown> {
+  const raw = await readBody(req);
+  if (!raw.trim()) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new BadRequest("Body must be JSON");
+  }
+}
+
+const NO_SESSION = new ExploreDraftError("no-history", "Explore drafts need a design open on this project");
+
+export function createExploreDraftsApi(opts: EditApiOptions) {
+  async function session(): Promise<Session> {
+    if (!opts.session) throw NO_SESSION;
+    try {
+      return await opts.session.ensure();
+    } catch {
+      throw NO_SESSION;
+    }
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
+    const [id, action, ...extra] = rest ? rest.split("/") : [];
+    const method = req.method ?? "GET";
+    if (extra.length || (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick"))
+      return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
+
+    if (id === undefined) {
+      if (method === "GET") return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, (await session()).id) });
+      if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET or POST", reason: "invalid-request" });
+      const input = parseExploreDraftRequest(await body(req));
+      const draft = await createExploreDraft(opts.root, (await session()).id, input);
+      return sendJson(res, 200, { ok: true, draft });
+    }
+    if (!isDraftName(id)) return sendJson(res, 404, { ok: false, error: "There is no explore draft by that name", reason: "not-found" });
+
+    if (action === undefined) {
+      if (method === "GET") {
+        const found = await readExploreDraft(opts.root, (await session()).id, id);
+        if (!found) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
+        return sendJson(res, 200, { draft: found.record, files: Object.fromEntries([...found.files].map(([f, b]) => [f, b.toString("utf8")])) });
+      }
+      if (method !== "DELETE") return sendJson(res, 405, { ok: false, error: "Use GET or DELETE", reason: "invalid-request" });
+      if (!(await deleteExploreDraft(opts.root, (await session()).id, id)))
+        return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}" to throw away`, reason: "not-found" });
+      return sendJson(res, 200, { ok: true, id });
+    }
+
+    if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
+    if (action === "restore") {
+      const draft = await restoreExploreDraft(opts.root, (await session()).id, id);
+      if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });
+      return sendJson(res, 200, { ok: true, draft });
+    }
+    if (action === "pick") {
+      const input = parsePickRequest(id, await body(req));
+      const picked = await pickExploreDraft(opts.root, (await session()).id, input);
+      const { draft, status, asked, takes } = picked.intent;
+      return sendJson(res, 200, { ok: true, winner: picked.winner, rejected: picked.rejected, intent: { draft, status, asked, takes } });
+    }
+    const target = parseMakeRealRequest(await body(req));
+    const s = await session();
+    const made = await makeExploreDraftReal(s, id, target);
+    return sendJson(res, 200, {
+      ok: true,
+      made: {
+        id: made.id,
+        to: made.to,
+        ...(made.name ? { name: made.name } : {}),
+        ...(made.page ? { page: made.page } : {}),
+        files: made.files,
+        step: s.checkpoints.findIndex((c) => c.sha === made.step.sha),
+        cleared: made.cleared,
+      },
+    });
+  }
+
+  return function route(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (path !== EXPLORE_DRAFTS_PATH && !path.startsWith(`${EXPLORE_DRAFTS_PATH}/`)) return false;
+    handle(req, res, path).catch((e: unknown) => {
+      if (res.headersSent) return;
+      const { status, body: reply } = exploreFailure(e);
+      sendJson(res, status, reply);
+    });
+    return true;
+  };
+}

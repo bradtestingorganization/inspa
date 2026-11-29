@@ -38,6 +38,17 @@ const support = classifyPagesSupport({
   pages: { buildType: "legacy", source: { branch: "inspa-pages", path: "/" }, htmlUrl: "https://acme.github.io/ledgerly/" },
 });
 
+/** A synthetic fixture the app never asks for: the browser test requests it by fetch and by XHR. */
+const probe = {
+  method: "GET",
+  urlPattern: "/api/probe?kind=xhr",
+  status: 202,
+  headers: { "content-type": "application/json" },
+  body: { probe: "sample" },
+  recordedAt: "2026-11-29T00:00:00.000Z",
+  from: "synthetic:probe",
+};
+
 let app: string;
 let remoteDir: string;
 let remote: string;
@@ -93,7 +104,7 @@ describe("Ledgerly snapshot (#445)", () => {
   let published: { id: string; ms: number } | undefined;
 
   it("two frames build, scan clean and push in under a minute", { timeout: 120_000 }, async () => {
-    const r = await publishSnapshot({ root: app, remote, title: "Ledgerly invoices", frames, publicAcknowledged: true, support });
+    const r = await publishSnapshot({ root: app, remote, title: "Ledgerly invoices", frames, publicAcknowledged: true, support, fixtures: [probe] });
     if (!r.ok) throw new Error(r.message);
     expect(r.ms).toBeLessThan(60_000);
     expect(r.url).toBe(`https://acme.github.io/ledgerly/s/${r.id}/`);
@@ -124,6 +135,34 @@ describe("Ledgerly snapshot (#445)", () => {
       await data!.getByText("Northwind Traders").waitFor({ timeout: 15_000 });
       expect(await data!.getByRole("row").count()).toBeGreaterThan(10);
       await empty!.getByText("No invoices yet").waitFor({ timeout: 15_000 });
+      // Requests the app makes with XMLHttpRequest get what fetch gets: fixtures answered, root-absolute paths under app/.
+      const seen = await data!.evaluate(async () => {
+        const xhr = (url: string, type: XMLHttpRequestResponseType = "") =>
+          new Promise<{ status: number; type: string | null; body: unknown; events: string[] }>((resolve) => {
+            const x = new XMLHttpRequest();
+            const events: string[] = [];
+            x.onreadystatechange = () => x.readyState === 4 && events.push("readystatechange");
+            x.addEventListener("load", () => events.push("load"));
+            x.onloadend = () => resolve({ status: x.status, type: x.getResponseHeader("content-type"), body: x.response, events: [...events, "loadend"] });
+            x.open("GET", url);
+            x.responseType = type;
+            x.send();
+          });
+        const fetched = await fetch("/api/probe?kind=xhr");
+        return {
+          fixtureText: await xhr("/api/probe?kind=xhr"),
+          fixtureJson: await xhr("/api/probe?kind=xhr", "json"),
+          fetched: { status: fetched.status, body: await fetched.json() },
+          file: await xhr("/api/invoices", "json"),
+          missing: (await xhr("/api/nothing-here")).status,
+        };
+      });
+      expect(seen.fixtureText).toEqual({ status: 202, type: "application/json", body: '{"probe":"sample"}', events: ["readystatechange", "load", "loadend"] });
+      expect(seen.fixtureJson.body).toEqual({ probe: "sample" });
+      expect(seen.fetched).toEqual({ status: 202, body: { probe: "sample" } });
+      expect(seen.file.status).toBe(200);
+      expect(Array.isArray(seen.file.body) && seen.file.body.length).toBeGreaterThan(10);
+      expect(seen.missing).toBe(404);
     } finally {
       await browser.close();
       server?.close();

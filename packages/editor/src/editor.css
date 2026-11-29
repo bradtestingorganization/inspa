@@ -15,13 +15,25 @@
   color: var(--ink);
   font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
 }
+/*
+ * The ground (master doc › E03, SH-1): one flat colour and a dot grid, nothing else (no gradient, texture or logo).
+ * Warm --canvas by default; Neutral when Settings › Appearance › Canvas says so (<html data-canvas="neutral">, which
+ * re-points --canvas); the dark editor's ground in dark, with its dots at 6% white. The dots are 1 px, 9% ink; their
+ * spacing follows the zoom (Canvas.tsx writes data-grid and the size: 20 px from 50%, 40 px from 25%, none below).
+ */
 .ed-canvas {
+  --ed-dot: color-mix(in srgb, var(--ink) 9%, transparent);
   position: absolute;
   inset: 0;
   background-color: var(--canvas);
-  background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px);
+  background-image: radial-gradient(var(--ed-dot) 1px, transparent 1px);
   background-size: 20px 20px;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
+}
+:root[data-theme="dark"] .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
+.ed-canvas[data-grid="none"] { background-image: none; }
 
 /* SH-7, SH-13: both islands are 40 px tall with a 4 px inset round 32 px buttons (v-isl). */
 .ed-isl { height: 40px; padding: 4px; gap: 2px; z-index: 3; font-size: 13px; }
@@ -59,8 +71,10 @@
 /* SH-8: the mark, a 32 px button round the 22 px mark. */
 .ed-mark-btn { width: 32px; padding: 0; justify-content: center; }
 
-/* SH-9: the project name truncates at 180 px. */
+/* SH-9: the project name truncates at 180 px; the client in front of it (#278) at 120 px, so it never pushes the
+   project's name out. */
 .ed-name b { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
+.ed-client { display: block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 
 /* SH-10: the app status chip (v-status), in its tones. */
 .ed-status {
@@ -356,6 +370,19 @@
   border-right: 0;
 }
 
+/* The marquee (SH-1, a drag on the empty canvas): the selection blue, 1 px, over a soft fill; drawn outside React. */
+.ed-marquee {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 1px solid var(--sel);
+  background: var(--sel-soft);
+  pointer-events: none;
+}
+.ed-marquee[hidden] { display: none; }
+
 /*
  * The navigator (SH-4, E03; project/editor2.css .v-isl / .v-ib / .v-tb): bottom right, 12 px from both edges, 40 px
  * tall with a 4 px inset and 32 px buttons. Its --e-from (8 px down) is the kit's [data-hidden] pose for when ⌘\
@@ -494,3 +521,92 @@
 
 /* The app stopped: the frames stay, at 60%, as the blocks or snapshots they last showed. */
 .ed-canvas[data-app="stopped"] .ed-fr { opacity: 0.6; }
+
+/* Sheets (SF-1, #586): the kit's .e-scrim and .e-sheet over the canvas, above the islands for Medium and Large.
+   Full stands under the islands, which stay. */
+.ed-sheet-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.ed-sheet-layer > * { pointer-events: auto; }
+.ed-sheet-layer[data-size="full"] { z-index: 2; }
+/* Full keeps the islands above it (12 px inset, 40 px tall): its header starts below them, so Close and the title stay reachable. */
+.ed-sheet-layer[data-size="full"] > .e-sheet--full { box-sizing: border-box; padding-top: 56px; }
+.ed-sheet-layer[inert] > * { pointer-events: none; }
+.ed-sheet-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
+
+/* Settings (C10): a left nav and the section beside it. */
+.e-sheet-b:has(> .ed-set) { padding: 0; display: flex; min-height: 0; }
+.ed-set { display: flex; flex: 1; min-height: 0; }
+.ed-set-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 168px; padding: 12px 8px; border-right: 1px solid var(--line); }
+.ed-set-tab { display: flex; align-items: center; justify-content: flex-start; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
+.ed-set-tab[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-set-body { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
+.ed-set-sec { display: flex; flex-direction: column; gap: 6px; }
+.ed-set-h { margin: 0 0 2px; font-size: 13px; line-height: 18px; font-weight: var(--fw-semibold); color: var(--ink); display: flex; gap: 8px; align-items: baseline; }
+.ed-set-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
+.ed-set-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: var(--r-3); background: var(--fill); text-align: left; font: inherit; color: inherit; width: 100%; box-sizing: border-box; margin: 0; }
+.ed-set-row--sub { min-height: 28px; background: transparent; font-size: var(--fs-small); }
+.ed-set-row[role="radio"][aria-checked="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-set-row[aria-disabled="true"] > * { opacity: 0.6; }
+.ed-set-n { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--ink); }
+.ed-set-n b { font-weight: var(--fw-semibold); }
+.ed-set-d { color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); margin: 0; }
+.ed-set-av { flex: none; width: 26px; height: 26px; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; font: var(--fw-semibold) 11px var(--sans); color: var(--ink-2); }
+.ed-set-tag { flex: none; font-size: 11px; font-weight: var(--fw-semibold); color: var(--muted); }
+.ed-set-tag--on { color: var(--live-text); }
+.ed-set-cap { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: var(--fs-small); }
+.ed-set-in { width: 64px; height: 28px; box-sizing: border-box; padding: 0 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: 12px var(--mono); text-align: right; }
+.ed-set-keys { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.ed-set-keys dd { margin: 0; }
+.ed-btn { flex: none; height: 28px; padding: 0 12px; border-radius: var(--r-pill); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 12px; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.ed-switch { flex: none; width: 16px; height: 16px; accent-color: var(--sel); }
+
+/* Home (C02, #586): a Full sheet with a left nav (search, folders, projects, drafts) and the body beside it. Minimal
+   until kit draws Home's classes (#636). */
+.e-sheet-b:has(> .ed-home) { padding: 0; display: flex; min-height: 0; }
+.ed-home { display: flex; flex: 1; min-height: 0; }
+.ed-home-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 232px; padding: 12px 8px; border-right: 1px solid var(--line); overflow: auto; }
+.ed-home-search:focus-within { box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-home-search { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; margin-bottom: 8px; border-radius: var(--r-3); background: var(--fill); }
+.ed-home-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
+.ed-home-h { flex: none; margin: 12px 10px 4px; font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--muted); display: flex; gap: 6px; align-items: baseline; }
+.ed-home-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
+.ed-home-list { display: flex; flex-direction: column; gap: 2px; }
+.ed-home-folder { display: flex; align-items: center; border-radius: var(--r-3); }
+.ed-home-folder > .ed-home-row { flex: 1; }
+.ed-home-folder[data-over] { box-shadow: inset 0 0 0 1px var(--sel); background: var(--sel-soft); }
+.ed-home-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex: none; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
+.ed-home-row[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-home-row-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-home-n { flex: none; font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-regular); }
+.ed-home-new { color: var(--muted); }
+.ed-home-ren { flex: none; height: 24px; padding: 0 6px; border-radius: var(--r-2, 6px); font-size: var(--fs-small); color: var(--muted); opacity: 0; }
+.ed-home-folder:hover .ed-home-ren, .ed-home-ren:focus-visible { opacity: 1; }
+.ed-home-name { height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--sel); color: var(--ink); font: inherit; font-size: 13px; }
+.ed-home-hint { margin: 4px 10px 0; font-size: var(--fs-small); color: var(--muted); }
+.ed-home-body { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
+.ed-home-sec { display: flex; flex-direction: column; gap: 10px; }
+.ed-home-sec h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed-home-sec-h { display: flex; align-items: center; gap: 12px; }
+.ed-home-sec-h > div:first-child { flex: 1; display: flex; gap: 8px; align-items: baseline; }
+.ed-home-ctx { font-size: var(--fs-small); color: var(--ink-2); padding: 2px 8px; border-radius: 999px; background: var(--fill); }
+.ed-home-seg { display: inline-flex; padding: 2px; border-radius: var(--r-3); background: var(--fill); }
+.ed-home-seg > button { height: 24px; padding: 0 10px; border-radius: var(--r-2, 6px); font-size: var(--fs-small); color: var(--ink-2); }
+.ed-home-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.ed-home-cards, .ed-home-start { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.ed-home-rows { display: flex; flex-direction: column; }
+.ed-home-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; border-radius: var(--r-4, 10px); background: var(--fill); text-align: left; font-size: 13px; color: var(--ink); min-height: 72px; }
+.ed-home-line { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr; gap: 12px; align-items: center; height: 36px; padding: 0 10px; border-top: 1px solid var(--line); text-align: left; font-size: 13px; color: var(--ink); }
+.ed-home-card[draggable="true"], .ed-home-line { cursor: grab; }
+.ed-home-card-t { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.ed-home-card-d { font-size: var(--fs-small); color: var(--muted); min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-home-start .ed-home-card-d { white-space: normal; }
+.ed-home-kind { font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-regular); }
+.ed-home-empty { margin: 0; font-size: 13px; color: var(--muted); }
+.ed-home-drop { padding: 16px; border-radius: var(--r-4, 10px); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-home-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-home-chip { height: 28px; padding: 0 10px; border-radius: var(--r-3); background: var(--fill); font-size: 13px; color: var(--ink); }
+.ed-home-chip[aria-pressed="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-home-form { display: flex; gap: 6px; }
+.ed-home-form--doc { flex-direction: column; align-items: flex-start; }
+.ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
+.ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }

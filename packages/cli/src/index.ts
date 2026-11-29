@@ -39,9 +39,28 @@ const isFolder = (p: string) => {
 };
 
 // Re-exports: one line per module, sorted by path. Insert new ones in sorted position.
-export { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type ConnectOptions, type DevServerPlan } from "./attach/connect.js";
-export { chooseAppProxy, openApp, pluginConfigured, type AppProxyChoice, type OpenAppOptions, type OpenedApp } from "./app-proxy.js";
-export { DEFAULT_PORT, parseArgs, UsageError, type CliOptions } from "./args.js";
+export {
+  ConnectError,
+  planDevServer,
+  type ConnectDeps,
+  type ConnectedDevServer,
+  type ConnectOptions,
+  type DevServerPlan,
+} from "./attach/connect.js";
+export {
+  chooseAppProxy,
+  openApp,
+  pluginConfigured,
+  type AppProxyChoice,
+  type OpenAppOptions,
+  type OpenedApp,
+} from "./app-proxy.js";
+export {
+  DEFAULT_PORT,
+  parseArgs,
+  UsageError,
+  type CliOptions,
+} from "./args.js";
 export {
   CHECK_HELP,
   formatJson,
@@ -70,13 +89,45 @@ export {
   type CloudDeps,
   type Credentials,
 } from "./cloud-auth.js";
-export { detectFramework, findNextConfig, findViteConfig, parseLocalUrl, spawnDevServer, type DevServer, type Framework } from "./devserver.js";
+export {
+  detectFramework,
+  findNextConfig,
+  findViteConfig,
+  parseLocalUrl,
+  spawnDevServer,
+  type DevServer,
+  type Framework,
+} from "./devserver.js";
 export { doctor, formatResults, type DoctorOptions } from "./doctor.js";
-export { createEditApi, parseEditRequest, NDJSON, type EditApiOptions } from "./edit-api.js";
+export {
+  createEditApi,
+  parseEditRequest,
+  NDJSON,
+  type EditApiOptions,
+} from "./edit-api.js";
 export { readTokens, startInspaServer, type InspaServer } from "./server.js";
-export { SIGN_IN_LINE, startSetup, type BrowserProbe, type Setup, type SetupInfo, type SetupOptions } from "./setup.js";
-export { parseShareArgs, runShare, SHARE_HELP, type ShareOptions } from "./share.js";
-export { buildPacketUpload, packetUploadFromReviewData, PACKET_LIMITS, writePacketUpload, type PacketUpload, type PacketUploadBody } from "./share-packet.js";
+export {
+  SIGN_IN_LINE,
+  startSetup,
+  type BrowserProbe,
+  type Setup,
+  type SetupInfo,
+  type SetupOptions,
+} from "./setup.js";
+export {
+  parseShareArgs,
+  runShare,
+  SHARE_HELP,
+  type ShareOptions,
+} from "./share.js";
+export {
+  buildPacketUpload,
+  packetUploadFromReviewData,
+  PACKET_LIMITS,
+  writePacketUpload,
+  type PacketUpload,
+  type PacketUploadBody,
+} from "./share-packet.js";
 
 export const HELP = `Usage: inspa [options]
        inspa init [--dry-run] [--yes] [--agent [claude|cursor|codex]] [--write-agents-md] [--remove]
@@ -247,7 +298,11 @@ export function openBrowser(url: string): void {
   const [cmd, args] =
     process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", '""', url]] : ["xdg-open", [url]];
   try {
-    const child = spawn(cmd, args, { stdio: "ignore", detached: true, windowsHide: true });
+    const child = spawn(cmd, args, {
+      stdio: "ignore",
+      detached: true,
+      windowsHide: true,
+    });
     child.on("error", () => {});
     child.unref();
   } catch {
@@ -276,7 +331,13 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Which dev server, and whose it is (#1428): `--url`, one found running, or one started here. ./attach/connect.ts.
   let plan: DevServerPlan;
   try {
-    plan = planDevServer({ ...opts.devServer, cwd: opts.cwd, url: opts.url, out: io.out, timeoutMs: opts.devTimeoutMs });
+    plan = planDevServer({
+      ...opts.devServer,
+      cwd: opts.cwd,
+      url: opts.url,
+      out: io.out,
+      timeoutMs: opts.devTimeoutMs,
+    });
   } catch (e) {
     if (e instanceof ConnectError) throw new CliError(e.message);
     throw e;
@@ -319,12 +380,24 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // proxy sees. `takenAt` comes from the server's canvas shots once it is up.
   const late: { inspa?: InspaServer } = {};
   const devUrl = appUrl;
-  const frameStatus = createFrameStatus({ events, root: opts.cwd, takenAt: (route) => late.inspa?.shotTakenAt(route), probe: () => probeTcp(devUrl) });
+  const frameStatus = createFrameStatus({
+    events,
+    root: opts.cwd,
+    takenAt: (route) => late.inspa?.shotTakenAt(route),
+    probe: () => probeTcp(devUrl),
+  });
   // Zero-config (#1424): without the Inspa plugin in the config, the app (and every option /
   // compare dev server) is opened through the local proxy. The rule and the flags: ./app-proxy.ts.
   let app: OpenedApp;
   try {
-    app = await openApp({ cwd: opts.cwd, devUrl: appUrl, proxy: opts.proxy, keepHeaders: opts.keepHeaders, out: io.out, onAppSignal: frameStatus.signal });
+    app = await openApp({
+      cwd: opts.cwd,
+      devUrl: appUrl,
+      proxy: opts.proxy,
+      keepHeaders: opts.keepHeaders,
+      out: io.out,
+      onAppSignal: frameStatus.signal,
+    });
   } catch (e) {
     frameStatus.close();
     await dev?.stop();
@@ -358,7 +431,21 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
   // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
-  const shareSnapshotApi = createShareSnapshotApi({ root: opts.cwd });
+  // Options (#633): a picture of each option of the open set, from the option shot endpoint below (current set only).
+  const shareSnapshotApi = createShareSnapshotApi({
+    root: opts.cwd,
+    options: () => variantsApi.current().map((v) => ({ id: v.id, name: `Option ${v.letter.toUpperCase()}${v.headline ? ` · ${v.headline}` : ""}` })),
+    shootOption: async (id, shot) => {
+      if (!late.inspa) throw new Error("Inspa isn't running yet.");
+      const q = new URLSearchParams({ option: id, route: shot.route, w: String(shot.width), h: String(shot.height) });
+      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
+        headers: { "x-inspa-token": late.inspa.token },
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!res.ok) throw new Error(`The option shot answered ${res.status}.`);
+      return Buffer.from(await res.arrayBuffer());
+    },
+  });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -369,6 +456,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       api: async (req, res) => (await frameStatusApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
+      // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.
+      shotOption: (id) => {
+        const v = variantsApi.current().find((x) => x.id === id);
+        return v ? { url: v.url, root: v.appDir } : undefined;
+      },
       events,
     });
   } catch (e) {
@@ -384,9 +476,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   app.frameUi(inspa.port);
   await lock.update({ port: inspa.port, url: inspa.url }).catch(() => undefined);
   // MCP discovery (#591): `.inspa/server.json` tells `get_selection` where this server is (and `record_step` its token, #990).
-  const dropServerInfo = await writeServerInfo(opts.cwd, { url: inspa.url.replace(/\/$/, ""), pid: process.pid, token: inspa.token }).catch(
-    () => () => undefined,
-  );
+  const dropServerInfo = await writeServerInfo(opts.cwd, {
+    url: inspa.url.replace(/\/$/, ""),
+    pid: process.pid,
+    token: inspa.token,
+  }).catch(() => () => undefined);
   process.once("exit", dropServerInfo);
   if (inspa.port !== opts.port && opts.port !== 0) io.out(`Port ${opts.port} is busy, using ${inspa.port}.\n`);
   io.out(`\nInspa is running at ${inspa.url}\nPress Ctrl+C to stop.\n`);
@@ -486,10 +580,23 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   try {
     // Monorepos (#1440): the app's folder is the project root for everything below. ./workspace/pick.ts.
     const ask = runOptions.askApp ?? (process.stdin.isTTY && process.stdout.isTTY ? askLine : undefined);
-    const picked = await pickApp({ cwd, app: opts.app, ask, out: io.out, ...(runOptions.rememberedAppsFile ? { file: runOptions.rememberedAppsFile } : {}) });
+    const picked = await pickApp({
+      cwd,
+      app: opts.app,
+      ask,
+      out: io.out,
+      ...(runOptions.rememberedAppsFile ? { file: runOptions.rememberedAppsFile } : {}),
+    });
     // A project with no dev script of its own (an Nx target): the workspace's own binary, or a plain reason why not.
     const devStart = devStartFor(picked);
-    session = await start({ ...opts, cwd: picked.dir, ...(devStart.run || devStart.cannotStart ? { devServer: devStart } : {}) }, io);
+    session = await start(
+      {
+        ...opts,
+        cwd: picked.dir,
+        ...(devStart.run || devStart.cannotStart ? { devServer: devStart } : {}),
+      },
+      io,
+    );
   } catch (e) {
     if (e instanceof CliError || e instanceof PickError) {
       io.err(`inspa: ${e.message}\n`);
@@ -525,5 +632,15 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
 }
 
 export { createVariantsApi };
-export { createSessionState, publicSession, publicSessionWithFiles, type SessionState } from "./session-state.js";
-export type { HandoffFn, HandoffRequest, VariantsApi, VariantsApiOptions } from "./api.js";
+export {
+  createSessionState,
+  publicSession,
+  publicSessionWithFiles,
+  type SessionState,
+} from "./session-state.js";
+export type {
+  HandoffFn,
+  HandoffRequest,
+  VariantsApi,
+  VariantsApiOptions,
+} from "./api.js";

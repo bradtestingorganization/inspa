@@ -1,111 +1,53 @@
-// Neutral canvas (#216; master doc › Designer panel actions › P1-7). With <html data-canvas="neutral"> the ground
-// behind the frames is a grey (R = G = B) of the same OKLCH lightness as the theme's warm --canvas, in light, in OS
-// dark and in the pinned themes; without it the warm grounds are untouched. Parses tokens.css itself (vitest stubs CSS
-// imports), with the kit's inspa tokens in place of its import (#220); the cascade in a real browser is on the PR's
-// screenshots.
+// Neutral light is the editor's light theme (#596, master doc › E14 System › SY-4 "Two themes"; Decisions › Themes,
+// 29 Nov; it replaced #463's four choices and the canvas-only neutral tone of #216). The light :root of
+// @inspa/kit/tokens.css holds the greys; tokens-neutral.css is only the `.e-neutral` subtree alias. Here: the editor's
+// light canvas is E14's grey, nothing in packages/ui/src reads data-canvas any more, the Ink names that read the
+// grounds follow the tokens, and theme-force.css pins Light with the neutral values. Parses the CSS itself: vitest
+// stubs CSS imports. The cascade in a real browser is e2e/editor-theme.spec.ts.
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readCss, rootTokens } from "../test/css.js";
+import { cssFiles, KIT_TOKENS_IMPORT, readCss, rootTokens, SRC } from "../test/css.js";
 
-const raw = readCss("tokens.css");
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
+const ownTokens = strip(readFileSync(join(SRC, "tokens.css"), "utf8"));
+const NEUTRAL_IMPORT = '@import "@inspa/kit/tokens-neutral.css";';
+const neutralCss = strip(readFileSync(createRequire(join(SRC, "..", "package.json")).resolve("@inspa/kit/tokens-neutral.css"), "utf8"));
 
-/** The body of the first `{...}` block at or after `from`, with nested braces balanced. */
-function blockAfter(src: string, from: number): string {
-  if (from < 0) throw new Error("selector not found in tokens.css");
-  const open = src.indexOf("{", from);
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}" && --depth === 0) return src.slice(open + 1, i);
-  }
-  throw new Error("unbalanced braces in tokens.css");
-}
-
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
-  return out;
-}
-
-const escape = (s: string) => s.replace(/[[\]().*+?^$|\\]/g, "\\$&");
-/** --canvas in the top-level rule whose selector is exactly `selector`. */
-function canvasIn(src: string, selector: string): string | undefined {
-  const at = src.search(new RegExp(`(^|\\n)\\s*${escape(selector)}\\s*\\{`));
-  return at < 0 ? undefined : declarations(blockAfter(src, at)).get("--canvas");
-}
-
-/** Every `@media (prefers-color-scheme: dark) { ... }` body in tokens.css. */
-function darkMedias(src: string): string[] {
-  const out: string[] = [];
-  const q = "@media (prefers-color-scheme: dark)";
-  for (let at = src.indexOf(q); at >= 0; at = src.indexOf(q, at + q.length)) out.push(blockAfter(src, at));
-  return out;
-}
-
-function rgb(hex: string): [number, number, number] {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) throw new Error(`not a 6-digit hex: ${hex}`);
-  return [0, 2, 4].map((i) => parseInt(m[1]!.slice(i, i + 2), 16)) as [number, number, number];
-}
-
-/** OKLCH lightness of an sRGB hex (Björn Ottosson's OKLab). */
-function oklchL(hex: string): number {
-  const [r, g, b] = rgb(hex).map((c) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  }) as [number, number, number];
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
-}
-
-const WARM_LIGHT = "#e9e7e0";
-const WARM_DARK = "#141311";
-
-const warmLight = rootTokens("light").get("--canvas");
-const warmDark = rootTokens("dark").get("--canvas");
-const neutralLight = canvasIn(css, ':root[data-canvas="neutral"]');
-const neutralOsDark = darkMedias(css).map((body) => canvasIn(body, ':root[data-canvas="neutral"]:not([data-theme="light"])')).find(Boolean);
-const neutralPinnedDark = canvasIn(css, ':root[data-canvas="neutral"][data-theme="dark"]');
-const neutralPinnedLight = canvasIn(css, ':root[data-canvas="neutral"][data-theme="light"]');
-
-function expectNeutralOf(neutral: string | undefined, warm: string): void {
-  expect(neutral, "neutral --canvas is declared").toMatch(/^#[0-9a-f]{6}$/i);
-  const [r, g, b] = rgb(neutral!);
-  expect(r, "chroma 0: R = G").toBe(g);
-  expect(g, "chroma 0: G = B").toBe(b);
-  expect(Math.abs(oklchL(neutral!) - oklchL(warm))).toBeLessThanOrEqual(0.01);
-}
-
-describe("neutral canvas tokens (#216)", () => {
-  it("leaves the warm canvas alone without the attribute: #e9e7e0 light, #141311 dark", () => {
-    expect(warmLight).toBe(WARM_LIGHT);
-    expect(warmDark).toBe(WARM_DARK);
+describe("Neutral light is the editor's light theme (#596)", () => {
+  it("the light canvas and islands are E14's greys, #e6e6e4 and #fafafa; dark keeps #141311", () => {
+    expect(rootTokens("light").get("--canvas")).toBe("#e6e6e4");
+    expect(rootTokens("light").get("--paper")).toBe("#fafafa");
+    expect(rootTokens("dark").get("--canvas")).toBe("#141311");
   });
 
-  it("light: a grey with the warm canvas's OKLCH lightness", () => {
-    expectNeutralOf(neutralLight, WARM_LIGHT);
-    expectNeutralOf(neutralPinnedLight, WARM_LIGHT);
-    expect(neutralPinnedLight).toBe(neutralLight);
+  it("tokens.css imports the .e-neutral alias right after the kit's tokens, before any rule", () => {
+    const kitAt = ownTokens.indexOf(KIT_TOKENS_IMPORT);
+    const neutralAt = ownTokens.indexOf(NEUTRAL_IMPORT);
+    expect(kitAt).toBeGreaterThanOrEqual(0);
+    expect(neutralAt).toBeGreaterThan(kitAt);
+    expect(ownTokens.indexOf("{")).toBeGreaterThan(neutralAt);
   });
 
-  it("dark (OS dark and data-theme=dark): a grey with the dark canvas's OKLCH lightness", () => {
-    expectNeutralOf(neutralOsDark, WARM_DARK);
-    expectNeutralOf(neutralPinnedDark, WARM_DARK);
-    expect(neutralPinnedDark).toBe(neutralOsDark);
+  it("no stylesheet reads data-canvas any more: not packages/ui/src, not the kit's neutral alias", () => {
+    const users = cssFiles().filter((f) => strip(readCss(f)).includes("data-canvas"));
+    expect(users).toEqual([]);
+    expect(neutralCss).not.toContain("data-canvas");
+    expect(neutralCss.slice(0, neutralCss.indexOf("{")).trim()).toBe(".e-neutral");
   });
 
-  it("re-points --canvas only, so --ip-canvas follows and paper, panels and --white stay", () => {
-    expect(rootTokens("light").get("--ip-canvas")).toBe("var(--canvas)");
-    const neutralRules = [...css.matchAll(/:root\[data-canvas="neutral"\][^{]*\{([^}]*)\}/g)];
-    expect(neutralRules.length).toBe(4);
-    for (const [, body] of neutralRules) expect([...declarations(body!).keys()]).toEqual(["--canvas"]);
+  it("the Ink names for the grounds are aliases of the inspa tokens, so they follow the theme on <html>", () => {
+    const light = rootTokens("light");
+    expect(light.get("--ip-canvas")).toBe("var(--canvas)");
+    expect(light.get("--ip-bg")).toBe("var(--paper)");
   });
 
-  it("stays out of the blocks theme-force.mjs copies, so theme-force.css needs no change", () => {
-    const firstDark = css.indexOf("@media (prefers-color-scheme: dark)");
-    expect(css.indexOf("data-canvas")).toBeGreaterThan(firstDark);
-    expect(blockAfter(css, firstDark)).not.toContain("data-canvas");
+  it("theme-force.css pins Light with the neutral values and never mentions data-canvas", () => {
+    const force = strip(readCss("theme-force.css"));
+    expect(force).not.toContain("data-canvas");
+    expect(force).toContain(':root[data-theme="light"] {');
+    const pinned = force.slice(force.indexOf(':root[data-theme="light"] {'));
+    expect(pinned.slice(0, pinned.indexOf("}"))).toMatch(/--canvas:\s*#e6e6e4/);
   });
 });

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyPagesSupport,
+  enablePages,
   type GitHubGet,
+  type GitHubPost,
   notGitHubSupport,
   type PagesRepoInfo,
   pagesSiteUrl,
@@ -45,13 +47,27 @@ describe("classifyPagesSupport", () => {
     if (!s.ok) expect(s.message).toMatch(/private on GitHub Free.*paid plan/);
   });
 
-  it("Pages not turned on: says how", () => {
+  it("Pages not turned on: says how, publishing first (the branch picker lists only branches that exist)", () => {
     const s = classifyPagesSupport(repo({ pages: null }));
-    expect(s).toMatchObject({ ok: false, reason: "pages-off", fallbacks: ["live", "private"] });
+    expect(s).toMatchObject({ ok: false, reason: "pages-off", canPublish: true, siteUrl: "https://acme.github.io/ledgerly/", fallbacks: ["live", "private"] });
     if (!s.ok) {
-      expect(s.message).toMatch(/isn't turned on for Acme\/ledgerly/);
-      expect(s.steps?.[0]).toContain("https://github.com/Acme/ledgerly/settings/pages");
-      expect(s.steps?.join(" ")).toContain('"inspa-pages"');
+      expect(s.message).toMatch(/isn't turned on for Acme\/ledgerly\. You can publish a snapshot now/);
+      expect(s.steps).toHaveLength(4);
+      expect(s.steps?.[0]).toMatch(/^Publish a snapshot from inspa's Share once\. It creates "inspa-pages"/);
+      expect(s.steps?.[1]).toContain("https://github.com/Acme/ledgerly/settings/pages");
+      expect(s.steps?.[3]).toContain('Set Branch to "inspa-pages"');
+    }
+  });
+
+  it("only Pages being off can still publish", () => {
+    for (const info of [
+      repo({ private: true, plan: "free", pages: null }),
+      repo({ pages: { buildType: "workflow", source: null, htmlUrl: null } }),
+      repo({ pages: { buildType: "legacy", source: { branch: "main", path: "/docs" }, htmlUrl: null } }),
+    ]) {
+      const s = classifyPagesSupport(info);
+      expect(s.ok).toBe(false);
+      if (!s.ok) expect(s.canPublish).toBeUndefined();
     }
   });
 
@@ -143,5 +159,29 @@ describe("readPagesRepoInfo (mocked GitHub)", () => {
 
   it("a missing repo is an error", async () => {
     await expect(readPagesRepoInfo({ owner: "acme", repo: "nope" }, fakeGitHub({}))).rejects.toThrow(/can't find acme\/nope/);
+  });
+});
+
+describe("enablePages (mocked GitHub)", () => {
+  it("asks GitHub to serve inspa-pages from the root and returns the site", async () => {
+    const calls: [string, unknown][] = [];
+    const post: GitHubPost = async (p, body) => (calls.push([p, body]), { status: 201, body: { html_url: "https://acme.github.io/ledgerly" } });
+    expect(await enablePages({ owner: "acme", repo: "ledgerly" }, post)).toEqual({ ok: true, siteUrl: "https://acme.github.io/ledgerly/" });
+    expect(calls).toEqual([["/repos/acme/ledgerly/pages", { build_type: "legacy", source: { branch: "inspa-pages", path: "/" } }]]);
+  });
+
+  it("falls back to GitHub's default address when the reply has none", async () => {
+    const post: GitHubPost = async () => ({ status: 201, body: null });
+    expect(await enablePages({ owner: "Acme", repo: "ledgerly" }, post)).toEqual({ ok: true, siteUrl: "https://acme.github.io/ledgerly/" });
+  });
+
+  it("any refusal or a GitHub that can't be reached is not ok, with the status", async () => {
+    for (const status of [403, 404, 409, 422, 500]) {
+      expect(await enablePages({ owner: "acme", repo: "ledgerly" }, async () => ({ status, body: { message: "no" } }))).toEqual({ ok: false, status });
+    }
+    const down: GitHubPost = async () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await enablePages({ owner: "acme", repo: "ledgerly" }, down)).toEqual({ ok: false, status: 0 });
   });
 });

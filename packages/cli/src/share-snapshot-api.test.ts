@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   type Fixture,
   type GitHubGet,
+  type GitHubPost,
   publishSnapshot,
   type PublishSnapshotOptions,
   type PublishSnapshotResult,
@@ -19,7 +20,15 @@ import {
 import { shareSnapshotPublishCommand, shareSnapshotSupportCommand } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startInspaServer, type InspaServer } from "./server.js";
-import { createShareSnapshotApi, SHARE_STATE_FILE, type ShareSnapshotApiOptions, snapshotGitEnv } from "./share-snapshot-api.js";
+import {
+  createGithubPost,
+  createShareSnapshotApi,
+  type OptionShotSpec,
+  optionShotSpec,
+  SHARE_STATE_FILE,
+  type ShareSnapshotApiOptions,
+  snapshotGitEnv,
+} from "./share-snapshot-api.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
 const GITHUB_REMOTE = "https://github.com/acme/ledgerly.git";
@@ -115,9 +124,9 @@ describe("GET /api/share/snapshot", () => {
     await start({ remoteUrl: async () => GITHUB_REMOTE, get });
     let body = shareSnapshotSupportCommand.response.parse(await (await support()).json());
     expect(body.repo).toEqual({ owner: "acme", repo: "ledgerly" });
-    expect(body.support).toMatchObject({ ok: false, reason: "pages-off" });
+    expect(body.support).toMatchObject({ ok: false, reason: "pages-off", canPublish: true });
     if (body.support.ok) throw new Error("expected pages-off");
-    expect(body.support.steps?.[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
+    expect(body.support.steps?.[1]).toContain("https://github.com/acme/ledgerly/settings/pages");
     expect(calls).toContain("/repos/acme/ledgerly/pages");
 
     pages = { branch: "gh-pages", path: "/docs" };
@@ -156,7 +165,19 @@ describe("POST /api/share/snapshot", () => {
   it("asks for the public notice first and asks GitHub nothing; once accepted it is remembered", async () => {
     const calls: string[] = [];
     const published: PublishSnapshotOptions[] = [];
-    await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null, calls), publish: (o) => (published.push(o), publishSnapshot(o)) });
+    // Pages is off, so the accepted publish really pushes: a stand-in build, to a local bare remote.
+    const remote = path.join(tmp("inspa-share-remote-"), "r.git");
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+    const build = async (outDir: string) => {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(path.join(outDir, "index.html"), "<!doctype html><html><head></head><body>Ledgerly</body></html>");
+    };
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(null, calls),
+      publish: (o) => (published.push(o), publishSnapshot({ ...o, remote, build, env: new Map() })),
+    });
     let res = await share({ title: "Ledgerly", frames });
     expect(res.status).toBe(200);
     let body = shareSnapshotPublishCommand.response.parse(await res.json());
@@ -164,13 +185,19 @@ describe("POST /api/share/snapshot", () => {
     expect(calls).toEqual([]);
     expect(existsSync(path.join(root, SHARE_STATE_FILE))).toBe(false);
 
-    // Accepted now: remembered, then Pages being off blocks it with its message (nothing is built).
+    // Accepted now: remembered. Pages is off, which doesn't block: GitHub's branch picker lists only branches that
+    // exist, so this first snapshot creates inspa-pages and the reply says what the admin does next.
     res = await share({ title: "Ledgerly", frames, publicAcknowledged: true });
     body = shareSnapshotPublishCommand.response.parse(await res.json());
-    expect(body).toMatchObject({ ok: false, reason: "unsupported", support: { ok: false, reason: "pages-off" } });
-    if (body.ok) throw new Error("expected a block");
-    expect(body.message).toMatch(/GitHub Pages isn't turned on for acme\/ledgerly/);
-    expect(published).toHaveLength(1);
+    if (!body.ok) throw new Error(`expected a publish: ${body.message}`);
+    expect(body).toMatchObject({ ok: true, url: null, branch: "inspa-pages" });
+    expect(body.pagesSetup?.url).toBe(`https://acme.github.io/ledgerly/s/${body.id}/`);
+    expect(body.pagesSetup?.message).toMatch(/link works once a repo admin turns it on for "inspa-pages"/);
+    expect(body.pagesSetup?.steps[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
+    expect(body.pagesSetup?.steps.at(-1)).toContain('Set Branch to "inspa-pages"');
+    expect(execFileSync("git", ["ls-tree", "-r", "--name-only", "inspa-pages"], { cwd: remote, encoding: "utf8" })).toContain(`s/${body.id}/index.html`);
+    expect(published).toHaveLength(2);
+    expect(published[1]).toMatchObject({ support: { ok: false, reason: "pages-off", canPublish: true } });
     expect(JSON.parse(readFileSync(path.join(root, SHARE_STATE_FILE), "utf8"))).toEqual({ pagesPublicAcknowledged: true });
     expect(shareSnapshotSupportCommand.response.parse(await (await support()).json()).publicAcknowledged).toBe(true);
   });
@@ -208,6 +235,8 @@ describe("POST /api/share/snapshot", () => {
     const body = shareSnapshotPublishCommand.response.parse(await res.json());
     expect(body).toMatchObject({ ok: true, url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/", fixturesLeftOut: 1 });
     expect(seen).toMatchObject({ root, remote: "origin", title: "Ledgerly invoices", frames, publicAcknowledged: true, support: { ok: true } });
+    // The repo goes along: a Next export needs the site's address before it builds (#445).
+    expect(seen!.repo).toEqual({ owner: "acme", repo: "ledgerly" });
     expect(seen!.fixtures!.map((f) => f.urlPattern)).toEqual(["/api/invoices"]);
     expect(seen!.gitEnv).toMatchObject({ INSPA_GIT_HOST: "github.com", INSPA_GIT_USER: "x-access-token", INSPA_GIT_TOKEN: token });
     expect(seen!.gitEnv!.GIT_ASKPASS).toBeTruthy();
@@ -283,6 +312,218 @@ describe("POST /api/share/snapshot", () => {
     );
     expect(git(root, "status", "--porcelain")).toBe("");
     expect(git(root, "branch", "--list")).toBe("* main");
+  });
+});
+
+describe("options in a snapshot (#633)", () => {
+  const ok: PublishSnapshotResult = {
+    ok: true,
+    id: "abcdabcdabcdabcdabcd",
+    url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/",
+    files: 4,
+    bytes: 10,
+    ms: 5,
+    commit: "c0ffee",
+    branch: "inspa-pages",
+    pruned: [],
+    siteBytes: 10,
+  };
+  const png = (n: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, n]);
+  const openSet = [
+    { id: "dense-a", name: "Option A · Denser rows" },
+    { id: "dense-b", name: "Option B" },
+    { id: "dense-c", name: "Option C" },
+  ];
+
+  async function publishWith(body: Record<string, unknown>, shoot: (id: string, shot: OptionShotSpec) => Promise<Buffer>) {
+    acknowledge();
+    let seen: PublishSnapshotOptions | undefined;
+    const shot: [string, OptionShotSpec][] = [];
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      options: () => openSet,
+      shootOption: (id, spec) => (shot.push([id, spec]), shoot(id, spec)),
+      publish: async (o) => ((seen = o), ok),
+    });
+    const res = await share({ title: "Ledgerly invoices", frames, ...body });
+    return { body: shareSnapshotPublishCommand.response.parse(await res.json()), seen: seen!, shot };
+  }
+
+  it("shoots each option of the open set at the first frame's route and size; a failed shot is left out and counted", async () => {
+    const { body, seen, shot } = await publishWith({}, async (id) => {
+      if (id === "dense-b") throw new Error("404");
+      return png(id === "dense-a" ? 1 : 3);
+    });
+    expect(shot).toEqual(openSet.map((o) => [o.id, { route: "/invoices", width: 1280, height: 800 }]));
+    expect(seen.options).toEqual([
+      { id: "dense-a", name: "Option A · Denser rows", png: png(1), width: 1280, height: 800 },
+      { id: "dense-c", name: "Option C", png: png(3), width: 1280, height: 800 },
+    ]);
+    expect(body).toMatchObject({ ok: true, options: 2, optionsLeftOut: 1 });
+  });
+
+  it("options: false leaves them out and shoots nothing", async () => {
+    const { body, seen, shot } = await publishWith({ options: false }, async () => png(1));
+    expect(shot).toEqual([]);
+    expect(seen.options).toBeUndefined();
+    expect(body.ok && body.options).toBeUndefined();
+  });
+
+  it("no option set open: nothing is shot", async () => {
+    acknowledge();
+    let seen: PublishSnapshotOptions | undefined;
+    let shots = 0;
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      options: () => [],
+      shootOption: async () => (shots++, png(1)),
+      publish: async (o) => ((seen = o), ok),
+    });
+    const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "T", frames })).json());
+    expect(body.ok).toBe(true);
+    expect(shots).toBe(0);
+    expect(seen!.options).toBeUndefined();
+  });
+
+  it("optionShotSpec keeps the shot inside what the shot endpoint takes", () => {
+    expect(optionShotSpec({ route: "/x", width: 390, height: 844 })).toEqual({ route: "/x", width: 390, height: 844 });
+    expect(optionShotSpec({ route: "/x", width: 1, height: 9000 })).toEqual({ route: "/x", width: 100, height: 4000 });
+    expect(optionShotSpec({ route: "/" })).toEqual({ route: "/", width: 1280, height: 800 });
+  });
+
+  it("end to end with core: the option pictures land on inspa-pages next to the app", { timeout: 60_000 }, async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
+      }).trim();
+    const bare = path.join(tmp("inspa-share-remote-"), "ledgerly.git");
+    git(root, "init", "-q", "-b", "main");
+    writeFileSync(path.join(root, "README.md"), "ledgerly\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
+    git(root, "init", "-q", "--bare", bare);
+    git(root, "remote", "add", "origin", bare);
+    const build = async (outDir: string) => {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(path.join(outDir, "index.html"), "<!doctype html><html><head></head><body></body></html>");
+    };
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      options: () => openSet.slice(0, 2),
+      shootOption: async (id) => png(id.length),
+      publish: (o) => publishSnapshot({ ...o, build, env: new Map() }),
+    });
+    const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "T", frames, publicAcknowledged: true })).json());
+    if (!body.ok) throw new Error(body.message);
+    const files = git(bare, "ls-tree", "-r", "--name-only", "inspa-pages").split("\n");
+    expect(files).toEqual(expect.arrayContaining([`s/${body.id}/options/dense-a.png`, `s/${body.id}/options/dense-b.png`]));
+    const viewer = git(bare, "show", `inspa-pages:s/${body.id}/index.html`);
+    expect(viewer).toContain('<img src="options/dense-a.png"');
+    expect(viewer).toContain("Option A · Denser rows");
+  });
+});
+
+describe("turning Pages on after the first snapshot (#445)", () => {
+  const token = ["test", "token", "value"].join("-");
+  /** What core answers when Pages was off: pushed to inspa-pages, no link yet, the admin's steps. */
+  const pushedWithPagesOff = async (o: PublishSnapshotOptions): Promise<PublishSnapshotResult> => ({
+    ok: true,
+    id: "abcdabcdabcdabcdabcd",
+    url: null,
+    files: 4,
+    bytes: 10,
+    ms: 5,
+    commit: "c0ffee",
+    branch: "inspa-pages",
+    pruned: [],
+    siteBytes: 10,
+    ...(o.support && !o.support.ok
+      ? { pagesSetup: { message: "turn it on", steps: o.support.steps ?? [], url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/" } }
+      : {}),
+  });
+
+  it("signed in: inspa turns Pages on for inspa-pages and the reply has the link", async () => {
+    acknowledge();
+    const posts: [string, unknown][] = [];
+    const post: GitHubPost = async (p, b) => (posts.push([p, b]), { status: 201, body: { html_url: "https://acme.github.io/ledgerly/" } });
+    await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null), post, token: () => token, publish: pushedWithPagesOff });
+    const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    if (!body.ok) throw new Error(body.message);
+    expect(body.url).toBe("https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/");
+    expect(body.pagesSetup).toBeUndefined();
+    expect(posts).toEqual([["/repos/acme/ledgerly/pages", { build_type: "legacy", source: { branch: "inspa-pages", path: "/" } }]]);
+  });
+
+  it("GitHub says no (not an admin, a plan that can't serve it): the reply keeps the admin's steps", async () => {
+    acknowledge();
+    for (const status of [403, 422]) {
+      const post: GitHubPost = async () => ({ status, body: { message: "Resource not accessible by integration" } });
+      await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null), post, token: () => token, publish: pushedWithPagesOff });
+      const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+      if (!body.ok) throw new Error(body.message);
+      expect(body.url).toBeNull();
+      expect(body.pagesSetup?.steps[1]).toContain("https://github.com/acme/ledgerly/settings/pages");
+      await server?.close();
+      server = undefined;
+    }
+  });
+
+  it("never asks without a sign-in, when Pages is already on, or when nothing was pushed", async () => {
+    acknowledge();
+    const posts: string[] = [];
+    const post: GitHubPost = async (p) => (posts.push(p), { status: 201, body: {} });
+    // No sign-in: the steps, nothing posted.
+    await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null), post, publish: pushedWithPagesOff });
+    let body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    expect(body).toMatchObject({ ok: true, url: null, pagesSetup: { message: "turn it on" } });
+    await server?.close();
+    // Pages already serves inspa-pages: nothing to turn on.
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      post,
+      token: () => token,
+      publish: async (o) => ({ ...(await pushedWithPagesOff(o)), url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/" }),
+    });
+    body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    expect(body).toMatchObject({ ok: true, url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/" });
+    await server?.close();
+    // The scan blocked it: nothing was pushed, so Pages is left alone.
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(null),
+      post,
+      token: () => token,
+      publish: async () => ({ ok: false, reason: "scan", findings: [], message: "blocked" }),
+    });
+    body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "Ledgerly", frames })).json());
+    expect(body).toMatchObject({ ok: false, reason: "scan" });
+    expect(posts).toEqual([]);
+  });
+});
+
+describe("createGithubPost", () => {
+  it("posts JSON with the token, never follows a redirect, and sends nothing without a token", async () => {
+    const env = { INSPA_CONFIG_DIR: tmp("inspa-share-config-") };
+    const token = ["test", "token", "value"].join("-");
+    const seen: [string, RequestInit][] = [];
+    const doFetch = (async (u: string, init: RequestInit) => (
+      seen.push([u, init]), new Response(JSON.stringify({ html_url: "x" }), { status: 201 })
+    )) as unknown as typeof fetch;
+    const res = await createGithubPost(() => token, env, doFetch)("/repos/acme/ledgerly/pages", { a: 1 });
+    expect(res).toEqual({ status: 201, body: { html_url: "x" } });
+    expect(seen).toHaveLength(1);
+    const [u, init] = seen[0]!;
+    expect(u).toMatch(/\/repos\/acme\/ledgerly\/pages$/);
+    expect(init).toMatchObject({ method: "POST", redirect: "error", body: '{"a":1}' });
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${token}`);
+    expect(await createGithubPost(() => null, env, doFetch)("/x", {})).toEqual({ status: 401, body: null });
+    expect(seen).toHaveLength(1);
   });
 });
 

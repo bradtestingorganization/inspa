@@ -1,40 +1,132 @@
 /*
  * inspa surfaces (#462, #313): the v2 editor's transient surfaces, from the master doc's project/editor2.css ("banners,
- * toasts, menus") and Canvas screens › E12 Surfaces. Part 1 is the popover (SF-2) and the banners (SF-6); the menu
- * (SF-3) stays in menu.css, the sheet and scrim (SF-1) in islands.css. Toast, tooltip, confirm, drop and the share-link
- * popover (FR-17) follow on #462.
+ * toasts, menus"), project/inspa.css (i-toast, i-tip, i-dialog) and Canvas screens › E12 Surfaces and E15 Trust (FR-17).
+ * The menu (SF-3, with its type-to-filter field) stays in menu.css, the sheet in three sizes and the scrim (SF-1) in
+ * islands.css. The React wrappers in packages/ui/src/kit put these classes on their popups in a later slice of #462.
  *
  *   .v-pop           a popover (SF-2): 12 px radius, 14 px padding, sh-3, a 10 px column, 12.5 / 18 px ink-2 on the
  *                    floating ground. Anchored 8 px from what opened it (the wrapper's side offset); closes on Esc, an
  *                    outside click or when its anchor scrolls away.
  *     .t               its title: 13 px semibold ink
+ *   .v-pop--share    the share-link popover (FR-17), 340 px: the title, the three link kinds, the Pages notice, the copy row
+ *     .v-kinds         the kinds, a radio group; each .v-kind is a row (a <button role="radio">): .n the name (Live,
+ *                      Snapshot, Private), .c its cost on the right (Free, Cloud) and .d what it is, under them.
+ *                      [aria-checked="true"] (or .v-kind--on) is the chosen one: sel-soft with a sel hairline.
+ *     .v-notice        the one-time notice (a Pages site is public): warn text on the warn soft fill
+ *     .v-copy          the link in mono (.u, an <input readonly> or a span) and the Copy button (ink, the primary)
+ *   Share (SH-16, #676), the whole popover E07 draws, on the same .v-pop--share (no second popover). In order:
+ *     .t               "Share Ledgerly"
+ *     .v-invite        the invite field: a .v-f (@inspa/kit/inspector.css) with an <input type="email"> ("Add people
+ *                      by email") and a button.u Invite (ink). Focused: the .v-f's paper and focus ring. Invalid
+ *                      ([data-invalid] or .v-invite--invalid): a danger inset and .v-invite-msg under it in danger
+ *                      ("Enter an email address"). Sending ([data-sending] or aria-busy="true"): muted text and .u reads
+ *                      "Sending…", no press.
+ *     .v-people        the people: each a .v-li.v-person (28 px): a 22 px .v-av in the person's colour (data-person),
+ *                      .n the name, then button.r the role (ink-2, a chevron) that opens the role picker
+ *                      (aria-haspopup="menu", aria-expanded). .v-person--host: the host's own row, .r a plain
+ *                      <span> "Host" in muted: it can't be changed.
+ *     .v-sep           (@inspa/kit/menu.css) between groups
+ *     .v-kinds         the three links, the FR-17 kind rows above: a .v-kind with no .d is a 28 px row (Live link
+ *                      .c free; Snapshot link .c GitHub Pages · free; Private link .c the .v-cloud tag and
+ *                      .v-free "2 of 3 free"). .v-kind--cloud marks a Cloud-only row.
+ *     .v-li rows       Session rules (.r "approve guest runs"), Export (.r "zip · Shopify · Webflow"; HTML/CSS
+ *                      projects only, the editor leaves it out otherwise).
+ *     .v-upsell        "Private links are Cloud. Sign in or upgrade": shown only with no Cloud.
+ *   The Cloud tag:   .v-cloud an 18 px tag "Cloud" on the fill in ink-2 (paper on a chosen kind row).
+ *   Cloud states:    data-cloud on the popover, set by the editor: "none" (Cloud rows show the tag, a muted name, take
+ *                    no hover or press, and .v-upsell shows; .v-free hides), "free" (.v-free counts show), "paid" (no
+ *                    counts, no upsell). Inviting people is Cloud (Decisions, Multiplayer): with no Cloud the editor
+ *                    renders the invite <input disabled> with a .v-cloud tag in place of the Invite button, and only
+ *                    the host's row.
+ *   Session rules:   the popover swaps its body for the rules view (the editor's state; same popover, no new one):
+ *                    button.v-back "‹ Session rules", then .v-rules: a .v-f.v-f--toggle (inspector.css) "Approve each
+ *                    guest run" with the kit Switch (.v-tg role="switch" aria-checked="true": on by default), and
+ *                    .v-rules-note, the fixed muted line "Guest runs always run in a sandbox: edit tools only". There is
+ *                    no switch for the sandbox (P0-4: it can't be turned off).
+ *   .v-menu--roles   the role picker (PP-10), a 280 px .v-menu opened from a person's role: one row per role
+ *                    (role="menuitemradio", aria-checked on the current one, which takes the fill and semibold):
+ *                    .n the role, .r its seat, .d one line of what it can do, from E13's PP-10 table:
+ *                      Editor        $16 seat     edits and prompts, sandboxed on the host
+ *                      Contributor   $5 seat      prompts, the host approves each run
+ *                      Reviewer      free         comments and @agent proposals
+ *                      Viewer        free         sees and follows
+ *                    then a .v-sep and .v-li--danger Remove. Host is never in the picker.
+ *   .v-role          a role chip: 16 px, 11 px medium ink-2 on the fill. After a name in the presence hover
+ *                    (.v-avcard, shell.css), a Share row or a thread reply (PP-6) where the role helps.
+ *
+ * Roles are display copy here, never the authority: who may do what is enforced by the editor and the engine (#637).
+ * Controls a role can't use (PP-10: Pick an option for Contributor, Reviewer and Viewer; Send to dev for everyone but
+ * Host and Editor) keep their place and take aria-disabled="true" (not :disabled, so hover still reaches the
+ * tooltip): the kit's existing disabled treatment dims them to 0.45 (.v-act in options.css, .v-tb--primary in
+ * shell.css goes to the fill and muted). The tooltip (.v-tip) says why, as a reason, not an error: "Reviewers can
+ * comment and vote", "Contributors can prompt, comment and vote", "Only the host and editors send to dev". A Viewer
+ * sees no composer at all (composer.css). No new class: the editor sets the attribute and the tooltip.
+ *
  *   .v-banner        a banner (SF-6): what is true right now, top centre between the islands. A 34 px pill, 12 px
  *                    semibold, sh-2; its buttons are 24 px pills (<button> children; .p the primary one).
  *     .v-banner--live    following someone: the live green ground
  *     .v-banner--err     the build is broken: danger text and a 1.5 px danger ring on paper
  *     .v-banner--quiet   reconnecting, viewing history: ink-2 on paper
+ *   .v-toasts        where toasts stack (SF-4): a column, newest last, 8 px apart; only the newest three show
+ *   .v-toast         a toast: 38 px, 8 px radius, 13 px on-ink on ink, sh-2; one 24 px action (a <button>: Undo).
+ *                    Past tense, no full stop; 5 s, paused on hover (the wrapper's timer). .v-toast--paper the paper one
+ *                    (on the floating ground); .dot the --live dot of a teammate, before the message.
+ *   .v-tip           a tooltip (SF-5): 26 px, 5 px radius, 12 px on-ink on ink; its name, then the key as a <kbd>
+ *   .v-confirm       a confirm dialog (SF-7): 420 px, 20 px padding, 12 px radius, sh-3, a 12 px column on the floating
+ *                    ground: .t the question (15 px semibold ink), a <p> the consequence (13 / 18 ink-2), .a the buttons
+ *                    on the right: 30 px <button>s, .danger the destructive verb (never "OK"), .p a primary one
+ *   .v-drop          the drop overlay (SF-8): a 2 px sel ring on sel-soft, a 20 px plus, "Drop on InvoiceTable" in
+ *                    12.5 px semibold sel-text, and .d what the drop does, in medium
  *
  * Markup:
  *   <div class="v-pop" role="dialog" aria-labelledby="p-t"><b class="t" id="p-t">Share link</b> ...</div>
  *   <div class="v-banner v-banner--live" role="status">Following Maya<button type="button">Stop · Esc</button></div>
+ *   <div class="v-toasts"><div class="v-toast" role="status">Option B picked<button type="button">Undo</button></div></div>
+ *   <div class="v-tip" role="tooltip">Interact<kbd>I</kbd></div>
+ *   <div class="v-confirm" role="alertdialog" aria-labelledby="c-t"><b class="t" id="c-t">Reset invoices-polish to
+ *     main?</b><p>12 steps ... stay in History for 30 days.</p><div class="a"><button type="button">Cancel</button>
+ *     <button type="button" class="danger">Reset</button></div></div>
+ *   <div class="v-pop v-pop--share" role="dialog"><b class="t">Share Invoices</b><div class="v-kinds" role="radiogroup">
+ *     <button class="v-kind" role="radio" aria-checked="true"><span class="n">Live</span><span class="c">Free</span>
+ *     <span class="d">The running frame ...</span></button> ...</div><p class="v-notice">...</p>
+ *     <div class="v-copy"><input class="u" readonly value="..."><button type="button">Copy link</button></div></div>
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css; .e-dark from @inspa/kit/tokens-dark.css): load them
  * first.
  *
- * Deviations from editor2.css, deliberate (#462):
- *  - The popover's ground is --float, not --paper (as .v-menu, #418, #367): the same in light, one step lighter in dark.
+ * Deviations from the doc, deliberate (#462):
+ *  - Popover, confirm and the paper toast stand on --float, not --paper (as .v-menu, #418, #367): the same in light,
+ *    one step lighter in dark.
  *  - The live banner: editor2.css puts white on --live, which is 3.4:1 in light. It takes --live-text (the live green
- *    darkened to text strength, #219) as its ground and --on-ink as its text: 5.9:1 in light, and in dark --live-text
+ *    darkened to text strength, #219) as its ground and --on-ink as its text: 5.6:1 in light, and in dark --live-text
  *    is the lifted green, under dark ink. Its buttons tint the ground with --ink (14%, 22% on hover, 30% pressed), which
  *    deepens the green in light and lifts it in dark, so the label only gains contrast (the doc's white at 18% reads
  *    4.0:1).
- *  - Buttons: editor2.css styles its .i-btn, which the kit does not ship; the banner draws its own 24 px buttons.
+ *  - Buttons: the doc styles its .i-btn, which the kit does not ship; banners, toasts, the confirm and the copy row draw
+ *    their own (<button> children) with the kit's hover and press: a fill steps to --fill-hover and --fill-on, ink to
+ *    --ink-2 and --muted. A destructive button keeps its danger text on those fills (as the kit's danger button does):
+ *    a deeper red tint would fall under 4.5:1. The doc's white at 12% (toast action) and 14% (tooltip key) is --on-ink
+ *    at the same share, so in dark, where ink and on-ink swap, the tint still goes the right way.
+ *  - The drop overlay stands on sel-soft over --paper, not a bare tint: it is drawn over the user's app, which stays
+ *    white in dark, where the lifted --sel-text would not read.
+ *  - The Cloud tag (#676): E07 draws .d-tag--cloud in sel-soft and sel-text; the kit's is on the fill in ink-2, because
+ *    blue only ever means selected (Decisions, Look and brand), and a blue tag on a chosen (sel-soft) kind row vanishes.
+ *  - Share people and link rows (#676): the doc's .r is muted mono; here a role and a cost are ink-2, since the role is
+ *    a button on the hover fill, where muted falls under 4.5:1 in dark.
+ *  - The share link's kinds: the doc lists them as a table; in a 340 px popover each kind is a row, its description in
+ *    ink-2 (muted falls under 4.5:1 on the pressed fill).
  *
  * States: a button's hover and press change the fill in the same frame (never animated); keyboard focus is the kit's
- * focus ring. Motion (docs/polish.md, "Menus, popovers"): a popover scales .97 to 1 and fades from its trigger's corner
- * in 80 ms (--dur-1) ease-out, and leaves on the exit curve in the same 80 ms; Base UI sets [data-starting-style],
- * [data-ending-style] and --transform-origin on its Popup. Only transform and opacity move, and only inside
- * prefers-reduced-motion: no-preference. Banners appear and go at once.
+ * focus ring (inset on the share rows). Motion (docs/polish.md): a popover scales .97 to 1 and fades from its trigger's
+ * corner in 80 ms (--dur-1) ease-out and leaves on the exit curve in the same 80 ms ("Menus, popovers"; polish.md's 60 ms
+ * exit has no token, --dur-1 is the nearest, as menu.css); the role picker is a .v-menu and moves the same way; Base UI sets
+ * [data-starting-style], [data-ending-style] and --transform-origin on its Popup. A toast rises 12 px and fades in
+ * 220 ms (--dur-3) ease-out ("Toasts") and leaves in 140 ms (--dur-2) on the exit curve. A tooltip fades in 80 ms after
+ * its 500 ms delay (the wrapper's TooltipProvider); along a toolbar Base UI marks the next one [data-instant] and it
+ * shows at once. A confirm rises 8 px and fades in 220 ms and closes in 140 ms ("Dialogs"; its backdrop is islands.css's
+ * .e-scrim, which fades with it). Esc is never delayed: a closing surface takes no input while it fades. Only transform
+ * and opacity move, and only inside prefers-reduced-motion: no-preference: reduced motion shows and hides at once.
+ * Banners and the drop overlay appear and go at once (they answer what is true now, or the pointer).
  */
 
 /* Popover (SF-2) */
@@ -53,6 +145,193 @@
 }
 .v-pop .t { color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
 .v-pop:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
+
+/* Share link (FR-17), on the popover */
+.v-pop--share { width: 340px; }
+.v-kinds { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; }
+.v-kind {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--r-3);
+  background: transparent;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  text-align: left;
+  cursor: default;
+  outline: none;
+}
+.v-kind .n { color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.v-kind .c { display: inline-flex; align-items: center; gap: 6px; font: var(--fw-medium) var(--fs-label) / var(--lh-label) var(--mono); }
+.v-kind .d { grid-column: 1 / -1; }
+.v-kind:hover { background: var(--fill-hover); }
+.v-kind:active { background: var(--fill-on); }
+.v-kind:is([aria-checked="true"], .v-kind--on) { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.v-kind:focus-visible { box-shadow: var(--focus-ring-inset); }
+.v-kind:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+.v-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-2);
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-notice b { font-weight: var(--fw-semibold); }
+.v-copy { display: flex; gap: 6px; }
+.v-copy .u {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-label) / var(--control) var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  outline: none;
+}
+.v-copy .u:focus-visible { box-shadow: var(--focus-ring); }
+
+/* Share (SH-16, E07): people and roles, the links, session rules, export, on the same 340 px popover. */
+/* Rows line up with the link kinds (.v-kinds): 6 px out into the padding, text 2 px in from the title. */
+.v-pop--share .v-li { margin: 0 -6px; }
+.v-pop--share .v-li .r { color: var(--ink-2); }
+.v-pop--share .v-sep { margin: 0; }
+/* Invite: a .v-f (inspector.css) holding the email <input>; .u the Invite action or "Sending…". */
+.v-invite { display: flex; flex-direction: column; gap: 4px; }
+.v-invite .v-f { height: var(--control); }
+.v-invite .v-f > input::placeholder { color: var(--muted); opacity: 1; }
+.v-invite .v-f > button.u {
+  height: var(--control-sm);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-small) / 1 var(--sans);
+  cursor: default;
+  outline: none;
+}
+.v-invite .v-f > button.u:hover { background: var(--ink-2); }
+.v-invite .v-f > button.u:active { background: var(--muted); }
+.v-invite .v-f > button.u:focus-visible { box-shadow: var(--focus-ring); }
+.v-invite-msg { margin: 0; color: var(--danger); font-size: var(--fs-label); line-height: var(--lh-label); }
+.v-invite:not(:is([data-invalid], .v-invite--invalid)) .v-invite-msg { display: none; }
+.v-invite:is([data-invalid], .v-invite--invalid) .v-f { background: var(--paper); box-shadow: inset 0 0 0 1px var(--danger); }
+.v-invite:is([data-invalid], .v-invite--invalid) .v-f:focus-within { box-shadow: inset 0 0 0 1px var(--danger), var(--focus-ring); }
+.v-invite:is([data-sending], [aria-busy="true"]) .v-f { color: var(--muted); }
+.v-invite:is([data-sending], [aria-busy="true"]) .v-f > button.u { background: transparent; color: var(--ink-2); font-weight: var(--fw-medium); pointer-events: none; }
+/* People: a 28 px .v-li per person, a 22 px avatar, the name, the role on the right (a button that opens the picker). */
+.v-people { display: flex; flex-direction: column; gap: 4px; }
+.v-person .v-av { width: 22px; height: 22px; padding: 0; font-size: 9px; box-shadow: none; }
+.v-person .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v-person > button.r {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--control-sm);
+  margin-right: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: default;
+  outline: none;
+}
+.v-person > button.r svg { width: 12px; height: 12px; }
+.v-person > button.r:hover,
+.v-person > button.r[aria-expanded="true"] { background: var(--fill-hover); }
+.v-person > button.r:active { background: var(--fill-on); }
+.v-person > button.r:focus-visible { box-shadow: var(--focus-ring); }
+/* The host's own row: Host, not a button, never changed. */
+.v-pop--share .v-person--host > .r { color: var(--muted); }
+/* A link kind with no description is a 28 px row: Live link, Snapshot link, Private link in the main view. */
+.v-kind:not(:has(> .d)) { align-items: center; height: var(--row); padding: 0 8px; row-gap: 0; }
+.v-kind:not(:has(> .d)) .n { font-size: var(--fs-small); font-weight: var(--fw-regular); }
+/* The Cloud tag: on every Cloud-only row. Fill and ink-2, not the doc's blue: blue only ever means selected. */
+.v-cloud {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+}
+.v-kind:is([aria-checked="true"], .v-kind--on) .v-cloud { background: var(--paper); }
+/* The three Cloud states, set by the editor on the popover: data-cloud="none" | "free" | "paid".
+   .v-free the Free counts ("2 of 3 free"): only on Free. .v-upsell the "Sign in or upgrade" line: only with no Cloud. */
+.v-pop--share:not([data-cloud="free"]) .v-free { display: none; }
+.v-pop--share:not([data-cloud="none"]) .v-upsell { display: none; }
+.v-upsell { margin: 0; color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); }
+.v-upsell :is(a, button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
+/* With no Cloud, a Cloud row is there but not live: muted name, no press; it keeps its tag. */
+.v-pop--share[data-cloud="none"] .v-kind--cloud { pointer-events: none; }
+.v-pop--share[data-cloud="none"] .v-kind--cloud .n { color: var(--muted); }
+/* Session rules view: a back header, the Approve switch (a .v-f--toggle with the kit Switch, .v-tg), the fixed note. */
+.v-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-sm);
+  margin: -4px 0 0 -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  font: var(--fw-semibold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+  outline: none;
+}
+.v-back svg { width: 14px; height: 14px; }
+.v-back:hover { background: var(--fill-hover); }
+.v-back:active { background: var(--fill-on); }
+.v-back:focus-visible { box-shadow: var(--focus-ring); }
+.v-rules { display: flex; flex-direction: column; gap: 8px; }
+.v-rules .v-f--toggle { height: var(--row); }
+.v-rules-note { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
+
+/* Role picker (SH-16, PP-10): a .v-menu whose rows carry the role, its seat on the right and one line of what it can do. */
+.v-menu--roles { width: 280px; }
+.v-menu--roles .v-li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; row-gap: 1px; height: auto; min-height: 40px; padding: 5px 8px; white-space: normal; }
+.v-menu--roles .v-li .r { margin-left: 0; color: var(--ink-2); }
+.v-menu--roles .v-li .d { grid-column: 1 / -1; color: var(--ink-2); font-size: var(--fs-label); line-height: var(--lh-label); }
+.v-menu--roles .v-li:is([aria-checked="true"], .v-li--on) { background: var(--fill); font-weight: var(--fw-semibold); }
+.v-menu--roles .v-li:is([aria-checked="true"], .v-li--on) .d { font-weight: var(--fw-regular); }
+/* Remove: one line, under a .v-sep, in danger. */
+.v-menu--roles .v-li--danger { display: flex; min-height: 0; height: var(--row); padding: 0 8px; color: var(--danger); }
+
+/* Role chip (PP-10): a small muted label after a name, in the presence hover, Share rows and thread replies. */
+.v-role {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-medium) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+  vertical-align: 1px;
+}
 
 /* Banners (SF-6) */
 .v-banner {
@@ -88,6 +367,9 @@
 .v-banner > button:hover { background: var(--fill-hover); }
 .v-banner > button:active { background: var(--fill-on); }
 .v-banner > button.p { background: var(--ink); color: var(--on-ink); }
+/* After .p, which ties :hover and :active on specificity: the primary steps too (QA on #481). */
+.v-banner > button.p:hover { background: var(--ink-2); }
+.v-banner > button.p:active { background: var(--muted); }
 .v-banner > button:focus-visible { box-shadow: var(--focus-ring); }
 .v-banner > button:disabled { opacity: 0.45; pointer-events: none; }
 
@@ -98,7 +380,158 @@
 .v-banner--err { background: var(--paper); color: var(--danger); box-shadow: var(--sh-2), inset 0 0 0 1.5px var(--danger); }
 .v-banner--quiet { background: var(--paper); color: var(--ink-2); }
 
+/* Toasts (SF-4) */
+.v-toasts { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* Three at most: the newest three show, older ones wait. */
+.v-toasts > .v-toast:nth-last-child(n + 4) { display: none; }
+.v-toast {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px 0 14px;
+  border-radius: var(--r-3);
+  background: var(--ink);
+  box-shadow: var(--sh-2);
+  color: var(--on-ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  white-space: nowrap;
+}
+.v-toast:not(:has(> button)) { padding-right: 14px; }
+.v-toast .dot { flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--live); }
+.v-toast--paper { background: var(--float); color: var(--ink); }
+
+/* Tooltip (SF-5) */
+.v-tip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-2);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-regular) var(--fs-small) / 1 var(--sans);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.v-tip kbd {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--on-ink) 14%, transparent);
+  color: var(--on-ink);
+  font: var(--fw-medium) var(--fs-label) / 1 var(--mono);
+}
+
+/* Confirm (SF-7) */
+.v-confirm {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  padding: 20px;
+  border-radius: var(--r-4);
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+}
+.v-confirm .t { color: var(--ink); font-size: 15px; line-height: 20px; font-weight: var(--fw-semibold); }
+.v-confirm p { margin: 0; }
+.v-confirm .a { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Buttons of the toast, the confirm and the copy row: 30 px, the kit's fills, hover and press in the same frame. */
+.v-toast > button,
+.v-confirm .a > button,
+.v-copy > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: var(--control);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-medium) var(--fs-ui) / 1 var(--sans);
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+}
+.v-toast > button:hover,
+.v-confirm .a > button:hover { background: var(--fill-hover); }
+.v-toast > button:active,
+.v-confirm .a > button:active { background: var(--fill-on); }
+/* The primary: ink, stepping to ink-2 and muted. The copy button is always the primary. */
+.v-confirm .a > button.p,
+.v-copy > button { background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
+.v-confirm .a > button.p:hover,
+.v-copy > button:hover { background: var(--ink-2); }
+.v-confirm .a > button.p:active,
+.v-copy > button:active { background: var(--muted); }
+/* The destructive verb: danger text on its soft fill, then on the kit's hover and press fills. */
+.v-confirm .a > button.danger { background: var(--danger-soft); color: var(--danger); font-weight: var(--fw-semibold); }
+.v-confirm .a > button.danger:hover { background: var(--fill-hover); }
+.v-confirm .a > button.danger:active { background: var(--fill-on); }
+/* A toast's action is small and tints the toast it sits on. */
+.v-toast > button { height: var(--control-sm); padding: 0 8px; font-size: var(--fs-small); background: color-mix(in srgb, var(--on-ink) 12%, transparent); color: var(--on-ink); }
+.v-toast > button:hover { background: color-mix(in srgb, var(--on-ink) 18%, transparent); }
+.v-toast > button:active { background: color-mix(in srgb, var(--on-ink) 24%, transparent); }
+.v-toast--paper > button { background: var(--fill); color: var(--ink); }
+.v-toast--paper > button:hover { background: var(--fill-hover); }
+.v-toast--paper > button:active { background: var(--fill-on); }
+.v-toast > button:focus-visible,
+.v-confirm .a > button:focus-visible,
+.v-copy > button:focus-visible { box-shadow: var(--focus-ring); }
+.v-toast > button:disabled,
+.v-confirm .a > button:disabled,
+.v-copy > button:disabled { opacity: 0.45; pointer-events: none; }
+
+/* Drop (SF-8) */
+.v-drop {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 10px;
+  background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper);
+  box-shadow: inset 0 0 0 2px var(--sel);
+  color: var(--sel-text);
+  font: var(--fw-semibold) 12.5px / var(--lh-ui) var(--sans);
+  text-align: center;
+  pointer-events: none;
+}
+.v-drop svg { flex: none; width: 20px; height: 20px; }
+.v-drop .d { font-weight: var(--fw-medium); }
+
+/* Entering and leaving poses: Base UI sets the attributes on its popups; a wrapper sets them on a toast. */
+.v-toast:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: translateY(12px); }
+.v-tip:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+.v-confirm:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: translateY(8px); }
+/* Esc is never delayed: a closing surface takes no input while it fades. */
+:is(.v-pop, .v-toast, .v-tip, .v-confirm)[data-ending-style] { pointer-events: none; }
+
 @media (prefers-reduced-motion: no-preference) {
   .v-pop { transition: transform var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out); }
   .v-pop[data-ending-style] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit); }
+  .v-toast { transition: transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out); }
+  .v-toast[data-ending-style] { transition: transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit); }
+  .v-tip { transition: opacity var(--dur-1) var(--ease-out); }
+  .v-tip[data-ending-style] { transition: opacity var(--dur-1) var(--ease-exit); }
+  .v-tip[data-instant] { transition: none; }
+  .v-confirm { transition: transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out); }
+  .v-confirm[data-ending-style] { transition: transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit); }
 }

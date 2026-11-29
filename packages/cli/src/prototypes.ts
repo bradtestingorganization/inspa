@@ -26,31 +26,62 @@
  * rule as the plugin's `listPrototypes`.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  assertInDesignerScope,
   blankDraftStyling,
   checkDraftImports,
+  checkpoint,
+  componentCatalog,
+  DRAFT_ARRANGEMENT_FILE,
   DRAFT_FIRST_TAKE,
   draftDir,
   DraftShotQueue,
   DRAFTS_PATH,
+  draftBy,
+  DraftTakeError,
+  draftTakes,
   formatDraftImportFinding,
+  gitUserName,
+  handEditedFiles,
+  historyStep,
   isDraftName,
+  isEditRunning,
+  isTakeLetter,
+  loadConfig,
+  MAX_TAKES,
+  nextTakeLetters,
+  OutOfScopeError,
+  pickTake,
   playwrightScreenshotter,
+  prototypeHref,
+  readBlankArrangement,
+  recordDraftAsked,
   screenDraftFile,
   screenDraftSlugs,
   sketchDraft,
   SketchDraftError,
+  takeFile,
+  WIREFRAME_KIT_CSS,
+  WIREFRAME_KIT_IMPORT,
+  writeBlankDraft,
   type BlankDraftStyling,
+  type DraftPickReasons,
   type DraftImportFinding,
+  type DraftLayout,
   type DraftLayoutNode,
+  type DraftOffToken,
   type DraftPlacement,
+  type IntentRecord,
   type Screenshotter,
   type SketchDraft,
   type SketchLibraryComponent,
   type SketchMark,
 } from "@inspa/core";
+import type { EditApiOptions } from "./edit-api.js";
+import { editState, readBody, sendJson } from "./edit-routes/shared.js";
 import { starterFiles } from "./launcher/starter.js";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
@@ -103,22 +134,65 @@ const PROTOTYPE_TAKE = DRAFT_FIRST_TAKE.replace(/\.tsx$/, "");
 const prototypeShots = new DraftShotQueue();
 
 /**
- * After a prototype's take is written or picked: shoot it to `inspa/drafts/<slug>/shots/A.png`
- * (#305) from its hidden route on the running app, `appUrl` + `/__inspa/proto/<slug>`, in the
+ * After a prototype's takes (`letters`, default A) are written or picked: shoot each to
+ * `inspa/drafts/<slug>/shots/<L>.png` (#305) from its hidden route on the running app, `appUrl` +
+ * `/__inspa/proto/<slug>` for A, `?take=<L>` for the others (#138), in the
  * background. Returns at once; without a screenshot browser the shot is skipped quietly and
  * stays stale. Returns the queue so a caller (or a test) can wait for it.
  */
-export function queuePrototypeShot(root: string, slug: string, appUrl: string, screenshot: Screenshotter = playwrightScreenshotter): DraftShotQueue {
+export function queuePrototypeShot(
+  root: string,
+  slug: string,
+  appUrl: string,
+  screenshot: Screenshotter = playwrightScreenshotter,
+  letters: readonly string[] = [PROTOTYPE_TAKE],
+): DraftShotQueue {
   if (!isPrototypeSlug(slug)) return prototypeShots;
   const base = appUrl.replace(/\/+$/, "");
   prototypeShots.enqueue({
     root,
     name: slug,
-    letters: [PROTOTYPE_TAKE],
-    takeUrl: (letter) => (letter === PROTOTYPE_TAKE ? `${base}${prototypeRoute(slug)}` : undefined),
+    letters,
+    // Each take from its own page: A at the plain route, B on at `?take=B` (#138).
+    takeUrl: (letter) => (isTakeLetter(letter) ? `${base}${prototypeTakeRoute(slug, letter)}` : undefined),
     screenshot,
   });
   return prototypeShots;
+}
+
+/** What a + New screen ask said: the typed description, the agent that builds it, the sketch file when Build sent one. */
+export interface PrototypeAsk {
+  prompt: string;
+  /** The agent's name, for `by` (`Maya, with Claude Code`). */
+  agent?: string;
+  /** Root-relative path of the kept sketch (`.inspa/sketches/<slug>.png`), written as a reference. */
+  sketch?: string;
+  /** Who asked; default `git config user.name` in `root`. */
+  by?: string;
+  /** The takes this ask wrote (#138): `["A"]` by default, `["B", "C"]` for ×3 on a one-take draft. */
+  takes?: readonly string[];
+}
+
+/**
+ * + New screen's intent record (#564, master doc › MODE-Drafts › "An intent record"): writes
+ * `inspa/drafts/<slug>/intent.md` with `## Asked` = the typed description, `by`, take A, and the
+ * sketch as a reference. Recording never fails the run: a bad slug, an empty prompt or a write
+ * error is logged and undefined comes back.
+ */
+export function recordPrototypeAsk(root: string, slug: string, ask: PrototypeAsk): IntentRecord | undefined {
+  try {
+    if (!isPrototypeSlug(slug)) throw new Error(`"${slug}" isn't a draft name`);
+    const by = ask.by ?? draftBy({ person: gitUserName(root), ...(ask.agent ? { agent: ask.agent } : {}) });
+    return recordDraftAsked(root, slug, {
+      prompt: ask.prompt,
+      ...(by ? { by } : {}),
+      ...(ask.sketch ? { references: [ask.sketch] } : {}),
+      takes: (ask.takes?.length ? ask.takes : [PROTOTYPE_TAKE]).map((letter) => ({ letter })),
+    });
+  } catch (e) {
+    console.warn(`inspa: could not write ${DRAFTS_PATH}/${slug}/intent.md: ${(e as Error).message}`);
+    return undefined;
+  }
 }
 
 /**
@@ -126,16 +200,20 @@ export function queuePrototypeShot(root: string, slug: string, appUrl: string, s
  * entry's (`done`, `error`, `stopped`, or `running`/undefined if it never finished) and `shots` the
  * edit API's (`EditApiOptions.shots`: the app URL and, in tests, a screenshotter). Only a run that
  * finished (`done`) on a server that takes screenshots queues the take's shot; anything else
- * queues nothing. Returns at once (the queue, when a shot was queued).
+ * queues nothing. With `ask` (#564), the draft's `intent.md` is written from it first
+ * ({@link recordPrototypeAsk}) when the draft folder exists. Returns at once (the queue, when a shot was queued).
  */
 export function afterPrototypeRun(
   root: string,
   slug: string,
   status: string | undefined,
   shots: { url: string; screenshot?: Screenshotter } | undefined,
+  ask?: PrototypeAsk,
 ): DraftShotQueue | undefined {
+  // A finished or stopped run whose take was written keeps its ask (#564); a failed one too, so the draft says what was asked.
+  if (ask && isPrototypeSlug(slug) && existsSync(path.join(root, DRAFTS_PATH, slug))) recordPrototypeAsk(root, slug, ask);
   if (status !== "done" || !shots?.url) return undefined;
-  return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter);
+  return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter, ask?.takes?.length ? ask.takes : [PROTOTYPE_TAKE]);
 }
 
 /**
@@ -171,6 +249,9 @@ export function draftImportWarning(root: string, draft: string): DraftImportWarn
   } catch {
     return undefined;
   }
+  // The wireframe kit ships with inspa: a blank draft with no repo imports its parts and its stylesheet (#639, #649), so
+  // neither is ever an undeclared package.
+  findings = findings.filter((f) => !(f.rule === "draft-imports-outside" && (f.specifier === WIREFRAME_IMPORT || f.specifier === WIREFRAME_KIT_CSS)));
   if (!findings.length) return undefined;
   const outside = findings.some((f) => f.rule === "draft-imports-outside");
   const appImports = findings.some((f) => f.rule === "app-imports-draft");
@@ -185,6 +266,136 @@ export function draftImportWarning(root: string, draft: string): DraftImportWarn
 export function prototypeImportWarning(root: string, slug: string, status: string | undefined): DraftImportWarning | undefined {
   if (status !== "done" || !isPrototypeSlug(slug)) return undefined;
   return draftImportWarning(root, slug);
+}
+
+/**
+ * More takes (#138, master doc › Decisions › "Defaults": one result by default, ×3 a tap away). A new
+ * screen's ask writes one take, `A.tsx`. Asking for ×3 (or "more takes") on a screen draft writes the
+ * next letters beside it in the same folder, from the same ask: on a one-take draft `B.tsx` and
+ * `C.tsx`, so the draft then holds three takes; asked again, `D.tsx` and `E.tsx`. The letters come
+ * from core's one take model (`nextTakeLetters`), so a flow take's `D/` folder or a take still named
+ * in `intent.md` keeps its letter.
+ */
+export const MORE_TAKES = 2;
+
+/** Why a more-takes ask or a pick is refused: no such screen draft, no such take, A to Z all taken, or a bad request. */
+export interface TakeRefusal {
+  ok: false;
+  reason: "not-found" | "no-take" | "full" | "invalid-request";
+  error: string;
+}
+
+/** The plain sentence for a draft whose 26 take letters are all used: no path, no letter list. */
+export const TAKES_FULL_MESSAGE = `This screen already has ${MAX_TAKES} takes, A to Z, the most one draft holds. Pick one, or make a new screen for more.`;
+
+const notAScreen = (slug: unknown): TakeRefusal => ({ ok: false, reason: "not-found", error: `There is no screen called "${String(slug)}".` });
+
+/**
+ * The letters a more-takes ask on screen draft `slug` writes, in order (`["B", "C"]` on a one-take
+ * draft), or the refusal: a slug that is no screen draft (`not-found`), or fewer than `count` letters
+ * free (`full`, {@link TAKES_FULL_MESSAGE}). Reads only: a refused ask writes nothing.
+ */
+export function moreTakeLetters(root: string, slug: string, count: number = MORE_TAKES): string[] | TakeRefusal {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_TAKES) {
+    return { ok: false, reason: "invalid-request", error: `takes must be a whole number from 1 to ${MAX_TAKES}` };
+  }
+  if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
+  try {
+    return nextTakeLetters(root, slug, count);
+  } catch (e) {
+    if (e instanceof DraftTakeError && e.code === "full") return { ok: false, reason: "full", error: TAKES_FULL_MESSAGE };
+    throw e;
+  }
+}
+
+/** `inspa/drafts/<slug>/<letter>.tsx`, root-relative (take `A` is {@link prototypeFile}). Throws on a bad slug or letter. */
+export function prototypeTakeFile(slug: string, letter: string): string {
+  return takeFile(slug, letter);
+}
+
+/** The hidden page take `letter` is served at: A at the plain `/__inspa/proto/<slug>`, any other at `?take=<letter>`. */
+export function prototypeTakeRoute(slug: string, letter: string): string {
+  return letter === PROTOTYPE_TAKE ? prototypeRoute(slug) : `${prototypeRoute(slug)}?take=${encodeURIComponent(letter)}`;
+}
+
+/** The takes of screen draft `slug` (`["A", "B", "C"]`), core's one take model (`draftTakes`); empty for a bad slug. */
+export function prototypeTakes(root: string, slug: string): string[] {
+  return isPrototypeSlug(slug) ? draftTakes(root, slug) : [];
+}
+
+/**
+ * The agent's instructions for another take of the same ask (#138): take A's description and rules
+ * ({@link prototypePrompt}) for this take's own file, told to differ from the takes already there.
+ */
+export function prototypeTakePrompt(file: string, description: string, letter: string, others: readonly string[], sketch?: PrototypeSketch): string {
+  const beside = others.filter((l) => l !== letter);
+  return [
+    prototypePrompt(file, description, sketch),
+    ``,
+    `This is take ${letter} of this screen: another answer to the same ask${beside.length ? `, beside take${beside.length === 1 ? "" : "s"} ${beside.join(", ")} in the same folder` : ""}.`,
+    `- Make it a real alternative (a different layout or emphasis), not a copy. Don't change the other takes' files.`,
+  ].join("\n");
+}
+
+/** Where one `POST /api/prototypes` run writes: the draft, the take's letter and file, its page, and the takes already there. */
+export interface PrototypeTarget {
+  slug: string;
+  take: string;
+  file: string;
+  route: string;
+  /** The draft's takes before this one (empty for a new screen). */
+  others: string[];
+}
+
+/**
+ * Where a `POST /api/prototypes` run writes (#138). With no `moreOf`, a new screen: a free slug for
+ * `name` and its take A (one take by default). With `moreOf` (a screen draft's slug), one more take of
+ * that draft: the next free letter in its folder ({@link moreTakeLetters}), or the refusal. ×3 on a
+ * one-take draft is two of these runs (B, then C). Reads only.
+ */
+export function prototypeTarget(root: string, name: string, moreOf?: string): PrototypeTarget | TakeRefusal {
+  if (moreOf === undefined) {
+    const slug = freePrototypeSlug(root, name);
+    return { slug, take: PROTOTYPE_TAKE, file: prototypeFile(slug), route: prototypeRoute(slug), others: [] };
+  }
+  const letters = moreTakeLetters(root, moreOf, 1);
+  if (!Array.isArray(letters)) return letters;
+  const take = letters[0]!;
+  return { slug: moreOf, take, file: prototypeTakeFile(moreOf, take), route: prototypeTakeRoute(moreOf, take), others: draftTakes(root, moreOf) };
+}
+
+/** Why take `letter` of screen draft `slug` can't be picked (no such screen, a bad letter, no such take on disk), or undefined. Reads only. */
+export function pickTakeRefusal(root: string, slug: unknown, letter: unknown): TakeRefusal | undefined {
+  if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
+  if (!isTakeLetter(letter)) return { ok: false, reason: "invalid-request", error: "take must be one capital letter, A to Z" };
+  const dir = draftDir(root, slug);
+  if (!existsSync(path.join(dir, `${letter}.tsx`)) && !existsSync(path.join(dir, letter))) {
+    return { ok: false, reason: "no-take", error: `This screen has no take ${letter}.` };
+  }
+  return undefined;
+}
+
+/**
+ * Pick take `letter` of screen draft `slug` (#138): core's `pickTake`, so `intent.md` says
+ * `status: picked B`, the other takes are marked `rejected` (with `reasons.rejected` where given),
+ * and every take's file stays in the folder. Returns the root-relative files written and the takes,
+ * or the refusal (no such screen, no such take on disk) with nothing written.
+ */
+export function pickPrototypeTake(
+  root: string,
+  slug: string,
+  letter: string,
+  reasons: DraftPickReasons = {},
+): { ok: true; slug: string; take: string; takes: string[]; files: string[] } | TakeRefusal {
+  const refused = pickTakeRefusal(root, slug, letter);
+  if (refused) return refused;
+  try {
+    pickTake(root, slug, letter, reasons);
+  } catch (e) {
+    if (e instanceof DraftTakeError && e.code === "no-take") return { ok: false, reason: "no-take", error: `This screen has no take ${letter}.` };
+    throw e;
+  }
+  return { ok: true, slug, take: letter, takes: draftTakes(root, slug), files: [`${DRAFTS_PATH}/${slug}/intent.md`] };
 }
 
 /** A short name from the description: its first few words. */
@@ -393,4 +604,330 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+// ---- Blank-canvas drafts: the local API (#227, master doc › PANEL-Actions P0-7) ----
+
+/**
+ * Blank-canvas drafts, part 3 (#227): the editor makes an empty draft and sends it placements; core's
+ * `writeBlankDraft` (#222) writes the code, and the draft is a screen draft like any other (an `A.tsx`, no
+ * proposal sidecar), so `GET /api/prototypes` lists it and the Vite plugin serves it at its hidden route.
+ *
+ *   POST /api/drafts/blank { name? }                → { ok, name, href, file, files, step? }
+ *   PUT  /api/drafts/<name>/arrangement { placements } (or the editor's `{ draft, items }`)
+ *                                                    → { ok, name, file, files, layout, offToken, step? }
+ *   GET  /api/drafts/<name>/arrangement             → { name, placements }
+ *
+ * A placement is core's `DraftPlacement` (`{ id, component, importPath, x, y, width, height, props? }`) or the
+ * editor's item (`{ component, import, props, x, y, w, h }`, `draftLayout` in packages/ui/src/blankDraftModel.ts);
+ * {@link parseBlankPlacements} is the one place that maps them. Each must name a component of the draft's library
+ * ({@link blankDraftLibrary}: the project's own by name and file, or the wireframe kit's from `@inspa/kit/wireframe`
+ * when it has none, #639), with finite numbers; at most {@link MAX_BLANK_PLACEMENTS}.
+ *
+ * Each write is one session step, like + New screen's (the session tracks `inspa/drafts/`; the designer scope
+ * applies), so Undo takes back the last arrangement change; with no session there is no undo point. Bad input is
+ * a 400 with a plain sentence, a name that is not a draft name a 400, an unknown blank draft a 404, a taken name or
+ * a busy server a 409. No reply quotes the request body: messages name a placement by its number, never by its content.
+ */
+/** The prefix of the blank-draft routes, with its slash: nothing is served at `/api/drafts` itself. */
+export const BLANK_DRAFTS_PATH = "/api/drafts/";
+export const MAX_BLANK_PLACEMENTS = 200;
+/** The name a blank draft gets when none is given (`blank`, `blank-2`, ...). */
+export const BLANK_DRAFT_NAME = "blank";
+const MAX_PROP_TEXT = 2000;
+const MAX_PROPS = 50;
+const PROP_NAME = /^[A-Za-z_$][\w$-]{0,63}$/;
+const BAD_NAME = "A draft name uses lower-case letters, digits and hyphens.";
+
+/** A refusal with a status and a sentence that holds nothing from the request body. */
+export class BlankDraftError extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BlankDraftError";
+  }
+}
+
+/** A component a blank draft may place: its name and its file (root-relative, POSIX), or the kit's module. */
+export interface BlankLibraryEntry {
+  name: string;
+  file: string;
+  /** The wireframe kit part (`WF-Box` ...), for a kit entry. */
+  id?: string;
+}
+
+/** The module a draft imports the wireframe kit from (master doc › Decisions › Wireframe kit, #569). */
+export const WIREFRAME_IMPORT = WIREFRAME_KIT_IMPORT;
+/** The design workspace folder (`inspa/`): drafts, scratch and proposals, never the project's own library. */
+const WORKSPACE_DIR = DRAFTS_PATH.split("/")[0]!;
+
+/**
+ * The wireframe kit's parts and export names, in `WIREFRAME_COMPONENTS` order (`@inspa/kit/wireframe`). The cli
+ * doesn't load the kit (it is React code); `drafts-blank-api.test.ts` checks this list against the kit's manifest.
+ */
+export const WIREFRAME_KIT: ReadonlyArray<{ id: string; name: string }> = Object.freeze(
+  ["Box", "Text", "Button", "Input", "Checkbox", "Nav", "Tabs", "Table", "Image", "Card", "Avatar"].map((n) => ({ id: `WF-${n}`, name: `WF${n}` })),
+);
+
+/**
+ * True when a project with its own library opts in to the wireframe kit too: `"wireframeKit": true` in
+ * `inspa.config.json` (core's `InspaConfig.wireframeKit`, #649). A missing or invalid file is false, so a bad config
+ * never fails a draft write.
+ */
+export function wireframeKitOptIn(root: string): boolean {
+  try {
+    return loadConfig(root).wireframeKit === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What a blank draft may place: the project's library, as core's `componentCatalog` finds it (empty when it can't
+ * be read). A draft with no library of its own (no repo, or no components) gets the wireframe kit instead, each part
+ * imported from {@link WIREFRAME_IMPORT}; a project with its own library gets the kit too only when it opts in
+ * ({@link wireframeKitOptIn}). Master doc › Decisions › Wireframe kit: a draft linked to a repo swaps to its components.
+ */
+export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
+  let own: BlankLibraryEntry[];
+  try {
+    // A draft's own take (`inspa/drafts/<name>/A.tsx`) is not the project's library, or a folder of drafts would have one.
+    own = componentCatalog(root)
+      .filter((c) => !c.file.replace(/\\/g, "/").startsWith(`${WORKSPACE_DIR}/`))
+      .map((c) => ({ name: c.name, file: c.file }));
+  } catch {
+    own = [];
+  }
+  if (own.length && !wireframeKitOptIn(root)) return own;
+  return [...own, ...WIREFRAME_KIT.map((c) => ({ name: c.name, file: WIREFRAME_IMPORT, id: c.id }))];
+}
+
+const noExt = (f: string) =>
+  f
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/\.[cm]?[jt]sx?$/, "");
+
+/** True when `component` from `importPath` is in the library: its file, with or without the extension. */
+export function isLibraryComponent(library: readonly BlankLibraryEntry[], component: string, importPath: string): boolean {
+  const want = noExt(importPath);
+  return library.some((c) => c.name === component && noExt(c.file) === want);
+}
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const invalid = (message: string) => new BlankDraftError(400, "invalid-placement", message);
+
+function parseProps(v: unknown, n: number): Record<string, string | number | boolean> | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw invalid(`Placement ${n}'s props must be an object.`);
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length > MAX_PROPS) throw invalid(`Placement ${n} has more than ${MAX_PROPS} props.`);
+  const out: Record<string, string | number | boolean> = {};
+  for (const [k, x] of entries) {
+    if (!PROP_NAME.test(k)) throw invalid(`Placement ${n} has a prop name that can't be written as code.`);
+    if (typeof x === "string") {
+      if (x.length > MAX_PROP_TEXT) throw invalid(`Placement ${n} has a prop longer than ${MAX_PROP_TEXT} characters.`);
+      out[k] = x;
+    } else if (typeof x === "boolean" || finite(x)) out[k] = x;
+    else throw invalid(`Placement ${n}'s props may only be text, numbers or true/false.`);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * The placements of a `PUT .../arrangement` body: `{ placements: [...] }`, or the editor's layout `{ items: [...] }`.
+ * Each is checked (a library component, finite numbers, no negative size) and turned into core's `DraftPlacement`;
+ * one without an id gets `p<n>`. Throws {@link BlankDraftError} (400) with a sentence that names placements by number.
+ */
+export function parseBlankPlacements(body: unknown, library: readonly BlankLibraryEntry[]): DraftPlacement[] {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
+  const o = body as Record<string, unknown>;
+  const list = o.placements ?? o.items;
+  if (!Array.isArray(list)) throw new BlankDraftError(400, "invalid-request", "The placements must be a list.");
+  if (list.length > MAX_BLANK_PLACEMENTS) throw new BlankDraftError(400, "too-many", `A blank draft holds at most ${MAX_BLANK_PLACEMENTS} components.`);
+  const ids = new Set<string>();
+  return list.map((raw: unknown, i) => {
+    const n = i + 1;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalid(`Placement ${n} is not an object.`);
+    const p = raw as Record<string, unknown>;
+    const component = p.component;
+    const importPath = p.importPath ?? p.import;
+    if (typeof component !== "string" || !component || typeof importPath !== "string" || !importPath)
+      throw invalid(`Placement ${n} needs a component and the file it comes from.`);
+    const width = p.width ?? p.w;
+    const height = p.height ?? p.h;
+    if (!finite(p.x) || !finite(p.y) || !finite(width) || !finite(height)) throw invalid(`Placement ${n} needs a finite x, y, width and height.`);
+    if (width < 0 || height < 0) throw invalid(`Placement ${n} can't have a negative size.`);
+    if (!isLibraryComponent(library, component, importPath))
+      throw new BlankDraftError(400, "unknown-component", `Placement ${n} is not a component in this project's library.`);
+    const given = typeof p.id === "string" && p.id ? p.id.slice(0, 100) : undefined;
+    if (given && ids.has(given)) throw invalid(`Placement ${n} has the same id as an earlier one.`);
+    let id = given ?? `p${n}`;
+    for (let k = 2; ids.has(id); k++) id = `p${n}-${k}`;
+    ids.add(id);
+    const props = parseProps(p.props, n);
+    const out: DraftPlacement = { id, component, importPath, x: p.x, y: p.y, width, height };
+    if (props) out.props = props;
+    return out;
+  });
+}
+
+/** `blank`, `blank-2`, ...: the first draft name whose folder doesn't exist yet. */
+export function freeBlankDraftName(root: string, base = BLANK_DRAFT_NAME): string {
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? base : `${base}-${i}`;
+    if (!existsSync(path.join(root, DRAFTS_PATH, name))) return name;
+  }
+}
+
+/** True when `inspa/drafts/<name>/` is a blank draft: it has an `arrangement.json`. */
+export function isBlankDraft(root: string, name: string): boolean {
+  return isDraftName(name) && existsSync(path.join(draftDir(root, name), DRAFT_ARRANGEMENT_FILE));
+}
+
+/** The files a blank-draft write may touch, for the designer scope check: `A.tsx`, its stylesheet, `arrangement.json`, `intent.md`. */
+function blankDraftFiles(root: string, name: string): string[] {
+  const styling = blankDraftStyling(root);
+  const css = styling === "css-modules" ? ["A.module.css"] : styling === "css" ? ["A.css"] : [];
+  return [DRAFT_FIRST_TAKE, ...css, DRAFT_ARRANGEMENT_FILE, "intent.md"].map((f) => `${DRAFTS_PATH}/${name}/${f}`);
+}
+
+export interface BlankArrangementReply {
+  ok: true;
+  name: string;
+  /** The draft's take, root-relative: `inspa/drafts/<name>/A.tsx`. */
+  file: string;
+  files: string[];
+  layout: DraftLayout;
+  offToken: DraftOffToken[];
+  draftImports?: DraftImportWarning;
+}
+
+function methodNotAllowed(res: ServerResponse, allow: string): void {
+  res.writeHead(405, { allow, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify({ ok: false, error: `Use ${allow.replace(", ", " or ")}`, reason: "method" }));
+}
+
+/** The routes under {@link BLANK_DRAFTS_PATH}. Registered in edit-routes.ts, so they exist only when editing is on. */
+export function createBlankDraftApi(opts: EditApiOptions) {
+  const st = editState(opts);
+
+  /** Runs `write` as one session step: busy check, hand edits first, then a checkpoint. */
+  async function step<T extends { files: string[] }>(res: ServerResponse, meta: { prompt: string; summary: string }, write: () => Promise<T>): Promise<void> {
+    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
+    }
+    st.busy = true;
+    try {
+      const session = await opts.session?.ensure().catch(() => undefined);
+      if (session) {
+        try {
+          if ((await handEditedFiles(session)).length) await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" });
+        } catch {
+          /* best effort */
+        }
+      }
+      const result = await write();
+      st.history.add(historyStep({ prompt: meta.prompt, files: result.files, diffs: [] }));
+      let n: number | undefined;
+      if (session) {
+        try {
+          await checkpoint(session, { kind: "manual", prompt: meta.prompt, summary: meta.summary });
+          n = session.cur;
+        } catch {
+          /* written; just not a step */
+        }
+      } else {
+        // Undo is the session's (a draft lives in `inspa/drafts/`, which only a session tracks). Without one, the
+        // older undo point is dropped, so Undo never skips over this write to take back an earlier edit.
+        st.lastEdit = undefined;
+      }
+      return sendJson(res, 200, { ...result, ...(n !== undefined ? { step: n } : {}) });
+    } finally {
+      st.busy = false;
+    }
+  }
+
+  async function body(req: IncomingMessage, empty: unknown): Promise<unknown> {
+    let raw: string;
+    try {
+      raw = await readBody(req);
+    } catch {
+      throw new BlankDraftError(400, "invalid-request", "The request body is too large.");
+    }
+    if (!raw.trim()) return empty;
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      // Never V8's message: it quotes the body (#1572).
+      throw new BlankDraftError(400, "invalid-request", "The request body is not valid JSON");
+    }
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse, p: string): Promise<void> {
+    if (p === `${BLANK_DRAFTS_PATH}blank`) {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const o = await body(req, {});
+      if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
+      const given = (o as Record<string, unknown>).name;
+      if (given !== undefined && given !== null && given !== "" && !isDraftName(given)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+      const name = typeof given === "string" && given ? given : freeBlankDraftName(opts.root);
+      if (existsSync(draftDir(opts.root, name))) throw new BlankDraftError(409, "exists", "A draft with that name already exists.");
+      assertInDesignerScope(opts.root, blankDraftFiles(opts.root, name));
+      return step(res, { prompt: `New blank draft ${name}`, summary: "Drafts only; the app is unchanged" }, async () => {
+        const w = await writeBlankDraft(opts.root, name, []);
+        return { ok: true, name, href: prototypeHref(name), file: screenDraftFile(name), files: w.files };
+      });
+    }
+    const m = /^\/api\/drafts\/([^/]+)\/arrangement$/.exec(p);
+    if (!m) throw new BlankDraftError(404, "not-found", "No such route.");
+    let name: string;
+    try {
+      name = decodeURIComponent(m[1]!);
+    } catch {
+      throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+    }
+    if (!isDraftName(name)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+    if (!isBlankDraft(opts.root, name)) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
+    if (req.method === "GET") return sendJson(res, 200, { name, placements: readBlankArrangement(opts.root, name) ?? [] });
+    if (req.method !== "PUT") return methodNotAllowed(res, "GET, PUT");
+    const placements = parseBlankPlacements(await body(req, undefined), blankDraftLibrary(opts.root));
+    assertInDesignerScope(opts.root, blankDraftFiles(opts.root, name));
+    const count = placements.length;
+    const meta = { prompt: `Arranged ${count} component${count === 1 ? "" : "s"} in draft ${name}`, summary: "Drafts only; the app is unchanged" };
+    return step(res, meta, async (): Promise<BlankArrangementReply> => {
+      let w: Awaited<ReturnType<typeof writeBlankDraft>>;
+      try {
+        w = await writeBlankDraft(opts.root, name, placements);
+      } catch {
+        // core's message can quote a placement; this one doesn't.
+        throw new BlankDraftError(400, "unwritable", "These components can't be written as code: check their files and props.");
+      }
+      const warning = draftImportWarning(opts.root, name);
+      if (warning) meta.summary = `${meta.summary}. ${warning.sentence}`;
+      return {
+        ok: true,
+        name,
+        file: screenDraftFile(name),
+        files: w.files,
+        layout: w.layout,
+        offToken: w.offToken,
+        ...(warning ? { draftImports: warning } : {}),
+      };
+    });
+  }
+
+  return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
+    if (p !== `${BLANK_DRAFTS_PATH}blank` && !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))) return false;
+    handle(req, res, p).catch((e: unknown) => {
+      if (res.headersSent) return;
+      if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });
+      if (e instanceof OutOfScopeError) return sendJson(res, 403, { ok: false, error: e.message, reason: e.reason, files: e.files });
+      sendJson(res, 500, { ok: false, error: "The blank draft couldn't be saved.", reason: "blank-draft-failed" });
+    });
+    return true;
+  };
 }

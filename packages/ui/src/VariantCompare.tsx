@@ -1,12 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { editDetailLines, marksFor } from "./editMarks.js";
-import {
-  type EditedElement,
-  type InspaStyles,
-  isInspaMessage,
-  PROTOCOL_VERSION,
-  type UiToOverlayMessage,
-} from "./protocol.js";
+import { type EditedElement, type InspaStyles, isInspaMessage, PROTOCOL_VERSION, type UiToOverlayMessage } from "./protocol.js";
 import { atPath, type HighlightTarget, pagePath, pathOf, VIEWPORT_PRESETS, type ViewportPreset } from "./VariantFullscreen.js";
 import type { VariantInfo } from "./variantsApi.js";
 
@@ -132,6 +126,8 @@ export function VariantCompare({
   if (originalUrl && beforeFrame) bases[BEFORE] = originalUrl;
   const srcOf = (id: string) => (initialSrc.current[id] ??= atPath(bases[id]!, pathRef.current));
 
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const live = useRef({ panes, bases, highlight, sync, showEdits, edits, echoMs });
   live.current = { panes, bases, highlight, sync, showEdits, edits, echoMs };
 
@@ -221,6 +217,9 @@ export function VariantCompare({
             postTo(other, { type: "inspa:goto", version: PROTOCOL_VERSION, ...scroll });
           }
         }
+      } else if (msg.type === "inspa:key") {
+        // Esc with focus inside a pane: its overlay forwards the key, as the window never sees it (#618).
+        if (msg.key === "Escape" && !msg.up && !msg.meta && !msg.ctrl && !msg.alt && !msg.shift) closeRef.current();
       } else if (msg.type === "inspa:edits" && isOption && msg.requestId === id) {
         const list = Array.isArray(msg.edits) ? msg.edits : [];
         setEdits((all) => ({ ...all, [id!]: list }));
@@ -435,13 +434,7 @@ export function VariantCompare({
                 <button type="button" className="ip-fs-btn" onClick={() => onOpenAlone(v.id)} title="Show this option alone">
                   Open alone
                 </button>
-                <button
-                  type="button"
-                  className="ip-fs-btn"
-                  onClick={() => onRemove(v.id)}
-                  aria-label={`Remove ${letter} from view`}
-                  title="Remove from view"
-                >
+                <button type="button" className="ip-fs-btn" onClick={() => onRemove(v.id)} aria-label={`Remove ${letter} from view`} title="Remove from view">
                   Remove from view
                 </button>
               </figcaption>

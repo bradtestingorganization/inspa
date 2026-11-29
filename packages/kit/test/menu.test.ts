@@ -6,11 +6,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { block, colour, contrast, dark, decl, eDark, kit, light, over, read, ruleOf, rules, tokenProblems, tokens } from "./css";
+import { block, colour, contrast, dark, decl, eDark, eNeutral, kit, light, over, read, ruleOf, rules, tokenProblems, tokens } from "./css";
 
 const css = read("menu.css");
 const rule = ruleOf(css);
-const THEMES = { light, dark, ".e-dark": eDark };
+const THEMES = { light, dark, ".e-dark": eDark, ".e-neutral": eNeutral };
 
 describe("@inspa/kit menu (#418)", () => {
   it("is a public export of the kit, shipped with it", () => {
@@ -143,6 +143,49 @@ describe("@inspa/kit menu (#418)", () => {
       for (const [what, ground] of Object.entries(grounds)) {
         expect(contrast(colour(theme, "--ink-2"), ground), `${name} ${what}`).toBeGreaterThanOrEqual(3);
       }
+    }
+  });
+
+  it("type to filter (E12 SF-3, #462): a 28 px field on the fill at the top of the menu, paper with the inset ring when focused", () => {
+    const f = rule(".v-find");
+    expect(decl(f, "box-sizing")).toBe("border-box");
+    expect(decl(f, "width")).toBe("100%");
+    expect(decl(f, "height")).toBe("var(--row)");
+    expect(tokens).toMatch(/--row:\s*28px;/);
+    expect(decl(f, "margin")).toBe("0 0 4px");
+    expect(decl(f, "padding")).toBe("0 8px");
+    expect(decl(f, "border-radius")).toBe("6px");
+    expect(decl(f, "border")).toBe("0");
+    expect(decl(f, "background")).toBe("var(--fill)");
+    expect(decl(f, "color")).toBe("var(--ink)");
+    expect(decl(f, "font")).toBe("var(--fw-regular) var(--fs-small) / var(--row) var(--sans)");
+    expect(decl(rule(".v-find::placeholder"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-find:hover:not(:focus)"), "background")).toBe("var(--fill-hover)");
+    const focus = rule(".v-find:focus");
+    expect(decl(focus, "background")).toBe("var(--paper)");
+    expect(decl(focus, "box-shadow")).toBe("var(--focus-ring-inset)");
+    // The matched part is semibold, never a highlight fill (blue means selected).
+    const mark = rule(".v-li mark");
+    expect(decl(mark, "background")).toBe("transparent");
+    expect(decl(mark, "color")).toBe("inherit");
+    expect(decl(mark, "font-weight")).toBe("var(--fw-semibold)");
+    const none = rule(".v-none");
+    expect(decl(none, "height")).toBe("var(--row)");
+    expect(decl(none, "color")).toBe("var(--muted)");
+  });
+
+  it("type to filter reads at 4.5:1 in light, the dark block and .e-dark: text and placeholder on the fill, hover and paper", () => {
+    for (const [name, theme] of Object.entries(THEMES)) {
+      const c = (t: string) => colour(theme, t);
+      const ratios: Record<string, number> = {
+        text: contrast(c("--ink"), c("--fill")),
+        textFocused: contrast(c("--ink"), c("--paper")),
+        placeholder: contrast(c("--muted"), c("--fill")),
+        placeholderHover: contrast(c("--muted"), c("--fill-hover")),
+        placeholderFocused: contrast(c("--muted"), c("--paper")),
+        noMatches: contrast(c("--muted"), c("--float")),
+      };
+      for (const [what, ratio] of Object.entries(ratios)) expect(ratio, `${name} ${what}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 

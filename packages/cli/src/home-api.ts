@@ -1,0 +1,155 @@
+/**
+ * Home folders and context routes (#595; protocol `commands/home.ts`):
+ *
+ *   GET    /api/home/folders                         → { folders: [{ id, name, createdAt, count }], items, unfiled }
+ *   POST   /api/home/folders { name }                → { ok, folder }
+ *   PATCH  /api/home/folders { id, name }            → rename        → { ok, ...listing }
+ *   PATCH  /api/home/folders { item, folder | null } → file an item  → { ok, ...listing }
+ *   DELETE /api/home/folders?id=                     → { ok, ...listing } (its items go back to Unfiled)
+ *   GET    /api/context[?draft=]                     → { entries, count }
+ *   POST   /api/context { kind, name, url | content | contentBase64, draft? } → { ok, entry, count }
+ *   DELETE /api/context?name=[&draft=]               → { ok, count }
+ *
+ * {@link handleHomeApi} answers true when it handled the request. Registering it in the project server is one line in
+ * engine's route table (asked for on #314). Bodies are validated with the protocol's zod schemas. Refusals are plain
+ * sentences: 400 `invalid-request`, 404 `not-found`, 413 `too-large`, 422 `secret` / `context-on-folder`.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import {
+  addContextCommand,
+  createHomeFolderCommand,
+  deleteHomeFolderCommand,
+  listContextCommand,
+  removeContextCommand,
+  updateHomeFolderCommand,
+} from "@inspa/protocol";
+import { isDraftName } from "@inspa/core";
+import { ContextError, MAX_CONTEXT_FILE_BYTES, addContextIn, draftContextDir, listContextIn, projectContextDir, removeContextIn } from "./context-store.js";
+import { MAX_BODY, readBody, sendJson } from "./edit-routes/shared.js";
+import { HomeFolderError, attachContextToFolder, createFolder, deleteFolder, fileItem, homeFoldersPath, listFolders, renameFolder } from "./home-folders.js";
+
+export const HOME_FOLDERS_PATH = "/api/home/folders";
+export const CONTEXT_API_PATH = "/api/context";
+
+export interface HomeApiOptions {
+  /** The open project's root. */
+  root: string;
+  /** The folders file; default `<configDir>/home-folders.json`. */
+  foldersFile?: string;
+}
+
+/** Room for the largest upload as base64, plus the rest of the body. */
+const MAX_CONTEXT_BODY = Math.ceil((MAX_CONTEXT_FILE_BYTES * 4) / 3) + MAX_BODY;
+
+const STATUS: Record<string, number> = { invalid: 400, "not-found": 404, "too-large": 413, secret: 422, "context-on-folder": 422 };
+
+function refuse(res: ServerResponse, status: number, error: string, reason: string): true {
+  sendJson(res, status, { ok: false, error, reason });
+  return true;
+}
+
+async function jsonBody(req: IncomingMessage, max = MAX_BODY): Promise<unknown> {
+  const raw = await readBody(req, max);
+  try {
+    return raw ? (JSON.parse(raw) as unknown) : {};
+  } catch {
+    return undefined;
+  }
+}
+
+function contextDir(root: string, draft: string | undefined): string {
+  return draft === undefined ? projectContextDir(root) : draftContextDir(root, draft);
+}
+
+export async function handleHomeApi(req: IncomingMessage, res: ServerResponse, opts: HomeApiOptions): Promise<boolean> {
+  const url = new URL(req.url ?? "/", "http://local");
+  const method = req.method ?? "GET";
+  if (url.pathname === HOME_FOLDERS_PATH) return homeFolders(req, res, url, method, opts);
+  if (url.pathname === CONTEXT_API_PATH) return context(req, res, url, method, opts);
+  return false;
+}
+
+async function homeFolders(req: IncomingMessage, res: ServerResponse, url: URL, method: string, opts: HomeApiOptions): Promise<boolean> {
+  const file = opts.foldersFile ?? homeFoldersPath();
+  try {
+    if (method === "GET") {
+      sendJson(res, 200, listFolders(file));
+      return true;
+    }
+    if (method === "DELETE") {
+      const q = deleteHomeFolderCommand.request.safeParse({ id: url.searchParams.get("id") ?? undefined });
+      if (!q.success) return refuse(res, 400, "invalid-request", "Say which folder to delete.");
+      deleteFolder(file, q.data.id);
+      sendJson(res, 200, { ok: true, ...listFolders(file) });
+      return true;
+    }
+    if (method !== "POST" && method !== "PATCH") return refuse(res, 405, "method-not-allowed", "That isn't something Home folders can do.");
+    const body = await jsonBody(req);
+    if (body && typeof body === "object" && "context" in body) attachContextToFolder();
+    if (method === "POST") {
+      const b = createHomeFolderCommand.request.safeParse(body);
+      if (!b.success) return refuse(res, 400, "invalid-request", "A folder needs a name of at most 80 characters.");
+      const folder = createFolder(file, b.data.name);
+      sendJson(res, 200, { ok: true, folder: { ...folder, count: 0 } });
+      return true;
+    }
+    const b = updateHomeFolderCommand.request.safeParse(body);
+    if (!b.success) return refuse(res, 400, "invalid-request", "Rename a folder with an id and a name, or file a design or draft with an item and a folder.");
+    if ("id" in b.data) renameFolder(file, b.data.id, b.data.name);
+    else fileItem(file, b.data.item, b.data.folder);
+    sendJson(res, 200, { ok: true, ...listFolders(file) });
+    return true;
+  } catch (e) {
+    if (e instanceof HomeFolderError) return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
+    throw e;
+  }
+}
+
+async function context(req: IncomingMessage, res: ServerResponse, url: URL, method: string, opts: HomeApiOptions): Promise<boolean> {
+  const draftParam = url.searchParams.get("draft") ?? undefined;
+  try {
+    if (url.searchParams.has("folder")) attachContextToFolder();
+    if (method === "GET") {
+      const q = listContextCommand.request.safeParse({ draft: draftParam });
+      if (!q.success || (q.data.draft !== undefined && !isDraftName(q.data.draft)))
+        return refuse(res, 400, "invalid-request", "That draft name can't be used.");
+      const entries = listContextIn(contextDir(opts.root, q.data.draft));
+      sendJson(res, 200, { entries, count: entries.length });
+      return true;
+    }
+    if (method === "DELETE") {
+      const q = removeContextCommand.request.safeParse({ name: url.searchParams.get("name") ?? undefined, draft: draftParam });
+      if (!q.success || (q.data.draft !== undefined && !isDraftName(q.data.draft))) return refuse(res, 400, "invalid-request", "Say which context to remove.");
+      const dir = contextDir(opts.root, q.data.draft);
+      removeContextIn(dir, q.data.name);
+      sendJson(res, 200, { ok: true, count: listContextIn(dir).length });
+      return true;
+    }
+    if (method !== "POST") return refuse(res, 405, "method-not-allowed", "That isn't something context can do.");
+    const body = await jsonBody(req, MAX_CONTEXT_BODY);
+    if (body && typeof body === "object" && "folder" in body) attachContextToFolder();
+    const b = addContextCommand.request.safeParse(body);
+    if (!b.success || (b.data.draft !== undefined && !isDraftName(b.data.draft))) {
+      return refuse(res, 400, "invalid-request", "Context is a file, a link, a transcript or a doc, with a name.");
+    }
+    const { kind, name, draft } = b.data;
+    const dir = contextDir(opts.root, draft);
+    let entry;
+    if (kind === "link") {
+      if (!b.data.url) return refuse(res, 400, "invalid-request", "A link needs its web address.");
+      entry = addContextIn(dir, { kind, name, url: b.data.url });
+    } else if (kind === "file") {
+      if (b.data.contentBase64 === undefined) return refuse(res, 400, "invalid-request", "The file is missing.");
+      entry = addContextIn(dir, { kind, name, content: new Uint8Array(Buffer.from(b.data.contentBase64, "base64")) });
+    } else {
+      if (b.data.content === undefined) return refuse(res, 400, "invalid-request", "The text is missing.");
+      entry = addContextIn(dir, { kind, name, content: b.data.content });
+    }
+    sendJson(res, 200, { ok: true, entry, count: listContextIn(dir).length });
+    return true;
+  } catch (e) {
+    if (e instanceof ContextError || e instanceof HomeFolderError) return refuse(res, STATUS[e.code] ?? 400, e.code, e.message);
+    if (e instanceof Error && e.message === "Request body is too large") return refuse(res, 413, "too-large", "That is too big to add as context.");
+    throw e;
+  }
+}

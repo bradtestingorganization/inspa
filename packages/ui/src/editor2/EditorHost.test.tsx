@@ -1,7 +1,7 @@
 // The new editor's shell (#312, master doc › E00 and C03), mounted by its host on a fake API: the canvas and the two
 // top islands. The project island shows the mark, the project, whether the app runs and the step counter, which opens
 // History (newest first, undone steps marked); the mark opens the main menu with the way back to the classic editor.
-// The people island shows who is here, Share and Hand off with the number of changes ready. One popover at a time;
+// The people island shows who is here, Share and Send to dev with the number of changes ready. One popover at a time;
 // Escape closes it and gives focus back to its button.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createDocStore, createSessionStore, createViewStore, Editor } from "@inspa/editor";
@@ -143,7 +143,7 @@ describe("new editor shell (#312)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("people island: you and everyone here, Share, and Hand off with the changes ready", async () => {
+  it("people island: you and everyone here, Share, and Send to dev with the changes ready", async () => {
     mount({ room: fakeRoom(PRESENCE) });
     const island = screen.getByTestId("people-island");
     const avatars = within(island).getByRole("group", { name: "3 people here" });
@@ -154,13 +154,13 @@ describe("new editor shell (#312)", () => {
     ).toEqual(["AL", "MC", "BH"]);
     expect(within(avatars).getByRole("button", { name: "Ana Lima (you)" }).getAttribute("data-person")).toBe("1");
     expect(within(island).getByRole("button", { name: "Share" })).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId("editor-handoff").textContent).toBe("Hand off2"));
+    await waitFor(() => expect(screen.getByTestId("editor-handoff").textContent).toBe("Send to dev2"));
   });
 
-  it("alone and before any change: no avatars, Hand off has no count", async () => {
+  it("alone and before any change: no avatars, Send to dev has no count", async () => {
     mount({ api: fakeApi(null) });
     expect(screen.queryByTestId("editor-people")).toBeNull();
-    expect(screen.getByTestId("editor-handoff").textContent).toBe("Hand off");
+    expect(screen.getByTestId("editor-handoff").textContent).toBe("Send to dev");
     expect(screen.getByTestId("editor-handoff").getAttribute("aria-disabled")).toBe("true");
   });
 
@@ -183,7 +183,7 @@ describe("new editor shell (#312)", () => {
 });
 
 describe("host mapping", () => {
-  it("steps leave out the session's start and keep the route; Hand off counts the steps the files are at", () => {
+  it("steps leave out the session's start and keep the route; Send to dev counts the steps the files are at", () => {
     const m = stepsOf(SESSION);
     expect(m.steps.map((s) => s.n)).toEqual([1, 2, 3]);
     expect(m.steps[0]).toEqual({ n: 1, label: "Make overdue louder", route: "/invoices" });
@@ -280,5 +280,22 @@ describe("canvas frames (#312, part 2)", () => {
   it("an empty layout says there are no screens yet", async () => {
     mount({ api: canvasApi({ schemaVersion: 2, screens: [] }) });
     await waitFor(() => expect(screen.getByTestId("editor-canvas-empty")).toBeTruthy());
+  });
+});
+
+describe("inspector (#545)", () => {
+  it("reads the project's breakpoints once for the scope chip; a refusal leaves the chip on its default screens", async () => {
+    const getBreakpoints = vi.fn(async () => ({ breakpoints: [{ width: 900, query: "min-width" as const, file: "src/app.css" }], rule: null }));
+    mount({ api: { ...canvasApi(), getBreakpoints } as unknown as InspaApi });
+    await waitFor(() => expect(getBreakpoints).toHaveBeenCalledWith(""));
+    expect(getBreakpoints).toHaveBeenCalledTimes(1);
+    cleanup();
+    const refused = vi.fn(async () => Promise.reject(new Error("409")));
+    mount({ api: { ...canvasApi(), getBreakpoints: refused } as unknown as InspaApi });
+    await waitFor(() => expect(refused).toHaveBeenCalled());
+    // A press on a frame opens the inspector on the Frame (no scope chip there), with nothing thrown.
+    const frame = await screen.findByRole("group", { name: "Dashboard, /" });
+    fireEvent.pointerDown(frame, { button: 0, pointerId: 1 });
+    expect(screen.getByTestId("editor-inspector").dataset.context).toBe("frame");
   });
 });

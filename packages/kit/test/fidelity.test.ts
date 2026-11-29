@@ -33,6 +33,8 @@ const rule = (sel: string) => {
 
 const LOFI = '[data-inspa-fidelity="lo-fi"]';
 const APP = ":not([data-inspa-overlay], [data-inspa-overlay] *)";
+const GREYS = ':root:is([data-inspa-fidelity="lo-fi"], [data-inspa-fidelity="mid"])';
+const TOP_LAYER = `${GREYS} body :is(:modal, :popover-open):not([data-inspa-overlay] *), ${GREYS} body :is(:modal, :popover-open):not([data-inspa-overlay] *)::backdrop`;
 
 afterEach(() => {
   document.documentElement.removeAttribute(FIDELITY_ATTRIBUTE);
@@ -191,9 +193,23 @@ describe("@inspa/kit fidelity.css, the layer drawn inside the app (#447)", () =>
     }
   });
 
-  it("Mid keeps real type and layout: its only rule is the grey veil", () => {
+  it("Mid keeps real type and layout: its only rules are greys (the veil, and the top layer's own filter)", () => {
     const mid = [...top.keys()].filter((s) => s.includes('"mid"'));
-    expect(mid).toEqual([':root:is([data-inspa-fidelity="lo-fi"], [data-inspa-fidelity="mid"])::after']);
+    expect(mid).toEqual([':root:is([data-inspa-fidelity="lo-fi"], [data-inspa-fidelity="mid"])::after', TOP_LAYER]);
+    for (const sel of mid) expect(rule(sel), sel).not.toMatch(/font|shadow|object-position|background\s*:/);
+  });
+
+  it("greys the top layer at Lo-fi and Mid (#569): a modal dialog, an open popover and their ::backdrop, never the overlay", () => {
+    const body = rule(TOP_LAYER);
+    expect(decl(body, "filter")).toBe("grayscale(1) !important");
+    expect(decl(body, "-webkit-filter")).toBe("grayscale(1) !important");
+    // Only a filter: the dialog keeps its size, place and layout.
+    expect(body.replace(/\s+/g, " ").trim()).toBe("-webkit-filter: grayscale(1) !important; filter: grayscale(1) !important;");
+    const parts = TOP_LAYER.split(/,(?![^(]*\))/).map((s) => s.trim());
+    expect(parts).toHaveLength(2);
+    expect(parts[1]).toBe(`${parts[0]}::backdrop`);
+    expect(parts[0]).toContain(":is(:modal, :popover-open)");
+    expect(raw).not.toMatch(/Known limit/);
   });
 
   it("Lo-fi: system type on the app's elements (not their ::before and ::after, where icon fonts draw)", () => {

@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { EditHistory, FakeAgent, type DevServerStarter, type EditTask } from "@inspa/core";
+import { changedFiles, EditHistory, FakeAgent, handEditedFiles, readPickIntent, rejectedOf, type DevServerStarter, type EditTask } from "@inspa/core";
 import { createVariantsApi, type HandoffRequest, type VariantsApi } from "./api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -68,8 +68,7 @@ async function start(withHandoff = true) {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-const post = (p: string, body: unknown) =>
-  fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = (p: string, body: unknown) => fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 // The fixture repo is committed once per file and copied for each test: the git processes are what cost
 // seconds on a loaded CI box (#401).
@@ -114,11 +113,7 @@ describe("POST /api/variants and /api/handoff", () => {
     const res = await post("/api/variants", { prompt: "Make the summary pop", context, n: 3 });
     expect(res.status).toBe(200);
     const { variants } = (await res.json()) as { variants: { id: string; branch: string; url: string }[] };
-    expect(variants.map((v) => v.branch)).toEqual([
-      "inspa/make-the-summary-pop-a",
-      "inspa/make-the-summary-pop-b",
-      "inspa/make-the-summary-pop-c",
-    ]);
+    expect(variants.map((v) => v.branch)).toEqual(["inspa/make-the-summary-pop-a", "inspa/make-the-summary-pop-b", "inspa/make-the-summary-pop-c"]);
     expect(variants.every((v) => /^http:\/\/localhost:\d+\/$/.test(v.url))).toBe(true);
 
     const listed = (await (await fetch(base + "/api/variants")).json()) as { variants: unknown[] };
@@ -372,6 +367,101 @@ describe("POST /api/variants/continue (#208)", () => {
     expect(api.current()).toHaveLength(3); // the options stay live
     expect(session.current()!.checkpoints).toHaveLength(1);
   }, 30_000);
+
+  it("keepRejected (#258): the options that lost stay as Rejected explore drafts, off the branch, and the reply lists them", async () => {
+    await start();
+    const { variants } = await create("Make the summary pop");
+    const res = await post("/api/variants/continue", { id: variants[1]!.id, keepRejected: "summary", why: "reads best" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      kept?: { ref: string; takes: { letter: string; verdict: string; explore?: string }[] };
+      keptError?: string;
+      draftImports?: unknown;
+    };
+    expect(body.keptError).toBeUndefined();
+    const s = session.current()!;
+    expect(body.kept!.ref).toBe(`refs/inspa/explore/${s.id}`);
+    expect(body.kept!.takes.map((t) => `${t.letter} ${t.verdict}`)).toEqual(["A rejected", "B picked", "C rejected"]);
+    expect(body.draftImports).toBeUndefined();
+    expect((await rejectedOf(repo, s.id, "summary")).map((r) => [r.id, r.rejected?.won])).toEqual([
+      ["summary-a", "B"],
+      ["summary-c", "B"],
+    ]);
+    const intent = (await readPickIntent(repo, s.id, "summary"))!;
+    expect(intent.takes.map((t) => `${t.letter} ${t.note}`)).toEqual([
+      "A rejected · explore/summary-a",
+      "B picked, reads best",
+      "C rejected · explore/summary-c",
+    ]);
+    // Never in the working tree, the pick's step or the session branch (master doc › Decisions › "Losing options").
+    expect(git(repo, "status", "--porcelain", "--untracked-files=all")).toBe("M src/App.tsx");
+    expect(existsSync(path.join(repo, "inspa"))).toBe(false);
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+    expect(s.checkpoints.map((c) => c.kind)).toEqual(["manual", "variant"]);
+    expect(await changedFiles(s, 0, 1)).toEqual(["src/App.tsx"]);
+    expect(await handEditedFiles(s)).toEqual([]);
+    // The agent's follow-up context is the option's change only.
+    expect(history.forAgent()[0]!.files).toEqual(["src/App.tsx"]);
+    // So the next x3 says nothing about hand edits.
+    const again = await create("Make the summary pop");
+    expect(again.uncommittedNote).toBeUndefined();
+  }, 30_000);
+
+  it("without keepRejected a pick keeps no draft (#258)", async () => {
+    await start();
+    const { variants } = await create("Make the summary pop");
+    const body = (await (await post("/api/variants/continue", { id: variants[0]!.id })).json()) as Record<string, unknown>;
+    expect(body["kept"]).toBeUndefined();
+    expect(git(repo, "for-each-ref", "refs/inspa/explore/")).toBe("");
+  }, 30_000);
+
+  it("flow-level options (#258): x3 over a 4-screen flow, mix A and C by screen, and the mix lands as one step", async () => {
+    const screens = ["Invoices", "Detail", "Pay", "Done"];
+    const rel = (s: string) => `src/flow/${s}.tsx`;
+    for (const s of screens) {
+      const src = `export function ${s}() {\n  return (\n    <main className="flow">\n      <section className="${s.toLowerCase()}">\n        <h1>${s}</h1>\n      </section>\n    </main>\n  );\n}\n`;
+      await mkdir(path.join(repo, "src", "flow"), { recursive: true });
+      await writeFile(path.join(repo, rel(s)), src);
+    }
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "flow");
+    await start();
+    const [first, ...rest] = screens.map((s) => ({ target: { file: rel(s), line: 4, component: s } }));
+    const flow = { ...first!, also: rest };
+    const created = (await (await post("/api/variants", { prompt: "Make late invoices obvious across the flow", context: flow, n: 3 })).json()) as {
+      variants: { id: string; letter: string; branch: string; changedFiles: string[]; outsideScope: string[] }[];
+    };
+    const { variants } = created;
+    // One run per option over the whole flow: each option is one branch that changed every screen, none "also changed".
+    expect(variants.map((v) => v.letter)).toEqual(["a", "b", "c"]);
+    expect(new Set(variants.map((v) => v.branch)).size).toBe(3);
+    for (const v of variants) {
+      expect([...v.changedFiles].sort()).toEqual(screens.map(rel).sort());
+      expect(v.outsideScope).toEqual([]);
+    }
+    const [a, b, c] = variants;
+
+    // Mix sections: the first two screens from A, the last two from C. Different files, so no conflict.
+    const res = await post("/api/variants/combine", {
+      picks: [
+        { id: a!.id, hunks: [`${rel("Invoices")}#0`, `${rel("Detail")}#0`] },
+        { id: c!.id, hunks: [`${rel("Pay")}#0`, `${rel("Done")}#0`] },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const mix = (await res.json()) as { combined: string; variants: { id: string; combinedFrom?: string[] }[] };
+    const combined = mix.variants.find((v) => v.id === mix.combined)!;
+    expect(combined.combinedFrom).toEqual(["a", "c"]);
+
+    // The mix lands as one step over the whole flow, and the option set is cleaned up.
+    expect(b).toBeDefined();
+    const picked = await post("/api/variants/continue", { id: combined.id });
+    expect(picked.status).toBe(200);
+    const s = session.current()!;
+    expect(s.checkpoints.map((ck) => ck.kind)).toEqual(["manual", "variant"]);
+    expect([...(await changedFiles(s, 0, 1))].sort()).toEqual(screens.map(rel).sort());
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+  }, 60_000);
 
   it("records the continued option in the chain-editing history (#207), so follow-ups carry it", async () => {
     await start();

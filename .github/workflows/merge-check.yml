@@ -2,7 +2,8 @@
 # (refs/pull/N/merge as main was at its last push), so two PRs that are green alone can break main together (#350 and
 # #340 on 29 Nov). When main has moved since a PR's base in a package the PR touches or depends on, `board.py pr-merge`
 # dispatches this workflow instead of updating the branch: an update-branch push is a `pull_request` synchronize that
-# runs all 7 jobs of ci.yml (check, perf, e2e x4, desktop), and runners, not agents, set the pace. This is one job.
+# runs all 6 jobs of ci.yml (check, perf, e2e x4; desktop.yml too when the PR touches the shell), and runners, not
+# agents, set the pace. This is one job.
 #
 #   gh api -X POST repos/{owner}/{repo}/actions/workflows/merge-check.yml/dispatches \
 #     -f ref=main -f 'inputs[pr]=123' -f 'inputs[head]=<PR head sha>' -f 'inputs[base]=<main sha>'
@@ -24,8 +25,18 @@
 # `base` that is a commit of main, for an open PR whose branch is in this repository (not a fork's) and whose head is
 # still `head`, is run. One run per PR at a time: a newer dispatch for the same PR cancels the older one (board.py
 # dispatches again for a cancelled run it is waiting on).
+#
+# A batch (#655): `batch` lists several `pr:head` pairs (space-separated, in PR order; `pr` and `head` are its first
+# pair) and `batch_prs` their PR numbers (for the run-name). The run merges each head onto `base` one after another, so
+# the last merge is main plus every PR in the batch, and runs check once on that. A conflict stops the run and names
+# the PR whose head conflicted. board.py dispatches a batch for the green PRs that wait on a check at the same time, so
+# one main move costs one run, not one per PR.
+#
+#   gh api -X POST repos/{owner}/{repo}/actions/workflows/merge-check.yml/dispatches -f ref=main \
+#     -f 'inputs[pr]=41' -f 'inputs[head]=<41 head>' -f 'inputs[base]=<main sha>' \
+#     -f 'inputs[batch]=41:<41 head> 42:<42 head>' -f 'inputs[batch_prs]=41,42'
 name: merge-check
-run-name: "merge-check #${{ inputs.pr }} ${{ inputs.head }} onto ${{ inputs.base }}"
+run-name: "merge-check #${{ inputs.pr }} ${{ inputs.head }} onto ${{ inputs.base }}${{ inputs.batch_prs != '' && format(' batch {0}', inputs.batch_prs) || '' }}"
 
 on:
   workflow_dispatch:
@@ -39,6 +50,14 @@ on:
       base:
         description: "the main sha to merge it onto (40 hex characters)"
         required: true
+      batch:
+        description: "a batch (#655): space-separated pr:head pairs, merged onto base in this order (pr:head first)"
+        required: false
+        default: ""
+      batch_prs:
+        description: "the batch's PR numbers, comma-separated, in the same order (for the run-name)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -61,6 +80,8 @@ jobs:
       PR: ${{ inputs.pr }}
       HEAD_SHA: ${{ inputs.head }}
       BASE_SHA: ${{ inputs.base }}
+      BATCH: ${{ inputs.batch }}
+      BATCH_PRS: ${{ inputs.batch_prs }}
     steps:
       - name: check the inputs
         env:
@@ -71,10 +92,21 @@ jobs:
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "pr must be a PR number, got '$PR'" >&2; exit 2; }
           [[ "$HEAD_SHA" =~ $sha ]] || { echo "head must be a full commit sha, got '$HEAD_SHA'" >&2; exit 2; }
           [[ "$BASE_SHA" =~ $sha ]] || { echo "base must be a full commit sha, got '$BASE_SHA'" >&2; exit 2; }
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state + " " + .head.repo.full_name + " " + .head.sha') \
-            || { echo "no PR #$PR in $GITHUB_REPOSITORY" >&2; exit 2; }
-          [ "$pr" = "open $GITHUB_REPOSITORY $HEAD_SHA" ] \
-            || { echo "#$PR must be open, its branch in $GITHUB_REPOSITORY, its head $HEAD_SHA; it is: $pr" >&2; exit 2; }
+          pairs="${BATCH:-$PR:$HEAD_SHA}"
+          [ "${pairs%% *}" = "$PR:$HEAD_SHA" ] || { echo "batch must start with $PR:$HEAD_SHA, got '$BATCH'" >&2; exit 2; }
+          nums=""
+          for pair in $pairs; do
+            n="${pair%%:*}" h="${pair#*:}"
+            [[ "$n" =~ ^[0-9]+$ && "$h" =~ $sha ]] || { echo "each batch entry must be pr:head, got '$pair'" >&2; exit 2; }
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq '.state + " " + .head.repo.full_name + " " + .head.sha') \
+              || { echo "no PR #$n in $GITHUB_REPOSITORY" >&2; exit 2; }
+            [ "$pr" = "open $GITHUB_REPOSITORY $h" ] \
+              || { echo "#$n must be open, its branch in $GITHUB_REPOSITORY, its head $h; it is: $pr" >&2; exit 2; }
+            nums="${nums:+$nums,}$n"
+          done
+          [ -z "$BATCH" ] || [ "$nums" = "$BATCH_PRS" ] \
+            || { echo "batch_prs must be the batch's PR numbers ($nums), got '$BATCH_PRS'" >&2; exit 2; }
+          echo "PAIRS=$pairs" >> "$GITHUB_ENV"
       # main at `base`, with every branch's history: the PR's head is on its branch, and the merge needs the merge base.
       - uses: actions/checkout@v4
         with:
@@ -94,23 +126,30 @@ jobs:
           key: node-cache-${{ runner.os }}-x64-npm-${{ hashFiles('package-lock.json') }}
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - run: git config --global user.name ci && git config --global user.email ci@localhost
+      # One PR: its head onto base. A batch: each head in turn, so each PR is merged onto main plus the ones before it.
       - name: merge the PR's head onto main
         run: |
-          git cat-file -e "$HEAD_SHA^{commit}" || { echo "the PR's head $HEAD_SHA is not on any branch here" >&2; exit 2; }
           git merge-base --is-ancestor "$BASE_SHA" origin/main \
             || { echo "base $BASE_SHA is not a commit of main" >&2; exit 2; }
-          if ! git merge --no-ff --no-edit -m "Merge $HEAD_SHA into $BASE_SHA" "$HEAD_SHA"; then
-            git merge --abort || true
-            echo "#$PR conflicts with main at $BASE_SHA: merge origin/main into the branch" >&2
-            exit 1
-          fi
-          git log --oneline -3
+          before=""
+          for pair in $PAIRS; do
+            n="${pair%%:*}" h="${pair#*:}"
+            git cat-file -e "$h^{commit}" || { echo "#$n's head $h is not on any branch here" >&2; exit 2; }
+            if ! git merge --no-ff --no-edit -m "Merge #$n $h into $BASE_SHA${before:+ plus$before}" "$h"; then
+              git merge --abort || true
+              echo "#$n conflicts with main at $BASE_SHA${before:+ plus$before}: merge origin/main into the branch" >&2
+              exit 1
+            fi
+            before="$before #$n"
+          done
+          git log --oneline -5
       - run: npm ci --no-audit --no-fund
       # pnpm-lock.yaml must be what `pnpm import` makes of package-lock.json (#8; `npm install` regenerates it).
       - run: npm run lockfile:pnpm:check
-      # Format-on-touch (#228): only the JS/TS/JSON files the PR changes, against the merge's first parent (main).
+      # Format-on-touch (#228): only the JS/TS/JSON files the PR (or the batch) changes, against main at `base` (for
+      # one PR that is the merge's first parent, HEAD^1, as in ci.yml).
       - name: format check (touched files)
-        run: npm run format:check -- --base HEAD^1
+        run: npm run format:check -- --base "$BASE_SHA"
       # ci.yml's incremental caches, restored only (see the top of this file).
       - uses: actions/cache/restore@v4
         with:

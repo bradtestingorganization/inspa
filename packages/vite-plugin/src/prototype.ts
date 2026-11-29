@@ -45,9 +45,20 @@ export function prototypeSlug(name: string): string {
     .replace(/-+$/g, "");
 }
 
-/** Root-relative file of a prototype, `inspa/drafts/<slug>/A.tsx` (whether or not it exists yet). */
-export function prototypeFile(slug: string): string {
-  return `${DRAFTS_DIR}/${slug}/${PROTOTYPE_TAKE}`;
+/** The first take's letter: take A is served at the plain `/__inspa/proto/<slug>`. */
+export const FIRST_TAKE = "A";
+
+/** A take letter (#138): one capital letter, A to Z. Same rule as @inspa/core's `isTakeLetter`. */
+export function isPrototypeTake(take: string | null | undefined): take is string {
+  return typeof take === "string" && /^[A-Z]$/.test(take);
+}
+
+/**
+ * Root-relative file of a prototype's take, `inspa/drafts/<slug>/A.tsx` for take A (the default),
+ * `B.tsx` for take B (#138, `?take=B`), whether or not it exists yet.
+ */
+export function prototypeFile(slug: string, take: string = FIRST_TAKE): string {
+  return `${DRAFTS_DIR}/${slug}/${take}.tsx`;
 }
 
 /** A component proposal's sidecar, `<Name>.json` (./proposal.ts): a draft folder that has one is a proposal, not a screen. */
@@ -83,25 +94,26 @@ export function prototypeSlugFromPath(pathname: string): string | null {
   return rest;
 }
 
-export function prototypeExists(root: string, slug: string): boolean {
-  return isPrototypeSlug(slug) && existsSync(path.join(root, prototypeFile(slug)));
+export function prototypeExists(root: string, slug: string, take: string = FIRST_TAKE): boolean {
+  return isPrototypeSlug(slug) && isPrototypeTake(take) && existsSync(path.join(root, prototypeFile(slug, take)));
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-/** The prototype page's HTML (the overlay client is injected by `transformIndexHtml`). */
-export function prototypeHtml(slug: string): string {
+/** The prototype page's HTML (the overlay client is injected by `transformIndexHtml`); `take` B on loads `B.tsx` (#138). */
+export function prototypeHtml(slug: string, take: string = FIRST_TAKE): string {
+  const query = `slug=${encodeURIComponent(slug)}${take === FIRST_TAKE ? "" : `&take=${encodeURIComponent(take)}`}`;
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="inspa-prototype" content="${escapeHtml(slug)}" />
-    <title>${escapeHtml(slug)} · Inspa prototype</title>
+    <title>${escapeHtml(slug)}${take === FIRST_TAKE ? "" : ` take ${escapeHtml(take)}`} · Inspa prototype</title>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="${escapeHtml(`${PROTO_MODULE}?slug=${encodeURIComponent(slug)}`)}"></script>
+    <script type="module" src="${escapeHtml(`${PROTO_MODULE}?${query}`)}"></script>
   </body>
 </html>
 `;

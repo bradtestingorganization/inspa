@@ -1,10 +1,10 @@
-/* Frame headers on the canvas, sized as the prototype's. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* Frame headers on the canvas, sized as the prototype's. Moved from ink-v8.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* ---------- Frame headers on the canvas, as the prototype's .fr-head ----------
    The name (12px semibold), then "Desktop · Light" in 11px, then the chips and the header's buttons together at the
    end; 6px between them, 18px badges, 22px buttons. An option frame's header is the same. */
 .ip-screen .ip-screen-title, .ip-option-frame .ip-option-head { gap: var(--ip-space-6); }
-.ip-screen .ip-screen-title .ip-screen-meta { font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
-.ip-screen-title .ip-check-badge, .ip-option-head .ip-option-busy { height: calc(var(--ip-space-16) + var(--ip-space-2)); }
-.ip-screen-title .ip-hbtn, .ip-option-head .ip-hbtn { height: calc(var(--ip-control-sm) - var(--ip-space-2)); }
-.ip-screen-title .ip-hbtn.ip-screen-more { width: calc(var(--ip-control-sm) - var(--ip-space-2)); }
+.ip-screen .ip-screen-title .ip-screen-meta { font-size: var(--ip-fs-xs); color: var(--ink-2); }
+.ip-screen-title .ip-check-badge, .ip-option-head .ip-option-busy { height: calc(var(--space-16) + var(--ip-space-2)); }
+.ip-screen-title .ip-hbtn, .ip-option-head .ip-hbtn { height: calc(var(--control-sm) - var(--ip-space-2)); }
+.ip-screen-title .ip-hbtn.ip-screen-more { width: calc(var(--control-sm) - var(--ip-space-2)); }
 .ip-option-head .ip-option-busy > .ip-live { width: 12px; height: 12px; }

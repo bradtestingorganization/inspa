@@ -26,7 +26,15 @@
  * is never touched, and an element that has a `data-inspa-src` from elsewhere is left alone
  * entirely. Nothing inside `[data-inspa-overlay]` is stamped.
  */
-import { COMPONENT_ATTRIBUTE, NO_SOURCE_ATTRIBUTE, OVERLAY_ATTRIBUTE, SRC_ATTRIBUTE, STALE_ATTRIBUTE, USAGE_ATTRIBUTE, USAGE_OF_ATTRIBUTE } from "../constants.js";
+import {
+  COMPONENT_ATTRIBUTE,
+  NO_SOURCE_ATTRIBUTE,
+  OVERLAY_ATTRIBUTE,
+  SRC_ATTRIBUTE,
+  STALE_ATTRIBUTE,
+  USAGE_ATTRIBUTE,
+  USAGE_OF_ATTRIBUTE,
+} from "../constants.js";
 import type { FiberLike, ReadHints } from "./fibers.js";
 import { noteMarks } from "./marks.js";
 import { notePlacement, placementOf, type Placement } from "./placed.js";
@@ -34,7 +42,17 @@ import { isOutsideStamp } from "./plugin-usage.js";
 import { hostBetween, sameInstance } from "./usage.js";
 import { react18Reader } from "./react18.js";
 import { react19Reader } from "./react19/reader.js";
-import { formatLocation, MISS_REASONS, type NoUsage, type RuntimeSource, type SourceReader, type StaleSource, type UnstampedCounts, type UsageMemo, type UsageSource } from "./types.js";
+import {
+  formatLocation,
+  MISS_REASONS,
+  type NoUsage,
+  type RuntimeSource,
+  type SourceReader,
+  type StaleSource,
+  type UnstampedCounts,
+  type UsageMemo,
+  type UsageSource,
+} from "./types.js";
 import { sourceVersionsOf } from "./versions.js";
 
 /** Tried in order for each element; the first reader that knows the source wins. */
@@ -91,9 +109,20 @@ const isElement = (v: unknown): v is Element => typeof v === "object" && v !== n
 /**
  * The least a React renderer needs from the DevTools hook to report its commits. Only made when
  * the page has no hook yet (with the DevTools extension, the extension's hook is there first).
+ *
+ * It lists its `renderers`, so it also answers `getFiberRoots(rendererID)` with that renderer's
+ * mounted roots, as the DevTools hook does: app code that walks the renderers calls it, and without
+ * it the page breaks (react-router-devtools, in epic-stack, #622). The early script's hook
+ * (./react19/capture.ts) is the same; keep the two in step.
  */
 function createHook(): DevToolsHook {
   const renderers = new Map<number, unknown>();
+  const roots = new Map<number, Set<unknown>>();
+  const getFiberRoots = (id: number): Set<unknown> => {
+    let set = roots.get(id);
+    if (!set) roots.set(id, (set = new Set()));
+    return set;
+  };
   let nextId = 0;
   return {
     renderers,
@@ -103,8 +132,17 @@ function createHook(): DevToolsHook {
       renderers.set(id, renderer);
       return id;
     },
+    getFiberRoots,
     onScheduleFiberRoot() {},
-    onCommitFiberRoot() {},
+    onCommitFiberRoot(id: unknown, root: unknown) {
+      try {
+        const element = (root as { current?: { memoizedState?: { element?: unknown } | null } } | null)?.current?.memoizedState?.element;
+        if (element == null) getFiberRoots(id as number).delete(root);
+        else getFiberRoots(id as number).add(root);
+      } catch {
+        // a root of another shape: not listed
+      }
+    },
     onCommitFiberUnmount() {},
     onPostCommitFiberRoot() {},
   };
@@ -204,11 +242,17 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
         const above = hostBetween(fiber as FiberLike, usage.instance as FiberLike, hints);
         const known = above ? placementOf(above) : undefined;
         const rootEl =
-          known && "usageOf" in known && sameInstance(known.usageOf.instance, usage.instance) ? above : known && "root" in known && sameInstance(known.instance, usage.instance) ? known.root : null;
+          known && "usageOf" in known && sameInstance(known.usageOf.instance, usage.instance)
+            ? above
+            : known && "root" in known && sameInstance(known.instance, usage.instance)
+              ? known.root
+              : null;
         if (rootEl) placement = { root: rootEl, instance: usage.instance };
         else {
           used = usage;
-          placement = { usageOf: { component: usage.component, defined: usage.defined, instance: usage.instance, ...(usage.ownMiss ? { reason: usage.ownMiss } : {}) } };
+          placement = {
+            usageOf: { component: usage.component, defined: usage.defined, instance: usage.instance, ...(usage.ownMiss ? { reason: usage.ownMiss } : {}) },
+          };
         }
       } else placement = { none: usage };
     }
@@ -219,7 +263,14 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
     const b = put(el, COMPONENT_ATTRIBUTE, "component", source ? source.component : used ? used.component : undefined, mine, foreign);
     const c = put(el, USAGE_ATTRIBUTE, "usage", source?.usage ? formatLocation(source.usage) : undefined, mine, foreign);
     const d = put(el, USAGE_OF_ATTRIBUTE, "usageOf", used ? used.component : undefined, mine);
-    noteMarks(el, source ? { ...(source.mark ? { mark: source.mark } : {}), ...(source.usage && source.usageMark ? { usageMark: source.usageMark } : {}) } : used?.mark ? { mark: used.mark } : null);
+    noteMarks(
+      el,
+      source
+        ? { ...(source.mark ? { mark: source.mark } : {}), ...(source.usage && source.usageMark ? { usageMark: source.usageMark } : {}) }
+        : used?.mark
+          ? { mark: used.mark }
+          : null,
+    );
     const stale = answer === "stale" || usage === "stale" ? "src" : source?.usageStale ? "usage" : undefined;
     if (stale !== undefined || mine.stale !== undefined) put(el, STALE_ATTRIBUTE, "stale", stale, mine);
     if (never !== undefined || mine.noSource !== undefined) put(el, NO_SOURCE_ATTRIBUTE, "noSource", never, mine);

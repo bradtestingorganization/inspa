@@ -69,6 +69,26 @@ async function open(page: Page) {
 }
 
 /**
+ * Waits for the camera to land: SH-2's flights (#458) animate fit and zoom, so a box read mid-flight is wrong. No
+ * data-flying on the canvas, and a frame's box the same on two reads in a row.
+ */
+async function settle(page: Page) {
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  let prev = "";
+  await expect
+    .poll(
+      async () => {
+        const b = JSON.stringify(await page.locator("[data-frame] .ed-frame").first().boundingBox());
+        const same = b === prev;
+        prev = b;
+        return same;
+      },
+      { intervals: [80] },
+    )
+    .toBe(true);
+}
+
+/**
  * Zooms to the ⌘= / ⌘− step nearest `want` percent, from ⌘0 (100%), and returns the readout it lands on. It reads
  * the steps instead of counting them, so it holds for the 1.25× steps (26%, 195%) and for SH-2's presets (#458:
  * 4, 10, 25, 50, 75, 100, 150, 200, 400%, which land exactly).
@@ -76,7 +96,7 @@ async function open(page: Page) {
 async function zoomTo(page: Page, want: number): Promise<number> {
   const pct = page.getByTestId("editor-zoom-pct");
   const read = async () => Number((await pct.textContent())?.replace("%", ""));
-  await page.getByTestId("editor-canvas").click({ position: { x: 700, y: 880 } });
+  await page.getByTestId("editor-canvas").click({ position: { x: 1400, y: 880 } });
   await page.keyboard.press("Control+0");
   await expect(pct).toHaveText("100%");
   const [toward, back] = want > 100 ? ["Control+=", "Control+-"] : ["Control+-", "Control+="];
@@ -104,6 +124,7 @@ test("the header is 22 px tall, 6 px above its frame, at 25%, 100% and 200%; und
   await open(page);
   for (const want of [100, 200, 25]) {
     const at = await zoomTo(page, want);
+    await settle(page);
     // On the step nearest the zoom asked for, and never under 25%, where the chrome stops keeping its size (doc.ts).
     expect(Math.abs(at - want) / want).toBeLessThan(0.1);
     expect(at).toBeGreaterThanOrEqual(25);
@@ -114,6 +135,7 @@ test("the header is 22 px tall, 6 px above its frame, at 25%, 100% and 200%; und
   }
   // Under 15% only the name shows: in the frame's block at screen size (SH-3, #454), in place of the header.
   const at = await zoomTo(page, 10);
+  await settle(page);
   expect(at).toBeLessThan(15);
   await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeHidden();
   await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "-none");
@@ -124,15 +146,22 @@ test("the header is 22 px tall, 6 px above its frame, at 25%, 100% and 200%; und
 test("dragging a header moves the frame, and it is saved", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
+  await settle(page);
   const head = frame(page, "s2").getByTestId("editor-frame-header");
   const h = await box(head);
-  const f0 = await box(frame(page, "s2").locator(".ed-frame"));
+  // Measured against s1, which stays put: selecting a frame may pan the camera to keep it clear of the inspector (#545).
+  const rel = async () => {
+    const [a, b] = [await box(frame(page, "s2").locator(".ed-frame")), await box(frame(page, "s1").locator(".ed-frame"))];
+    return { x: a.x - b.x, y: a.y - b.y };
+  };
+  const f0 = await rel();
   await page.mouse.move(h.x + 20, h.y + 11);
   await page.mouse.down();
   await page.mouse.move(h.x + 60, h.y + 51, { steps: 6 });
   await page.mouse.up();
   await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
-  const f1 = await box(frame(page, "s2").locator(".ed-frame"));
+  await settle(page);
+  const f1 = await rel();
   expect(Math.abs(f1.x - f0.x - 40)).toBeLessThan(2);
   expect(Math.abs(f1.y - f0.y - 40)).toBeLessThan(2);
   await expect.poll(() => savedScreen("s2").x).not.toBe(1440);
@@ -146,6 +175,7 @@ test("dragging a header moves the frame, and it is saved", async ({ page }) => {
 test("a one-step flick out of the header still moves the frame, and a later hover or click moves nothing", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
+  await settle(page);
   const el = frame(page, "s2");
   const head = el.getByTestId("editor-frame-header");
   const place = () => el.evaluate((n) => ({ left: n.style.left, top: n.style.top, moving: "moving" in n.dataset }));
@@ -190,6 +220,7 @@ test("a one-step flick out of the header still moves the frame, and a later hove
 test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
+  await settle(page);
   type Stop = { name?: string; width: number };
   const v = await page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as { breakpoints: Stop[]; presets: Stop[] });
   const presets = !v.breakpoints.length;
@@ -216,6 +247,7 @@ test("dragging the right edge snaps to a stop, says which, and is saved", async 
 test("double-click renames the canvas label; the draft has its chip; hover and selected rings; only canvas.json changes", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
+  await settle(page);
   const name = frame(page, "s1").getByTestId("editor-frame-header").locator("b");
   await name.dblclick();
   const field = page.getByTestId("editor-frame-rename");

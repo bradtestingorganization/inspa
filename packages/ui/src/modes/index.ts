@@ -1,28 +1,54 @@
 export { DEPTHS, DEPTH_KEY, createDepthStore, depthFlags, depthStore, isDepth, projectDepth } from "./depth.js";
 export type { Depth, DepthFlags, DepthStore } from "./depth.js";
+export { BLANK_DRAFTS_API, DRAFT_CODEGEN_UNREACHABLE, httpDraftCodegen } from "./draftCodegen.js";
+export type { HttpDraftCodegenResult } from "./draftCodegen.js";
 export { draftImportNotice, draftImportText, readDraftImports } from "./draftImports.js";
 export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
 export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags } from "./DepthSwitch.js";
 export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
 export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";
+export { EXPLORE_API_PATH, exploreApi } from "./explore-api.js";
+export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
 export { MAKE_IT_REAL_TITLE, MakeItReal } from "./MakeItReal.js";
 export type { MakeItRealProps } from "./MakeItReal.js";
 export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";
 export type { MadeRealProps } from "./MadeReal.js";
 export { leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
-export { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, holdChipLine, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
-export type { HoldChip, OptionFrame, OptionFrameHeader, RunLine, ShellDepth } from "./shell.js";
 export {
-  DEPTH_DEFAULT_FOR,
+  DRAFT_FAILURE,
+  PLAIN_WORDS,
+  SHELL_PLACEHOLDER,
+  failedStep,
+  gitWordsIn,
+  holdChipLine,
+  optionFrameHeader,
+  runCardLine,
+  shellDepth,
+  shellLine,
+} from "./shell.js";
+export type { FailedStep, FailureAction, HoldChip, OptionFrame, OptionFrameHeader, RunLine, ShellDepth } from "./shell.js";
+export {
+  DEFAULT_OPTIONS,
+  FILE_DEPTHS,
+  SHIPS_CODE_KEY,
+  createShipsCodeStore,
+  fileDepth,
+  hasCode,
+  isFileDepth,
+  shipsCodeStore,
+  showsGit,
+} from "./fileDepth.js";
+export type { FileDepth, FileDepthFacts, ShipsCodeStore } from "./fileDepth.js";
+export {
+  DEPTH_APPLIES_TO,
   SHELL_PART_BOARDS,
   SHELL_PART_GROUPS,
   SHELL_PART_IDS,
   SHELL_WORDS,
   SIZE_PRESETS,
-  defaultDepth,
   shellParts,
   shellShow,
   wordsIn,
 } from "./parts.js";
-export type { AppStatus, DepthDefaultFacts, RailPanelId, ShellPart, ShellPartGroup, ShellPartId, ShellWords, SizePreset, StateKind } from "./parts.js";
+export type { AppStatus, RailPanelId, ShellPart, ShellPartGroup, ShellPartId, ShellWords, SizePreset, StateKind } from "./parts.js";

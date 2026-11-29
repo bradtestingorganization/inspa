@@ -1,0 +1,233 @@
+/*
+ * inspa options set (#608): the ×3 options on the canvas, from the master doc's Canvas screens › E11 Runs (RN-8
+ * Options set, RN-9 Landed wash) and E04 Frames (FR-3 Sample, FR-9 Rejected at 60%, FR-11 Compare with main), on the
+ * inspa tokens. Decisions › Losing options: losers stay explore drafts with a Rejected chip, their metrics and the
+ * vote's reasons, never in the code or Send to dev. Decisions › Defaults: one result by default, ×3 a choice.
+ *
+ * Load after @inspa/kit/tokens.css, frames.css (.v-fh, .v-chip), menu.css (.v-li) and runs.css (.v-act, .v-metric).
+ * The motion is the canvas kit's, reused: .k-option-in / .k-option-out / flipTo() and .k-landed (canvas.css).
+ *
+ *   .v-opt            RN-8, an option's letter at the start of its .v-fh: A, B, C on a 20 px ink square (a pill
+ *                     when wider), on-ink text. The original's header has no letter; its .m says "original".
+ *   .v-agent          the option's agent in its header, in plain ink (Decisions: agent names are plain ink); a
+ *                     `.w` inside it ("· writing") is an option still arriving, in muted text
+ *   .v-chip--votes    the vote count chip, "2 votes", in mono with tabular numbers
+ *   .v-pick           RN-8, the pick bar under the set: .v-act buttons 6 px apart, Pick A (.v-act--primary), Compare,
+ *                     Mix sections…, Vote (.v-act--ghost). One result (the default): a single .v-act--primary
+ *                     "Pick this one". Where it sits is the editor's.
+ *   .v-compare        RN-8 and FR-11, the before and after slider an option (or main) overlays on a frame: put it
+ *                     over the frame (inset 0) with `.before` and `.after` layers inside, then `.bar` with a `.grab`
+ *                     button, and `.lb` labels (`.lb--before`, `.lb--after`). Script sets `--split` (0..1, 0.5 by
+ *                     default) as the pointer drags; the kit has no JS for it. The bar is 2 px of --sel and the grab
+ *                     handle 24 px (SY-2), both at screen size when `--k-zoom` is the camera's scale.
+ *   .v-chip--rejected FR-9, "Rejected" on a losing option's header
+ *   .v-frame--rejected, [data-option="rejected"]
+ *                     the losing option's frame at 60%. Only the frame dims: .v-fh is drawn beside the frame, never in
+ *                     it, so the header stays full opacity and its text keeps 4.5:1. The editor hides these unless
+ *                     Screens › Drafts is on.
+ *   .v-why            the vote's reasons, one muted line under a rejected option's header (it truncates); a
+ *                     .v-metric (runs.css) sits beside it in a `.v-lost` row
+ *   .v-sample         FR-3, the Sample tag for a state made from synthetic fixtures: on the state chip and on its
+ *                     .v-li row in the state menu
+ *   .v-empty          FR-3, the empty-state card inside a frame whose app has no data (E04's status-card geometry:
+ *                     14 px in from each side, centred, on paper with sh-2), with a `.v-act` "Fill with sample data"
+ *
+ * Markup:
+ *   <div class="v-fh"><b>Invoices</b><span class="m">original</span></div>
+ *   <div class="v-fh"><span class="v-opt">A</span><span class="v-agent">Claude Code</span>
+ *     <span class="v-chip v-chip--votes">2 votes</span></div>
+ *   <div class="v-fh"><span class="v-opt">C</span><span class="v-agent">Cursor<span class="w"> · writing</span></span></div>
+ *   <div class="v-pick"><button class="v-act v-act--primary">Pick A</button><button class="v-act">Compare</button>
+ *     <button class="v-act">Mix sections…</button><button class="v-act v-act--ghost">Vote</button></div>
+ *   <div class="v-compare" style="--split: 0.4"><div class="before">…</div><div class="after">…</div>
+ *     <span class="lb lb--before">Original</span><span class="lb lb--after">A</span>
+ *     <div class="bar"><button class="grab" aria-label="Compare: drag to move"></button></div></div>
+ *
+ * States: hover and press never animate (the .v-act rules). The grab handle shows the kit focus ring on keyboard focus
+ * (script moves --split with ← and →). Nothing here moves on its own, so there is no reduced-motion variant: options
+ * arriving and leaving are canvas.css's .k-option-in / .k-option-out, which reduced motion already shows at once.
+ *
+ * Colours come only from the inspa tokens; light, Neutral light (.e-neutral) and dark follow them.
+ */
+
+/* RN-8 option frame header */
+.v-fh .v-opt {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--r-1);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+}
+.v-fh .v-agent {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+.v-fh .v-agent .w {
+  color: var(--muted);
+}
+.v-chip--votes {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* RN-8 pick bar */
+.v-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* RN-8 / FR-11 Compare slider */
+.v-compare {
+  --v-px: calc(1px / var(--k-zoom, 1));
+  --v-at: calc(var(--split, 0.5) * 100%);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.v-compare > :is(.before, .after) {
+  position: absolute;
+  inset: 0;
+}
+.v-compare > .after {
+  clip-path: inset(0 0 0 var(--v-at));
+}
+.v-compare > .bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--v-at);
+  width: calc(2 * var(--v-px));
+  translate: -50% 0;
+  background: var(--sel);
+  pointer-events: none;
+}
+.v-compare .grab {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: calc(24 * var(--v-px));
+  height: calc(24 * var(--v-px));
+  margin: 0;
+  padding: 0;
+  border: calc(2 * var(--v-px)) solid var(--sel);
+  border-radius: 50%;
+  translate: -50% -50%;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.v-compare .grab:focus-visible {
+  outline: none;
+  box-shadow: var(--sh-2), var(--focus-ring);
+}
+.v-compare > .lb {
+  position: absolute;
+  top: calc(8 * var(--v-px));
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-1);
+  background: var(--paper);
+  box-shadow: var(--sh-1);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+  scale: calc(1 / var(--k-zoom, 1));
+  pointer-events: none;
+}
+.v-compare > .lb--before {
+  left: calc(8 * var(--v-px));
+  transform-origin: top left;
+}
+.v-compare > .lb--after {
+  right: calc(8 * var(--v-px));
+  transform-origin: top right;
+}
+
+/* FR-9 / RN-8 Rejected options */
+.v-chip--rejected {
+  background: linear-gradient(var(--fill), var(--fill)), var(--paper);
+  box-shadow: none;
+  color: var(--ink-2);
+  font-weight: var(--fw-semibold);
+}
+.v-frame--rejected,
+[data-option="rejected"] {
+  opacity: 0.6;
+}
+.v-lost {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.v-why {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* FR-3 Sample data */
+.v-sample {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-1);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-semibold) 10px / 1 var(--sans);
+  white-space: nowrap;
+}
+.v-chip .v-sample {
+  margin-right: -3px;
+}
+.v-li .v-sample {
+  margin-left: 2px;
+}
+.v-empty {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  left: 14px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--r-3);
+  translate: 0 -50%;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-empty b {
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+}

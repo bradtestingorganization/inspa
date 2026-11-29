@@ -142,6 +142,36 @@ describe("prototype route (dev server)", () => {
     }
   });
 
+  it("serves take B of a screen draft at ?take=B from its B.tsx (#138), and 404s a missing or bad take", async () => {
+    const takeB = path.join(root, "inspa", "drafts", "invoice-onboarding", "B.tsx");
+    writeFileSync(takeB, `import { h } from "../../../src/main";\nexport default function TakeB() {\n  return <main><h1>Take B</h1></main>;\n}\n`);
+    const server = await createServer(base({ plugins: [inspa()], server: { middlewareMode: true, hmr: false } }));
+    const { http, url } = await listen(server.middlewares);
+    try {
+      const res = await fetch(`${url}${PROTO_PATH}/invoice-onboarding?take=B`);
+      expect(res.status).toBe(200);
+      const script = /src="(\/@inspa\/proto\?[^"]+)"/.exec(await res.text())![1]!.replace(/&amp;/g, "&");
+      expect(script).toBe(`${PROTO_MODULE}?slug=invoice-onboarding&take=B`);
+      const id = (await server.pluginContainer.resolveId(script))!.id;
+      const out = await server.pluginContainer.load(id);
+      const code = typeof out === "string" ? out : (out?.code ?? "");
+      expect(code).toContain(`/inspa/drafts/invoice-onboarding/B.tsx`);
+      expect(code).not.toContain(`/inspa/drafts/invoice-onboarding/A.tsx`);
+      // Take A keeps the plain route and its module query.
+      const a = await (await fetch(`${url}${PROTO_PATH}/invoice-onboarding`)).text();
+      expect(a).toContain(`${PROTO_MODULE}?slug=invoice-onboarding"`);
+      expect((await fetch(`${url}${PROTO_PATH}/invoice-onboarding?take=C`)).status).toBe(404);
+      expect((await fetch(`${url}${PROTO_PATH}/invoice-onboarding?take=b`)).status).toBe(404);
+      expect((await fetch(`${url}${PROTO_PATH}/invoice-onboarding?take=..%2FA`)).status).toBe(404);
+      expect(await server.pluginContainer.load(id.replace("take=B", "take=..%2FA"))).toBeNull();
+      expect(prototypeFile("invoice-onboarding", "B")).toBe("inspa/drafts/invoice-onboarding/B.tsx");
+    } finally {
+      http.close();
+      await server.close();
+      rmSync(takeB, { force: true });
+    }
+  });
+
   it("componentHarness: false turns prototypes off too", async () => {
     const server = await createServer(base({ plugins: [inspa({ componentHarness: false })], server: { middlewareMode: true, hmr: false } }));
     const { http, url } = await listen(server.middlewares);

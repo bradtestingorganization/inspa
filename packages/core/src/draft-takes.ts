@@ -60,12 +60,18 @@ export function takeFile(name: string, letter: string): string {
 
 /**
  * The letters of draft `name`'s takes, in order (`["A", "B", "C"]`): every `<L>.tsx` file and `<L>/`
- * folder in its folder, and every letter its `intent.md` lists. Empty for a draft with none of
- * these. Throws on a bad name.
+ * folder in its folder, and every letter its `intent.md` lists (none when it can't be read). Empty
+ * for a draft with none of these. Throws on a bad name.
  */
 export function draftTakes(root: string, name: string): string[] {
   const letters = new Set(takesOnDisk(root, name));
-  for (const t of readIntent(root, name)?.takes ?? []) if (isTakeLetter(t.letter)) letters.add(t.letter);
+  let listed: IntentRecord["takes"] = [];
+  try {
+    listed = readIntent(root, name)?.takes ?? [];
+  } catch {
+    // An unreadable intent.md (a folder, no permission) names no takes; the files on disk still count, so shots never fail on it (#305).
+  }
+  for (const t of listed) if (isTakeLetter(t.letter)) letters.add(t.letter);
   return [...letters].sort();
 }
 
@@ -131,7 +137,12 @@ export function pickTake(root: string, name: string, letter: string, reasons: Dr
   }
   const listed = new Set(readIntent(root, name)?.takes.map((t) => t.letter) ?? []);
   const unlisted = onDisk.filter((l) => !listed.has(l));
-  if (unlisted.length > 0) recordDraftTakes(root, name, unlisted.map((l) => ({ letter: l, summary: "" })));
+  if (unlisted.length > 0)
+    recordDraftTakes(
+      root,
+      name,
+      unlisted.map((l) => ({ letter: l, summary: "" })),
+    );
   return recordDraftPick(root, name, letter, reasons);
 }
 
