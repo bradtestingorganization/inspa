@@ -80,6 +80,18 @@ class Upsert(unittest.TestCase):
         self.assertEqual((method, path), ("PATCH", "repos/o/r/issues/comments/7"))
         self.assertEqual(fl.parse(body["body"])[fl.key_of(TONE)]["count"], 2)
 
+    def test_fit_drops_single_sightings_until_the_comment_fits(self):
+        rows = {}
+        for i in range(400):
+            rows = fl.merge(rows, [dict(TONE, title=f"test {i} " + "x" * 150)], dict(RUN1, id=i), TABLE)
+        rows = fl.merge(rows, [TONE], RUN1, TABLE)
+        rows = fl.merge(rows, [TONE], RUN2, TABLE)
+        self.assertGreater(len(fl.render(rows)), fl.MAX_BODY)
+        kept = fl.fit(rows)
+        self.assertLessEqual(len(fl.render(kept)), fl.MAX_BODY)
+        self.assertIn(fl.key_of(TONE), kept)  # the repeat outlives the one-offs
+        self.assertEqual(fl.fit({fl.key_of(TONE): rows[fl.key_of(TONE)]}), {fl.key_of(TONE): rows[fl.key_of(TONE)]})
+
     def test_posts_the_first_ledger_on_the_flake_ticket(self):
         calls = []
         with mock.patch.object(fl.board, "comments", return_value=[]), \

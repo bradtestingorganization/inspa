@@ -111,7 +111,7 @@ def render(rows: dict) -> str:
             links = " ".join(f"[{i + 1}]({x['url']})" for i, x in enumerate(r["runs"]))
             lines.append(f"| `{cell(r['file'])}:{r.get('line') or ''}` › {cell(r['title'])} | {cell(r['lane'])} | "
                          f"{r['count']}{flag} | {r['first'][:16]} | {r['last'][:16]} | {links} | {cell(r['error'])[:120]} |")
-    lines += ["", f"<!-- flake-ledger-data {json.dumps(rows, sort_keys=True)} -->"]
+    lines += ["", f"<!-- flake-ledger-data {json.dumps(rows, sort_keys=True, separators=(',', ':'))} -->"]
     return "\n".join(lines) + "\n"
 
 
@@ -186,12 +186,27 @@ def ledger_comment(n: int) -> dict | None:
     return None
 
 
+MAX_BODY = 60000  # GitHub refuses a comment over 65,536 characters; the 24 h seed alone came to 61,303
+
+
+def fit(rows: dict) -> dict:
+    """The rows, less the least telling ones until the rendered comment fits MAX_BODY: lowest count first, then the
+    longest unseen. A dropped test starts a new row if it flakes again."""
+    rows = dict(rows)
+    order = sorted(rows, key=lambda k: (rows[k]["count"], rows[k]["last"]))
+    while order and len(render(rows)) > MAX_BODY:
+        drop = order[:max(1, len(order) // 20)]
+        order = order[len(drop):]
+        for k in drop:
+            rows.pop(k)
+    return rows
+
+
 def upsert(rows_fn) -> str:
     """Read the ledger comment, apply rows_fn(rows) -> rows, write it back in place (or post it the first time)."""
     n = board.FLAKE_TICKET
     c = ledger_comment(n)
-    rows = rows_fn(parse(c["body"]) if c else {})
-    body = render(rows)
+    body = render(fit(rows_fn(parse(c["body"]) if c else {})))
     if c:
         board.gh("PATCH", board.R(f"issues/comments/{c['id']}"), {"body": body})
         return c.get("html_url", "")
