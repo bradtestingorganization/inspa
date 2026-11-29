@@ -1,6 +1,6 @@
 /**
  * The v2 frame header (FR-2, FR-9; master doc › E04 Frames): the screen's name in 600, its route in muted mono (a
- * draft's file and its hatched Draft chip in place of a route), then the chips, drawn 22 px tall at screen size 6 px
+ * draft's file in place of a route, then its hatched Draft chip, as E01 draws it), then the chips, drawn 22 px tall at screen size 6 px
  * above the frame (frame-parts.css). What shows at each size is header.ts's; the header re-renders only when that
  * changes, never per camera move.
  *
@@ -159,14 +159,14 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       ) : (
         <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
-      {f.draft && (
-        <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">
-          Draft
-        </span>
-      )}
       {sub && (
         <span className="m" data-testid={f.draft ? "editor-frame-file" : undefined}>
           {sub}
+        </span>
+      )}
+      {f.draft && (
+        <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">
+          Draft
         </span>
       )}
       {shown.map(({ id, Chip }) => (
