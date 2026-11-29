@@ -114,10 +114,15 @@ const PARTS = [
   { id: "IN-4.like-this", group: "inspector", name: "Like this", simple: false },
   { id: "IN-5", group: "inspector", name: "Props", simple: false },
   { id: "IN-6", group: "inspector", name: "Layout", simple: true },
+  // E09 IN-6, Simple: "Size only". W and H stay; direction, align, justify, wrap, gap, min and max, grid go.
+  { id: "IN-6.flow", group: "inspector", name: "Direction, align, justify, wrap, gap, min and max, grid", simple: false },
   { id: "IN-7", group: "inspector", name: "Spacing", simple: true },
   { id: "IN-8", group: "inspector", name: "Type", simple: true },
   { id: "IN-9", group: "inspector", name: "Colour", simple: true },
   { id: "IN-10", group: "inspector", name: "Border, radius, effects", simple: true },
+  // E09 IN-10, Simple: "Radius and shadow only". The radius and shadow tokens stay.
+  { id: "IN-10.border", group: "inspector", name: "Border width, colour and style", simple: false },
+  { id: "IN-10.effects", group: "inspector", name: "Opacity and blur", simple: false },
   { id: "IN-11", group: "inspector", name: "Used on", simple: true },
   { id: "IN-12", group: "inspector", name: "Code tab", simple: false },
   { id: "IN-13", group: "inspector", name: "Field", simple: true },
@@ -248,6 +253,10 @@ export interface ShellWords {
   appStatus: Readonly<Record<AppStatus, string>>;
   /** The runs pill (RN-1): a run working, a run waiting on you. */
   runs: { working: string; needsYou: string };
+  /** The Share popover's first item (E07 SH-16). Simple puts "Share a link" first. */
+  shareFirst: string;
+  /** Used on (E09 IN-11), with `{n}` for the count of screens. */
+  usedOn: string;
   /** Applies to (IN-4), in order. Simple has two: "Just this" or "Everywhere". */
   appliesTo: readonly string[];
   /** Spacing in Simple's three steps (IN-7); Pro shows tokens instead. */
@@ -287,6 +296,8 @@ export const SHELL_WORDS: Readonly<Record<Depth, Readonly<ShellWords>>> = {
       "relay-lost": "Paused",
     },
     runs: { working: "Working…", needsYou: "Needs you" },
+    shareFirst: "Share a link",
+    usedOn: "Changes {n} pages",
     appliesTo: ["Just this", "Everywhere"],
     spacingSteps: ["Tight", "Normal", "Roomy"],
     pick: "Pick this one",
@@ -311,6 +322,8 @@ export const SHELL_WORDS: Readonly<Record<Depth, Readonly<ShellWords>>> = {
       "relay-lost": "Relay lost · reconnecting",
     },
     runs: { working: "running", needsYou: "needs you" },
+    shareFirst: "Add people by email",
+    usedOn: "Used on {n} screens",
     appliesTo: ["This one", "Like this", "Component"],
     spacingSteps: [],
     pick: "Pick",

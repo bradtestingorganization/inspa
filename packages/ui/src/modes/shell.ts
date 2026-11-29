@@ -117,12 +117,20 @@ const GIT_WORD = new RegExp(
     String.raw`\b(?:origin|refs)/[\w./-]*[\w-]`,
     // An inspa branch name: inspa/late-a (but not the inspa/drafts/ folder).
     String.raw`\binspa/(?!drafts/)[a-z0-9][\w.-]*\b`,
-    // "main" as the branch: after a word that puts it on the history ("on main", "into main", "behind main") at the
-    // end of a phrase, or before a commit ("main @ a1c3f9e"). "The main menu" is not.
-    String.raw`(?<=\b(?:on|from|into|onto|to|with|behind|ahead of|off|against)\s+)main\b(?=\s*(?:$|[.,;:!?)]|@))`,
-    String.raw`\bmain(?=\s*@\s*[0-9a-f]{4,}\b)`,
   ].join("|"),
   "gi",
+);
+/**
+ * "main" as the branch, lowercase only ("Switch to Main" is a page called Main): after a word that puts it on the
+ * history ("on main", "into main", "behind main") at the end of a phrase ("Reset to main…" too), or before a commit
+ * ("main @ a1c3f9e"). "The main menu" is not.
+ */
+const MAIN_WORD = new RegExp(
+  [
+    String.raw`(?<=\b(?:[Oo]n|[Ff]rom|[Ii]nto|[Oo]nto|[Tt]o|[Ww]ith|[Bb]ehind|[Aa]head of|[Oo]ff|[Aa]gainst)\s+)main\b(?=\s*(?:$|[.,;:!?)…]|@))`,
+    String.raw`\bmain(?=\s*@\s*[0-9a-f]{4,}\b)`,
+  ].join("|"),
+  "g",
 );
 /**
  * Git words only in this case: "PR" and "HEAD" in capitals ("PR #12", "HEAD~1"; "a head start" is not), and a lone
@@ -134,6 +142,7 @@ const PR_WORD = /\b(?:PRs?|HEAD)\b|^\s*main(?=\s*$)/g;
 export function gitWordsIn(text: string): string[] {
   const found: { at: number; word: string }[] = [];
   for (const m of text.matchAll(GIT_WORD)) found.push({ at: m.index ?? 0, word: m[0].trim() });
+  for (const m of text.matchAll(MAIN_WORD)) found.push({ at: m.index ?? 0, word: m[0] });
   for (const m of text.matchAll(PR_WORD)) found.push({ at: m.index ?? 0, word: m[0].trim() });
   return found.sort((a, b) => a.at - b.at).map((f) => f.word);
 }

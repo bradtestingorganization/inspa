@@ -92,6 +92,11 @@ describe("SY-3: one set of parts, two depths", () => {
     const show = shellShow("simple");
     expect([show["IN-3"], show["IN-5"], show["IN-12"], show["IN-2.source"], show["IN-4.like-this"]]).toEqual([false, false, false, false, false]);
     expect([show["IN-7"], show["IN-8"], show["IN-9"]]).toEqual([true, true, true]);
+    // E09: Layout is "Size only"; Border, radius, effects is "Radius and shadow only".
+    expect([show["IN-6"], show["IN-6.flow"]]).toEqual([true, false]);
+    expect([show["IN-10"], show["IN-10.border"], show["IN-10.effects"]]).toEqual([true, false, false]);
+    expect(SHELL_WORDS.simple.usedOn).toBe("Changes {n} pages");
+    expect(SHELL_WORDS.simple.shareFirst).toBe("Share a link");
     expect(SHELL_WORDS.simple.appliesTo).toEqual(["Just this", "Everywhere"]);
     expect(SHELL_WORDS.pro.appliesTo).toEqual(["This one", "Like this", "Component"]);
   });

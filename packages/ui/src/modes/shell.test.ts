@@ -74,6 +74,9 @@ describe("gitWordsIn", () => {
     ["Rebased onto origin/main.", ["Rebased", "origin/main"]],
     ["Saved on refs/inspa/sessions/abc, then", ["refs/inspa/sessions/abc"]],
     ["Push notifications are pushed", ["pushed"]],
+    // QA on #421: E07 SH-11's "Reset to main…" ends on an ellipsis.
+    ["Reset to main…", ["main"]],
+    ["Behind main.", ["main"]],
     ["Open the diff viewer", ["diff"]],
   ])("finds the git words in %j", (text, words) => {
     expect(gitWordsIn(text)).toEqual(words);
@@ -98,6 +101,10 @@ describe("gitWordsIn", () => {
     "The main screen of the app",
     "Main",
     "Check out the new header",
+    // QA on #421: a page called Main is not the branch.
+    "Switch to Main",
+    "Click on Main.",
+    "Go to Main.",
   ])("leaves %j alone", (text) => {
     expect(gitWordsIn(text)).toEqual([]);
   });
