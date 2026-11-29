@@ -80,10 +80,7 @@ export function Guides() {
     <div className="ed-guides" aria-hidden="true" data-testid="editor-guides">
       {guides.map((g) => {
         const key = `${g.axis}:${g.at}:${g.from}:${g.gap ?? ""}`;
-        const line =
-          g.axis === "x"
-            ? { left: g.at, top: g.from, height: g.to - g.from }
-            : { left: g.from, top: g.at, width: g.to - g.from };
+        const line = g.axis === "x" ? { left: g.at, top: g.from, height: g.to - g.from } : { left: g.from, top: g.at, width: g.to - g.from };
         return (
           <span key={key}>
             <span
