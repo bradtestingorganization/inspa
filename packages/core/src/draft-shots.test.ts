@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DRAFT_SHOT_VIEWPORT,
   DraftShotQueue,
-  draftTakeLetters,
   shotFileName,
   draftShotPath,
   linkDraftShots,
@@ -16,6 +15,7 @@ import {
 import type { ScreenshotRequest, Screenshotter } from "./handoff.js";
 import { ScreenshotsUnavailableError } from "./screenshot-browser.js";
 import { readIntent } from "./draft-intent.js";
+import { draftTakes } from "./draft-takes.js";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -75,7 +75,7 @@ describe("staleShots", () => {
     writeTake("home", "C", 3000);
     writeShot("home", "A", 1500); // fresh
     writeShot("home", "B", 1500); // older than B.tsx
-    expect(draftTakeLetters(root, "home")).toEqual(["A", "B", "C"]);
+    expect(draftTakes(root, "home")).toEqual(["A", "B", "C"]);
     expect(staleShots(root, "home")).toEqual(["B", "C"]);
     expect(staleShots(root, "home", ["A", "C", "D"])).toEqual(["C"]);
   });
