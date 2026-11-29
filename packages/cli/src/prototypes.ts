@@ -25,7 +25,7 @@
  * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
  * rule as the plugin's `listPrototypes`.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -246,6 +246,8 @@ export function draftImportWarning(root: string, draft: string): DraftImportWarn
   } catch {
     return undefined;
   }
+  // The wireframe kit ships with inspa: a blank draft with no repo imports it (#639), so it is never an undeclared package.
+  findings = findings.filter((f) => !(f.rule === "draft-imports-outside" && f.specifier === WIREFRAME_IMPORT));
   if (!findings.length) return undefined;
   const outside = findings.some((f) => f.rule === "draft-imports-outside");
   const appImports = findings.some((f) => f.rule === "app-imports-draft");
@@ -614,8 +616,9 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  *
  * A placement is core's `DraftPlacement` (`{ id, component, importPath, x, y, width, height, props? }`) or the
  * editor's item (`{ component, import, props, x, y, w, h }`, `draftLayout` in packages/ui/src/blankDraftModel.ts);
- * {@link parseBlankPlacements} is the one place that maps them. Each must name a component of the project's
- * library (core's `componentCatalog`: its name and its file), with finite numbers; at most {@link MAX_BLANK_PLACEMENTS}.
+ * {@link parseBlankPlacements} is the one place that maps them. Each must name a component of the draft's library
+ * ({@link blankDraftLibrary}: the project's own by name and file, or the wireframe kit's from `@inspa/kit/wireframe`
+ * when it has none, #639), with finite numbers; at most {@link MAX_BLANK_PLACEMENTS}.
  *
  * Each write is one session step, like + New screen's (the session tracks `inspa/drafts/`; the designer scope
  * applies), so Undo takes back the last arrangement change; with no session there is no undo point. Bad input is
@@ -644,19 +647,58 @@ export class BlankDraftError extends Error {
   }
 }
 
-/** A component a blank draft may place: its name and its file (root-relative, POSIX). */
+/** A component a blank draft may place: its name and its file (root-relative, POSIX), or the kit's module. */
 export interface BlankLibraryEntry {
   name: string;
   file: string;
+  /** The wireframe kit part (`WF-Box` ...), for a kit entry. */
+  id?: string;
 }
 
-/** The project's library, as core's `componentCatalog` finds it; empty when it can't be read. */
-export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
+/** The module a draft imports the wireframe kit from (master doc › Decisions › Wireframe kit, #569). */
+export const WIREFRAME_IMPORT = "@inspa/kit/wireframe";
+/** The design workspace folder (`inspa/`): drafts, scratch and proposals, never the project's own library. */
+const WORKSPACE_DIR = DRAFTS_PATH.split("/")[0]!;
+
+/**
+ * The wireframe kit's parts and export names, in `WIREFRAME_COMPONENTS` order (`@inspa/kit/wireframe`). The cli
+ * doesn't load the kit (it is React code); `drafts-blank-api.test.ts` checks this list against the kit's manifest.
+ */
+export const WIREFRAME_KIT: ReadonlyArray<{ id: string; name: string }> = Object.freeze(
+  ["Box", "Text", "Button", "Input", "Checkbox", "Nav", "Tabs", "Table", "Image", "Card", "Avatar"].map((n) => ({ id: `WF-${n}`, name: `WF${n}` })),
+);
+
+/**
+ * True when a project with its own library opts in to the wireframe kit too: `"wireframeKit": true` in
+ * `inspa.config.json`. Read here (core's `InspaConfig` has no such key yet); a missing or unreadable file is false.
+ */
+export function wireframeKitOptIn(root: string): boolean {
   try {
-    return componentCatalog(root).map((c) => ({ name: c.name, file: c.file }));
+    const raw = JSON.parse(readFileSync(path.join(root, "inspa.config.json"), "utf8")) as unknown;
+    return !!raw && typeof raw === "object" && (raw as Record<string, unknown>).wireframeKit === true;
   } catch {
-    return [];
+    return false;
   }
+}
+
+/**
+ * What a blank draft may place: the project's library, as core's `componentCatalog` finds it (empty when it can't
+ * be read). A draft with no library of its own (no repo, or no components) gets the wireframe kit instead, each part
+ * imported from {@link WIREFRAME_IMPORT}; a project with its own library gets the kit too only when it opts in
+ * ({@link wireframeKitOptIn}). Master doc › Decisions › Wireframe kit: a draft linked to a repo swaps to its components.
+ */
+export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
+  let own: BlankLibraryEntry[];
+  try {
+    // A draft's own take (`inspa/drafts/<name>/A.tsx`) is not the project's library, or a folder of drafts would have one.
+    own = componentCatalog(root)
+      .filter((c) => !c.file.replace(/\\/g, "/").startsWith(`${WORKSPACE_DIR}/`))
+      .map((c) => ({ name: c.name, file: c.file }));
+  } catch {
+    own = [];
+  }
+  if (own.length && !wireframeKitOptIn(root)) return own;
+  return [...own, ...WIREFRAME_KIT.map((c) => ({ name: c.name, file: WIREFRAME_IMPORT, id: c.id }))];
 }
 
 const noExt = (f: string) =>
