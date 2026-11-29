@@ -122,7 +122,7 @@ export function Inspector({ breakpoints }: InspectorProps) {
         <Empty />
       ) : content.kind === "none" ? null : (
         <BreakpointsContext.Provider value={breakpoints}>
-          <Body what={content} breakpoints={breakpoints} canvas={() => canvasOf(root.current)} />
+          <Body what={content} canvas={() => canvasOf(root.current)} />
         </BreakpointsContext.Provider>
       )}
     </section>
@@ -232,29 +232,19 @@ function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
   );
 }
 
-function Body({
-  what,
-  breakpoints,
-  canvas,
-}: {
-  what: Exclude<Inspected, { kind: "none" }>;
-  breakpoints: readonly number[] | undefined;
-  canvas: () => HTMLElement | null;
-}) {
+function Body({ what, canvas }: { what: Exclude<Inspected, { kind: "none" }>; canvas: () => HTMLElement | null }) {
   const simple = useView((s) => s.depth === "simple");
   if (what.kind === "frame") return <FrameContext frame={what.frame} simple={simple} />;
-  return <SelectionContext what={what} simple={simple} breakpoints={breakpoints} canvas={canvas} />;
+  return <SelectionContext what={what} simple={simple} canvas={canvas} />;
 }
 
 function SelectionContext({
   what,
   simple,
-  breakpoints,
   canvas,
 }: {
   what: Exclude<Inspected, { kind: "none" | "frame" }>;
   simple: boolean;
-  breakpoints: readonly number[] | undefined;
   canvas: () => HTMLElement | null;
 }) {
   const commands = useCommands();
