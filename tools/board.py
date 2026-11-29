@@ -657,6 +657,7 @@ def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
                         if r.get("display_title") == want and r.get("head_branch") == base), None)
             if not run or run.get("status") != "completed" or run.get("conclusion") not in PASSED:
                 continue
+            note_flake(m, run)  # #675: a green rerun joining a batch before its own pr-merge judged it is still noted
             if verdict(checks_of(head))[0] != "GREEN":
                 continue
             if not overlap_with_base(m, k["base"], base)[1]:

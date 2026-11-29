@@ -1390,6 +1390,18 @@ class PrMergeBatch(unittest.TestCase):
         self.assertIn("check budget used", out)
         self.assertIn("besides its batch", [t for n, t in r.notes if n == 42 and "<!-- merge-path -->" in t][0])
 
+    def test_a_mate_whose_own_run_went_green_on_its_rerun_has_the_flake_noted_when_it_joins(self):
+        r = BatchRepo(self)
+        r.checks[2].update(run_attempt=2)  # 43's run on main00 was red, then green on the rerun pr-merge started
+        r.comments[43].append((f"<!-- merge-check-rerun run={r.checks[2]['id']} attempt=1 head=head43 base=main00 -->"
+                               "\ncheck failed. What failed:\n\n```\nFAIL e2e/x.spec.ts\n```", stamp(30)))
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches, [self.BATCH])
+        flakes = [t for n, t in r.notes if n == board.FLAKE_TICKET]
+        self.assertEqual(len(flakes), 1)
+        self.assertIn("Flake on PR #43", flakes[0])
+        self.assertIn("FAIL e2e/x.spec.ts", flakes[0])
+
     def test_something_else_not_overlapping_landing_meanwhile_still_merges(self):
         r = BatchRepo(self)
         self.batched(r)
