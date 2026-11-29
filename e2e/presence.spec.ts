@@ -93,18 +93,18 @@ test.describe("with motion", () => {
 
     await test.step("drawn as .k-cursor in the person colours (the legacy Cloud blue is not used)", async () => {
       await sendPeers(page, [
-        { id: "maya", name: "Maya", color: "#0e9f6e", x: 200, y: 150 },
+        { id: "maya", name: "Maya", color: "#08875c", x: 200, y: 150 },
         { id: "dev", name: "Dev", color: "#2B59FF", x: 420, y: 260 },
       ]);
       await expect(maya).toBeVisible();
       await expect(maya).toHaveClass("k-cursor");
       await expect(maya.locator("span")).toHaveText("Maya");
-      await expect(maya.locator("svg path")).toHaveCSS("fill", "rgb(14, 159, 110)");
-      await expect(maya.locator("span")).toHaveCSS("background-color", "rgb(14, 159, 110)");
-      // The name takes --on-person-1, ink on the green (#219, #637): white there is 3.4:1, under the 4.5:1 a name needs.
-      await expect(maya.locator("span")).toHaveCSS("color", "rgb(28, 27, 24)");
+      await expect(maya.locator("svg path")).toHaveCSS("fill", "rgb(8, 135, 92)");
+      await expect(maya.locator("span")).toHaveCSS("background-color", "rgb(8, 135, 92)");
+      // The name takes --on-person-1: white, 4.54:1 on the green (#643; ink while the green was the lighter #0e9f6e).
+      await expect(maya.locator("span")).toHaveCSS("color", "rgb(255, 255, 255)");
       await expect(maya).toHaveCSS("pointer-events", "none");
-      const people = ["rgb(14, 159, 110)", "rgb(14, 116, 144)", "rgb(180, 83, 9)", "rgb(109, 40, 217)"];
+      const people = ["rgb(8, 135, 92)", "rgb(14, 116, 144)", "rgb(124, 58, 237)", "rgb(171, 38, 184)"];
       expect(people).toContain(await dev.locator("svg path").evaluate((p) => getComputedStyle(p).fill));
       expect(people).toContain(await dev.locator("span").evaluate((s) => getComputedStyle(s).backgroundColor));
       // The arrow's tip (2, 1 in its 16 px box) is on the point.
@@ -114,7 +114,7 @@ test.describe("with motion", () => {
     await test.step("an update travels on the spring over many frames and rests exactly on the point", async () => {
       const xs = await sampleWhile(page, "maya", 1200, () =>
         sendPeers(page, [
-          { id: "maya", name: "Maya", color: "#0e9f6e", x: 600, y: 150 },
+          { id: "maya", name: "Maya", color: "#08875c", x: 600, y: 150 },
           { id: "dev", name: "Dev", color: "#2B59FF", x: 420, y: 260 },
         ]),
       );
@@ -149,16 +149,16 @@ test("a teammate's selection: .k-sel in their colour, no handles, a 'Name · Com
   const chip = frame.locator('[data-inspa-overlay="peer-selchip"][data-peer-id="maya"]');
   // Re-sent until drawn, as the editor re-sends on the frame's ready: the overlay may still be installing.
   await expect(async () => {
-    await post([{ id: "maya", name: "Maya", color: "#0e9f6e", src, label: "<StatCard>" }]);
+    await post([{ id: "maya", name: "Maya", color: "#08875c", src, label: "<StatCard>" }]);
     await expect(box).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
   await expect(box).toHaveClass("k-sel");
   await expect(box.locator("i")).toHaveCount(0);
-  await expect(box).toHaveCSS("border-top-color", "rgb(14, 159, 110)");
+  await expect(box).toHaveCSS("border-top-color", "rgb(8, 135, 92)");
   await expect(box).toHaveCSS("border-top-style", "solid");
   await expect(box).toHaveCSS("pointer-events", "none");
   await expect(chip).toHaveText("Maya · StatCard");
-  await expect(chip).toHaveCSS("background-color", "rgb(14, 159, 110)");
+  await expect(chip).toHaveCSS("background-color", "rgb(8, 135, 92)");
   await expect(chip).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(chip).toHaveCSS("height", "20px");
   const [t, b, c] = await Promise.all(
@@ -174,7 +174,7 @@ test("a teammate's selection: .k-sel in their colour, no handles, a 'Name · Com
   const dev = frame.locator('[data-inspa-overlay="peer-select"][data-peer-id="dev"]');
   await expect(dev).toBeVisible();
   await expect(box).toHaveCount(0);
-  expect(["rgb(14, 159, 110)", "rgb(14, 116, 144)", "rgb(180, 83, 9)", "rgb(109, 40, 217)"]).toContain(
+  expect(["rgb(8, 135, 92)", "rgb(14, 116, 144)", "rgb(124, 58, 237)", "rgb(171, 38, 184)"]).toContain(
     await dev.evaluate((el) => getComputedStyle(el).borderTopColor),
   );
   await post([]);
@@ -194,7 +194,7 @@ test("a teammate's selection sent before its element renders is drawn once it do
     });
   const box = frame.locator('[data-inspa-overlay="peer-select"][data-peer-id="maya"]');
   const chip = frame.locator('[data-inspa-overlay="peer-selchip"][data-peer-id="maya"]');
-  const maya = { id: "maya", name: "Maya", color: "#0e9f6e", src, label: "<StatCard>" };
+  const maya = { id: "maya", name: "Maya", color: "#08875c", src, label: "<StatCard>" };
   // The overlay is listening (it may still be installing): drawn on the element that is there, then cleared.
   await expect(async () => {
     await post([maya]);
@@ -239,9 +239,9 @@ test.describe("reduced motion", () => {
   test("an update jumps: no frame in between", async ({ page }) => {
     test.setTimeout(120_000);
     const frame = await open(page);
-    await sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 200, y: 150 }]);
+    await sendPeers(page, [{ id: "maya", name: "Maya", color: "#08875c", x: 200, y: 150 }]);
     await expect(frame.locator('[data-peer-id="maya"]')).toBeVisible();
-    const xs = await sampleWhile(page, "maya", 500, () => sendPeers(page, [{ id: "maya", name: "Maya", color: "#0e9f6e", x: 600, y: 150 }]));
+    const xs = await sampleWhile(page, "maya", 500, () => sendPeers(page, [{ id: "maya", name: "Maya", color: "#08875c", x: 600, y: 150 }]));
     expect(new Set(xs), `left per frame: ${xs.join(",")}`).toEqual(new Set([198, 598]));
     expect(xs.at(-1)).toBe(598);
   });

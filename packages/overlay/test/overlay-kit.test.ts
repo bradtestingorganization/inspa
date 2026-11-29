@@ -31,7 +31,7 @@ describe("the canvas kit's sheet in the overlay (#63)", () => {
     expect(token("--sel")).toBe("#2f5bff");
     expect(token("--measure")).toBe("#e2366f");
     expect(token("--note")).toBe("#c2410c");
-    expect(["--person-1", "--person-2", "--person-3", "--person-4"].map(token)).toEqual(["#0e9f6e", "#0e7490", "#b45309", "#6d28d9"]);
+    expect(["--person-1", "--person-2", "--person-3", "--person-4"].map(token)).toEqual(["#08875c", "#0e7490", "#7c3aed", "#ab26b8"]);
   });
 
   it("the overlay's constants for what is still drawn inline match the tokens: measure and Note orange", () => {
