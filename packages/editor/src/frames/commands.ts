@@ -31,4 +31,10 @@ export interface FrameCommands {
   duplicateAsDraft?: (id: string) => void;
   lockFromAgents?: (id: string) => void;
   remove?: (id: string) => void;
+  /** FR-8: start a run on this frame's crash, with the error and its source attached. */
+  fixError?: (id: string) => void;
+  /** FR-8: open the user's code editor at the crash's file and line. */
+  openFile?: (id: string) => void;
+  /** FR-8: unshield this frame for one sign-in. */
+  signIn?: (id: string) => void;
 }

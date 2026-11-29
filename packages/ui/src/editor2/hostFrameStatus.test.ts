@@ -1,0 +1,85 @@
+// The new editor's frame status, host side (FR-8, master doc › E04 Frames): the daemon's `GET /api/frames/status`
+// answer as frame facts (a snapshot's `takenAt` is the fact's `at`, unreadable entries stay live), and the feed that
+// keeps the facts store's statuses and build in step, also after the layout feed rewrites every frame as live.
+import { renderHook, waitFor } from "@testing-library/react";
+import { createFramesStore, type FrameFacts } from "@inspa/editor";
+import { describe, expect, it } from "vitest";
+import { readStatus, statusFact, useHostFrameStatus, withStatuses } from "./hostFrameStatus.js";
+
+const FACTS: FrameFacts = { states: [], current: null, viewport: 1280, theme: "system", status: { kind: "live" }, kind: "route" };
+
+const ANSWER = {
+  frames: [
+    { frameId: "s1", status: { kind: "crashed", message: "TypeError: items is undefined", source: { file: "src/InvoiceTable.tsx", line: 42 }, stack: "at x" } },
+    { frameId: "s2", status: { kind: "snapshot", reason: "app-stopped", takenAt: "2026-11-29T18:00:00.000Z" } },
+    { frameId: "s3", status: { kind: "sign-in", from: "/settings", to: "/login" } },
+    { frameId: "s4", status: { kind: "nonsense" } },
+    { status: { kind: "crashed", message: "no id" } },
+  ],
+  build: { ok: false, message: "Unexpected token", source: { file: "src/App.tsx", line: 3 } },
+};
+
+describe("readStatus", () => {
+  it("reads each listed frame's status and the build", () => {
+    const r = readStatus(ANSWER);
+    expect(r.statuses).toEqual({
+      s1: { kind: "crashed", message: "TypeError: items is undefined", source: { file: "src/InvoiceTable.tsx", line: 42 }, stack: "at x" },
+      s2: { kind: "snapshot", reason: "app-stopped", at: "2026-11-29T18:00:00.000Z" },
+      s3: { kind: "sign-in", from: "/settings", to: "/login" },
+    });
+    expect(r.build).toEqual({ ok: false, message: "Unexpected token", source: { file: "src/App.tsx", line: 3 } });
+  });
+
+  it("a build that is fine, or an answer it can't read, is live and ok", () => {
+    expect(readStatus({ frames: [], build: { ok: true } })).toEqual({ statuses: {}, build: { ok: true } });
+    expect(readStatus(null)).toEqual({ statuses: {}, build: { ok: true } });
+    expect(readStatus({ frames: "x", build: { ok: false } })).toEqual({ statuses: {}, build: { ok: true } });
+  });
+
+  it("a crash with no message is not a crash", () => {
+    expect(statusFact({ kind: "crashed", message: "" })).toBeNull();
+    expect(statusFact({ kind: "loading" })).toEqual({ kind: "loading" });
+  });
+});
+
+describe("withStatuses", () => {
+  it("sets listed frames' statuses, the rest live, and keeps the object when nothing changes", () => {
+    const frames = { s1: FACTS, s2: FACTS };
+    const next = withStatuses(frames, { s1: { kind: "sign-in" } });
+    expect(next.s1!.status).toEqual({ kind: "sign-in" });
+    expect(next.s2).toBe(FACTS);
+    expect(withStatuses(next, { s1: { kind: "sign-in" } })).toBe(next);
+    expect(withStatuses(next, {}).s1!.status).toEqual({ kind: "live" });
+  });
+});
+
+describe("useHostFrameStatus", () => {
+  it("feeds the store on connect and puts the statuses back after the layout feed rewrites the frames", async () => {
+    const store = createFramesStore({ frames: { s1: FACTS, s2: FACTS } });
+    const read = () => Promise.resolve(ANSWER);
+    const { unmount } = renderHook(() => useHostFrameStatus(store, read, 60_000));
+    await waitFor(() => expect(store.getState().frames.s1!.status.kind).toBe("crashed"));
+    expect(store.getState().frames.s2!.status).toMatchObject({ kind: "snapshot", at: "2026-11-29T18:00:00.000Z" });
+    expect(store.getState().build.ok).toBe(false);
+    // hostFrames.ts's layout feed: every frame live again.
+    store.getState().mirror({ frames: { s1: FACTS, s2: { ...FACTS, viewport: 768 } } });
+    expect(store.getState().frames.s1!.status.kind).toBe("crashed");
+    expect(store.getState().frames.s2!.viewport).toBe(768);
+    expect(store.getState().frames.s2!.status.kind).toBe("snapshot");
+    unmount();
+  });
+
+  it("reads again on its interval, so a fixed build clears", async () => {
+    const store = createFramesStore({ frames: { s1: FACTS } });
+    let fixed = false;
+    let reads = 0;
+    const read = () => (reads++, Promise.resolve(fixed ? { frames: [], build: { ok: true } } : ANSWER));
+    const { unmount } = renderHook(() => useHostFrameStatus(store, read, 20));
+    await waitFor(() => expect(store.getState().build.ok).toBe(false));
+    fixed = true;
+    await waitFor(() => expect(store.getState().build.ok).toBe(true));
+    expect(reads).toBeGreaterThan(1);
+    expect(store.getState().frames.s1!.status.kind).toBe("live");
+    unmount();
+  });
+});
