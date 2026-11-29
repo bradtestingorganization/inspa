@@ -1,0 +1,318 @@
+/**
+ * RN-1 the runs pill, RN-2 the runs tray and RN-3 the run cards (#610, master doc › Canvas screens › E11 Runs), on
+ * the kit's v2 runs classes (@inspa/kit/runs.css). The pill sits 8 px above the composer's top-left corner; until the
+ * composer (#609) exports its anchor, it uses CM-1's geometry (48 px tall, 12 px from the bottom, centred) and the
+ * composer's widest width. The tray opens upward from the pill, so neither covers the composer.
+ *
+ * A polite live region says when a run lands or needs you (E14 SY-2).
+ */
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useStore } from "zustand";
+import "@inspa/kit/menu.css";
+import "@inspa/kit/shell.css";
+import "@inspa/kit/runs.css";
+import "./runs.css";
+import { useSession, useView } from "../stores.js";
+import {
+  pillCounts,
+  pillParts,
+  pillShown,
+  runCost,
+  runGroups,
+  runMeta,
+  STATE_WORD,
+  type Run,
+  type RunsCommands,
+  type RunsStore,
+} from "./store.js";
+import { useRunsKeys } from "./useRunsKeys.js";
+
+export interface RunsHost {
+  store: RunsStore;
+  commands: RunsCommands;
+}
+
+/** Re-render every second while something on the pill can time out (the landed fade). */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return active ? now : Date.now();
+}
+
+export function Runs({ host }: { host: RunsHost }) {
+  const { store, commands } = host;
+  const runs = useStore(store, (s) => s.runs);
+  const paused = useStore(store, (s) => s.paused);
+  const open = useStore(store, (s) => s.trayOpen);
+  const said = useStore(store, (s) => s.said);
+  const hidden = useView((s) => s.chromeHidden);
+  const you = useSession((s) => s.you?.id ?? null);
+  const pill = useRef<HTMLButtonElement>(null);
+  const now = useNow(runs.length > 0);
+  const counts = pillCounts({ runs, paused }, now);
+  const shown = pillShown(counts) || open;
+  useRunsKeys(store, commands, you, pill);
+
+  const close = (focusPill: boolean) => {
+    store.getState().setTray(false);
+    if (focusPill) pill.current?.focus();
+  };
+
+  return (
+    <div className="ed-runs" data-hidden={hidden || undefined}>
+      <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
+        {said.text}
+      </div>
+      {open && <Tray host={host} you={you} now={now} onClose={close} pill={pill} />}
+      {shown && (
+        <button
+          ref={pill}
+          type="button"
+          className={`v-runpill ed-runpill${counts.failed && !counts.running ? " v-runpill--fail" : ""}`}
+          data-testid="runs-pill"
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Meta+J"
+          title="Runs (⌘J)"
+          onClick={() => store.getState().setTray(!open)}
+        >
+          {pillParts(counts).map((p) =>
+            p.key === "needs" ? (
+              <span key={p.key} className="nd">
+                <span className="v-dot" aria-hidden="true" />
+                {p.text}
+              </span>
+            ) : (
+              <span key={p.key} className="ed-runpill-part">
+                {p.key === "running" && <span className="v-ring" aria-hidden="true" />}
+                {p.key === "queued" && <span className="v-ring v-ring--q" aria-hidden="true" />}
+                {p.text}
+              </span>
+            ),
+          )}
+          {!pillParts(counts).length && <span>Runs</span>}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Tray({
+  host,
+  you,
+  now,
+  onClose,
+  pill,
+}: {
+  host: RunsHost;
+  you: string | null;
+  now: number;
+  onClose: (focusPill: boolean) => void;
+  pill: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const { store, commands } = host;
+  const runs = useStore(store, (s) => s.runs);
+  const filter = useStore(store, (s) => s.filter);
+  const paused = useStore(store, (s) => s.paused);
+  const [landedOpen, setLandedOpen] = useState(false);
+  const tray = useRef<HTMLDivElement>(null);
+  const g = runGroups(runs, filter, you, now);
+  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
+
+  useEffect(() => {
+    tray.current?.focus();
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (tray.current?.contains(t) || pill.current?.contains(t)) return;
+      onClose(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [onClose, pill]);
+
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose(true);
+    }
+  };
+
+  return (
+    <div ref={tray} className="v-tray ed-tray" role="dialog" aria-label="Runs" tabIndex={-1} data-testid="runs-tray" onKeyDown={onKey}>
+      <div className="hd">
+        <b>Runs</b>
+        <div className="v-seg" role="group" aria-label="Whose runs">
+          <button type="button" aria-pressed={filter === "everyone"} data-testid="runs-everyone" onClick={() => store.getState().setFilter("everyone")}>
+            Everyone
+          </button>
+          <button type="button" aria-pressed={filter === "mine"} data-testid="runs-mine" onClick={() => store.getState().setFilter("mine")}>
+            Mine
+          </button>
+        </div>
+      </div>
+      <div className="ctl">
+        <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => store.getState().setPaused(!paused)}>
+          {paused ? "Resume queue" : "Pause queue"}
+        </button>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="runs-stop-mine"
+          aria-keyshortcuts="Meta+Period"
+          disabled={!commands.stop || !mine.length}
+          onClick={() => commands.stop?.(mine)}
+        >
+          Stop mine ⌘.
+        </button>
+      </div>
+      <Group id="needs" title="Needs you" runs={g.needs} host={host} you={you} />
+      <Group id="running" title="Running" runs={g.running} host={host} you={you} />
+      <Group id="queued" title="Queued" runs={g.queued} host={host} you={you} />
+      <button
+        type="button"
+        className="v-gh"
+        aria-expanded={landedOpen}
+        data-testid="runs-group-ended"
+        onClick={() => setLandedOpen(!landedOpen)}
+      >
+        Landed today
+        <span className="r">
+          {g.ended.length} {landedOpen ? "▾" : "▸"}
+        </span>
+      </button>
+      {landedOpen && g.ended.map((r) => <RunCard key={r.id} run={r} host={host} you={you} />)}
+    </div>
+  );
+}
+
+function Group({ id, title, runs, host, you }: { id: string; title: string; runs: Run[]; host: RunsHost; you: string | null }) {
+  return (
+    <section className="ed-runs-group" data-testid={`runs-group-${id}`} aria-label={title}>
+      <div className="v-gh">
+        {title} · {runs.length}
+      </div>
+      {runs.map((r) => (
+        <RunCard key={r.id} run={r} host={host} you={you} />
+      ))}
+    </section>
+  );
+}
+
+/** The mark at the head of a card: the spark ring while it works, else a state disc whose glyph carries the state. */
+function Mark({ run }: { run: Run }) {
+  if (run.needs) return <span className="v-ic v-ic--need" aria-hidden="true">!</span>;
+  switch (run.state) {
+    case "running":
+    case "landing":
+      return <span className="v-ring" aria-hidden="true" />;
+    case "queued":
+    case "waiting":
+      return <span className="v-ring v-ring--q" aria-hidden="true" />;
+    case "landed":
+      return <span className="v-ic v-ic--ok" aria-hidden="true">✓</span>;
+    case "conflict":
+      return <span className="v-ic v-ic--warn" aria-hidden="true">≠</span>;
+    case "failed":
+      return <span className="v-ic v-ic--danger" aria-hidden="true">!</span>;
+    case "stopped":
+      return <span className="v-ic v-ic--stop" aria-hidden="true">■</span>;
+  }
+}
+
+const DRAG_TYPE = "application/x-inspa-run";
+
+function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+  const { store, commands } = host;
+  const [errorShown, setErrorShown] = useState(false);
+  const queued = run.state === "queued";
+  const position = useStore(store, (s) => s.runs.filter((r) => r.state === "queued").findIndex((r) => r.id === run.id) + 1);
+  const cost = runCost(run);
+  const meta = runMeta(run, you);
+  const dim = queued || run.state === "stopped" || run.state === "waiting";
+
+  const drag = queued
+    ? {
+        draggable: true,
+        onDragStart: (e: DragEvent) => {
+          e.dataTransfer.setData(DRAG_TYPE, run.id);
+          e.dataTransfer.effectAllowed = "move";
+        },
+        onDragOver: (e: DragEvent) => {
+          if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+        },
+        onDrop: (e: DragEvent) => {
+          const id = e.dataTransfer.getData(DRAG_TYPE);
+          if (!id) return;
+          e.preventDefault();
+          store.getState().reorder(id, run.id);
+        },
+      }
+    : {};
+
+  return (
+    <div
+      className={`v-run${run.needs ? " v-run--need" : ""}${dim ? " v-run--dim" : ""}`}
+      data-testid="run-card"
+      data-run={run.id}
+      data-state={run.state}
+      {...drag}
+    >
+      <div className="h">
+        <Mark run={run} />
+        <b title={run.prompt}>{run.prompt}</b>
+        {queued && <span className="tag">#{position}</span>}
+        {run.state === "waiting" && <span className="tag">Waiting</span>}
+        {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
+      </div>
+      <div className="s">
+        <span className="ed-run-word">{run.needs ? "Needs you" : STATE_WORD[run.state]}</span>
+        {meta && ` · ${meta}`}
+      </div>
+      {run.state === "stopped" && <div className="s">Its steps are kept.</div>}
+      {run.state === "waiting" && <div className="s">Another run holds what it needs.</div>}
+      {errorShown && run.error && <div className="s ed-run-error">{run.error}</div>}
+      <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} />
+    </div>
+  );
+}
+
+function Actions({ run, commands, onError, errorShown }: { run: Run; commands: RunsCommands; onError: () => void; errorShown: boolean }) {
+  const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
+    <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
+      {label}
+    </button>
+  );
+  switch (run.state) {
+    case "queued":
+      return (
+        <div className="a">
+          <span className="ed-run-grip" aria-hidden="true">
+            ⋮⋮
+          </span>
+          {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
+        </div>
+      );
+    case "running":
+    case "waiting":
+    case "landing":
+      return <div className="a">{act("Stop", commands.stop && (() => commands.stop!([run.id])), false, "run-stop")}</div>;
+    case "landed":
+      return <div className="a">{act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}</div>;
+    case "failed":
+      return (
+        <div className="a">
+          {act("Retry from last step", commands.retry && (() => commands.retry!(run.id)), true, "run-retry")}
+          {run.error && act(errorShown ? "Hide error" : "See error", onError, false, "run-see-error")}
+        </div>
+      );
+    case "stopped":
+      return <div className="a">{act("Resume", commands.resume && (() => commands.resume!(run.id)), true, "run-resume")}</div>;
+    default:
+      return null;
+  }
+}

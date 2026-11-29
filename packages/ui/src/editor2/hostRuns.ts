@@ -1,0 +1,173 @@
+/**
+ * The new editor's runs, from the host (#610, master doc › Canvas screens › E11 Runs, RN-1 to RN-3): it keeps the
+ * editor's runs store and carries out each run with `POST /api/edit` (NDJSON progress). The local server runs one edit
+ * at a time (a second one is 409 busy), so the queue is here: a prompt sent while a run is going waits as a queued
+ * card and goes when the one before it ends, unless the queue is paused.
+ *
+ * Until the composer (#609) sends prompts itself, a prompt reaches the host as a window event, {@link PROMPT_EVENT},
+ * `{ detail: { prompt, selection } }`, as the agent mark's `inspa:agent` does: the composer can call `send` instead.
+ * One prompt over many targets is one event per target, one card each.
+ *
+ * What today's stream carries: the thread id, progress lines (the card's activity), `done` (landed) and `error`
+ * (failed, or stopped when `reason` is `cancelled`). Approvals, questions, clashes, the check pass, steps and cost
+ * come with the engine's run events (#443, #444); until then a card shows none of them rather than made-up data.
+ */
+import { createRunsStore, type Run, type RunsCommands, type RunsHost, type RunsStore, type SessionStore } from "@inspa/editor";
+import { useEffect, useMemo, useState } from "react";
+import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
+
+/** The window event a prompt arrives on until the composer sends it (#609). */
+export const PROMPT_EVENT = "inspa:prompt";
+
+export interface PromptDetail {
+  prompt: string;
+  selection: EditRequest["selection"];
+}
+
+/** What the queue needs to send a run again (Resume, Retry). */
+interface Pending {
+  selection: EditRequest["selection"];
+}
+
+export interface RunsController extends RunsHost {
+  /** Queue a prompt as a new run; it starts when nothing else is running and the queue isn't paused. */
+  send(detail: PromptDetail): string;
+  dispose(): void;
+}
+
+let seq = 0;
+
+/** A progress event as the card's activity line, or null. */
+function activityOf(e: EditStreamEvent): string | null {
+  if (e.type === "agent-output" && typeof e.event?.message === "string") return e.event.message.split("\n")[0]!.slice(0, 120);
+  if (e.type === "started") return "Started";
+  return null;
+}
+
+export function createRunsController(api: InspaApi, session: SessionStore, store: RunsStore = createRunsStore()): RunsController {
+  const pending = new Map<string, Pending>();
+  let current: string | null = null;
+  let disposed = false;
+  const stopping = new Set<string>();
+
+  const you = () => session.getState().you;
+  const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
+
+  const pump = () => {
+    if (disposed || current || store.getState().paused) return;
+    const next = store.getState().runs.find((r) => r.state === "queued");
+    if (next) void start(next);
+  };
+
+  const start = async (run: Run) => {
+    const p = pending.get(run.id);
+    if (!p) return;
+    current = run.id;
+    patch(run.id, { state: "running", error: undefined, activity: undefined, at: Date.now(), endedAt: undefined });
+    const agent = session.getState().facts.agent ?? undefined;
+    if (agent) patch(run.id, { agent });
+    try {
+      await api.edit(
+        { prompt: run.prompt, selection: p.selection },
+        {
+          onEvent: (e) => {
+            const a = activityOf(e);
+            if (a) patch(run.id, { activity: a });
+            if (e.type === "files-changed" && e.files?.length === 1) patch(run.id, { file: e.files[0]!.split("/").pop()! });
+          },
+        },
+      );
+      patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
+      store.getState().say(`${run.prompt} landed`);
+    } catch (err) {
+      const reason = (err as { reason?: string }).reason;
+      if (reason === "cancelled" || stopping.has(run.id)) {
+        patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
+      } else {
+        patch(run.id, { state: "failed", endedAt: Date.now(), activity: undefined, error: (err as Error).message || "The edit failed" });
+        store.getState().say(`${run.prompt} failed`);
+      }
+    } finally {
+      stopping.delete(run.id);
+      current = null;
+      pump();
+    }
+  };
+
+  const queue = (prompt: string, selection: EditRequest["selection"]): string => {
+    const id = `run-${Date.now().toString(36)}-${++seq}`;
+    const me = you();
+    pending.set(id, { selection });
+    store.getState().add({ id, prompt, state: "queued", by: me?.id ?? "you", ...(me?.name ? { byName: me.name } : {}), at: Date.now() });
+    pump();
+    return id;
+  };
+
+  const requeue = (id: string) => {
+    const r = store.getState().runs.find((x) => x.id === id);
+    if (!r || !pending.has(id)) return;
+    // Back of the queue, as a fresh card in the same place in the list.
+    store.getState().remove(id);
+    store.getState().add({ ...r, state: "queued", error: undefined, endedAt: undefined, at: Date.now() });
+    pump();
+  };
+
+  const commands: RunsCommands = {
+    stop: (ids) => {
+      for (const id of ids) {
+        if (id !== current) continue;
+        stopping.add(id);
+        void api.cancelEdit?.().catch(() => undefined);
+      }
+    },
+    cancel: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      if (r?.state !== "queued") return;
+      store.getState().remove(id);
+      pending.delete(id);
+    },
+    resume: requeue,
+    retry: requeue,
+    ...(api.undo
+      ? {
+          undo: (id: string) => {
+            void api.undo!().then(
+              () => store.getState().remove(id),
+              () => undefined,
+            );
+          },
+        }
+      : {}),
+  };
+
+  // Un-pausing the queue starts the next run.
+  const unsub = store.subscribe((s, prev) => {
+    if (prev.paused && !s.paused) pump();
+  });
+
+  return {
+    store,
+    commands,
+    send: ({ prompt, selection }) => queue(prompt, selection),
+    dispose: () => {
+      disposed = true;
+      unsub();
+    },
+  };
+}
+
+/** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
+export function useHostRuns(api: InspaApi, session: SessionStore): RunsHost {
+  const [controller] = useState(() => createRunsController(api, session));
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<unknown>).detail as Partial<PromptDetail> | null;
+      if (!d || typeof d.prompt !== "string" || !d.prompt.trim() || !d.selection || typeof d.selection.src !== "string") return;
+      controller.send({ prompt: d.prompt.trim(), selection: d.selection });
+    };
+    window.addEventListener(PROMPT_EVENT, on);
+    return () => window.removeEventListener(PROMPT_EVENT, on);
+  }, [controller]);
+  useEffect(() => () => controller.dispose(), [controller]);
+  return useMemo(() => ({ store: controller.store, commands: controller.commands }), [controller]);
+}
