@@ -1,0 +1,161 @@
+/**
+ * The Screens panel's rows (master doc › E08 Panels, PN-3), pure so they can be tested without a DOM: the order
+ * (flows first, then every screen in flow order, then drafts), the filters (All, States, Drafts, Problems), the
+ * search ("Find a screen") and where its hits are marked.
+ *
+ * Flows are slice 6 (E05): until the canvas document has them, "flow order" is the order the doc's flow arrows walk
+ * the screens, and the Flows group is not shown. "No manual order: the canvas is the order."
+ *
+ * TODO(#446): the Explore filter (FR-19, PF-Explore) lists explore drafts once #446's explore drafts reach main.
+ */
+import type { Arrow, Frame } from "../doc.js";
+
+export type ScreenFilter = "all" | "states" | "drafts" | "problems";
+
+export const SCREEN_FILTERS: readonly { id: ScreenFilter; label: string }[] = Object.freeze([
+  { id: "all", label: "All" },
+  { id: "states", label: "States" },
+  { id: "drafts", label: "Drafts" },
+  { id: "problems", label: "Problems" },
+]);
+
+export interface ScreenRow {
+  frame: Frame;
+  group: "screens" | "drafts";
+  /** On the right: the route, the state count, "draft", or the problem. */
+  detail: string;
+  /** The screen can't render: its detail shows in danger (`.r--err`). */
+  problem: boolean;
+  /** How many states the screen has (0 until frames carry their states, slice 2's FR-3). */
+  states: number;
+}
+
+/**
+ * The screens (not drafts) in flow order: each chain of flow arrows from where it starts, following each frame's
+ * arrows in the doc's order, then any screen only reached round a loop, then the screens on no arrow in the doc's
+ * order. Drafts follow, in the doc's order.
+ */
+export function screenOrder(frames: readonly Frame[], arrows: readonly Arrow[]): { screens: Frame[]; drafts: Frame[] } {
+  const live = frames.filter((f) => !f.draft);
+  const drafts = frames.filter((f) => f.draft);
+  const byId = new Map(live.map((f) => [f.id, f]));
+  const out = new Map<string, string[]>();
+  const into = new Set<string>();
+  const onArrow: string[] = [];
+  const seenOnArrow = new Set<string>();
+  for (const a of arrows) {
+    if (!byId.has(a.from) || !byId.has(a.to) || a.from === a.to) continue;
+    (out.get(a.from) ?? out.set(a.from, []).get(a.from)!).push(a.to);
+    into.add(a.to);
+    for (const id of [a.from, a.to]) {
+      if (seenOnArrow.has(id)) continue;
+      seenOnArrow.add(id);
+      onArrow.push(id);
+    }
+  }
+  const order: Frame[] = [];
+  const done = new Set<string>();
+  const walk = (start: string) => {
+    const stack = [start];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (done.has(id)) continue;
+      done.add(id);
+      order.push(byId.get(id)!);
+      const next = out.get(id) ?? [];
+      for (let i = next.length - 1; i >= 0; i--) if (!done.has(next[i]!)) stack.push(next[i]!);
+    }
+  };
+  for (const id of onArrow) if (!into.has(id)) walk(id);
+  for (const id of onArrow) walk(id);
+  for (const f of live) if (!done.has(f.id)) order.push(f);
+  return { screens: order, drafts };
+}
+
+/** What a row says on the right, and whether it is a problem. */
+function detailOf(f: Frame, simple: boolean): { detail: string; problem: boolean } {
+  if (f.crashed) return { detail: "won't load", problem: true };
+  if (f.draft) return { detail: "draft", problem: false };
+  // Simple has no routes (SY-3): the name says it.
+  return { detail: simple ? "" : f.route || "/", problem: false };
+}
+
+export function screenRows(frames: readonly Frame[], arrows: readonly Arrow[], simple = false): ScreenRow[] {
+  const { screens, drafts } = screenOrder(frames, arrows);
+  const row = (frame: Frame, group: ScreenRow["group"]): ScreenRow => ({ frame, group, states: 0, ...detailOf(frame, simple) });
+  return [...screens.map((f) => row(f, "screens")), ...drafts.map((f) => row(f, "drafts"))];
+}
+
+export function matchesFilter(r: ScreenRow, filter: ScreenFilter): boolean {
+  switch (filter) {
+    case "states":
+      return r.states > 1;
+    case "drafts":
+      return r.group === "drafts";
+    case "problems":
+      return r.problem;
+    default:
+      return true;
+  }
+}
+
+const norm = (s: string) => s.trim().toLowerCase();
+
+/** A search hit: the query in the name or in the route (case and surrounding spaces ignored). */
+export function matchesQuery(r: ScreenRow, query: string): boolean {
+  const q = norm(query);
+  if (!q) return true;
+  return r.frame.name.toLowerCase().includes(q) || (!!r.detail && r.detail.toLowerCase().includes(q));
+}
+
+export function visibleRows(rows: readonly ScreenRow[], filter: ScreenFilter, query: string): ScreenRow[] {
+  return rows.filter((r) => matchesFilter(r, filter) && matchesQuery(r, query));
+}
+
+/** How many rows each filter keeps (the pills' counts: "Drafts 3", "Problems 1"). */
+export function filterCounts(rows: readonly ScreenRow[]): Record<ScreenFilter, number> {
+  const c: Record<ScreenFilter, number> = { all: rows.length, states: 0, drafts: 0, problems: 0 };
+  for (const r of rows) {
+    if (matchesFilter(r, "states")) c.states++;
+    if (matchesFilter(r, "drafts")) c.drafts++;
+    if (matchesFilter(r, "problems")) c.problems++;
+  }
+  return c;
+}
+
+export interface Segment {
+  text: string;
+  hit: boolean;
+}
+
+/** `text` cut into the parts the query hits (each drawn in a <mark>) and the parts between. */
+export function markSegments(text: string, query: string): Segment[] {
+  const q = norm(query);
+  if (!q || !text) return text ? [{ text, hit: false }] : [];
+  const lower = text.toLowerCase();
+  const out: Segment[] = [];
+  let at = 0;
+  for (let i = lower.indexOf(q); i !== -1; i = lower.indexOf(q, i + q.length)) {
+    if (i > at) out.push({ text: text.slice(at, i), hit: false });
+    out.push({ text: text.slice(i, i + q.length), hit: true });
+    at = i + q.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), hit: false });
+  return out;
+}
+
+/** The words of the panel's state when nothing is listed: no screens at all, or none the filter and search keep. */
+export function noRowsText(filter: ScreenFilter, query: string, simple = false): { title: string; body: string } {
+  const what = simple ? "pages" : "screens";
+  if (norm(query)) return { title: `No ${what} match “${query.trim()}”`, body: "Try another name or route." };
+  switch (filter) {
+    case "states":
+      return { title: `No ${what} with states yet`, body: "Screens with more than one state show here." };
+    case "drafts":
+      return { title: "No drafts", body: "Drafts you start show here." };
+    case "problems":
+      return { title: "No problems", body: `Every ${simple ? "page" : "screen"} loads.` };
+    default:
+      return { title: `No ${what} yet`, body: "" };
+  }
+}
