@@ -67,7 +67,8 @@
  * undo point and history (edit-routes/shared.ts). This file also serves `POST /api/prototypes` (#436) and the thread.
  *
  * Ask first (#142): an edit over the designer's ask-first rules (`approval` in `.inspa/controls.json`: more than
- * `maxFiles` files, a new dependency, a locked element) does not land. Its step is held on `refs/inspa/runs/<jobId>`,
+ * `maxFiles` files, a new dependency, a locked element; with `visualOnly` on, a change to behaviour, #239) does not
+ * land. Its step is held on `refs/inspa/runs/<jobId>`,
  * the files stay as they were, no session step is made, and `done` (and the JSON answer) carry `needsApproval`:
  *
  *   GET  /api/runs/held          → { runs: [{ id, at, prompt, reasons, files, locked?, dependencies?, summary? }] }

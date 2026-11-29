@@ -1,5 +1,6 @@
 /**
- * MCP tool `get_notes` (#1077): the designer's session notes, pinned to elements in
+ * MCP tool `get_comments` (#1077; was `get_notes`, renamed to the master doc's set in #143 with no alias kept,
+ * its input schema from `@inspa/protocol`): the designer's session notes (comments), pinned to elements in
  * Inspa (#290), as tasks for the agent. Reads `.inspa/server.json` (like
  * `get_session`), GETs `/api/session/notes` (read-only: never POSTs) and answers plain
  * text, one line per note, newest first (highest marker number), at most `MAX_NOTES`.
@@ -7,6 +8,7 @@
  * notes is a plain text hint, not an error.
  */
 import { readServerInfo } from "../../selection-api.js";
+import { protocolTool } from "../protocol-tool.js";
 import { clip, QUOTE_MAX } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { NOT_RUNNING } from "./session.js";
@@ -65,23 +67,16 @@ export function formatNotes(notes: WireNote[], src?: string): string {
   return lines.join("\n");
 }
 
-export const tool: McpTool = {
-  name: "get_notes",
+export const tool: McpTool = protocolTool({
+  name: "get_comments",
   description:
-    "Get the notes the designer left in Inspa, each pinned to a UI element (its `data-inspa-src` file:line:col, " +
+    "Get the comments (notes) the designer left in Inspa, each pinned to a UI element (its `data-inspa-src` file:line:col, " +
     "component and route), newest first. Treat them as tasks or constraints from the designer: call it when asked to " +
     "\"do what the designer noted\" or before changing UI they have been reviewing. Pass `src` to only get the notes " +
     "pinned to one element. Read-only. Says so in plain text when Inspa isn't running or there are no notes.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      src: { type: "string", description: "Only notes pinned to this data-inspa-src (e.g. src/Hero.tsx:4:5)." },
-    },
-    additionalProperties: false,
-  },
   async run(args, ctx) {
     const src = args.src;
-    if (src !== undefined && (typeof src !== "string" || !src.trim())) {
+    if (src !== undefined && !src.trim()) {
       return fail("`src` must be a non-empty data-inspa-src string (file:line:col).");
     }
     const info = readServerInfo(ctx.root);
@@ -102,4 +97,4 @@ export const tool: McpTool = {
     }
     return text(formatNotes(notes, want));
   },
-};
+});

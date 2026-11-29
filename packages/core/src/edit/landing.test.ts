@@ -603,8 +603,8 @@ describe("a write read half-way: the file emptied, then filled (#1761)", () => {
         expect(split?.before.get("src/Pair.tsx")).toBe(`${SAVED}\n${PAIR}`);
       });
 
-      // An adapter that says nothing is held to main's rules (#1761 changes only an announced write):
-      // read half-way, its write is two changes and so no edit of its own. Nothing is undone or lost either way.
+      // An adapter that says nothing: the empty file read half-way is not a text of its own (#365), so its
+      // write is its one change. Nothing is undone or lost either way.
       it("an adapter that says nothing and writes the element in two steps: its change stays, nothing is undone", async () => {
         const mute: AgentAdapter = {
           name: "mute",
@@ -618,6 +618,25 @@ describe("a write read half-way: the file emptied, then filled (#1761)", () => {
         expect(await text()).toBe(PAIR.replace("plain b", "plainer"));
         expect((await copies()).size).toBe(0);
       });
+
+      // #365: a silent agent's own plain `writeFile` (emptied, then filled), read half-way under load: the
+      // empty file is not a text of its own, so the agent's write is its one change and is in the step.
+      for (const names of [true, false]) {
+        it(`a silent agent that ${names ? "names" : "does not name"} the file and writes the element in two steps: the change is its own, and in the step`, async () => {
+          const silent: AgentAdapter = {
+            name: "silent",
+            async run(_task, opts) {
+              await twoSteps(join(opts.cwd, "src/Pair.tsx"), lede(PAIR), gap);
+              return { changedFiles: names ? ["src/Pair.tsx"] : [], summary: "done" };
+            },
+          };
+          const { last, split } = await run(silent);
+          expect(last).toMatchObject({ type: "done", files: ["src/Pair.tsx"] });
+          expect(split).toBeUndefined();
+          expect(await text()).toBe(lede(PAIR));
+          expect((await copies()).size).toBe(0);
+        });
+      }
 
       it("someone's save written in two steps, and an adapter that says nothing: the save stays, nothing is undone", async () => {
         const mute: AgentAdapter = { name: "mute", run: async () => ({ changedFiles: [], summary: "done" }) };

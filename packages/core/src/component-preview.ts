@@ -227,6 +227,8 @@ export async function keepComponentPreview(opts: KeepPreviewOptions): Promise<Ch
     ...(preview.src ? { src: preview.src } : {}),
     component: preview.component,
     ...(preview.variant.agent ? { author: { agent: preview.variant.agent, ...(preview.variant.model ? { model: preview.variant.model } : {}) } } : {}),
+    // Visual only (#239): a kept component edit that changes logic keeps its flag on the step, for the hand-off.
+    ...(preview.variant.behaviourChange ? { behaviourChange: { reasons: [...preview.variant.behaviourChange.reasons] } } : {}),
   });
   await discardComponentPreview({ root: session.root, preview });
   return cp;

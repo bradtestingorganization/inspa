@@ -56,6 +56,26 @@ describe("askFirst", () => {
   it("a small edit lands with no approval; every reason is listed in order", () => {
     expect(askFirst(DEFAULT_ASK_FIRST, { files: ["src/App.tsx"], dependencies: [], locked: [] })).toEqual({ needsApproval: false, reasons: [] });
     expect(askFirst({ ...DEFAULT_ASK_FIRST, maxFiles: 0 }, { files: ["package.json"], dependencies: ["x"], locked: ["src/a.tsx:1"] }).reasons).toEqual(["files", "dependency", "locked"]);
+    const all = { files: ["package.json"], dependencies: ["x"], locked: ["src/a.tsx:1"], behaviour: ["package.json: new dependency x"] };
+    expect(askFirst({ ...DEFAULT_ASK_FIRST, maxFiles: 0 }, all, { visualOnly: true }).reasons).toEqual(["files", "dependency", "locked", "behaviour"]);
+  });
+
+  it("Visual only (#239): a change to behaviour needs approval while visualOnly is on, not when it is off", () => {
+    const change = { files: ["src/InvoiceTable.tsx"], behaviour: ['src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"'] };
+    expect(askFirst(DEFAULT_ASK_FIRST, change, { visualOnly: true })).toEqual({ needsApproval: true, reasons: ["behaviour"] });
+    expect(askFirst(DEFAULT_ASK_FIRST, change, { visualOnly: false })).toEqual({ needsApproval: false, reasons: [] });
+    expect(askFirst(DEFAULT_ASK_FIRST, change)).toEqual({ needsApproval: false, reasons: [] });
+    // A visual step (no behaviour reasons) lands.
+    expect(askFirst(DEFAULT_ASK_FIRST, { files: ["src/InvoiceTable.tsx"], behaviour: [] }, { visualOnly: true }).needsApproval).toBe(false);
+  });
+
+  it("Visual only (#239): the note names the behaviour reasons, at most three", () => {
+    const reasons = ["a.tsx: sorting/logic", "a.tsx: hook useEffect", "a.tsx: data fetching", "b.tsx: condition", "b.tsx: new prop id"];
+    const one = askFirstNote({ needsApproval: true, reasons: ["behaviour"] }, { files: ["a.tsx"], behaviour: reasons.slice(0, 1) }, DEFAULT_ASK_FIRST);
+    expect(one).toBe("Held for your approval before it lands: it changes how the app behaves, and Visual only is on: a.tsx: sorting/logic. Approve to keep it, or reject to drop it.");
+    const many = askFirstNote({ needsApproval: true, reasons: ["behaviour"] }, { files: ["a.tsx", "b.tsx"], behaviour: reasons }, DEFAULT_ASK_FIRST);
+    expect(many).toContain("a.tsx: sorting/logic; a.tsx: hook useEffect; a.tsx: data fetching (and 2 more)");
+    expect(many).not.toContain("b.tsx: condition");
   });
 });
 
@@ -138,13 +158,14 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
     expect(done.type).toBe("done");
     if (done.type !== "done") return;
     expect(done.files).toHaveLength(6);
-    expect(done.needsApproval).toMatchObject({ id: done.jobId, ref: `refs/inspa/runs/${done.jobId}`, reasons: ["files"], maxFiles: 5 });
+    // Six new code files: over maxFiles, and new logic too (Visual only, #239, is on by default).
+    expect(done.needsApproval).toMatchObject({ id: done.jobId, ref: `refs/inspa/runs/${done.jobId}`, reasons: ["files", "behaviour"], maxFiles: 5 });
     expect(done.summary).toContain("Held for your approval");
     expect(status()).toBe(""); // the working tree is as before
     expect(git("rev-parse", "HEAD")).toBe(headBefore);
     expect(git("rev-parse", `refs/inspa/runs/${done.jobId}`)).toMatch(/^[0-9a-f]{40}$/);
     const [held] = await listHeldRuns(dir);
-    expect(held).toMatchObject({ id: done.jobId, reasons: ["files"], files: Object.keys(six).sort(), step: { kind: "prompt", prompt: "make six files", author: { agent: "writer" } } });
+    expect(held).toMatchObject({ id: done.jobId, reasons: ["files", "behaviour"], files: Object.keys(six).sort(), step: { kind: "prompt", prompt: "make six files", author: { agent: "writer" } } });
 
     const landed = await landHeldRun(dir, done.jobId);
     expect(landed.files).toEqual(Object.keys(six).sort());
@@ -177,7 +198,8 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
     const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as Record<string, unknown>;
     const withDep = JSON.stringify({ ...pkg, dependencies: { "left-pad": "1.3.0" } }, null, 2) + "\n";
     const dep = await runEdit({ root: dir, selection, prompt: "add a dep", agent: writer({ "package.json": withDep }), askFirst: {} }).result;
-    expect(dep).toMatchObject({ type: "done", needsApproval: { reasons: ["dependency"], dependencies: ["left-pad"] } });
+    // A package.json change is behaviour too (Visual only, #239).
+    expect(dep).toMatchObject({ type: "done", needsApproval: { reasons: ["dependency", "behaviour"], dependencies: ["left-pad"] } });
     expect(readFileSync(path.join(dir, "package.json"), "utf8")).not.toContain("left-pad");
 
     writeAgentControls(dir, { lock: "src/App.tsx:7:7" }); // the <section>; the selection is the <p> inside it
@@ -190,7 +212,29 @@ describe("the edit runner holds a step that needs approval (runEdit, askFirst)",
     expect(small.type).toBe("done");
     expect(small.type === "done" && small.needsApproval).toBeFalsy();
     expect(readFileSync(path.join(dir, "src/App.tsx"), "utf8")).toContain("<h1>Bills");
-    expect((await listHeldRuns(dir)).map((r) => r.reasons)).toEqual([["dependency"], ["locked"]]);
+    expect((await listHeldRuns(dir)).map((r) => r.reasons)).toEqual([["dependency", "behaviour"], ["locked"]]);
+  });
+
+  it("Visual only (#239): a step that changes behaviour is held, with its flag on the held step; with visualOnly off it lands flagged", async () => {
+    const app = readFileSync(path.join(dir, "src/App.tsx"), "utf8");
+    const sorted = app.replace(/(export (?:default )?function \w+\([^)]*\)\s*\{)/, "$1\n  const rows = [3, 1, 2].sort();");
+    expect(sorted).not.toBe(app);
+    const held = await runEdit({ root: dir, selection, prompt: "sort", agent: writer({ "src/App.tsx": sorted }), askFirst: { step: { kind: "prompt", prompt: "sort" } } }).result;
+    if (held.type !== "done") throw new Error(JSON.stringify(held));
+    expect(held.needsApproval).toMatchObject({ reasons: ["behaviour"] });
+    expect(held.behaviourChange!.reasons).toEqual([expect.stringMatching(/^src\/App\.tsx: sorting\/logic: "const rows = \[3, 1, 2\]\.sort\(\);"$/)]);
+    expect(held.summary).toContain("it changes how the app behaves, and Visual only is on: src/App.tsx: sorting/logic");
+    expect(readFileSync(path.join(dir, "src/App.tsx"), "utf8")).toBe(app);
+    const [info] = await listHeldRuns(dir);
+    expect(info).toMatchObject({ reasons: ["behaviour"], step: { behaviourChange: held.behaviourChange } });
+    await dropHeldRun(dir, held.jobId);
+
+    writeAgentControls(dir, { visualOnly: false });
+    const landed = await runEdit({ root: dir, selection, prompt: "sort", agent: writer({ "src/App.tsx": sorted }), askFirst: {} }).result;
+    if (landed.type !== "done") throw new Error(JSON.stringify(landed));
+    expect(landed.needsApproval).toBeUndefined();
+    expect(landed.behaviourChange).toEqual(held.behaviourChange);
+    expect(readFileSync(path.join(dir, "src/App.tsx"), "utf8")).toBe(sorted);
   });
 
   it("without askFirst the runner does not check (options and other callers land as before)", async () => {

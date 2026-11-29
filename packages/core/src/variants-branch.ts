@@ -1,6 +1,6 @@
 /**
  * Rebuild a set of options from git alone (#1082), for callers that only know an option's
- * branch name (the MCP `pick_variant` tool runs in another process than the board, so it has
+ * branch name (the MCP `pick_option` tool runs in another process than the board, so it has
  * no in-memory `Variant`s). `continueWithVariant` needs the option's base commit, its letter and
  * every sibling's branch + worktree; all of that is recoverable from the branch names
  * `inspa/<slug>-<letter>`, the option commit's message (`… (Inspa option B)`) and
