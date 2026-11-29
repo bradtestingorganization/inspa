@@ -18,6 +18,7 @@
  */
 
 import { z } from "zod";
+import { FrameIdSchema } from "./frame-snapshots.js";
 
 /** The longest error message carried; a longer one is cut by the sender. */
 export const FRAME_ERROR_MESSAGE_MAX = 2000;
@@ -99,10 +100,10 @@ const BuildBrokenSchema = z.object({
 export const ProjectBuildStatusSchema = z.discriminatedUnion("ok", [BuildOkSchema, BuildBrokenSchema]);
 export type ProjectBuildStatus = z.infer<typeof ProjectBuildStatusSchema>;
 
-/** A frame on the canvas: the canvas doc's frame id. */
-const FrameIdSchema = z.string().min(1).max(200);
-
-/** Daemon event: one frame's status changed. */
+/**
+ * Daemon event: one frame's status changed. `frameId` is the canvas doc's frame id, the same set the snapshot route
+ * takes as a path segment (./frame-snapshots.ts's `FrameIdSchema`), so one id works for both.
+ */
 export const FrameStatusChangedEventSchema = z.object({
   type: z.literal("frames.status.changed"),
   frameId: FrameIdSchema,
