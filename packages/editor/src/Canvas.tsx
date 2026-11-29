@@ -41,6 +41,7 @@ import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } f
 import { isTextField } from "./keys.js";
 import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
+import { Guides } from "./frames/Guides.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -146,6 +147,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
             <FrameView key={f.id} frame={f} />
           ))}
         </LodProvider>
+        <Guides />
       </div>
       <OverlayLayer />
       <EmptyCanvas />
