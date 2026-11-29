@@ -653,8 +653,7 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
             # #655: only one pr-merge chooses and dispatches a batch at a time, so two never share a mate.
             lock = take_dispatch_lock(base)
             if lock is None:
-                print(f"DISPATCH_LOCK_BUSY: another pr-merge held the batch lock for {DISPATCH_LOCK_WAIT} s; #{n} "
-                      "runs alone")
+                print(f"#{n} runs alone: no batch without the lock")
                 mates = []
             elif taken(n, sha, base, tip):
                 release_dispatch_lock(lock)
@@ -755,12 +754,14 @@ def take_dispatch_lock(base: str) -> tuple[int, int] | None:
     try:
         s = status_issue()
         if not s:
+            print("DISPATCH_LOCK_UNAVAILABLE: no open issue labelled company-status to hold the batch lock")
             return None
         mine = gh("POST", R(f"issues/{s['number']}/comments"),
                   {"body": f"<!-- dispatch-lock base={base} agent={agent_id()} -->\npr-merge is choosing a merge-check "
                            "batch (#655). It deletes this comment when it has dispatched."}) or {}
         at = parse_time(mine["created_at"])
-    except (RuntimeError, KeyError, TypeError, ValueError):
+    except (RuntimeError, KeyError, TypeError, ValueError) as e:
+        print(f"DISPATCH_LOCK_UNAVAILABLE: the batch lock comment could not be posted ({str(e)[:200]})")
         return None
     lock = (s["number"], mine["id"])
     started = time.monotonic()
@@ -778,6 +779,7 @@ def take_dispatch_lock(base: str) -> tuple[int, int] | None:
                 return lock
         time.sleep(DISPATCH_LOCK_POLL)
     release_dispatch_lock(lock)
+    print(f"DISPATCH_LOCK_BUSY: another pr-merge held the batch lock on {base} for {DISPATCH_LOCK_WAIT} s")
     return None
 
 
