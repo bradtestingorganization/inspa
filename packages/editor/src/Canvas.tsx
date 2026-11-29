@@ -10,7 +10,8 @@
  * change, and only when its rounded percentage does.
  *
  * Input (master doc › E03 Canvas, SH-1 and SH-2; docs/polish.md, "Wheel/pinch zoom: camera about the pointer,
- * direct"): the wheel pans, ⌘/Ctrl + wheel or a pinch zooms about the pointer, 4% to 400%; Space-drag and a
+ * direct"): the wheel pans, ⌘/Ctrl + wheel or a pinch (a ⌘-wheel in Chromium, gesture events in WebKit) zooms about
+ * the pointer, 4% to 400%; Space-drag and a
  * middle-button drag pan. ⌘/Ctrl + = and − step through the presets (camera.ts), ⌘/Ctrl + 0 goes to 100%, ⇧1 fits
  * every frame, ⇧2 the selection, and F flies to the selected frame on spring.camera. Past the soft bounds (the
  * content box plus one window) the camera eases back once the pan ends. Any input stops a flight or an ease where it
@@ -28,7 +29,8 @@ import { arrowBetween, chromeScale, fitCamera, frameBounds, zoomAt, type Camera,
 import { useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
 import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
-import { createCameraMotion, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
+import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
+import { isTextField } from "./keys.js";
 import { CanvasMenu } from "./CanvasMenu.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
@@ -230,14 +232,12 @@ function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement |
   }, [view, root, world]);
 }
 
-function isTyping(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
-}
-
-/** The controls Space presses (a button, a menu item...): the canvas never takes that press from them. */
+/**
+ * The controls Space presses (a button, a menu item, a checkbox...): the canvas never takes that press from them. A
+ * text field never gets this far: it owns the keyboard (keys.ts `isTextField`, SY-1).
+ */
 const CONTROL =
-  "button, a[href], summary, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio]";
+  "button, a[href], summary, input, select, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio]";
 
 function isControl(t: EventTarget | null): boolean {
   return typeof Element !== "undefined" && t instanceof Element && !!t.closest(CONTROL);
@@ -278,7 +278,17 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     let spaceOnControl = false;
     let spacePanned = false;
 
-    // Not passive: ⌘/Ctrl + wheel (and a pinch, which the browser sends as one) must not zoom the page.
+    // WebKit's pinch (Safari, and Tauri on macOS) comes as gesture events, not as a ⌘-wheel.
+    const pinch = listenPinch(el, {
+      zoomBy: (factor, clientX, clientY) => {
+        const p = local({ clientX, clientY });
+        set(zoomAt(cam(), factor, p.x, p.y));
+      },
+      stop: () => motion.stop(),
+      settleSoon: () => motion.settleSoon(),
+    });
+
+    // Not passive: ⌘/Ctrl + wheel (and a pinch, which Chromium and Firefox send as one) must not zoom the page.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       motion.stop();
@@ -287,6 +297,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const dy = e.deltaY * unit;
       const c = cam();
       if (e.ctrlKey || e.metaKey) {
+        // A WebKit pinch is zoomed by its gesture events; a ⌘-wheel during one would zoom it twice.
+        if (pinch.active()) return;
         const p = local(e);
         set(zoomAt(c, Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.01), p.x, p.y));
       } else {
@@ -382,7 +394,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     };
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isTyping(e.target)) return;
+      if (e.defaultPrevented || isTextField(e.target)) return;
       // Any input stops a flight where it is (a modifier alone is not input yet).
       if (!MODIFIER_KEYS.has(e.key)) motion.stop();
       const mod = e.metaKey || e.ctrlKey;
@@ -462,6 +474,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
+      pinch.detach();
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);

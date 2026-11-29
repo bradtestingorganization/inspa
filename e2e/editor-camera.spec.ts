@@ -3,7 +3,8 @@
 // `?editor=2`:
 //   1. ⌘+ / ⌘− walk the presets 4, 10, 25, 50, 75, 100, 150, 200 and 400% (the zoom readout), and stop at the ends;
 //      the grid is 20 px from 50%, 40 px from 25% to 50% and gone below 25%.
-//   2. ⇧1 fits every frame, ⇧2 the selected one (nothing selected: nothing), ⌘0 goes to 100%.
+//   2. ⇧1 fits every frame, ⇧2 the selected one (nothing selected: nothing), ⌘0 goes to 100%. A WebKit pinch
+//      (gesture events, synthetic here) zooms about the pointer.
 //   3. F flies to the selected frame and lands on it; a wheel mid-flight stops it where it is; F does nothing while a
 //      text field has focus; with reduced motion F jumps.
 //   4. The empty canvas: a click clears the selection, a drag marquee-selects the frames it touches, a double-click
@@ -85,19 +86,20 @@ test("⌘+ / ⌘− walk the presets and stop at the ends; the grid thins out as
     const want = ["200%", "150%", "100%", "75%", "50%", "25%", "10%", "4%", "4%"][i]!;
     await expect(pct(page)).toHaveText(want);
     seen.push(want);
-    const grid = await canvas(page).getAttribute("data-grid");
-    const size = await canvas(page).evaluate((el) => getComputedStyle(el).backgroundSize);
-    const image = await canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage);
+    // The readout renders with React; the grid is written by the camera's subscription on the next animation frame,
+    // so the grid is read with retrying assertions (under load the two can be a frame apart).
+    const size = () => canvas(page).evaluate((el) => getComputedStyle(el).backgroundSize);
+    const image = () => canvas(page).evaluate((el) => getComputedStyle(el).backgroundImage);
     const z = Number.parseInt(want, 10) / 100;
     if (z >= 0.5) {
-      expect(grid, want).toBe("20");
-      expect(size, want).toBe(`${20 * z}px ${20 * z}px`);
+      await expect(canvas(page), want).toHaveAttribute("data-grid", "20");
+      await expect.poll(size, { message: want }).toBe(`${20 * z}px ${20 * z}px`);
     } else if (z >= 0.25) {
-      expect(grid, want).toBe("40");
-      expect(size, want).toBe(`${40 * z}px ${40 * z}px`);
+      await expect(canvas(page), want).toHaveAttribute("data-grid", "40");
+      await expect.poll(size, { message: want }).toBe(`${40 * z}px ${40 * z}px`);
     } else {
-      expect(grid, want).toBe("none");
-      expect(image, want).toBe("none");
+      await expect(canvas(page), want).toHaveAttribute("data-grid", "none");
+      await expect.poll(image, { message: want }).toBe("none");
     }
   }
   expect(seen).toHaveLength(9);
@@ -128,6 +130,50 @@ test("⇧1 fits all, ⇧2 zooms to the selection (nothing selected: nothing), �
   expect(f.width).toBeGreaterThan(1000);
   await page.keyboard.press("Control+0");
   await expect(pct(page)).toHaveText("100%");
+});
+
+test("a WebKit pinch (gesture events) zooms about the pointer, direct; a ⌘-wheel during it does not zoom twice", async ({ page }) => {
+  // Chromium can't make a real trackpad GestureEvent, but it dispatches synthetic ones: this checks the canvas
+  // listens (the unit test in canvasCamera.test.ts covers the ratios, the clamps and the anchor fallbacks).
+  await open(page);
+  await page.keyboard.press("Control+0");
+  await expect(pct(page)).toHaveText("100%");
+  await drawn(page);
+  const invoices = frame(page, "Invoices");
+  const before = await box(invoices);
+  const at = { x: 600, y: 400 };
+  const gesture = (type: string, scale: number) =>
+    page.evaluate(
+      ({ type, scale, at }) => {
+        const target = document.elementFromPoint(at.x, at.y)!;
+        const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX: at.x, clientY: at.y });
+        target.dispatchEvent(e);
+        return e.defaultPrevented;
+      },
+      { type, scale, at },
+    );
+  expect(await gesture("gesturestart", 1)).toBe(true);
+  expect(await gesture("gesturechange", 1.5)).toBe(true);
+  expect(await gesture("gesturechange", 2)).toBe(true);
+  await expect(pct(page)).toHaveText("200%");
+  // A ⌘-wheel while the pinch is on (a WebKit that sent both) leaves the zoom to the gesture events.
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(50);
+  await expect(pct(page)).toHaveText("200%");
+  await drawn(page);
+  const after = await box(invoices);
+  // The point under the pointer stayed under it: its offset from the frame's corner doubled.
+  expect(Math.abs((at.x - before.x) * 2 - (at.x - after.x))).toBeLessThan(1.5);
+  expect(Math.abs((at.y - before.y) * 2 - (at.y - after.y))).toBeLessThan(1.5);
+  expect(await gesture("gestureend", 2)).toBe(true);
+  // Once the pinch is over, ⌘-wheel zooms again.
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up("Control");
+  await expect(pct(page)).not.toHaveText("200%");
 });
 
 test.describe("with motion", () => {
@@ -300,6 +346,21 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   await menu.getByRole("menuitem", { name: /Fit all/ }).click();
   await expect(menu).toHaveCount(0);
   await expect(pct(page)).toHaveText(fitted!);
+
+  // Opened left of the zoom island (still room to its right), near the bottom, it flips up and draws over the
+  // island's top edge.
+  const zoom = await box(page.getByTestId("editor-zoom"));
+  await page.mouse.click(Math.min(1440 - 248 - 8 - 4, zoom.x - 20), zoom.y + 12, { button: "right" });
+  await expect(menu).toBeVisible();
+  const flipped = await box(menu);
+  expect(flipped.x + flipped.width).toBeLessThanOrEqual(1440);
+  expect(flipped.y + flipped.height).toBeLessThanOrEqual(900);
+  const overIsland = { x: Math.max(flipped.x, zoom.x) + 4, y: Math.max(flipped.y, zoom.y) + 4 };
+  expect(overIsland.x < flipped.x + flipped.width && overIsland.y < flipped.y + flipped.height, "the menu covers the island's corner").toBe(true);
+  const top = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid="editor-canvas-menu"]'), overIsland);
+  expect(top, "the canvas menu is drawn above the zoom island").toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 });
 
 test.describe("with motion", () => {

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // The camera's moving parts on the canvas (#405, master doc › E03 SH-2): one animation slot for the F flight and the
 // soft bounds' ease back, any input stops it where it is, reduced motion jumps; the view store's selection (a
-// marquee selects several frames, F flies to the first).
+// marquee selects several frames, F flies to the first); a WebKit pinch (gesture events).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boundCamera, type Box } from "./camera.js";
-import { createCameraMotion, WHEEL_IDLE_MS } from "./canvasCamera.js";
+import { boundCamera, toCanvas, type Box } from "./camera.js";
+import { createCameraMotion, listenPinch, WHEEL_IDLE_MS } from "./canvasCamera.js";
+import { zoomAt } from "./doc.js";
 import { createViewStore } from "./view.js";
 
 const W = 1440;
@@ -176,5 +177,93 @@ describe("the selection", () => {
     view.getState().select("a");
     view.getState().select(null);
     expect(view.getState().selection).toEqual([]);
+  });
+});
+
+describe("a WebKit pinch (gesture events, SH-2)", () => {
+  /** A synthetic GestureEvent: jsdom has no such class, and Chromium can't make a real one. */
+  function gesture(el: Element, type: string, props: { scale?: number; clientX?: number; clientY?: number }) {
+    const e = Object.assign(new Event(type, { cancelable: true, bubbles: true }), props);
+    el.dispatchEvent(e);
+    return e;
+  }
+
+  function pinchSetup() {
+    const { view, motion } = setup();
+    const el = document.createElement("div");
+    document.body.append(el);
+    const pinch = listenPinch(el, {
+      zoomBy: (factor, x, y) => view.getState().setCamera(zoomAt(view.getState().camera, factor, x, y)),
+      stop: motion.stop,
+      settleSoon: motion.settleSoon,
+    });
+    return { view, motion, el, pinch };
+  }
+
+  it("zooms by each change's ratio to the last, about the pointer, and never lets WebKit magnify the page", () => {
+    const { view, el, pinch } = pinchSetup();
+    const under = toCanvas(view.getState().camera, 300, 200);
+    expect(gesture(el, "gesturestart", { scale: 1, clientX: 300, clientY: 200 }).defaultPrevented).toBe(true);
+    expect(pinch.active()).toBe(true);
+    expect(gesture(el, "gesturechange", { scale: 2, clientX: 300, clientY: 200 }).defaultPrevented).toBe(true);
+    expect(view.getState().camera.zoom).toBeCloseTo(2, 9);
+    gesture(el, "gesturechange", { scale: 3, clientX: 300, clientY: 200 });
+    expect(view.getState().camera.zoom).toBeCloseTo(3, 9);
+    gesture(el, "gesturechange", { scale: 1.5, clientX: 300, clientY: 200 });
+    expect(view.getState().camera.zoom).toBeCloseTo(1.5, 9);
+    // The canvas point under the pointer stays under it (< 1 px drift on screen).
+    const now = toCanvas(view.getState().camera, 300, 200);
+    expect(Math.abs(now.x - under.x) * view.getState().camera.zoom).toBeLessThan(1);
+    expect(Math.abs(now.y - under.y) * view.getState().camera.zoom).toBeLessThan(1);
+    expect(gesture(el, "gestureend", { scale: 1.5, clientX: 300, clientY: 200 }).defaultPrevented).toBe(true);
+    expect(pinch.active()).toBe(false);
+    pinch.detach();
+  });
+
+  it("clamps to 4% and 400% like every zoom", () => {
+    const { view, el, pinch } = pinchSetup();
+    gesture(el, "gesturestart", { scale: 1, clientX: 0, clientY: 0 });
+    gesture(el, "gesturechange", { scale: 50, clientX: 0, clientY: 0 });
+    expect(view.getState().camera.zoom).toBe(4);
+    gesture(el, "gesturechange", { scale: 0.001, clientX: 0, clientY: 0 });
+    expect(view.getState().camera.zoom).toBe(0.04);
+    pinch.detach();
+  });
+
+  it("anchors at the last pointer when the event has none", () => {
+    const { view, el, pinch } = pinchSetup();
+    el.dispatchEvent(Object.assign(new Event("pointermove"), { clientX: 400, clientY: 100 }));
+    gesture(el, "gesturestart", { scale: 1 });
+    gesture(el, "gesturechange", { scale: 2 });
+    expect(view.getState().camera).toEqual({ x: -400, y: -100, zoom: 2 });
+    pinch.detach();
+  });
+
+  it("stops a flight where it is, then eases back inside the soft bounds once the pinch is still", () => {
+    const { view, motion, el, pinch } = pinchSetup();
+    motion.fly({ x: -20000, y: -400, zoom: 1 });
+    frames(6);
+    gesture(el, "gesturestart", { scale: 1, clientX: 0, clientY: 0 });
+    expect(motion.flying()).toBe(false);
+    // Out far enough, about a far corner, that the content is past the soft bounds.
+    gesture(el, "gesturechange", { scale: 0.05, clientX: 0, clientY: 0 });
+    gesture(el, "gestureend", { scale: 0.05, clientX: 0, clientY: 0 });
+    const pinched = view.getState().camera;
+    expect(boundCamera(pinched, CONTENT, W, H)).not.toEqual(pinched);
+    vi.advanceTimersByTime(WHEEL_IDLE_MS);
+    frames();
+    const end = view.getState().camera;
+    expect(boundCamera(end, CONTENT, W, H)).toEqual(end);
+    pinch.detach();
+  });
+
+  it("does nothing once detached", () => {
+    const { view, el, pinch } = pinchSetup();
+    pinch.detach();
+    const before = view.getState().camera;
+    gesture(el, "gesturestart", { scale: 1, clientX: 0, clientY: 0 });
+    const e = gesture(el, "gesturechange", { scale: 2, clientX: 0, clientY: 0 });
+    expect(e.defaultPrevented).toBe(false);
+    expect(view.getState().camera).toBe(before);
   });
 });

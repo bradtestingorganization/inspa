@@ -110,6 +110,103 @@ export function createCameraMotion(
   };
 }
 
+/** The parts of WebKit's GestureEvent a pinch reads (not in lib.dom: only Safari and WKWebView send it). */
+interface PinchEvent extends Event {
+  scale?: number;
+  clientX?: number;
+  clientY?: number;
+}
+
+export interface PinchTarget {
+  /** Zooms by `factor` about this point, in client px. */
+  zoomBy: (factor: number, clientX: number, clientY: number) => void;
+  /** A pinch starting is input: stops a flight or an ease where it is. */
+  stop: () => void;
+  /** Eases back inside the soft bounds once the pinch has been still a moment. */
+  settleSoon: () => void;
+}
+
+export interface Pinch {
+  /** True between gesturestart and gestureend: the canvas then ignores ⌘-wheel zoom, so no pinch zooms twice. */
+  active: () => boolean;
+  detach: () => void;
+}
+
+const finite = (n: number | undefined): n is number => typeof n === "number" && Number.isFinite(n);
+
+/**
+ * A trackpad pinch in WebKit (SH-2, "Pinch, ⌘ scroll: zooms about the pointer"; the desktop app is Tauri, which is
+ * WebKit on macOS). Chromium and Firefox send a pinch as a ⌘-wheel, which the canvas already zooms; WebKit sends
+ * gesturestart / gesturechange / gestureend instead, with `scale` counted from the start of the pinch (1 at the
+ * start), so each change zooms by its ratio to the one before: direct, no easing. Every gesture event is
+ * preventDefaulted so WebKit never magnifies the page. The anchor is the event's pointer, else the last pointer seen
+ * over the canvas, else its centre.
+ */
+export function listenPinch(el: HTMLElement, target: PinchTarget): Pinch {
+  let last = 1;
+  let on = false;
+  let pointer: { x: number; y: number } | null = null;
+  const at = (e: PinchEvent) => {
+    if (finite(e.clientX) && finite(e.clientY)) return { x: e.clientX, y: e.clientY };
+    if (pointer) return pointer;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+  const onStart = (e: PinchEvent) => {
+    e.preventDefault();
+    target.stop();
+    on = true;
+    last = finite(e.scale) && e.scale > 0 ? e.scale : 1;
+  };
+  const onChange = (e: PinchEvent) => {
+    e.preventDefault();
+    const scale = e.scale;
+    if (!finite(scale) || scale <= 0) return;
+    if (!on) {
+      // A change with no start seen (it began before the canvas listened): the pinch starts here.
+      target.stop();
+      on = true;
+      last = scale;
+      return;
+    }
+    const factor = scale / last;
+    last = scale;
+    if (factor === 1) return;
+    const p = at(e);
+    target.zoomBy(factor, p.x, p.y);
+    target.settleSoon();
+  };
+  const onEnd = (e: PinchEvent) => {
+    e.preventDefault();
+    if (!on) return;
+    on = false;
+    last = 1;
+    target.settleSoon();
+  };
+  const onPointer = (e: PointerEvent) => {
+    pointer = { x: e.clientX, y: e.clientY };
+  };
+  const onBlur = () => {
+    on = false;
+    last = 1;
+  };
+  el.addEventListener("gesturestart", onStart, { passive: false });
+  el.addEventListener("gesturechange", onChange, { passive: false });
+  el.addEventListener("gestureend", onEnd, { passive: false });
+  el.addEventListener("pointermove", onPointer);
+  window.addEventListener("blur", onBlur);
+  return {
+    active: () => on,
+    detach: () => {
+      el.removeEventListener("gesturestart", onStart);
+      el.removeEventListener("gesturechange", onChange);
+      el.removeEventListener("gestureend", onEnd);
+      el.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("blur", onBlur);
+    },
+  };
+}
+
 /** How long the camera must be still before it is saved (a pan writes it on every frame). */
 export const SAVE_IDLE_MS = 250;
 

@@ -354,9 +354,11 @@
 }
 .ed-marquee[hidden] { display: none; }
 
-/* The canvas menu (SH-1, right-click on the empty canvas), as the board's v-menu: 248 px, 4 px in, 28 px items. */
+/* The canvas menu (SH-1, right-click on the empty canvas), as the board's v-menu: 248 px, 4 px in, 28 px items. Above
+   the frames and the islands (z 3): a menu opened by an island's edge draws over it. */
 .ed-ctx {
   position: absolute;
+  z-index: 4;
   box-sizing: border-box;
   width: 248px;
   padding: 4px;
