@@ -321,6 +321,57 @@ const hoverFramesStop = (frame: Frame) =>
   });
 
 /**
+ * `hoverV2` and `hoverFramesV2` (#416, SY-6 "hover outline follows the pointer: 1 frame", on the new editor): the new
+ * editor (`?editor=2`) draws the hover outline in its own layer in the editor's page (`editor-hover`, placed in a rAF
+ * callback, packages/editor/src/overlay/OverlayLayer.tsx), with no performance mark. So a MutationObserver on that node
+ * takes the time and the animation frame its attributes change in, from the first pointermove since the last change:
+ * `ms` is the move's event time to then, `frames` counts frames as `hoverFramesStart` does (its counting loop runs
+ * first in every frame, so 1 is the frame after the move). Undone by `hoverV2Stop`.
+ */
+const hoverV2Start = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __hv?: unknown };
+    if (w.__hv) throw new Error("the new editor's hover is already being timed");
+    const node = document.querySelector('[data-testid="editor-hover"]');
+    if (!node) throw new Error("no editor-hover node");
+    const s = { n: 0, on: true, at: undefined as undefined | { t: number; n: number }, ms: [] as number[], frames: [] as number[] };
+    const tick = () => {
+      s.n++;
+      if (s.on) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    const onMove = (e: PointerEvent) => {
+      if (s.at === undefined) s.at = { t: e.timeStamp, n: s.n };
+    };
+    window.addEventListener("pointermove", onMove, { capture: true });
+    const obs = new MutationObserver(() => {
+      if (s.at === undefined) return;
+      s.ms.push(performance.now() - s.at.t);
+      s.frames.push(s.n - s.at.n);
+      s.at = undefined;
+    });
+    obs.observe(node, { attributes: true });
+    const stop = () => {
+      window.removeEventListener("pointermove", onMove, { capture: true });
+      obs.disconnect();
+      s.on = false;
+    };
+    w.__hv = { s, stop };
+  });
+/** How many outline moves `hoverV2Start` has timed so far. */
+const hoverV2Count = (page: Page) => page.evaluate(() => (window as unknown as { __hv?: { s: { ms: number[] } } }).__hv?.s.ms.length ?? 0);
+/** Stop timing and return each move's ms and frames. */
+const hoverV2Stop = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __hv?: { s: { ms: number[]; frames: number[] }; stop: () => void } };
+    const h = w.__hv;
+    if (!h) return { ms: [] as number[], frames: [] as number[] };
+    h.stop();
+    delete w.__hv;
+    return { ms: h.s.ms, frames: h.s.frames };
+  });
+
+/**
  * `frame40x8` and `longTask40x8` (#416, SY-6 "pan and zoom, 40 frames, 8 live: 60 fps"; E03-Canvas › Done when): the
  * new editor (@inspa/editor, `?editor=2`) keeps at most this many frames live (SH-3, packages/editor/src/lod.ts
  * MAX_LIVE) from 40% zoom up (LIVE_FROM); the rest are snapshot tiles.
@@ -706,6 +757,173 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       },
       longestOf,
     );
+  });
+
+  // The same SY-6 rows on the new editor (#416; master doc › E14-System › SY-6, E03-Canvas › Done when), next to the
+  // old shell's above, so they are measured before SY-7 deletes the old shell: the hover outline (ms and frames), any
+  // click to a visible change and the longest task during hover and drag. On this file's `inspa` and demo (one `/`
+  // screen), opened with `?editor=2` in a tab of its own, so the steps after keep the old shell's page as it was. The
+  // camera is at 75% (⌘0 then ⌘−: the frame's top-left at 40, 60), the frame live and loaded, its box tree in the
+  // overlay layer. Reported only until main's perf runs give them a baseline.
+  await test.step("new editor: hover, click and long tasks during hover and drag", async () => {
+    const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await tab.goto(new URL("/?editor=2", baseUrl).toString());
+      await expect(tab.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+      const iframe = tab.locator("iframe.ed-app");
+      await expect(iframe).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+      const app2 = tab.frameLocator("iframe.ed-app");
+      const newInvoice2 = app2.getByRole("button", { name: "New invoice" }).first();
+      const export2 = app2.getByRole("button", { name: "Export" }).first();
+      await expect(newInvoice2).toBeVisible({ timeout: 60_000 });
+      await expect(tab.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+      await tab.keyboard.press("Control+0");
+      await tab.keyboard.press("Control+-");
+      await expect(tab.getByTestId("editor-zoom-pct")).toHaveText("75%");
+      /** The on-screen centre of an element in the live frame: the iframe's rect plus the element's, times the zoom. */
+      const inApp = async (l: Locator) => {
+        const f = await iframe.evaluate((el: HTMLIFrameElement) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+        });
+        const r = await l.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+        });
+        return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
+      };
+      /** Empty canvas: under the frame, clear of it and of the islands (checked, not assumed). */
+      const emptyCanvas = async () => {
+        const b = (await tab.getByTestId("editor-frame").first().boundingBox())!;
+        const p = { x: b.x + 200, y: Math.min(b.y + b.height + 80, 860) };
+        const ok = await tab.evaluate(({ x, y }) => {
+          const el = document.elementFromPoint(x, y);
+          return !!el?.closest('[data-testid="editor-canvas"]') && !el.closest(".ed-frame") && !el.closest("button");
+        }, p);
+        expect(ok, `empty canvas at ${Math.round(p.x)},${Math.round(p.y)}`).toBe(true);
+        return p;
+      };
+
+      // Hover: moves between New invoice and Export, as the old shell's `hover` step does, counted across rounds.
+      const a = await inApp(newInvoice2);
+      const b = await inApp(export2);
+      let moves = 0;
+      const hoverRun = async (pick: "ms" | "frames") => {
+        await hoverV2Start(tab);
+        try {
+          for (let i = 0; i < WARMUP + SAMPLES; i++) {
+            const before = await hoverV2Count(tab);
+            const to = moves++ % 2 ? b : a;
+            await tab.mouse.move(to.x, to.y);
+            await expect.poll(() => hoverV2Count(tab), { timeout: 5_000 }).toBeGreaterThan(before);
+          }
+        } catch (e) {
+          await hoverV2Stop(tab);
+          throw e;
+        }
+        return (await hoverV2Stop(tab))[pick].slice(-SAMPLES);
+      };
+      await metric("hoverV2", () => hoverRun("ms"));
+      await metric("hoverFramesV2", () => hoverRun("frames"));
+      await expect(tab.getByTestId("editor-hover")).toHaveAttribute("data-name", /\S/);
+
+      // Any click → visible change: the minimap on and off, the frame selected by its header, the selection cleared on
+      // empty canvas, in turn (pointerdown → the frame that paints it, armVisibleClick).
+      const minimapOn = '[data-testid="editor-minimap-toggle"][aria-pressed="true"]';
+      const selectedFrame = '[data-testid="editor-frame"][data-selected]';
+      const header = tab.getByTestId("editor-frame-header").first();
+      const startsOn = (await tab.locator(minimapOn).count()) > 0;
+      const toggle = { sel: minimapOn, where: () => centre(tab.getByTestId("editor-minimap-toggle")) };
+      const clicks = [
+        { ...toggle, present: !startsOn },
+        { ...toggle, present: startsOn },
+        { sel: selectedFrame, present: true, where: async () => ({ x: (await header.boundingBox())!.x + 10, y: (await centre(header)).y }) },
+        { sel: selectedFrame, present: false, where: emptyCanvas },
+      ];
+      await expect(tab.locator(selectedFrame)).toHaveCount(0);
+      let n = 0;
+      const next = async () => {
+        const c = clicks[n++ % clicks.length]!;
+        const p = await c.where();
+        await armVisibleClick(tab, c.sel, c.present);
+        await tab.mouse.click(p.x, p.y);
+        return visibleClickMs(tab, `${c.sel} ${c.present ? "on" : "off"} at ${Math.round(p.x)},${Math.round(p.y)}`);
+      };
+      await metric("clickV2", async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) out.push(await next());
+        return out.slice(-SAMPLES);
+      });
+      while (n % clicks.length) await next();
+      await expect(tab.locator(selectedFrame)).toHaveCount(0);
+      await expect(tab.locator(minimapOn)).toHaveCount(startsOn ? 1 : 0);
+
+      // Long tasks during hover and drag: the editor page's observer (as `longTask40x8`), checked first to see an 80 ms
+      // task in the page and in the live frame, so a 0 is a real "none over 50 ms". In turn: a hover across the live
+      // app, a marquee drag from empty canvas into the frame, and a middle-button drag pan there and back.
+      const live = (await (await iframe.elementHandle())!.contentFrame())!;
+      for (const doc of [tab, live] as Doc[]) {
+        await longTasksStart(tab);
+        await doc.evaluate(
+          () =>
+            new Promise<void>((r) =>
+              setTimeout(() => {
+                const t = performance.now();
+                while (performance.now() - t < 80);
+                r();
+              }),
+            ),
+        );
+        await settle(tab);
+        expect(
+          await longTasksStop(tab),
+          `an 80 ms task in the ${doc === tab ? "editor" : "live frame"} is seen by the editor's observer`,
+        ).toBeGreaterThanOrEqual(80);
+      }
+      let pans = 0;
+      const gestures: Array<() => Promise<void>> = [
+        async () => {
+          const f = (await iframe.boundingBox())!;
+          const y = f.y + Math.min(f.height / 3, 200);
+          for (let i = 0; i <= 20; i++) await tab.mouse.move(f.x + f.width * (0.1 + (0.8 * (i % 11)) / 10), y + (i > 10 ? 40 : 0));
+        },
+        async () => {
+          const p = await emptyCanvas();
+          await tab.mouse.move(p.x, p.y);
+          await tab.mouse.down();
+          for (let i = 1; i <= 10; i++) await tab.mouse.move(p.x + i * 10, p.y - i * 16);
+          await tab.mouse.up();
+        },
+        async () => {
+          const p = await emptyCanvas();
+          const dir = pans++ % 2 ? -1 : 1;
+          const before = await worldTransform(tab);
+          await tab.mouse.move(p.x, p.y);
+          await tab.mouse.down({ button: "middle" });
+          for (let i = 1; i <= 20; i++) await tab.mouse.move(p.x + dir * i * 4, p.y + dir * i * 2);
+          await tab.mouse.up({ button: "middle" });
+          // The drag really moved the camera.
+          await expect.poll(() => worldTransform(tab)).not.toBe(before);
+        },
+      ];
+      let g = 0;
+      await metric(
+        "longTaskV2",
+        async () => {
+          const out: number[] = [];
+          for (let i = 0; i < WARMUP + SAMPLES; i++) {
+            await longTasksStart(tab);
+            await gestures[g++ % gestures.length]!();
+            await settle(tab);
+            out.push(await longTasksStop(tab));
+          }
+          return out.slice(-SAMPLES);
+        },
+        longestOf,
+      );
+    } finally {
+      await tab.close();
+    }
   });
 
   // The two new budgets (#125, docs/architecture.md › Budgets), enforced since main's baseline (#180).
