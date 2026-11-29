@@ -16,8 +16,8 @@
  * question) and is not set here yet; `failed` is a run whose work threw or whose lease expired (no heartbeat for
  * `leaseTtlMs`); `stopped` was stopped. Commits a run made stay on its ref whatever its end.
  *
- * Heartbeats: a run in this process (`heartbeat: "auto"`, the default) is alive while its `work` has not settled, and
- * its lease is renewed on every sweep; a run driven from elsewhere (`"manual"`: an MCP agent's `claim_scope`) renews
+ * Heartbeats: a run in this process (`heartbeat: "auto"`, the default) is alive while the scheduler drives it (its
+ * `work`, then its last commit), and its lease is renewed on every sweep; a run driven from elsewhere (`"manual"`: an MCP agent's `claim_scope`) renews
  * only through `ctx.heartbeat()`. Once a run has ended, its `ctx.commit()` refuses, so a run that wakes up after its
  * lease expired can neither commit nor land.
  *
@@ -135,7 +135,7 @@ export interface RunRequest {
   reads?: string[];
   budget?: RunRecord["budget"];
   parentRunId?: string;
-  /** `auto` (default): alive while `work` is pending. `manual`: alive only through `ctx.heartbeat()`. */
+  /** `auto` (default): alive while the scheduler drives it. `manual`: alive only through `ctx.heartbeat()` and its commits. */
   heartbeat?: "auto" | "manual";
   work: RunWork;
 }
@@ -173,8 +173,6 @@ interface Entry {
   req: RunRequest;
   scope: LeaseScope;
   controller: AbortController;
-  /** `work` has not settled yet. */
-  working: boolean;
   /** Ended (or ending): nothing may commit or land any more. */
   over: boolean;
   steps: number;
@@ -269,7 +267,7 @@ export class RunScheduler {
     };
     let resolveDone!: (r: RunRecord) => void;
     const done = new Promise<RunRecord>((r) => (resolveDone = r));
-    const entry: Entry = { run, req, scope: { write: files, read: reads }, controller: new AbortController(), working: false, over: false, steps: 0, resolve: resolveDone, done };
+    const entry: Entry = { run, req, scope: { write: files, read: reads }, controller: new AbortController(), over: false, steps: 0, resolve: resolveDone, done };
     this.entries.set(id, entry);
     this.order.push(id);
     this.changed(entry);
@@ -365,7 +363,8 @@ export class RunScheduler {
   private sweep(): void {
     for (const e of this.entries.values()) {
       if (e.over) continue;
-      if (e.run.state === "landing" || (e.working && (e.req.heartbeat ?? "auto") === "auto")) this.leases.renew(e.run.id);
+      // An in-process run is alive while the scheduler drives it (its work, then its last commit and its landing).
+      if (e.run.state === "landing" || (e.run.state === "running" && (e.req.heartbeat ?? "auto") === "auto")) this.leases.renew(e.run.id);
     }
     for (const id of this.leases.expired()) {
       const e = this.entries.get(id);
@@ -410,13 +409,7 @@ export class RunScheduler {
         commit: (summary) => this.commitStep(e, summary),
         record: () => this.snapshot(e),
       };
-      e.working = true;
-      let result: RunWorkResult | void;
-      try {
-        result = await raceAbort(e.req.work(ctx), e.controller.signal);
-      } finally {
-        e.working = false;
-      }
+      const result = await raceAbort(e.req.work(ctx), e.controller.signal);
       if (e.over) return;
       if (result?.usage) run.usage = result.usage;
       await this.commitStep(e, result?.summary);
@@ -436,6 +429,7 @@ export class RunScheduler {
     if (e.over) throw new RunEnded(e.run.state);
     const { run } = e;
     if (!run.base) throw new Error("The run has not started.");
+    this.heartbeat(run.id); // committing is a sign of life: the git work below must not outlast the lease
     const parent = run.head ?? run.base;
     const { top, prefix } = await repoPaths(this.root);
     const dir = await mkdtemp(join(tmpdir(), "inspa-run-"));

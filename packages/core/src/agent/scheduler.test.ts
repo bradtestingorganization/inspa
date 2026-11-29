@@ -203,7 +203,8 @@ describe("RunScheduler (#13)", () => {
   });
 
   it("fails a run that stops heartbeating once its lease expires; it can no longer commit or land", async () => {
-    const s = scheduler({ leaseTtlMs: 300, sweepMs: 20 });
+    let clock = Date.now();
+    const s = scheduler({ now: () => clock, sweepMs: 10 }); // the 30 s lease, on a clock the test moves
     const wake = gate();
     let late: unknown;
     const dead = s.submit({
@@ -221,10 +222,17 @@ describe("RunScheduler (#13)", () => {
       heartbeat: "manual",
     });
     const next = s.submit(ask("B", fakeWork("B"), { files: ["src/A.tsx", "src/B.tsx"] }));
+    await until(() => !!s.get(dead.id)?.head, "the first commit");
+    const head = s.get(dead.id)!.head!;
+    clock += 29_000;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(s.get(dead.id)?.state).toBe("running");
+    expect(s.get(next.id)?.state).toBe("queued");
+    clock += 2_000; // 31 s since its last sign of life
     const d = await dead.done;
     expect(d.state).toBe("failed");
-    expect(d.error).toMatch(/lease expired/);
-    const head = d.head;
+    expect(d.error).toMatch(/lease expired: no heartbeat for 30 s/);
+    expect(d.head).toBe(head);
     expect(git(top, "show", `${head}:app/src/A.tsx`)).toContain(">before the crash<");
     expect((await next.done).state).toBe("landed");
 
@@ -237,10 +245,15 @@ describe("RunScheduler (#13)", () => {
   });
 
   it("keeps an in-process run alive while its work is going, past the lease's lifetime", async () => {
-    const s = scheduler({ leaseTtlMs: 150, sweepMs: 20 });
+    let clock = Date.now();
+    const s = scheduler({ now: () => clock, sweepMs: 10 });
     const g = gate();
     const h = s.submit(ask("A", fakeWork("A", g.promise)));
-    await new Promise((r) => setTimeout(r, 600));
+    await until(() => s.get(h.id)?.state === "running", "the run");
+    for (let i = 0; i < 4; i++) {
+      clock += 20_000;
+      await new Promise((r) => setTimeout(r, 30));
+    }
     expect(s.get(h.id)?.state).toBe("running");
     g.open();
     expect((await h.done).state).toBe("landed");
