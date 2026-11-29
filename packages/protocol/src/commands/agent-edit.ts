@@ -256,6 +256,9 @@ export const EditStreamLineSchema = z.discriminatedUnion("type", [
   ErrorEventSchema,
 ]);
 
+/** One item of an edit's stream: an event as core `runEdit` yields it, or a line of the NDJSON answer. */
+export type EditStreamItem = z.infer<typeof EditEventSchema> | z.infer<typeof EditStreamLineSchema>;
+
 /** The JSON answer of an edit that ran to the end. */
 export const EditReplySchema = z.object({
   ok: z.literal(true),
