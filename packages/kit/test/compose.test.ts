@@ -25,7 +25,6 @@ const SHARED: Record<string, string> = {
   ".v-stepn": "pre-existing: connectors.css and rail.css (#563)",
   ".v-acts": "pre-existing: connectors.css and inspector.css, the same row of actions (#563)",
   ".v-note": "pre-existing: connectors.css (canvas note) and inspector.css (muted note) (#563)",
-  ".v-empty": "pre-existing: inspector.css and options.css (#563)",
   ".v-av": "pre-existing: rail.css and shell.css, the avatar (#563)",
   // A deliberate extension: canvas.css draws the cursor, people.css adds only the idle fade's transition (PP-1).
   ".k-cursor": "people.css extends canvas.css's cursor with its idle fade (PP-1)",
