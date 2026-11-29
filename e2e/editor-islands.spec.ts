@@ -152,9 +152,9 @@ test("over the frames: the keys work with a frame selected, a space stays in the
   await page.keyboard.press("ControlOrMeta+Shift+M");
   await expect(page.getByTestId("editor-depth-pro")).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("ControlOrMeta+Backslash");
-  for (const id of ["project-island", "people-island", "editor-zoom"]) await expect(page.getByTestId(id), id).toBeHidden();
+  for (const id of ["project-island", "people-island", "editor-navigator"]) await expect(page.getByTestId(id), id).toBeHidden();
   await page.keyboard.press("ControlOrMeta+Backslash");
-  for (const id of ["project-island", "people-island", "editor-zoom"]) await expect(page.getByTestId(id), id).toBeVisible();
+  for (const id of ["project-island", "people-island", "editor-navigator"]) await expect(page.getByTestId(id), id).toBeVisible();
   await expect(frames.nth(0)).toHaveAttribute("data-selected", "");
 
   // Zoom in until the frames run under the people island, then open Share over them.

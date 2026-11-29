@@ -30,6 +30,7 @@ const TRIGGER: Record<Popover, string> = {
   session: "editor-session",
   history: "editor-steps",
   share: "editor-share",
+  zoom: "editor-zoom-pct",
 };
 
 /** The tooltip on a command the host doesn't have yet. */
