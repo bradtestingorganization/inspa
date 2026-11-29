@@ -170,3 +170,110 @@ test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", as
     `long tasks ${long.join(", ")}`,
   ).toEqual([]);
 });
+
+/** Selects the first StatusPill with a click, and waits for the camera to settle (the inspector may ease it clear). */
+async function selectPill(page: Page) {
+  const a = await pillRect(page, 0);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
+  await expect
+    .poll(async () => {
+      const x = (await pillRect(page, 0)).x;
+      await page.waitForTimeout(100);
+      return Math.abs((await pillRect(page, 0)).x - x);
+    })
+    .toBeLessThan(0.5);
+}
+
+test("OV-2: ⇧↵ selects the parent; Tab walks to a sibling and ⇧Tab back", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await selectPill(page);
+  const pill = await pillRect(page, 0);
+  await page.keyboard.press("Shift+Enter");
+  await expect(page.getByTestId("editor-selchip")).not.toHaveText("◇ StatusPill");
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  // The parent holds the pill and is larger than it (the tree is by containment, from the box tree).
+  await expect
+    .poll(async () => {
+      const r = await rectOf(page, "editor-sel");
+      return (
+        r.x <= pill.x + 1 &&
+        r.y <= pill.y + 1 &&
+        r.x + r.width >= pill.x + pill.width - 1 &&
+        r.y + r.height >= pill.y + pill.height - 1 &&
+        r.width * r.height > pill.width * pill.height + 1
+      );
+    })
+    .toBe(true);
+  const parent = await rectOf(page, "editor-sel");
+  // Tab: a sibling of the parent, somewhere else; ⇧Tab comes back to it.
+  await page.keyboard.press("Tab");
+  await expect.poll(async () => Math.abs((await rectOf(page, "editor-sel")).x - parent.x) + Math.abs((await rectOf(page, "editor-sel")).y - parent.y)).toBeGreaterThan(2);
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(async () => Math.abs((await rectOf(page, "editor-sel")).x - parent.x) + Math.abs((await rectOf(page, "editor-sel")).y - parent.y)).toBeLessThan(1);
+});
+
+test("OV-14: I enters Interact (the app takes clicks, a banner says so), ⌘-click still selects, V returns to Select", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  // The pointer over the pill first, so the frame's boxes are the page's loaded ones.
+  const a = await pillRect(page, 0);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.keyboard.press("i");
+  const banner = page.getByTestId("editor-interact-banner");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("Interact · clicks go to the app · ⌘-click selects");
+  // ⌘-click (Ctrl on Windows and Linux) still selects while the editor has the keyboard.
+  await page.keyboard.down("ControlOrMeta");
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("ControlOrMeta");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
+  await expect(banner).toBeVisible();
+  // A plain click reaches the app: its sidebar links navigate inside the frame.
+  const app = page.frameLocator("iframe.ed-app");
+  const linkAt = async (name: string) => {
+    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await app.getByRole("link", { name, exact: true }).evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+    return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
+  };
+  let p = await linkAt("Customers");
+  await page.mouse.click(p.x, p.y);
+  await expect(app.locator("h1")).toHaveText("Customers");
+  p = await linkAt("Invoices");
+  await page.mouse.click(p.x, p.y);
+  await expect(app.locator("h1")).toHaveText("Invoices");
+  await expect(app.locator(".pill").first()).toBeVisible();
+  // No hover outline in Interact.
+  await expect(page.getByTestId("editor-hover")).toBeHidden();
+  // The keyboard is the app's now; a click on the empty canvas gives it back, and V returns to Select.
+  const f = await page.locator("iframe.ed-app").boundingBox();
+  if (!f) throw new Error("no frame");
+  const below = f.y + f.height + 30 < 880;
+  await page.mouse.click(below ? f.x + f.width / 2 : f.x + f.width + 30, below ? f.y + f.height + 30 : f.y + f.height / 2);
+  await page.keyboard.press("v");
+  await expect(banner).toBeHidden();
+  // Clicks select again.
+  const b = await pillRect(page, 0);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
+  // The banner's button goes back to Select from anywhere.
+  await page.keyboard.press("i");
+  await expect(banner).toBeVisible();
+  await page.getByTestId("editor-interact-exit").click();
+  await expect(banner).toBeHidden();
+});

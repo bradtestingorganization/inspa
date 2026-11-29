@@ -399,7 +399,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     /** Whether ⌘ (Ctrl) is down: from the last pointer move, and from the key itself when it changes with the pointer still. */
     let deep = false;
     const onMove = (e: PointerEvent) => {
-      if (store.getState().interact) return;
+      if (store.getState().interact) {
+        // OV-14: no hover in Interact, but a ⌘-held pointer keeps the frame's boxes fresh for the ⌘-click.
+        if (e.metaKey || e.ctrlKey) at(e, true, true);
+        return;
+      }
       lastMove = e;
       deep = e.metaKey || e.ctrlKey;
       const hit = at(e, deep, true);
@@ -437,6 +441,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       store.getState().setHover(null);
     };
     const onDown = (e: PointerEvent) => {
+      // OV-14: a press on the canvas takes the keyboard back from an app frame (V works again).
+      if (store.getState().interact && document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
       if ((e.button ?? 0) !== 0 || (store.getState().interact && !(e.metaKey || e.ctrlKey))) return;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame")) return;
