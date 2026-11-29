@@ -4,8 +4,9 @@
  * menu is @inspa/kit/menu.css's .v-menu): this sheet only places them. Colours come only from the inspa tokens.
  *
  * - Chrome (E02 layer 6): 12 px from the window's right edge, 64 px from the top (under the islands) and the bottom
- *   (the navigator fits under it), over the canvas and under the island popovers (z 2, before them in the DOM) and
- *   the islands (z 3). The width is set inline (296 px, 280 to 420 by dragging the left edge).
+ *   (the navigator fits under it), over the canvas and its chips (z 1, after them in the DOM) and under every menu
+ *   and popover (z 2: the island popovers, the navigator's zoom menu) and the islands (z 3). The width is set inline
+ *   (296 px, 280 to 420 by dragging the left edge).
  * - Its body scrolls; the header and the tabs stay.
  * - The scope menu sits outside the panel (which clips), above the islands, like any menu (E02 layer 7).
  * Motion: the kit's .v-insp [data-hidden] pose (in over 220 ms, out in 140 ms); nothing here moves.
@@ -15,7 +16,7 @@
   top: 64px;
   right: 12px;
   bottom: 64px;
-  z-index: 2;
+  z-index: 1;
 }
 
 /* IN-1: the left edge drags the width; a 6 px band over the panel's edge, the resize cursor on it. */
