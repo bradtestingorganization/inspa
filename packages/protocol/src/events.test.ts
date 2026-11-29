@@ -23,8 +23,9 @@ describe("daemon events (#12)", () => {
     { type: "presence.join", member },
     { type: "presence.update", member: { ...member, focus: { src: "src/App.tsx:4", label: "<Card>" } } },
     { type: "presence.leave", id: "m1", reason: "timeout" },
-    { type: "run.created", runId: "r1", prompt: "louder", state: "running" },
-    { type: "run.state", runId: "r1", state: "landed" },
+    // #314's shapes, so swapping the placeholder for its RunEventSchema changes only the union.
+    { type: "run.created", runId: "r1", at: "2026-11-29T00:00:00.000Z", prompt: "louder", author: { person: "Maya", agent: "fake" }, state: "running" },
+    { type: "run.state", runId: "r1", at: "2026-11-29T00:00:01.000Z", state: "landed" },
   ];
 
   it.each(good.map((e) => [e.type, e] as const))("accepts %s", (_type, event) => {
