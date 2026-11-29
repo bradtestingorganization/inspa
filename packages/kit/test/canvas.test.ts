@@ -208,8 +208,15 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(landing.map((m) => m[1])).toEqual([".k-landed::after", ".k-undone::after"]);
   });
 
-  it("reduced motion (#268): a landing or an undo draws no wash, only the still outline, so 'this changed' still reads", () => {
-    expect(reduce).toMatch(/\.k-landed::after, \.k-undone::after \{ background: none; opacity: 1; \}/);
+  it("reduced motion (E11 RN-9, #608): a landing keeps the still wash and outline without the aura's fade; an undo the outline only", () => {
+    // The wash stays drawn (no `background: none`) at full opacity while the class is on; nothing animates.
+    expect(reduce).toMatch(/\.k-landed::after \{ opacity: 1; \}/);
+    expect(reduce).toMatch(/\.k-undone::after \{ background: none; opacity: 1; \}/);
+    expect(reduce).not.toMatch(/animation/);
+    // The aura goes at once (box-shadow none outside every media query, its fade only in no-preference), so there is
+    // no collapse to watch.
+    expect(decl(rule(".k-agent.k-landed"), "box-shadow")).toBe("none");
+    expect(reduce).not.toMatch(/k-agent/);
   });
 
   it("teammate cursors and comment pins: the master doc's arrow, name label and Note-orange pin", () => {

@@ -38,8 +38,10 @@ import type { Frame } from "../doc.js";
 import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type OpenResult } from "../frames/checkInChrome.js";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
-import { parseSrcLocation, usedOn } from "../usedOn.js";
+import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
 import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
+import { AppliesTo } from "./AppliesTo.js";
+import { appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
 import {
@@ -334,12 +336,11 @@ function SelectionContext({
           <p className="ed-insp-note" data-testid="editor-inspector-code">
             Coming in the new editor
           </p>
+        ) : // IN-4 Applies to, then the Design sections (#547), then IN-11 Used on; IN-5 Props comes with the rest of #547.
+        what.kind === "component" ? (
+          <ComponentDesign el={what.el} frame={frame} simple={simple} canvas={canvas} />
         ) : (
-          // Layout, Spacing and Colour (#547); Applies to, Props, Type and Border come with the rest of #547.
-          <>
-            <DesignSections frame={frame} els={multi ? what.els : [what.el]} simple={simple} />
-            {what.kind === "component" && <UsedOnSection el={what.el} simple={simple} canvas={canvas} />}
-          </>
+          <DesignSections frame={frame} els={multi ? what.els : [what.el]} />
         )}
       </div>
     </>
@@ -515,8 +516,30 @@ function ScopeMenu({
   );
 }
 
-/** IN-11 Used on: the blast radius of a Component edit, before it lands (P0-8). */
-function UsedOnSection({ el, simple, canvas }: { el: ElementRef; simple: boolean; canvas: () => HTMLElement | null }) {
+/**
+ * A component instance's Design tab: IN-4 Applies to, the Design sections, IN-11 Used on. The Applies to choice is per
+ * selection (a new selection starts from the default) and Used on's outlines follow it.
+ *
+ * `canCarry` is false until the host can write at an instance's call site: every write today goes to the element's own
+ * line, inside the component's file, so it is a Component edit (appliesToModel.ts). The counts join when the inspector
+ * has the frame's layers tree and the uses count (layers/matchingCount.ts).
+ */
+function ComponentDesign({ el, frame, simple, canvas }: { el: ElementRef; frame: Frame | null; simple: boolean; canvas: () => HTMLElement | null }) {
+  const [chosen, setChosen] = useState<{ src: string; choice: AppliesChoice } | null>(null);
+  const facts: AppliesFacts = { canCarry: false };
+  const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : null, facts);
+  const edit = useMemo(() => appliesTarget(choice, el.src), [choice, el.src]);
+  return (
+    <>
+      <AppliesTo options={appliesOptions(facts)} value={choice} onChange={(next) => setChosen({ src: el.src, choice: next })} />
+      <DesignSections frame={frame} els={[el]} />
+      <UsedOnSection el={el} edit={edit} simple={simple} canvas={canvas} />
+    </>
+  );
+}
+
+/** IN-11 Used on: the blast radius of an edit at the Applies to choice, before it lands (P0-8). */
+function UsedOnSection({ el, edit, simple, canvas }: { el: ElementRef; edit: BlastTarget | null; simple: boolean; canvas: () => HTMLElement | null }) {
   const view = useViewApi();
   const store = useInspectorApi();
   const frames = useDoc((s) => s.frames);
@@ -525,8 +548,9 @@ function UsedOnSection({ el, simple, canvas }: { el: ElementRef; simple: boolean
     const loc = parseSrcLocation(el.src);
     return loc ? { file: loc.file } : null;
   }, [el.src]);
-  // A Component edit writes the component's file, so what it changes is every screen that renders it.
-  const u = useMemo(() => usedOn(frames, srcs, used, used, el.frameId), [frames, srcs, used, el.frameId]);
+  // A Component edit writes the component's file, so what it changes is every screen that renders it; an instance
+  // edit (This one, Like this) changes the screens that render its line.
+  const u = useMemo(() => usedOn(frames, srcs, used, edit, el.frameId), [frames, srcs, used, edit, el.frameId]);
   if (!u.screens.length) return null;
   const go = (f: Frame) => {
     const c = canvas();

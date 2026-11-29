@@ -196,3 +196,32 @@ async function readPlan(login: string, type: string | undefined, get: GitHubGet)
     return null;
   }
 }
+
+/** A GitHub REST POST with a JSON body: resolves the status and the parsed JSON body. */
+export type GitHubPost = (path: string, body: unknown) => Promise<{ status: number; body: unknown }>;
+
+export type EnablePagesResult = { ok: true; siteUrl: string } | { ok: false; status: number };
+
+/**
+ * Turn Pages on for `ref`, serving {@link PAGES_BRANCH} from the root (`POST /repos/{o}/{r}/pages`, REST v3:
+ * `build_type: "legacy"` and `source`, answered 201 with the site's `html_url`). Only call it when
+ * {@link classifyPagesSupport} said `pages-off`, so no other site is replaced, and after a snapshot is pushed: GitHub
+ * refuses a source branch that doesn't exist. Any other answer (no admin rights or scope, a plan that can't serve
+ * this repo, Pages already on) or a failure to reach GitHub is `ok: false` and changes nothing: the designer still
+ * gets {@link enablePagesSteps}.
+ */
+export async function enablePages(ref: GitHubRepoRef, post: GitHubPost): Promise<EnablePagesResult> {
+  let res: { status: number; body: unknown };
+  try {
+    res = await post(`/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pages`, {
+      build_type: "legacy",
+      source: { branch: PAGES_BRANCH, path: "/" },
+    });
+  } catch {
+    return { ok: false, status: 0 };
+  }
+  if (res.status < 200 || res.status > 299) return { ok: false, status: res.status };
+  const html = (res.body as { html_url?: unknown } | null)?.html_url;
+  const htmlUrl = typeof html === "string" && /^https:\/\//.test(html) ? html : null;
+  return { ok: true, siteUrl: pagesSiteUrl({ ...ref, pages: { buildType: "legacy", source: { branch: PAGES_BRANCH, path: "/" }, htmlUrl } }) };
+}

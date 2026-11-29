@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyPagesSupport,
+  enablePages,
   type GitHubGet,
+  type GitHubPost,
   notGitHubSupport,
   type PagesRepoInfo,
   pagesSiteUrl,
@@ -157,5 +159,29 @@ describe("readPagesRepoInfo (mocked GitHub)", () => {
 
   it("a missing repo is an error", async () => {
     await expect(readPagesRepoInfo({ owner: "acme", repo: "nope" }, fakeGitHub({}))).rejects.toThrow(/can't find acme\/nope/);
+  });
+});
+
+describe("enablePages (mocked GitHub)", () => {
+  it("asks GitHub to serve inspa-pages from the root and returns the site", async () => {
+    const calls: [string, unknown][] = [];
+    const post: GitHubPost = async (p, body) => (calls.push([p, body]), { status: 201, body: { html_url: "https://acme.github.io/ledgerly" } });
+    expect(await enablePages({ owner: "acme", repo: "ledgerly" }, post)).toEqual({ ok: true, siteUrl: "https://acme.github.io/ledgerly/" });
+    expect(calls).toEqual([["/repos/acme/ledgerly/pages", { build_type: "legacy", source: { branch: "inspa-pages", path: "/" } }]]);
+  });
+
+  it("falls back to GitHub's default address when the reply has none", async () => {
+    const post: GitHubPost = async () => ({ status: 201, body: null });
+    expect(await enablePages({ owner: "Acme", repo: "ledgerly" }, post)).toEqual({ ok: true, siteUrl: "https://acme.github.io/ledgerly/" });
+  });
+
+  it("any refusal or a GitHub that can't be reached is not ok, with the status", async () => {
+    for (const status of [403, 404, 409, 422, 500]) {
+      expect(await enablePages({ owner: "acme", repo: "ledgerly" }, async () => ({ status, body: { message: "no" } }))).toEqual({ ok: false, status });
+    }
+    const down: GitHubPost = async () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await enablePages({ owner: "acme", repo: "ledgerly" }, down)).toEqual({ ok: false, status: 0 });
   });
 });

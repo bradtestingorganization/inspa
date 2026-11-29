@@ -134,12 +134,16 @@ export async function projectListeners(project: DetectedProject, owners: OwnerLo
     if (!pids.length) return [];
     const cwds = owners.cwdsOf
       ? await owners.cwdsOf(pids)
-      : new Map((await Promise.all(pids.map(async (pid) => [pid, await owners.cwdOf(pid)] as const))).filter((e): e is readonly [number, string] => e[1] !== null));
+      : new Map(
+          (await Promise.all(pids.map(async (pid) => [pid, await owners.cwdOf(pid)] as const))).filter((e): e is readonly [number, string] => e[1] !== null),
+        );
     // Exactly this app's root: a folder below it can be another checkout or app (#1569 QA).
-    const ours = new Set(pids.filter((pid) => {
-      const cwd = cwds.get(pid);
-      return cwd !== undefined && isSameDir(cwd, project.dir);
-    }));
+    const ours = new Set(
+      pids.filter((pid) => {
+        const cwd = cwds.get(pid);
+        return cwd !== undefined && isSameDir(cwd, project.dir);
+      }),
+    );
     const seen = new Set<string>();
     return all
       .filter((l) => ours.has(l.pid) && !seen.has(`${l.port} ${l.pid}`) && seen.add(`${l.port} ${l.pid}`))
@@ -450,7 +454,10 @@ export async function servesThisRoot(
   const named = (file: string, served: string): { ok: boolean; reason: string } => {
     if (isSameDir(served, root)) return { ok: true, reason: `it serves this folder's own ${file} by its path, from the folder it serves` };
     if (isInside(served, root) && belongsTo(served, root)) {
-      return { ok: true, reason: `it serves this folder's own ${file} by its path, and the folder it serves is this project's ${path.relative(root, realDir(served))}` };
+      return {
+        ok: true,
+        reason: `it serves this folder's own ${file} by its path, and the folder it serves is this project's ${path.relative(root, realDir(served))}`,
+      };
     }
     const how = isInside(root, served) ? "above this folder" : isInside(served, root) ? "another app inside this one" : "not part of this project";
     return { ok: false, reason: `it hands out this folder's ${file} by its path, but the folder it serves is ${served}, ${how}: its page is not this app's` };
@@ -629,32 +636,41 @@ export async function findRunningDevServer(project: DetectedProject, opts: FindO
     timeoutMs: opts.timeoutMs,
   };
   const usual = opts.ports ?? candidatePorts(project);
-  // Then wherever a process of this folder listens: the usual ports can all be taken by other apps (#1569).
-  const listeners = opts.ports ? [] : (await projectListeners(project, deps.owners)).filter((l) => !usual.includes(l.port));
-  const extra = [...new Set(listeners.map((l) => l.port))];
-  const ports = [...usual, ...extra];
+  // Then wherever a process of this folder listens: the usual ports can all be taken by other apps (#1569). The
+  // listener lookup (`ss` or `lsof`, tens of ms) runs while the usual ports are probed, and is waited for only when
+  // none of them is this project's server (daemon start < 1 s, #531): the usual port answering is the common case.
+  const lookup = opts.ports ? Promise.resolve([]) : projectListeners(project, deps.owners);
   const hosts = opts.hosts ?? LOCAL_HOSTS;
   const checked: ServerCheck[] = [];
-  for (const port of ports) {
-    const strict = extra.includes(port);
+  const look = async (port: number, strict: boolean): Promise<FindResult | undefined> => {
     const round = await Promise.all(hosts.map((host) => checkServer(project, host, port, deps, strict)));
     checked.push(...round);
     const hit = round.find((c) => c.verdict === "accepted");
-    if (hit) {
-      const server: AttachedDevServer = {
-        kind: "attached",
-        owned: false,
-        url: hit.url,
-        host: hit.host,
-        port: hit.port,
-        pid: hit.pid,
-        verifiedBy: hit.verifiedBy ?? "fingerprint",
-        reason: hit.reason,
-        stop: () => Promise.resolve(),
-      };
-      return { server, reason: hit.reason, checked };
-    }
+    if (!hit) return undefined;
+    const server: AttachedDevServer = {
+      kind: "attached",
+      owned: false,
+      url: hit.url,
+      host: hit.host,
+      port: hit.port,
+      pid: hit.pid,
+      verifiedBy: hit.verifiedBy ?? "fingerprint",
+      reason: hit.reason,
+      stop: () => Promise.resolve(),
+    };
+    return { server, reason: hit.reason, checked };
+  };
+  for (const port of usual) {
+    const found = await look(port, false);
+    if (found) return found;
   }
+  const listeners = (await lookup).filter((l) => !usual.includes(l.port));
+  const extra = [...new Set(listeners.map((l) => l.port))];
+  for (const port of extra) {
+    const found = await look(port, true);
+    if (found) return found;
+  }
+  const ports = [...usual, ...extra];
   if (!ports.length) return { server: null, reason: `no port to look at: ${project.reason ?? "the project has no known dev server port"}`, checked };
   // The folder's own servers off the usual ports that were not taken: the caller says so when it starts another.
   const unconfirmed: UnconfirmedServer[] = [];
@@ -666,7 +682,8 @@ export async function findRunningDevServer(project: DetectedProject, opts: FindO
     if (unconfirmed.some((u) => u.port === port)) continue;
     const mine = checked.filter((c) => c.port === port);
     const told = mine.find((c) => c.verdict === "not-dev-server") ?? mine.find((c) => c.verdict !== "no-answer") ?? mine[0];
-    const why = !told || told.verdict === "no-answer" ? "it does not answer plain HTTP at the root (HTTPS, or a base path)" : told.reason.replace(/^.*?, but /, "");
+    const why =
+      !told || told.verdict === "no-answer" ? "it does not answer plain HTTP at the root (HTTPS, or a base path)" : told.reason.replace(/^.*?, but /, "");
     unconfirmed.push({ url: originOf("localhost", port), port, pid, why });
   }
   const turnedDown = checked.filter((c) => c.verdict !== "no-answer" && c.verdict !== "not-dev-server" && c.verdict !== "unconfirmed");

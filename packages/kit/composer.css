@@ -45,6 +45,12 @@
  *                    holding a queued prompt: ink-2 on the fill with a line-strong inset, still clickable.
  *   .v-in .v-cact    no agent (state 5): the inline "Sign in to Claude" action, ink, 24 px. Reviewer (state 6) is a
  *                    placeholder only, so it needs no class.
+ *   Roles (PP-10, #676): the composer by role needs no class. Host and Editor: everything. Contributor ("Prompt,
+ *                    comment and @agent; no edit tools"): the same composer, since E10 draws no Contributor variant and
+ *                    .v-cctl holds no edit tools (the edit tools are the inspector and the canvas, which the editor
+ *                    keeps read-only for them); their runs wait for the host's approval (PP-8), shown by the run, not
+ *                    the composer. Reviewer: state 6, the placeholder (E10). Viewer:
+ *                    no composer; the editor doesn't mount it.
  *   .v-mod           CM-7 ×3 and CM-8 / CM-3e the mode and agent chips: 26 px, 6 px radius, paper with a line-strong
  *                    inset, mono 600 11 in ink-2. .v-mod--on is on (ink, on-ink); .v-mod--open while its menu is
  *                    open (an ink inset); .v-mod--auto the Auto mode, amber (warn-text on warn-soft).

@@ -41,8 +41,15 @@
  *                   server; .nf a fact that wasn't found (muted, with a button or link to fix it). .v-pop-h the
  *                   "Switch to" heading, then .v-li rows with a .v-thumb and a .r kind; .v-pop-sep a hairline.
  *   .v-avcard       SH-14, the presence hover card: b the name, .m the role and what they're on ("on Invoices").
+ *                   The role may be a .v-role chip (surfaces.css, #676) in place of the word: "Maya Chen", then
+ *                   <span class="m"><span class="v-role">Editor</span> on Invoices</span>. It opens on hover after the
+ *                   tooltip delay, as a .v-tip does.
  *   .v-menu--zoom   SH-4, the zoom menu: a .v-menu 220 px, 8 px above the navigator from its right edge; with the
  *                   minimap open ([data-over-map]) it opens above the map. Scale .97 to 1 and fade, 80 ms ease-out.
+ *   .v-menu--more   SH-13 below 1280 (E14 SY-5): the people island's overflow menu. The editor folds Share into it and
+ *                   puts a ⋯ .v-ib (aria-haspopup="menu") at the island's end; the menu is a .v-menu 220 px, 8 px
+ *                   under the island from its right edge, and Share is its first .v-li, a 14 px glyph before the label.
+ *                   The kit only draws it: which items fold, and when, is the editor's (it already knows the width).
  *   .v-map          SH-5, the minimap: 232 x 168 above the navigator, never scrolls. .v-map-area holds the parts:
  *                   .v-map-fr a frame (white, line-strong inset; [data-draft] hatched; [data-crashed] danger),
  *                   .v-ring a spark where a run holds something, .v-map-view your view box (ink, 1.5 px) or a
@@ -364,6 +371,9 @@
    (60 + 168 + 8 = 236). */
 .v-menu--zoom { position: absolute; right: 12px; bottom: 60px; width: 220px; transform-origin: 100% 100%; }
 .v-menu--zoom[data-over-map] { bottom: 236px; }
+/* SH-13's overflow (SY-5, below 1280): under the people island, from its right edge (12 + 40 + 8 from the top). */
+.v-menu--more { position: absolute; right: 12px; top: 60px; width: 220px; transform-origin: 100% 0; }
+.v-menu--more .v-li svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
 
 /* Minimap (SH-5): 232 x 168 above the navigator; it scales to the whole content box and never scrolls. */
 .v-map {
@@ -405,10 +415,12 @@
 .v-stopped { opacity: 0.6; }
 
 /* History's count crossfades in when a step lands (140 ms linear); the zoom menu and the minimap open from their
-   corner, scale .97 to 1 and fade, 80 ms ease-out (POL-Motion). Reduced motion: all instant. */
+   corner, scale .97 to 1 and fade, 80 ms ease-out (POL-Motion); so does the people island's overflow menu. Reduced
+   motion: all instant. */
 @media (prefers-reduced-motion: no-preference) {
   .v-hist .n[data-tick] { animation: v-tick var(--dur-2) linear; }
   :is(.v-menu--zoom, .v-map) { animation: v-open var(--dur-1) var(--ease-out); }
+  .v-menu--more { animation: v-open var(--dur-1) var(--ease-out); }
 }
 @keyframes v-tick { from { opacity: 0; } }
 @keyframes v-open { from { opacity: 0; transform: scale(0.97); } }
