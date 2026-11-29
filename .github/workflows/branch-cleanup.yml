@@ -1,0 +1,88 @@
+# Branch cleanup (#403). "Automatically delete head branches" removes a merged PR's branch; this removes the rest:
+#
+# - A PR closed without merging: its head branch, when it is in this repository, still points at the PR's last
+#   commit, and no other open PR uses it as head or base.
+# - Daily (05:23 UTC, off the hour): every branch with no open PR (as head or base) whose last commit is over 3 days
+#   old. A branch of a merged PR goes only while it still points at the commit that PR merged. The first run clears
+#   the backlog, `gh-readonly-queue/*` leftovers included.
+# - Never: `main`, the default branch, `polish-evidence`, `release/*`, protected branches.
+#
+# The daily run fails loudly (red run, error annotation) when `delete_branch_on_merge` is off or the token can't read
+# it, after it has cleaned up. A failed delete or lookup also fails the run. The logic and its tests are
+# scripts/branch-cleanup.mjs and scripts/branch-cleanup.test.mjs.
+#
+# On demand: `gh workflow run branch-cleanup.yml` is a dry run (it lists what it would delete in the job summary and
+# deletes nothing); `gh workflow run branch-cleanup.yml -f dry_run=false` deletes.
+#
+# Why `pull_request_target` and not `pull_request`: GitHub runs no `pull_request` workflow for a PR with a merge
+# conflict, and stale PRs closed unmerged often conflict. `pull_request_target` runs this file and the script as they
+# are on the default branch, never the PR's code, so the write token never meets code from the PR.
+#
+# Permissions: nothing at the top. The job may write contents (delete refs) and read pull requests (to find open PRs
+# and a branch's merged PRs). The checkout keeps no token.
+name: branch-cleanup
+
+on:
+  pull_request_target:
+    types: [closed]
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would be deleted, delete nothing"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: branch-cleanup-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  closed-pr:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # The default branch's script (pull_request_target's own checkout), never the PR's.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/branch-cleanup.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: delete the closed PR's branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: node scripts/branch-cleanup.mjs closed "$PR"
+
+  sweep:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/branch-cleanup.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: sweep stale branches
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Only a dispatch can ask for a dry run; the schedule always deletes. `inputs.dry_run` is a boolean.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        run: node scripts/branch-cleanup.mjs sweep $DRY_RUN
