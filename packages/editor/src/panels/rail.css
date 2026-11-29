@@ -11,7 +11,7 @@
   position: absolute;
   left: 12px;
   top: 64px;
-  z-index: 3;
+  z-index: 2;
   max-height: calc(100% - 76px);
 }
 .ed-rail[data-open] { bottom: 12px; }

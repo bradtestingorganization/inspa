@@ -172,3 +172,55 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`library-coming-${scheme}.png`) });
   });
 }
+
+test("no long task over 50 ms while the edge drags or a row's flight runs; popovers draw over the rail", async ({ page }, info) => {
+  await open(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __long: number[] };
+    w.__long = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__long.push(e.duration);
+    }).observe({ type: "longtask" });
+  });
+  await page.keyboard.press("ControlOrMeta+1");
+  const edge = page.getByRole("separator", { name: "Panel width" });
+  const e = await box(edge);
+  await page.mouse.move(e.x + e.width / 2, e.y + 300);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(e.x + i * 8, e.y + 300);
+  await page.mouse.up();
+  await rows(page).filter({ hasText: "Customers" }).click();
+  await expect(page.getByRole("group", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
+  await page.waitForTimeout(600);
+  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
+  expect(
+    long.filter((d) => d > 50),
+    `long tasks ${long.join(", ")}`,
+  ).toEqual([]);
+
+  // The island popovers drop over the rail's corner: they draw on top of it, with a panel open or not.
+  await page.getByTestId("editor-mark").click();
+  const menu = page.getByRole("menu").first();
+  await expect(menu).toBeVisible();
+  const m = await box(menu);
+  const onTop = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("[role=menu]") != null, [m.x + 20, m.y + m.height - 12]);
+  expect(onTop).toBe(true);
+  await page.screenshot({ path: info.outputPath("menu-over-rail.png") });
+});
+
+test.describe("reduced motion, at 2x", () => {
+  test.use({ reducedMotion: "reduce", deviceScaleFactor: 2 });
+
+  test("a row's click moves the camera at once, with no flight", async ({ page }, info) => {
+    await open(page);
+    await page.keyboard.press("ControlOrMeta+1");
+    const customers = page.getByRole("group", { name: "Customers, /customers" });
+    await rows(page).filter({ hasText: "Customers" }).click();
+    // Two frames later the camera is already where it lands.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const b = await box(customers);
+    const free = { left: 12 + 40 + 264 + 24, right: 1440 - 48 };
+    expect(Math.abs(b.x + b.width / 2 - (free.left + free.right) / 2)).toBeLessThan(1);
+    await page.screenshot({ path: info.outputPath("screens-panel-reduced-2x.png") });
+  });
+});

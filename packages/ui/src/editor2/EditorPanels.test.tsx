@@ -193,4 +193,22 @@ describe("the Screens panel (PN-3)", () => {
     fireEvent.keyDown(edge, { key: "Home" });
     expect(edge.getAttribute("aria-valuenow")).toBe("220");
   });
+
+  it("error: a panel body that throws says so, with Try again, and the rail keeps working", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // A frame whose name is not text (a bad document) breaks the search.
+    const bad = { ...FRAMES[0]!, name: 42 as unknown as string };
+    mount({ frames: [bad], arrows: [], loaded: true });
+    key("Digit1", { metaKey: true });
+    fireEvent.change(screen.getByRole("textbox", { name: "Find a screen" }), { target: { value: "x" } });
+    const error = screen.getByTestId("editor-panel-error");
+    expect(error.getAttribute("role")).toBe("alert");
+    expect(error.textContent).toContain("Screens didn't load");
+    fireEvent.click(within(error).getByRole("button", { name: "Try again" }));
+    expect(screen.queryByTestId("editor-panel-error")).toBeNull();
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    key("Digit3", { metaKey: true });
+    expect(panel()?.getAttribute("data-panel")).toBe("library");
+    quiet.mockRestore();
+  });
 });
