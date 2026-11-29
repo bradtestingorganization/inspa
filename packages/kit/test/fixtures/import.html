@@ -30,7 +30,8 @@
   .mini i:nth-child(3) { top: 38px; }
   .mini i:nth-child(4) { top: 50px; right: 40px; }
   .mini i:nth-child(5) { top: 62px; left: 70px; height: 10px; background: var(--sel); }
-  .side { display: flex; flex-direction: column; gap: 12px; }
+  .side { display: grid; grid-template-columns: 300px 300px; gap: 8px 16px; align-items: start; }
+  .side > .v-imp-never { grid-column: 1 / -1; }
   .draft { width: 300px; height: 200px; border-radius: 4px; background: var(--white); box-shadow: var(--sh-1); outline: 1px dashed var(--ink-2); outline-offset: 2px; }
   .lbl { color: var(--muted); font: 11px / 14px var(--mono); }
   [hidden] { display: none !important; }
@@ -80,8 +81,7 @@
   </section>
 
   <div class="side">
-    <span class="lbl">Explore draft · Invoice list</span>
-    <div class="draft"></div>
+    <div><span class="lbl">Explore draft · Invoice list</span><div class="draft"></div></div>
     <figure class="v-imp-ref">
       <img width="300" height="200" alt="The original Figma frame: Invoice list" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%23f7f7fb'/%3E%3Crect x='16' y='16' width='120' height='14' rx='3' fill='%23312e81'/%3E%3Crect x='16' y='44' width='268' height='26' rx='4' fill='%23e0e7ff'/%3E%3Crect x='16' y='78' width='268' height='26' rx='4' fill='%23ffffff' stroke='%23e5e7eb'/%3E%3Crect x='16' y='112' width='268' height='26' rx='4' fill='%23ffffff' stroke='%23e5e7eb'/%3E%3Crect x='212' y='160' width='72' height='24' rx='12' fill='%234f46e5'/%3E%3C/svg%3E">
       <figcaption class="cap">From Figma · Ledgerly Invoices · 29 Nov 2026</figcaption>
@@ -133,6 +133,7 @@
   for (const list of document.querySelectorAll(".v-imp-grid, .v-imp-map, #props > div")) {
     [...list.children].forEach((el, i) => el.style.setProperty("--i", String(i)));
   }
+  if (state !== "ok" && state !== "notoken") document.getElementById("bring").disabled = true;
   const grid = document.getElementById("grid");
   const sync = () => {
     const n = grid.querySelectorAll('[aria-checked="true"]').length;

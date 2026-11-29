@@ -131,7 +131,9 @@
 .v-imp-thumb .tick svg { width: 10px; height: 10px; }
 .v-imp-thumb:is([aria-checked="true"], .on) .tick { display: flex; }
 .v-imp-thumb--skel { cursor: default; }
-.v-imp-thumb--skel .k-skel { width: 120px; height: 80px; border-radius: var(--r-2); }
+/* Loading bars sit in the editor's chrome, not in a frame: their ground is the fill. */
+:is(.v-imp-thumb--skel, .v-tokprop-row--skel) .k-skel { --k-last: var(--fill); }
+.v-imp-thumb--skel .k-skel { width: 120px; height: 80px; border-radius: var(--r-2); box-shadow: none; }
 .v-imp-thumb--skel .n.k-skel { width: 72px; height: 10px; border-radius: var(--r-1); }
 
 /* No Figma token, an empty file, the API error */
@@ -224,6 +226,7 @@
 .v-tokprop-row .v { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink); font: var(--fw-regular) var(--fs-label) / var(--lh-label) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .v-tokprop-row .v .old { color: var(--muted); }
 .v-tokprop-row .v .to { color: var(--muted); }
+.v-tokprop-row > .v-imp-chip { justify-self: start; }
 .v-tokprop-row .a { display: flex; justify-content: flex-end; gap: 4px; }
 .v-tokprop-row .done { display: none; }
 .v-tokprop-row--done { grid-template-columns: minmax(0, 1fr); min-height: 28px; }
@@ -239,7 +242,7 @@
 .v-tokprop-sw--color { background: var(--v-sw, var(--fill)); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .v-tokprop-sw--type { display: flex; align-items: center; justify-content: center; background: var(--fill); color: var(--ink); font: var(--fw-medium) var(--fs-ui) / 1 var(--sans); }
 .v-tokprop-sw--space { display: flex; align-items: center; background: var(--fill); }
-.v-tokprop-sw--space::before { content: ""; display: block; width: min(var(--v-len, 8px), 28px); height: 6px; border-radius: 1px; background: var(--measure); }
+.v-tokprop-sw--space::before { content: ""; display: block; width: min(var(--v-len, 8px), 20px); height: 6px; margin-left: 4px; border-radius: 1px; background: var(--measure); }
 .v-tokprop-sw--radius { background: var(--fill); }
 .v-tokprop-sw--radius::before { content: ""; display: block; width: 18px; height: 18px; margin: 5px; box-sizing: border-box; border-top: 1.5px solid var(--ink-2); border-left: 1.5px solid var(--ink-2); border-top-left-radius: var(--v-len, 4px); }
 .v-tokprop-ok { display: flex; align-items: center; gap: 6px; padding: 10px 0 4px; border-top: 1px solid var(--line); color: var(--ok-text); font-weight: var(--fw-semibold); }
