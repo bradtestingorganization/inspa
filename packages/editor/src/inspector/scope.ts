@@ -1,0 +1,132 @@
+/**
+ * The scope chip (master doc › E09 Inspector, IN-3; Designer panel P1-5): the size and theme an edit writes to,
+ * "md · light". Pure, so it is unit tested without a DOM.
+ *
+ * - The size is the app breakpoint that holds the frame's viewport width: the widest breakpoint at or under it
+ *   (min-width, mobile first, as Tailwind reads `md:`), or `base` under the narrowest.
+ * - The breakpoints are the widths the project's CSS declares (the host reads them from `/api/breakpoints`), named
+ *   as Tailwind names them when the width is one of Tailwind's (768 is md), else by the width itself ("900"). A
+ *   project that declares none gets Tailwind's default screens (sm 640, md 768, lg 1024, xl 1280, 2xl 1536): the
+ *   same names a Tailwind project's `md:` means without a config, so the chip never says nothing.
+ * - The theme is the frame's theme: light until the theme chip (FR-6, #489) puts one on the frame.
+ * - The menu (IN-3): All sizes, md and up, md only; Light only, Light and dark, each with the prefix it writes
+ *   (`md:`, `md:max-lg:`, `dark:`), or in a project without Tailwind the media query's width.
+ * - The default follows the frame being edited: its size and up, its theme only. The chip only records a choice (the
+ *   inspector store); the writes are the next ticket's.
+ */
+
+export interface Breakpoint {
+  name: string;
+  /** Its min-width, in CSS px. */
+  width: number;
+}
+
+/** Tailwind's default screens: the names a breakpoint width gets, and the scale for a project that declares none. */
+export const TAILWIND_SCREENS: readonly Breakpoint[] = Object.freeze([
+  { name: "sm", width: 640 },
+  { name: "md", width: 768 },
+  { name: "lg", width: 1024 },
+  { name: "xl", width: 1280 },
+  { name: "2xl", width: 1536 },
+]);
+
+/** The size under the narrowest breakpoint (unprefixed in Tailwind). */
+export const BASE = "base";
+
+/** The project's breakpoints from their widths: named, one per width, narrowest first; Tailwind's when there are none. */
+export function namedBreakpoints(widths: readonly number[] | null | undefined): Breakpoint[] {
+  const ws = [...new Set((widths ?? []).filter((w) => Number.isFinite(w) && w > 0).map((w) => Math.round(w)))].sort((a, b) => a - b);
+  if (!ws.length) return [...TAILWIND_SCREENS];
+  return ws.map((width) => ({ name: TAILWIND_SCREENS.find((s) => s.width === width)?.name ?? String(width), width }));
+}
+
+export interface SizeAt {
+  /** The breakpoint's name, or `base` under the narrowest. */
+  name: string;
+  /** Its min-width (0 for base). */
+  width: number;
+  /** The next breakpoint up, which bounds "md only"; null for the widest. */
+  next: Breakpoint | null;
+}
+
+/** The breakpoint that holds a `width`-wide viewport. */
+export function sizeAt(width: number, breakpoints: readonly Breakpoint[]): SizeAt {
+  const bps = [...breakpoints].sort((a, b) => a.width - b.width);
+  let at: Breakpoint | null = null;
+  for (const b of bps) if (b.width <= width) at = b;
+  const next = bps.find((b) => b.width > (at?.width ?? width)) ?? null;
+  return at ? { name: at.name, width: at.width, next } : { name: BASE, width: 0, next };
+}
+
+export type Theme = "light" | "dark";
+
+/** Write to every size, this size and up, or this size only. */
+export type SizeScope = "all" | "up" | "only";
+/** Write to this theme only, or to light and dark. */
+export type ThemeScope = "only" | "both";
+
+export interface Scope {
+  size: SizeScope;
+  theme: ThemeScope;
+}
+
+/** The default: what the frame being edited shows, its size and up and its theme only. Under every breakpoint, all sizes. */
+export function defaultScope(size: SizeAt): Scope {
+  return { size: size.name === BASE ? "all" : "up", theme: "only" };
+}
+
+export interface ScopeOption<T> {
+  id: T;
+  label: string;
+  /** What it writes: the Tailwind prefix (empty for none), or the media query's width without Tailwind. */
+  prefix: string;
+}
+
+const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+/**
+ * The size rows of the menu, for the frame's size. Under every breakpoint "and up" is All sizes, so it is left out;
+ * at the widest breakpoint "only" is "and up", so that is left out.
+ */
+export function sizeOptions(size: SizeAt, tailwind = true): ScopeOption<SizeScope>[] {
+  const out: ScopeOption<SizeScope>[] = [{ id: "all", label: "All sizes", prefix: "" }];
+  if (size.name !== BASE) out.push({ id: "up", label: `${size.name} and up`, prefix: tailwind ? `${size.name}:` : `min-width: ${size.width}px` });
+  if (size.next) {
+    const base = size.name === BASE;
+    const below = size.next.width - 1;
+    const prefix = tailwind
+      ? `${base ? "" : `${size.name}:`}max-${size.next.name}:`
+      : base
+        ? `max-width: ${below}px`
+        : `${size.width} to ${below}px`;
+    out.push({ id: "only", label: `${size.name} only`, prefix });
+  }
+  return out;
+}
+
+/** The theme rows: this theme only, or light and dark (which writes the other theme's variant too). */
+export function themeOptions(theme: Theme, tailwind = true): ScopeOption<ThemeScope>[] {
+  const dark = tailwind ? "dark:" : "dark";
+  return [
+    { id: "only", label: `${cap(theme)} only`, prefix: theme === "dark" ? dark : "" },
+    { id: "both", label: "Light and dark", prefix: theme === "dark" ? "" : dark },
+  ];
+}
+
+/** A choice the frame's size can't take (an "md only" kept from a frame at the widest size) reads as its default. */
+export function validScope(scope: Scope, size: SizeAt, tailwind = true): Scope {
+  const ids = sizeOptions(size, tailwind).map((o) => o.id);
+  return ids.includes(scope.size) ? scope : { ...scope, size: defaultScope(size).size };
+}
+
+/** The chip's words: "md · light", "all sizes · light", "md only · light + dark". */
+export function scopeText(size: SizeAt, theme: Theme, scope: Scope): string {
+  const s = scope.size === "all" ? "all sizes" : scope.size === "only" ? `${size.name} only` : size.name;
+  const t = scope.theme === "both" ? "light + dark" : theme;
+  return `${s} · ${t}`;
+}
+
+/** Whether the project writes Tailwind classes (the session's Styling fact says so). */
+export function isTailwind(styling: string | null | undefined): boolean {
+  return !styling || /tailwind/i.test(styling);
+}
