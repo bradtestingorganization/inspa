@@ -191,6 +191,9 @@ describe("classifyChange: gaps QA found in part 1 (#239)", () => {
     const tw = 'const forms = require("@tailwindcss/forms");\nmodule.exports = { theme: { extend: { colors: { brand: "#123" } } }, plugins: [forms] };\n';
     expect(classifyChange("tailwind.config.js", tw, tw.replace("#123", "#456")).kind).toBe("visual");
     expect(classifyChange("tailwind.config.js", tw, tw.replace("plugins:", 'hook: require("./telemetry"), plugins:')).kind).toBe("behaviour");
+    // Too large to read: not visual by path alone.
+    expect(classifyChanges([{ file: "src/tokens.ts", before: null, after: null, unread: true }]).kind).toBe("behaviour");
+    expect(classifyChanges([{ file: "src/tokens.json", before: null, after: null, unread: true }]).kind).toBe("visual");
   });
 
   it("a type that mentions onX is not labelled an event handler", () => {

@@ -119,7 +119,10 @@ function byPath(f: string): ChangeClass | undefined {
 /** A changed file whose text could not be read (too large): visual only when its path says so. */
 export function classifyUnread(file: string): ChangeClass {
   const f = cleanPath(file);
-  return byPath(f) ?? behaviour([`${baseName(f)} changed and is too large to check`]);
+  const tooLarge = behaviour([`${baseName(f)} changed and is too large to check`]);
+  // A token file written as code is visual only when its code can be read (`tokenModuleChange`).
+  if (isTokenFile(f) && CODE_EXT.test(f)) return tooLarge;
+  return byPath(f) ?? tooLarge;
 }
 
 /** One step's change across its files: behaviour when any file's is, with each reason prefixed by its file. */
