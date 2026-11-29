@@ -13,3 +13,6 @@
   .ed-f[data-spring] { animation: none; }
 }
 .ed-f-note { margin: 4px 0 0; color: var(--warn-text); font-size: var(--fs-label); }
+.ed-design-field { position: relative; min-width: 0; }
+.ed-design-field:has(> .ed-design-sw) .v-f { padding-left: 28px; }
+.ed-design-sw { position: absolute; left: 8px; top: 7px; z-index: 1; pointer-events: none; }

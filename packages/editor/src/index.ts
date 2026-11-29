@@ -98,3 +98,4 @@ export {
   type Token,
 } from "./inspector/field.js";
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
+export type { DesignChange, DesignWrite } from "./inspector/commands.js";

@@ -3,7 +3,26 @@
  * are changing at the same time (#312's collision rules). Inspector.tsx imports this file, so every program that
  * imports @inspa/editor sees them.
  */
+import type { Token } from "./field.js";
+
 export {};
+
+/** One CSS change from the inspector's Design tab (#547): the property, its new value and the value it had. */
+export interface DesignChange {
+  prop: string;
+  value: string;
+  /** The token the value is, by name (`--space-3`). */
+  token?: string;
+  /** The element's computed value before the change. */
+  from: string;
+}
+
+/** A Design-tab write: the element's source and its changes (#547). */
+export interface DesignWrite {
+  src: string;
+  changes: DesignChange[];
+  route?: string;
+}
 
 declare module "../stores.js" {
   interface EditorCommands {
@@ -12,5 +31,12 @@ declare module "../stores.js" {
      * Left out, the header's path is shown but disabled.
      */
     openSource?: (src: string) => void;
+    /** IN-13, IN-14: the project's design tokens (`/api/tokens`). Left out, fields show raw values only. */
+    getTokens?: () => Promise<readonly Token[]>;
+    /**
+     * IN-13: write a Design-tab edit to the source (`/api/style-edit`, or `/api/tailwind-edit` in a Tailwind
+     * project). Rejects, or resolves false, when it can't: the field springs back. Left out, fields are read-only.
+     */
+    writeStyle?: (req: DesignWrite) => Promise<boolean | void>;
   }
 }
