@@ -1,0 +1,104 @@
+/*
+ * inspa surfaces (#462, #313): the v2 editor's transient surfaces, from the master doc's project/editor2.css ("banners,
+ * toasts, menus") and Canvas screens › E12 Surfaces. Part 1 is the popover (SF-2) and the banners (SF-6); the menu
+ * (SF-3) stays in menu.css, the sheet and scrim (SF-1) in islands.css. Toast, tooltip, confirm, drop and the share-link
+ * popover (FR-17) follow on #462.
+ *
+ *   .v-pop           a popover (SF-2): 12 px radius, 14 px padding, sh-3, a 10 px column, 12.5 / 18 px ink-2 on the
+ *                    floating ground. Anchored 8 px from what opened it (the wrapper's side offset); closes on Esc, an
+ *                    outside click or when its anchor scrolls away.
+ *     .t               its title: 13 px semibold ink
+ *   .v-banner        a banner (SF-6): what is true right now, top centre between the islands. A 34 px pill, 12 px
+ *                    semibold, sh-2; its buttons are 24 px pills (<button> children; .p the primary one).
+ *     .v-banner--live    following someone: the live green ground
+ *     .v-banner--err     the build is broken: danger text and a 1.5 px danger ring on paper
+ *     .v-banner--quiet   reconnecting, viewing history: ink-2 on paper
+ *
+ * Markup:
+ *   <div class="v-pop" role="dialog" aria-labelledby="p-t"><b class="t" id="p-t">Share link</b> ...</div>
+ *   <div class="v-banner v-banner--live" role="status">Following Maya<button type="button">Stop · Esc</button></div>
+ *
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css; .e-dark from @inspa/kit/tokens-dark.css): load them
+ * first.
+ *
+ * Deviations from editor2.css, deliberate (#462):
+ *  - The popover's ground is --float, not --paper (as .v-menu, #418, #367): the same in light, one step lighter in dark.
+ *  - The live banner: editor2.css puts white on --live, which is 3.4:1 in light. It takes --live-text (the live green
+ *    darkened to text strength, #219) as its ground and --on-ink as its text: 5.9:1 in light, and in dark --live-text
+ *    is the lifted green, under dark ink. Its buttons tint the ground with --ink (14%, 22% on hover, 30% pressed), which
+ *    deepens the green in light and lifts it in dark, so the label only gains contrast (the doc's white at 18% reads
+ *    4.0:1).
+ *  - Buttons: editor2.css styles its .i-btn, which the kit does not ship; the banner draws its own 24 px buttons.
+ *
+ * States: a button's hover and press change the fill in the same frame (never animated); keyboard focus is the kit's
+ * focus ring. Motion (docs/polish.md, "Menus, popovers"): a popover scales .97 to 1 and fades from its trigger's corner
+ * in 80 ms (--dur-1) ease-out, and leaves on the exit curve in the same 80 ms; Base UI sets [data-starting-style],
+ * [data-ending-style] and --transform-origin on its Popup. Only transform and opacity move, and only inside
+ * prefers-reduced-motion: no-preference. Banners appear and go at once.
+ */
+
+/* Popover (SF-2) */
+.v-pop {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--pad-panel);
+  border-radius: var(--r-4);
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink-2);
+  font: var(--fw-regular) 12.5px / var(--lh-ui) var(--sans);
+  transform-origin: var(--transform-origin, top left);
+}
+.v-pop .t { color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.v-pop:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
+
+/* Banners (SF-6) */
+.v-banner {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 6px 0 14px;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--sans);
+  white-space: nowrap;
+}
+/* A banner with no button keeps the pill even. */
+.v-banner:not(:has(> button)) { padding-right: 14px; }
+.v-banner > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
+  cursor: default;
+  outline: none;
+}
+.v-banner > button:hover { background: var(--fill-hover); }
+.v-banner > button:active { background: var(--fill-on); }
+.v-banner > button.p { background: var(--ink); color: var(--on-ink); }
+.v-banner > button:focus-visible { box-shadow: var(--focus-ring); }
+.v-banner > button:disabled { opacity: 0.45; pointer-events: none; }
+
+.v-banner--live { background: var(--live-text); color: var(--on-ink); }
+.v-banner--live > button { background: color-mix(in srgb, var(--ink) 14%, transparent); color: var(--on-ink); }
+.v-banner--live > button:hover { background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.v-banner--live > button:active { background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.v-banner--err { background: var(--paper); color: var(--danger); box-shadow: var(--sh-2), inset 0 0 0 1.5px var(--danger); }
+.v-banner--quiet { background: var(--paper); color: var(--ink-2); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .v-pop { transition: transform var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out); }
+  .v-pop[data-ending-style] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit); }
+}
