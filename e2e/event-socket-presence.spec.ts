@@ -95,3 +95,61 @@ test("two tabs in the room: each presence change is on the event socket once", a
   expect(result.said.slice(4)).toEqual([{ type: "presence.leave", id: a, reason: "closed" }]);
   expect(result.said).toHaveLength(5);
 });
+
+test("a reconnect after 600 cursor moves is complete: the replay keeps the member's newest move, not every one", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto(baseUrl);
+  const result = await page.evaluate(async () => {
+    type Frame = { kind: string; seq?: number; boot?: string; replay?: string; replayed?: number; latest?: number; event?: { type: string; member?: { id: string; cursor: unknown } } };
+    const socket = (query = "") =>
+      new Promise<{ ws: WebSocket; frames: Frame[] }>((resolve) => {
+        const frames: Frame[] = [];
+        const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/events${query}`);
+        ws.onmessage = (m) => {
+          frames.push(JSON.parse(String(m.data)) as Frame);
+          if (frames.length === 1) resolve({ ws, frames });
+        };
+      });
+    const wait = async (ok: () => boolean, ms = 20_000) => {
+      const until = Date.now() + ms;
+      while (!ok() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    };
+    const live = await socket();
+    const boot = live.frames[0]!.boot!;
+    const tab = await new Promise<{ es: EventSource; relay: string; you: string }>((resolve) => {
+      const es = new EventSource("/api/presence");
+      es.addEventListener("hello", (m) => {
+        const h = JSON.parse((m as MessageEvent).data as string) as { relay: string; you: { id: string } };
+        resolve({ es, relay: h.relay, you: h.you.id });
+      });
+    });
+    const mine = (frames: Frame[], type: string) => frames.filter((f) => f.event?.type === type && f.event.member?.id === tab.you);
+    await wait(() => mine(live.frames, "presence.join").length === 1);
+    const resumeAt = mine(live.frames, "presence.join")[0]!.seq!;
+    const moves = 600; // more than the 500 frames the daemon keeps
+    for (let i = 1; i <= moves; i++) {
+      await fetch("/api/presence", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ relay: tab.relay, cursor: { x: i / moves, y: 0.5 } }),
+      });
+    }
+    await wait(() => mine(live.frames, "presence.update").length >= moves);
+    const liveUpdates = mine(live.frames, "presence.update").length;
+    const again = await socket(`?boot=${boot}&after=${resumeAt}`);
+    const hello = again.frames[0]!;
+    await wait(() => again.frames.length >= 1 + (hello.replayed ?? 0));
+    const replayedUpdates = mine(again.frames, "presence.update").map((f) => f.event!.member!.cursor);
+    live.ws.close();
+    again.ws.close();
+    tab.es.close();
+    return { liveUpdates, hello, replayedUpdates };
+  });
+
+  // Every move went out live.
+  expect(result.liveUpdates).toBe(600);
+  // The reconnect is complete (it was a gap when every move was kept), and only the newest move is replayed.
+  expect(result.hello).toMatchObject({ kind: "hello", replay: "complete" });
+  expect(result.hello.latest).toBeGreaterThan(600);
+  expect(result.replayedUpdates).toEqual([{ x: 1, y: 0.5 }]);
+});
