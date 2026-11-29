@@ -114,6 +114,36 @@ describe("POST /api/proposals: the draft import check (#392)", () => {
   });
 });
 
+describe("GET /api/proposals: draftImports on the list (#392)", () => {
+  const list = async () => ((await (await fetch(base + "/api/proposals")).json()) as { proposals: Array<Record<string, unknown>> }).proposals;
+
+  it("a clean proposal is listed without draftImports", async () => {
+    await send("/api/proposals", { src: SECTION, name: "InfoCard" });
+    const got = await list();
+    expect(got.map((p) => p.name)).toEqual(["InfoCard"]);
+    expect(got[0]).not.toHaveProperty("draftImports");
+  });
+
+  it("a proposal whose draft imports an undeclared package carries the warning; a clean one beside it does not", async () => {
+    expect((await send("/api/proposals", { src: SECTION, name: "InfoCard" })).status).toBe(200);
+    expect((await send("/api/proposals", { src: "src/App.tsx:5:5", name: "PageShell" })).status).toBe(200);
+    // The proposal's draft now imports a package the app doesn't declare.
+    await write("inspa/drafts/info-card/Extra.tsx", 'import pad from "left-pad";\nexport const x = pad;\n');
+    const got = await list();
+    const w = got.find((p) => p.name === "InfoCard")?.draftImports as { lines: string[]; sentence: string };
+    expect(w.sentence).toBe(DRAFT_IMPORT_SENTENCE.outside);
+    expect(w.lines).toEqual([expect.stringMatching(/^inspa\/drafts\/info-card\/Extra\.tsx:1 left-pad \(draft-imports-outside/)]);
+    expect(got.find((p) => p.name === "PageShell")).not.toHaveProperty("draftImports");
+  });
+
+  it("an app file importing the proposal's draft shows on the list too", async () => {
+    await send("/api/proposals", { src: SECTION, name: "InfoCard" });
+    await write("src/Uses.tsx", 'import Card from "../inspa/drafts/info-card/InfoCard";\nexport default Card;\n');
+    const [info] = await list();
+    expect((info?.draftImports as { sentence: string }).sentence).toBe(DRAFT_IMPORT_SENTENCE.appImports);
+  });
+});
+
 describe("Make component and Promote write the draft's intent.md (#564)", () => {
   const intent = () => readFileSync(path.join(dir, "inspa/drafts/info-card/intent.md"), "utf8");
 
