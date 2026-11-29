@@ -8,7 +8,9 @@
  *   `signInRoutes`) sets every frame showing that route to `sign-in { from, to }`. The next page that route shows
  *   (a 2xx HTML answer once signed in) sets it back to `live`. A redirect to another origin (an identity provider) is
  *   not one: `to` is a route of the app, so it is left out.
- * - **Snapshot**: the dev server refusing connections sets every frame to `snapshot { reason: "app-stopped" }`; a
+ * - **Snapshot**: the dev server refusing connections sets every frame to `snapshot { reason: "app-stopped" }` (a
+ *   reset connection only when the probe then finds nothing listening: a kept-alive socket can be reset by a running
+ *   server); a
  *   hot-reload socket it dropped sets them to `snapshot { reason: "relay-lost" }` once `probeDelayMs` passed with no
  *   answer from it since, or `app-stopped` when the probe then finds nothing listening. `takenAt` is the frame's last
  *   canvas shot (`takenAt(route)`, ./canvas-shot-api.ts), absent when it has none. The dev server answering again
@@ -242,6 +244,20 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     timer.unref?.();
   };
 
+  /**
+   * A connection the dev server reset: a kept-alive socket it closed just as it was reused does this while the app is
+   * fine, so only a probe that finds nothing listening makes it app-stopped.
+   */
+  const connectionReset = (): void => {
+    if (down === "app-stopped" || closed || !opts.probe) return;
+    const seen = answers;
+    track(
+      opts.probe().then((up) => {
+        if (!up && !closed && answers === seen) goDown("app-stopped");
+      }),
+    );
+  };
+
   const setBuild = (status: ProjectBuildStatus): void => {
     if (same(status, build)) return;
     const event = ProjectBuildChangedEventSchema.safeParse({ type: "project.build.changed", ...status });
@@ -264,6 +280,10 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
             comeBack();
             break;
           case "unreachable":
+            if (signal.code === "ECONNRESET") {
+              connectionReset();
+              break;
+            }
             if (timer) clearTimeout(timer);
             timer = undefined;
             goDown("app-stopped");

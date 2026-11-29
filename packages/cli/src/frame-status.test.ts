@@ -38,6 +38,12 @@ class FakeApp {
   async start(): Promise<void> {
     this.server = http.createServer((req, res) => {
       if (req.url === "/settings" && !this.signedIn) {
+        res.writeHead(302, { Location: "/login" });
+        res.end();
+        return;
+      }
+      // The same redirect written as the dev server's own absolute address, with where to come back to.
+      if (req.url === "/settings?abs=1" && !this.signedIn) {
         res.writeHead(302, { Location: `${this.origin}/login?next=%2Fsettings` });
         res.end();
         return;
@@ -182,16 +188,22 @@ describe("sign-in (FR-8, #442)", () => {
     expect(res.status).toBe(302);
     await until(() => frameEvents().length > 0, "a frame status");
     await tracker.idle();
-    expect(frameEvents()).toEqual([
-      { type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings", to: "/login?next=%2Fsettings" } },
-    ]);
+    expect(frameEvents()).toEqual([{ type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings", to: "/login" } }]);
     for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
     // The login page itself is not the frame's route; signing in and loading /settings again is.
-    await navigate(proxy, "/login?next=%2Fsettings");
+    await navigate(proxy, "/login");
     app.signedIn = true;
     await navigate(proxy, "/settings");
     await until(() => frameEvents().length > 1, "live again");
     expect(frameEvents()[1]).toEqual({ type: "frames.status.changed", frameId: "settings", status: { kind: "live" } });
+  });
+
+  it("reads a redirect to the dev server's own absolute address as the proxy's route, query kept", async () => {
+    await navigate(proxy, "/settings?abs=1");
+    await until(() => frameEvents().length > 0, "a frame status");
+    expect(frameEvents()).toEqual([
+      { type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings?abs=1", to: "/login?next=%2Fsettings" } },
+    ]);
   });
 
   it("leaves out a script's fetch, a redirect to another origin, and a route no frame shows", async () => {
@@ -290,6 +302,37 @@ describe("build broken (FR-8, #442)", () => {
     expect(tracker.build()).toEqual({ ok: true });
     a.close();
     b.close();
+  });
+});
+
+describe("an app's own sockets and resets (FR-8, #442)", () => {
+  it("an app's own /ws socket is not read for the build, and its server closing it is no lost relay", async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}/ws`);
+    await new Promise<void>((resolve) => ws.addEventListener("open", () => resolve(), { once: true }));
+    await until(() => app.hmr.size === 1, "the socket");
+    app.broadcast({ type: "errors", data: ["src/InvoiceTable.tsx:1:1 not a build"] });
+    await new Promise((r) => setTimeout(r, 50));
+    for (const s of app.hmr) s.destroy();
+    await new Promise((r) => setTimeout(r, 200));
+    await tracker.idle();
+    expect(events).toEqual([]);
+  });
+
+  it("a reset connection is app-stopped only when the probe finds nothing listening", async () => {
+    const seen: DaemonEvent[] = [];
+    let up = true;
+    const t = createFrameStatus({ events: { publish: (e) => (seen.push(e), { kind: "event", seq: 1, at: "", event: e }) }, root, probe: async () => up });
+    t.signal({ kind: "unreachable", code: "ECONNRESET" });
+    await t.idle();
+    expect(seen).toEqual([]);
+    up = false;
+    t.signal({ kind: "unreachable", code: "ECONNRESET" });
+    await t.idle();
+    expect(seen.map((e) => e.type === "frames.status.changed" && (e as FrameStatusChangedEvent).status)).toEqual([
+      { kind: "snapshot", reason: "app-stopped" },
+      { kind: "snapshot", reason: "app-stopped" },
+    ]);
+    t.close();
   });
 });
 

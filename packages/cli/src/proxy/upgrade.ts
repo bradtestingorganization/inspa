@@ -45,7 +45,7 @@ import type { IncomingMessage, Server } from "node:http";
 import net, { type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { connectionRefused, failureLine, requestProblem } from "./request-check.js";
-import { type AppSignalListener, createWsTextTap, hmrKind, safeSignal } from "./app-signals.js";
+import { type AppSignalListener, createWsTextTap, hmrKind, isWebpackDevServerHello, safeSignal } from "./app-signals.js";
 
 /** Everything under this path belongs to the proxy (same value as `RESERVED_PREFIX` in ./index.ts). */
 const RESERVED = "/__inspa/";
@@ -161,6 +161,7 @@ export function forwardUpgrades(
     let clientGone = false;
     let pageClosed = false;
     const hmr = onSignal ? hmrKind(req) : null;
+    let confirmed = hmr !== "webpack";
 
     upstream.on("error", (err: NodeJS.ErrnoException) => {
       if (!connected && (err.code === "ECONNREFUSED" || err.code === "ECONNRESET")) safeSignal(onSignal, { kind: "unreachable", code: err.code });
@@ -179,7 +180,7 @@ export function forwardUpgrades(
     // Either side gone: the other must go too, so the app's client notices and reconnects.
     upstream.on("close", () => {
       // The dev server let go of a hot-reload socket the page still had open (FR-8): the frame gets no more updates.
-      if (hmr && opened && !clientGone && !pageClosed && !closing) safeSignal(onSignal, { kind: "relay-lost", via: hmr });
+      if (hmr && opened && confirmed && !clientGone && !pageClosed && !closing) safeSignal(onSignal, { kind: "relay-lost", via: hmr });
       if (connected) client.destroy();
     });
     client.on("close", () => {
@@ -214,6 +215,11 @@ export function forwardUpgrades(
               message = JSON.parse(text);
             } catch {
               return;
+            }
+            // `/ws` is also a common path for an app's own socket: it counts once it spoke webpack-dev-server.
+            if (!confirmed) {
+              if (!isWebpackDevServerHello(message)) return;
+              confirmed = true;
             }
             safeSignal(onSignal, { kind: "hmr", via, message });
           },

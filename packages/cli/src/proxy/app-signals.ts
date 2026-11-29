@@ -12,7 +12,8 @@
  * - `unreachable`: the dev server refused the connection (`ECONNREFUSED`, `ECONNRESET` before it answered).
  * - `relay-lost`: a hot-reload socket was closed by the dev server while the page still had it open.
  * - `hmr`: one JSON text message the dev server sent on a hot-reload socket (Vite's `vite-hmr`, Next's
- *   `/_next/webpack-hmr`). Read off the dev server's side of the pipe; the bytes reach the page unchanged.
+ *   `/_next/webpack-hmr`, webpack-dev-server's `/ws` once it greeted as one). Read off the dev server's side of the
+ *   pipe; the bytes reach the page unchanged.
  */
 import type { IncomingMessage } from "node:http";
 
@@ -47,6 +48,15 @@ export function hmrKind(req: Pick<IncomingMessage, "url" | "headers">): HmrKind 
   if (path.startsWith("/_next/webpack-hmr")) return "next";
   if (path === "/ws" || path.startsWith("/sockjs-node")) return "webpack";
   return null;
+}
+
+/**
+ * Whether a message on a `/ws` socket is webpack-dev-server's own (it greets with `hot`, `liveReload`, `hash`, …):
+ * until one is, the socket may be the app's, and is neither read for the build nor counted when it closes.
+ */
+export function isWebpackDevServerHello(message: unknown): boolean {
+  const type = message && typeof message === "object" ? (message as { type?: unknown }).type : undefined;
+  return type === "hot" || type === "liveReload" || type === "hash" || type === "reconnect" || type === "overlay";
 }
 
 /**
