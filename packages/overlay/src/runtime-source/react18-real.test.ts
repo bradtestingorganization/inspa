@@ -267,6 +267,26 @@ describe("runtime source with a real React 18.3.1", () => {
     );
   });
 
+  it("the hook it makes answers getFiberRoots with each renderer's mounted roots, as the DevTools hook does (#622)", () => {
+    (window as unknown as Record<string, unknown>).__INSPA__ = { version: 1, root: ROOT };
+    stamper = installRuntimeStamper(document);
+    const hook = (window as unknown as Record<string, { renderers: Map<number, unknown>; getFiberRoots(id: number): Set<{ containerInfo?: unknown }> }>)[HOOK]!;
+    const lib = loadReact18();
+    const { container } = mount(lib);
+    // What react-router-devtools does on every navigation: walk the renderers and ask each for its roots.
+    const ids = [...hook.renderers.keys()];
+    expect(ids).toHaveLength(1);
+    const roots = hook.getFiberRoots(ids[0]!);
+    expect([...roots].map((root) => root.containerInfo)).toEqual([container]);
+    expect(hook.getFiberRoots(ids[0]!)).toBe(roots);
+    // The stamper's own work still runs on the same commits.
+    expectFirstRender();
+    unmount!();
+    unmount = undefined;
+    expect(roots.size).toBe(0);
+    expect(hook.getFiberRoots(99).size).toBe(0);
+  });
+
   it("installed after React: stamps the page as it is, then what React adds, with a MutationObserver", async () => {
     const lib = loadReact18(); // no hook on the page: React will never report a commit
     const { controls } = mount(lib);

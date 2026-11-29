@@ -92,15 +92,15 @@
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="light"] {
-    --paper: #fbfaf6;
-    --raised: #f4f2ec;
-    --canvas: #e9e7e0;
+    --paper: #fafafa;
+    --raised: #f2f2f2;
+    --canvas: #e6e6e4;
     --float: var(--paper);
-    --line: #e0ddd3;
-    --line-strong: #cfcbbf;
-    --fill: #f0eee7;
-    --fill-hover: #e8e5dc;
-    --fill-on: #dedad0;
+    --line: #dddddd;
+    --line-strong: #cbcbcb;
+    --fill: #eeeeee;
+    --fill-hover: #e5e5e5;
+    --fill-on: #dadada;
     --ink: #1c1b18;
     --ink-2: #4a4740;
     --muted: #67635a;
@@ -129,8 +129,8 @@
     --warn-text: #864f00;
     --note-text: #a5370a;
     --live-text: #0a7350;
-    --code-bg: #1c1b18;
-    --code-line: #1c1b18;
+    --code-bg: #1b1b1b;
+    --code-line: #1b1b1b;
     --code-ink: #e9e6dc;
     --code-comment: #8f8a7c;
     --code-hl: #9fb4ff;
