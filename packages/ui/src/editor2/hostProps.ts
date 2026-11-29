@@ -35,7 +35,13 @@ export async function readInstanceProps(api: PropsHostApi, component: string, us
   const only = detail && detail.callSites.length === 1 ? detail.callSites[0]!.src : null;
   const site = usage ?? only;
   const read = site && api.readProps ? await api.readProps(site) : null;
-  const slots = site && api.readSlots ? await api.readSlots(site).then((s) => s.slots, () => []) : [];
+  const slots =
+    site && api.readSlots
+      ? await api.readSlots(site).then(
+          (s) => s.slots,
+          () => [],
+        )
+      : [];
   return {
     site: read ? site : null,
     props: propControls(detail?.props ?? [], read?.props ?? []),

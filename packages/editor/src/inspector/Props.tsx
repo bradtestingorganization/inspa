@@ -9,7 +9,7 @@
  */
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { ElementRef } from "../overlay/selection.js";
-import { useCommands } from "../stores.js";
+import { useCommands, type EditorCommands } from "../stores.js";
 import type { InstanceProps, PropInput, PropRow } from "./propsCommands.js";
 import { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./propsModel.js";
 
@@ -19,12 +19,23 @@ type Load = { kind: "loading" } | { kind: "ok"; data: InstanceProps } | { kind: 
 
 export function PropsSection({ el, route }: { el: ElementRef; route?: string }) {
   const commands = useCommands();
+  return <PropsPanel el={el} {...(route ? { route } : {})} getProps={commands.getProps} setProp={commands.setProp} />;
+}
+
+export interface PropsPanelProps {
+  el: Pick<ElementRef, "name" | "src" | "usage">;
+  route?: string;
+  getProps: EditorCommands["getProps"];
+  setProp: EditorCommands["setProp"];
+}
+
+/** The section itself, on the host's two commands (PropsSection reads them from the editor's). */
+export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [version, setVersion] = useState(0);
   // Optimistic rows by name, until the next read.
   const [pending, setPending] = useState<Record<string, PropRow>>({});
   const [note, setNote] = useState<string | null>(null);
-  const getProps = commands.getProps;
 
   useEffect(() => {
     if (!getProps) return;
@@ -60,12 +71,12 @@ export function PropsSection({ el, route }: { el: ElementRef; route?: string }) 
   if (!props.length && !slots.length) return null;
 
   const set = async (row: PropRow, input: PropInput) => {
-    if (!site || !commands.setProp) return;
+    if (!site || !setProp) return;
     setNote(null);
     setPending((p) => ({ ...p, [row.name]: applied(row, input) }));
     let ok = false;
     try {
-      ok = (await commands.setProp({ site, row, input, ...(route ? { route } : {}) })) !== false;
+      ok = (await setProp({ site, row, input, ...(route ? { route } : {}) })) !== false;
     } catch {
       ok = false;
     }
@@ -89,7 +100,7 @@ export function PropsSection({ el, route }: { el: ElementRef; route?: string }) 
         </button>
       </span>
       {props.map((p) => (
-        <PropField key={`${p.name}:${version}`} row={pending[p.name] ?? p} ro={readOnly(p, site) || !commands.setProp} onSet={(input) => void set(p, input)} />
+        <PropField key={`${p.name}:${version}`} row={pending[p.name] ?? p} ro={readOnly(p, site) || !setProp} onSet={(input) => void set(p, input)} />
       ))}
       {slots.map((s) => (
         <div key={`slot:${s.name}`} className="v-f v-f--ro" aria-readonly="true" data-testid="editor-prop" data-prop={s.name} data-kind="slot">
