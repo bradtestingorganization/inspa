@@ -47,7 +47,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // CI also lists every test that passed only on its retry in flaky.json and the job summary (#749, e2e/flaky-reporter.mjs).
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["./e2e/flaky-reporter.mjs"]] : "list",
   // Bare expects get 10s, not 5s: CI runs on a shared machine next to other agents (#298).
   expect: { timeout: 10_000 },
   // Reduced motion (#744): the editor's transitions and the overlay's outline glide are off, so specs
