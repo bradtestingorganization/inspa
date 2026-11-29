@@ -10,6 +10,7 @@ import { PNG } from "pngjs";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadBudgets, planMatrix, renderDiffTolerance, renderPlan, validateBudgets } from "./compat/lib/matrix.mjs";
 import { collectRenderDiffs, DEFAULT_TOLERANCE, percent, renderDiff, webkitOnlyDifferences } from "./compat/lib/render-diff.mjs";
+import { validateManifest } from "./compat/lib/manifest.mjs";
 import { parseArgs, screensOf } from "./compat/render-diff.mjs";
 
 const PRODUCT = fileURLToPath(new URL("..", import.meta.url));
@@ -84,7 +85,7 @@ describe("the render-diff check in the plan", () => {
       ["webkit-app/render-diff", true],
       ["chromium-app/render-diff", false],
     ]);
-    expect(renderPlan(plan)).toContain("- check chromium-app/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/chromium-app --tolerance 0.005 (not required)");
+    expect(renderPlan(plan)).toContain("- check chromium-app/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/chromium-app --tolerance 0.005 (screens: /) (not required)");
   });
 
   it("takes its tolerance from budgets.json, and budgets.json can excuse one fixture's check", () => {
@@ -113,7 +114,9 @@ describe("the render-diff check in the plan", () => {
     } finally {
       process.stdout.write = write;
     }
-    for (const name of ["vite-react19", "vite-react19-data-router", "next-app-client"]) expect(printed).toContain(`- check ${name}/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/${name} --tolerance 0.005\n`);
+    for (const name of ["vite-react19", "next-app-client"]) expect(printed).toContain(`- check ${name}/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/${name} --tolerance 0.005 (screens: /)\n`);
+    // The data-router fixture lists its screens: each of its pages is shot, not only the measured /app.
+    expect(printed).toContain("- check vite-react19-data-router/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/vite-react19-data-router --tolerance 0.005 (screens: /, /login, /app, /app/projects/harbor, /app/settings)\n");
   });
 });
 
@@ -125,9 +128,26 @@ describe("render-diff.mjs", () => {
     expect(() => parseArgs([], {})).toThrow(/usage/);
   });
 
-  it("shoots the manifest's route as its screen", () => {
+  it("shoots the manifest's route as its screen when it lists no screens", () => {
     expect(screensOf({})).toEqual([{ name: "start", route: "/" }]);
     expect(screensOf({ route: "/projects/ledger" })).toEqual([{ name: "projects-ledger", route: "/projects/ledger" }]);
+  });
+
+  it("takes screens in compat.json only as a list of routes whose screenshots have names of their own", () => {
+    const base = JSON.parse(readFileSync(join(PRODUCT, "scripts", "compat", "test", "fixtures", "vite-react19-data-router", "compat.json"), "utf8"));
+    expect(validateManifest(base)).toEqual([]);
+    expect(validateManifest({ ...base, screens: ["/", "/login"] })).toEqual([]);
+    for (const bad of [[], "/", ["login"], ["/", 3]]) expect(validateManifest({ ...base, screens: bad }).join("\n")).toMatch(/screens must be a list of routes/);
+    expect(validateManifest({ ...base, screens: ["/a", "/a"] })).toEqual(['screens: "/a" and "/a" are the same route']);
+    expect(validateManifest({ ...base, screens: ["/app/settings", "/app-settings"] })).toEqual(['screens: "/app-settings" and "/app/settings" both name their screenshots "app-settings"']);
+  });
+
+  it("shoots each of the manifest's screens, its route or not", () => {
+    expect(screensOf({ route: "/app", screens: ["/", "/app/Settings/", "/search?q=a b"] })).toEqual([
+      { name: "start", route: "/" },
+      { name: "app-settings", route: "/app/Settings/" },
+      { name: "search", route: "/search?q=a b" },
+    ]);
   });
 });
 
@@ -149,6 +169,54 @@ describe("the WebKit-only differences section", () => {
     expect(markdown).toContain("### WebKit-only differences");
     expect(markdown).toContain("| vite-react19 | start (`/`) | 3.12% | 0.50% | `_checks/vite-react19__render-diff/start.diff.png` |");
     expect(markdown).toContain("Within tolerance: next-app-client start 0.10%.");
+  });
+
+  it("names a screen that could not be shot, and counts the fixture's other screens", () => {
+    const dir = join(tmp, "one-screen-failed");
+    mkdirSync(join(dir, "_checks", "app__render-diff"), { recursive: true });
+    const screens = [
+      { screen: "start", route: "/", ratio: 0.02, over: true, files: { diff: "start.diff.png" } },
+      { screen: "login", route: "/login", over: false, error: "page.goto: Timeout 180000ms exceeded.\nCall log: ..." },
+      { screen: "app", route: "/app", ratio: 0.001, over: false, files: { diff: "app.diff.png" } },
+    ];
+    writeFileSync(join(dir, "_checks", "app__render-diff", "render-diff.json"), JSON.stringify({ fixture: "app", tolerance: 0.005, screens }));
+    const { differences, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
+    expect(differences.map((d) => d.screen)).toEqual(["start"]);
+    expect(markdown).toContain("- app login (`/login`): not shot (page.goto: Timeout 180000ms exceeded.)");
+    expect(markdown).toContain("Within tolerance: app app 0.10%.");
+    expect(markdown).toContain("1 fixture(s), 2 screen(s) shot in Chromium and WebKit");
+    expect(markdown).not.toContain("every screen is within its tolerance");
+  });
+
+  it("does not say None when a screen within tolerance sits next to one that was not shot", () => {
+    const dir = join(tmp, "mixed");
+    mkdirSync(join(dir, "_checks", "app__render-diff"), { recursive: true });
+    const screens = [
+      { screen: "start", route: "/", ratio: 0.001, over: false, files: { diff: "start.diff.png" } },
+      { screen: "login", route: "/login", over: false, error: "x" },
+    ];
+    writeFileSync(join(dir, "_checks", "app__render-diff", "render-diff.json"), JSON.stringify({ fixture: "app", tolerance: 0.005, screens }));
+    const { differences, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
+    expect(differences).toEqual([]);
+    expect(markdown).not.toContain("every screen is within its tolerance");
+    expect(markdown).toContain("1 fixture(s), 1 screen(s) shot in Chromium and WebKit");
+    expect(markdown).toContain("No WebKit-only difference among the 1 screen(s) shot; 1 not shot:");
+    expect(markdown).toContain("- app login (`/login`): not shot (x)");
+    expect(markdown).toContain("Within tolerance: app start 0.10%.");
+  });
+
+  it("says nothing was compared when every screen failed", () => {
+    const dir = join(tmp, "all-failed");
+    mkdirSync(join(dir, "_checks", "app__render-diff"), { recursive: true });
+    const screens = ["/", "/login", "/app"].map((route, i) => ({ screen: `s${i}`, route, over: false, error: "browserType.launch: Executable doesn't exist\nhelp" }));
+    writeFileSync(join(dir, "_checks", "app__render-diff", "render-diff.json"), JSON.stringify({ fixture: "app", tolerance: 0.005, screens }));
+    const { differences, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
+    expect(differences).toEqual([]);
+    expect(markdown).not.toContain("every screen is within its tolerance");
+    expect(markdown).not.toContain("shot in Chromium and WebKit at 1280x800");
+    expect(markdown).not.toContain("Within tolerance");
+    expect(markdown).toContain("No screen was shot in both Chromium and WebKit, so nothing was compared; 3 not shot:");
+    expect(markdown).toContain("- app s1 (`/login`): not shot (browserType.launch: Executable doesn't exist)");
   });
 
   it("says so when no render-diff check ran", () => {

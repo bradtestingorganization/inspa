@@ -1,5 +1,5 @@
 // Regenerates src/tokens.json from the custom properties in src/tokens.css.
-// Usage: npm run tokens -w examples/invoices
+// Usage: npm run tokens -w examples/ledgerly
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

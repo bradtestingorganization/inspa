@@ -99,7 +99,7 @@ group("e2e/affected.mjs", () => {
   });
 
   it("a workspace's package.json or tsconfig.json runs that workspace's unit tests, not all of them (#872)", () => {
-    for (const ws of ["packages/ui", "examples/invoices", "packages/next", "packages/vite-plugin"]) {
+    for (const ws of ["packages/ui", "examples/ledgerly", "packages/next", "packages/vite-plugin"]) {
       for (const f of [`${ws}/package.json`, `${ws}/tsconfig.json`]) {
         const sel = select([`product/${f}`]);
         expect(sel.unitAll, f).toBe(false);

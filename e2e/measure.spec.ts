@@ -4,7 +4,7 @@
 // the invoice table, and see the distance between them labelled with a spacing token; hover a table
 // cell's padding for its token; turn on the layout grid overlay.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";

@@ -27,7 +27,16 @@
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { DRAFTS_PATH, isDraftName, screenDraftFile, screenDraftSlugs } from "@inspa/core";
+import {
+  DRAFT_FIRST_TAKE,
+  DraftShotQueue,
+  DRAFTS_PATH,
+  isDraftName,
+  playwrightScreenshotter,
+  screenDraftFile,
+  screenDraftSlugs,
+  type Screenshotter,
+} from "@inspa/core";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
 export const SKETCHES_DIR = ".inspa/sketches";
@@ -70,6 +79,31 @@ export interface PrototypeInfo {
 /** The prototype screens in the project: draft folders with an `A.tsx` and no proposal sidecar. */
 export function listPrototypes(root: string): PrototypeInfo[] {
   return screenDraftSlugs(root).map((slug) => ({ slug, file: prototypeFile(slug), route: prototypeRoute(slug) }));
+}
+
+/** The take a prototype screen has: it is a one-take draft (`A.tsx`). */
+const PROTOTYPE_TAKE = DRAFT_FIRST_TAKE.replace(/\.tsx$/, "");
+
+/** One queue for the process, so draft shots are taken one at a time (#305). */
+const prototypeShots = new DraftShotQueue();
+
+/**
+ * After a prototype's take is written or picked: shoot it to `inspa/drafts/<slug>/shots/A.png`
+ * (#305) from its hidden route on the running app, `appUrl` + `/__inspa/proto/<slug>`, in the
+ * background. Returns at once; without a screenshot browser the shot is skipped quietly and
+ * stays stale. Returns the queue so a caller (or a test) can wait for it.
+ */
+export function queuePrototypeShot(root: string, slug: string, appUrl: string, screenshot: Screenshotter = playwrightScreenshotter): DraftShotQueue {
+  if (!isPrototypeSlug(slug)) return prototypeShots;
+  const base = appUrl.replace(/\/+$/, "");
+  prototypeShots.enqueue({
+    root,
+    name: slug,
+    letters: [PROTOTYPE_TAKE],
+    takeUrl: (letter) => (letter === PROTOTYPE_TAKE ? `${base}${prototypeRoute(slug)}` : undefined),
+    screenshot,
+  });
+  return prototypeShots;
 }
 
 /** A short name from the description: its first few words. */

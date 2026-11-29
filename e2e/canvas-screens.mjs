@@ -2,7 +2,7 @@
 // scripts/canvas-zoom-perf.mjs (`--screens N`): the demo's four routes in turn, desktop size, in rows of
 // four with a gap, written into a project's .inspa/workspace.json (e2e/inspa-process.ts `seedWorkspace`).
 
-/** The demo's routes (examples/invoices), one per screen in turn. */
+/** The demo's routes (examples/ledgerly), one per screen in turn. */
 export const SCREEN_ROUTES = ["/invoices", "/dashboard", "/customers", "/settings"];
 
 /** Screens per row. */

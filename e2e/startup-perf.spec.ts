@@ -1,4 +1,4 @@
-// Playwright project `startup-perf` (derived from this file, see e2e/projects.mjs): `npx inspa` cold start (#976): spawn the CLI on a copy of examples/invoices with the fake agent, 3 runs → median time per phase (CLI boot, dev server, Inspa server listening, UI HTML served, overlay `inspa:ready`) within e2e/startup-budget.json; starts `inspa` itself
+// Playwright project `startup-perf` (derived from this file, see e2e/projects.mjs): `npx inspa` cold start (#976): spawn the CLI on a copy of examples/ledgerly with the fake agent, 3 runs → median time per phase (CLI boot, dev server, Inspa server listening, UI HTML served, overlay `inspa:ready`) within e2e/startup-budget.json; starts `inspa` itself
 //
 // Phases, each measured from the end of the previous one (the CLI prints a line at each step):
 //   boot     process spawned → "Starting your dev server" (node + the CLI's own imports + project lock)

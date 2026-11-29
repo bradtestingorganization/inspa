@@ -7,6 +7,8 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { toAgentError } from "./errors.js";
+import { checkToolUse } from "./claude-tools.js";
+import { assertKnownSandbox } from "./guest-sandbox.js";
 import { resolveInside } from "./paths.js";
 import { runWithModes, WIDER_MARKER } from "./mode.js";
 import { sendMark, throwIfAborted } from "./types.js";
@@ -471,6 +473,32 @@ export function fakeStuckFiles(prompt: string): string[] {
   return [...prompt.matchAll(/fake:stuck:([^\s,;]+)/g)].map((m) => m[1]!);
 }
 
+/**
+ * In a prompt, `fake:try:<Tool>[:<path>]` makes the FakeAgent try that tool call before it edits (#240), through
+ * the same guard as Claude's (`checkToolUse`, with the task's `sandbox`), so tests can drive the guest sandbox:
+ * `fake:try:Read:.env` in a guest's run is refused. An allowed Read really reads the file (its text goes nowhere);
+ * other allowed calls are only reported. Every try is a `tool` event, and a refused one says "refused".
+ */
+export const FAKE_TRY_HINT = "fake:try:";
+
+/** The tool calls a prompt asks the FakeAgent to try with `FAKE_TRY_HINT`, in order. */
+export function fakeToolTries(prompt: string): Array<{ tool: string; path?: string }> {
+  return [...prompt.matchAll(/fake:try:([A-Za-z_]+)(?::([^\s,;]+))?/g)].map((m) => ({ tool: m[1]!, ...(m[2] ? { path: m[2] } : {}) }));
+}
+
+/** #240: throw when a guest's run may not write `file` (the check Claude's guard runs on an Edit). */
+function fakeGuestWrite(task: EditTask, cwd: string, file: string): void {
+  if (task.sandbox !== "guest") return;
+  const decision = checkToolUse("Edit", { file_path: file }, cwd, undefined, undefined, task.sandbox);
+  if (decision.behavior === "deny") throw new Error(`FakeAgent: ${decision.message}`);
+}
+
+/** The input a Claude tool call of `tool` on `path` carries: `file_path` for the file tools, `path` for search. */
+function fakeToolInput(tool: string, path: string | undefined): Record<string, unknown> {
+  if (path === undefined) return {};
+  return ["Glob", "Grep", "LS"].includes(tool) ? { path } : { file_path: path };
+}
+
 export interface FakeAgentOptions {
   /** Artificial delay before editing, to make progress UI visible in demos. Default 0. */
   delayMs?: number;
@@ -526,6 +554,18 @@ export function fakeConduct(prompt: string, options: Pick<FakeAgentOptions, "loc
   const has = (word: string) => new RegExp(`(^|[^\\w:])fake:${word}(?![\\w-])`).test(prompt);
   const locate: FakeLocate = has("by-line") ? "line" : has("child") ? "child" : has("elsewhere") ? "elsewhere" : (options.locate ?? "snippet");
   return { locate, stale: has("stale") || !!options.stale, silent: has("silent") || !!options.silent, blind: has("blind") || !!options.blind };
+}
+
+/**
+ * In a prompt, makes the FakeAgent also add a sort to the selected element's file (#239): a behaviour change,
+ * so tests can see a step flagged "Behaviour change" next to its usual (visual) edit.
+ */
+export const FAKE_SORT_HINT = "fake:sort";
+
+/** The sort a `fake:sort` run adds at the end of the file: valid JS and TS, and never called, so the app still renders. */
+export function fakeSortLine(file: string): string {
+  const typed = /\.[cm]?tsx?$/i.test(file) ? ": Array<{ overdue?: boolean }>" : "";
+  return `const fakeOverdueFirst = (rows${typed}) => [...rows].sort((a, b) => Number(!!b.overdue) - Number(!!a.overdue));`;
 }
 
 /** The line added by a FakeAgent that changes something other than the element (`locate: "elsewhere"`). */
@@ -595,6 +635,7 @@ export class FakeAgent implements AgentAdapter {
    */
   async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
     throwIfAborted(opts.signal);
+    assertKnownSandbox("FakeAgent", task.sandbox);
     const result = await this.runModes(task, opts);
     // #1592: every write was announced first, unless this run plays an adapter that cannot.
     return { ...result, announced: !fakeConduct(task.prompt, this.options).silent };
@@ -620,6 +661,7 @@ export class FakeAgent implements AgentAdapter {
     const conduct = fakeConduct(task.prompt, this.options);
     /** #1592: say what it is about to write, and (#1780) what it will leave there, unless told not to. */
     const announce = (file: string, text: string) => {
+      fakeGuestWrite(task, opts.cwd, file); // #240: its own writes pass a guest's sandbox too
       if (conduct.silent) return;
       if (conduct.blind) opts.beforeWrite?.(file);
       else opts.beforeWrite?.(file, { text });
@@ -675,6 +717,21 @@ export class FakeAgent implements AgentAdapter {
       if (mode === "crash") throw new Error("FakeAgent exited with code 1");
       if (mode) throw toAgentError("claude", new Error(FAKE_FAIL_TEXT[mode]));
     }
+    // #240: tool calls the prompt asks it to try, decided by the same guard as a Claude run (a guest's sandbox included).
+    const tried: string[] = [];
+    for (const { tool, path } of fakeToolTries(task.prompt)) {
+      const label = path ? `${tool} ${path}` : tool;
+      const decision = checkToolUse(tool, fakeToolInput(tool, path), opts.cwd, undefined, undefined, task.sandbox);
+      if (decision.behavior === "deny") {
+        emit({ type: "tool", tool, message: `${label}: refused. ${decision.message}` });
+        tried.push(`refused ${label}`);
+        continue;
+      }
+      if (tool === "Read" && path) await readFile(resolveInside(opts.cwd, path).abs, "utf8");
+      emit({ type: "tool", tool, message: label });
+      tried.push(label);
+    }
+    throwIfAborted(opts.signal);
     // Add variant (#455): the union member and a copy of the base variant's rules, nothing else.
     const addVariant = parseAddVariant(task.prompt);
     if (addVariant) return this.addVariant(task, addVariant, opts);
@@ -714,7 +771,7 @@ export class FakeAgent implements AgentAdapter {
       stateDone.push(`${me.styles.map(([k, v]) => `${k} ${v}`).join(", ")} in ${me.rule.selector} at @media ${me.query} (${rel})`);
     }
     if ((stateEdits.length || mediaEdits.length) && !styles.length) {
-      const summary = `FakeAgent set ${stateDone.join("; ")}`;
+      const summary = `FakeAgent set ${stateDone.join("; ")}${tried.length ? ` (tools: ${tried.join(", ")})` : ""}`;
       emit({ type: "status", message: summary });
       const base = stateEdits.length
         ? `New ${stateEdits.map((e) => e.state).join(" and ")} style`
@@ -727,6 +784,7 @@ export class FakeAgent implements AgentAdapter {
     const byFile = new Map<string, typeof targets>();
     for (const t of targets) byFile.set(t.file, [...(byFile.get(t.file) ?? []), t]);
     const done: string[] = [];
+    const sorts = new RegExp(`(^|[^\\w:])${FAKE_SORT_HINT}(?![\\w-])`).test(task.prompt);
     let first: { tag: string; edit: FakeEdit } | undefined;
     // What each target was shown as (#1592): the source around it, from its context.
     const shownOf = new Map<unknown, { source?: string | undefined; startLine?: number | undefined }>([
@@ -757,6 +815,11 @@ export class FakeAgent implements AgentAdapter {
         if (t === target) first = { tag: r.tag, edit: r.edit };
         done.push(`${rel}:${t.line}`);
       }
+      // #239: `fake:sort` also adds logic to the selected element's file, once.
+      if (sorts && file === target.file) {
+        const line = fakeSortLine(rel);
+        if (!source.includes(line)) source = `${source}${source.endsWith("\n") ? "" : "\n"}${line}\n`;
+      }
       throwIfAborted(opts.signal);
       announce(abs, source);
       await writeFileAtomic(abs, source, "utf8");
@@ -775,6 +838,10 @@ export class FakeAgent implements AgentAdapter {
       `FakeAgent set data-inspa-edit="${edit.marker}" and ${what} on <${tag}> at ${rel}:${target.line}${more}` +
       // #207: the FakeAgent ignores history but reports how much it got, for tests.
       (stateDone.length ? `; and ${stateDone.join("; ")}` : "") +
+      // #239: the sort it added (a behaviour change).
+      (sorts ? ` and sorted overdue rows first in ${rel}` : "") +
+      // #240: the tool calls it tried, and which the guard refused.
+      (tried.length ? ` (tools: ${tried.join(", ")})` : "") +
       // #444: retries and "more like this" say so, for tests.
       (task.attempt && task.attempt > 1 ? ` (attempt ${task.attempt})` : "") +
       (task.basedOn ? ` (like option ${task.basedOn.letter.toUpperCase()})` : "") +
@@ -820,6 +887,7 @@ export class FakeAgent implements AgentAdapter {
       }
     }
     throwIfAborted(opts.signal);
+    for (const w of writes) fakeGuestWrite(task, opts.cwd, w.abs);
     for (const w of writes) {
       opts.beforeWrite?.(w.abs, { text: w.text });
       await writeFileAtomic(w.abs, w.text, "utf8");

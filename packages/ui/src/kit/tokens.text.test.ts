@@ -6,32 +6,15 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { rootTokens } from "../test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
-const tokensCss = strip(readFileSync(join(here, "..", "tokens.css"), "utf8"));
 const kitCss = strip(readFileSync(join(here, "..", "kit.css"), "utf8"));
 
-/** The body of the first `{...}` block after `from`, with nested braces balanced. */
-function blockAfter(src: string, from: number): string {
-  const open = src.indexOf("{", from);
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}" && --depth === 0) return src.slice(open + 1, i);
-  }
-  throw new Error("unbalanced braces");
-}
-
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
-  return out;
-}
-
-const light = declarations(blockAfter(tokensCss, tokensCss.search(/^:root\s*\{/m)));
-const darkMedia = blockAfter(tokensCss, tokensCss.indexOf("@media (prefers-color-scheme: dark)"));
-const dark = new Map([...light, ...declarations(blockAfter(darkMedia, darkMedia.indexOf(":root")))]);
+// tokens.css with the kit's inspa tokens (#220), as the browser reads it.
+const light = rootTokens("light");
+const dark = new Map([...light, ...rootTokens("dark")]);
 const THEMES = { light, dark } as const;
 
 /** A declaration in the kit.css rule whose selector is exactly `selector`. */

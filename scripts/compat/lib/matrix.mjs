@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_VIA, MODES } from "./manifest.mjs";
+import { DEFAULT_VIA, MODES, screensOf } from "./manifest.mjs";
 
 export const PRODUCT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const BUDGETS_FILE = join(PRODUCT, "scripts", "compat", "budgets.json");
@@ -244,6 +244,8 @@ export function planMatrix({ fixtures, budgets = {}, only = null, changedPaths =
       fixtures: [fixture.name],
       via: "proxy",
       run: ["scripts/compat/render-diff.mjs", fixture.path, "--tolerance", String(tolerance)],
+      // What it shoots (compat.json `screens`, else its `route`): shown in the plan, read again by render-diff.mjs.
+      screens: screensOf(fixture.manifest).map((screen) => screen.route),
       // Like a cell: required only where the fixture lists WebKit, not where --browsers added it.
       required: inWebkit.get(fixture.name),
     });
@@ -293,7 +295,7 @@ export function renderPlan(plan, budgets = {}) {
   const widths = head.map((_, i) => Math.max(head[i].length, ...rows.map((r) => String(r[i]).length)));
   const line = (row) => `| ${row.map((cell, i) => String(cell).padEnd(widths[i])).join(" | ")} |`;
   const out = [line(head), `| ${widths.map((w) => "-".repeat(w)).join(" | ")} |`, ...rows.map(line), ""];
-  for (const c of plan.checks) out.push(`- check ${c.id}: node ${c.run.join(" ")}${c.skip ? ` (skipped: ${c.skip})` : ""}${c.required ? "" : " (not required)"}`);
+  for (const c of plan.checks) out.push(`- check ${c.id}: node ${c.run.join(" ")}${c.screens ? ` (screens: ${c.screens.join(", ")})` : ""}${c.skip ? ` (skipped: ${c.skip})` : ""}${c.required ? "" : " (not required)"}`);
   for (const note of plan.notes) out.push(`- ${note}`);
   out.push(`- ${plan.cells.length} cell(s), ${plan.checks.filter((c) => !c.skip).length} check(s)${plan.full ? ", the full matrix" : ", a part of the matrix"}`);
   return out.join("\n");

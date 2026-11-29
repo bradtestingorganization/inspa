@@ -5,7 +5,7 @@
 // `file:line` and the nearest token, hovering outlines it, clicking selects it (Inspector on it), and
 // ⌘K "Audit this page" toggles the panel; an inline-style-only hot reload re-runs the open audit.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

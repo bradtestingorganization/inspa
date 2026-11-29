@@ -4,7 +4,7 @@
 // `@media (max-width: 390px)` rule for `.page-header__title` (the JSX is untouched) → the phone frame
 // shows the padding, the desktop one doesn't → History names the step with its scope.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

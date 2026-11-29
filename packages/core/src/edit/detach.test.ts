@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { DetachError, detachInstance, detachStepPrompt, rewriteJsxDetach, type LoadSource } from "../index.js";
 
-/** The demo app (`examples/invoices`), read straight from the repo. */
-const DEMO = fileURLToPath(new URL("../../../../examples/invoices/", import.meta.url));
+/** The demo app (`examples/ledgerly`), read straight from the repo. */
+const DEMO = fileURLToPath(new URL("../../../../examples/ledgerly/", import.meta.url));
 const demo: LoadSource = (f) => {
   try {
     return readFileSync(DEMO + f, "utf8");

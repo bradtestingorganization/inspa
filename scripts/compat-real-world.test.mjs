@@ -145,11 +145,13 @@ describe("checkoutApp", () => {
     expect(existsSync(r.repoDir)).toBe(false);
   });
 
-  it("checks out only the app's folder of a monorepo, plus the root's files", () => {
+  it("checks out only the app's folder of a monorepo, not the root's files", () => {
     const up = upstream();
     const r = checkoutApp(app({ repo: up.url, sha: up.second, dir: "examples/app" }), { root: fresh() });
     expect(r.appDir).toMatch(/examples[/\\]app$/);
     expect(existsSync(join(r.appDir, "package.json"))).toBe(true);
+    // Bundlers look upwards: a root tsconfig.json or lockfile the example never ships with must not be there.
+    expect(existsSync(join(r.repoDir, "README.md"))).toBe(false);
   });
 
   it("fails on a sha the repository does not have", () => {
@@ -170,7 +172,7 @@ describe("matrix.mjs --real-world", () => {
     expect(() => parseArgs(["--real-world", "all", "--fixtures", "vite-react19"])).toThrow(/does not go with/);
   });
 
-  it("writes one checkout.json per app and exits 1 when one could not be fetched", () => {
+  it("--no-start writes one result.json per app and exits 1 when one could not be fetched", async () => {
     const root = fresh();
     mkdirSync(join(root, "scripts", "compat"), { recursive: true });
     const file = join(root, "scripts", "compat", "real-world.json");
@@ -180,17 +182,71 @@ describe("matrix.mjs --real-world", () => {
       if (a.name === "bad") throw new Error("git fetch failed");
       return { repoDir: "/cache/good", appDir: "/cache/good", cached: false, durationMs: 5 };
     });
+    const lock = vi.fn();
     const lines = [];
-    const code = realWorldMain(parseArgs(["--real-world", "all", "--out", out]), { log: (l) => lines.push(l), root, file, checkout, env: { INSPA_COMPAT_CACHE: fresh() } });
+    const code = await realWorldMain(parseArgs(["--real-world", "all", "--no-start", "--out", out]), { log: (l) => lines.push(l), root, file, checkout, lock, env: { INSPA_COMPAT_CACHE: fresh() } });
     expect(code).toBe(1);
-    const good = JSON.parse(readFileSync(join(out, "real-world", "good", "checkout.json"), "utf8"));
-    const bad = JSON.parse(readFileSync(join(out, "real-world", "bad", "checkout.json"), "utf8"));
-    expect(good).toMatchObject({ ok: true, sha: "a".repeat(40), appDir: "/cache/good" });
-    expect(bad).toMatchObject({ ok: false, error: "git fetch failed" });
+    expect(lock).not.toHaveBeenCalled();
+    const good = JSON.parse(readFileSync(join(out, "real-world", "good", "result.json"), "utf8"));
+    const bad = JSON.parse(readFileSync(join(out, "real-world", "bad", "result.json"), "utf8"));
+    expect(good).toMatchObject({ ok: true, sha: "a".repeat(40), checkout: { ok: true, appDir: "/cache/good" }, install: null });
+    expect(bad).toMatchObject({ ok: false, error: "checkout: git fetch failed" });
     expect(lines.join("\n")).toContain("1/2 app(s) checked out");
   });
 
-  it("refuses an unknown app as a usage error", () => {
-    expect(() => realWorldMain(parseArgs(["--real-world", "nope", "--dry-run"]), { log: () => {} })).toThrow(UsageError);
+  it("installs, starts and opens every route of each app under the lock, and writes the table", async () => {
+    const root = fresh();
+    mkdirSync(join(root, "scripts", "compat"), { recursive: true });
+    const file = join(root, "scripts", "compat", "real-world.json");
+    writeFileSync(file, JSON.stringify(cfg([app({ name: "fine", routes: ["/", "/about"] }), app({ name: "noinstall" }), app({ name: "nostart" }), app({ name: "badroute", routes: ["/", "/gone"] })])));
+    const out = fresh();
+    const events = [];
+    const deps = {
+      log: () => {},
+      root,
+      file,
+      env: { INSPA_COMPAT_CACHE: fresh() },
+      handleSignals: false,
+      checkout: (a) => ({ repoDir: `/cache/${a.name}`, appDir: `/cache/${a.name}`, cached: true, durationMs: 0 }),
+      install: (a) => (a.name === "noinstall" ? { ok: false, cached: false, ms: 10, steps: [], error: "install `npm ci` exited 1" } : { ok: true, cached: false, ms: 1500, steps: [], error: null }),
+      port: async () => 4321,
+      start: async (a, dir, { port, onSpawn }) => {
+        const child = { pid: a.name };
+        onSpawn(child);
+        if (a.name === "nostart") throw Object.assign(new Error("`npm run dev` exited (code 1) before its server answered\nboom"), { child });
+        return { child, url: `http://localhost:${port}`, readyMs: 2000, log: () => `${a.name} log` };
+      },
+      stop: async (child) => events.push(`stop ${child.pid}`),
+      probe: async (url, routes) => routes.map((route) => ({ route, status: route === "/gone" ? 404 : 200, ok: route !== "/gone", ms: 5, error: route === "/gone" ? "HTTP 404" : null })),
+      lock: async () => {
+        events.push("lock");
+        return () => events.push("release");
+      },
+    };
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const code = await realWorldMain(parseArgs(["--real-world", "all", "--out", out]), deps).finally(() => stdout.mockRestore());
+    expect(code).toBe(1);
+    expect(events).toEqual(["lock", "stop fine", "stop nostart", "stop badroute", "release"]);
+    const read = (name) => JSON.parse(readFileSync(join(out, "real-world", name, "result.json"), "utf8"));
+    expect(read("fine")).toMatchObject({ ok: true, dev: { ok: true, port: 4321, url: "http://localhost:4321", readyMs: 2000 }, routes: [{ route: "/", ok: true }, { route: "/about", ok: true }] });
+    expect(read("noinstall")).toMatchObject({ ok: false, error: "install `npm ci` exited 1", dev: null });
+    expect(read("nostart")).toMatchObject({ ok: false, error: "dev: `npm run dev` exited (code 1) before its server answered", dev: { ok: false } });
+    expect(read("badroute")).toMatchObject({ ok: false, error: "route /gone: HTTP 404" });
+    expect(readFileSync(join(out, "real-world", "fine", "dev.log"), "utf8")).toBe("fine log");
+    const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
+    expect(report).toContain("Real-world apps: 1/4 started and rendered every route");
+    expect(report).toContain("| fine | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /about ok | pass |");
+    expect(report).toContain("| noinstall | vite-react | `aaaaaaaaaaaa` | failed | - | - | **fail**: install `npm ci` exited 1 |");
+    expect(report).toContain("| badroute | vite-react | `aaaaaaaaaaaa` | 1.5s | 2.0s | / ok, /gone 404 | **fail**: route /gone: HTTP 404 |");
+    expect(report).toContain("No app yet for: next-app, next-pages");
+  });
+
+  it("--no-start goes only with --real-world", () => {
+    expect(parseArgs(["--real-world", "all", "--no-start"]).start).toBe(false);
+    expect(() => parseArgs(["--no-start"])).toThrow(/only goes with --real-world/);
+  });
+
+  it("refuses an unknown app as a usage error", async () => {
+    await expect(realWorldMain(parseArgs(["--real-world", "nope", "--dry-run"]), { log: () => {} })).rejects.toThrow(UsageError);
   });
 });

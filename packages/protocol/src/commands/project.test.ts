@@ -69,9 +69,12 @@ describe("project commands", () => {
     expect(controls.request.safeParse({ lock: "src/App.tsx" }).success).toBe(false);
     expect(controls.request.safeParse({ lock: "../etc/passwd:1" }).success).toBe(false);
     expect(controls.request.safeParse({ lock: "/abs/App.tsx:1" }).success).toBe(false);
+    expect(controls.request.safeParse({ visualOnly: false }).success).toBe(true);
+    expect(controls.request.safeParse({ visualOnly: "no" }).success).toBe(false);
     const approval = { maxFiles: 5, newDependencies: true, lockedElements: true };
-    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, approval }).success).toBe(true);
-    expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false }).success).toBe(false);
+    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, visualOnly: true, approval }).success).toBe(true);
+    expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, approval }).success).toBe(false);
+    expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, visualOnly: true }).success).toBe(false);
     expect(controls.request.safeParse({ approval: { maxFiles: 2 } }).success).toBe(true);
     expect(controls.request.safeParse({ approval: { maxFiles: -1 } }).success).toBe(false);
     expect(controls.request.safeParse({ approval: { lockedElements: "no" } }).success).toBe(false);

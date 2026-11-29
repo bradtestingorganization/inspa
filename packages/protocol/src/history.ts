@@ -29,3 +29,14 @@ export const StepVoteSchema = z.object({
   url: z.string().optional(),
 });
 export type StepVote = z.infer<typeof StepVoteSchema>;
+
+/**
+ * Visual only (#239, master doc › PANEL-Actions › P0-3): the step changed logic, not only classNames, styles, tokens
+ * and JSX structure. Each reason names its file and what kind of logic (`src/InvoiceTable.tsx: sorting/logic: "…"`).
+ * Carried by the edit's done event and the step; the hand-off PR prints "**Behaviour change**" under the step.
+ * Absent on a visual step.
+ */
+export const BehaviourChangeSchema = z.object({
+  reasons: z.array(z.string()).max(20),
+});
+export type BehaviourChangeInfo = z.infer<typeof BehaviourChangeSchema>;

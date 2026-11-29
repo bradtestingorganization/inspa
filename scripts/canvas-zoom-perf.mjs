@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Canvas zoom/pan performance harness (founder: "everything still reloads on zoom").
 //
-// Starts its own `inspa` on a throwaway copy of examples/invoices with a 12-screen canvas, opens the canvas in
+// Starts its own `inspa` on a throwaway copy of examples/ledgerly with a 12-screen canvas, opens the canvas in
 // Chromium (Playwright), times the start-up (until the canvas's loading screen has gone), lets the live frames load,
 // then plays, each in its own measured window: a pinch (~60 Ctrl+wheel events over ~1.5 s in and back out) with wheel
 // and drag pans; a deep zoom into one screen and back out past the live threshold with pauses that let the canvas
@@ -52,7 +52,7 @@ function git(cwd, ...a) {
 function makeCopy() {
   const dir = mkdtempSync(join(product, "examples", ".perf-canvas-zoom-"));
   const skip = new Set(["node_modules", "dist", ".inspa"]);
-  cpSync(join(product, "examples", "invoices"), dir, { recursive: true, filter: (src) => !skip.has(basename(src)) });
+  cpSync(join(product, "examples", "ledgerly"), dir, { recursive: true, filter: (src) => !skip.has(basename(src)) });
   git(dir, "init", "-q", "-b", "main");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
