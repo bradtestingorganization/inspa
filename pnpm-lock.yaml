@@ -118,6 +118,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.318
         version: 0.3.318(@modelcontextprotocol/sdk@1.32.2)(zod@4.6.7)
+      '@inspa/protocol':
+        specifier: 0.2.0
+        version: link:../protocol
       '@openai/codex-sdk':
         specifier: ^0.167.0
         version: 0.167.0
