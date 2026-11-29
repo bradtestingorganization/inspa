@@ -19,6 +19,9 @@
   --raised: #f4f2ec;
   --canvas: #e9e7e0;
   --white: #ffffff;
+  /* Text drawn as the user's app on --white (the merge card's two versions, E11 RN-7): the app's own ink, so the same
+     in both themes like --white (17.7:1 on it). Never chrome text, which is --ink. */
+  --app-ink: #111827;
   --line: #e0ddd3;
   --line-strong: #cfcbbf;
   --fill: #f0eee7;

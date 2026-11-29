@@ -14,7 +14,10 @@
  * Per project ({@link ProjectBuildStatusSchema}): the build broke (a dev-server compile error). Every frame dims and one
  * banner (SF-6) explains, so it is one project status and never repeated on each frame.
  *
- * Events on the daemon's event socket (./events.ts): `frames.status.changed` and `project.build.changed`.
+ * Events on the daemon's event socket (./events.ts): `frames.status.changed` and `project.build.changed`. The state they
+ * leave, for an editor that connects after them, and the editor's report of what a frame's page did (`crashed`, from
+ * the overlay's `inspa:frame-error`, or `live` once it loaded again): {@link FramesStatusSchema} and
+ * {@link FrameStatusReportSchema}, the `canvas.frame-status` commands (./commands/frames.ts).
  */
 
 import { z } from "zod";
@@ -121,3 +124,25 @@ export const ProjectBuildChangedEventSchema = z.discriminatedUnion("ok", [
   BuildBrokenSchema.extend({ type: z.literal("project.build.changed") }),
 ]);
 export type ProjectBuildChangedEvent = z.infer<typeof ProjectBuildChangedEventSchema>;
+
+/** One frame's status, as the daemon last set it. */
+export const FrameStatusEntrySchema = z.object({ frameId: FrameIdSchema, status: FrameStatusSchema });
+export type FrameStatusEntry = z.infer<typeof FrameStatusEntrySchema>;
+
+/** Every frame's status that is not `live` (a frame not listed is live), and the project's build. */
+export const FramesStatusSchema = z.object({
+  frames: z.array(FrameStatusEntrySchema),
+  build: ProjectBuildStatusSchema,
+});
+export type FramesStatus = z.infer<typeof FramesStatusSchema>;
+
+/**
+ * What the editor saw a frame's page do, for the daemon to publish: it `crashed` (the overlay's `inspa:frame-error`,
+ * relayed with the frame it came from), or it is `live` again (it loaded, or reloaded, after a crash). Only these two:
+ * `sign-in` and `snapshot` are the daemon's to find, and a `live` report never clears them.
+ */
+export const FrameStatusReportSchema = z.object({
+  frameId: FrameIdSchema,
+  status: z.discriminatedUnion("kind", [FrameCrashedStatusSchema, FrameLiveStatusSchema]),
+});
+export type FrameStatusReport = z.infer<typeof FrameStatusReportSchema>;
