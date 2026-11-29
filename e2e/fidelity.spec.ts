@@ -148,6 +148,7 @@ test.describe("Ledgerly's Invoices frame (#447)", () => {
       const label = document.querySelector('[data-inspa-overlay="label"], [data-inspa-overlay="selchip"]');
       return label ? getComputedStyle(label).fontFamily : "";
     });
+    expect(overlayFont, "the overlay's label is there to check").not.toBe("");
     expect(overlayFont, "the overlay keeps its own type").not.toMatch(/^system-ui\b/);
     await page.keyboard.press("Escape");
 
