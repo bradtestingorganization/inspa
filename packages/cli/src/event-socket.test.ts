@@ -150,6 +150,25 @@ describe("event socket /api/events (#12)", () => {
     expect((await connect(s, `?boot=${bus.boot}&after=3`)).hello()).toMatchObject({ replay: "gap" });
   });
 
+  it("reconnects complete after many cursor moves: live clients got each one, the replay keeps the step and each member's newest", async () => {
+    const s = await start();
+    const member = (id: string, x: number) => ({ id, name: id, color: "#335577", cursor: { x, y: 0.5 }, view: null });
+    const live = await connect(s);
+    s.events.publish({ type: "presence.join", member: member("a", 0) }); // 1
+    s.events.publish({ type: "presence.join", member: member("b", 0) }); // 2
+    s.events.publish({ type: "step.moved", sessionId: "s1", cur: 1, files: ["a.ts"] }); // 3
+    // 1,200 moves, more than the 500 frames the daemon keeps.
+    for (let i = 1; i <= 1200; i++) s.events.publish({ type: "presence.update", member: member(i % 2 ? "a" : "b", i / 1200) });
+    await live.until(1 + 1203);
+    expect(live.seqs()).toHaveLength(1203);
+
+    const again = await connect(s, `?boot=${s.events.boot}&after=0`);
+    expect(again.hello()).toMatchObject({ replay: "complete", replayed: 5, latest: 1203 });
+    await again.until(6);
+    expect(again.seqs()).toEqual([1, 2, 3, 1202, 1203]);
+    expect(again.frames.slice(1).map((f) => f.kind === "event" && f.event.type)).toEqual(["presence.join", "presence.join", "step.moved", "presence.update", "presence.update"]);
+  });
+
   it("says reset to a client of another daemon process", async () => {
     const s = await start();
     s.events.publish(changed("1"));
