@@ -15,6 +15,7 @@ import "@inspa/kit/tokens.css";
 import "@inspa/kit/islands.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
+import { Composer } from "./composer/Composer.js";
 import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { useEditorKeys } from "./keys.js";
@@ -59,6 +60,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
         <ProjectIsland />
         <PeopleIsland />
         <Rail />
+        <Composer />
         <Popovers />
       </div>
     </EditorContext.Provider>
