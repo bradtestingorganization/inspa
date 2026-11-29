@@ -13,6 +13,7 @@ import { type FormEvent, useEffect, useRef, useState, type PointerEvent as React
 import type { ProposalInfo, ProposalSpot } from "./api/proposals.js";
 import { Icon } from "./Icon.js";
 import { draftImportNotice, useDepth } from "./modes/index.js";
+import { prototypeSlugOf } from "./PrototypeLink.js";
 import { PROPOSAL_NAME, type ScratchItem } from "./scratchModel.js";
 
 /** What the canvas can do with a proposal (Home wires each to the API and refreshes the list). */
@@ -140,6 +141,25 @@ export interface DraftTakesInfo {
   slug: string;
   takes: readonly string[];
   picked?: string | undefined;
+}
+
+/**
+ * What the canvas shows for a screen at `route` (#138): the draft's takes when the route is a screen draft's hidden
+ * page (`/__inspa/proto/<slug>`) and `GET /api/prototypes` lists more than one take for it, else null (one take is
+ * the plain frame: one result by default). Letters that aren't a single A-Z are dropped, and a `picked` that isn't
+ * one of the takes is ignored, so a stale or odd reply never draws a broken take.
+ */
+export function draftTakesFor(
+  route: string | null | undefined,
+  prototypes: ReadonlyArray<{ slug: string; takes?: readonly string[] | undefined; picked?: string | undefined }> | null | undefined,
+): DraftTakesInfo | null {
+  const slug = prototypeSlugOf(route);
+  if (!slug || !prototypes) return null;
+  const p = prototypes.find((x) => x.slug === slug);
+  const takes = [...new Set((Array.isArray(p?.takes) ? p.takes : []).filter((l) => typeof l === "string" && /^[A-Z]$/.test(l)))];
+  if (takes.length < 2) return null;
+  const picked = p?.picked && takes.includes(p.picked) ? p.picked : undefined;
+  return picked ? { slug, takes, picked } : { slug, takes };
 }
 
 /** The hidden page take `letter` of screen draft `slug` renders at: A the plain route, any other `?take=<letter>` (cli `prototypeTakeRoute`). */
