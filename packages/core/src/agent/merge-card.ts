@@ -9,17 +9,15 @@
  * its end when that side changed the lines above it. So a run that changed a `className` and a hand edit that changed
  * the text two lines below still show one `<span>` twice, not a `<span>` beside a `<div>`. Where no element holds the
  * change (a CSS file, two changes far apart), each side shows the changed lines.
+ * When one side deleted the element, its parent is shown on both sides instead, so the side that deleted it never
+ * shows an unrelated sibling that now sits on those lines; past the outermost element, that side shows nothing.
  *
- * Mirrors `@inspa/protocol` `RunMergeSchema` by hand (core can't import the protocol yet).
+ * The shapes match `@inspa/protocol` `RunMergeSchema` (the protocol exports the schema, not named types).
  */
 import { basename } from "node:path";
+import { MAX_MERGE_SNIPPET, MAX_RUN_LINE } from "@inspa/protocol";
 import ts from "typescript";
 import { findJsxElement } from "../edit/text.js";
-
-/** `@inspa/protocol` `MAX_MERGE_SNIPPET`: the longest source snippet one version shows. */
-export const MAX_MERGE_SNIPPET = 20_000;
-/** `@inspa/protocol` `MAX_RUN_LINE`: the longest one-line text (`who`, `element`). */
-const MAX_LINE = 200;
 
 /** One side of a merge card (`@inspa/protocol` `RunMergeVersionSchema`). */
 export interface RunMergeVersion {
@@ -73,33 +71,70 @@ export function mergeSnippets(file: string, texts: MergeTexts, target?: string):
     const r = el && lineSpan(baseSf, el);
     anchor = r && r.start <= lo + 1 && r.end >= Math.max(hi, lo + 1) ? el : innermost(baseSf, lo + 1, Math.max(hi, lo + 1));
   }
-  const start = anchor && baseSf!.getLineAndCharacterOfPosition(anchor.getStart(baseSf));
-  const end = anchor && baseSf!.getLineAndCharacterOfPosition(anchor.getEnd());
-  let element = anchor && nameOf(baseSf!, anchor);
-  const snippet = (side: "ours" | "theirs", cut0: { lo: number; hi: number }): Snippet => {
+  let element: string | undefined;
+  const a = lo;
+  // Where the union lands in a side: lines before it are as in the base; lines after it moved by the length change.
+  const span = (own: string[]) => ({ a, b: Math.max(a, hi + own.length - base.length) });
+  const lineSnippet = (own: string[], source: string): Snippet => ({
+    source,
+    location: `${file}:${Math.min(a, Math.max(own.length - 1, 0)) + 1}`,
+  });
+  // One side's version of the anchor; `undefined` when this side no longer has it (it deleted the element).
+  const snippet = (side: "ours" | "theirs", cut0: { lo: number; hi: number }, anchor: Jsx | undefined): Snippet | undefined => {
     const text = texts[side];
     const own = sides[side];
     const shift = own.length - base.length;
-    // The union mapped into this side: lines before it are as in the base; lines after it moved by the length change.
-    const a = lo;
-    const b = Math.max(a, hi + shift);
+    const { b } = span(own);
     const sf = text === undefined ? undefined : parse(file, text);
+    const start = anchor && baseSf!.getLineAndCharacterOfPosition(anchor.getStart(baseSf));
+    const end = anchor && baseSf!.getLineAndCharacterOfPosition(anchor.getEnd());
     // The anchor in this side: where it starts when this side left its start alone, else where it ends when this side
-    // left its end alone (it added a line above it inside the same parent), else the smallest element around the change.
+    // left its end alone (it added a line above it inside the same parent), else the smallest element around the
+    // change. That last guess only stands when it holds a line this side changed: when this side deleted the anchor,
+    // whatever now sits on its lines is a different element.
     let el: Jsx | undefined;
     if (sf && start && start.line < cut0.lo) el = findJsxElement(sf, start.line + 1, start.character + 1);
     if (sf && end && !el && end.line >= cut0.hi) el = endingAt(sf, end.line + shift, end.character);
-    if (sf && !el) el = innermost(sf, a + 1, Math.max(a + 1, b));
+    if (sf && !el) {
+      const guess = innermost(sf, a + 1, Math.max(a + 1, b));
+      const r = guess && lineSpan(sf, guess);
+      // This side's own changed lines, 1-based in its lines: empty for a pure deletion.
+      const ownLo = cut0.lo + 1;
+      const ownHi = cut0.hi + shift;
+      if (r && (!anchor || (ownLo <= ownHi && r.start <= ownHi && r.end >= ownLo))) el = guess;
+      else if (anchor) return undefined;
+    }
     if (sf && el) {
       element ??= nameOf(sf, el);
-      const start = sf.getLineAndCharacterOfPosition(el.getStart(sf));
-      return { source: cut(el.getText(sf)), location: `${file}:${start.line + 1}:${start.character + 1}` };
+      const at = sf.getLineAndCharacterOfPosition(el.getStart(sf));
+      return { source: cut(el.getText(sf)), location: `${file}:${at.line + 1}:${at.character + 1}` };
     }
-    return { source: cut(own.slice(a, b).join("\n")), location: `${file}:${Math.min(a, Math.max(own.length - 1, 0)) + 1}` };
+    return lineSnippet(own, cut(own.slice(a, b).join("\n")));
   };
-  const ours = snippet("ours", cuts[0]!);
-  const theirs = snippet("theirs", cuts[1]!);
-  return { element: oneLine(element ?? stem(file)) || "this file", ours, theirs };
+  // A side that deleted the anchor widens it to its parent on both sides, so both still show one element; past the
+  // outermost element, the side that deleted it shows nothing.
+  let ours: Snippet | undefined;
+  let theirs: Snippet | undefined;
+  for (;;) {
+    ours = snippet("ours", cuts[0]!, anchor);
+    theirs = snippet("theirs", cuts[1]!, anchor);
+    if (ours && theirs) break;
+    const up = anchor && jsxParent(anchor);
+    if (!up) break;
+    anchor = up;
+  }
+  if (anchor) element = nameOf(baseSf!, anchor);
+  return {
+    element: oneLine(element ?? stem(file)) || "this file",
+    ours: ours ?? lineSnippet(sides.ours, ""),
+    theirs: theirs ?? lineSnippet(sides.theirs, ""),
+  };
+}
+
+/** The nearest JSX element around `el`. */
+function jsxParent(el: Jsx): ts.JsxElement | undefined {
+  for (let n: ts.Node | undefined = el.parent; n; n = n.parent) if (ts.isJsxElement(n)) return n;
+  return undefined;
 }
 
 /** `who` for a person, or the fallback when nobody is named: "Maya's". */
@@ -194,7 +229,7 @@ function stem(file: string): string {
 
 function oneLine(s: string): string {
   const t = s.replace(/\s+/g, " ").trim();
-  return t.length > MAX_LINE ? `${t.slice(0, MAX_LINE - 1)}…` : t;
+  return t.length > MAX_RUN_LINE ? `${t.slice(0, MAX_RUN_LINE - 1)}…` : t;
 }
 
 function cut(s: string): string {

@@ -1,7 +1,7 @@
 // The merge card's detail (#443, RN-7): both versions of the element two changes clashed on.
-import { RunMergeSchema } from "@inspa/protocol";
+import { MAX_MERGE_SNIPPET, RunMergeSchema } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
-import { MAX_MERGE_SNIPPET, mergeSnippets, whose } from "./merge-card.js";
+import { mergeSnippets, whose } from "./merge-card.js";
 
 const pill = (tone: string, label: string) =>
   [
@@ -9,7 +9,7 @@ const pill = (tone: string, label: string) =>
     "",
     "export function StatusPill({ status }: { status: string }) {",
     "  return (",
-    "    <div className=\"status\">",
+    '    <div className="status">',
     `      <Pill tone="${tone}">`,
     `        ${label}`,
     "      </Pill>",
@@ -47,7 +47,9 @@ describe("mergeSnippets (RN-7)", () => {
 
   it("maps the changed lines into each side when no element holds them all", () => {
     const base = pill("red", "Overdue");
-    const ours = base.replace("import { Pill } from './Pill';", "import { Pill } from './Pill';\nimport './status.css';").replace('tone="red"', 'tone="danger"');
+    const ours = base
+      .replace("import { Pill } from './Pill';", "import { Pill } from './Pill';\nimport './status.css';")
+      .replace('tone="red"', 'tone="danger"');
     const r = mergeSnippets("src/StatusPill.tsx", { base, ours, theirs: pill("blue", "Overdue") });
     // From the import to the tone: the lines themselves, on each side.
     expect(r.element).toBe("StatusPill");
@@ -56,18 +58,32 @@ describe("mergeSnippets (RN-7)", () => {
   });
 
   it("prefers the run's target element when it holds every change", () => {
-    const r = mergeSnippets("src/StatusPill.tsx", { base: pill("red", "Overdue"), ours: pill("orange", "Overdue"), theirs: pill("green", "Overdue") }, "src/StatusPill.tsx:5");
-    expect(r.ours).toEqual({ source: expect.stringMatching(/^<div className="status">[\s\S]*tone="orange"[\s\S]*<\/div>$/), location: "src/StatusPill.tsx:5:5" });
+    const r = mergeSnippets(
+      "src/StatusPill.tsx",
+      { base: pill("red", "Overdue"), ours: pill("orange", "Overdue"), theirs: pill("green", "Overdue") },
+      "src/StatusPill.tsx:5",
+    );
+    expect(r.ours).toEqual({
+      source: expect.stringMatching(/^<div className="status">[\s\S]*tone="orange"[\s\S]*<\/div>$/),
+      location: "src/StatusPill.tsx:5:5",
+    });
     expect(r.theirs.source).toMatch(/^<div className="status">[\s\S]*tone="green"/);
     // A target in another file, or one that does not hold the change, is passed over.
-    expect(mergeSnippets("src/StatusPill.tsx", { base: pill("red", "Overdue"), ours: pill("orange", "Overdue"), theirs: pill("green", "Overdue") }, "src/Other.tsx:5").ours.location).toBe(
-      "src/StatusPill.tsx:6:7",
-    );
+    expect(
+      mergeSnippets(
+        "src/StatusPill.tsx",
+        { base: pill("red", "Overdue"), ours: pill("orange", "Overdue"), theirs: pill("green", "Overdue") },
+        "src/Other.tsx:5",
+      ).ours.location,
+    ).toBe("src/StatusPill.tsx:6:7");
   });
 
   it("names the tag when the element is in no component, and the file when there is no element", () => {
     const top = (label: string) => `export const view = <section>\n  <h1>${label}</h1>\n</section>;\n`;
-    expect(mergeSnippets("src/view.tsx", { base: top("A"), ours: top("B"), theirs: top("C") })).toMatchObject({ element: "h1", ours: { source: "<h1>B</h1>" } });
+    expect(mergeSnippets("src/view.tsx", { base: top("A"), ours: top("B"), theirs: top("C") })).toMatchObject({
+      element: "h1",
+      ours: { source: "<h1>B</h1>" },
+    });
     const css = (v: string) => `:root {\n  --space-2: ${v};\n}\n`;
     expect(mergeSnippets("src/tokens.css", { base: css("8px"), ours: css("10px"), theirs: css("12px") })).toEqual({
       element: "tokens",
@@ -82,11 +98,64 @@ describe("mergeSnippets (RN-7)", () => {
     expect(r.ours.source).toContain('tone="orange"');
     expect(RunMergeSchema.safeParse(card(r)).success).toBe(true);
     const added = mergeSnippets("src/New.tsx", { base: undefined, ours: "export const A = () => <b>a</b>;\n", theirs: "export const A = () => <i>i</i>;\n" });
-    expect(added).toEqual({ element: "A", ours: { source: "<b>a</b>", location: "src/New.tsx:1:24" }, theirs: { source: "<i>i</i>", location: "src/New.tsx:1:24" } });
+    expect(added).toEqual({
+      element: "A",
+      ours: { source: "<b>a</b>", location: "src/New.tsx:1:24" },
+      theirs: { source: "<i>i</i>", location: "src/New.tsx:1:24" },
+    });
+  });
+
+  describe("when one side deleted the element the other changed", () => {
+    const comp = (body: string) => `export function Card() {\n  return (\n    <section>\n${body}\n    </section>\n  );\n}\n`;
+    const both = (h1: string) => comp(`      <h1>${h1}</h1>\n      <p>a</p>`);
+    const section = (body: string) => `<section>\n${body}\n    </section>`;
+
+    it.each([undefined, "src/Card.tsx:4", "src/Card.tsx:4:7"])("shows the parent on both sides, never the sibling now on its line (target %s)", (target) => {
+      // The run deleted the <h1>; the session changed its text. The run's side must not show the <p> now on line 4.
+      const r = mergeSnippets("src/Card.tsx", { base: both("T"), ours: comp("      <p>a</p>"), theirs: both("Z") }, target);
+      expect(r).toEqual({
+        element: "Card",
+        ours: { source: section("      <p>a</p>"), location: "src/Card.tsx:3:5" },
+        theirs: { source: section("      <h1>Z</h1>\n      <p>a</p>"), location: "src/Card.tsx:3:5" },
+      });
+      expect(RunMergeSchema.safeParse(card(r)).success).toBe(true);
+    });
+
+    it("does the same when the session deleted it and the run changed it", () => {
+      const r = mergeSnippets("src/Card.tsx", { base: both("T"), ours: both("Z"), theirs: comp("      <p>a</p>") }, "src/Card.tsx:4:7");
+      expect(r).toEqual({
+        element: "Card",
+        ours: { source: section("      <h1>Z</h1>\n      <p>a</p>"), location: "src/Card.tsx:3:5" },
+        theirs: { source: section("      <p>a</p>"), location: "src/Card.tsx:3:5" },
+      });
+      expect(RunMergeSchema.safeParse(card(r)).success).toBe(true);
+    });
+
+    it("shows the parent when the deleted element was its last child", () => {
+      // Without the check, the guess on the deleting side lands on </section> and shows the <section> beside a <p>.
+      const r = mergeSnippets("src/Card.tsx", { base: both("T"), ours: comp("      <h1>T</h1>"), theirs: comp("      <h1>T</h1>\n      <p>b</p>") });
+      expect(r).toEqual({
+        element: "Card",
+        ours: { source: section("      <h1>T</h1>"), location: "src/Card.tsx:3:5" },
+        theirs: { source: section("      <h1>T</h1>\n      <p>b</p>"), location: "src/Card.tsx:3:5" },
+      });
+      expect(RunMergeSchema.safeParse(card(r)).success).toBe(true);
+    });
+
+    it("shows nothing on the deleting side when the element has no parent element", () => {
+      const base = "export const A = () => <b>a</b>;\nexport const n = 1;\n";
+      const r = mergeSnippets("src/A.tsx", { base, ours: "export const n = 1;\n", theirs: base.replace("<b>a</b>", "<b>z</b>") });
+      expect(r).toEqual({ element: "A", ours: { source: "", location: "src/A.tsx:1" }, theirs: { source: "<b>z</b>", location: "src/A.tsx:1:24" } });
+      expect(RunMergeSchema.safeParse(card(r)).success).toBe(true);
+    });
   });
 
   it("does not break on source that does not parse", () => {
-    const r = mergeSnippets("src/A.tsx", { base: "export function A( {\n  <div>\n", ours: "export function A( {\n  <div>a\n", theirs: "export function A( {\n  <span>\n" });
+    const r = mergeSnippets("src/A.tsx", {
+      base: "export function A( {\n  <div>\n",
+      ours: "export function A( {\n  <div>a\n",
+      theirs: "export function A( {\n  <span>\n",
+    });
     expect(RunMergeSchema.safeParse(card(r)).success).toBe(true);
     expect(r.ours.location).toMatch(/^src\/A\.tsx:\d+/);
   });
