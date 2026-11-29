@@ -91,6 +91,18 @@ test("FR-11: ⋯ shows on header hover, click and right-click open the same menu
   await expect(menu(page)).toBeVisible();
   await page.mouse.click(720, 880);
   await expect(menu(page)).toHaveCount(0);
+
+  // One menu at a time: opening the neighbour's closes this one, and Esc then closes only the neighbour's.
+  await header(page, "s1").hover();
+  await chip(page, "s1").click();
+  await expect(menu(page)).toHaveCount(1);
+  await header(page, "s2").hover();
+  await chip(page, "s2").click();
+  await expect(menu(page)).toHaveCount(1);
+  await expect(menu(page)).toHaveAttribute("aria-label", "Invoices menu");
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(chip(page, "s2")).toBeFocused();
 });
 
 test("FR-11: rows with no host path are disabled with the tooltip; Simple has no Copy URL or Compare", async ({ page }) => {

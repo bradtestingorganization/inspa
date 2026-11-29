@@ -82,12 +82,27 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
       >
         <More />
       </button>
-      {at && <FrameMenu frame={frame} at={at} onClose={close} host={chip.current?.closest<HTMLElement>("[data-editor]") ?? document.body} />}
+      {at && (
+        <FrameMenu frame={frame} at={at} onClose={close} opener={chip.current} host={chip.current?.closest<HTMLElement>("[data-editor]") ?? document.body} />
+      )}
     </>
   );
 }
 
-function FrameMenu({ frame, at, onClose, host }: { frame: Frame; at: { x: number; y: number }; onClose: (refocus: boolean) => void; host: HTMLElement }) {
+function FrameMenu({
+  frame,
+  at,
+  onClose,
+  opener,
+  host,
+}: {
+  frame: Frame;
+  at: { x: number; y: number };
+  onClose: (refocus: boolean) => void;
+  /** The chip that opened it: a press on it toggles the menu itself. Any other press, another frame's chip too, closes it. */
+  opener: HTMLElement | null;
+  host: HTMLElement;
+}) {
   const commands = useFrameCommands();
   const facts = useFrameFacts(frame.id);
   const simple = useView((s) => s.depth === "simple");
@@ -116,7 +131,7 @@ function FrameMenu({ frame, at, onClose, host }: { frame: Frame; at: { x: number
     };
     const onDown = (e: PointerEvent) => {
       if (menu.current?.contains(e.target as Node)) return;
-      if ((e.target as Element | null)?.closest?.('[data-testid="editor-frame-menu-chip"]')) return;
+      if (opener?.contains(e.target as Node)) return;
       onClose(false);
     };
     document.addEventListener("keydown", onKey, true);
@@ -125,7 +140,7 @@ function FrameMenu({ frame, at, onClose, host }: { frame: Frame; at: { x: number
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onDown, true);
     };
-  }, [onClose]);
+  }, [onClose, opener]);
 
   const run = (item: FrameMenuItem) => {
     if (item.disabled) return;
