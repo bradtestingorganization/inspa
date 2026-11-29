@@ -241,7 +241,9 @@ describe("canvas frames (#312, part 2)", () => {
     const headers = screen.getAllByTestId("editor-frame-header").map((h) => h.textContent);
     expect(headers).toEqual(["/invoices/invoices", "/invoices/1/invoices/1", "Dashboard/", "/customers/customers", "Empty state ideaDraft"]);
     const frame = screen.getByRole("group", { name: "Dashboard, /" });
-    expect(frame.querySelector("iframe")?.getAttribute("src")).toBe("http://localhost:5173/");
+    // jsdom's window is 0 × 0, so fit goes to the smallest zoom: every frame is a block with its name (SH-3; the live
+    // frames are in EditorLod.test.tsx).
+    expect(frame.querySelector("[data-testid=editor-frame-block]")?.textContent).toBe("Dashboard");
     expect(screen.getByRole("group", { name: "Empty state idea, draft" }).querySelector("iframe")).toBeNull();
     const flows = screen.getAllByTestId("editor-flow");
     expect(flows.map((a) => `${a.dataset.from}>${a.dataset.to}`)).toEqual(["s2>s4"]);

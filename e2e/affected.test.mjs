@@ -3,14 +3,31 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
-import { CI_SHARDS, CI_SKIP, ciPlan, ciPlanOutput, computeProjects, configProjects, describe, globToRegExp, kebab, loadMap, select, workspaceTests } from "./affected.mjs";
+import {
+  CI_SHARDS,
+  CI_SKIP,
+  ciPlan,
+  ciPlanOutput,
+  computeProjects,
+  configProjects,
+  describe,
+  globToRegExp,
+  kebab,
+  loadMap,
+  select,
+  workspaceTests,
+} from "./affected.mjs";
 
 const product = fileURLToPath(new URL("..", import.meta.url));
 
 group("e2e/affected.mjs", () => {
   it("affected.json holds only the hand-written parts; projects are computed (#680)", () => {
     const raw = JSON.parse(readFileSync(join(product, "e2e", "affected.json"), "utf8"));
-    expect(Object.keys(raw).filter((k) => k !== "_readme").sort()).toEqual(["always", "manual", "shared", "smoke", "trainOnly", "unitAll"]);
+    expect(
+      Object.keys(raw)
+        .filter((k) => k !== "_readme")
+        .sort(),
+    ).toEqual(["always", "manual", "shared", "smoke", "trainOnly", "unitAll"]);
     // The PR tier (the CI runner's `pr_tier`): both lists must name real projects, and the smoke set includes the always-run loop.
     const names = configProjects().map((p) => p.name);
     for (const p of [...raw.smoke, ...raw.trainOnly]) expect(names).toContain(p);
@@ -21,8 +38,11 @@ group("e2e/affected.mjs", () => {
 
   it("a new spec needs no edit to affected.json: its project comes from the spec file (#544)", () => {
     const specs = ["full-loop.spec.ts", "frobnicate.spec.ts", "helpers.ts"];
-    const projects = computeProjects(configProjects(specs), ["packages/ui/src/Frobnicate.tsx", "packages/ui/src/FrobnicatePanel.tsx",
-      "packages/ui/src/Other.tsx"]);
+    const projects = computeProjects(configProjects(specs), [
+      "packages/ui/src/Frobnicate.tsx",
+      "packages/ui/src/FrobnicatePanel.tsx",
+      "packages/ui/src/Other.tsx",
+    ]);
     expect(projects.frobnicate).toEqual(["e2e/frobnicate.spec.ts", "packages/ui/src/Frobnicate.tsx", "packages/ui/src/FrobnicatePanel.tsx"]);
     const sel = select(["product/e2e/frobnicate.spec.ts"], { ...loadMap(), projects });
     expect(sel.projects.sort()).toEqual(["frobnicate", "full-loop"]);
@@ -33,8 +53,17 @@ group("e2e/affected.mjs", () => {
       "e2e/swap.spec.ts": ["edit-loop", "full-loop", "swap"], // a spec
       "packages/ui/src/BoxModel.tsx": ["box-model", "edit-loop", "full-loop", "perf"], // a UI component (name rule)
       "packages/ui/src/LibraryPanel.tsx": ["edit-loop", "full-loop", "library", "perf"], // name-prefix rule
-      "packages/ui/src/Inspector.tsx": ["appearance", "aria-states", "edit-loop", "full-loop", "grid-controls",
-        "inspector-handoff", "perf", "states", "typography"], // manual + name rule
+      "packages/ui/src/Inspector.tsx": [
+        "appearance",
+        "aria-states",
+        "edit-loop",
+        "full-loop",
+        "grid-controls",
+        "inspector-handoff",
+        "perf",
+        "states",
+        "typography",
+      ], // manual + name rule
       "packages/ui/src/NotAThing.tsx": ["edit-loop", "full-loop", "perf"], // only perf's packages/ui/** glob
     };
     for (const [f, want] of Object.entries(cases)) {
@@ -49,8 +78,7 @@ group("e2e/affected.mjs", () => {
     const map = loadMap();
     expect(Object.keys(map.projects)).toEqual(configProjects().map((p) => p.name));
     for (const p of [...map.always, ...Object.keys(map.manual)]) expect(Object.keys(map.projects)).toContain(p);
-    for (const globs of Object.values(map.manual))
-      for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
+    for (const globs of Object.values(map.manual)) for (const g of globs) if (!g.includes("*")) expect(existsSync(join(product, g)), g).toBe(true);
   });
 
   it("a one-component change runs its project plus the always-run loop", () => {
@@ -64,8 +92,14 @@ group("e2e/affected.mjs", () => {
   });
 
   it("a shared file runs everything", () => {
-    for (const f of ["packages/ui/src/App.tsx", "e2e/helpers.ts", "packages/core/src/index.ts", "packages/cli/src/server.ts",
-      "playwright.config.ts", "package-lock.json"]) {
+    for (const f of [
+      "packages/ui/src/App.tsx",
+      "e2e/helpers.ts",
+      "packages/core/src/index.ts",
+      "packages/cli/src/server.ts",
+      "playwright.config.ts",
+      "package-lock.json",
+    ]) {
       const sel = select([`product/${f}`]);
       expect(sel.all, f).toBe(true);
       expect(sel.projects.length).toBe(sel.total);
@@ -116,9 +150,17 @@ group("e2e/affected.mjs", () => {
   });
 
   it("root, core/cli and non-workspace config files still run the whole unit suite (#872)", () => {
-    for (const f of ["package.json", "package-lock.json", "tsconfig.base.json", "packages/core/package.json",
-      "packages/cli/tsconfig.json", "packages/core/test/fixtures/basic/package.json", "packages/ui/src/nested/package.json",
-      "packages/ui/vitest.config.ts", "packages/ui/src/test-setup.ts"])
+    for (const f of [
+      "package.json",
+      "package-lock.json",
+      "tsconfig.base.json",
+      "packages/core/package.json",
+      "packages/cli/tsconfig.json",
+      "packages/core/test/fixtures/basic/package.json",
+      "packages/ui/src/nested/package.json",
+      "packages/ui/vitest.config.ts",
+      "packages/ui/src/test-setup.ts",
+    ])
       expect(select([`product/${f}`]).unitAll, f).toBe(true);
   });
 
@@ -150,10 +192,33 @@ group("e2e/affected.mjs", () => {
     ]);
   });
 
+  it("ci plan: an @inspa/editor change runs the new editor's specs, not the whole suite (#416)", () => {
+    for (const f of ["packages/editor/src/camera.ts", "packages/editor/src/Canvas.tsx", "packages/editor/src/editor.css"]) {
+      const sel = select([f]);
+      expect(sel.all, f).toBe(false);
+      expect(sel.unmapped, f).toEqual([]);
+      // The name rule never sees packages/editor: its Canvas.tsx is not the old canvas spec's.
+      expect(sel.projects.sort(), f).toEqual(["edit-loop", "editor-islands", "editor-shell", "full-loop"]);
+      const plan = ciPlan([f]);
+      expect(plan.all, f).toBe(false);
+      expect(plan.projects, f).toEqual(expect.arrayContaining(["editor-islands", "editor-shell"]));
+    }
+  });
+
   it("ci plan: shared files, CI files and unmapped sources run all 4 shards (#322)", () => {
-    for (const f of ["packages/ui/src/App.tsx", "packages/core/src/index.ts", "e2e/helpers.ts", "e2e/affected.mjs", "e2e/projects.mjs",
-      "package-lock.json", ".github/workflows/ci.yml", ".github/workflows/main-e2e.yml",
-      "packages/overlay/src/index.ts", "packages/protocol/src/index.ts", "packages/kit/tokens.css"]) {
+    for (const f of [
+      "packages/ui/src/App.tsx",
+      "packages/core/src/index.ts",
+      "e2e/helpers.ts",
+      "e2e/affected.mjs",
+      "e2e/projects.mjs",
+      "package-lock.json",
+      ".github/workflows/ci.yml",
+      ".github/workflows/main-e2e.yml",
+      "packages/overlay/src/index.ts",
+      "packages/protocol/src/index.ts",
+      "packages/kit/tokens.css",
+    ]) {
       const plan = ciPlan([f]);
       expect(plan.all, f).toBe(true);
       expect(plan.shards, f).toBe(CI_SHARDS);
@@ -178,7 +243,9 @@ group("e2e/affected.mjs", () => {
   });
 
   it("ci plan: more projects take more shards; half the suite or more runs it all (#322)", () => {
-    const names = configProjects().map((p) => p.name).filter((p) => !CI_SKIP.includes(p) && !["full-loop", "edit-loop"].includes(p));
+    const names = configProjects()
+      .map((p) => p.name)
+      .filter((p) => !CI_SKIP.includes(p) && !["full-loop", "edit-loop"].includes(p));
     const specs = (n) => names.slice(0, n).map((p) => configProjects().find((c) => c.name === p).spec);
     const map = loadMap();
     const shardsFor = (n) => ciPlan(specs(n), map).shards;

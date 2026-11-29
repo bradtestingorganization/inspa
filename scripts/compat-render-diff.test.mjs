@@ -71,7 +71,11 @@ const fixture = (name, { browsers, modes = { plugin: {}, "zero-config": {} } } =
 });
 
 describe("the render-diff check in the plan", () => {
-  const fixtures = [fixture("webkit-app", { browsers: ["chromium", "webkit"] }), fixture("chromium-app"), fixture("plugin-only", { browsers: ["webkit"], modes: { plugin: {} } })];
+  const fixtures = [
+    fixture("webkit-app", { browsers: ["chromium", "webkit"] }),
+    fixture("chromium-app"),
+    fixture("plugin-only", { browsers: ["webkit"], modes: { plugin: {} } }),
+  ];
 
   it("is planned for each fixture that lists WebKit and goes through the proxy, required", () => {
     const plan = planMatrix({ fixtures, root: PRODUCT });
@@ -85,14 +89,19 @@ describe("the render-diff check in the plan", () => {
       ["webkit-app/render-diff", true],
       ["chromium-app/render-diff", false],
     ]);
-    expect(renderPlan(plan)).toContain("- check chromium-app/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/chromium-app --tolerance 0.005 (screens: /) (not required)");
+    expect(renderPlan(plan)).toContain(
+      "- check chromium-app/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/chromium-app --tolerance 0.005 (screens: /) (not required)",
+    );
   });
 
   it("takes its tolerance from budgets.json, and budgets.json can excuse one fixture's check", () => {
     const budgets = { schemaVersion: 1, renderDiff: { tolerance: 0.01 }, checks: [{ id: "webkit-app/render-diff", required: false }] };
     expect(validateBudgets(budgets)).toEqual([]);
     const plan = planMatrix({ fixtures, budgets, root: PRODUCT });
-    expect(plan.checks[0]).toMatchObject({ required: false, run: ["scripts/compat/render-diff.mjs", "scripts/compat/test/fixtures/webkit-app", "--tolerance", "0.01"] });
+    expect(plan.checks[0]).toMatchObject({
+      required: false,
+      run: ["scripts/compat/render-diff.mjs", "scripts/compat/test/fixtures/webkit-app", "--tolerance", "0.01"],
+    });
     expect(plan.unknownOverrides).toEqual([]);
     expect(validateBudgets({ schemaVersion: 1, renderDiff: { tolerance: 5 } }).join("\n")).toMatch(/renderDiff.tolerance/);
     expect(validateBudgets({ schemaVersion: 1, renderDiff: { size: 1 } }).join("\n")).toMatch(/unknown key "size"/);
@@ -114,15 +123,24 @@ describe("the render-diff check in the plan", () => {
     } finally {
       process.stdout.write = write;
     }
-    for (const name of ["vite-react19", "next-app-client"]) expect(printed).toContain(`- check ${name}/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/${name} --tolerance 0.005 (screens: /)\n`);
+    for (const name of ["vite-react19", "next-app-client"])
+      expect(printed).toContain(
+        `- check ${name}/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/${name} --tolerance 0.005 (screens: /)\n`,
+      );
     // The data-router fixture lists its screens: each of its pages is shot, not only the measured /app.
-    expect(printed).toContain("- check vite-react19-data-router/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/vite-react19-data-router --tolerance 0.005 (screens: /, /login, /app, /app/projects/harbor, /app/settings)\n");
+    expect(printed).toContain(
+      "- check vite-react19-data-router/render-diff: node scripts/compat/render-diff.mjs scripts/compat/test/fixtures/vite-react19-data-router --tolerance 0.005 (screens: /, /login, /app, /app/projects/harbor, /app/settings)\n",
+    );
   });
 });
 
 describe("render-diff.mjs", () => {
   it("parses its options, the results folder coming from the matrix by default", () => {
-    expect(parseArgs(["vite-react19"], { INSPA_COMPAT_CHECK_DIR: "/r/_checks/x" })).toMatchObject({ fixture: "vite-react19", out: "/r/_checks/x", tolerance: 0.005 });
+    expect(parseArgs(["vite-react19"], { INSPA_COMPAT_CHECK_DIR: "/r/_checks/x" })).toMatchObject({
+      fixture: "vite-react19",
+      out: "/r/_checks/x",
+      tolerance: 0.005,
+    });
     expect(parseArgs(["vite-react19", "--out", "o", "--tolerance", "0.02"], {})).toMatchObject({ out: "o", tolerance: 0.02 });
     expect(() => parseArgs(["a", "--tolerance", "1"], {})).toThrow(/tolerance/);
     expect(() => parseArgs([], {})).toThrow(/usage/);
@@ -137,9 +155,12 @@ describe("render-diff.mjs", () => {
     const base = JSON.parse(readFileSync(join(PRODUCT, "scripts", "compat", "test", "fixtures", "vite-react19-data-router", "compat.json"), "utf8"));
     expect(validateManifest(base)).toEqual([]);
     expect(validateManifest({ ...base, screens: ["/", "/login"] })).toEqual([]);
-    for (const bad of [[], "/", ["login"], ["/", 3]]) expect(validateManifest({ ...base, screens: bad }).join("\n")).toMatch(/screens must be a list of routes/);
+    for (const bad of [[], "/", ["login"], ["/", 3]])
+      expect(validateManifest({ ...base, screens: bad }).join("\n")).toMatch(/screens must be a list of routes/);
     expect(validateManifest({ ...base, screens: ["/a", "/a"] })).toEqual(['screens: "/a" and "/a" are the same route']);
-    expect(validateManifest({ ...base, screens: ["/app/settings", "/app-settings"] })).toEqual(['screens: "/app-settings" and "/app/settings" both name their screenshots "app-settings"']);
+    expect(validateManifest({ ...base, screens: ["/app/settings", "/app-settings"] })).toEqual([
+      'screens: "/app-settings" and "/app/settings" both name their screenshots "app-settings"',
+    ]);
   });
 
   it("shoots each of the manifest's screens, its route or not", () => {
@@ -165,7 +186,9 @@ describe("the WebKit-only differences section", () => {
     const collected = collectRenderDiffs(dir);
     expect(collected.unreadable).toEqual([join("_checks", "broken__render-diff", "render-diff.json")]);
     const { differences, markdown } = webkitOnlyDifferences(collected);
-    expect(differences).toEqual([{ fixture: "vite-react19", screen: "start", route: "/", ratio: 0.0312, tolerance: 0.005, diff: "_checks/vite-react19__render-diff/start.diff.png" }]);
+    expect(differences).toEqual([
+      { fixture: "vite-react19", screen: "start", route: "/", ratio: 0.0312, tolerance: 0.005, diff: "_checks/vite-react19__render-diff/start.diff.png" },
+    ]);
     expect(markdown).toContain("### WebKit-only differences");
     expect(markdown).toContain("| vite-react19 | start (`/`) | 3.12% | 0.50% | `_checks/vite-react19__render-diff/start.diff.png` |");
     expect(markdown).toContain("Within tolerance: next-app-client start 0.10%.");
@@ -180,8 +203,9 @@ describe("the WebKit-only differences section", () => {
       { screen: "app", route: "/app", ratio: 0.001, over: false, files: { diff: "app.diff.png" } },
     ];
     writeFileSync(join(dir, "_checks", "app__render-diff", "render-diff.json"), JSON.stringify({ fixture: "app", tolerance: 0.005, screens }));
-    const { differences, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
+    const { differences, notShot, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
     expect(differences.map((d) => d.screen)).toEqual(["start"]);
+    expect(notShot).toEqual([{ fixture: "app", screen: "login" }]);
     expect(markdown).toContain("- app login (`/login`): not shot (page.goto: Timeout 180000ms exceeded.)");
     expect(markdown).toContain("Within tolerance: app app 0.10%.");
     expect(markdown).toContain("1 fixture(s), 2 screen(s) shot in Chromium and WebKit");
@@ -208,7 +232,12 @@ describe("the WebKit-only differences section", () => {
   it("says nothing was compared when every screen failed", () => {
     const dir = join(tmp, "all-failed");
     mkdirSync(join(dir, "_checks", "app__render-diff"), { recursive: true });
-    const screens = ["/", "/login", "/app"].map((route, i) => ({ screen: `s${i}`, route, over: false, error: "browserType.launch: Executable doesn't exist\nhelp" }));
+    const screens = ["/", "/login", "/app"].map((route, i) => ({
+      screen: `s${i}`,
+      route,
+      over: false,
+      error: "browserType.launch: Executable doesn't exist\nhelp",
+    }));
     writeFileSync(join(dir, "_checks", "app__render-diff", "render-diff.json"), JSON.stringify({ fixture: "app", tolerance: 0.005, screens }));
     const { differences, markdown } = webkitOnlyDifferences(collectRenderDiffs(dir));
     expect(differences).toEqual([]);

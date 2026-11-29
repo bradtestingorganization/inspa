@@ -26,6 +26,8 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { arrowBetween, chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
+import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
+import type { SnapshotSource } from "./snapshots.js";
 import { useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
 import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
@@ -36,7 +38,7 @@ import { CanvasMenu } from "./CanvasMenu.js";
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
 
-export function Canvas() {
+export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
@@ -72,6 +74,8 @@ export function Canvas() {
     [view],
   );
   useEffect(() => () => motion.stop(), [motion]);
+  // Level of detail (SH-3, lod.ts): which frames are blocks, snapshots or live, from the camera subscription.
+  const lod = useLevelOfDetail(root, snapshots);
 
   const fit = useCallback(() => {
     const el = root.current;
@@ -118,9 +122,11 @@ export function Canvas() {
             />
           );
         })}
-        {frames.map((f) => (
-          <FrameView key={f.id} frame={f} />
-        ))}
+        <LodProvider value={lod}>
+          {frames.map((f) => (
+            <FrameView key={f.id} frame={f} />
+          ))}
+        </LodProvider>
       </div>
       {loaded && frames.length === 0 && (
         <p className="ed-canvas-empty" data-testid="editor-canvas-empty">
@@ -132,10 +138,9 @@ export function Canvas() {
   );
 }
 
-/** One screen: its header above it, and the live frame (or the draft) under it. Renders only when it or its selection changes. */
+/** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
 const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
-  const live = !f.draft && !!f.src;
   return (
     <div
       className="ed-fr"
@@ -156,19 +161,7 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
           <span className="m">{f.route}</span>
         )}
       </div>
-      <div className={f.draft ? "ed-frame ed-draft" : "ed-frame"}>
-        {live && (
-          <iframe
-            className="ed-app"
-            src={f.src!}
-            title={`Screen ${f.name}`}
-            tabIndex={-1}
-            width={f.w}
-            height={f.h}
-            onLoad={(e) => e.currentTarget.setAttribute("data-loaded", "")}
-          />
-        )}
-      </div>
+      <FrameBody frame={f} />
     </div>
   );
 });

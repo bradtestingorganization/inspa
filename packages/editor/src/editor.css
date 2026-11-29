@@ -268,13 +268,49 @@
   box-shadow: var(--sh-1);
 }
 .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
-/* Shielded in this slice: the pointer and the wheel are the canvas's. The app fades in once it has loaded (never a
-   white flash: the frame under it is the app's white). */
-.ed-app { display: block; border: 0; pointer-events: none; opacity: 0; }
+/*
+ * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
+ * and the wheel are the canvas's, never the app's.
+ *   block     the app's white; below 15% with the screen's name, 13 px on screen at any zoom, and no headers
+ *   snapshot  the tile from the frame's last load, edge to edge
+ *   live      the app, hidden until it has loaded, then a 120 ms linear crossfade over the snapshot (or, with no
+ *             snapshot, over the skeleton that shows only after 300 ms): never a white flash. Opacity only, so the
+ *             crossfade stays with reduced motion (master doc › E14, SY-2: "crossfades only").
+ */
+.ed-app { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; opacity: 0; transition: opacity 120ms linear; }
 .ed-app[data-loaded] { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) {
-  .ed-app { transition: opacity 120ms linear; }
+.ed-snap {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
+.ed-frame[data-detail="block"] { display: flex; align-items: center; justify-content: center; }
+.ed-block-name {
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font: var(--fw-semibold) calc(13 * var(--ed-px, 1px)) / 1.3 var(--sans);
+}
+/* Below 15% (data-lod, the zoom's tier) the block carries the name and the headers go; from 15% a block with nothing to
+   show yet (no snapshot, off the live budget) is plain white under its header. */
+.ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
+.ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
+/* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on white. */
+.ed-skel { position: absolute; inset: 0; background: var(--white); animation: ed-fade 120ms linear both; }
+.ed-skel > .k-skel { position: absolute; }
+.ed-skel-side { left: 0; top: 0; bottom: 0; width: 18%; border-radius: 0; }
+.ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
+.ed-skel-body { left: 22%; top: 19%; width: 74%; height: 74%; }
+@keyframes ed-fade { from { opacity: 0; } }
 /* A draft (the master doc's k-draft): the app's white with a dashed box inside, no app behind it yet. */
 .ed-draft::before {
   content: "";

@@ -8,7 +8,8 @@
  * - **Once per error per load.** The same error from the same place (its name and message, and its first frame's
  *   script, line and column) posts once; a page load starts over. At most {@link MAX_FRAME_ERRORS} per load.
  * - **Only to the editor.** An error message can carry page text, so it goes to the origin that said `inspa:hello`
- *   only. Errors from before the hello wait (at most {@link MAX_FRAME_ERRORS}) and go when it comes.
+ *   only. Errors from before the hello wait (at most {@link MAX_FRAME_ERRORS}) and go when it comes, for at most
+ *   {@link WAIT_FOR_HELLO_MAX_MS}; a page that is not in a frame keeps none and never waits.
  * - **Not noise.** `ResizeObserver loop …` (a browser warning sent as an error), a cross-origin `Script error.` with no
  *   error object (nothing to say), and errors thrown by the overlay's own script are left out.
  * - **Where, never a guess.** `source` comes from the first frame of the stack in a script of the page's own origin
@@ -38,6 +39,8 @@ const STACK_MAX = 16_000;
 export const OVERLAY_SCRIPT = /\/@inspa\/overlay\/|\/packages\/overlay\/(?:src|dist)\/|\/__inspa\/overlay/;
 /** How often waiting errors look for the editor's hello. */
 const WAIT_FOR_HELLO_MS = 250;
+/** How long waiting errors wait for the hello in all before they are dropped (a frame of some other page). */
+export const WAIT_FOR_HELLO_MAX_MS = 30_000;
 
 /** A position in a script the browser ran (1-based), as a stack frame prints it. */
 export interface ScriptFrame {
@@ -171,11 +174,27 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
+  // A page that is not in a frame (opened in a browser tab, or the canvas shots' headless page) has no editor to hear
+  // it: its errors are not kept, and nothing waits for a hello that never comes.
+  const framed = (() => {
+    try {
+      return win.parent !== win;
+    } catch {
+      return true;
+    }
+  })();
+  let waitedMs = 0;
   const flush = () => {
     timer = null;
     if (disposed) return;
     const to = ctx.parentOrigin;
     if (!to) {
+      waitedMs += WAIT_FOR_HELLO_MS;
+      // No hello in time: the frame is not the editor's. Drop what waited and stop looking.
+      if (waitedMs >= WAIT_FOR_HELLO_MAX_MS) {
+        waiting.length = 0;
+        return;
+      }
       timer = setTimeout(flush, WAIT_FOR_HELLO_MS);
       return;
     }
@@ -188,6 +207,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       ctx.post(msg, to);
       return;
     }
+    if (!framed || waitedMs >= WAIT_FOR_HELLO_MAX_MS) return;
     if (waiting.length < MAX_FRAME_ERRORS) waiting.push(msg);
     if (timer === null) timer = setTimeout(flush, WAIT_FOR_HELLO_MS);
   };
