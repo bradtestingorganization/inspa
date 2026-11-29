@@ -158,11 +158,7 @@ function packageType(root: string): "module" | "commonjs" {
  * they do when Next loads it. A file TypeScript can't parse is refused with the compiler's first error. Other `.ts`
  * files it imports are not transpiled, so such a config fails in the build with Node's error.
  */
-export function transpileNextConfig(
-  source: string,
-  fileName: string,
-  type: "module" | "commonjs" = "commonjs",
-): { code: string; ext: ".mjs" | ".cjs" } {
+export function transpileNextConfig(source: string, fileName: string, type: "module" | "commonjs" = "commonjs"): { code: string; ext: ".mjs" | ".cjs" } {
   const esm = fileName.endsWith(".mts") || (!fileName.endsWith(".cts") && type === "module");
   const out = ts.transpileModule(source, {
     fileName,
@@ -191,7 +187,8 @@ export function stageNextProject(root: string, basePath: string): string {
   const abs = path.resolve(root);
   const userConfig = findNextConfig(abs);
   // Transpiled before anything is copied, so a config TypeScript can't read is refused without a staged folder.
-  const transpiled = userConfig && TS_CONFIG.test(userConfig) ? transpileNextConfig(readFileSync(path.join(abs, userConfig), "utf8"), userConfig, packageType(abs)) : null;
+  const transpiled =
+    userConfig && TS_CONFIG.test(userConfig) ? transpileNextConfig(readFileSync(path.join(abs, userConfig), "utf8"), userConfig, packageType(abs)) : null;
   const overrides = nextExportOverrides(basePath);
   const stage = mkdtempSync(path.join(tmpdir(), "inspa-next-export-"));
   try {

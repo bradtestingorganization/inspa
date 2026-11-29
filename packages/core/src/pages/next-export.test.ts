@@ -210,7 +210,11 @@ describe("buildNextApp", () => {
         text: 'import type { NextConfig } from "next";\nimport withWrapper from "esm-wrapper";\n\nconst nextConfig: NextConfig = { reactStrictMode: true };\n\nexport default withWrapper(nextConfig);\n',
       },
       {
-        "node_modules/esm-wrapper/package.json": JSON.stringify({ name: "esm-wrapper", type: "module", exports: { ".": { import: "./index.js", default: "./index.js" } } }),
+        "node_modules/esm-wrapper/package.json": JSON.stringify({
+          name: "esm-wrapper",
+          type: "module",
+          exports: { ".": { import: "./index.js", default: "./index.js" } },
+        }),
         "node_modules/esm-wrapper/index.js": "export default function withWrapper(c) { return { ...c, wrapped: true }; }\n",
       },
     );
@@ -220,7 +224,7 @@ describe("buildNextApp", () => {
   it("transpiles next.config.mts, and a .ts in an ESM package, to ESM", async () => {
     const mts = nextProject({
       name: "next.config.mts",
-      text: 'const phaseConfig = async (phase: string): Promise<{ env: Record<string, string> }> => ({ env: { builtIn: phase, esm: String(typeof import.meta.url) } });\nexport default phaseConfig;',
+      text: "const phaseConfig = async (phase: string): Promise<{ env: Record<string, string> }> => ({ env: { builtIn: phase, esm: String(typeof import.meta.url) } });\nexport default phaseConfig;",
     });
     const a = await exportOf(mts);
     expect(a.config).toMatchObject({ env: { builtIn: "phase-production-build", esm: "string" }, output: "export" });
