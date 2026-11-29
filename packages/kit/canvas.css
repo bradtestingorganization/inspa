@@ -13,6 +13,9 @@
  *   .k-undone       undo or redo: the same wash in a neutral tone on what came back, in 220 ms (faster than doing)
  *   .k-cursor       a teammate's pointer (an svg arrow and a <span> name); placed with transform every frame by script
  *   .k-pin          a comment pin, Note orange, stuck to an element
+ *   .k-option-in    an option frame arriving: rises 8 px and fades in, `--k-i` (0, 1, 2 ...) times --stagger late
+ *   .k-option-out   a losing take on a pick: folds down from its top edge and fades; the pick FLIPs with flipTo()
+ *                   from @inspa/kit/motion
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
@@ -160,6 +163,11 @@
   box-shadow: var(--sh-1);
 }
 
+/* Options (POL-Motion › Options arrive, Pick an option): set .k-option-in on each option frame as that option
+   finishes, with --k-i its place in the set; on a pick, .k-option-out on the others (remove them when it ends) and
+   flipTo(pick, rectBefore) for the pick. Under reduced motion they appear and disappear at once. */
+.k-option-out { opacity: 0; transform-origin: top; pointer-events: none; }
+
 /* Motion (docs/polish.md): a selection that follows another travels 140 ms and its handles fade in 80 ms; from nothing
    selected it appears at once (script sets data-glide only when one selection follows another). The chip rides with
    the box and its label crossfades; its width changes at once. Hover never animates. */
@@ -170,10 +178,14 @@
   .k-landed::after { animation: k-settle var(--dur-settle) var(--ease-out) both; }
   .k-undone::after { animation: k-settle var(--dur-3) var(--ease-out) both; }
   .k-agent.k-landed::before { animation: k-settle var(--dur-2) var(--ease-out) both; }
+  .k-option-in { animation: k-rise var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
+  .k-option-out { animation: k-fold var(--dur-3) var(--ease-exit) both; }
 }
 @keyframes k-fade { from { opacity: 0; } }
 @keyframes k-comet { to { --k-a: 360deg; } }
 @keyframes k-settle { from { opacity: 1; } to { opacity: 0; } }
+@keyframes k-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes k-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scaleY(0); } }
 
 /* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. A landing or an
    undo draws no wash, only the still outline, for as long as script keeps the class on. */
