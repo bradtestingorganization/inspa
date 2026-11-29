@@ -33,7 +33,17 @@ type FigmaValue = FigmaColor | number | string | boolean | { type: "VARIABLE_ALI
 /** The subset of `GET /v1/files/:key/variables/local` the on-ramp reads. */
 export interface FigmaVariablesResponse {
   meta: {
-    variables: Record<string, { id: string; name: string; resolvedType: "COLOR" | "FLOAT" | "STRING" | "BOOLEAN"; variableCollectionId: string; valuesByMode: Record<string, FigmaValue>; remote?: boolean }>;
+    variables: Record<
+      string,
+      {
+        id: string;
+        name: string;
+        resolvedType: "COLOR" | "FLOAT" | "STRING" | "BOOLEAN";
+        variableCollectionId: string;
+        valuesByMode: Record<string, FigmaValue>;
+        remote?: boolean;
+      }
+    >;
     variableCollections: Record<string, { id: string; name: string; defaultModeId: string }>;
   };
 }
@@ -45,7 +55,8 @@ export async function fetchFigmaVariables(fileKey: string, opts: { token: string
   if (!/^[A-Za-z0-9]+$/.test(fileKey)) throw new FigmaImportError("bad-link", "That isn't a Figma file");
   const fetchFn = opts.fetch ?? (globalThis.fetch as unknown as FigmaFetch);
   const res = await fetchFn(`${FIGMA_API}/v1/files/${fileKey}/variables/local`, { method: "GET", headers: { "X-Figma-Token": token } });
-  if (res.status === 401 || res.status === 403) throw new FigmaImportError("figma", "Figma refused the token reading the file's variables: check it in Settings › Connections");
+  if (res.status === 401 || res.status === 403)
+    throw new FigmaImportError("figma", "Figma refused the token reading the file's variables: check it in Settings › Connections");
   if (!res.ok) throw new FigmaImportError("figma", `Figma answered ${res.status} reading the file's variables`);
   const body = (await res.json()) as FigmaVariablesResponse;
   if (!body?.meta?.variables) throw new FigmaImportError("figma", "Figma sent no variables for that file");
@@ -127,8 +138,10 @@ export function figmaTokenProposals(vars: FigmaVariablesResponse, repoTokens: Re
     const base = { figma: v.name, name, value };
     if (current === undefined) out.push({ ...base, status: "new" });
     else if (norm(current) === norm(value)) out.push({ ...base, status: "same", current });
-    else if (/^var\(/.test(current.trim()) && !/^var\(/.test(value)) out.push({ ...base, status: "conflict", current, reason: `${name} is an alias in the repo (${current}); change it in code` });
-    else if (kindOf(current) !== kindOf(value)) out.push({ ...base, status: "conflict", current, reason: `${name} is a ${kindOf(current)} in the repo and a ${kindOf(value)} in Figma` });
+    else if (/^var\(/.test(current.trim()) && !/^var\(/.test(value))
+      out.push({ ...base, status: "conflict", current, reason: `${name} is an alias in the repo (${current}); change it in code` });
+    else if (kindOf(current) !== kindOf(value))
+      out.push({ ...base, status: "conflict", current, reason: `${name} is a ${kindOf(current)} in the repo and a ${kindOf(value)} in Figma` });
     else out.push({ ...base, status: "changed", current });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

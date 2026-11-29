@@ -26,7 +26,13 @@ const IMAGE_URL = "https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/fra
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 let n = 0;
-const inst = (name: string, componentId: string): FigmaNode => ({ id: `9:${++n}`, name, type: "INSTANCE", componentId, children: [{ id: `9:${++n}`, name: "Label", type: "TEXT", characters: "x" }] });
+const inst = (name: string, componentId: string): FigmaNode => ({
+  id: `9:${++n}`,
+  name,
+  type: "INSTANCE",
+  componentId,
+  children: [{ id: `9:${++n}`, name: "Label", type: "TEXT", characters: "x" }],
+});
 const text = (characters: string): FigmaNode => ({ id: `9:${++n}`, name: characters, type: "TEXT", characters });
 
 /** A Figma "Invoices" frame with exactly 20 counted layers: 17 map to the repo's components, 3 don't. */
@@ -48,7 +54,13 @@ function invoicesFrame(): FigmaNodesEntry {
       layoutMode: "VERTICAL",
       itemSpacing: 24,
       children: [
-        { id: "2:1", name: "Header", type: "FRAME", layoutMode: "HORIZONTAL", children: [text("Invoices"), inst("Search", "c:search"), inst("Btn", "c:btn-primary"), inst("Me", "c:avatar")] },
+        {
+          id: "2:1",
+          name: "Header",
+          type: "FRAME",
+          layoutMode: "HORIZONTAL",
+          children: [text("Invoices"), inst("Search", "c:search"), inst("Btn", "c:btn-primary"), inst("Me", "c:avatar")],
+        },
         { id: "2:2", name: "Filters", type: "GROUP", children: [inst("Tabs", "c:tabs"), inst("Chip", "c:chip")] },
         { id: "2:3", name: "List", type: "FRAME", layoutMode: "VERTICAL", children: [row(), row(), row()] },
         { id: "2:4", name: "Divider", type: "RECTANGLE" },
@@ -162,7 +174,12 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
   it("lands as a lo-fi explore draft with the frame beside it, git untouched and only GETs sent to Figma", async () => {
     const before = { status: sh(root, "status", "--porcelain"), head: sh(root, "rev-parse", "HEAD") };
     const figma = fakeFigma(invoicesFrame());
-    const { draft, mapping } = await importFigmaFrame(root, s.id, LINK, { token: TOKEN, fetch: figma.fetch, by: "Dee Signer", codeConnect: { "k-search": "SearchField", "k-link": "TextLink" } });
+    const { draft, mapping } = await importFigmaFrame(root, s.id, LINK, {
+      token: TOKEN,
+      fetch: figma.fetch,
+      by: "Dee Signer",
+      codeConnect: { "k-search": "SearchField", "k-link": "TextLink" },
+    });
 
     expect(mapping.score).toBeGreaterThanOrEqual(0.8);
     expect(draft).toMatchObject({ id: "invoices", fidelity: "lo-fi", parent: null, intent: { by: "Dee Signer", references: [LINK] } });
@@ -176,7 +193,11 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
     expect(tsx).toContain("Figma layer not mapped to a component: Sparkline (VECTOR)");
     expect(tsx).toContain("<p>Acme Ltd</p>");
     expect(tsx).not.toMatch(/#[0-9a-f]{3,6}\b/i);
-    expect(JSON.parse(read!.files.get("figma.json")!.toString("utf8")).unmapped.map((l: { name: string }) => l.name)).toEqual(["Divider", "Sparkline", "Tooltip"]);
+    expect(JSON.parse(read!.files.get("figma.json")!.toString("utf8")).unmapped.map((l: { name: string }) => l.name)).toEqual([
+      "Divider",
+      "Sparkline",
+      "Tooltip",
+    ]);
     expect(new Uint8Array(read!.files.get("reference.png")!)).toEqual(PNG);
 
     // Nothing reached the working tree, the branch or the index.
@@ -192,9 +213,13 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
   it("refuses links without a frame, a missing token, and frames Figma doesn't have", async () => {
     const figma = fakeFigma(invoicesFrame());
     await expect(fetchFigmaFrame("https://example.com/x", { token: TOKEN, fetch: figma.fetch })).rejects.toMatchObject({ code: "bad-link" });
-    await expect(fetchFigmaFrame("https://www.figma.com/design/AbC123xyz/Invoices", { token: TOKEN, fetch: figma.fetch })).rejects.toMatchObject({ code: "bad-link" });
+    await expect(fetchFigmaFrame("https://www.figma.com/design/AbC123xyz/Invoices", { token: TOKEN, fetch: figma.fetch })).rejects.toMatchObject({
+      code: "bad-link",
+    });
     await expect(fetchFigmaFrame(LINK, { token: " ", fetch: figma.fetch })).rejects.toMatchObject({ code: "no-token" });
-    await expect(fetchFigmaFrame("https://www.figma.com/design/Other/x?node-id=1-2", { token: TOKEN, fetch: figma.fetch })).rejects.toBeInstanceOf(FigmaImportError);
+    await expect(fetchFigmaFrame("https://www.figma.com/design/Other/x?node-id=1-2", { token: TOKEN, fetch: figma.fetch })).rejects.toBeInstanceOf(
+      FigmaImportError,
+    );
     expect(figma.calls.every((c) => c.method === "GET")).toBe(true);
     expect(await listExploreDrafts(root, s.id)).toEqual([]);
   });

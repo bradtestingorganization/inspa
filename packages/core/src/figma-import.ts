@@ -56,7 +56,10 @@ export interface FigmaFrame {
   image?: Uint8Array;
 }
 
-export type FigmaFetch = (url: string, init: { method: "GET"; headers: Record<string, string> }) => Promise<{
+export type FigmaFetch = (
+  url: string,
+  init: { method: "GET"; headers: Record<string, string> },
+) => Promise<{
   ok: boolean;
   status: number;
   json(): Promise<unknown>;
@@ -88,7 +91,8 @@ export interface FigmaReadOptions {
 /** Only GETs, only with the token header. The one door to Figma. */
 async function figmaGet(fetchFn: FigmaFetch, url: string, token: string, what: string) {
   const res = await fetchFn(url, { method: "GET", headers: { "X-Figma-Token": token } });
-  if (res.status === 403 || res.status === 401) throw new FigmaImportError("figma", `Figma refused the token reading ${what}: check it in Settings › Connections`);
+  if (res.status === 403 || res.status === 401)
+    throw new FigmaImportError("figma", `Figma refused the token reading ${what}: check it in Settings › Connections`);
   if (res.status === 404) throw new FigmaImportError("not-found", `Figma has no ${what} at that link`);
   if (!res.ok) throw new FigmaImportError("figma", `Figma answered ${res.status} reading ${what}`);
   return res;
@@ -226,7 +230,8 @@ export function figmaFrameToTsx(entry: FigmaNodesEntry, mapping: FigmaMapping): 
     const hit = hits.get(node.id);
     if (hit) return `${pad}<${hit.component} />`;
     if (node.type === "TEXT") return `${pad}<p>${jsxText(node.characters ?? node.name)}</p>`;
-    if (misses.has(node.id)) return `${pad}{/* Figma layer not mapped to a component: ${jsxComment(node.name)} (${node.type}) */}\n${pad}<div data-figma-layer=${JSON.stringify(node.name)} />`;
+    if (misses.has(node.id))
+      return `${pad}{/* Figma layer not mapped to a component: ${jsxComment(node.name)} (${node.type}) */}\n${pad}<div data-figma-layer=${JSON.stringify(node.name)} />`;
     const dir = node.layoutMode === "HORIZONTAL" ? "row" : "column";
     const gap = typeof node.itemSpacing === "number" && node.itemSpacing > 0 ? `, gap: ${Math.round(node.itemSpacing)}` : "";
     const kids = (node.children ?? []).map((c) => render(c, depth + 1)).join("\n");
