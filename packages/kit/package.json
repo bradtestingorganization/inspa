@@ -20,6 +20,7 @@
     "./frames.css": "./frames.css",
     "./canvas.css": "./canvas.css",
     "./islands.css": "./islands.css",
+    "./shell.css": "./shell.css",
     "./runs.css": "./runs.css",
     "./tokens-dark.css": "./tokens-dark.css",
     "./motion": {
@@ -40,6 +41,7 @@
     "frames.css",
     "canvas.css",
     "islands.css",
+    "shell.css",
     "runs.css",
     "tokens-dark.css",
     "motion.js",
