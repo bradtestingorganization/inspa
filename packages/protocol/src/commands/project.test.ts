@@ -72,7 +72,11 @@ describe("project commands", () => {
     expect(controls.request.safeParse({ visualOnly: false }).success).toBe(true);
     expect(controls.request.safeParse({ visualOnly: "no" }).success).toBe(false);
     const approval = { maxFiles: 5, newDependencies: true, lockedElements: true };
-    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, visualOnly: true, approval }).success).toBe(true);
+    const guests = { allowRuns: true, approveEachRun: true };
+    expect(controls.response.safeParse({ scope: "component", locks: ["src/App.tsx:12"], askFirst: false, visualOnly: true, approval, guests }).success).toBe(true);
+    expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, visualOnly: true, approval }).success).toBe(false);
+    expect(controls.request.safeParse({ guests: { approveEachRun: false } }).success).toBe(true);
+    expect(controls.request.safeParse({ guests: { allowRuns: "no" } }).success).toBe(false);
     expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, approval }).success).toBe(false);
     expect(controls.response.safeParse({ scope: "component", locks: [], askFirst: false, visualOnly: true }).success).toBe(false);
     expect(controls.request.safeParse({ approval: { maxFiles: 2 } }).success).toBe(true);

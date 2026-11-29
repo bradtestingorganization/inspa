@@ -3,6 +3,7 @@
 // pinning it into the fixture app.
 export const PACKAGES = [
   { name: "@inspa/protocol", dir: "packages/protocol", required: ["package.json", "LICENSE", "dist/index.js", "dist/index.d.ts"] },
+  { name: "@inspa/agents", dir: "packages/agents", required: ["package.json", "LICENSE", "dist/index.js", "dist/index.d.ts"] },
   { name: "@inspa/core", dir: "packages/core", required: ["package.json", "LICENSE", "dist/index.js", "dist/index.d.ts"] },
   { name: "@inspa/overlay", dir: "packages/overlay", required: ["package.json", "LICENSE", "dist/client.js", "dist/client.bundle.js"] },
   { name: "@inspa/vite-plugin", dir: "packages/vite-plugin", required: ["package.json", "LICENSE", "dist/index.js", "dist/overlay/client.js"] },

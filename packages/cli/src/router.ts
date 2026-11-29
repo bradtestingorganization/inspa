@@ -2,8 +2,9 @@
  * The daemon's one router (#11, docs/architecture.md: "Hono on Node 22 instead of bare node:http: typed routes,
  * one middleware for the session token").
  *
- * Every HTTP request goes through one Hono app: the session guard ({@link sessionGuard}, guard.ts) runs first as
- * its one middleware, then the existing handlers, mounted unchanged. Those handlers still answer on the Node
+ * Every HTTP request goes through one Hono app: the session guard ({@link sessionGuard}, guard.ts) runs first,
+ * then the command check ({@link commandCheck}, command-check.ts: a read's query against its `@inspa/protocol`
+ * command schema), then the existing handlers, mounted unchanged. Those handlers still answer on the Node
  * request and response (`c.env.incoming` / `c.env.outgoing`) and read their own bodies, so their behaviour, their
  * status codes and their tests are what they were on bare `node:http`. Routes move onto Hono handlers that take the
  * command schemas of `@inspa/protocol` one area at a time, in later slices of #11.
@@ -12,6 +13,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { getRequestListener, RequestError } from "@hono/node-server";
 import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
 import { Hono } from "hono";
+import { commandCheck } from "./command-check.js";
 import { JSON_HEADERS, sessionGuard, type NodeEnv } from "./guard.js";
 
 /** A handler on the raw Node request and response; it answers the request itself (now or later). */
@@ -29,10 +31,12 @@ export interface DaemonRouterOptions {
 const jsonError = (error: string, status: number): Response =>
   new Response(JSON.stringify({ error }), { status, headers: JSON_HEADERS });
 
-/** The Hono app: the guard, then the mounted handlers. */
+/** The Hono app: the guard, the command check, then the mounted handlers. */
 export function createDaemonRouter(opts: DaemonRouterOptions): Hono<NodeEnv> {
   const app = new Hono<NodeEnv>();
   app.use(sessionGuard(opts.port, opts.token));
+  // Reads are checked against the command schemas of @inspa/protocol (command-check.ts); writes follow.
+  app.use(commandCheck());
   app.all("*", (c) => {
     opts.handle(c.env.incoming, c.env.outgoing);
     return RESPONSE_ALREADY_SENT;

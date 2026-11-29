@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import io
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -199,6 +200,84 @@ class CheckVerdict(unittest.TestCase):
         rerun = failed + [run(901, "e2e (4)", "queued")]
         self.assertEqual(self.pr_wait(rerun)[-1], "PENDING")
         self.assertEqual(self.pr_wait(failed + [run(901, "e2e (4)", "completed", "success")])[-1], "GREEN")
+
+
+def issue(n, labels=("todo", "lane:platform"), body=""):
+    return {"number": n, "state": "open", "title": f"t{n}", "body": body, "labels": [{"name": l} for l in labels]}
+
+
+class ClaimDependencies(unittest.TestCase):
+    """#308: a ticket whose `Depends on #N` is still open is not claimable, even when #N is past the first page."""
+
+    def board_with(self, pages, todo, single=None):
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if method == "GET" and "issues?state=open&per_page=100&labels=todo" in path:
+                return todo if path.endswith("&page=1") else []
+            if method == "GET" and "issues?state=open&per_page=100&labels=company-status" in path:
+                return []
+            if method == "GET" and "issues?state=open&per_page=100&page=" in path:
+                page = int(path.rsplit("=", 1)[1])
+                return pages[page - 1] if page <= len(pages) else []
+            m = re.search(r"/issues/(\d+)$", path)
+            if method == "GET" and m:
+                return (single or {}).get(int(m.group(1)))
+            raise AssertionError(f"unexpected gh {method} {path}")
+        return gh, calls
+
+    def claim(self, gh, number=None, lane=None):
+        tried = []
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "lane_prs", lambda lane: []), \
+                mock.patch.object(board, "try_claim", lambda i: tried.append(i["number"]) or True), \
+                mock.patch.object(board, "show_ticket", lambda i: print(f"#{i['number']}")), \
+                contextlib.redirect_stdout(out):
+            board.cmd_claim(argparse.Namespace(number=number, lane=lane))
+        return out.getvalue(), tried
+
+    def test_lane_claim_skips_a_ticket_whose_dependency_is_open_on_page_two(self):
+        # The #197 case: 100 raw items on page 1 (PRs among them), the open dependency #13 on page 2.
+        blocked = issue(197, labels=("todo", "P1", "lane:platform"), body="Do it.\n\nDepends on #13\n")
+        free = issue(200, labels=("todo", "P2", "lane:platform"))
+        page1 = [{"number": 300 + k, "pull_request": {}} for k in range(30)]
+        page1 += [issue(400 + k, labels=("in-progress",)) for k in range(68)] + [blocked, free]
+        page2 = [issue(13, labels=("todo", "lane:engine"))]
+        gh, calls = self.board_with([page1, page2], todo=[blocked, free], single={200: free})
+        out, tried = self.claim(gh, lane="platform")
+        self.assertEqual(tried, [200])
+        self.assertIn(("GET", "repos/o/r/issues?state=open&per_page=100&page=2"), calls)
+
+    def test_lane_claim_takes_the_ticket_once_its_dependency_is_closed(self):
+        ticket = issue(197, body="Depends on #13")
+        gh, _ = self.board_with([[ticket]], todo=[ticket], single={197: ticket})
+        out, tried = self.claim(gh, lane="platform")
+        self.assertEqual(tried, [197])
+
+    def test_claim_by_number_refuses_and_names_the_open_dependency(self):
+        ticket = issue(197, body="Depends on #13 and #14 (see PR #307)")
+        closed = {**issue(14), "state": "closed"}
+        gh, _ = self.board_with([], todo=[], single={197: ticket, 13: issue(13), 14: closed, 307: issue(307)})
+        out, tried = self.claim(gh, number=197)
+        self.assertEqual(tried, [])
+        self.assertIn("BLOCKED: #197 depends on #13 (open)", out)
+        self.assertEqual(out.strip().splitlines()[-1], "NOTHING_TO_CLAIM")
+
+    def test_claim_by_number_goes_ahead_when_dependencies_are_closed_missing_or_prs(self):
+        ticket = issue(197, body="Depends on #13, #99 and #50")
+        single = {197: ticket, 13: {**issue(13), "state": "closed"}, 50: {**issue(50), "pull_request": {}}}
+        gh, _ = self.board_with([], todo=[], single=single)
+        out, tried = self.claim(gh, number=197)
+        self.assertEqual(tried, [197])
+
+    def test_dependency_parse(self):
+        self.assertEqual(board.deps_of("Depends on #13, #14"), [13, 14])
+        self.assertEqual(board.deps_of("depends on #13 and #14 & #15"), [13, 14, 15])
+        self.assertEqual(board.deps_of("Depends on #13 (see PR #307)"), [13])
+        self.assertEqual(board.deps_of("Part of #5. Depends on #13.\nDepends on #13"), [13])
+        self.assertEqual(board.deps_of(None), [])
 
 
 if __name__ == "__main__":

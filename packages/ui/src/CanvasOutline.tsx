@@ -23,6 +23,7 @@ import type { ScratchKind } from "./scratchModel.js";
 import { Icon } from "./Icon.js";
 import { Menu, type MenuEntry, Select } from "./kit/index.js";
 import { ResolutionPicker } from "./ResolutionPicker.js";
+import type { OutlineView } from "./stores/viewTypes.js";
 import { PANEL_LEFT, PANEL_MAX, PANEL_MIN } from "./Workspace.js";
 
 export interface CanvasOutlineProps {
@@ -91,8 +92,8 @@ export interface CanvasOutlineProps {
   system?: ReactNode;
 }
 
-/** The left bar's tabs. */
-export type OutlineView = "screens" | "flows" | "system";
+/** The left bar's tabs (they live with the view store, #15). */
+export type { OutlineView } from "./stores/viewTypes.js";
 
 // ---- What this browser remembers ----
 

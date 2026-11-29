@@ -1,0 +1,116 @@
+/*
+ * inspa run cards (#313): the E00 editor overhaul's runs, from the master doc's project/editor.css (Canvas screens ›
+ * E00 Editor overhaul; C05 Ask the agent draws three). "Each prompt is a card above the bar with its step, agent and
+ * cost. The spark outline marks what it holds on the canvas."
+ *
+ *   .e-runs         the row of cards, bottom centre, 72 px above the window's bottom (just over the command bar)
+ *   .e-run          one run: a 250 px card on paper, sh-2, 10 px radius; a <div>, or a <button> / <a> that opens it
+ *   .e-run .h       its head row: a leading 14 px mark (.e-ring, or a status dot), the title <b>, then a trailing
+ *                   .e-cost or badge; a long title ends in an ellipsis
+ *   .e-run .s       the muted line under it: agent, file, "step 2 of 3"
+ *   .e-ring         the spark ring: an agent is working on this run. It turns 1.6 s a lap, with the canvas comet
+ *   .e-cost         a cost in mono: "$0.04"
+ *
+ * States: a card that is a button or link changes its outline on hover and press in the same frame (never animated)
+ * and takes the master doc's field ring on keyboard focus (a 1 px paper band, then 2 px of --sel).
+ * [data-hidden] (Tab hid the islands) on .e-runs, and [data-starting-style] / [data-ending-style] (mount and unmount)
+ * on .e-runs or one .e-run, put it in the hidden pose: 8 px down toward the bottom edge and faded; hidden, it takes
+ * no input.
+ *
+ * The row is centred with `translate`, not `transform`, so the hidden pose's transform composes with the centring.
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
+ * Motion (docs/polish.md): cards slide in 140 ms (--dur-2) ease-out and leave 80 ms (--dur-1) ease-exit, as the
+ * islands and the bar do. "Agent working": the ring turns linearly, 1.6 s a lap, only while it is drawn (a run holds
+ * something); reduced motion keeps a still ring. Only transform and opacity move, inside no-preference.
+ */
+
+/* The row */
+.e-runs {
+  position: absolute;
+  left: 50%;
+  bottom: 72px;
+  translate: -50% 0;
+  box-sizing: border-box;
+  display: flex;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+}
+
+/* A run */
+.e-run {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  width: 250px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  text-align: left;
+  text-decoration: none;
+}
+.e-run .h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The doc's ellipsis needs nowrap and min-width: 0 to truncate inside the flex row. */
+.e-run .h b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fw-semibold);
+}
+/* The step line wraps (as in the doc) rather than cut "step 2 of 3", the one number a run card is for. */
+.e-run .s {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A card that opens its run */
+:is(button, a).e-run { cursor: default; }
+:is(button, a).e-run:hover { box-shadow: 0 0 0 1px var(--line-strong), var(--sh-2); }
+:is(button, a).e-run:active { box-shadow: 0 0 0 1px var(--ink-2), var(--sh-2); }
+:is(button, a).e-run:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel), var(--sh-2); }
+
+/* The spark ring. The mask only reads alpha, so its opaque stop is the keyword black, not a colour that shows. */
+.e-ring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1));
+  -webkit-mask: radial-gradient(circle, transparent 4px, black 5px);
+  mask: radial-gradient(circle, transparent 4px, black 5px);
+}
+
+/* Cost */
+.e-cost {
+  flex: none;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-label) / 16px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hidden (Tab), mounting and unmounting: 8 px toward the bottom edge and faded. Hidden, the row takes no input. */
+:is(.e-runs, .e-run):is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; transform: translateY(8px); }
+.e-runs[data-hidden] { pointer-events: none; visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.e-runs, .e-run) {
+    transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s;
+  }
+  /* Leaving is quicker than arriving, on the exit curve; visibility waits for the fade. */
+  :is(.e-runs, .e-run):is([data-hidden], [data-ending-style]) {
+    transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1);
+  }
+  /* Agent working: one lap in 1.6 s, the canvas comet's lap (canvas.css k-comet). */
+  .e-ring { animation: e-ring 1.6s linear infinite; }
+}
+@keyframes e-ring { to { transform: rotate(1turn); } }

@@ -6,7 +6,10 @@ import type { SourceLocation } from "../index.js";
 import type { FigmaReference } from "../figma.js";
 import type { PlanRequest, VariantDirection } from "../plan.js";
 import type { ApprovedPlan, EditPlanRequest } from "../edit-plan.js";
-import type { RunSandbox } from "./guest-sandbox.js";
+import type { AgentUsage, RunSandbox, WriteExpectation } from "@inspa/agents";
+
+// moved to @inspa/agents
+export type { AgentUsage, WriteExpectation } from "@inspa/agents";
 
 /** A design token from the project (e.g. a CSS custom property). */
 /** What `@name` mentions in a prompt resolved to (#424). */
@@ -146,6 +149,12 @@ export interface EditTask {
    * (see `capHistory`, ~4 KB in total). Omitted for the first edit of a session.
    */
   history?: EditHistoryStep[];
+  /**
+   * Follow up on a run (#197): the run this one follows (its parent's id, the parent edit's `jobId`). `history` then
+   * holds the parent as `followUpHistory` builds it. A warm Claude session that ran the parent itself already has it
+   * in its conversation, so it leaves `history` out; every other adapter (and a fresh warm session) sends it.
+   */
+  followsRun?: string;
   /**
    * Reference images (#269): screenshots or mocks the designer attached to this prompt,
    * as visual context for this one edit. Never written to the project.
@@ -309,26 +318,11 @@ export interface RunOptions {
    * text after the expected one is that tool call's (its hooks rewriting the file), not someone else's.
    */
   afterWrite?: (file: string) => void;
-}
-
-/**
- * What an agent's write will leave in a file (#1780, `RunOptions.beforeWrite`). Compared with line
- * endings made `\n` and trailing newlines left out, so an editor's or a tool's newline handling does
- * not make the agent's own text look like someone else's.
- */
-export interface WriteExpectation {
-  /** The whole text. */
-  text?: string;
-  /** Or its SHA-256, hex, of the text compared as above. */
-  hash?: string;
-  /** The text the expectation was worked out from (an edit applied to it): dropped when the file no longer holds it. */
-  base?: string;
   /**
-   * The write's tool call may go on changing the file after it (its hooks: a formatter), and the
-   * adapter calls `RunOptions.afterWrite(file)` once it has finished. Texts after the expected one
-   * and before that call are the agent's. Without it, the expected text ends the agent's write.
+   * Follow up on a run (#197): this run's id (the edit's `jobId`), so a warm Claude session can tell which runs it
+   * served and a later follow-up to one of them (`EditTask.followsRun`) continues the same conversation.
    */
-  hooks?: boolean;
+  runId?: string;
 }
 
 /** Result of an agent run. */
@@ -366,19 +360,6 @@ export interface SessionPrimer {
   /** The project's shared components (capped), so an edit's prompt need not list them. */
   components?: Array<{ name: string; file: string; line?: number }>;
   componentsTotal?: number;
-}
-
-/** Tokens and cost of one agent run (or a sum of runs, see `sumUsage`) (#995). */
-export interface AgentUsage {
-  /** Adapter name, e.g. `claude`, `openai`, `cursor`, `fake` (`a+b` for a mixed sum). */
-  provider: string;
-  /** The model, when known. */
-  model?: string;
-  /** Input tokens, prompt-cache reads and writes included. */
-  inputTokens?: number;
-  outputTokens?: number;
-  /** Dollars, only when the provider reports it (Claude does; Codex and Cursor don't). */
-  costUsd?: number;
 }
 
 /** The small interface every agent implements. */

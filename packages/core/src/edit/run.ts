@@ -12,8 +12,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type SourceLocation } from "../index.js";
-import { resolveInside } from "../agent/paths.js";
-import { AgentError, type AgentErrorKind } from "../agent/errors.js";
+import { resolveInside } from "@inspa/agents";
+import { AgentError, type AgentErrorKind } from "@inspa/agents";
 import type { AgentAdapter, AgentMark, AlsoTarget, DrawnMark, EditContext, EditHistoryStep, EditImage, EditResult } from "../agent/types.js";
 import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
@@ -35,7 +35,7 @@ import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type 
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
 import { confineParts, elementScope, groupResults, groupsSummary, MAX_PARALLEL_GROUPS, partPrompt, planGroups, runParts, timingGroups, type EditGroup, type PartOutcome, type PartRun } from "./groups.js";
-import { sumUsage } from "../agent/usage.js";
+import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
 
@@ -78,6 +78,11 @@ export interface RunEditOptions {
   variantCount?: number;
   /** Chain editing (#207): the session's earlier steps, newest first and already capped. */
   history?: EditHistoryStep[];
+  /**
+   * Follow up on a run (#197): the run this edit follows (`planFollowUp`'s `parentRunId`); `history` is then the
+   * plan's. A warm Claude session that ran the parent continues its conversation instead of resending it.
+   */
+  followsRun?: string;
   /** Reference images (#269), passed to the agent with the prompt. */
   images?: EditImage[];
   /** Plan first (#736): the plan the designer approved, carried out by this one edit. */
@@ -727,6 +732,7 @@ async function execute(
           ...(opts.variant === undefined ? {} : { variant: opts.variant }),
           ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
           ...(opts.history?.length ? { history: opts.history } : {}),
+          ...(opts.followsRun ? { followsRun: opts.followsRun } : {}),
           ...(opts.images?.length ? { images: opts.images } : {}),
           ...(opts.plan ? { plan: opts.plan } : {}),
           ...(opts.asset ? { asset: { path: opts.asset.path, importHint: opts.asset.importHint } } : {}),
@@ -737,6 +743,7 @@ async function execute(
         {
           cwd: root,
           signal,
+          runId: jobId,
           beforeWrite: guards[0]!.beforeWrite,
           afterWrite: guards[0]!.afterWrite,
           onMark,
@@ -901,6 +908,8 @@ async function execute(
             summary,
             author: { agent: opts.agent.name, ...(model ? { model } : {}) },
             ...(agentResult.usage ? { usage: agentResult.usage } : {}),
+            // Visual only (#239): a held step keeps its Behaviour change flag when it is approved.
+            ...(behaviourChange ? { behaviourChange } : {}),
             timing,
           },
         };

@@ -14,6 +14,9 @@
  *    `maxFiles` files changed, a new dependency in `package.json`, or a change to a locked element. Such a run is
  *    kept on its own ref until it is approved or rejected (`guardrails/ask-first.ts`, `session/held-runs.ts`).
  *    Kept apart from `askFirst` so the editor, which reads `askFirst` as a flag, keeps working unchanged.
+ *  - `guests` (#198, master doc › Guest runs on host files; Decisions › Guest agents): whether editors in a shared
+ *    session may prompt their own agents on these files (`allowRuns`, default true), and whether each guest run
+ *    waits for the host's approval before it starts (`approveEachRun`, default true). See `guests.ts`.
  *
  * Reading never throws: a missing or broken file means the defaults. Writing validates every field.
  */
@@ -34,7 +37,19 @@ export interface AgentControls {
   visualOnly: boolean;
   /** Ask first (#142): when a run stops for approval instead of landing. */
   approval: AskFirstRules;
+  /** Guests in a shared session (#198). */
+  guests: GuestSettings;
 }
+
+/** The host's settings for guests in a shared session (#198, protocol `GuestSettingsSchema`). */
+export interface GuestSettings {
+  /** Editors may prompt their own agents on the host's files. */
+  allowRuns: boolean;
+  /** Each guest run waits for the host's approval before it starts ("Approval per guest run is on by default"). */
+  approveEachRun: boolean;
+}
+
+export const DEFAULT_GUEST_SETTINGS: GuestSettings = { allowRuns: true, approveEachRun: true };
 
 /** Ask first (#142): the rules that stop a run for approval. */
 export interface AskFirstRules {
@@ -51,7 +66,14 @@ export const DEFAULT_ASK_FIRST: AskFirstRules = { maxFiles: 5, newDependencies: 
 /** The highest `maxFiles` a write takes. */
 export const MAX_ASK_FIRST_FILES = 1000;
 
-export const DEFAULT_CONTROLS: AgentControls = { scope: "component", locks: [], askFirst: false, visualOnly: true, approval: { ...DEFAULT_ASK_FIRST } };
+export const DEFAULT_CONTROLS: AgentControls = {
+  scope: "component",
+  locks: [],
+  askFirst: false,
+  visualOnly: true,
+  approval: { ...DEFAULT_ASK_FIRST },
+  guests: { ...DEFAULT_GUEST_SETTINGS },
+};
 
 /** At most this many locks are kept: the prompt names each one. */
 export const MAX_LOCKS = 200;
@@ -67,7 +89,17 @@ function clean(raw: unknown): AgentControls {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const scope = AGENT_SCOPES.includes(o.scope as AgentScope) ? (o.scope as AgentScope) : DEFAULT_CONTROLS.scope;
   const locks = Array.isArray(o.locks) ? [...new Set(o.locks.map((l) => (typeof l === "string" ? lockKey(l) : null)).filter((l): l is string => !!l))].slice(0, MAX_LOCKS) : [];
-  return { scope, locks, askFirst: o.askFirst === true, visualOnly: o.visualOnly !== false, approval: cleanApproval(o.approval) };
+  return { scope, locks, askFirst: o.askFirst === true, visualOnly: o.visualOnly !== false, approval: cleanApproval(o.approval), guests: cleanGuests(o.guests) };
+}
+
+const GUEST_KEYS = ["allowRuns", "approveEachRun"] as const;
+
+/** The saved guest settings, a field at a time: a missing or broken one is its default. */
+function cleanGuests(raw: unknown): GuestSettings {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out = { ...DEFAULT_GUEST_SETTINGS };
+  for (const key of GUEST_KEYS) if (typeof o[key] === "boolean") out[key] = o[key];
+  return out;
 }
 
 const isMaxFiles = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_ASK_FIRST_FILES;
@@ -87,7 +119,7 @@ export function readAgentControls(root: string): AgentControls {
   try {
     return clean(JSON.parse(readFileSync(path.join(root, CONTROLS_FILE), "utf8")));
   } catch {
-    return { ...DEFAULT_CONTROLS, locks: [], approval: { ...DEFAULT_ASK_FIRST } };
+    return { ...DEFAULT_CONTROLS, locks: [], approval: { ...DEFAULT_ASK_FIRST }, guests: { ...DEFAULT_GUEST_SETTINGS } };
   }
 }
 
@@ -99,7 +131,7 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("Controls must be a JSON object");
   const p = patch as Record<string, unknown>;
   const cur = readAgentControls(root);
-  const next: AgentControls = { ...cur, locks: [...cur.locks], approval: { ...cur.approval } };
+  const next: AgentControls = { ...cur, locks: [...cur.locks], approval: { ...cur.approval }, guests: { ...cur.guests } };
   if ("scope" in p) {
     if (!AGENT_SCOPES.includes(p.scope as AgentScope)) throw new Error(`scope must be one of ${AGENT_SCOPES.join(", ")}`);
     next.scope = p.scope as AgentScope;
@@ -124,6 +156,16 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
       if (!(key in r)) continue;
       if (typeof r[key] !== "boolean") throw new Error(`approval.${key} must be true or false`);
       next.approval[key] = r[key];
+    }
+  }
+  if ("guests" in p) {
+    const g = p.guests;
+    if (!g || typeof g !== "object" || Array.isArray(g)) throw new Error("guests must be an object: { allowRuns?, approveEachRun? }");
+    const r = g as Record<string, unknown>;
+    for (const key of GUEST_KEYS) {
+      if (!(key in r)) continue;
+      if (typeof r[key] !== "boolean") throw new Error(`guests.${key} must be true or false`);
+      next.guests[key] = r[key];
     }
   }
   if ("locks" in p) {

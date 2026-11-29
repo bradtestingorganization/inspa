@@ -91,6 +91,8 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.5)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@26.1.0)
 
+  packages/agents: {}
+
   packages/cli:
     dependencies:
       '@hono/node-server':
@@ -99,6 +101,9 @@ importers:
       '@inspa/core':
         specifier: 0.2.0
         version: link:../core
+      '@inspa/protocol':
+        specifier: 0.2.0
+        version: link:../protocol
       '@inspa/ui':
         specifier: 0.2.0
         version: link:../ui
@@ -108,16 +113,28 @@ importers:
       hono:
         specifier: 4.13.17
         version: 4.13.17
+      ws:
+        specifier: 8.22.1
+        version: 8.22.1
     devDependencies:
       '@inspa/overlay':
         specifier: 0.2.0
         version: link:../overlay
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
 
   packages/core:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.318
         version: 0.3.318(@modelcontextprotocol/sdk@1.32.2)(zod@4.6.7)
+      '@inspa/agents':
+        specifier: 0.2.0
+        version: link:../agents
+      '@inspa/protocol':
+        specifier: 0.2.0
+        version: link:../protocol
       '@openai/codex-sdk':
         specifier: ^0.167.0
         version: 0.167.0
@@ -131,6 +148,28 @@ importers:
       '@inspa/overlay':
         specifier: 0.2.0
         version: link:../overlay
+
+  packages/editor:
+    dependencies:
+      '@inspa/kit':
+        specifier: 0.2.0
+        version: link:../kit
+      zustand:
+        specifier: 5.0.16
+        version: 5.0.16(@types/react@19.3.0)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.2.0
+        version: 19.3.0(@types/react@19.3.0)
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
 
   packages/kit:
     dependencies:
@@ -177,6 +216,9 @@ importers:
       '@fontsource/geist-pixel':
         specifier: ^5.3.0
         version: 5.3.0
+      '@inspa/editor':
+        specifier: 0.2.0
+        version: link:../editor
       '@inspa/kit':
         specifier: 0.2.0
         version: link:../kit

@@ -25,8 +25,8 @@ export const AskFirstRulesSchema = z.object({
   lockedElements: z.boolean(),
 });
 
-/** A run id: the edit's `jobId`. */
-const RunIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/);
+/** A run id: the edit's `jobId` (`refs/inspa/runs/<id>`). The one run id schema; the run record (`../run.ts`) uses it too. */
+export const RunIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/);
 
 /** The run record's `needsApproval` (core `NeedsApproval`), on the edit's `done` event and JSON answer. */
 export const NeedsApprovalSchema = z.object({

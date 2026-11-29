@@ -210,6 +210,13 @@ describe("the plan", () => {
     expect(proxy.checks.map((c) => c.id)).toEqual(["vite-app/render-diff"]);
     const lookup = ids(["packages/vite-plugin/src/overlay/runtime-source/react19/stack.ts"]);
     expect(lookup.cells.map((c) => c.id)).toEqual(proxy.cells.map((c) => c.id));
+    // The runtime source lives in @inspa/overlay since #140: its new path runs the same cells and checks.
+    const moved = ids(["packages/overlay/src/runtime-source/react19/stack.ts"]);
+    expect(moved.cells.map((c) => c.id)).toEqual(lookup.cells.map((c) => c.id));
+    expect(moved.checks.map((c) => c.id)).toEqual(lookup.checks.map((c) => c.id));
+    expect(affectedRules(["packages/overlay/src/runtime-source/react19/stack.ts"]).map((r) => r.name)).toEqual(["the runtime source lookup"]);
+    // The rest of the overlay is not the lookup.
+    expect(affectedRules(["packages/overlay/src/measure.ts"])).toEqual([]);
     const next = ids(["packages/next/src/index.ts"]);
     expect(next.cells.map((c) => c.id)).toEqual(["next-app/plugin/chromium", "next-app/zero-config/chromium"]);
     expect(next.checks.map((c) => c.id)).toEqual(["next-app/standalone"]);

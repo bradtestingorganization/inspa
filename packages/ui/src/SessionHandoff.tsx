@@ -51,7 +51,7 @@ import { DiffDialog } from "./DiffViewer.js";
 import { HandoffCheck } from "./HandoffCheck.js";
 import { elementChip, stepTitle } from "./History.js";
 import { handedOffInfo, SessionPrStatus, type PrStatusInfo } from "./PrStatusCard.js";
-import { leavingCopy, useDepthFlags } from "./modes/index.js"; // Simple's sheet says Make it real, with no paths (#136)
+import { leavingCopy, MadeReal, useDepthFlags, type LeavingOutcome } from "./modes/index.js"; // Simple's sheet says Make it real, with no paths (#136)
 
 export interface SessionHandoffSheetProps {
   session: SessionInfo;
@@ -163,6 +163,11 @@ function CompareHandoff({ result, link }: { result: SessionHandoffResponse; link
       )}
     </div>
   );
+}
+
+/** How a finished hand-off ended: a PR opened, the branch pushed with the PR one click away, or kept here. */
+function doneOutcome(result: SessionHandoffResponse): LeavingOutcome {
+  return compareLink(result) ? "pushed" : result.handoff.prUrl ? "pr" : "kept";
 }
 
 /** The drafts folder (#28): no file in it reaches the branch, except a ticked screen as its page file. */
@@ -315,7 +320,7 @@ export function SessionHandoffSheet({
         <div className="ip-compare-bar">
           <strong className="ip-compare-title" data-testid="handoff-title">
             {state.kind === "done"
-              ? copy.doneTitle(compareLink(state.result) ? "pushed" : state.result.handoff.prUrl ? "pr" : "kept")
+              ? copy.doneTitle(doneOutcome(state.result))
               : copy.title(ticked)}
             <span className="ip-sheet-session"> · {session.name}</span>
           </strong>
@@ -332,16 +337,19 @@ export function SessionHandoffSheet({
             {/* #1335, #1342: a handoff that opened its PR ends with one spark sweep and a sticker. */}
             {state.result.handoff.prUrl && (
               <span className="ip-sticker" data-testid="handoff-sticker">
-                Handed off
+                {copy.sticker}
               </span>
             )}
-            {compareLink(state.result) ? (
-              <CompareHandoff result={state.result} link={compareLink(state.result)!} />
-            ) : (
-              <HandoffSummary result={state.result} />
-            )}
-            {/* #1510: the PR this handoff opened, beneath the result (and #1454's buttons). Until the read answers, and without `gh`, it says "Handed off" with the link. */}
-            {readPrStatus && <SessionPrStatus key="after" load={readPrStatus} initial={handedOffInfo(state.result.handoff)} />}
+            {/* #136: Simple says what happens next in one plain sentence; this body goes under its Details. */}
+            <MadeReal outcome={doneOutcome(state.result)} href={state.result.handoff.prUrl ?? compareLink(state.result)?.compareUrl}>
+              {compareLink(state.result) ? (
+                <CompareHandoff result={state.result} link={compareLink(state.result)!} />
+              ) : (
+                <HandoffSummary result={state.result} />
+              )}
+              {/* #1510: the PR this handoff opened, beneath the result (and #1454's buttons). Until the read answers, and without `gh`, it says "Handed off" with the link. */}
+              {readPrStatus && <SessionPrStatus key="after" load={readPrStatus} initial={handedOffInfo(state.result.handoff)} />}
+            </MadeReal>
           </div>
         ) : (
           <>
@@ -372,7 +380,7 @@ export function SessionHandoffSheet({
                   <label key={s.n} className="ip-sheet-step" data-testid={`handoff-step-${s.n}`}>
                     <input type="checkbox" checked={!unticked.has(s.n)} onChange={() => toggle(s.n)} />
                     <span>
-                      <span className="ip-sheet-step-n">{s.n}.</span> {stepTitle(s)}
+                      <span className="ip-sheet-step-n">{s.n}.</span> {stepTitle(s, { filePaths })}
                       {chip && <code className="ip-chip ip-sheet-chip">{chip}</code>}
                     </span>
                   </label>

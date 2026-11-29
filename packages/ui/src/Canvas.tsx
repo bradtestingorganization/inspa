@@ -78,6 +78,7 @@ import { FlowReportSheet, type ReportChecks } from "./FlowReport.js"; // #1379
 import { CanvasFlows } from "./CanvasFlows.js";
 import { CanvasScreens, samePage } from "./CanvasScreens.js"; // #145: the screens layer
 import { useCanvasScreenSrcs } from "./canvasScreenSrcs.js"; // #233: the blast radius
+import { critCommandTitle, critScreensOf } from "./critDeckInputs.js"; // P1-6: crit deck
 import { SystemCanvas, type SystemRun, type SystemTokensApi } from "./SystemCanvas.js"; // the Design system page
 import { type CanvasPage, pageOf, type SystemTarget, targetDetail, targetLabel, withPage } from "./systemCanvasModel.js";
 import { type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
@@ -254,6 +255,11 @@ export interface CanvasProps {
   onPickOption?: (s: Screen, letter: string) => void;
   /** Drop a screen's options (none kept). */
   onDiscardOptions?: (s: Screen) => void;
+  /**
+   * Crit deck (P1-6): make a review deck of these screens, in this order (the selection in canvas order, or a flow in
+   * flow order); `title` names the deck (a flow's name). Omitted = no Crit deck on the canvas.
+   */
+  onCritDeck?: (screenIds: string[], title?: string) => void;
   /** The Options tab's View (#148): Phone draws the focused screen's option frames at the phone width. */
   optionsView?: OptionsView;
   /** Select this screen and bring it into view; a new object = a new request. */
@@ -379,7 +385,7 @@ export interface HostedFrame {
  * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
  * survives a trip to the editor.
  */
-export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, optionsView = "side", warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
+export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, onCritDeck, optionsView = "side", warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -1713,7 +1719,24 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const linkScreen = linkFrom ? doc.screens.find((s) => s.id === linkFrom) : undefined;
   const presentFlow = presenting ? flowsOf(doc).find((f) => f.id === presenting.flow) : undefined;
   const pinTarget = hostId ?? (sel.length === 1 && doc.screens.some((s) => s.id === sel[0]) ? sel[0]! : null);
+  // P1-6: a crit deck of the selected screens (canvas order); from a screen's ⋯ menu, the selection when it is in it.
+  const selScreens = critScreensOf(doc, sel);
+  const critDeck = (ids: string[], title?: string) => {
+    if (!onCritDeck || !ids.length) return;
+    setPalette(false);
+    onCritDeck(ids, title);
+  };
+  const critFromMenu = (id: string) => critDeck(sel.includes(id) && selScreens.length > 1 ? selScreens.map((s) => s.id) : [id]);
   const paletteCommands: Command[] = [
+    ...(onCritDeck && selScreens.length
+      ? [{ id: "crit-deck", title: critCommandTitle(selScreens.length), group: "Canvas", keywords: "crit review deck feedback comments share present slides", run: () => critDeck(selScreens.map((s) => s.id)) }]
+      : []),
+    // With nothing selected: one per flow, its screens in flow order.
+    ...(onCritDeck && !sel.length
+      ? flowsOf(doc)
+          .filter((f) => flowScreens(doc, f).length)
+          .map((f) => ({ id: `crit-deck-${f.id}`, title: `Make a crit deck from ${f.name}`, group: "Flows", keywords: "crit review deck feedback comments share flow", run: () => critDeck(flowScreens(doc, f).map((s) => s.id), f.name) }))
+      : []),
     ...flowsOf(doc).map((f) => ({
       id: `present-${f.id}`,
       title: `Present flow… ${f.name}`,
@@ -2370,6 +2393,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
                     setLinkFrom={setLinkFrom}
                     setStates={setStates}
                     onPinState={startPin}
+                    {...(onCritDeck ? { onCritDeck: critFromMenu } : {})}
                     toggleSettings={toggleSettings}
                     deleteScreen={deleteScreen}
                     setFocusing={setFocusing}

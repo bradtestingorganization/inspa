@@ -1,0 +1,717 @@
+/**
+ * The run scheduler (#13, docs/architecture.md › Agents: runs, leases and lanes; master doc › AG-Runtime): several
+ * agent runs per project at once, each inside a write lease, each landing on the session as a commit.
+ *
+ * Life of a run here: **submit** (`queued`) → **lease** (its scope's files are free and fewer than `maxRuns` runs are
+ * going: it starts; otherwise it stays `queued`, and a queued run also holds back later queued runs that overlap it,
+ * so overlapping runs go in the order they were asked) → **work** (`running`: the caller's `work` drives the agent,
+ * which writes the run's files in place; `ctx.commit()` records a step) → **commit** (each step a commit on
+ * `refs/inspa/runs/<id>`, from the session checkpoint the run started on: that base's tree with the run's leased
+ * files as they are on disk) → **land** (`landing`, one run at a time: fast-forward the session to the run's head
+ * when the session has not moved since the run's base, else a three-way merge ({@link threeWay}: `git merge-tree`, or `read-tree -m` on older git); a conflict
+ * leaves the session as it was and the run `conflict`) → `landed`, the lease released and the next queued run
+ * started.
+ *
+ * States: `queued` waits for a lease or a slot; `waiting` is kept for a run waiting on a person (approval, a
+ * question) and is not set here yet; `failed` is a run whose work threw or whose lease expired (no heartbeat for
+ * `leaseTtlMs`); `stopped` was stopped. Commits a run made stay on its ref whatever its end.
+ *
+ * Heartbeats: a run in this process (`heartbeat: "auto"`, the default) is alive while the scheduler drives it (its
+ * `work`, then its last commit), and its lease is renewed on every sweep; a run driven from elsewhere (`"manual"`: an MCP agent's `claim_scope`) renews
+ * only through `ctx.heartbeat()`. Once a run has ended, its `ctx.commit()` refuses, so a run that wakes up after its
+ * lease expired can neither commit nor land.
+ *
+ * The queue (#14, master doc › AG-Features › Many prompts): {@link RunScheduler.enqueue} asks one prompt over many
+ * targets, one run per target; {@link RunScheduler.reorder} moves queued runs ahead of others (running and ended runs
+ * keep their place); {@link RunScheduler.subscribeQueue} hears the queued ids after every change of the queue.
+ *
+ * Budgets (#14, master doc › AG-Features › Staying in control › Budgets per run): a run's `budget` is a ceiling on its
+ * tokens (`inputTokens + outputTokens`) and dollars (`costUsd`, only when the provider reports it). The usage a step
+ * records (`ctx.commit(summary, usage)`, that step's share) adds up on `usage`; `work`'s own `usage`, when it hands one
+ * back, is the run's total. Once the usage reaches the ceiling the run is `stopped` with `stopReason: "budget"`: its
+ * steps stay on its ref and it does not land, also when only its final usage crossed the ceiling.
+ *
+ * Not here yet (the rest of #13, #14 and their follow-ups): `runEdit` and the local API going through this scheduler
+ * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, lanes, the
+ * per-session ceiling.
+ * Core can't import `@inspa/protocol` yet, so {@link RunRecord} mirrors its `RunRecordSchema` by hand.
+ */
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { NeedsApproval } from "../edit/events.js";
+import { repoPaths } from "../edit/git.js";
+import { RUN_REF_PREFIX } from "../edit/held-runs.js";
+import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
+import { ACTIVE_RUN_STATES, type RunState } from "./follow-up.js";
+import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "./leases.js";
+import type { AgentUsage, DrawnMark, MentionRefs } from "./types.js";
+
+export type { RunState } from "./follow-up.js";
+
+/** Runs at once on the main tree (master doc › AG-Runtime › Lease rules › Limits). */
+export const DEFAULT_MAX_RUNS = 3;
+
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+const IDENTITY = { GIT_AUTHOR_NAME: "Inspa", GIT_AUTHOR_EMAIL: "inspa@localhost", GIT_COMMITTER_NAME: "Inspa", GIT_COMMITTER_EMAIL: "inspa@localhost" };
+/** How many times landing builds again when the session moved while it merged. */
+const LAND_ATTEMPTS = 5;
+
+/** Who asked for a run and what ran it (`RunAuthorSchema`). */
+export interface RunAuthor {
+  person?: string;
+  agent: string;
+  model?: string;
+}
+
+/** The run record (`@inspa/protocol` `RunRecordSchema`), plus what the scheduler adds below `parentRunId`. */
+export interface RunRecord {
+  id: string;
+  sessionId?: string;
+  author: RunAuthor;
+  prompt: string;
+  /** The elements asked about, `file:line[:col]`. */
+  targets: string[];
+  marks: DrawnMark[];
+  mentions?: MentionRefs;
+  /** `files` is what the run holds a write lease on, root-relative. */
+  scope: { files: string[]; elements: string[] };
+  /** `main` (the one working tree); worktree lanes come later. */
+  lane: string;
+  /** The session checkpoint it started from; absent while queued. */
+  base?: string;
+  /** The tip of `refs/inspa/runs/<id>`; absent until its first step. */
+  head?: string;
+  state: RunState;
+  budget?: { tokens?: number; usd?: number };
+  usage?: AgentUsage;
+  needsApproval?: NeedsApproval;
+  parentRunId?: string;
+  /** Scheduler only (not in the protocol record yet): files it only reads (shared lease). */
+  reads?: string[];
+  /** Scheduler only: once `landed`, the session step it became and how. Absent for a run that changed nothing. */
+  landed?: { step: number; sha: string; how: "fast-forward" | "merge" };
+  /** Scheduler only: for `conflict`, the files both the session and the run changed. */
+  conflict?: { files: string[] };
+  /** Scheduler only: why it `failed` or was `stopped`. */
+  error?: string;
+  /** Why it was `stopped`: `budget` when it reached its ceiling; absent when a person (or the scheduler closing) stopped it. */
+  stopReason?: "budget";
+  /** Scheduler only: ISO times. */
+  queuedAt: string;
+  startedAt?: string;
+  endedAt?: string;
+}
+
+/** What the run's `work` gets. */
+export interface RunContext {
+  readonly id: string;
+  /** Absolute project root: the run writes its files here, in place. */
+  readonly root: string;
+  /** The session checkpoint the run started from. */
+  readonly base: string;
+  /** Aborted when the run is stopped or its lease expires. */
+  readonly signal: AbortSignal;
+  /** The run is alive: renew its lease. Also call it on every agent event. */
+  heartbeat(): void;
+  /**
+   * Record a step: a commit on `refs/inspa/runs/<id>` of the run's files as they are on disk. Undefined when they are
+   * as the last step (or the base) left them. Throws once the run has ended. `usage` is what this step cost: it adds
+   * up on the run's `usage`, and a run that reaches its budget stops there (its steps kept).
+   */
+  commit(summary?: string, usage?: AgentUsage): Promise<string | undefined>;
+  /** The run's record as it is now. */
+  record(): RunRecord;
+}
+
+/** What `work` may hand back: the step's summary and cost, and anything else the session step should record. */
+export interface RunWorkResult {
+  summary?: string;
+  usage?: AgentUsage;
+  step?: Partial<CheckpointInput>;
+}
+
+export type RunWork = (ctx: RunContext) => Promise<RunWorkResult | void>;
+
+export interface RunRequest {
+  /** Default: a random UUID. Must match `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`. */
+  id?: string;
+  author: RunAuthor;
+  prompt: string;
+  targets?: string[];
+  marks?: DrawnMark[];
+  mentions?: MentionRefs;
+  /** The files the run writes (its write lease) and the elements asked about. */
+  scope: { files: string[]; elements?: string[] };
+  /** Files it only reads: shared with other readers, held back from writers. */
+  reads?: string[];
+  budget?: RunRecord["budget"];
+  parentRunId?: string;
+  /** `auto` (default): alive while the scheduler drives it. `manual`: alive only through `ctx.heartbeat()` and its commits. */
+  heartbeat?: "auto" | "manual";
+  work: RunWork;
+}
+
+/** One target of {@link RunScheduler.enqueue}: the element asked about and the files its run writes. */
+export interface RunTarget {
+  id?: string;
+  /** The element asked about, `file:line[:col]`. */
+  target: string;
+  scope: RunRequest["scope"];
+  reads?: string[];
+  work: RunWork;
+}
+
+/** {@link RunScheduler.enqueue}: one prompt (and author, marks, budget) over many targets. */
+export type RunEnqueueRequest = Omit<RunRequest, "id" | "targets" | "scope" | "reads" | "work"> & { targets: RunTarget[] };
+
+export interface RunHandle {
+  readonly id: string;
+  record(): RunRecord;
+  /** Resolves with the record once the run has ended (`landed`, `conflict`, `failed` or `stopped`). Never rejects. */
+  readonly done: Promise<RunRecord>;
+  stop(reason?: string): void;
+}
+
+export interface RunSchedulerOptions {
+  /** Project root (inside a git work tree). */
+  root: string;
+  /** The session runs start on and land on. */
+  session: () => Session | Promise<Session>;
+  /** Runs going at once (running or landing). Default 3. */
+  maxRuns?: number;
+  /** Lease lifetime without a heartbeat. Default 30 s. */
+  leaseTtlMs?: number;
+  /** How often expired leases are swept. Default a third of the lease lifetime, at most 1 s. */
+  sweepMs?: number;
+  /** The clock (epoch ms). */
+  now?: () => number;
+  isDesignSystemFile?: (file: string) => boolean;
+  /** Every change of a run's record. */
+  onChange?: (run: RunRecord) => void;
+}
+
+const ENDED: readonly RunState[] = ["landed", "conflict", "failed", "stopped"];
+
+interface Entry {
+  run: RunRecord;
+  req: RunRequest;
+  scope: LeaseScope;
+  controller: AbortController;
+  /** Ended (or ending): nothing may commit or land any more. */
+  over: boolean;
+  steps: number;
+  resolve: (r: RunRecord) => void;
+  done: Promise<RunRecord>;
+}
+
+class RunEnded extends Error {
+  constructor(readonly state: RunState) {
+    super(`The run has ended (${state}).`);
+    this.name = "RunEnded";
+  }
+}
+
+function git(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: string; ok?: number[] } = {}): Promise<{ code: number; out: string; err: string }> {
+  return new Promise((done, fail) => {
+    const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", ...args], {
+      cwd,
+      env: { ...process.env, ...opts.env },
+      stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout?.on("data", (d: Buffer) => out.push(d));
+    child.stderr?.on("data", (d: Buffer) => err.push(d));
+    child.on("error", (e) => fail(new Error(`Could not run git: ${e.message}`)));
+    child.on("close", (code) => {
+      const res = { code: code ?? -1, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString().trim() };
+      if ((opts.ok ?? [0]).includes(res.code)) done(res);
+      else fail(new Error(`git ${args[0]} failed: ${res.err}`));
+    });
+    if (opts.input !== undefined && child.stdin) {
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(opts.input);
+    }
+  });
+}
+
+const text = async (cwd: string, args: string[], opts?: Parameters<typeof git>[2]) => (await git(cwd, args, opts)).out.trim();
+
+/** The ref a run's steps are committed on. */
+export function runRef(id: string): string {
+  if (!ID_RE.test(id)) throw new Error(`Not a run id: ${JSON.stringify(id)}`);
+  return `${RUN_REF_PREFIX}${id}`;
+}
+
+export class RunScheduler {
+  readonly root: string;
+  readonly maxRuns: number;
+  private readonly leases: LeaseTable;
+  private readonly entries = new Map<string, Entry>();
+  private readonly order: string[] = [];
+  private readonly listeners = new Set<(run: RunRecord) => void>();
+  private readonly queueListeners = new Set<(queued: string[]) => void>();
+  private lastQueue = "";
+  private readonly sweeper: ReturnType<typeof setInterval>;
+  private landing: Promise<unknown> = Promise.resolve();
+  private closed = false;
+
+  constructor(private readonly opts: RunSchedulerOptions) {
+    this.root = resolve(opts.root);
+    this.maxRuns = Math.max(1, Math.floor(opts.maxRuns ?? DEFAULT_MAX_RUNS));
+    this.leases = new LeaseTable({ ttlMs: opts.leaseTtlMs, now: opts.now, isDesignSystemFile: opts.isDesignSystemFile });
+    if (opts.onChange) this.listeners.add(opts.onChange);
+    const every = opts.sweepMs ?? Math.min(1000, Math.max(10, Math.floor(this.leases.ttlMs / 3)));
+    this.sweeper = setInterval(() => this.sweep(), every);
+    this.sweeper.unref?.();
+  }
+
+  /** Ask for a run. It starts at once when its files are free and a slot is open, else it queues. */
+  submit(req: RunRequest): RunHandle {
+    if (this.closed) throw new Error("The run scheduler is closed.");
+    const id = req.id ?? randomUUID();
+    runRef(id);
+    if (this.entries.has(id)) throw new Error(`A run ${id} already exists.`);
+    const files = [...new Set(req.scope.files.map(leaseKey))].sort();
+    if (!files.length) throw new Error("A run needs at least one file in its scope.");
+    const reads = [...new Set((req.reads ?? []).map(leaseKey))].filter((f) => !files.includes(f)).sort();
+    const run: RunRecord = {
+      id,
+      author: { ...req.author },
+      prompt: req.prompt,
+      targets: [...(req.targets ?? [])],
+      marks: [...(req.marks ?? [])],
+      ...(req.mentions ? { mentions: req.mentions } : {}),
+      scope: { files, elements: [...(req.scope.elements ?? [])] },
+      lane: "main",
+      state: "queued",
+      ...(req.budget ? { budget: { ...req.budget } } : {}),
+      ...(req.parentRunId ? { parentRunId: req.parentRunId } : {}),
+      ...(reads.length ? { reads } : {}),
+      queuedAt: new Date().toISOString(),
+    };
+    let resolveDone!: (r: RunRecord) => void;
+    const done = new Promise<RunRecord>((r) => (resolveDone = r));
+    const entry: Entry = { run, req, scope: { write: files, read: reads }, controller: new AbortController(), over: false, steps: 0, resolve: resolveDone, done };
+    this.entries.set(id, entry);
+    this.order.push(id);
+    this.changed(entry);
+    this.pump();
+    return { id, record: () => this.snapshot(entry), done, stop: (reason) => this.stop(id, reason) };
+  }
+
+  /**
+   * One prompt over many targets: one run per target, asked in the order given, each with its own scope and work.
+   * Every target is checked before any run is asked, so a bad one asks none.
+   */
+  enqueue(req: RunEnqueueRequest): RunHandle[] {
+    const { targets, ...shared } = req;
+    if (this.closed) throw new Error("The run scheduler is closed.");
+    if (!targets.length) throw new Error("Enqueue needs at least one target.");
+    const ids = new Set<string>();
+    for (const t of targets) {
+      if (!t.scope.files.length) throw new Error(`The run for ${t.target} needs at least one file in its scope.`);
+      if (t.id === undefined) continue;
+      runRef(t.id);
+      if (this.entries.has(t.id) || ids.has(t.id)) throw new Error(`A run ${t.id} already exists.`);
+      ids.add(t.id);
+    }
+    return targets.map((t) =>
+      this.submit({ ...shared, ...(t.id ? { id: t.id } : {}), targets: [t.target], scope: t.scope, ...(t.reads ? { reads: t.reads } : {}), work: t.work }),
+    );
+  }
+
+  /** The queued runs' ids, in the order they will start. */
+  queued(): string[] {
+    return this.order.filter((id) => {
+      const e = this.entries.get(id)!;
+      return !e.over && e.run.state === "queued";
+    });
+  }
+
+  /**
+   * Put queued runs in a new order: `ids` (queued runs only) go first, in that order, then the other queued runs as
+   * they were. Running and ended runs keep their place. False, and nothing moves, when an id is not a queued run.
+   */
+  reorder(ids: string[]): boolean {
+    const queued = this.queued();
+    if (new Set(ids).size !== ids.length || ids.some((id) => !queued.includes(id))) return false;
+    const next = [...ids, ...queued.filter((id) => !ids.includes(id))];
+    let i = 0;
+    for (let k = 0; k < this.order.length; k++) if (queued.includes(this.order[k]!)) this.order[k] = next[i++]!;
+    this.queueChanged();
+    this.pump();
+    return true;
+  }
+
+  /** Listen to the queue: the queued ids in order, after every change of it. Returns the unsubscribe. */
+  subscribeQueue(fn: (queued: string[]) => void): () => void {
+    this.queueListeners.add(fn);
+    return () => this.queueListeners.delete(fn);
+  }
+
+  get(id: string): RunRecord | undefined {
+    const e = this.entries.get(id);
+    return e && this.snapshot(e);
+  }
+
+  /** Every run, in the order they were asked. */
+  list(): RunRecord[] {
+    return this.order.map((id) => this.snapshot(this.entries.get(id)!));
+  }
+
+  /** The leases held now. */
+  heldLeases(): Lease[] {
+    return this.leases.list();
+  }
+
+  /** Listen to every change of a run's record. Returns the unsubscribe. */
+  subscribe(fn: (run: RunRecord) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Heartbeat from outside `work` (an MCP agent's `report_progress`). False when the run holds no lease. */
+  heartbeat(id: string): boolean {
+    const e = this.entries.get(id);
+    return !!e && !e.over && this.leases.renew(id);
+  }
+
+  /** Stop a run: a queued one never starts; a going one is aborted. Its commits stay on its ref. */
+  stop(id: string, reason = "Stopped"): boolean {
+    const e = this.entries.get(id);
+    if (!e || e.over || e.run.state === "landing") return false;
+    this.end(e, "stopped", { error: reason });
+    return true;
+  }
+
+  /** Stop all: every queued and going run (runs landing finish landing). The ids it stopped. */
+  stopAll(reason = "Stopped"): string[] {
+    return [...this.order].filter((id) => this.stop(id, reason));
+  }
+
+  /** Cancel a run (`runs.cancel`): the same as {@link stop}, with its own reason. */
+  cancel(id: string): boolean {
+    return this.stop(id, "Cancelled");
+  }
+
+  /** Stop every run and the lease sweep. */
+  close(): void {
+    this.closed = true;
+    clearInterval(this.sweeper);
+    this.stopAll("The run scheduler closed.");
+  }
+
+  private snapshot(e: Entry): RunRecord {
+    return structuredClone(e.run);
+  }
+
+  private changed(e: Entry): void {
+    const snap = this.snapshot(e);
+    for (const fn of this.listeners) {
+      try {
+        fn(snap);
+      } catch {
+        // A listener never breaks the scheduler.
+      }
+    }
+    this.queueChanged();
+  }
+
+  /** Tell queue listeners when the queued ids (or their order) changed. */
+  private queueChanged(): void {
+    const queued = this.queued();
+    const key = queued.join(",");
+    if (key === this.lastQueue) return;
+    this.lastQueue = key;
+    for (const fn of this.queueListeners) {
+      try {
+        fn([...queued]);
+      } catch {
+        // A listener never breaks the scheduler.
+      }
+    }
+  }
+
+  /** Why the run's usage reached its ceiling, if it did. */
+  private overBudget(run: RunRecord): string | undefined {
+    const { budget, usage } = run;
+    if (!budget || !usage) return undefined;
+    const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+    if (budget.tokens !== undefined && tokens >= budget.tokens) return `It reached its budget of ${budget.tokens} tokens (${tokens} used).`;
+    if (budget.usd !== undefined && usage.costUsd !== undefined && usage.costUsd >= budget.usd)
+      return `It reached its budget of $${budget.usd} ($${usage.costUsd.toFixed(4)} used).`;
+    return undefined;
+  }
+
+  /** Stop the run at its ceiling, its steps kept on its ref. True when it stopped. */
+  private stopAtBudget(e: Entry): boolean {
+    const why = this.overBudget(e.run);
+    if (!why || e.over) return false;
+    this.end(e, "stopped", { error: why, stopReason: "budget" });
+    return true;
+  }
+
+  private going(): number {
+    let n = 0;
+    for (const e of this.entries.values()) if (!e.over && e.run.state !== "queued" && ACTIVE_RUN_STATES.includes(e.run.state)) n++;
+    return n;
+  }
+
+  /** Start every queued run that can start, oldest first. */
+  private pump(): void {
+    if (this.closed) return;
+    const ahead: LeaseScope[] = [];
+    for (const id of this.order) {
+      const e = this.entries.get(id)!;
+      if (e.over || e.run.state !== "queued") continue;
+      const blockedByQueue = ahead.some((s) => this.leases.overlaps(s, e.scope));
+      if (!blockedByQueue && this.going() < this.maxRuns && this.leases.acquire(id, e.scope).ok) {
+        e.run.state = "running";
+        e.run.startedAt = new Date().toISOString();
+        this.changed(e);
+        void this.drive(e);
+      } else ahead.push(e.scope);
+    }
+  }
+
+  /** Expired leases end their runs as failed; runs in this process that are still working renew theirs. */
+  private sweep(): void {
+    for (const e of this.entries.values()) {
+      if (e.over) continue;
+      // An in-process run is alive while the scheduler drives it (its work, then its last commit and its landing).
+      if (e.run.state === "landing" || (e.run.state === "running" && (e.req.heartbeat ?? "auto") === "auto")) this.leases.renew(e.run.id);
+    }
+    for (const id of this.leases.expired()) {
+      const e = this.entries.get(id);
+      if (!e || e.over) {
+        this.leases.release(id);
+        continue;
+      }
+      this.end(e, "failed", { error: `Its lease expired: no heartbeat for ${Math.round(this.leases.ttlMs / 1000)} s.` });
+    }
+  }
+
+  /** End a run: its state, its lease released, its work aborted, the next queued run started. */
+  private end(e: Entry, state: RunState, extra: Partial<RunRecord> = {}): void {
+    if (e.over) return;
+    e.over = true;
+    Object.assign(e.run, extra, { state, endedAt: new Date().toISOString() });
+    this.leases.release(e.run.id);
+    if (!e.controller.signal.aborted) e.controller.abort(new RunEnded(state));
+    this.changed(e);
+    e.resolve(this.snapshot(e));
+    this.pump();
+  }
+
+  private async drive(e: Entry): Promise<void> {
+    const { run } = e;
+    try {
+      const s = await this.opts.session();
+      if (e.over) return;
+      run.sessionId = s.id;
+      const cur = s.checkpoints[s.cur];
+      if (!cur) throw new Error("The session has no current checkpoint.");
+      run.base = cur.sha;
+      this.leases.renew(run.id);
+      this.changed(e);
+
+      const ctx: RunContext = {
+        id: run.id,
+        root: this.root,
+        base: cur.sha,
+        signal: e.controller.signal,
+        heartbeat: () => void this.heartbeat(run.id),
+        commit: async (summary, usage) => {
+          const sha = await this.commitStep(e, summary);
+          if (usage) {
+            run.usage = addUsage(run.usage, usage);
+            this.changed(e);
+            this.stopAtBudget(e);
+          }
+          return sha;
+        },
+        record: () => this.snapshot(e),
+      };
+      const result = await raceAbort(e.req.work(ctx), e.controller.signal);
+      if (e.over) return;
+      if (result?.usage) run.usage = result.usage;
+      await this.commitStep(e, result?.summary);
+      if (e.over || this.stopAtBudget(e)) return;
+      run.state = "landing";
+      this.leases.renew(run.id);
+      this.changed(e);
+      await this.serialLand(e, result ?? {});
+    } catch (err) {
+      if (e.over) return;
+      this.end(e, "failed", { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /** A step on the run's ref: the parent's tree with the run's files as they are on disk. */
+  private async commitStep(e: Entry, summary?: string): Promise<string | undefined> {
+    if (e.over) throw new RunEnded(e.run.state);
+    const { run } = e;
+    if (!run.base) throw new Error("The run has not started.");
+    this.heartbeat(run.id); // committing is a sign of life: the git work below must not outlast the lease
+    const parent = run.head ?? run.base;
+    const { top, prefix } = await repoPaths(this.root);
+    const dir = await mkdtemp(join(tmpdir(), "inspa-run-"));
+    const env = { GIT_INDEX_FILE: join(dir, "index") };
+    let tree: string;
+    try {
+      await git(top, ["read-tree", parent], { env });
+      // `--add --remove`: new files join, files the run deleted leave; git-ignored files are taken too (drafts).
+      const paths = run.scope.files.map((f) => prefix + f);
+      await git(top, ["update-index", "--add", "--remove", "-z", "--stdin"], { env, input: paths.join("\0") + "\0" });
+      tree = await text(top, ["write-tree"], { env });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    if (e.over) throw new RunEnded(e.run.state);
+    if (tree === (await text(top, ["rev-parse", `${parent}^{tree}`]))) return undefined;
+    const n = e.steps + 1;
+    const message = `inspa run ${run.id}: step ${n}${summary ? ` - ${summary.split("\n")[0]!.slice(0, 200)}` : ""}\n`;
+    const sha = await text(top, ["commit-tree", tree, "-p", parent], { env: IDENTITY, input: message });
+    if (e.over) throw new RunEnded(e.run.state);
+    // Compare-and-swap: only the run moves its ref, one step at a time.
+    await git(top, run.head ? ["update-ref", runRef(run.id), sha, run.head] : ["update-ref", runRef(run.id), sha, ""]);
+    e.steps = n;
+    run.head = sha;
+    this.heartbeat(run.id);
+    this.changed(e);
+    return sha;
+  }
+
+  /** One landing at a time, across runs. */
+  private serialLand(e: Entry, result: RunWorkResult): Promise<void> {
+    const next = this.landing.then(() => this.land(e, result));
+    this.landing = next.catch(() => undefined);
+    return next;
+  }
+
+  private async land(e: Entry, result: RunWorkResult): Promise<void> {
+    const { run } = e;
+    if (e.over) return;
+    if (!run.head) {
+      this.end(e, "landed"); // nothing changed: nothing to land
+      return;
+    }
+    const s = await this.opts.session();
+    if (s.id !== run.sessionId) throw new Error(`The session changed while the run went (${run.sessionId} → ${s.id}); its steps are on ${runRef(run.id)}.`);
+    const { top, prefix } = await repoPaths(this.root);
+    const step: CheckpointInput = {
+      kind: "prompt",
+      prompt: run.prompt,
+      author: { ...run.author },
+      ...(run.targets[0] ? { src: run.targets[0] } : {}),
+      ...(result.summary ? { summary: result.summary } : {}),
+      ...(run.usage ? { usage: run.usage } : {}),
+      ...result.step,
+    };
+    for (let attempt = 0; attempt < LAND_ATTEMPTS; attempt++) {
+      const tip = s.checkpoints[s.cur]!.sha;
+      let sha: string;
+      let how: "fast-forward" | "merge";
+      if (tip === run.base) {
+        sha = run.head;
+        how = "fast-forward";
+      } else {
+        const m = await threeWay(top, run.base!, tip, run.head);
+        if ("conflict" in m) {
+          const files = [...new Set(m.conflict)].map((p) => (p.startsWith(prefix) ? p.slice(prefix.length) : p)).sort();
+          this.end(e, "conflict", { conflict: { files } });
+          return;
+        }
+        sha = await text(top, ["commit-tree", m.tree, "-p", tip, "-p", run.head], { env: IDENTITY, input: `inspa run ${run.id}: land\n` });
+        how = "merge";
+      }
+      if (e.over) return;
+      try {
+        await recordCheckpoint(s, step, sha, tip);
+      } catch (err) {
+        if (err instanceof SessionMovedError) continue;
+        throw err;
+      }
+      this.end(e, "landed", { landed: { step: s.cur, sha: s.checkpoints[s.cur]!.sha, how } });
+      return;
+    }
+    throw new Error(`The session kept moving while the run landed; its steps are on ${runRef(run.id)}.`);
+  }
+}
+
+/**
+ * The three-way merge of `ours` and `theirs` from `base`: a tree, or the repo paths that conflict. It works on every
+ * git the product supports (`MIN_GIT_VERSION` in packages/cli/src/launcher/git-preflight.ts, 2.23):
+ * - When `base` is an ancestor of `ours`, `git merge-tree --write-tree` (git 2.38) without `--merge-base` (git 2.40,
+ *   newer than stock macOS git 2.39.5): `theirs` is the run's commits on `base`, so git finds `base` as the merge base.
+ * - Otherwise (the session was undone behind the run's base), or on a git older than 2.38 (merge-tree exits 129 on
+ *   `--write-tree`), a tree-level merge with `read-tree -m` into a temporary index from the explicit `base`. Leases
+ *   keep two runs off the same file, so a tree-level merge is enough for runs; a file both sides changed differently
+ *   (a hand edit under a run's lease) is a conflict there, where merge-tree would try a content merge.
+ */
+async function threeWay(top: string, base: string, ours: string, theirs: string): Promise<{ tree: string } | { conflict: string[] }> {
+  const ancestor = await git(top, ["merge-base", "--is-ancestor", base, ours], { ok: [0, 1] });
+  if (ancestor.code === 0) {
+    const r = await git(top, ["merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs], { ok: [0, 1, 129] });
+    if (r.code !== 129) {
+      const [tree = "", ...rest] = r.out.split("\n");
+      if (r.code === 1) return { conflict: rest.map((l) => l.trim()).filter(Boolean) };
+      return { tree: tree.trim() };
+    }
+  }
+  const dir = await mkdtemp(join(tmpdir(), "inspa-land-"));
+  const env = { GIT_INDEX_FILE: join(dir, "index") };
+  try {
+    await git(top, ["read-tree", "-i", "-m", "--aggressive", base, ours, theirs], { env });
+    const unmerged = await git(top, ["ls-files", "-u", "-z"], { env });
+    // `<mode> <sha> <stage>\t<path>`, one per stage of each unmerged path.
+    const conflict = unmerged.out.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1));
+    if (conflict.length) return { conflict };
+    return { tree: await text(top, ["write-tree"], { env }) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** `p`, or a rejection as soon as `signal` aborts (the work may never settle: a hung agent). */
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((ok, fail) => {
+    const onAbort = () => fail(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        ok(v);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        fail(err);
+      },
+    );
+  });
+}
+
+/** Two usages summed (the provider `a+b` when they differ). */
+function addUsage(a: AgentUsage | undefined, b: AgentUsage): AgentUsage {
+  if (!a) return { ...b };
+  const sum = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
+  const out: AgentUsage = { provider: a.provider === b.provider ? a.provider : `${a.provider}+${b.provider}` };
+  if (a.model !== undefined && a.model === b.model) out.model = a.model;
+  const input = sum(a.inputTokens, b.inputTokens);
+  const output = sum(a.outputTokens, b.outputTokens);
+  const cost = sum(a.costUsd, b.costUsd);
+  if (input !== undefined) out.inputTokens = input;
+  if (output !== undefined) out.outputTokens = output;
+  if (cost !== undefined) out.costUsd = cost;
+  return out;
+}
+
+export function isRunEnded(state: RunState): boolean {
+  return ENDED.includes(state);
+}

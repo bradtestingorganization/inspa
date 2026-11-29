@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { affectedScreens, blastLabel, blastTarget, parseSrcLocation, rendersTarget } from "./blastRadius.js";
+import { affectedScreens, blastLabel, blastTarget, parseSrcLocation, planTargets, rendersTarget, usedOn, usedOnTarget } from "./blastRadius.js";
 import type { EditSelection } from "./protocol.js";
 
 const PILL = "src/components/StatusPill.tsx";
@@ -45,6 +45,30 @@ describe("affectedScreens", () => {
   });
 });
 
+describe("a plan's files (Plan first, #233 part 2)", () => {
+  const TABLE = "src/billing/InvoiceTable.tsx";
+
+  it("a shared file plus a page-only one: the screens of either, once each, in the canvas's order", () => {
+    expect(affectedScreens(screens, srcs, planTargets([TABLE, PILL]), "s1").map((s) => s.id)).toEqual(["s1", "s3", "s4"]);
+    expect(affectedScreens(screens, srcs, planTargets([PILL, "src/layout/PageHeader.tsx"]), "s1").map((s) => s.id)).toEqual(["s1", "s2", "s3", "s4"]);
+  });
+
+  it("only a page-only file, an unknown file or no files: empty", () => {
+    expect(affectedScreens(screens, srcs, planTargets([TABLE]), "s1")).toEqual([]);
+    expect(affectedScreens(screens, srcs, planTargets(["src/Nope.tsx"]), "s1")).toEqual([]);
+    expect(affectedScreens(screens, srcs, planTargets([]), "s1")).toEqual([]);
+    expect(affectedScreens(screens, srcs, [], "s1")).toEqual([]);
+  });
+
+  it("takes each file whole, as the overlay stamps it, once", () => {
+    expect(planTargets([PILL, `./${PILL}`, `${PILL}:16:10`, " src\\layout\\PageHeader.tsx ", "", "  "])).toEqual([
+      { file: PILL },
+      { file: "src/layout/PageHeader.tsx" },
+    ]);
+    expect(planTargets(undefined)).toEqual([]);
+  });
+});
+
 describe("blastTarget", () => {
   it("Applies to: Component writes the component's file", () => {
     expect(blastTarget(sel({ usage: "src/billing/InvoiceTable.tsx:32:15", scope: "component" }))).toEqual({ file: PILL });
@@ -65,6 +89,45 @@ describe("blastTarget", () => {
     expect(blastTarget(null)).toBeNull();
     expect(blastTarget({ ...sel({}), also: [{ src: "src/App.tsx:3:5" }] })).toBeNull();
     expect(blastTarget(sel({ src: "nowhere" }))).toBeNull();
+  });
+});
+
+describe("Used on (#233 part 3; E09 IN-11)", () => {
+  const TABLE = "src/billing/InvoiceTable.tsx";
+  const ids = (on: { screens: { id: string }[] }) => on.screens.map((s) => s.id);
+
+  it("the component's file at either Applies to; a plain element's own file; none for a multi-selection", () => {
+    expect(usedOnTarget(sel({ usage: `${TABLE}:32:15`, scope: "component" }))).toEqual({ file: PILL });
+    expect(usedOnTarget(sel({ src: `${TABLE}:32:15`, usage: `${TABLE}:32:15`, scope: "instance", definition: `${PILL}:16:10` }))).toEqual({ file: PILL });
+    expect(usedOnTarget(sel({ src: "src/layout/PageHeader.tsx:13:9" }))).toEqual({ file: "src/layout/PageHeader.tsx" });
+    expect(usedOnTarget({ ...sel({}), also: [{ src: "src/App.tsx:3:5" }] })).toBeNull();
+    expect(usedOnTarget(sel({ src: "nowhere" }))).toBeNull();
+    expect(usedOnTarget(null)).toBeNull();
+  });
+
+  it("a component on 3 of 5 screens at Component scope: those 3, every one changed", () => {
+    const on = usedOn(screens, srcs, { file: PILL }, { file: PILL }, "s1");
+    expect(ids(on)).toEqual(["s1", "s3", "s4"]);
+    expect(on.changes).toEqual(["s1", "s3", "s4"]);
+  });
+
+  it("the same component at This instance: still on those 3, the screen being edited and those rendering the call site change, listed first", () => {
+    const on = usedOn(screens, srcs, { file: PILL }, { file: TABLE, line: 32 }, "s4");
+    expect(ids(on)).toEqual(["s1", "s4", "s3"]);
+    expect(on.changes).toEqual(["s1", "s4"]);
+    // s1 renders the call site's line as a src too, s4 is being edited; s3 only renders the component.
+    expect(usedOn(screens, srcs, { file: PILL }, { file: TABLE, line: 99 }, "s4").changes).toEqual(["s4"]);
+  });
+
+  it("the screen being edited counts even before its own frame reports its page", () => {
+    const on = usedOn(screens, { s3: srcs.s3! }, { file: PILL }, { file: PILL }, "s1");
+    expect(ids(on)).toEqual(["s1", "s3"]);
+  });
+
+  it("a component only on the current screen, an unknown file or no selection: empty", () => {
+    expect(usedOn(screens, srcs, { file: TABLE }, { file: TABLE }, "s1")).toEqual({ screens: [], changes: [] });
+    expect(usedOn(screens, srcs, { file: "src/Nope.tsx" }, null, "s1")).toEqual({ screens: [], changes: [] });
+    expect(usedOn(screens, srcs, null, { file: PILL }, "s1")).toEqual({ screens: [], changes: [] });
   });
 });
 
