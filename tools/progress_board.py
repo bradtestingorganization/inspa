@@ -79,27 +79,39 @@ def parse_inventory(text: str) -> list[dict]:
     return out
 
 
-_PITEM_RE = re.compile(r'<span class="m">(P([0-2])-(\d))</span><span><b>([^<]+)</b>')
+_PANEL_TOKEN_RE = re.compile(
+    r'<span class="g">([^<]*)</span>'
+    r'|<span class="m">(P([0-2])-(\d{1,2}))</span><span><b>([^<]+)</b>')
 _GATE_RE = re.compile(r"<b>(\d{1,2})</b><b>([^<]+)</b><span>[^<]*</span><span>([^<]+)</span>")
 
 
 def parse_panel(text: str) -> dict:
-    """PANEL-Actions: {"items": [{id, tier, label}], "gates": [{n, name, items: [ids]}]}."""
-    items = []
-    for pid, tier, _num, label in _PITEM_RE.findall(text):
+    """PANEL-Actions: {"items": [{id, tier, label}], "gates": [{n, name, items: [ids]}]}.
+
+    An item's tier is the section it sits in (a "P0 · Now" row), not its ID: IDs stay stable when an
+    item moves between tiers. Items before any P section fall back to their ID's tier.
+    """
+    items, section = [], None
+    for m in _PANEL_TOKEN_RE.finditer(text):
+        if m.group(1) is not None:
+            head = html.unescape(m.group(1)).strip()
+            sm = re.match(r"P([0-2])\b", head)
+            section = f"P{sm.group(1)}" if sm else None
+            continue
+        pid, id_tier, label = m.group(2), m.group(3), m.group(5)
         if all(i["id"] != pid for i in items):
-            items.append({"id": pid, "tier": f"P{tier}", "label": html.unescape(label).strip().rstrip(".")})
+            items.append({"id": pid, "tier": section or f"P{id_tier}", "label": html.unescape(label).strip().rstrip(".")})
     if len(items) < MIN_PANEL_ITEMS:
-        raise BoardError(f"the designer panel parsed to {len(items)} items (expected 23): has PANEL-Actions' markup changed?")
+        raise BoardError(f"the designer panel parsed to {len(items)} items (expected 23 or more): has PANEL-Actions' markup changed?")
     gates = []
     for n, name, refs in _GATE_RE.findall(text):
         ids, tier = [], None
         for part in re.split(r"\s*,\s*", html.unescape(refs).strip()):
-            m = re.fullmatch(r"P([0-2])-(\d)", part)
+            m = re.fullmatch(r"P([0-2])-(\d{1,2})", part)
             if m:
                 tier = m.group(1)
                 ids.append(part)
-            elif re.fullmatch(r"\d", part) and tier is not None:
+            elif re.fullmatch(r"\d{1,2}", part) and tier is not None:
                 ids.append(f"P{tier}-{part}")  # "P0-1, 6" is P0-1 and P0-6
         gates.append({"n": int(n), "name": html.unescape(name).strip(), "items": ids})
     return {"items": items, "gates": gates}
@@ -124,7 +136,7 @@ def ids_in_title(title: str, prefixes: Iterable[str]) -> set[str]:
 
 
 def pitems_in_title(title: str) -> set[str]:
-    return {f"P{a}-{b}" for a, b in re.findall(r"\bP([0-2])-(\d)\b", title)}
+    return {f"P{a}-{b}" for a, b in re.findall(r"\bP([0-2])-(\d{1,2})\b", title)}
 
 
 # ---------------------------------------------------------------- GitHub

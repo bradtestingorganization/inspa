@@ -70,6 +70,22 @@ class Parsing(unittest.TestCase):
         self.assertEqual(panel["gates"][1]["items"], ["P1-1"])
         self.assertEqual(panel["gates"][2]["items"], [])
 
+    def test_tier_comes_from_the_section_and_ids_reach_two_digits(self):
+        rows = ['<span class="g">P0 · Now</span>']
+        rows += [f'<span class="m">P0-{i}</span><span><b>Item {i}.</b></span>' for i in range(1, 13)]
+        rows += ['<span class="m">P1-3</span><span><b>Critics, moved up.</b></span>', '<span class="g">P1 · Next</span>']
+        rows += [f'<span class="m">P1-{i}</span><span><b>Next {i}.</b></span>' for i in (1, 2, 4)]
+        rows += ['<span class="g">P2 · Later</span>', '<span class="m">P1-6</span><span><b>Crit deck, moved down.</b></span>']
+        gates = '<b>11</b><b>Reliable runs</b><span>90% on-system</span><span>P0-9, 11</span>'
+        panel = pb.parse_panel("".join(rows) + gates)
+        tiers = {i["id"]: i["tier"] for i in panel["items"]}
+        self.assertEqual(tiers["P0-12"], "P0")
+        self.assertEqual(tiers["P1-3"], "P0")
+        self.assertEqual(tiers["P1-6"], "P2")
+        self.assertEqual(tiers["P1-4"], "P1")
+        self.assertEqual(panel["gates"][0], {"n": 11, "name": "Reliable runs", "items": ["P0-9", "P0-11"]})
+        self.assertEqual(pb.pitems_in_title("Check loop (P0-9) and share links (P0-10)"), {"P0-9", "P0-10"})
+
     def test_short_panel_is_an_error(self):
         with self.assertRaises(pb.BoardError):
             pb.parse_panel(panel_html(((0, 3),)))
