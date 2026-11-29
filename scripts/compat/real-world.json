@@ -26,11 +26,7 @@
       "packageManager": "npm",
       "lockfile": "package-lock.json",
       "install": ["npm", "ci", "--no-audit", "--no-fund"],
-      "setup": [
-        ["cp", ".env.example", ".env"],
-        ["npx", "prisma", "migrate", "deploy"],
-        ["npx", "prisma", "generate", "--sql"]
-      ],
+      "setup": [["cp", ".env.example", ".env"], ["npx", "prisma", "migrate", "deploy"], ["npx", "prisma", "generate", "--sql"]],
       "dev": ["npm", "run", "dev"],
       "routes": ["/", "/login"],
       "verified": false
@@ -77,6 +73,21 @@
       "install": ["corepack", "yarn", "install", "--immutable"],
       "dev": ["corepack", "yarn", "dev"],
       "routes": ["/", "/blog"],
+      "verified": false
+    },
+    {
+      "name": "react-hook-form-docs",
+      "$comment": "Next.js 16 pages router (src/pages), React 19: the react-hook-form.com docs site. Setup builds its MDX with contentlayer2 and its markdown copies, as the repo's own `dev` script does first; dev then runs `next dev` alone, without contentlayer's watcher.",
+      "repo": "https://github.com/react-hook-form/documentation",
+      "sha": "bc31d6f9623768b28c84e84ff3188cf5f9365d11",
+      "licence": "MIT",
+      "framework": "next-pages",
+      "packageManager": "pnpm",
+      "lockfile": "pnpm-lock.yaml",
+      "install": ["npx", "--yes", "pnpm@9.15.0", "install", "--frozen-lockfile"],
+      "setup": [["npx", "--yes", "pnpm@9.15.0", "exec", "contentlayer2", "build"], ["npx", "--yes", "pnpm@9.15.0", "run", "markdown"]],
+      "dev": ["npx", "--yes", "pnpm@9.15.0", "exec", "next", "dev", "--port", "{port}"],
+      "routes": ["/", "/get-started", "/docs/useform"],
       "verified": false
     },
     {

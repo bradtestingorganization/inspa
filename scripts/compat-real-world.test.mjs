@@ -46,11 +46,12 @@ describe("real-world.json", () => {
     for (const a of real.apps) expect(existsSync(join(import.meta.dirname, "compat", a.name))).toBe(false);
   });
 
-  it("names every supported framework except the ones still missing an app", () => {
+  it("has an app for every supported framework", () => {
     const { byFramework, missing } = coverage(real);
     expect(Object.keys(byFramework)).toEqual(FRAMEWORKS);
-    // Next.js pages router has no verified candidate yet (#229): this list only shrinks.
-    expect(missing).toEqual(["next-pages"]);
+    // Every framework the master doc supports has a real app (#229); a new framework needs one too.
+    expect(missing).toEqual([]);
+    expect(byFramework["next-pages"]).toEqual(["react-hook-form-docs"]);
   });
 });
 
@@ -84,7 +85,11 @@ describe("validateRealWorld", () => {
 });
 
 describe("selectApps", () => {
-  const c = cfg([app({ name: "next-blog", framework: "next-app" }), app({ name: "astro-react", framework: "astro-react" }), app({ name: "next-shop", framework: "next-app" })]);
+  const c = cfg([
+    app({ name: "next-blog", framework: "next-app" }),
+    app({ name: "astro-react", framework: "astro-react" }),
+    app({ name: "next-shop", framework: "next-app" }),
+  ]);
 
   it("takes names, globs and all, in the file's order", () => {
     expect(selectApps(c, ["next-*"]).map((a) => a.name)).toEqual(["next-blog", "next-shop"]);
@@ -100,7 +105,11 @@ describe("selectApps", () => {
 describe("renderRealWorldPlan", () => {
   it("lists each app with its pin and the frameworks without one", () => {
     const text = renderRealWorldPlan([app({ dir: "examples/x", lockfile: null })]);
-    expect(text).toContain("| demo | vite-react | [example/demo](https://github.com/example/demo/tree/" + "a".repeat(40) + ") `examples/x` | `aaaaaaaaaaaa` | MIT | npm (unlocked) | / | not yet |");
+    expect(text).toContain(
+      "| demo | vite-react | [example/demo](https://github.com/example/demo/tree/" +
+        "a".repeat(40) +
+        ") `examples/x` | `aaaaaaaaaaaa` | MIT | npm (unlocked) | / | not yet |",
+    );
     expect(text).toContain("No app yet for: next-app, next-pages");
   });
 });
@@ -184,7 +193,14 @@ describe("matrix.mjs --real-world", () => {
     });
     const lock = vi.fn();
     const lines = [];
-    const code = await realWorldMain(parseArgs(["--real-world", "all", "--no-start", "--out", out]), { log: (l) => lines.push(l), root, file, checkout, lock, env: { INSPA_COMPAT_CACHE: fresh() } });
+    const code = await realWorldMain(parseArgs(["--real-world", "all", "--no-start", "--out", out]), {
+      log: (l) => lines.push(l),
+      root,
+      file,
+      checkout,
+      lock,
+      env: { INSPA_COMPAT_CACHE: fresh() },
+    });
     expect(code).toBe(1);
     expect(lock).not.toHaveBeenCalled();
     const good = JSON.parse(readFileSync(join(out, "real-world", "good", "result.json"), "utf8"));
@@ -198,7 +214,17 @@ describe("matrix.mjs --real-world", () => {
     const root = fresh();
     mkdirSync(join(root, "scripts", "compat"), { recursive: true });
     const file = join(root, "scripts", "compat", "real-world.json");
-    writeFileSync(file, JSON.stringify(cfg([app({ name: "fine", routes: ["/", "/about"] }), app({ name: "noinstall" }), app({ name: "nostart" }), app({ name: "badroute", routes: ["/", "/gone"] })])));
+    writeFileSync(
+      file,
+      JSON.stringify(
+        cfg([
+          app({ name: "fine", routes: ["/", "/about"] }),
+          app({ name: "noinstall" }),
+          app({ name: "nostart" }),
+          app({ name: "badroute", routes: ["/", "/gone"] }),
+        ]),
+      ),
+    );
     const out = fresh();
     const events = [];
     const deps = {
@@ -208,7 +234,10 @@ describe("matrix.mjs --real-world", () => {
       env: { INSPA_COMPAT_CACHE: fresh() },
       handleSignals: false,
       checkout: (a) => ({ repoDir: `/cache/${a.name}`, appDir: `/cache/${a.name}`, cached: true, durationMs: 0 }),
-      install: (a) => (a.name === "noinstall" ? { ok: false, cached: false, ms: 10, steps: [], error: "install `npm ci` exited 1" } : { ok: true, cached: false, ms: 1500, steps: [], error: null }),
+      install: (a) =>
+        a.name === "noinstall"
+          ? { ok: false, cached: false, ms: 10, steps: [], error: "install `npm ci` exited 1" }
+          : { ok: true, cached: false, ms: 1500, steps: [], error: null },
       port: async () => 4321,
       start: async (a, dir, { port, onSpawn }) => {
         const child = { pid: a.name };
@@ -217,7 +246,8 @@ describe("matrix.mjs --real-world", () => {
         return { child, url: `http://localhost:${port}`, readyMs: 2000, log: () => `${a.name} log` };
       },
       stop: async (child) => events.push(`stop ${child.pid}`),
-      probe: async (url, routes) => routes.map((route) => ({ route, status: route === "/gone" ? 404 : 200, ok: route !== "/gone", ms: 5, error: route === "/gone" ? "HTTP 404" : null })),
+      probe: async (url, routes) =>
+        routes.map((route) => ({ route, status: route === "/gone" ? 404 : 200, ok: route !== "/gone", ms: 5, error: route === "/gone" ? "HTTP 404" : null })),
       lock: async () => {
         events.push("lock");
         return () => events.push("release");
@@ -228,7 +258,14 @@ describe("matrix.mjs --real-world", () => {
     expect(code).toBe(1);
     expect(events).toEqual(["lock", "stop fine", "stop nostart", "stop badroute", "release"]);
     const read = (name) => JSON.parse(readFileSync(join(out, "real-world", name, "result.json"), "utf8"));
-    expect(read("fine")).toMatchObject({ ok: true, dev: { ok: true, port: 4321, url: "http://localhost:4321", readyMs: 2000 }, routes: [{ route: "/", ok: true }, { route: "/about", ok: true }] });
+    expect(read("fine")).toMatchObject({
+      ok: true,
+      dev: { ok: true, port: 4321, url: "http://localhost:4321", readyMs: 2000 },
+      routes: [
+        { route: "/", ok: true },
+        { route: "/about", ok: true },
+      ],
+    });
     expect(read("noinstall")).toMatchObject({ ok: false, error: "install `npm ci` exited 1", dev: null });
     expect(read("nostart")).toMatchObject({ ok: false, error: "dev: `npm run dev` exited (code 1) before its server answered", dev: { ok: false } });
     expect(read("badroute")).toMatchObject({ ok: false, error: "route /gone: HTTP 404" });
