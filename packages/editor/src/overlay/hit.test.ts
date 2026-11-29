@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import type { MarkBox } from "@inspa/protocol";
+import { buildTree, childOf, chipPlacement, hitTest, nameOf, parentOf, sameSource, siblingOf } from "./hit.js";
+
+const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({
+  src,
+  tag: "div",
+  x,
+  y,
+  width,
+  height,
+  ...extra,
+});
+
+// A table with two rows; each row has a StatusPill instance (a span) with a text node <b> inside.
+const BOXES: MarkBox[] = [
+  box("Table.tsx:1:1", 0, 0, 400, 200, { tag: "table", component: "InvoiceTable" }),
+  box("Table.tsx:5:3", 0, 0, 400, 100, { tag: "tr", component: "InvoiceTable" }),
+  box("StatusPill.tsx:3:10", 300, 40, 60, 20, { tag: "span", component: "StatusPill", usage: "Table.tsx:9:7" }),
+  box("StatusPill.tsx:4:12", 305, 44, 30, 12, { tag: "b", component: "StatusPill" }),
+  box("Table.tsx:5:3", 0, 100, 400, 100, { tag: "tr", component: "InvoiceTable" }),
+  box("StatusPill.tsx:3:10", 300, 140, 60, 20, { tag: "span", component: "StatusPill", usage: "Table.tsx:9:7" }),
+];
+
+describe("buildTree", () => {
+  it("nests a pre-order box list by containment", () => {
+    const t = buildTree(BOXES);
+    expect(t.roots).toEqual([0]);
+    expect(t.nodes[0]!.children).toEqual([1, 4]);
+    expect(t.nodes[1]!.children).toEqual([2]);
+    expect(t.nodes[2]!.children).toEqual([3]);
+    expect(t.nodes[5]!.parent).toBe(4);
+  });
+});
+
+describe("hitTest", () => {
+  const t = buildTree(BOXES);
+  it("outlines the component instance, not the text inside it", () => {
+    expect(hitTest(t, 310, 48)?.i).toBe(2);
+  });
+  it("reaches the deepest element with ⌘", () => {
+    expect(hitTest(t, 310, 48, true)?.i).toBe(3);
+  });
+  it("over a plain element, outlines the innermost instance round it; ⌘ gives the element", () => {
+    expect(hitTest(t, 10, 150)?.i).toBe(0);
+    expect(hitTest(t, 10, 150, true)?.i).toBe(4);
+  });
+  it("takes the outermost element written in a component as its instance, with no usage stamp", () => {
+    const plain = buildTree(BOXES.map(({ usage: _u, ...b }) => b));
+    expect(hitTest(plain, 310, 48)?.i).toBe(2);
+    expect(hitTest(plain, 310, 48, true)?.i).toBe(3);
+  });
+  it("misses outside every box", () => {
+    expect(hitTest(t, 500, 500)).toBeNull();
+  });
+});
+
+describe("tree walking", () => {
+  const t = buildTree(BOXES);
+  it("↵ goes to the first child, ⇧↵ to the parent", () => {
+    expect(childOf(t, 1)).toBe(2);
+    expect(childOf(t, 3)).toBeNull();
+    expect(parentOf(t, 2)).toBe(1);
+    expect(parentOf(t, 0)).toBeNull();
+  });
+  it("Tab and ⇧Tab walk the siblings, wrapping round", () => {
+    expect(siblingOf(t, 1, 1)).toBe(4);
+    expect(siblingOf(t, 4, 1)).toBe(1);
+    expect(siblingOf(t, 1, -1)).toBe(4);
+    expect(siblingOf(t, 2, 1)).toBeNull();
+  });
+  it("finds every element written at the same place", () => {
+    expect(sameSource(t, 2)).toEqual([2, 5]);
+  });
+});
+
+describe("the chip", () => {
+  it("names an instance by its component and anything else by its tag", () => {
+    const t = buildTree(BOXES);
+    expect(nameOf(t, t.nodes[2]!)).toBe("StatusPill");
+    expect(nameOf(t, t.nodes[3]!)).toBe("b");
+  });
+  it("sits above the box, and flips below when there is no room", () => {
+    expect(chipPlacement({ y: 100, height: 20 }, 20)).toEqual({ y: 76, below: false });
+    expect(chipPlacement({ y: 10, height: 20 }, 20)).toEqual({ y: 34, below: true });
+    expect(chipPlacement({ y: 30, height: 20 }, 20, 10)).toEqual({ y: 54, below: true });
+  });
+});
