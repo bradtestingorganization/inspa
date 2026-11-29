@@ -63,6 +63,27 @@ test("a note stays on the canvas; a draft with blocks builds into a real screen"
     await page.getByTestId("scratch-add-draft").click();
     const draft = page.getByTestId("scratch-draft");
     await expect(draft).toHaveCount(1);
+    // #292: the new sheet is the kit's .k-new (DS-Canvas "Pending: generating and new"): white, a 1.5 px dashed
+    // --line-strong placement line inset 20 px on its ::after, and no Ink-era ::before line under it.
+    const sheet = draft.getByTestId("scratch-sheet");
+    await expect(sheet).toHaveClass("k-new");
+    const look = await sheet.evaluate((el) => {
+      const after = getComputedStyle(el, "::after");
+      const probe = document.createElement("i");
+      probe.style.color = "var(--line-strong)";
+      el.append(probe);
+      const lineStrong = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        bg: getComputedStyle(el).backgroundColor,
+        radius: getComputedStyle(el).borderTopLeftRadius,
+        line: `${after.borderTopStyle} ${after.borderTopWidth} ${after.borderTopColor === lineStrong ? "--line-strong" : after.borderTopColor}`,
+        inset: after.top,
+        before: getComputedStyle(el, "::before").content,
+      };
+    });
+    // Chromium snaps a 1.5 px border's computed width to whole device pixels (1px at DPR 1, 1.5px at DPR 2).
+    expect(look).toEqual({ bg: "rgb(255, 255, 255)", radius: "4px", line: expect.stringMatching(/^dashed 1(\.5)?px --line-strong$/), inset: "20px", before: "none" });
     await draft.getByLabel("Draft name").fill("Team settings");
     await draft.getByLabel("Draft name").blur();
     await draft.getByRole("button", { name: "Block" }).click();

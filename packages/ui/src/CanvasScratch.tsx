@@ -21,9 +21,20 @@ export interface CanvasScratchProps {
   onDrag?: ((id: string, dx: number, dy: number) => void) | undefined;
   onDragEnd?: (() => void) | undefined;
   onDrop?: ((id: string, dx: number, dy: number) => void) | undefined;
+  /** Drafts an agent is writing (ids): their sheet takes the kit's agent comet (`.k-agent`) and holds still until it lands. */
+  writing?: readonly string[] | undefined;
 }
 
-export function CanvasScratch({ items, zoom, onChange, onBuild, onDrag, onDragEnd, onDrop }: CanvasScratchProps) {
+/**
+ * A draft's sheet is the kit's new sheet (DS-Canvas "Pending: generating and new", `.k-new` in @inspa/kit/canvas.css):
+ * white, with a dashed placement line where the content will go. The line is `.k-new`'s ::after, so `.k-agent`'s comet
+ * (its ::before) composes on the same box. The sheet fills the draft (inline, so the kit's `:where` defaults yield) and
+ * keeps the draft's outline.
+ */
+export const DRAFT_SHEET_STYLE = { position: "absolute", inset: 0, boxShadow: "0 0 0 1px var(--line), var(--sh-1)" } as const;
+export const draftSheetClass = (writing: boolean): string => (writing ? "k-new k-agent" : "k-new");
+
+export function CanvasScratch({ items, zoom, onChange, onBuild, onDrag, onDragEnd, onDrop, writing }: CanvasScratchProps) {
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const grab = useRef<{ id: string; sx: number; sy: number; dx: number; dy: number } | null>(null);
   const down = (id: string) => (e: ReactPointerEvent) => {
@@ -121,7 +132,7 @@ export function CanvasScratch({ items, zoom, onChange, onBuild, onDrag, onDragEn
                 <Icon name="close" />
               </button>
             </div>
-            <div className="ip-scratch-body" onPointerDown={stop}>
+            <div className={draftSheetClass(!!writing?.includes(i.id))} data-testid="scratch-sheet" style={DRAFT_SHEET_STYLE} onPointerDown={stop}>
               {!(i.blocks ?? []).length && (
                 <div className="ip-scratch-hint">
                   <strong>A new screen</strong>
