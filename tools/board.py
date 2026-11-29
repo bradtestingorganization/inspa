@@ -651,7 +651,7 @@ def red_after_check(n: int, sha: str, base: str, k: dict, run: dict, hist: dict)
 FLAKE_TICKET = 322  # the flaky-tests area: a merge-check red that a rerun turned green is noted there (#675)
 RERUN_MARK = re.compile(r"<!-- merge-check-rerun run=(\d+) attempt=(\d+) head=(\w+) base=(\w+) -->")
 FLAKE_NOTED = "<!-- flake-noted run={} -->"
-FAILED_LINE = re.compile(r"(FAIL|✗|×|AssertionError|Error:|failed)")
+FAILED_LINE = re.compile(r"(FAIL|✗|×|\berror\b|AssertionError)", re.IGNORECASE)
 
 
 def attempt_url(run: dict, attempt: int) -> str:

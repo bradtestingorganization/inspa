@@ -75,8 +75,78 @@ class NoQaGate(unittest.TestCase):
 
     def test_three_real_send_backs_still_need_a_human(self):
         r = "<!-- sent-back -->\nSent back"
-        _, labels = self.run_reject("the empty state is missing", [r, r, r])
+        posted, labels = self.run_reject("the empty state is missing", [r, r, r])
         self.assertIn((128, ("needs-human",)), labels)
+        hold = [t for n, t in posted if n == 128][0]
+        for i in range(3):  # the hold lists the send-backs it counted
+            self.assertIn(f"https://example.test/c/{i}", hold)
+
+    def test_a_dirty_pr_is_a_conflict_whatever_the_reason_says(self):
+        r = "<!-- sent-back -->\nSent back"
+        dirty = dict(fake_pr(), mergeable=False, mergeable_state="dirty")
+        posted, labels = self.run_reject("the tests fail", [r, r], pr=dirty)
+        self.assertIn("<!-- conflict -->", posted[0][1])
+        clean = dict(fake_pr(), mergeable=True, mergeable_state="blocked")
+        posted, _ = self.run_reject("the tests fail", [r, r], pr=clean)
+        self.assertNotIn("<!-- conflict -->", posted[0][1])
+
+    def test_mergeable_unknown_is_asked_again(self):
+        answers = [dict(fake_pr(), mergeable=None, mergeable_state="unknown")] * 2 + \
+                  [dict(fake_pr(), mergeable=False, mergeable_state="dirty")]
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board, "gh", lambda *a, **k: answers.pop(0)), \
+                mock.patch.object(board.time, "sleep", lambda s: None):
+            self.assertTrue(board.pr_dirty(40))
+
+    def test_conflict_with_main_in_capitals_is_a_conflict(self):
+        posted, _ = self.run_reject("CONFLICT with main: merge origin/main in, keep both sides", [])
+        self.assertIn("<!-- conflict -->", posted[0][1])
+
+    def test_a_legacy_unmarked_conflict_send_back_is_not_counted(self):
+        r = "<!-- sent-back -->\nSent back"
+        legacy = "<!-- sent-back -->\nSent back by `qa-1`:\n\nCONFLICT with main: merge origin/main in and rerun."
+        _, labels = self.run_reject("the empty state is missing", [r, legacy, r])
+        self.assertNotIn((128, ("needs-human",)), labels)
+        self.assertIn((128, ("todo",)), labels)
+
+    def test_only_send_backs_after_the_last_cleared_hold_count(self):
+        r = "<!-- sent-back -->\nSent back"
+        old = [(r, "2026-11-29T08:00:00Z")] * 3
+        new = [(r, "2026-11-29T11:00:00Z")]
+        _, labels = self.run_reject("a red merge-check", old + new, unhold="2026-11-29T10:00:00Z")
+        self.assertNotIn((128, ("needs-human",)), labels)
+        _, labels = self.run_reject("a red merge-check", old + new * 3, unhold="2026-11-29T10:00:00Z")
+        self.assertIn((128, ("needs-human",)), labels)
+
+    def test_last_unhold_reads_the_ticket_events(self):
+        ev = [{"event": "labeled", "label": {"name": "needs-human"}, "created_at": "2026-11-29T09:00:00Z"},
+              {"event": "unlabeled", "label": {"name": "needs-human"}, "created_at": "2026-11-29T10:00:00Z"},
+              {"event": "unlabeled", "label": {"name": "todo"}, "created_at": "2026-11-29T12:00:00Z"},
+              {"event": "unlabeled", "label": {"name": "needs-human"}, "created_at": "2026-11-29T14:00:00Z"}]
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", lambda *a, **k: ev):
+            self.assertEqual(board.last_unhold(128), "2026-11-29T14:00:00Z")
+            self.assertEqual(board.last_unhold(128, before="2026-11-29T13:00:00Z"), "2026-11-29T10:00:00Z")
+
+    def test_recount_is_read_only_and_rejudges_a_hold(self):
+        r = "<!-- sent-back -->\nSent back by `x`:\n\nthe tests fail"
+        legacy = "<!-- sent-back -->\nSent back by `x`:\n\nThe PR conflicts with main. Merge origin/main"
+        pr_cs = [{"body": b, "created_at": at, "html_url": f"https://example.test/{i}"}
+                 for i, (b, at) in enumerate([(r, "2026-11-29T08:00:00Z"), (r, "2026-11-29T09:00:00Z"),
+                                              (legacy, "2026-11-29T09:30:00Z"), (r, "2026-11-29T11:00:00Z")])]
+        hold = {"body": "PR #40 was sent back 3 times; needs a human look.", "created_at": "2026-11-29T10:00:00Z"}
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(method)
+            return []
+
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "comments", lambda n, since=None: [hold] if n == 128 else pr_cs):
+            out = board.recount_hold(128)
+        self.assertIn("new rule counts 2 -> would NOT have been placed", out)
+        self.assertIn("not counted (conflict): https://example.test/2", out)
+        self.assertNotIn("https://example.test/3", out)  # after the hold: not what placed it
+        self.assertEqual(set(calls), {"GET"})
 
 
 class PrMergeQueue(unittest.TestCase):
@@ -729,6 +799,53 @@ class PrMergeOverlap(unittest.TestCase):
         self.assertIn("error TS2305", sent_back[0])
         self.assertTrue(any(n == 128 and "sent back" in t for n, t in r.notes))  # the ticket goes back to todo
         self.assertEqual(len(r.dispatches), 1)
+
+    def test_a_red_check_is_rerun_once_and_a_green_rerun_merges_and_notes_the_flake(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("failure")
+        out = r.pr_merge()
+        self.assertIn("rerunning its failed jobs once", out)
+        self.assertEqual(r.reruns, [500])
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+        self.assertIn("<!-- merge-check-rerun run=500 attempt=1 head=abc123 base=main01 -->", r.pr_comments[-1][0])
+        self.assertIn("error TS2305", r.pr_comments[-1][0])  # what failed, for the flake note
+        # GitHub still shows the old red attempt for a moment after the POST: wait, never a send-back.
+        out = r.pr_merge()
+        self.assertIn("has not started yet", out)
+        self.assertEqual((r.reruns, r.merged), ([500], []))
+        r.rerun_ends("success")
+        out = r.pr_merge()
+        self.assertIn("MERGED #40", out)
+        self.assertEqual(len(r.dispatches), 1)  # the rerun is not a dispatch: it uses none of MAX_CHECKS
+        self.assertEqual(sum(len(board.CHECK_MARK.findall(b)) for b, _ in r.pr_comments), 1)  # used stays at one
+        flake = [t for n, t in r.notes if n == board.FLAKE_TICKET]
+        self.assertEqual(len(flake), 1)
+        self.assertIn("https://example.test/run/500/attempts/1", flake[0])
+        self.assertIn("error TS2305", flake[0])
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+
+    def test_red_twice_is_sent_back_once_with_both_runs(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.fail_twice()
+        out = r.pr_merge()
+        self.assertIn("SENT_BACK", out)
+        sent_back = [t for n, t in r.notes if n == 40 and "<!-- sent-back -->" in t]
+        self.assertEqual(len(sent_back), 1)
+        self.assertIn("first run https://example.test/run/500/attempts/1", sent_back[0])
+        self.assertIn("rerun https://example.test/run/500", sent_back[0])
+        self.assertEqual(r.reruns, [500])
+        self.assertEqual([t for n, t in r.notes if n == board.FLAKE_TICKET], [])
+
+    def test_a_refused_rerun_sends_back_as_before(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("failure")
+        r.rerun_error = "HTTP 403"
+        out = r.pr_merge()
+        self.assertIn("RERUN_FAILED", out)
+        self.assertIn("SENT_BACK", out)
 
     def test_green_check_merges_the_same_head_and_says_so(self):
         r = self.repo([p for p in PR_340 if "lock" not in p], behind=2)
