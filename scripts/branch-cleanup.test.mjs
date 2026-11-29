@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { client, closedPr, isOld, keepReason, openPrRefs, render, sweep } from "./branch-cleanup.mjs";
+import { client, closedPr, isOld, keepReason, openPrRefs, render, sweep, ticketOf } from "./branch-cleanup.mjs";
 
 const REPO = "acme/app";
 const API = "https://api.example.test";
@@ -8,9 +8,10 @@ const daysAgo = (d) => new Date(NOW - d * 24 * 60 * 60 * 1000).toISOString();
 
 /**
  * A fake GitHub REST API over a small model, in the shapes the real endpoints return. Records every request.
- * branches: [{ name, sha, protected?, date }]; pulls: [{ number, state, merged?, head, sha, base?, fork? }].
+ * branches: [{ name, sha, protected?, date }]; pulls: [{ number, state, merged?, head, sha, base?, fork? }];
+ * issues: { [number]: "open" | "closed" | <error status> } (a missing number answers 404).
  */
-function fakeGitHub({ branches = [], pulls = [], repo = {}, graphql, perPage = 100, failCommit, deleteStatus } = {}) {
+function fakeGitHub({ branches = [], pulls = [], issues = {}, repo = {}, graphql, perPage = 100, failCommit, deleteStatus } = {}) {
   const calls = [];
   const pr = (p) => ({
     number: p.number,
@@ -62,6 +63,13 @@ function fakeGitHub({ branches = [], pulls = [], repo = {}, graphql, perPage = 1
       const list = pulls.filter((p) => p.state === state && (!head || `acme:${p.head}` === head)).map(pr);
       return page(list, url);
     }
+    if (path.startsWith(`/repos/${REPO}/issues/`)) {
+      const n = Number(path.split("/").pop());
+      const state = issues[n];
+      if (state === undefined) return answer(404, { message: "Not Found" });
+      if (typeof state === "number") return answer(state, { message: "Resource not accessible by integration" });
+      return answer(200, { number: n, state });
+    }
     if (path.startsWith(`/repos/${REPO}/pulls/`)) {
       const p = pulls.find((x) => x.number === Number(path.split("/").pop()));
       return p ? answer(200, pr(p)) : answer(404, {});
@@ -87,6 +95,15 @@ describe("branch-cleanup helpers (#403)", () => {
     expect(keepReason("agent/1-x", { defaultBranch: "main", isProtected: true })).toBe("protected");
     expect(keepReason("agent/1-x", { defaultBranch: "main" })).toBeNull();
     expect(keepReason("releases-notes", { defaultBranch: "main" })).toBeNull();
+  });
+
+  it("reads the ticket number from agent/<N>- branch names only", () => {
+    expect(ticketOf("agent/403-branch-cleanup")).toBe(403);
+    expect(ticketOf("agent/7-x")).toBe(7);
+    expect(ticketOf("agent/x-7")).toBeNull();
+    expect(ticketOf("agent/403")).toBeNull();
+    expect(ticketOf("other/agent/4-x")).toBeNull();
+    expect(ticketOf("ci-measure/x")).toBeNull();
   });
 
   it("is old only past 3 days, and never on an unreadable date", () => {
@@ -206,6 +223,52 @@ describe("branch-cleanup sweep (#403)", () => {
     expect(names(report.failed)).toEqual(["b", "c"]);
     expect(report.kept.find((k) => k.name === "c").reason).toBe("lookup failed");
     expect(render(report).fail).toBe(true);
+  });
+
+  // Released or reaped partial work (board.py release / reap) lives only on an agent/<N>- branch with no PR.
+  const released = (issues) =>
+    fakeGitHub({
+      branches: [
+        { name: "main", sha: "m", date: "2026-11-01T00:00:00Z" },
+        { name: "agent/999-released-partial", sha: "rp", date: "2026-11-29T04:00:00Z" },
+      ],
+      issues,
+    });
+  const DEC_3 = Date.parse("2026-12-03T12:00:00Z");
+
+  it("keeps a stale agent/N- branch with no PR while ticket #N is open", async () => {
+    const f = released({ 999: "open" });
+    const report = await sweep({ gh: f.gh, repo: REPO, now: DEC_3 });
+    expect(report.kept).toContainEqual({ name: "agent/999-released-partial", reason: "ticket #999 is open" });
+    expect(report.deleted).toEqual([]);
+    expect(f.deletes()).toEqual([]);
+    expect(render(report).fail).toBe(false);
+  });
+
+  it("deletes the same branch once ticket #N is closed, and when #N does not exist", async () => {
+    for (const issues of [{ 999: "closed" }, {}]) {
+      const f = released(issues);
+      const report = await sweep({ gh: f.gh, repo: REPO, now: DEC_3 });
+      expect(f.deletes()).toEqual(["agent/999-released-partial"]);
+      expect(report.deleted).toEqual([{ name: "agent/999-released-partial", reason: "no open PR, last commit 2026-11-29T04:00:00Z" }]);
+      expect(render(report).fail).toBe(false);
+    }
+  });
+
+  it.each([403, 500])("a ticket lookup answering %i keeps the branch and fails the run", async (status) => {
+    const f = released({ 999: status });
+    const report = await sweep({ gh: f.gh, repo: REPO, now: DEC_3 });
+    expect(f.deletes()).toEqual([]);
+    expect(report.kept).toContainEqual({ name: "agent/999-released-partial", reason: "lookup failed" });
+    expect(report.failed).toEqual([{ name: "agent/999-released-partial", reason: expect.stringMatching(new RegExp(`ticket #999: .*answered ${status}`)) }]);
+    expect(render(report).fail).toBe(true);
+  });
+
+  it("a dry run reports an open ticket as kept, not as would delete", async () => {
+    const f = released({ 999: "open" });
+    const report = await sweep({ gh: f.gh, repo: REPO, now: DEC_3, dryRun: true });
+    expect(report.wouldDelete).toEqual([]);
+    expect(f.calls.every((c) => c.method === "GET")).toBe(true);
   });
 });
 

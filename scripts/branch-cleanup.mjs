@@ -12,7 +12,10 @@
 //
 // Never deleted: `main`, the default branch, `polish-evidence`, `release/*`, protected branches, the head or base
 // branch of an open PR. A branch of a merged PR goes only while it still points at the commit that PR merged (new
-// commits on it are new work). The sweep fails (exit 1) when `delete_branch_on_merge` is off or can't be read, after
+// commits on it are new work). The sweep keeps a branch `agent/<N>-...` with no PR while issue #N is open: that is
+// where `board.py release` and `reap` leave partial work for the next engineer, and a branch with no PR has no
+// "Restore branch" button. A 404 for #N means no ticket (the other rules apply); any other answer keeps the branch
+// and fails the run. The sweep fails (exit 1) when `delete_branch_on_merge` is off or can't be read, after
 // the cleanup, and both commands fail when a delete or a per-branch lookup failed.
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -135,6 +138,26 @@ async function mergedHeadShas(gh, repo, name) {
   return pulls.filter((p) => p.merged_at && p.head?.ref === name).map((p) => ({ number: p.number, sha: p.head.sha }));
 }
 
+/** The ticket number in an `agent/<N>-...` branch name, or null. */
+export function ticketOf(name) {
+  const m = /^agent\/(\d+)-/.exec(name);
+  return m ? Number(m[1]) : null;
+}
+
+/** Why the branch's ticket keeps it ("ticket #N is open"), or null. 404 is no ticket; other errors throw. */
+async function openTicketReason(gh, repo, name) {
+  const n = ticketOf(name);
+  if (n === null) return null;
+  let issue;
+  try {
+    issue = await gh.get(`/repos/${repo}/issues/${n}`);
+  } catch (err) {
+    if (err.status === 404) return null;
+    throw new Error(`ticket #${n}: ${err.message}`, { cause: err });
+  }
+  return issue?.state === "closed" ? null : `ticket #${n} is open`;
+}
+
 async function remove(gh, repo, name, reason, dryRun, report) {
   if (dryRun) {
     report.wouldDelete.push({ name, reason });
@@ -182,6 +205,11 @@ export async function sweep({ gh, repo, now = Date.now(), dryRun = false, maxAge
           continue;
         }
         await remove(gh, repo, name, `merged in PR #${same.number}, last commit ${date}`, dryRun, report);
+        continue;
+      }
+      const ticket = await openTicketReason(gh, repo, name);
+      if (ticket) {
+        report.kept.push({ name, reason: ticket });
         continue;
       }
       await remove(gh, repo, name, `no open PR, last commit ${date}`, dryRun, report);

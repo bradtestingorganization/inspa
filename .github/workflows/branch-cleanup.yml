@@ -5,7 +5,9 @@
 # - Daily (05:23 UTC, off the hour): every branch with no open PR (as head or base) whose last commit is over 3 days
 #   old. A branch of a merged PR goes only while it still points at the commit that PR merged. The first run clears
 #   the backlog, `gh-readonly-queue/*` leftovers included.
-# - Never: `main`, the default branch, `polish-evidence`, `release/*`, protected branches.
+# - Never: `main`, the default branch, `polish-evidence`, `release/*`, protected branches. The daily sweep also keeps
+#   `agent/<N>-...` with no PR while issue #N is open (partial work left by `board.py release` or `reap`); it fails the
+#   run, and keeps the branch, when it can't read #N.
 #
 # The daily run fails loudly (red run, error annotation) when `delete_branch_on_merge` is off or the token can't read
 # it, after it has cleaned up. A failed delete or lookup also fails the run. The logic and its tests are
@@ -16,10 +18,11 @@
 #
 # Why `pull_request_target` and not `pull_request`: GitHub runs no `pull_request` workflow for a PR with a merge
 # conflict, and stale PRs closed unmerged often conflict. `pull_request_target` runs this file and the script as they
-# are on the default branch, never the PR's code, so the write token never meets code from the PR.
+# are on the default branch, never the PR's code, so the write token never meets code from the PR. Both checkouts name
+# the default branch as their ref, so this file shows which code runs with the write token.
 #
-# Permissions: nothing at the top. The job may write contents (delete refs) and read pull requests (to find open PRs
-# and a branch's merged PRs). The checkout keeps no token.
+# Permissions: nothing at the top. The jobs may write contents (delete refs) and read pull requests (to find open PRs
+# and a branch's merged PRs); the sweep also reads issues (an agent branch's ticket). The checkout keeps no token.
 name: branch-cleanup
 
 on:
@@ -49,9 +52,10 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      # The default branch's script (pull_request_target's own checkout), never the PR's.
+      # The default branch's script, never the PR's.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: scripts/branch-cleanup.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -71,9 +75,11 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      issues: read
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: scripts/branch-cleanup.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
