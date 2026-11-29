@@ -74,6 +74,108 @@ describe("CritDeck", () => {
     expect(onPasteBack).not.toHaveBeenCalled();
   });
 
+  describe("keyboard and focus (E12 SF-1: Esc closes the top one and nothing else; focus trapped, then back to the opener)", () => {
+    const stops = () => {
+      const all = Array.from(screen.getByTestId("crit-deck").querySelectorAll<HTMLElement>("button:not([disabled]),input,textarea"));
+      return { first: all[0]!, last: all[all.length - 1]! };
+    };
+    const tab = (shiftKey = false) => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Tab", shiftKey });
+
+    it("moves focus to the deck title on open", () => {
+      render(<CritDeck deck={deck} onDownload={() => {}} onPasteBack={async () => 0} onClose={() => {}} />);
+      expect(document.activeElement).toBe(screen.getByTestId("crit-title"));
+    });
+
+    it("closes on Esc and marks it handled, so the canvas's own Esc (clear the selection) does not also run", () => {
+      const onClose = vi.fn();
+      const behind = vi.fn((e: KeyboardEvent) => e.defaultPrevented);
+      window.addEventListener("keydown", behind);
+      try {
+        render(<CritDeck deck={deck} onDownload={() => {}} onClose={onClose} />);
+        fireEvent.keyDown(screen.getByTestId("crit-title"), { key: "Escape" });
+        expect(onClose).toHaveBeenCalledTimes(1);
+        // Stopped in the capture phase: a listener behind the sheet never sees it.
+        expect(behind).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener("keydown", behind);
+      }
+    });
+
+    it("does not close on Esc while it is making the page, and still keeps the Esc to itself", async () => {
+      const onClose = vi.fn();
+      let release: (v: Record<string, string | null>) => void = () => {};
+      const loadShots = () => new Promise<Record<string, string | null>>((ok) => (release = ok));
+      render(<CritDeck deck={deck} loadShots={loadShots} onDownload={() => {}} onClose={onClose} />);
+      fireEvent.click(screen.getByTestId("crit-download"));
+      await waitFor(() => expect(screen.getByTestId("crit-download").textContent).toBe("Making the page…"));
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(onClose).not.toHaveBeenCalled();
+      release({});
+      await waitFor(() => expect(screen.getByTestId("crit-download").textContent).toBe("Download review page"));
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("wraps Tab and Shift+Tab inside the sheet", () => {
+      render(<CritDeck deck={deck} onDownload={() => {}} onPasteBack={async () => 0} onClose={() => {}} />);
+      const { first, last } = stops();
+      expect(first.textContent).toBe("Close");
+      // The last stop is Add as notes once there is something to add; empty, it is the paste box.
+      expect(last).toBe(screen.getByTestId("crit-paste"));
+      last.focus();
+      tab();
+      expect(document.activeElement).toBe(first);
+      tab(true);
+      expect(document.activeElement).toBe(last);
+      // Ticking a slide off drops its feedback input; the stops are read on each Tab, so the wrap still holds.
+      fireEvent.click(screen.getByLabelText("Include Customers"));
+      fireEvent.change(screen.getByTestId("crit-paste"), { target: { value: "## Customers\n\nok" } });
+      const add = screen.getByTestId("crit-paste-add");
+      add.focus();
+      tab();
+      expect(document.activeElement).toBe(first);
+    });
+
+    it("brings focus back in when it has fallen to the page (a button that disabled itself while focused)", () => {
+      render(<CritDeck deck={deck} onDownload={() => {}} onPasteBack={async () => 0} onClose={() => {}} />);
+      const { first, last } = stops();
+      (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).toBe(document.body);
+      tab();
+      expect(document.activeElement).toBe(first);
+      (document.activeElement as HTMLElement).blur();
+      tab(true);
+      expect(document.activeElement).toBe(last);
+    });
+
+    it("gives focus back to the button that opened it when it closes", () => {
+      const opener = document.createElement("button");
+      document.body.append(opener);
+      try {
+        const { unmount } = render(<CritDeck deck={deck} onDownload={() => {}} onClose={() => {}} returnFocus={opener} />);
+        expect(document.activeElement).toBe(screen.getByTestId("crit-title"));
+        unmount();
+        expect(document.activeElement).toBe(opener);
+      } finally {
+        opener.remove();
+      }
+    });
+
+    it("without one, gives focus back to what had it when the sheet opened", () => {
+      const before = document.createElement("input");
+      document.body.append(before);
+      before.focus();
+      try {
+        const { unmount } = render(<CritDeck deck={deck} onDownload={() => {}} onClose={() => {}} />);
+        expect(document.activeElement).toBe(screen.getByTestId("crit-title"));
+        unmount();
+        expect(document.activeElement).toBe(before);
+      } finally {
+        before.remove();
+      }
+    });
+  });
+
   it("names the file after the deck", () => {
     expect(critFilename("Crit: 3 screens")).toBe("crit-3-screens-crit.html");
     expect(critFilename("!!!")).toBe("crit-crit.html");
