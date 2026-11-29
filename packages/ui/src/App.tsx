@@ -13,9 +13,9 @@ import {
 } from "react";
 import type { HostedFrame } from "./Canvas.js";
 import type { AddFontRequest } from "./FontLibrary.js";
-import { ApiError, STALE_SOURCE, createApi, describeEvent, type InspaApi, parseDiffs, parseFindings, resolveAppUrl, type EditRequest } from "./api.js";
+import { ApiError, STALE_SOURCE, createApi, type InspaApi, parseDiffs, resolveAppUrl, type EditRequest } from "./api.js";
 import { EditResult } from "./EditResult.js";
-import { AgentFailureBanner, describeAgentFailure, failureReportOf, NO_CHANGE_FAILURE, streamErrorKind, useAgentFailure } from "./AgentFailure.js";
+import { AgentFailureBanner, useAgentFailure } from "./AgentFailure.js";
 import { useRevertElement } from "./RevertElement.js";
 import { useSettingsSheet } from "./Settings.js";
 import { useIconSwap } from "./IconPicker.js";
@@ -31,7 +31,6 @@ import { PromptInput } from "./PromptInput.js";
 import { levelOf } from "./palette/omnibar.js";
 import { enqueue, moveQueued, removeQueued, takeNext, waitReason, type EditQueue, type QueuedEdit } from "./editQueue.js";
 import { useSelectionSync } from "./selection-sync.js";
-import { parseGroupResults } from "./editGroups.js";
 import { MultiScopeChoice } from "./MultiScopeChoice.js";
 import { multiOptionsBlocked, multiScopeTarget, selectedComponents, useComponentUses, type MultiScope } from "./multiScope.js";
 import { PeekLayer } from "./Peek.js";
@@ -42,17 +41,15 @@ import { frameLayout } from "./viewport.js";
 import { AgentOnlyLabel, DirectChip, useAgentOnly, useDirectPlan } from "./DirectChip.js";
 import { selectionEdited } from "./writeTarget.js";
 import { WriteFooter } from "./WriteFooter.js";
-import { uploadRequest, type DroppedAsset } from "./assets.js";
 import { findFigmaLink } from "./figma.js";
-import { IMAGE_TYPES, MAX_IMAGES, imageFiles, imageProblem, readImageFile, requestImages, type PromptImage } from "./images.js";
-import { eventAction, hasRunning, promptHistory, rerunMove, type ThreadEntry, type ThreadSelection, walkHistory } from "./threadModel.js";
+import { IMAGE_TYPES, MAX_IMAGES, imageFiles, imageProblem, readImageFile, type PromptImage } from "./images.js";
+import { hasRunning, promptHistory, rerunMove, type ThreadEntry, type ThreadSelection, walkHistory } from "./threadModel.js";
 import { VisualCompare } from "./VisualCompare.js";
 import {
   chipLabel,
   usageNote,
   editTarget,
   type EditScope,
-  type EditSelection,
   isInspaMessage,
   type MultiEditSelection,
   PROTOCOL_VERSION,
@@ -117,7 +114,7 @@ import type { AddVariantInput, AddVariantOutcome } from "./AddVariant.js";
 import { type CatalogDetail, type ComponentView, harnessUrl } from "./components.js";
 import { canBack, canForward, routeOf } from "./pages.js";
 import { ComponentPreviewSheet } from "./ComponentPreview.js";
-import { createVariantsClient, type ApprovedPlan, MAX_OPTIONS, optionsFromPrompt, type VariantInfo, type VariantsClient } from "./variantsApi.js";
+import { createVariantsClient, MAX_OPTIONS, optionsFromPrompt, type VariantInfo, type VariantsClient } from "./variantsApi.js";
 import { type ViewportId } from "./viewport.js";
 import { useWorkspaceKeys } from "./Workspace.js";
 import { Shell } from "./shell/Shell.js";
@@ -150,6 +147,7 @@ import { useBoardState } from "./app/useBoardState.js";
 import { useComponentPreview } from "./app/useComponentPreview.js";
 import { useEditPlan } from "./app/useEditPlan.js";
 import { useDirectWrite } from "./app/useDirectWrite.js";
+import { useRunEdit } from "./app/useRunEdit.js";
 import { useStylePreview } from "./app/useStylePreview.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
 import { useProjectDepth } from "./app/useProjectDepth.js";
@@ -1607,145 +1605,34 @@ function Editor({
   };
 
   /** Run one edit and show its outcome (and in the thread). True when it finished. */
-  const runEdit = async (
-    editSel: MultiEditSelection | ThreadSelection,
-    text: string,
-    replaces?: string,
-    images: PromptImage[] = [],
-    asset?: DroppedAsset,
-    token?: EditRequest["token"],
-    /** Add variant (#455): receives the agent's summary or the error message. */
-    out?: { message?: string },
-    /** Draw on the page (#734): the marks drawn over the screen. */
-    marks?: DrawnMark[],
-    /** Plan first (#736): the approved plan this edit carries out. */
-    plan?: ApprovedPlan,
-    /**
-     * Gets the reason of a failure (#1754: `stale-source`). `onFail` puts back what the caller cleared as the
-     * edit started (the composer's text, the pending changes): it runs with the failure's own state updates,
-     * so the error never renders without them (#584).
-     */
-    failure?: { reason?: string; onFail?: () => void },
-  ): Promise<boolean> => {
-    const signedOut = signInGate.pending() ? await signInGate.check() : null;
-    if (signedOut) {
-      // Not sent: the banner (#1509) names the fix, and its "Check again" runs this same edit.
-      agentFailure.report(signedOut, { selection: editSel, prompt: text, images });
-      failure?.onFail?.();
-      setEdit({ kind: "error", message: signedOut.title, reason: "signed-out", ...(signedOut.fix ? { hint: signedOut.fix } : {}) });
-      if (out) out.message = signedOut.title;
-      return false;
-    }
-    setEdit({ kind: "pending" });
-    editingRef.current = true;
-    setRunningSel(editSel);
-    for (const t of a11yTimers.current) clearTimeout(t);
-    a11yTimers.current = [];
-    {
-      const sel = selectionRef.current;
-      setEditA11y(sel ? a11yBase.current.get(groupKey(sel)) : undefined);
-    }
-    historyAt.current = null;
-    let failKind: string | undefined;
-    let tid = `local-${++localIds.current}`;
-    dispatchThread({
-      type: "start",
-      id: tid,
-      prompt: text,
-      selection: editSel,
-      ...(replaces ? { replaces } : {}),
-      ...(images.length ? { images } : {}),
-    });
-    try {
-      const res = await api.edit(
-        {
-          // Select matching (#445): the History step names how many elements it covered.
-          selection: (multiOn && matching ? { ...editSel, count: multi.length } : editSel) as EditSelection,
-          prompt: text,
-          ...(chain.length ? {} : { fresh: true }),
-          ...(replaces ? { replaces } : {}),
-          ...(images.length ? { images: requestImages(images) } : {}),
-          ...(asset ? { asset: uploadRequest(asset) } : {}),
-          ...(token ? { token } : {}),
-          ...(marks?.length ? { marks } : {}),
-          ...(plan ? { plan } : {}),
-          ...routeField(),
-          ...viewField(),
-        },
-        {
-          onEvent: (ev) => {
-            const action = eventAction(tid, ev, describeEvent);
-            failKind = streamErrorKind(ev) ?? failKind;
-            if (action) dispatchThread(action);
-            if (action?.type === "assign") tid = action.serverId;
-            const progress = describeEvent(ev);
-            if (progress) setEdit((cur) => (cur.kind === "pending" ? { kind: "pending", progress } : cur));
-          },
-        },
-      );
-      const findings = parseFindings(res.findings);
-      const files = Array.isArray(res.files) ? res.files.filter((f): f is string => typeof f === "string") : [];
-      if (typeof res.thread === "string" && res.thread !== tid) {
-        dispatchThread({ type: "assign", id: tid, serverId: res.thread });
-        tid = res.thread;
-      }
-      // Parallel multi-select (#1367): what each file's call did; a failed one makes the result partial.
-      const groups = parseGroupResults(res.groups);
-      dispatchThread({
-        type: "done",
-        id: tid,
-        ...(typeof res.message === "string" ? { summary: res.message } : {}),
-        ...(typeof res.headline === "string" ? { headline: res.headline } : {}),
-        files,
-        diffs: parseDiffs(res.diffs),
-        ...(findings ? { findings } : {}),
-        ...(typeof res.durationMs === "number" ? { durationMs: res.durationMs } : {}),
-        ...(groups ? { groups } : {}),
-      });
-      void refreshThread();
-      if (out && typeof res.message === "string") out.message = res.message;
-      setEdit({
-        kind: "done",
-        ...(typeof res.message === "string" ? { summary: res.message } : {}),
-        files,
-        diffs: parseDiffs(res.diffs),
-        ...(findings ? { findings } : {}),
-        ...(typeof res.durationMs === "number" ? { durationMs: res.durationMs } : {}),
-      });
-      setAnchor(editSel.src);
-      // Contrast guardrail (#281): read the edited element's facts again once hot reload has landed
-      // (up to 15s: a busy machine can take several seconds to hot-reload).
-      if (files.length) {
-        a11yTimers.current = [300, 1000, 2500, 5000, 9000, 15000].map((ms) =>
-          setTimeout(() => send({ type: "inspa:get-a11y", version: PROTOCOL_VERSION }), ms),
-        );
-      }
-      setUndoable(files.length > 0 && !!api.undo);
-      // #1509: a successful edit clears the failed mark and the banner; one that changed nothing is a failure too.
-      if (files.length) agentFailure.clear();
-      else agentFailure.report(NO_CHANGE_FAILURE, { selection: editSel, prompt: text, images });
-      if (files.length) setChain((c) => [...c, text]);
-      if (files.length) {
-        setHistoryNote(null);
-        void refreshSession();
-      }
-      setRunningSel(null);
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const reason = err instanceof ApiError ? err.reason : undefined;
-      const hint = err instanceof ApiError ? err.hint : undefined;
-      if (failure && reason) failure.reason = reason;
-      failure?.onFail?.();
-      dispatchThread({ type: "failed", id: tid, message, ...(reason ? { reason } : {}) });
-      void refreshThread();
-      agentFailure.report(describeAgentFailure(failureReportOf(err, failKind)), { selection: editSel, prompt: text, images });
-      setEdit({ kind: "error", message, ...(reason ? { reason } : {}), ...(hint ? { hint } : {}) });
-      if (out) out.message = message;
-      setRunningSel(null);
-      return false;
-    }
-  };
+  const { runEdit } = useRunEdit({
+    api,
+    signInGate,
+    agentFailure,
+    setEdit,
+    editingRef,
+    setRunningSel,
+    a11yTimers,
+    selectionRef,
+    setEditA11y,
+    a11yBase,
+    historyAt,
+    localIds,
+    dispatchThread,
+    multiOn,
+    matching,
+    multi,
+    chain,
+    routeField,
+    viewField,
+    refreshThread,
+    setAnchor,
+    send,
+    setUndoable,
+    setChain,
+    setHistoryNote,
+    refreshSession,
+  });
 
   /**
    * Add variant (#455), from the Library: the server writes the structured prompt, it runs as an
