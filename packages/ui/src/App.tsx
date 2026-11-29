@@ -151,6 +151,7 @@ import { type ViewportId } from "./viewport.js";
 import { useWorkspaceKeys } from "./Workspace.js";
 import { Shell } from "./shell/Shell.js";
 import { TopBar, UndoRedo } from "./shell/TopBar.js";
+import { useLand } from "./shell/LandWash.js";
 import { useControls } from "./app/useControls.js";
 import { useProposalMarkers } from "./app/useProposals.js";
 import type { ProposalInfo } from "./api/proposals.js";
@@ -696,8 +697,6 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const canvasView = useViewport({ initialViewport, appUrl, bpOn, broadcast, sendTo });
   const { viewport, setViewport, zoom, setZoom, grid, chooseGrid, breakpoints, setBreakpointWidth, singleCanvas } = canvasView;
   /** Ink v8: a new step landed in the session (its count went up): the frame gets one foil sweep. */
-  const [landKey, setLandKey] = useState(0);
-  const lastCur = useRef<number | null>(null);
   /**
    * Ink v8 focus: the frame is fitted to the canvas until the zoom is picked by hand (the view store's `zoomAuto`,
    * which CanvasArea reads itself). Picking a zoom or a viewport turns it off.
@@ -2761,11 +2760,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
 
   // Ink v8: what the selection is and how far an edit reaches sit at the top of the Design tab, as in the design;
   // the dock's composer stays one line.
-  useEffect(() => {
-    const cur = session?.cur ?? null;
-    if (cur !== null && lastCur.current !== null && cur > lastCur.current) setLandKey((k) => k + 1);
-    lastCur.current = cur;
-  }, [session?.cur]);
+  const land = useLand(session);
   const selectionHead = target ? (
     <div className="ip-design-scope" data-testid="design-scope">
       {/* Ink v8: the selection heads the Design tab (its name opens the elements around it), then its file:line. */}
@@ -3571,7 +3566,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           onInsertTool={() => showLeft("library")}
           eyedropper={eyedropper} onEyedropper={toggleEyedropper} draw={draw} canDraw={canDraw} focusOrder={focusOrder} onFocusOrder={toggleFocusOrder}
           auditOpen={auditOpen} onAudit={setAuditOpen} stressOpen={stressOpen} stressModes={stressModes} onStress={toggleStress} onStressModes={setStress}
-          landKey={landKey} viewport={viewport} onViewport={(v: typeof viewport) => { setZoomAuto(false); setZoom(100); setViewport(v); if (hosted) onHostViewport?.(v); }} zoom={hosted && hostZoom ? hostZoom : zoom} onZoom={(z: number) => { setZoomAuto(false); setZoom(z); if (hosted) onHostZoom?.(z); }} {...(focused && !hosted ? { autoFit: setZoom } : {})} {...(hosted && host ? { host } : {})} {...(onHostSrc && !host && !bpOn ? { awaitingHost: true } : {})} {...(initialPick ? { pickLetter: initialPick } : {})} {...(focused && onCanvas ? { onExitFocus: onCanvas, focusLabel } : {})} {...(hosted && onFull ? { full, onFull } : {})} bpOn={bpOn} onBpOn={setBpOn} grid={grid} onGrid={chooseGrid}
+          {...(land ? { land } : {})} viewport={viewport} onViewport={(v: typeof viewport) => { setZoomAuto(false); setZoom(100); setViewport(v); if (hosted) onHostViewport?.(v); }} zoom={hosted && hostZoom ? hostZoom : zoom} onZoom={(z: number) => { setZoomAuto(false); setZoom(z); if (hosted) onHostZoom?.(z); }} {...(focused && !hosted ? { autoFit: setZoom } : {})} {...(hosted && host ? { host } : {})} {...(onHostSrc && !host && !bpOn ? { awaitingHost: true } : {})} {...(initialPick ? { pickLetter: initialPick } : {})} {...(focused && onCanvas ? { onExitFocus: onCanvas, focusLabel } : {})} {...(hosted && onFull ? { full, onFull } : {})} bpOn={bpOn} onBpOn={setBpOn} grid={grid} onGrid={chooseGrid}
           compareOn={compareOn} compareBlocked={compareBlocked} onCompare={toggleCompare} mockOverlay={mockOverlay}
           themes={themeChoices} theme={theme} onTheme={forceTheme} selection={selection}
           eyedropperTarget={selection ? siteLabel(selection) + (multiOn ? ` +${multi.length - 1} more` : "") : null}

@@ -36,6 +36,7 @@ import { dataStateLabel } from "../Inspector.js";
 import { AppFrame, BreakpointsCanvas, CanvasToolbar } from "../Workspace.js";
 import { DockFocusChip } from "./DockFocusChip.js";
 import { InSlot, Menu } from "./Menu.js";
+import { LandWash, type Land } from "./LandWash.js";
 import { useView } from "../stores/viewStore.js";
 
 /** Canvas modes: Select (click selects), Design (handles, #190), Interact (the app's own clicks). */
@@ -57,8 +58,8 @@ export interface CanvasAreaProps {
   /** Full screen in focus (focusFull.ts): the frame fills the space between the editing tools. Omitted = no toggle. */
   full?: boolean;
   onFull?: (on: boolean) => void;
-  /** Ink v8: bumps when a change lands, for the frame's foil sweep. */
-  landKey?: number;
+  /** The session's last landing, undo or redo (useLand): the frame's kit wash, .k-landed or .k-undone (#289). */
+  land?: Land;
   /**
    * Ink v8 focus: fit a device preset's width to the canvas (at most 100%) while the view store's `zoomAuto` is on,
    * that is until the zoom is picked by hand. CanvasArea reads `zoomAuto` itself. Omitted = never fit.
@@ -361,8 +362,8 @@ export function CanvasArea(p: CanvasAreaProps) {
   const layerStyle = p.host ? { width: `${p.host.w}px`, height: `${p.host.h}px` } : frameLayout(viewport, zoom).frame;
   const frameLayers = (
     <>
-                {/* Ink v8: a change landed on this screen: one foil sweep across it. */}
-                {p.landKey ? <div key={p.landKey} className="ip-land-sweep" aria-hidden="true" data-testid="land-sweep" /> : null}
+                {/* A change landed on this screen (a blue wash), or Undo or Redo moved it (a neutral one). */}
+                {p.land ? <LandWash key={p.land.key} kind={p.land.kind} /> : null}
                 {compareMain.kind === "ready" && compareView === "overlay" ? (
                   <MainFrame
                     url={compareMain.url}
