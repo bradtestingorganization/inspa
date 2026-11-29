@@ -10,10 +10,6 @@ const rule = ruleOf(css);
 const px = (v: string | undefined) => Number(v?.match(/^(-?[\d.]+)px$/)?.[1]);
 const noPref = block(css, "@media (prefers-reduced-motion: no-preference) {");
 const EIGHT = [1, 2, 3, 4, 5, 6, 7, 8];
-// Measured on main and kept (slots 1 to 4 are matched by hex in @inspa/overlay's PERSON_COLOURS, another lane's seam;
-// #637 records the follow-up): --person-1 #0e9f6e is 2.7:1 on the light canvas, --person-4 #6d28d9 2.6:1 on the dark
-// one. Every other pair clears 3:1.
-const KNOWN_LOW = new Set(["1 light", "4 dark", "4 e-dark"]);
 
 describe("@inspa/kit people on the canvas (#637)", () => {
   it("is a public export of the kit, shipped with it", () => {
@@ -95,9 +91,7 @@ describe("@inspa/kit people on the canvas (#637)", () => {
         const c = colour(theme, `--person-${n}`);
         expect(c).not.toEqual(colour(theme, "--sel"));
         expect(c).not.toEqual(colour(theme, "--note"));
-        const ratio = contrast(c, colour(theme, "--canvas"));
-        if (KNOWN_LOW.has(`${n} ${name}`)) expect(ratio, `person ${n} ${name}`).toBeLessThan(3);
-        else expect(ratio, `person ${n} ${name}`).toBeGreaterThanOrEqual(3);
+        expect(contrast(c, colour(theme, "--canvas")), `person ${n} ${name}`).toBeGreaterThanOrEqual(3);
       }
     }
     for (const n of [5, 6, 7, 8]) {
@@ -110,6 +104,10 @@ describe("@inspa/kit people on the canvas (#637)", () => {
     const canvas = ruleOf(read("canvas.css"));
     expect(decl(canvas(".k-cursor span"), "color")).toBe("var(--k-on-color, var(--white))");
     expect(decl(rule(".k-theirsel-tab"), "color")).toBe("var(--k-on-color, var(--white))");
+    // A teammate's selection chip in the overlay (.k-selchip[data-person], #643) too; your own keeps --on-sel.
+    expect(decl(canvas(".k-selchip"), "color")).toBe("var(--k-on-color, var(--white))");
+    for (const n of [1, 2, 3, 4]) expect(decl(canvas(`.k-selchip[data-person="${n}"]`), "--k-on-color")).toBe(`var(--on-person-${n})`);
+    expect(decl(ruleOf(read("overlay.css"))(".k-selchip:not([data-person])"), "color")).toBe("var(--on-sel)");
     for (const n of EIGHT) {
       const body = n <= 4 ? canvas(`.k-cursor[data-person="${n}"]`) : rule(`.k-cursor[data-person="${n}"]`);
       expect(decl(body, "--k-on-color")).toBe(`var(--on-person-${n})`);

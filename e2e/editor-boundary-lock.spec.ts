@@ -3,9 +3,12 @@
 //   1. ↵ on a selected StatusPill instance enters it: a purple edge at the instance's box, the rest of the frame
 //      dimmed to about 35% (a pixel check), the chip "◇ StatusPill · inside"; hover stays inside; Esc leaves.
 //   2. ↵ on an element that isn't an instance doesn't enter; double-click on a selected instance does.
-// OV-11 (the lock mark, L) joins this spec with its part.
+//   3. OV-11: L on the selected PageHeader locks it from agents: the grey lock chip "PageHeader · locked" on the
+//      selection and on hover, `GET /api/controls` lists it, an agent edit on it is refused, a hand edit still works,
+//      the live region says it; L again unlocks. In Simple the lock still shows and there is no boundary.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -193,4 +196,122 @@ test("OV-10: double-click on a selected instance enters; ↵ on an element that 
   await page.waitForTimeout(150);
   await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
   await expect(page.getByTestId("editor-selchip")).not.toHaveText(/inside/);
+});
+
+async function controls(page: Page): Promise<string[]> {
+  const res = await page.request.get(new URL("/api/controls", baseUrl).toString());
+  expect(res.ok()).toBeTruthy();
+  return ((await res.json()) as { locks: string[] }).locks;
+}
+
+async function selectHeader(page: Page) {
+  const r = await rectIn(page, ".page-header");
+  // The header's own padding, left of its title: the PageHeader instance, not a child.
+  const p = { x: r.x + 4, y: r.y + r.height / 2 };
+  await page.mouse.move(p.x, p.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "PageHeader");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toContainText("PageHeader");
+  return p;
+}
+
+test("OV-11: L locks the PageHeader from agents: grey chip on selection and hover, the agent is refused; L unlocks", async ({ page }) => {
+  await open(page);
+  expect(await controls(page)).toEqual([]);
+  const at = await selectHeader(page);
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
+
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
+  await expect(page.getByTestId("editor-selchip")).toHaveClass(/k-selchip--lock/);
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText("PageHeader locked from agents");
+  await expect.poll(() => controls(page)).toHaveLength(1);
+  const [key] = await controls(page);
+  expect(key).toMatch(/\.tsx:\d+$/);
+  // The selection box stays blue: a locked element is still yours to edit.
+  await expect(page.getByTestId("editor-sel")).not.toHaveClass(/lock/);
+  // The editor draws the mark itself; the in-frame overlay draws no second one.
+  await expect(page.frameLocator("iframe.ed-app").locator('[data-inspa-overlay="lock-marker"]')).toHaveCount(0);
+
+  // An agent edit on it is refused before the agent runs (core's check, not re-implemented).
+  // Posted from the editor's page: the server takes edits only from the Inspa UI's origin.
+  const refused = await page.evaluate(async (src) => {
+    const res = await fetch("/api/edit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ selection: { src }, prompt: "make it bold" }),
+    });
+    return res.text();
+  }, `${key}:1`);
+  expect(refused).toContain("locked from the agent");
+
+  // Hover on it with something else selected: the grey outline and the lock chip.
+  await selectPill(page, 0);
+  await page.mouse.move(at.x, at.y);
+  await expect(page.getByTestId("editor-hover")).toHaveClass(/k-hover--lock/);
+  await expect(page.getByTestId("editor-lockchip-hover")).toBeVisible();
+  await expect(page.getByTestId("editor-lockchip-hover")).toHaveText("PageHeader · locked");
+  // An unlocked element's hover stays blue, with no lock chip.
+  const pill = center(await rectIn(page, ".pill", 1));
+  await page.mouse.move(pill.x, pill.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await expect(page.getByTestId("editor-hover")).not.toHaveClass(/k-hover--lock/);
+  await expect(page.getByTestId("editor-lockchip-hover")).toBeHidden();
+
+  // L again unlocks.
+  await selectHeader(page);
+  await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText("PageHeader unlocked for agents");
+  await expect.poll(() => controls(page)).toEqual([]);
+});
+
+test("OV-11: in Simple the lock still shows; there is no component boundary", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("editor-depth-simple").click();
+  await selectHeader(page);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await selectHeader(page);
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
+  await expect.poll(() => controls(page)).toHaveLength(1);
+  await page.keyboard.press("l");
+  await expect.poll(() => controls(page)).toEqual([]);
+});
+
+test("OV-11: a locked element is still yours: its text is edited by hand", async ({ page }) => {
+  await open(page);
+  // ⌘-click (Ctrl) the "Customer" header cell: literal text in InvoiceTable.tsx.
+  const th = center(await rectIn(page, "th"));
+  await page.mouse.move(th.x, th.y);
+  await page.keyboard.down("Control");
+  await page.mouse.move(th.x + 1, th.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("th");
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("th · locked");
+  await expect.poll(() => controls(page)).toHaveLength(1);
+
+  const src = await page.frameLocator("iframe.ed-app").locator("th").first().getAttribute("data-inspa-src");
+  expect(src).toBeTruthy();
+  const file = join(app, "src", "billing", "InvoiceTable.tsx");
+  const res = await page.evaluate(async (s) => {
+    const r = await fetch("/api/text-edit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ src: s, text: "Client", expect: "Customer" }),
+    });
+    return { status: r.status, body: await r.text() };
+  }, src!);
+  expect(res.body, "a hand edit is never refused for the lock").not.toMatch(/lock/i);
+  expect(res.status).toBe(200);
+  await expect.poll(() => readFileSync(file, "utf8")).toContain(">Client</th>");
+
+  await page.keyboard.press("l");
+  await expect.poll(() => controls(page)).toEqual([]);
 });
