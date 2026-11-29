@@ -1,0 +1,45 @@
+/**
+ * Banners (master doc › E12 Surfaces, SF-6): what is true right now, as a 34 px pill at top centre between the
+ * islands. One at a time, by priority: build broken, relay lost, following, viewing history, update ready. The
+ * signals come from the session store (and, for viewing history, the History panel when it lands).
+ */
+export interface BannerSignals {
+  /** The app's build is broken: the error's one line ("TypeError in useInvoices.ts:18"), or null. */
+  build?: string | null;
+  /** The relay to the room is lost (edits stay saved here). */
+  relayLost?: boolean;
+  /** Who you are following, by name, or null. */
+  following?: string | null;
+  /** The History step being viewed, as its time ("13:30"), or null for now. */
+  viewing?: string | null;
+  /** A new version of inspa is ready to install. */
+  updateReady?: boolean;
+}
+
+export type BannerKind = "build" | "relay" | "following" | "viewing" | "update";
+
+export interface Banner {
+  kind: BannerKind;
+  text: string;
+  /** The kit's variant: err for a broken build, live while following, quiet otherwise. */
+  tone: "err" | "live" | "quiet";
+}
+
+/** Highest first. */
+export const BANNER_ORDER: readonly BannerKind[] = ["build", "relay", "following", "viewing", "update"];
+
+/** Every banner that is true, highest priority first; the editor shows only the first. */
+export function banners(s: BannerSignals): Banner[] {
+  const out: Banner[] = [];
+  if (s.build) out.push({ kind: "build", text: `Build broken · ${s.build}`, tone: "err" });
+  if (s.relayLost) out.push({ kind: "relay", text: "Reconnecting to the session · your edits are saved here", tone: "quiet" });
+  if (s.following) out.push({ kind: "following", text: `Following ${s.following}`, tone: "live" });
+  if (s.viewing) out.push({ kind: "viewing", text: `Viewing ${s.viewing}`, tone: "quiet" });
+  if (s.updateReady) out.push({ kind: "update", text: "An update is ready", tone: "quiet" });
+  return out;
+}
+
+/** The one banner to show, or null. */
+export function pickBanner(s: BannerSignals): Banner | null {
+  return banners(s)[0] ?? null;
+}

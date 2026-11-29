@@ -85,9 +85,13 @@ function recordInstall(): () => void {
     restore.push(() => void (globals[set] = real));
   }
   const before = new Set(document.querySelectorAll("[data-inspa-overlay]"));
+  // The overlay's kit and motion sheets are adopted before a feature throws (../src/sheets.ts); left adopted, the
+  // next file's overlay-kit.test.ts found two foreign sheets ahead of its own (#322).
+  const sheets = document.adoptedStyleSheets;
   return () => {
     for (const fn of [...restore, ...undo]) fn();
     for (const el of document.querySelectorAll("[data-inspa-overlay]")) if (!before.has(el)) el.remove();
+    document.adoptedStyleSheets = sheets;
   };
 }
 

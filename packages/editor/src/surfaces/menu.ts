@@ -1,0 +1,92 @@
+/**
+ * Context menus (master doc › E12 Surfaces, SF-3): one menu, 248 px, 28 px rows, keys in mono on the right, type to
+ * filter, arrow keys. Each target (the empty canvas, a rail row, an element, a frame header) registers its items;
+ * the element and frame menus get their verbs with #487 and #560. An item with no handler yet is left out, never
+ * shown disabled, and a menu item and its button share a name and a key.
+ */
+export type MenuTarget = "canvas" | "rail-row" | "element" | "frame" | (string & {});
+
+export interface MenuItem {
+  id: string;
+  label: string;
+  /** The key that does the same without the menu, as shown ("⇧1"). */
+  keys?: string;
+  /** Starts a new group: a separator goes above it. */
+  group?: boolean;
+  /** Left out when missing (no handler yet). */
+  run?: (() => void) | undefined;
+}
+
+/** What a target's menu shows for the thing it opened on (a rail row's id, say). */
+export type MenuItems = (context: unknown) => readonly MenuItem[];
+
+const registry = new Map<MenuTarget, MenuItems>();
+
+/** Registers (or replaces) a target's items; returns the unregister. */
+export function registerMenu(target: MenuTarget, items: MenuItems | readonly MenuItem[]): () => void {
+  const fn: MenuItems = typeof items === "function" ? items : () => items;
+  registry.set(target, fn);
+  return () => {
+    if (registry.get(target) === fn) registry.delete(target);
+  };
+}
+
+/** The items a target's menu shows: only those with a handler. */
+export function menuItems(target: MenuTarget, context?: unknown): MenuItem[] {
+  const fn = registry.get(target);
+  return fn ? fn(context).filter((i) => typeof i.run === "function") : [];
+}
+
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** Type to filter: every word typed starts a word of the label, in any order; case and accents ignored. */
+export function filterItems(items: readonly MenuItem[], query: string): MenuItem[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [...items];
+  return items.filter((i) => {
+    const label = fold(i.label).split(/[\s/·-]+/);
+    return words.every((w) => label.some((l) => l.startsWith(w)));
+  });
+}
+
+/** Arrow keys walk the shown items and wrap; -1 is nothing highlighted yet. */
+export function stepIndex(at: number, count: number, dir: 1 | -1): number {
+  if (count === 0) return -1;
+  if (at < 0) return dir === 1 ? 0 : count - 1;
+  return (at + dir + count) % count;
+}
+
+/**
+ * The empty canvas's menu, in the board's order: Paste, Add a draft frame, Add a note, then Arrange by flow, Show all
+ * connectors, Show hidden connectors, Fit all. Only the ones given a handler show.
+ */
+export function emptyCanvasItems(h: {
+  paste?: () => void;
+  addDraft?: () => void;
+  addNote?: () => void;
+  arrange?: () => void;
+  showConnectors?: () => void;
+  showHidden?: () => void;
+  fitAll?: () => void;
+}): MenuItem[] {
+  return [
+    { id: "paste", label: "Paste", keys: "⌘V", run: h.paste },
+    { id: "draft", label: "Add a draft frame", keys: "D", run: h.addDraft },
+    { id: "note", label: "Add a note", keys: "N", run: h.addNote },
+    { id: "arrange", label: "Arrange by flow", group: true, run: h.arrange },
+    { id: "connectors", label: "Show all connectors", keys: "⇧C", run: h.showConnectors },
+    { id: "hidden", label: "Show hidden connectors", run: h.showHidden },
+    { id: "fit", label: "Fit all", keys: "⇧1", run: h.fitAll },
+  ];
+}
+
+/** The shown items, each with whether a separator goes above it: only between two shown items of different groups. */
+export function withSeparators(items: readonly MenuItem[], all: readonly MenuItem[]): { item: MenuItem; sep: boolean }[] {
+  const groupOf = new Map<string, number>();
+  let g = 0;
+  for (const i of all) {
+    if (i.group) g++;
+    groupOf.set(i.id, g);
+  }
+  return items.map((item, n) => ({ item, sep: n > 0 && groupOf.get(item.id) !== groupOf.get(items[n - 1]!.id) }));
+}

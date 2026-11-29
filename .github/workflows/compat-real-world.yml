@@ -6,10 +6,13 @@
 # What a run does (scripts/compat/matrix.mjs --real-world): for each app, fetches its pinned commit
 # into the harness cache (never into this checkout), installs it with its own package manager, runs
 # its setup, starts its own dev server on a free port and opens every route it lists. The table
-# (<out>/real-world/report.md) goes to the job summary; the per-app results are uploaded. Opening the
-# canvas on each app is the next part of #229, and joins this job when it lands.
+# (<out>/real-world/report.md) goes to the job summary; the per-app results are uploaded. An app with a
+# `canvas` entry then has the canvas opened on it (scripts/compat/lib/real-world-canvas.mjs): the built
+# `inspa --url <its dev server> --proxy` with the fake agent, a click that selects an element with a
+# source, and one direct text edit that must change only the entry's file (put back afterwards).
 #
-# It needs no `npm ci` or build: --real-world uses only Node's own modules (fetch for the routes).
+# The canvas needs this repo built and Playwright's Chromium, hence `npm ci`, `npm run build` and the
+# browser install before the run. The steps before the canvas use only Node's own modules.
 #
 # Triggers:
 #   - daily at 04:37 UTC (off the hour, and before the fixture matrix at 05:23);
@@ -80,6 +83,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - name: npm ci, build and Chromium
+        run: |
+          # Inspa's direct edit makes real commits (on its own session ref) and needs a git identity.
+          git config --global user.name ci && git config --global user.email ci@localhost
+          npm ci --no-audit --no-fund
+          npm run build
+          npx playwright install --with-deps chromium
       - name: the apps
         run: |
           rm -rf "$OUT" && mkdir -p "$OUT"

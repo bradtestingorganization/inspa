@@ -112,7 +112,7 @@ describe("the real-world workflow", () => {
       .split(/\n\s+run: \|\n/)
       .slice(1)
       .map((block) => block.split(/\n\s+- (?:name|uses):/)[0]);
-    expect(scripts.length).toBe(4);
+    expect(scripts.length).toBe(5);
     expect(yml.match(/\n\s+(?:- )?run: [^|\n].*/g)).toHaveLength(1);
     for (const script of scripts) expect(script).not.toMatch(/\$\{\{/);
     for (const line of yml.match(/\n\s+(?:- )?run: [^|\n].*/g) ?? []) expect(line).not.toMatch(/\$\{\{/);
@@ -134,8 +134,10 @@ describe("the real-world workflow", () => {
     expect(apps).toContain('node scripts/compat/matrix.mjs --real-world "$APPS" --out "$OUT" --dry-run\n');
     expect(parseArgs(["--real-world", "all", "--out", "o"])).toMatchObject({ realWorld: ["all"], out: "o", start: true, dryRun: false });
     expect(parseArgs(["--real-world", "excalidraw,next-*", "--out", "o", "--dry-run"])).toMatchObject({ realWorld: ["excalidraw", "next-*"], dryRun: true });
-    // No npm ci or build: --real-world loads only Node's own modules.
-    expect(job("apps")).not.toMatch(/npm ci|npm run build|playwright install/);
+    // The canvas stage runs the built inspa in Chromium: build and install it before the run.
+    const setup = stepScript("npm ci, build and Chromium");
+    expect(setup).toMatch(/npm ci --no-audit --no-fund\n\s*npm run build\n\s*npx playwright install --with-deps chromium/);
+    expect(job("apps").indexOf("- name: npm ci, build and Chromium")).toBeLessThan(job("apps").indexOf("- name: the apps"));
     // The table and the upload come after the run, whatever it did.
     for (const step of ["- name: the table\n", "- uses: actions/upload-artifact@"])
       expect(job("apps").slice(job("apps").indexOf(step))).toMatch(/^.+\n\s+if: always\(\) && steps\.plan\.outcome == 'success'\n/);

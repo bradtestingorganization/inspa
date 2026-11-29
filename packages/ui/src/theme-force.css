@@ -33,6 +33,7 @@
   --note: #fb923c;
   --note-soft: rgba(251, 146, 60, 0.14);
   --on-note: #1c1b18;
+  --on-danger: #1c1b18;
   --component: #b69cff;
   --ok-text: #5fcf8f;
   --warn-text: #e8a93f;
@@ -122,6 +123,7 @@
     --note: #c2410c;
     --note-soft: rgba(194, 65, 12, 0.1);
     --on-note: #ffffff;
+    --on-danger: #ffffff;
     --component: #6d28d9;
     --ok-text: #1a6940;
     --warn-text: #864f00;

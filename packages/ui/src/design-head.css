@@ -1,10 +1,10 @@
-/* The top bar's crumbs and Hand off, and the Design head. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* The top bar's crumbs and Hand off, and the Design head. Moved from ink-v8.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* ---------- The top bar and the Design head, as in the canvas prototype (Ink v8) ---------- */
-.ip-crumb-project { font-weight: 500; color: var(--ip-text-2); }
-.ip-crumb-badge { display: inline-flex; align-items: center; height: var(--ip-space-16); margin-left: var(--ip-space-6); padding: 0 var(--ip-space-4); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ip-text-2); background: var(--ip-fill); border-radius: var(--ip-radius-sm); }
-.ip-handoff, .ip-handoff:disabled { color: var(--ip-on-primary); background: var(--ip-primary); }
+.ip-crumb-project { font-weight: 500; color: var(--ink-2); }
+.ip-crumb-badge { display: inline-flex; align-items: center; height: var(--space-16); margin-left: var(--ip-space-6); padding: 0 var(--space-4); font-size: var(--ip-fs-xs); font-weight: 500; color: var(--ink-2); background: var(--fill); border-radius: var(--r-1); }
+.ip-handoff, .ip-handoff:disabled { color: var(--on-ink); background: var(--ink); }
 .ip-handoff:disabled { opacity: 0.55; }
 .ip-design-head { display: flex; flex-direction: column; gap: var(--ip-space-2); }
-.ip-design-head .ip-menu-trigger.ip-design-name { display: inline-flex; align-items: center; gap: var(--ip-space-6); align-self: flex-start; height: var(--ip-control-sm); padding: 0 var(--ip-space-4); margin-left: calc(-1 * var(--ip-space-4)); font-size: var(--ip-fs-md); font-weight: 600; color: var(--ip-text); }
-.ip-design-head .ip-menu-trigger.ip-design-name > svg:first-of-type { width: var(--ip-icon); height: var(--ip-icon); color: var(--ip-component); }
-.ip-design-src { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ip-text-2); /* allow-mono: path -- the selection's file and line */ }
+.ip-design-head .ip-menu-trigger.ip-design-name { display: inline-flex; align-items: center; gap: var(--ip-space-6); align-self: flex-start; height: var(--control-sm); padding: 0 var(--space-4); margin-left: calc(-1 * var(--space-4)); font-size: var(--ip-fs-md); font-weight: 600; color: var(--ink); }
+.ip-design-head .ip-menu-trigger.ip-design-name > svg:first-of-type { width: var(--ip-icon); height: var(--ip-icon); color: var(--component); }
+.ip-design-src { font-family: var(--ip-mono); font-size: var(--ip-fs-xs); color: var(--ink-2); /* allow-mono: path -- the selection's file and line */ }

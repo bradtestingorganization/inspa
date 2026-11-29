@@ -23,7 +23,7 @@ describe("the canvas kit's sheet in the overlay (#63)", () => {
   });
 
   it("carries every k-* rule, and defines every token they read on the layer with the master doc's values", () => {
-    for (const cls of [".k-sel", ".k-sel > i", ".k-selchip", ".k-hover", ".k-measure", ".k-agent::before", ".k-agentchip", ".k-cursor", ".k-pin"]) {
+    for (const cls of [".k-sel", ".k-sel > i", ".k-selchip", ".k-hover", ".k-measure", ".k-agent", ".k-agentchip", ".k-cursor", ".k-pin"]) {
       expect(KIT_CSS, cls).toContain(`${cls} {`);
     }
     const read = new Set([...KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!).filter((n) => !n.startsWith("--k-")));

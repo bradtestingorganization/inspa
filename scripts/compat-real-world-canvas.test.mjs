@@ -1,0 +1,259 @@
+// Unit tests of the real-world apps' canvas stage (#229): lib/real-world-canvas.mjs and how
+// matrix.mjs --real-world runs it. No browser, no inspa and no network: `measure` and the process are faked.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { canvasManifest, INSPA_OWN, judgeCanvas, runCanvas, validateCanvas } from "./compat/lib/real-world-canvas.mjs";
+import { loadRealWorld, validateRealWorld } from "./compat/lib/real-world.mjs";
+import { parseArgs, realWorldMain, UsageError } from "./compat/matrix.mjs";
+
+const tmp = mkdtempSync(join(tmpdir(), "compat-real-world-canvas-test-"));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+let n = 0;
+const fresh = () => {
+  const dir = join(tmp, `d${n++}`);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+const canvas = (over = {}) => ({
+  route: "/",
+  elements: [
+    { id: "add", selector: 'button:text-is("+")', source: "src/Counter.tsx:20:5" },
+    { id: "title", selector: "h1", source: "src/pages/index.astro:34:5", optional: true },
+  ],
+  edit: { element: "add", text: "Add one", file: "src/Counter.tsx" },
+  ...over,
+});
+const app = (over = {}) => ({
+  name: "demo",
+  repo: "https://github.com/example/demo",
+  sha: "a".repeat(40),
+  licence: "MIT",
+  framework: "astro-react",
+  packageManager: "npm",
+  lockfile: "package-lock.json",
+  install: ["npm", "ci"],
+  dev: ["npm", "run", "dev"],
+  routes: ["/"],
+  verified: false,
+  ...over,
+});
+/** What `measure` returns when everything worked. */
+const seen = (over = {}) => ({
+  firstSelectableMs: 2400,
+  resolutionMs: 250,
+  sources: { total: 2, exact: 1, entries: [] },
+  edit: {
+    attempted: true,
+    element: "add",
+    text: "Add one",
+    file: "src/Counter.tsx",
+    fileChanged: true,
+    pageChanged: true,
+    pageChangedVia: "hot-update",
+    changedFiles: ["src/Counter.tsx"],
+    success: true,
+  },
+  hydration: [],
+  error: null,
+  ...over,
+});
+
+describe("validateCanvas", () => {
+  it("accepts the fixtures' manifest shape", () => {
+    expect(validateCanvas(canvas(), 'apps["demo"]')).toEqual([]);
+    expect(validateRealWorld({ schemaVersion: 1, apps: [app({ canvas: canvas() })] })).toEqual([]);
+  });
+
+  it.each([
+    [{ elements: [] }, "elements must list at least one element"],
+    [{ route: "home" }, 'route must start with "/"'],
+    [{ extra: 1 }, 'unknown key "extra"'],
+    [{ elements: [{ id: "a", selector: "h1", source: "src/A.tsx" }] }, "source must be file:line:col"],
+    [{ elements: [{ id: "a", selector: "h1", source: "../A.tsx:1:1" }] }, "source must be file:line:col"],
+    [{ edit: { element: "nope", text: "x", file: "src/Counter.tsx" } }, "edit.element must be the id of one of the elements"],
+    [{ edit: { element: "add", text: "two\nlines", file: "src/Counter.tsx" } }, "edit.text must be one line"],
+    [{ edit: { element: "add", text: "x", file: "/abs/Counter.tsx" } }, "edit.file must be the edited file's path"],
+    [{ edit: undefined }, "edit must name the element to edit"],
+  ])("refuses %j", (over, message) => {
+    expect(validateCanvas(canvas(over), 'apps["demo"]').join("\n")).toContain(message);
+  });
+
+  it("refuses a canvas that is not an object, through validateRealWorld", () => {
+    expect(validateRealWorld({ schemaVersion: 1, apps: [app({ canvas: [] })] }).join("\n")).toContain('apps["demo"].canvas must be an object');
+  });
+
+  it("every canvas entry in real-world.json is valid and names one of its own elements", () => {
+    const withCanvas = loadRealWorld().apps.filter((a) => a.canvas);
+    expect(withCanvas.length).toBeGreaterThan(0);
+    for (const a of withCanvas) expect(validateCanvas(a.canvas, a.name)).toEqual([]);
+  });
+});
+
+describe("judgeCanvas", () => {
+  it("passes a selectable app whose edit changed only its file; Inspa's own files do not count", () => {
+    const c = canvas();
+    const r = judgeCanvas(seen({ edit: { ...seen().edit, changedFiles: ["inspa/canvas.json", ".inspa/lock", "src/Counter.tsx"] } }), c);
+    expect(r).toEqual({ ok: true, error: null, changedFiles: ["src/Counter.tsx"] });
+    expect(INSPA_OWN("inspa")).toBe(true);
+    expect(INSPA_OWN("src/inspa/x.ts")).toBe(false);
+  });
+
+  it("fails when the edit touched another app file", () => {
+    const r = judgeCanvas(seen({ edit: { ...seen().edit, changedFiles: ["src/Counter.tsx", "src/App.tsx"] } }), canvas());
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe("the edit also changed src/App.tsx (expected only src/Counter.tsx)");
+  });
+
+  it("fails when nothing was selectable, or the edit did not land", () => {
+    expect(judgeCanvas(seen({ firstSelectableMs: null }), canvas()).error).toBe("nothing in the canvas frame was selectable");
+    expect(judgeCanvas(seen({ edit: { ...seen().edit, success: false, error: "no source file got the new text" } }), canvas()).error).toBe(
+      "direct edit: no source file got the new text",
+    );
+    expect(judgeCanvas(seen({ error: "none of the manifest's 2 elements showed up in the app frame" }), canvas()).error).toMatch(/none of the manifest/);
+  });
+});
+
+describe("runCanvas", () => {
+  const appDir = () => {
+    const dir = fresh();
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src", "Counter.tsx"), "<button>+</button>\n");
+    return dir;
+  };
+
+  it("starts inspa on the dev server through the proxy, drives the canvas, stops inspa and puts the file back", async () => {
+    const dir = appDir();
+    const calls = [];
+    const a = app({ canvas: canvas() });
+    const r = await runCanvas(a, dir, "http://localhost:4321", {
+      start: async (cwd, opts) => {
+        calls.push(["start", cwd, opts.args]);
+        return { child: { pid: 7 }, url: "http://127.0.0.1:9000", t0: 1, readyMs: 800, log: () => "inspa log" };
+      },
+      drive: async (input) => {
+        calls.push(["drive", input.url, input.via, input.workDir, input.manifest]);
+        writeFileSync(join(dir, "src", "Counter.tsx"), "<button>Add one</button>\n"); // the edit
+        return seen();
+      },
+      stop: async (child) => calls.push(["stop", child.pid]),
+    });
+    expect(r).toMatchObject({ ok: true, error: null, readyMs: 800, firstSelectableMs: 2400, changedFiles: ["src/Counter.tsx"], log: "inspa log" });
+    expect(calls).toEqual([
+      ["start", dir, ["--url", "http://localhost:4321", "--proxy"]],
+      ["drive", "http://127.0.0.1:9000", "proxy", dir, canvasManifest(a)],
+      ["stop", 7],
+    ]);
+    expect(readFileSync(join(dir, "src", "Counter.tsx"), "utf8")).toBe("<button>+</button>\n");
+  });
+
+  it("reports an inspa that never started, and still puts the file back", async () => {
+    const dir = appDir();
+    const stop = vi.fn(async () => {});
+    const r = await runCanvas(app({ canvas: canvas() }), dir, "http://localhost:4321", {
+      start: async () => {
+        throw Object.assign(new Error("inspa exited (code 1) before starting\nstack"), { child: { pid: 8 } });
+      },
+      drive: async () => {
+        throw new Error("never driven");
+      },
+      stop,
+    });
+    expect(r).toMatchObject({ ok: false, error: "inspa: inspa exited (code 1) before starting" });
+    expect(stop).toHaveBeenCalledWith({ pid: 8 });
+    expect(readFileSync(join(dir, "src", "Counter.tsx"), "utf8")).toBe("<button>+</button>\n");
+  });
+
+  it("removes the edit file again when it did not exist before", async () => {
+    const dir = fresh();
+    await runCanvas(app({ canvas: canvas() }), dir, "http://localhost:1", {
+      start: async () => ({ child: { pid: 9 }, url: "http://x", t0: 0, readyMs: 1 }),
+      drive: async () => {
+        mkdirSync(join(dir, "src"), { recursive: true });
+        writeFileSync(join(dir, "src", "Counter.tsx"), "new");
+        return seen();
+      },
+      stop: async () => {},
+    });
+    expect(existsSync(join(dir, "src", "Counter.tsx"))).toBe(false);
+  });
+});
+
+describe("matrix.mjs --real-world with a canvas entry", () => {
+  const setup = () => {
+    const root = fresh();
+    mkdirSync(join(root, "scripts", "compat"), { recursive: true });
+    const file = join(root, "scripts", "compat", "real-world.json");
+    writeFileSync(
+      file,
+      JSON.stringify({ schemaVersion: 1, apps: [app({ name: "plain" }), app({ name: "drawn", canvas: canvas() }), app({ name: "stray", canvas: canvas() })] }),
+    );
+    const ran = [];
+    const deps = {
+      log: () => {},
+      root,
+      file,
+      env: { INSPA_COMPAT_CACHE: fresh() },
+      handleSignals: false,
+      checkout: (a) => ({ repoDir: `/cache/${a.name}`, appDir: `/cache/${a.name}`, cached: true, durationMs: 0 }),
+      install: () => ({ ok: true, cached: true, ms: 1, steps: [], error: null }),
+      port: async () => 4321,
+      start: async (a, dir, { port, onSpawn }) => {
+        const child = { pid: a.name };
+        onSpawn(child);
+        return { child, url: `http://localhost:${port}`, readyMs: 1000, log: () => "" };
+      },
+      stop: async () => {},
+      probe: async (url, routes) => routes.map((route) => ({ route, status: 200, ok: true, ms: 5, error: null })),
+      canvas: async (a, appDirArg, url) => {
+        ran.push([a.name, appDirArg, url]);
+        return a.name === "stray"
+          ? {
+              ok: false,
+              error: "the edit also changed src/App.tsx (expected only src/Counter.tsx)",
+              firstSelectableMs: 2000,
+              sources: { exact: 1, total: 2 },
+              log: "inspa stray",
+            }
+          : { ok: true, error: null, firstSelectableMs: 2000, sources: { exact: 1, total: 2 }, changedFiles: ["src/Counter.tsx"], log: "inspa drawn" };
+      },
+      lock: async () => () => {},
+    };
+    return { deps, ran };
+  };
+
+  it("opens the canvas only on apps with an entry, after their routes, and puts it in the result and the table", async () => {
+    const { deps, ran } = setup();
+    const out = fresh();
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const code = await realWorldMain(parseArgs(["--real-world", "all", "--out", out]), deps).finally(() => stdout.mockRestore());
+    expect(code).toBe(1);
+    expect(ran).toEqual([
+      ["drawn", "/cache/drawn", "http://localhost:4321"],
+      ["stray", "/cache/stray", "http://localhost:4321"],
+    ]);
+    const read = (name) => JSON.parse(readFileSync(join(out, "real-world", name, "result.json"), "utf8"));
+    expect(read("plain")).toMatchObject({ ok: true, canvas: null });
+    expect(read("drawn")).toMatchObject({ ok: true, canvas: { ok: true, changedFiles: ["src/Counter.tsx"] } });
+    expect(read("drawn").canvas.log).toBeUndefined();
+    expect(read("stray")).toMatchObject({ ok: false, error: "canvas: the edit also changed src/App.tsx (expected only src/Counter.tsx)" });
+    expect(readFileSync(join(out, "real-world", "drawn", "inspa.log"), "utf8")).toBe("inspa drawn");
+    const report = readFileSync(join(out, "real-world", "report.md"), "utf8");
+    expect(report).toContain("Real-world apps: 2/3 passed");
+    expect(report).toContain("| plain | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | - | pass |");
+    expect(report).toContain("| drawn | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | pass (1/2 exact) | pass |");
+    expect(report).toContain("| stray | astro-react | `aaaaaaaaaaaa` | cached | 1.0s | / ok | failed | **fail**: canvas: the edit also changed src/App.tsx");
+    expect(report).toContain("Canvas not run (no canvas entry yet, or the run stopped before it): plain.");
+  });
+
+  it("--no-canvas stops after the routes, and goes only with --real-world", async () => {
+    const { deps, ran } = setup();
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const code = await realWorldMain(parseArgs(["--real-world", "all", "--no-canvas", "--out", fresh()]), deps).finally(() => stdout.mockRestore());
+    expect(code).toBe(0);
+    expect(ran).toEqual([]);
+    expect(() => parseArgs(["--no-canvas"])).toThrow(UsageError);
+  });
+});

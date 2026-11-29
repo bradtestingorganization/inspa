@@ -85,15 +85,17 @@ import { progressLine, Thread } from "./thread.js";
 import {
   afterPrototypeRun,
   draftImportWarning,
-  freePrototypeSlug,
   listPrototypes,
   MAX_PROTOTYPE_NAME,
   nameFromPrompt,
-  prototypeFile,
   prototypeImportWarning,
   prototypePrompt,
-  prototypeRoute,
   prototypeSeed,
+  prototypeTakeFile,
+  prototypeTakePrompt,
+  prototypeTakes,
+  prototypeTarget,
+  queuePrototypeShot,
   recordPrototypeAsk,
   type DraftImportWarning,
   type PrototypeAsk,
@@ -237,21 +239,31 @@ export function prepareEditAgent(opts: Pick<EditApiOptions, "root" | "agent">): 
   }
 }
 
-/**
- * The draft folder (`inspa/drafts/<name>/`) a selection's file is in (#361), from its `file:line:column`
- * (a selection token's `#…` dropped). With `screenTake`, only a new screen's take: `<slug>/A.tsx` of a
- * screen draft (no proposal sidecar). Undefined for an app file.
- */
-function selectionDraft(root: string, src: string, screenTake: boolean): string | undefined {
+/** The file a selection points at (#361), root-relative, from its `file:line:column` (a selection token's `#…` dropped). */
+function selectionFile(root: string, src: string): string {
   const file = src
     .replace(/#.*$/s, "")
     .replace(/(:\d+){1,2}$/, "")
     .replace(/\\/g, "/");
-  const rel = isAbsolute(file) ? relative(root, file).replace(/\\/g, "/") : file.replace(/^\.\//, "");
-  const m = /^([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(rel);
-  if (!m || m[1] !== DRAFTS_PATH || !isDraftName(m[2])) return undefined;
-  if (!screenTake) return m[2];
-  return rel === prototypeFile(m[2]!) && screenDraftSlugs(root).includes(m[2]!) ? m[2] : undefined;
+  return isAbsolute(file) ? relative(root, file).replace(/\\/g, "/") : file.replace(/^\.\//, "");
+}
+
+/** The draft folder (`inspa/drafts/<name>/`) a selection's file is in (#361), or undefined for an app file. */
+function selectionDraft(root: string, src: string): string | undefined {
+  const m = /^([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(selectionFile(root, src));
+  return m && m[1] === DRAFTS_PATH && isDraftName(m[2]) ? m[2] : undefined;
+}
+
+/**
+ * The screen take a selection's file is (#361, #138): `<slug>/<L>.tsx` of a screen draft (no proposal
+ * sidecar) whose take `L` is on disk, A or a more-takes letter. Undefined for any other file.
+ */
+function selectionScreenTake(root: string, src: string): { slug: string; take: string } | undefined {
+  const slug = selectionDraft(root, src);
+  const rel = selectionFile(root, src);
+  const m = /\/([A-Z])\.tsx$/.exec(rel);
+  if (!slug || !m || !screenDraftSlugs(root).includes(slug) || rel !== prototypeTakeFile(slug, m[1]!)) return undefined;
+  return prototypeTakes(root, slug).includes(m[1]!) ? { slug, take: m[1]! } : undefined;
 }
 
 /** Creates the request handler for `/api/edit`, its cancel, `/api/prototypes` and the thread. Returns true when it handled the request. */
@@ -264,6 +276,10 @@ export function createEditApi(opts: EditApiOptions) {
   let setup: AbortController | undefined;
   /** Prompt thread (#256): this server run's prompt edits. */
   const thread = new Thread();
+  /** #361 (#305, #138): queue the shot of take `take` of screen `slug`, for a run that finished (`done`) on a server that takes shots. */
+  const shootTake = (slug: string, take: string, status: string | undefined) => {
+    if (status === "done" && opts.shots?.url) queuePrototypeShot(opts.root, slug, opts.shots.url, opts.shots.screenshot, [take]);
+  };
 
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
 
@@ -339,9 +355,9 @@ export function createEditApi(opts: EditApiOptions) {
     try {
       const { asset: _upload, ...rest } = input;
       const landed = await runJob(req, res, { ...rest, images, ...(asset ? { asset } : {}) }, agent, controller, session, entry.id, queuedAt);
-      // #361 (#305): an edit to a new screen's take refreshes its shot, once the run's files are on disk.
-      const screen = selectionDraft(opts.root, input.selection.src, true);
-      if (screen) afterPrototypeRun(opts.root, screen, landed ? thread.get(entry.id)?.status : "held", opts.shots);
+      // #361 (#305): an edit to a screen's take (A, or a more-takes letter #138) refreshes that take's shot, once the run's files are on disk.
+      const screen = selectionScreenTake(opts.root, input.selection.src);
+      if (screen && landed) shootTake(screen.slug, screen.take, thread.get(entry.id)?.status);
     } finally {
       if (thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
@@ -356,9 +372,15 @@ export function createEditApi(opts: EditApiOptions) {
     let name: string;
     /** Build from a sketch (H3): its picture (checked as a reference image) and its numbered boxes. */
     let sketch: { image: EditImage; blocks: PrototypeSketch["blocks"] } | undefined;
+    /** More takes (#138): `slug` names the screen draft that gets one more take (the next letter) from this ask. */
+    let moreOf: string | undefined;
     try {
       const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
+      if (raw.slug !== undefined) {
+        if (typeof raw.slug !== "string") throw new BadRequest("slug must be the screen draft's name");
+        moreOf = raw.slug;
+      }
       if (typeof raw.prompt !== "string" || !raw.prompt.trim()) throw new BadRequest("Describe the screen (prompt is required)");
       description = raw.prompt;
       name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, MAX_PROTOTYPE_NAME) : nameFromPrompt(description);
@@ -386,8 +408,10 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
-    const slug = freePrototypeSlug(opts.root, name);
-    const file = prototypeFile(slug);
+    // One take by default (a new screen's A); with `slug`, the next take of that draft, or a plain refusal past Z (#138).
+    const target = prototypeTarget(opts.root, name, moreOf);
+    if (!("slug" in target)) return sendJson(res, target.reason === "invalid-request" ? 400 : 422, target);
+    const { slug, file, take } = target;
     const seed = prototypeSeed(name);
     const selection: Selection = { src: seed.src(file), component: "Prototype" };
     // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
@@ -402,8 +426,10 @@ export function createEditApi(opts: EditApiOptions) {
         kept = undefined; // not kept on disk: the agent still gets the picture itself
       }
     }
-    const prompt = prototypePrompt(file, description, sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined);
-    const route = prototypeRoute(slug);
+    const sketchInfo = sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined;
+    const prompt =
+      moreOf === undefined ? prototypePrompt(file, description, sketchInfo) : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
+    const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
     const controller = new AbortController();
@@ -411,13 +437,13 @@ export function createEditApi(opts: EditApiOptions) {
     const session = await opts.session?.ensure().catch(() => undefined);
     const images = sketch ? [sketch.image] : [];
     const entry = thread.start({
-      prompt: `New screen: ${description.trim()}`,
+      prompt: moreOf === undefined ? `New screen: ${description.trim()}` : `Take ${take} of ${slug}: ${description.trim()}`,
       selection,
       ...(session ? { session: session.id } : {}),
       ...(images.length ? { images } : {}),
     });
     // #564: what was asked, for the draft's intent.md.
-    const ask: PrototypeAsk = { prompt: description, ...(agent.name ? { agent: agent.name } : {}), ...(kept ? { sketch: kept.file } : {}) };
+    const ask: PrototypeAsk = { prompt: description, ...(agent.name ? { agent: agent.name } : {}), ...(kept ? { sketch: kept.file } : {}), takes: [take] };
     try {
       const landed = await runJob(
         req,
@@ -429,10 +455,12 @@ export function createEditApi(opts: EditApiOptions) {
         entry.id,
         queuedAt,
       );
-      // #361 (#305): the take's shot, for a finished run on a server that takes shots. Returns at once and
-      // never throws. A run whose files landed already wrote its intent.md into its step (see `remember`);
-      // any other run (failed, stopped, held for approval #142) records it here when its folder exists (#564).
-      afterPrototypeRun(opts.root, slug, landed ? thread.get(entry.id)?.status : "held", opts.shots, landed ? undefined : ask);
+      // #361 (#305): the take's shot (A, or this more-takes letter #138), for a finished run on a server that
+      // takes shots. Returns at once and never throws. A run whose files landed already wrote its intent.md
+      // into its step (see `remember`); any other run (failed, stopped, held for approval #142) records it
+      // here when its folder exists (#564), and queues no shot.
+      if (landed) shootTake(slug, take, thread.get(entry.id)?.status);
+      else afterPrototypeRun(opts.root, slug, "held", opts.shots, ask);
     } finally {
       if (thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
@@ -567,7 +595,7 @@ export function createEditApi(opts: EditApiOptions) {
         landed = true;
         // #564: the intent record is part of the new screen's step, so Undo of the create takes it too.
         if (input.prototype && input.ask) recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
-        const draft = input.prototype ? undefined : selectionDraft(opts.root, input.selection.src, false);
+        const draft = input.prototype ? undefined : selectionDraft(opts.root, input.selection.src);
         draftImports = input.prototype
           ? prototypeImportWarning(opts.root, input.prototype.slug, "done")
           : draft
