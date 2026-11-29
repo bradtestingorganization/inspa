@@ -11,12 +11,14 @@
  *  - `className` / `class` / `style` attribute values, and Inspa's own `data-inspa-*` markers (but a call,
  *    `new`, assignment or `await` inside one is logic: `style={{ color: deleteAll() }}`);
  *  - an image's `src` / `srcSet` (`<img>`, `<source>`, and components named `…Image`, `…Icon`, `…Logo`, `…Avatar`);
- *  - the string arguments of `cn()` / `clsx()` (and `classnames`, `cx`, `twMerge`, `twJoin`, `cva`, `tv`);
+ *  - the string arguments of `cn()` / `clsx()` (and `classnames`, `cx`, `twMerge`, `twJoin`, `cva`, `tv`, and the
+ *    helpers a file makes with `cva` / `tv`: `const button = cva(…)`, then `button({ size })`);
  *  - JSX text (also `{"text"}` and the copy attributes `alt`, `title`, `placeholder`, `aria-label`);
  *  - adding, removing, wrapping or reordering JSX elements;
  *  - imports of stylesheets, images and fonts;
  *  - CSS, CSS Module and token files, images and fonts, Markdown (a token file in TS/JS is visual only while
- *    its calls, functions, control flow and non-token imports stay the same: values and keys may change);
+ *    its calls, functions, control flow, conditions and non-token imports stay the same: values and keys may
+ *    change, also inside the object and array literals a wrapping call is given, `defineConfig({ … })`);
  *  - Inspa's scratch and drafts (`.inspa/`, `inspa/drafts/`): the app never imports them.
  *
  * **Behaviour**: anything else in a TS/JS file (hooks, handlers, conditions, data fetching, sorting and
@@ -210,6 +212,22 @@ const COPY_ATTRS = new Set(["alt", "title", "placeholder", "aria-label"]);
 const CLASS_CALLS = new Set(["cn", "clsx", "classnames", "classNames", "cx", "twMerge", "twJoin", "cva", "tv"]);
 /** `buttonVariants({ size })` (cva / tv results, shadcn/ui): builds a class list too. */
 const isClassCall = (name: string | undefined) => !!name && (CLASS_CALLS.has(name) || /^[a-z]\w*Variants$/.test(name));
+/** Calls that make a class-list helper: `const button = cva(…)`, `const card = tv({ … })`. */
+const HELPER_MAKERS = new Set(["cva", "tv"]);
+
+/** The class-list helpers a file makes itself (`const button = cva(…)`): calling one builds a class list too. */
+function classHelpers(sf: ts.SourceFile): Set<string> {
+  const out = new Set<string>();
+  const walk = (n: ts.Node): void => {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
+      const init = unparen(n.initializer);
+      if (ts.isCallExpression(init) && HELPER_MAKERS.has(calleeName(init.expression) ?? "")) out.add(n.name.text);
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(sf);
+  return out;
+}
 
 type AtomKind = "statement" | "import" | "attr" | "spread" | "expr" | "call";
 interface Atom {
@@ -220,11 +238,25 @@ interface Atom {
   quote: string;
   /** The attribute's name; the module of an import. */
   name?: string;
-  /** What the logic label reads (types cut out, so `onX: () => void` is not a handler); the key when absent. */
-  logic?: string;
-  /** The label when no kind of logic matches. */
-  fallback?: string;
 }
+
+/**
+ * A whole declaration that is gone when the code runs: a type alias, an interface, a type-only import or export, an
+ * ambient (`declare`) one, an overload signature.
+ */
+function isTypeOnlyDeclaration(n: ts.Node): boolean {
+  if (ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n)) return true;
+  if (ts.isImportDeclaration(n)) return !!n.importClause?.isTypeOnly;
+  if (ts.isExportDeclaration(n) || ts.isImportEqualsDeclaration(n)) return n.isTypeOnly;
+  if ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && !n.body) return true;
+  return ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword);
+}
+
+/** `class A implements B`: the clause is a type. (`extends B` is not: B runs.) */
+const isImplements = (n: ts.Node) => ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ImplementsKeyword;
+
+/** A type in the code (`: Props`, `string[]`). `ExpressionWithTypeArguments` counts as a type node in TS, but in `extends B` its B runs. */
+const isTypeAnnotation = (n: ts.Node) => ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n);
 
 interface Reading {
   skeleton: string;
@@ -273,6 +305,8 @@ function isStatementParent(n: ts.Node): boolean {
 
 function read(file: string, text: string): Reading {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const helpers = classHelpers(sf);
+  const isClass = (name: string | undefined) => isClassCall(name) || (!!name && helpers.has(name));
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard);
   /** Tokens of `s` joined by one space: comments and formatting never count. */
   const tokens = (s: string): string => {
@@ -297,12 +331,33 @@ function read(file: string, text: string): Reading {
   };
   const atoms: Atom[] = [];
 
+  /** Where a type annotation starts: at its `:` when it has one, so `(x)` and `(x: string)` read the same. */
+  const annotationStart = (n: ts.Node): number => {
+    const kids = n.parent.getChildren(sf);
+    const prev = kids[kids.indexOf(n) - 1];
+    return prev?.kind === ts.SyntaxKind.ColonToken ? prev.getStart(sf) : n.getStart(sf);
+  };
+  /** The `<…>` type argument and type parameter lists of `n` (`useState<Row[]>()`, `function f<T>()`), from `<` to `>`. */
+  const typeLists = (n: ts.Node): Array<{ start: number; end: number }> => {
+    const generic = n as { typeArguments?: unknown; typeParameters?: unknown };
+    if (!generic.typeArguments && !generic.typeParameters) return [];
+    const kids = n.getChildren(sf);
+    const out: Array<{ start: number; end: number }> = [];
+    for (let i = 0; i + 2 < kids.length; i++) {
+      if (kids[i]!.kind === ts.SyntaxKind.LessThanToken && kids[i + 1]!.kind === ts.SyntaxKind.SyntaxList && kids[i + 2]!.kind === ts.SyntaxKind.GreaterThanToken) {
+        out.push({ start: kids[i]!.getStart(sf), end: kids[i + 2]!.end });
+      }
+    }
+    return out;
+  };
+
   /**
    * `node`'s tokens with: every JSX tree as `<JSX/>` (its atoms collected when `collect`), the string
-   * arguments of class-list calls as `""`, stylesheet imports left out, and (with `fold`) every nested
-   * block as `{…}`.
+   * arguments of class-list calls as `""`, stylesheet imports left out, every type left out (types are gone when
+   * the code runs: annotations, type aliases and interfaces, `as` / `satisfies` / `!`, type arguments, type-only
+   * imports), and (with `fold`) every nested block as `{…}`.
    */
-  const render = (node: ts.Node, opts: { fold: boolean; collect: boolean; types?: boolean }): string => {
+  const render = (node: ts.Node, opts: { fold: boolean; collect: boolean }): string => {
     const start = node.getStart(sf);
     const reps: Array<{ start: number; end: number; text: string }> = [];
     const visit = (n: ts.Node, inClassCall: boolean): void => {
@@ -317,8 +372,23 @@ function read(file: string, text: string): Reading {
         if (opts.collect) jsx(n);
         return;
       }
-      if (opts.types && (ts.isTypeNode(n) || ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n))) {
-        reps.push({ start: n.getStart(sf), end: n.end, text: " T " });
+      // Types (#239): erased when the code runs, so a change to one never changes behaviour.
+      if (isTypeOnlyDeclaration(n) || isImplements(n)) {
+        reps.push({ start: n.getStart(sf), end: n.end, text: " " });
+        return;
+      }
+      if (isTypeAnnotation(n)) {
+        reps.push({ start: annotationStart(n), end: n.end, text: " " });
+        return;
+      }
+      if (ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isNonNullExpression(n)) {
+        visit(n.expression, inClassCall);
+        reps.push({ start: n.expression.end, end: n.end, text: " " });
+        return;
+      }
+      if (ts.isTypeAssertionExpression(n)) {
+        reps.push({ start: n.getStart(sf), end: n.expression.getStart(sf), text: " " });
+        visit(n.expression, inClassCall);
         return;
       }
       if (opts.fold && ts.isBlock(n)) {
@@ -333,12 +403,16 @@ function read(file: string, text: string): Reading {
         reps.push({ start: n.getStart(sf), end: n.end, text: ' "" ' });
         return;
       }
-      if (ts.isCallExpression(n) && isClassCall(calleeName(n.expression))) {
+      if (ts.isCallExpression(n) && isClass(calleeName(n.expression))) {
         visit(n.expression, inClassCall);
         for (const a of n.arguments) visit(a, true);
         return;
       }
-      ts.forEachChild(n, (c) => visit(c, inClassCall));
+      const lists = typeLists(n);
+      for (const l of lists) reps.push({ ...l, text: " " });
+      ts.forEachChild(n, (c) => {
+        if (!lists.some((l) => c.getStart(sf) >= l.start && c.end <= l.end)) visit(c, inClassCall);
+      });
     };
     if (node === sf) ts.forEachChild(node, (c) => visit(c, false));
     else if (isJsxRoot(node)) visit(node, false);
@@ -354,7 +428,7 @@ function read(file: string, text: string): Reading {
       if (ts.isJsxAttribute(n)) {
         const name = attrName(n.name);
         if (isVisualAttr(name)) {
-          for (const e of sideEffects(n.initializer)) atoms.push({ kind: "call", name, key: `${name}:${render(e, { fold: false, collect: true })}`, quote: quote(e) });
+          for (const e of sideEffects(n.initializer, isClass)) atoms.push({ kind: "call", name, key: `${name}:${render(e, { fold: false, collect: true })}`, quote: quote(e) });
           return;
         }
         if ((name === "src" || name === "srcSet") && isImageTag(n.parent.parent.tagName.getText(sf))) return;
@@ -383,18 +457,12 @@ function read(file: string, text: string): Reading {
 
   // Statements at every depth, nested blocks folded, so a reason names the statement that changed.
   const statements = (n: ts.Node): void => {
+    if (isTypeOnlyDeclaration(n)) return; // gone when the code runs, like the types `render` leaves out
     if (!ts.isSourceFile(n) && isStatementParent(n.parent) && !ts.isBlock(n) && !isStyleImport(n) && !ts.isEmptyStatement(n)) {
       if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
         atoms.push({ kind: "import", name: n.moduleSpecifier.text, key: render(n, { fold: true, collect: false }), quote: quote(n) });
       } else {
-        const typeOnly = ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n);
-        atoms.push({
-          kind: "statement",
-          key: render(n, { fold: true, collect: false }),
-          logic: typeOnly ? "" : render(n, { fold: true, collect: false, types: true }),
-          quote: quote(n),
-          ...(typeOnly ? { fallback: "type" } : {}),
-        });
+        atoms.push({ kind: "statement", key: render(n, { fold: true, collect: false }), quote: quote(n) });
       }
     }
     ts.forEachChild(n, statements);
@@ -405,12 +473,13 @@ function read(file: string, text: string): Reading {
 
 /**
  * The outermost calls, `new`s, assignments, `delete`s, `await`s and `yield`s inside a visual attribute's value:
- * what in it can do something. Class-list calls (`cn()`) are looked into, not counted.
+ * what in it can do something. Class-list calls (`cn()`, and the file's own `cva` / `tv` helpers) are looked into,
+ * not counted.
  */
-function sideEffects(init: ts.Node | undefined): ts.Node[] {
+function sideEffects(init: ts.Node | undefined, isClass: (name: string | undefined) => boolean): ts.Node[] {
   const out: ts.Node[] = [];
   const walk = (n: ts.Node): void => {
-    if (ts.isCallExpression(n) && isClassCall(calleeName(n.expression))) {
+    if (ts.isCallExpression(n) && isClass(calleeName(n.expression))) {
       ts.forEachChild(n, walk);
       return;
     }
@@ -500,13 +569,20 @@ function tokenText(sf: ts.SourceFile, n: ts.Node): string {
   return out.join(" ");
 }
 
-/** What can run in a token file: its outermost calls, functions, classes, control flow and imports of non-token modules. */
+/**
+ * What can run in a token file: its outermost calls (but not the object and array literals a call is given),
+ * functions, classes, control flow and conditions, and imports of non-token modules.
+ */
 function tokenModuleCode(file: string, text: string): Atom[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
   const atoms: Atom[] = [];
-  const add = (n: ts.Node, name?: string) => {
+  const add = (n: ts.Node, name?: string, key = tokenText(sf, n)) => {
     const one = n.getText(sf).replace(/\s+/g, " ").trim();
-    atoms.push({ kind: name ? "import" : "statement", key: tokenText(sf, n), quote: one.length <= MAX_QUOTE ? one : `${one.slice(0, MAX_QUOTE - 1).trimEnd()}…`, ...(name ? { name } : {}) });
+    atoms.push({ kind: name ? "import" : "statement", key, quote: one.length <= MAX_QUOTE ? one : `${one.slice(0, MAX_QUOTE - 1).trimEnd()}…`, ...(name ? { name } : {}) });
+  };
+  const isLiteral = (a: ts.Expression) => {
+    const u = unparen(a);
+    return ts.isObjectLiteralExpression(u) || ts.isArrayLiteralExpression(u);
   };
   const walk = (n: ts.Node): void => {
     if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) {
@@ -523,8 +599,17 @@ function tokenModuleCode(file: string, text: string): Atom[] {
       walk(n.right);
       return;
     }
+    // A call that wraps the tokens (`withMT({ … })`, `defineConfig({ … })`, `Object.freeze({ … })`): its callee and
+    // its other arguments count as code; the object and array literals it is given are read like any token values.
+    if (ts.isCallExpression(n)) {
+      const args = n.arguments.map((a) => (isLiteral(a) ? "{…}" : tokenText(sf, a)));
+      add(n, undefined, `${tokenText(sf, n.expression)} ( ${args.join(" , ")} )`);
+      for (const a of n.arguments) if (isLiteral(a)) walk(a);
+      return;
+    }
     if (
       isEffect(n) ||
+      isLogicalOperator(n) ||
       ts.isFunctionLike(n) ||
       ts.isClassLike(n) ||
       ts.isIfStatement(n) ||
@@ -541,6 +626,13 @@ function tokenModuleCode(file: string, text: string): Atom[] {
   };
   walk(sf);
   return atoms;
+}
+
+/** `a && b`, `a || b`, `a ?? b`: a condition, like a ternary. */
+function isLogicalOperator(n: ts.Node): boolean {
+  if (!ts.isBinaryExpression(n)) return false;
+  const k = n.operatorToken.kind;
+  return k === ts.SyntaxKind.AmpersandAmpersandToken || k === ts.SyntaxKind.BarBarToken || k === ts.SyntaxKind.QuestionQuestionToken;
 }
 
 function tokenModuleChange(file: string, before: string, after: string): ChangeClass {
@@ -601,7 +693,7 @@ function codeChange(file: string, before: string, after: string): ChangeClass {
   for (const x of removed) if (x.kind === "import" && !added.some((y) => y.kind === "import" && y.name === x.name)) say(`removes the import of ${x.name}`);
   // Statements, `{expressions}` and spreads: what kind of logic, and the code.
   const GENERIC: Partial<Record<AtomKind, string>> = { statement: "logic", expr: "JSX expression", spread: "props spread" };
-  const labelled = (x: Atom) => logicLabel(x.logic ?? x.key, x.fallback ?? (x.kind === "call" ? `call in ${x.name}` : (GENERIC[x.kind] ?? "logic")));
+  const labelled = (x: Atom) => logicLabel(x.key, x.kind === "call" ? `call in ${x.name}` : (GENERIC[x.kind] ?? "logic"));
   const addedLabels = new Set<string>();
   const addedKinds = new Set<AtomKind>();
   for (const x of added) {
@@ -615,7 +707,7 @@ function codeChange(file: string, before: string, after: string): ChangeClass {
   for (const x of removed) {
     if (x.kind === "attr" || x.kind === "import") continue;
     const label = labelled(x);
-    if (addedLabels.has(label) || ((label === GENERIC[x.kind] || label === x.fallback) && addedKinds.has(x.kind))) continue;
+    if (addedLabels.has(label) || (label === GENERIC[x.kind] && addedKinds.has(x.kind))) continue;
     say(`${label} removed: "${x.quote}"`);
   }
   if (!reasons.length) say("logic reordered or moved");
