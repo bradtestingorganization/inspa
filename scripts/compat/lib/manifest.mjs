@@ -27,7 +27,7 @@ function unknownKeys(obj, allowed, where, errors) {
 export function validateManifest(m) {
   const errors = [];
   if (!isObject(m)) return ["compat.json must be a JSON object"];
-  unknownKeys(m, ["$comment", "schemaVersion", "name", "labels", "app", "route", "install", "browsers", "modes", "elements", "edit"], "compat.json", errors);
+  unknownKeys(m, ["$comment", "schemaVersion", "name", "labels", "app", "route", "screens", "install", "browsers", "modes", "elements", "edit"], "compat.json", errors);
   if (m.schemaVersion !== SCHEMA_VERSION) errors.push(`schemaVersion must be ${SCHEMA_VERSION}`);
   if (!isString(m.name) || !/^[a-z0-9][a-z0-9-]*$/.test(m.name)) errors.push('name must be lower-case letters, digits and "-" (it names the cache and result folders)');
   if (m.labels !== undefined && (!isObject(m.labels) || Object.values(m.labels).some((v) => typeof v !== "string")))
@@ -35,6 +35,19 @@ export function validateManifest(m) {
   // A monorepo fixture (#1611): the folder of the app inside the fixture, where `inspa` is started. Element sources are relative to it.
   if (m.app !== undefined && !isInsidePath(m.app)) errors.push("app must be a relative path inside the fixture (the folder `inspa` is started in, e.g. apps/web)");
   if (m.route !== undefined && (!isString(m.route) || !m.route.startsWith("/"))) errors.push('route must start with "/"');
+  // The screens the render-diff check (#225) shoots in Chromium and WebKit; the `route` alone when it has none.
+  if (m.screens !== undefined) {
+    if (!Array.isArray(m.screens) || m.screens.length === 0 || !m.screens.every((r) => isString(r) && r.startsWith("/")))
+      errors.push('screens must be a list of routes, each starting with "/" (the pages the render-diff check shoots)');
+    else {
+      const names = new Map();
+      for (const route of m.screens) {
+        const name = screenName(route);
+        if (names.has(name)) errors.push(`screens: "${route}" and "${names.get(name)}" ${names.get(name) === route ? "are the same route" : `both name their screenshots "${name}"`}`);
+        else names.set(name, route);
+      }
+    }
+  }
   if (m.install !== undefined && !INSTALLS.includes(m.install)) errors.push(`install must be one of ${INSTALLS.join(", ")}`);
   // The browsers in which the fixture's expected outcomes are required (#1688); a run in another one is reported, not required.
   if (m.browsers !== undefined && (!Array.isArray(m.browsers) || m.browsers.length === 0 || new Set(m.browsers).size !== m.browsers.length || !m.browsers.every((b) => BROWSERS.includes(b))))
@@ -123,6 +136,20 @@ export function resolveMode(manifest, mode) {
     ticket: spec.ticket ?? null,
     reason: spec.reason ?? null,
   };
+}
+
+/** The file name of a screen's screenshots: its route in lower case, "-" between words, `start` for "/". */
+export function screenName(route) {
+  return route.split(/[?#]/)[0].replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "start";
+}
+
+/**
+ * The screens of a fixture, what the render-diff check shoots: its `screens`, else its `route`, else
+ * the app's start page. Each is `{ name, route }`, the name for its screenshots' files.
+ */
+export function screensOf(manifest) {
+  const routes = Array.isArray(manifest.screens) && manifest.screens.length ? manifest.screens : [manifest.route ?? "/"];
+  return routes.map((route) => ({ name: screenName(route), route }));
 }
 
 /** True when the fixture's outcome in `browser` is one that must hold (its `browsers`, default Chromium only). */

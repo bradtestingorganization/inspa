@@ -21,6 +21,13 @@
  * changed files are the git snapshot diff `runEdit` uses (`snapshotTree`/`diffSnapshots`)
  * plus the writes the CLI reported, so edits made any other way still show up.
  *
+ * Guest runs (#240, guest-sandbox.ts) are refused before they start, on every platform (`SandboxUnavailable`):
+ * the CLI reports a tool call as it starts it, so a guest's shell or read of `.env` has already run when Inspa
+ * hears of it. The pieces for a later guest mode stay, unit-tested: `cursorEnv(env, "guest")` (`guestEnv`, with
+ * the usual `--sandbox enabled`) and `cursorGuestRefusal` (what a guest's run may not do). Turn guest runs on only
+ * once there is a gate before each call (for example Cursor's `beforeShellExecution`/`beforeReadFile` hooks) and a
+ * restore of the files when a guest's run is stopped.
+ *
  * Reference images (#269, #1080): the CLI takes no image input, so `task.images` are written
  * to a fresh temp folder outside the project (never into `cwd`, removed after the run on
  * success, failure and abort) and the prompt lists their absolute paths for the agent to open.
@@ -45,6 +52,7 @@ import { CURSOR_INSTALL_HINT, withAgentErrors } from "./errors.js";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, ScopedRunIncomplete, type ModeAttempt } from "./mode.js";
 import { throwIfAborted } from "./types.js";
 import { cursorUsage } from "./usage.js";
+import { assertKnownSandbox, guestEnv, guestToolRefusal, SandboxUnavailable, type RunSandbox } from "./guest-sandbox.js";
 import type { AgentAdapter, AgentEvent, EditResult, EditTask, RunOptions } from "./types.js";
 
 /** Binaries tried in order when `INSPA_CURSOR_BIN` is not set. */
@@ -75,6 +83,40 @@ export interface CursorAgentOptions {
   spawn?: CursorSpawner;
   /** Environment for the CLI. Default `process.env`. */
   env?: NodeJS.ProcessEnv;
+}
+
+/** Why Cursor refuses a guest's run (#240): what is missing before it can take one. */
+export const CURSOR_GUEST_UNAVAILABLE =
+  "Cursor runs a tool call before Inspa hears of it, so a guest's run can't be stopped before a shell or file call; use Claude for guests";
+
+/**
+ * The environment the CLI is started with: `env` for the host's own run, `guestEnv(env, "cursor")` for a guest's
+ * run (#240): PATH, HOME, the locale and Cursor's own sign-in, nothing else. Pure, so it is unit-tested.
+ */
+export function cursorEnv(env: NodeJS.ProcessEnv, sandbox?: RunSandbox): NodeJS.ProcessEnv {
+  return sandbox === "guest" ? guestEnv(env, "cursor") : env;
+}
+
+/** Cursor's tool calls a guest's run (#240) may make, as the Claude tool they match. Everything else stops the run. */
+const CURSOR_GUEST_CALLS: Readonly<Record<string, string>> = {
+  readToolCall: "Read",
+  editToolCall: "Edit",
+  multiEditToolCall: "MultiEdit",
+  writeToolCall: "Write",
+};
+
+/**
+ * Why a guest's run (#240) must stop at this Cursor tool call, or undefined. Only reads and edits, of files that
+ * are not secret (`guestToolRefusal`, the same check Claude's guard runs); a shell, search, web, MCP or delete
+ * call never. `readDir` (the reference images) may be read. Pure apart from following symlinks.
+ */
+export function cursorGuestRefusal(call: { key: string; tool: string; path?: string }, cwd: string, readDir?: string): string | undefined {
+  const stopped = "so Inspa stopped the run.";
+  const tool = CURSOR_GUEST_CALLS[call.key];
+  if (!tool) return `This is a guest's run: it may only read and edit files; Cursor tried ${call.tool}, ${stopped}`;
+  if (tool === "Read" && readDir && call.path && isInside(readDir, resolve(cwd, call.path))) return undefined;
+  const refusal = guestToolRefusal(tool, call.path !== undefined ? { file_path: call.path } : {}, cwd);
+  return refusal ? `${refusal} Cursor tried it, ${stopped}` : undefined;
 }
 
 /** `undefined` for "use Cursor's default" (empty, or `default`); otherwise the trimmed id. */
@@ -165,10 +207,11 @@ async function runCli(
   limits: { maxTurns: number; timeoutMs: number },
   what: "run" | "planning",
   readDir?: string,
+  sandbox?: RunSandbox,
 ): Promise<CliOutcome> {
   for (let i = 0; i < bins.length; i++) {
     try {
-      return await runOnce(spawn, bins[i]!, args, opts, env, limits, what, readDir);
+      return await runOnce(spawn, bins[i]!, args, opts, env, limits, what, readDir, sandbox);
     } catch (err) {
       const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
       if (missing && i < bins.length - 1) continue;
@@ -190,6 +233,7 @@ function runOnce(
   limits: { maxTurns: number; timeoutMs: number },
   what: "run" | "planning",
   readDir?: string,
+  sandbox?: RunSandbox,
 ): Promise<CliOutcome> {
   const emit: (e: AgentEvent) => void = opts.onEvent ?? (() => {});
   const cwd = opts.cwd;
@@ -259,6 +303,12 @@ function runOnce(
               stop(new CursorStepLimitError(`Cursor ${what} failed (error_max_turns): stopped after ${limits.maxTurns} tool calls`, [...written].sort()));
               return;
             }
+          }
+          // #240: the CLI reports a call as it starts it; a guest's run is stopped at the first one it may not make.
+          const refusal = sandbox === "guest" ? cursorGuestRefusal(info, cwd, readDir) : undefined;
+          if (refusal) {
+            stop(new CursorRunError(refusal));
+            return;
           }
           const readable = (p: string) => !!readDir && !WRITE_CALLS.has(info.key) && isInside(readDir, p);
           if (info.path && !isInside(cwd, resolve(cwd, info.path)) && !readable(resolve(cwd, info.path))) {
@@ -384,6 +434,9 @@ export class CursorAgent implements AgentAdapter {
    */
   private async runEdit(task: EditTask, opts: RunOptions): Promise<EditResult> {
     throwIfAborted(opts.signal);
+    assertKnownSandbox("Cursor", task.sandbox);
+    // #240: Cursor reports a tool call only as it runs it, so a guest's run can't be held to edit tools.
+    if (task.sandbox === "guest") throw new SandboxUnavailable("Cursor", "guest", CURSOR_GUEST_UNAVAILABLE);
     return runWithModes(task, opts, (attempt) => this.attempt(task, attempt, opts));
   }
 
@@ -402,10 +455,11 @@ export class CursorAgent implements AgentAdapter {
         this.bins(),
         cursorArgs(opts.cwd, "edit", prompt, this.options.model),
         opts,
-        this.options.env ?? process.env,
+        cursorEnv(this.options.env ?? process.env, task.sandbox),
         { maxTurns, timeoutMs: this.options.timeoutMs ?? 600_000 },
         "run",
         imageDir,
+        task.sandbox,
       );
     }).catch((err: unknown) => {
       if (scoped && err instanceof CursorStepLimitError) throw new ScopedRunIncomplete(`it hit the limit of ${maxTurns} tool calls`, err.wrote);
