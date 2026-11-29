@@ -13,7 +13,8 @@
  *                   SH-3's three looks: below 15%, 15 to 40%, 40% and up. Drives every .k-lod frame inside it.
  *   .k-lod          one frame at any zoom (put it on the .v-frame). It holds up to three children, all stacked over
  *                   the frame's box; which one shows is the surface's data-lod:
- *     .k-lod-block  below 15%: a --white block with the screen's name centred, at screen size (13 px at any zoom)
+ *     .k-lod-block  below 15%: a --white block with the screen's name (in a <span>) centred, at screen size (13 px at
+ *                   any zoom), one line, cut with an ellipsis when the block is narrower
  *     .k-lod-tile   15 to 40%: an <img> of the frame's last load (refreshed after each hot reload); also under the live
  *                   app until it is ready, so going live never flashes white
  *     .k-lod-live   40% and up: the live app (the iframe's wrapper). Hidden until the frame has data-ready, then it
@@ -53,20 +54,22 @@
 .k-surface[data-grid="off"] { background-image: none; }
 
 /* SH-3, one frame at any zoom. Every look fills the frame's box; the frame clips them (frame.css). */
-.k-lod { position: relative; }
+:where(.k-lod) { position: relative; } /* zero specificity: .v-frame places itself absolutely */
 :where(.k-lod) > :is(.k-lod-block, .k-lod-tile, .k-lod-live) { position: absolute; inset: 0; }
 .k-lod-tile { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 .k-lod-block {
   display: none;
   align-items: center;
   justify-content: center;
-  padding: calc(8 * var(--k-px));
+  padding: 0 calc(6 * var(--k-px));
   background: var(--white);
   color: var(--app-ink);
   font: var(--fw-semibold) calc(13 * var(--k-px)) / 1.2 var(--sans);
   text-align: center;
   overflow: hidden;
 }
+/* A long name in a narrow block: one line, cut with an ellipsis (put the name in a <span>). */
+.k-lod-block > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .k-lod-live { opacity: 0; }
 .k-lod[data-ready] > .k-lod-live { opacity: 1; }
 /* No picture yet and not ready: the frame's last colour, never a white flash; the skeleton waits 300 ms. */

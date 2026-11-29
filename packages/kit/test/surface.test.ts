@@ -134,7 +134,8 @@ describe("@inspa/kit canvas surface and level of detail (#769)", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
     expect(tokenProblems(css, ["--k-px", "--k-zoom", "--k-dot", "--k-grid", "--k-pan-x", "--k-pan-y", "--k-last", "--k-i"])).toEqual([]);
     expect(decl(rule(".k-surface"), "--k-px")).toBe("calc(1px / var(--k-zoom, 1))");
-    expect(decl(rule(".k-lod-block"), "padding")).toBe("calc(8 * var(--k-px))");
+    expect(decl(rule(".k-lod-block"), "padding")).toBe("0 calc(6 * var(--k-px))");
+    expect(decl(rule(".k-lod-block > span"), "text-overflow")).toBe("ellipsis");
   });
 
   it("setCamera writes the zoom and pan every call, the bands only when they change", () => {
