@@ -1,0 +1,246 @@
+/** Explore drafts over the local API (#656): "make this" keeps its takes, and the explore-draft routes over the ref. */
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ExploreDraftError, exploreRef } from "@inspa/core";
+import { findCommand } from "@inspa/protocol";
+import { createEditRoutes } from "./edit-routes.js";
+import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest } from "./explore-drafts-api.js";
+import { createSketchDraftsApi } from "./sketch-drafts-api.js";
+import { createSessionState, type SessionState } from "./session-state.js";
+
+const REPO_NODE_MODULES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../node_modules");
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+let dir: string;
+let server: Server;
+let base: string;
+let session: SessionState;
+
+async function write(rel: string, text: string): Promise<void> {
+  await mkdir(path.dirname(path.join(dir, rel)), { recursive: true });
+  await writeFile(path.join(dir, rel), text);
+}
+
+/** Every string anywhere in a reply. */
+function strings(v: unknown): string[] {
+  if (typeof v === "string") return [v];
+  if (Array.isArray(v)) return v.flatMap(strings);
+  if (v && typeof v === "object") return Object.values(v).flatMap(strings);
+  return [];
+}
+
+/** The words a designer reads: errors and what was asked, not code or file names. */
+function shownWords(reply: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  if (typeof reply.error === "string") out.push(reply.error);
+  const records = [reply.draft, ...(Array.isArray(reply.drafts) ? reply.drafts : []), ...(Array.isArray(reply.explore) ? reply.explore : [])];
+  for (const r of records) if (r && typeof r === "object") out.push(...strings((r as { intent?: unknown }).intent));
+  return out;
+}
+
+async function call(method: string, p: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await fetch(`${base}${p}`, {
+    method,
+    ...(body !== undefined ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+  });
+  const reply = (await res.json()) as Record<string, unknown>;
+  for (const words of shownWords(reply)) expect(hasGitWords(words), words).toBe(false);
+  return { status: res.status, body: reply };
+}
+
+const BOXES_AND_ARROWS = [
+  { kind: "box", x: 116, y: 100, w: 400, h: 64 },
+  { kind: "note", at: { x: 130, y: 120 }, text: "Pick a plan" },
+  { kind: "box", x: 116, y: 188, w: 192, h: 160 },
+  { kind: "box", x: 324, y: 188, w: 192, h: 160 },
+  { kind: "box", x: 116, y: 372, w: 400, h: 48 },
+  { kind: "note", at: { x: 130, y: 390 }, text: "Continue" },
+  { kind: "arrow", from: { x: 212, y: 348 }, to: { x: 300, y: 372 } },
+];
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "inspa-explore-api-"));
+  await symlink(REPO_NODE_MODULES, path.join(dir, "node_modules"), "dir");
+  await write("package.json", JSON.stringify({ name: "app", private: true, dependencies: { react: "^18.0.0" }, devDependencies: { vite: "^6.0.0" } }));
+  await write("tsconfig.json", JSON.stringify({ compilerOptions: { jsx: "react-jsx" } }));
+  await write("src/components/Button.tsx", "export function Button({ label }: { label: string }) {\n  return <button>{label}</button>;\n}\n");
+  await write("src/components/Card.tsx", "export function Card({ title }: { title: string }) {\n  return <section>{title}</section>;\n}\n");
+  await write("src/tokens.css", ":root {\n  --space-2: 8px;\n  --space-4: 16px;\n  --space-6: 24px;\n}\n");
+  await write(".gitignore", "node_modules\n.inspa/\n");
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "t@example.com");
+  git(dir, "config", "user.name", "T");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "init");
+  session = createSessionState(dir, { resume: false });
+  const api = createEditRoutes({ root: dir, session }, [createSketchDraftsApi, createExploreDraftsApi]);
+  server = createServer((req, res) => {
+    const p = new URL(req.url ?? "/", "http://x").pathname;
+    if (session.handle(req, res)) return;
+    if (!api(req, res, p)) res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  await new Promise<void>((r) => server.close(() => r()));
+  await rm(dir, { recursive: true, force: true });
+});
+
+const status = () => git(dir, "status", "--porcelain");
+
+describe('"make this" keeps its result (OV-12, FR-16)', () => {
+  it("keeps one lo-fi explore draft by default, with nothing in the project or on the design's history", async () => {
+    const head = git(dir, "rev-parse", "HEAD");
+    const r = await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, name: "plans" });
+    expect(r.status).toBe(200);
+    expect(r.body.library).toBe("repo");
+    const explore = r.body.explore as Array<{ id: string; fidelity: string; files: string[]; intent: { asked: string } }>;
+    expect(explore.map((d) => d.id)).toEqual(["plans"]);
+    expect(explore[0]!.fidelity).toBe("lo-fi");
+    expect(explore[0]!.files).toContain("A.tsx");
+    expect(explore[0]!.intent.asked).toMatch(/^make this: /);
+    expect(findCommand("POST", "/api/sketch-drafts")!.response.safeParse(r.body).success).toBe(true);
+
+    expect(status()).toBe("");
+    expect(git(dir, "rev-parse", "HEAD")).toBe(head);
+    const s = session.current()!;
+    expect(s.checkpoints).toHaveLength(1);
+    expect(git(dir, "ls-tree", "-r", "--name-only", exploreRef(s.id))).toContain("plans/A.tsx");
+
+    const list = await call("GET", "/api/explore-drafts");
+    expect((list.body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["plans"]);
+  });
+
+  it("keeps x3 as three explore drafts beside each other", async () => {
+    const r = await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3 });
+    expect(r.status).toBe(200);
+    expect((r.body.explore as Array<{ id: string }>).map((d) => d.id)).toEqual(["sketch-a", "sketch-b", "sketch-c"]);
+    const b = await call("GET", "/api/explore-drafts/sketch-b");
+    expect(Object.keys(b.body.files as object)).toContain("B.tsx");
+    expect(Object.keys(b.body.files as object)).not.toContain("A.tsx");
+    expect(status()).toBe("");
+  });
+
+  it("builds from the starter kit when there is no component library, and the kit travels with each draft", async () => {
+    await rm(path.join(dir, "src/components"), { recursive: true });
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "no library");
+    const r = await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS });
+    expect(r.status).toBe(200);
+    expect(r.body.library).toBe("starter");
+    const [draft] = r.body.explore as Array<{ id: string; files: string[] }>;
+    expect(draft!.files).toEqual(expect.arrayContaining(["A.tsx", "kit/Button.tsx", "kit/Card.tsx", "kit/tokens.css"]));
+    expect(status()).toBe("");
+  });
+});
+
+describe("explore-draft routes (FR-19)", () => {
+  const files = { "A.tsx": "export default function A() {\n  return <div>Plans</div>;\n}\n" };
+
+  it("creates, reads, throws away and brings back an explore draft", async () => {
+    const made = await call("POST", "/api/explore-drafts", { name: "plans", intent: { asked: "a plan picker" }, files });
+    expect(made.status).toBe(200);
+    expect(findCommand("POST", "/api/explore-drafts")!.response.safeParse(made.body).success).toBe(true);
+    expect((made.body.draft as { fidelity: string }).fidelity).toBe("lo-fi");
+
+    const read = await call("GET", "/api/explore-drafts/plans");
+    expect(read.status).toBe(200);
+    expect(read.body.files).toEqual(files);
+    expect(findCommand("GET", "/api/explore-drafts/plans")!.response.safeParse(read.body).success).toBe(true);
+
+    const gone = await call("DELETE", "/api/explore-drafts/plans");
+    expect(gone.body).toEqual({ ok: true, id: "plans" });
+    expect((await call("GET", "/api/explore-drafts")).body.drafts).toEqual([]);
+    expect((await call("GET", "/api/explore-drafts/plans")).status).toBe(404);
+
+    const back = await call("POST", "/api/explore-drafts/plans/restore");
+    expect(back.status).toBe(200);
+    expect((back.body.draft as { id: string }).id).toBe("plans");
+    expect((await call("POST", "/api/explore-drafts/plans/restore")).status).toBe(404);
+    expect(status()).toBe("");
+  });
+
+  it("makes exactly the pick real in inspa/drafts/ with its intent, as one step Undo takes back; the others stay", async () => {
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, takes: 3, name: "plans" });
+    const r = await call("POST", "/api/explore-drafts/plans-b/make-real", {});
+    expect(r.status).toBe(200);
+    expect(findCommand("POST", "/api/explore-drafts/plans-b/make-real")!.response.safeParse(r.body).success).toBe(true);
+    const made = r.body.made as { name: string; files: string[]; step: number; cleared: boolean };
+    expect(made.name).toBe("plans-b");
+    expect(made.cleared).toBe(true);
+    expect(made.step).toBe(1);
+    expect(made.files).toEqual(expect.arrayContaining(["inspa/drafts/plans-b/B.tsx", "inspa/drafts/plans-b/intent.md"]));
+    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(false);
+    expect(await readFile(path.join(dir, "inspa/drafts/plans-b/intent.md"), "utf8")).toMatch(/make this: .*take B/);
+    const left = (await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>;
+    expect(left.map((d) => d.id)).toEqual(["plans-a", "plans-c"]);
+    expect(status()).not.toBe("");
+
+    const undo = await fetch(`${base}/api/session/undo`, { method: "POST" });
+    expect(undo.status).toBe(200);
+    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/B.tsx"))).toBe(false);
+  });
+
+  it("refuses in plain sentences", async () => {
+    expect((await call("GET", "/api/explore-drafts/nope")).status).toBe(404);
+    expect((await call("DELETE", "/api/explore-drafts/nope")).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts/nope/make-real", {})).status).toBe(404);
+    expect((await call("GET", "/api/explore-drafts/Not_A_Name")).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts/x/unknown")).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts", { intent: { asked: "" }, files })).status).toBe(400);
+    expect((await call("POST", "/api/explore-drafts", { intent: { asked: "x" }, files: {} })).status).toBe(400);
+    const outside = await call("POST", "/api/explore-drafts", { intent: { asked: "x" }, files: { "../escape.tsx": "x" } });
+    expect(outside.status).toBe(400);
+    expect((await call("PUT", "/api/explore-drafts")).status).toBe(405);
+    await call("POST", "/api/explore-drafts", { name: "plans", intent: { asked: "a plan picker" }, files });
+    await write("inspa/drafts/taken/A.tsx", "x");
+    expect((await call("POST", "/api/explore-drafts/plans/make-real", { name: "taken" })).status).toBe(409);
+  });
+
+  it("answers 422 with no design open", async () => {
+    const api = createExploreDraftsApi({ root: dir });
+    const bare = createServer((req, res) => {
+      if (!api(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => bare.listen(0, "127.0.0.1", r));
+    const res = await fetch(`http://127.0.0.1:${(bare.address() as AddressInfo).port}/api/explore-drafts`);
+    await new Promise<void>((r) => bare.close(() => r()));
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { reason: string }).reason).toBe("no-history");
+  });
+});
+
+describe("plain words (SY-3)", () => {
+  it("never passes a git message on", () => {
+    const raw = exploreFailure(new Error("git update-ref refs/inspa/explore/x failed: cannot lock ref"));
+    expect(raw).toEqual({ status: 500, body: { ok: false, error: "Couldn't change the explore drafts. Try again.", reason: "explore-failed" } });
+    expect(exploreFailure(new ExploreDraftError("busy", "the ref moved under the commit")).body.error).toBe("Couldn't change the explore drafts. Try again.");
+    expect(exploreFailure(new ExploreDraftError("taken", 'There is already a draft called "x"')).body).toEqual({
+      ok: false,
+      error: 'There is already a draft called "x"',
+      reason: "taken",
+    });
+  });
+
+  it("checks bodies", () => {
+    expect(() => parseExploreDraftRequest({ intent: { asked: "x" }, files: { "A.tsx": 1 } })).toThrow(/file 1/);
+    expect(parseExploreDraftRequest({ intent: { asked: " x " }, files: { "A.tsx": "" }, parent: { route: "/plans" } })).toEqual({
+      intent: { asked: "x" },
+      files: { "A.tsx": "" },
+      parent: { route: "/plans" },
+    });
+    expect(parseMakeRealRequest(undefined)).toEqual({ to: "draft" });
+    expect(parseMakeRealRequest({ to: "route", take: "B" })).toEqual({ to: "route", take: "B" });
+    expect(() => parseMakeRealRequest({ to: "elsewhere" })).toThrow();
+    expect(() => parseMakeRealRequest({ to: "route", take: "b" })).toThrow();
+  });
+});
