@@ -22,8 +22,8 @@ import { holdChip, holds } from "./hold.js";
 import type { RunsHost } from "./Runs.js";
 import { SOLO } from "./store.js";
 
-/** The chip sits this far above the box's top edge (its 22 px height plus a 4 px gap). */
-const CHIP_ABOVE = 26;
+/** The chip sits this far under the box's bottom edge, at its left: the selection's name chip has the top edge. */
+const CHIP_GAP = 4;
 
 export function RunsHold({ host }: { host: RunsHost }) {
   const overlay = useContext(OverlayContext);
@@ -63,7 +63,7 @@ export function RunsHold({ host }: { host: RunsHost }) {
         const left = x + (f.x + box.x) * zoom;
         const top = y + (f.y + box.y) * zoom;
         if (node.dataset.testid === "runs-hold-chip") {
-          node.style.transform = `translate(${left}px, ${Math.max(0, top - CHIP_ABOVE)}px)`;
+          node.style.transform = `translate(${left}px, ${top + box.height * zoom + CHIP_GAP}px)`;
           continue;
         }
         node.style.transform = `translate(${left}px, ${top}px)`;

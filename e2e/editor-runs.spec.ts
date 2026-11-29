@@ -345,7 +345,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
     expect(await chip.textContent()).not.toMatch(GIT_WORDS);
     const [ab, sb, cb] = await Promise.all([aura.boundingBox(), sel.boundingBox(), chip.boundingBox()]);
     for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(ab![k] - sb![k])).toBeLessThanOrEqual(1);
-    expect(cb!.y + cb!.height).toBeLessThanOrEqual(ab!.y);
+    // Under the box at its left edge, clear of the selection's name chip on its top edge.
+    expect(cb!.y).toBeGreaterThanOrEqual(ab!.y + ab!.height);
+    expect(Math.abs(cb!.x - ab!.x)).toBeLessThanOrEqual(1);
     const look = await aura.evaluate((n) => [getComputedStyle(n).boxShadow, getComputedStyle(n).animationName]);
     expect(look[0]).not.toBe("none");
     expect(look[1]).toBe(motion === "reduce" ? "none" : "k-aura");
