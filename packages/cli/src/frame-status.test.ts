@@ -305,6 +305,80 @@ describe("build broken (FR-8, #442)", () => {
   });
 });
 
+describe("crashed (FR-8, #442)", () => {
+  const crash = (file = "src/InvoiceTable.tsx") =>
+    ({ kind: "crashed", message: "TypeError: items is undefined", source: { file, line: 42, column: 13 }, stack: "" }) as const;
+
+  it("sets the frame the editor reports crashed, keeping a source only when it is a file of the project", async () => {
+    expect(await tracker.report({ frameId: "invoices", status: crash() })).toEqual(crash());
+    expect(await tracker.report({ frameId: "settings", status: crash("../../etc/passwd") })).toEqual({
+      kind: "crashed",
+      message: "TypeError: items is undefined",
+      stack: "",
+    });
+    expect(await tracker.report({ frameId: "main-invoices", status: crash() })).toBeNull();
+    expect(frameEvents().map((e) => [e.frameId, e.status])).toEqual([
+      ["invoices", crash()],
+      ["settings", { kind: "crashed", message: "TypeError: items is undefined", stack: "" }],
+    ]);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+    expect(tracker.all().map((e) => e.frameId)).toEqual(["invoices", "settings"]);
+  });
+
+  it("a live report never clears a sign-in or a snapshot, and a frame on a snapshot keeps it when its page throws", async () => {
+    await navigate(proxy, "/settings");
+    await until(() => frameEvents().length > 0, "sign-in");
+    await tracker.idle();
+    expect(await tracker.report({ frameId: "settings", status: { kind: "live" } })).toMatchObject({ kind: "sign-in" });
+    await app.stop();
+    await navigate(proxy, "/invoices");
+    await until(() => tracker.status("invoices")?.kind === "snapshot", "snapshot");
+    await tracker.idle();
+    const before = frameEvents().length;
+    expect(await tracker.report({ frameId: "invoices", status: crash() })).toMatchObject({ kind: "snapshot", reason: "app-stopped" });
+    expect(await tracker.report({ frameId: "invoices", status: { kind: "live" } })).toMatchObject({ kind: "snapshot" });
+    expect(frameEvents()).toHaveLength(before);
+  });
+
+  it("Vite's full reload clears every crash; its fallback reload does not", async () => {
+    await tracker.report({ frameId: "invoices", status: crash() });
+    await tracker.report({ frameId: "settings", status: crash() });
+    const ws = await viteSocket(proxy);
+    await until(() => app.hmr.size === 1, "the socket");
+    app.broadcast({ type: "full-reload", path: "*", ifFallback: true });
+    app.broadcast({ type: "connected" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(tracker.all()).toHaveLength(2);
+    app.broadcast({ type: "full-reload", path: "*" });
+    await until(() => tracker.all().length === 0, "cleared");
+    expect(frameEvents().slice(-2).map((e) => [e.frameId, e.status.kind])).toEqual([
+      ["invoices", "live"],
+      ["settings", "live"],
+    ]);
+    ws.close();
+  });
+
+  it("a Vite hot update clears only the crashes thrown in a file it updated", async () => {
+    mkdirSync(path.join(root, "src", "other"), { recursive: true });
+    writeFileSync(path.join(root, "src", "other", "Chart.tsx"), "export {};\n");
+    await tracker.report({ frameId: "invoices", status: crash() });
+    await tracker.report({ frameId: "settings", status: crash("src/other/Chart.tsx") });
+    const hmr = (updates: unknown[]) => tracker.signal({ kind: "hmr", via: "vite", message: { type: "update", updates } });
+    // A stylesheet, or another module, says nothing about the crash: the overlay might not post it again.
+    hmr([{ type: "css-update", path: "/src/InvoiceTable.tsx", acceptedPath: "/src/InvoiceTable.tsx", timestamp: 1 }]);
+    hmr([{ type: "js-update", path: "/src/App.tsx", acceptedPath: "/src/App.tsx", timestamp: 1 }]);
+    expect(tracker.all()).toHaveLength(2);
+    hmr([{ type: "js-update", path: "/src/InvoiceTable.tsx", acceptedPath: "/src/InvoiceTable.tsx", timestamp: 2 }]);
+    expect(tracker.status("invoices")).toBeUndefined();
+    expect(tracker.status("settings")).toMatchObject({ kind: "crashed" });
+    // Next's and webpack-dev-server's messages never clear a crash (their `sync` and `ok` also come on connecting).
+    tracker.signal({ kind: "hmr", via: "next", message: { action: "built", errors: [] } });
+    tracker.signal({ kind: "hmr", via: "webpack", message: { type: "ok" } });
+    expect(tracker.status("settings")).toMatchObject({ kind: "crashed" });
+    expect(frameEvents().at(-1)).toEqual({ type: "frames.status.changed", frameId: "invoices", status: { kind: "live" } });
+  });
+});
+
 describe("an app's own sockets and resets (FR-8, #442)", () => {
   it("an app's own /ws socket is not read for the build, and its server closing it is no lost relay", async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}/ws`);
