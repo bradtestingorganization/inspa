@@ -6,7 +6,8 @@
  *   POST /api/share/snapshot { title, frames, publicAcknowledged? }  →  { ok: true, id, url, ... } | { ok: false, reason, message, ... }
  *
  * Where each input comes from:
- * - the app: the project's folder (`root`), built with its own Vite (core `build.ts`);
+ * - the app: the project's folder (`root`), built with its own Vite, or copied as it is for an HTML/CSS project
+ *   (core `build.ts`);
  * - the remote: `origin`. Its URL says which GitHub repo to ask about; the push goes to the remote by name, so the
  *   designer's own git credentials (ssh, a credential helper) are used. When `origin` is https on github.com and the
  *   designer signed in with GitHub in the launcher (`github.json`), git is also given that token through the same
