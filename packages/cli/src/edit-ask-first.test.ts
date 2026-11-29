@@ -95,7 +95,8 @@ describe("ask first (#142) through POST /api/edit", () => {
     const res = await edit();
     expect(res.status).toBe(200);
     expect(res.body.files).toHaveLength(6);
-    expect(res.body.needsApproval).toMatchObject({ reasons: ["files"], maxFiles: 5 });
+    // Five new code files: new logic too (Visual only, #239, is on by default).
+    expect(res.body.needsApproval).toMatchObject({ reasons: ["files", "behaviour"], maxFiles: 5 });
     expect(res.body.message).toContain("Held for your approval");
     const id = res.body.needsApproval!.id;
 

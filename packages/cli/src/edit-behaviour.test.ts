@@ -1,7 +1,9 @@
 // Visual only (#239) through the product: `POST /api/edit` with the fake agent, a real design session and real git,
-// then `POST /api/session/handoff`. A fake edit that adds a sort (`fake:sort`, core's agent/fake.ts) lands a step
-// with `behaviourChange`, and the hand-off PR body marks that step "Behaviour change"; the fake agent's usual edit
-// (an inline style and its `data-inspa-edit` marker) lands a step with no flag.
+// then `POST /api/session/handoff`. A fake edit that adds a sort (`fake:sort`, core's agent/fake.ts) is held for
+// approval (reason "behaviour", the #142 path) while Visual only is on; approved, it lands a step with
+// `behaviourChange`, and the hand-off PR body marks that step "Behaviour change". With `visualOnly: false` it lands at
+// once, still flagged. The fake agent's usual edit (an inline style and its `data-inspa-edit` marker) lands a step
+// with no flag.
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -91,14 +93,25 @@ afterEach(async () => {
 });
 
 describe("Visual only: a behaviour change is flagged on the step and in the hand-off (#239)", () => {
-  it("a fake edit that adds a sort is flagged; the fake agent's usual edit is not", async () => {
+  it("a fake edit that adds a sort is held, then flagged once approved; the fake agent's usual edit lands unflagged", async () => {
     const visual = await post("/api/edit", { selection: TABLE_EL, prompt: "tint the table" });
     expect(visual.status).toBe(200);
     expect(visual.body).toMatchObject({ ok: true, files: [REL] });
+    expect(visual.body["needsApproval"]).toBeUndefined();
+    const tinted = await readFile(path.join(repo, REL), "utf8");
 
+    // Visual only is on by default: the sort is held for approval, and the file stays as the first edit left it.
     const sorted = await post("/api/edit", { selection: ROW, prompt: "overdue rows first fake:sort" });
     expect(sorted.status).toBe(200);
-    expect(sorted.body).toMatchObject({ ok: true, files: [REL] });
+    expect(sorted.body).toMatchObject({ ok: true, files: [REL], needsApproval: { reasons: ["behaviour"] } });
+    expect(sorted.body["message"]).toContain("Held for your approval before it lands: it changes how the app behaves, and Visual only is on: src/InvoiceTable.tsx: sorting/logic");
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(tinted);
+    expect(await steps()).toHaveLength(2);
+    const held = ((await (await fetch(`${base}/api/runs/held`)).json()) as { runs: Array<{ id: string; reasons: string[] }> }).runs;
+    expect(held).toEqual([expect.objectContaining({ id: (sorted.body["needsApproval"] as { id: string }).id, reasons: ["behaviour"] })]);
+
+    const ok = await post("/api/runs/approve", { id: held[0]!.id });
+    expect(ok).toMatchObject({ status: 200, body: { ok: true } });
     expect(await readFile(path.join(repo, REL), "utf8")).toContain("const fakeOverdueFirst = ");
 
     // The steps: the first carries no flag, the second names the sort.
@@ -129,7 +142,7 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
     const held = await post("/api/edit", { selection: ROW, prompt: "overdue rows first fake:sort" });
     expect(held.status).toBe(200);
     const needs = held.body["needsApproval"] as { id: string; reasons: string[] } | undefined;
-    expect(needs).toMatchObject({ reasons: ["files"] });
+    expect(needs).toMatchObject({ reasons: ["files", "behaviour"] });
     expect(held.body["message"]).toContain("Held for your approval");
     expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
 
@@ -146,6 +159,21 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
     const body = (handed.body["handoff"] as { manualSteps: string }).manualSteps;
     expect(body).toContain("**Behaviour change** in 1 of 1 step");
     expect(body).toMatch(/1\. overdue rows first fake:sort\n {3}- \*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: /);
+  });
+
+  it("with visualOnly off, the sort lands at once and is still flagged", async () => {
+    await mkdir(path.join(repo, ".inspa"), { recursive: true });
+    await writeFile(path.join(repo, ".inspa", "controls.json"), JSON.stringify({ visualOnly: false }));
+
+    const sorted = await post("/api/edit", { selection: ROW, prompt: "overdue rows first fake:sort" });
+    expect(sorted.status).toBe(200);
+    expect(sorted.body).toMatchObject({ ok: true, files: [REL] });
+    expect(sorted.body["needsApproval"]).toBeUndefined();
+    expect(await readFile(path.join(repo, REL), "utf8")).toContain("const fakeOverdueFirst = ");
+    const last = (await steps()).at(-1)!;
+    expect(last.behaviourChange!.reasons).toEqual([expect.stringMatching(/^src\/InvoiceTable\.tsx: sorting\/logic: /)]);
+    const handed = await post("/api/session/handoff", {});
+    expect((handed.body["handoff"] as { manualSteps: string }).manualSteps).toContain("**Behaviour change** in 1 of 1 step");
   });
 
   it("a session of visual edits only hands off with no flag", async () => {

@@ -4,6 +4,9 @@
   "private": true,
   "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim) today; the Base UI components follow (docs/architecture.md).",
   "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "test": "vitest run --root ../.. packages/kit"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.19.0"
@@ -16,8 +19,10 @@
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
     "./frames.css": "./frames.css",
+    "./menu.css": "./menu.css",
     "./canvas.css": "./canvas.css",
     "./islands.css": "./islands.css",
+    "./shell.css": "./shell.css",
     "./runs.css": "./runs.css",
     "./tokens-dark.css": "./tokens-dark.css",
     "./motion": {
@@ -37,8 +42,10 @@
     "tokens.css",
     "fonts.css",
     "frames.css",
+    "menu.css",
     "canvas.css",
     "islands.css",
+    "shell.css",
     "runs.css",
     "tokens-dark.css",
     "motion.js",
