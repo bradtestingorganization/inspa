@@ -29,6 +29,16 @@ function applyToCard(card: RunCard, e: Exclude<RunEvent, { type: "run.created" }
   switch (e.type) {
     case "run.cost":
       return defined({ ...card, usage: e.usage, today: e.today ?? card.today, updatedAt: e.at });
+    case "run.question":
+      // The run asks and waits (RN-6); it never guesses past the question.
+      if (ended) return card;
+      return defined({
+        ...card,
+        state: "waiting",
+        question: defined({ questionId: e.questionId, text: e.text, quickAnswers: e.quickAnswers, target: e.target }),
+        activity: undefined,
+        updatedAt: e.at,
+      });
     case "run.check": {
       if (ended) return card;
       const blocking = e.check.findings.filter((f) => f.blocking).length;
@@ -61,6 +71,12 @@ function applyToCard(card: RunCard, e: Exclude<RunEvent, { type: "run.created" }
         waitingOn: e.state === "queued" ? (e.waitingOn ?? card.waitingOn) : undefined,
         // Held for the designer while it waits; any other state ends the hold.
         needsApproval: e.needsApproval ?? (e.state === "waiting" ? card.needsApproval : undefined),
+        guest: e.guest ?? card.guest,
+        // A question stands while the run waits on it; the run going on means it was answered.
+        question: e.state === "waiting" ? card.question : undefined,
+        // Both versions stand while it is in conflict; the failure is kept on the ended card.
+        merge: e.state === "conflict" ? (e.merge ?? card.merge) : undefined,
+        failure: e.state === "failed" ? e.failure : undefined,
         // Nothing is going on in an ended run.
         activity: endsNow ? undefined : card.activity,
         message: e.message ?? card.message,

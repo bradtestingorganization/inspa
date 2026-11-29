@@ -1,6 +1,6 @@
 /** Designer controls (Ink v8): scope, locks and ask-first in `.inspa/controls.json`, and the House rules writer. */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { cpSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,7 +51,14 @@ describe("readAgentControls / writeAgentControls", () => {
   });
 
   it("merges a patch, locks and unlocks one location, and keeps the file", () => {
-    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true, visualOnly: true, approval: DEFAULT_ASK_FIRST, guests: DEFAULT_GUEST_SETTINGS });
+    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({
+      scope: "element",
+      locks: [],
+      askFirst: true,
+      visualOnly: true,
+      approval: DEFAULT_ASK_FIRST,
+      guests: DEFAULT_GUEST_SETTINGS,
+    });
     expect(writeAgentControls(dir, { visualOnly: false }).visualOnly).toBe(false);
     expect(readAgentControls(dir).visualOnly).toBe(false);
     expect(writeAgentControls(dir, { visualOnly: true }).visualOnly).toBe(true);
@@ -74,6 +81,17 @@ describe("readAgentControls / writeAgentControls", () => {
     expect(() => writeAgentControls(dir, { approval: true })).toThrow(/approval must be an object/);
     expect(readAgentControls(dir)).toEqual(DEFAULT_CONTROLS);
   });
+
+  it("replaces the file in one step, so a reader never sees it half-written (#239)", () => {
+    writeAgentControls(dir, { visualOnly: false });
+    // A hard link still names the old file after a rename over it; an in-place write would change both.
+    const old = path.join(dir, "old-controls.json");
+    linkSync(path.join(dir, CONTROLS_FILE), old);
+    writeAgentControls(dir, { scope: "screen" });
+    expect(JSON.parse(readFileSync(old, "utf8"))).toMatchObject({ visualOnly: false, scope: "component" });
+    expect(readAgentControls(dir)).toMatchObject({ visualOnly: false, scope: "screen" });
+    expect(readdirSync(path.join(dir, ".inspa"))).toEqual(["controls.json"]);
+  });
 });
 
 describe("ask first rules (#142)", () => {
@@ -85,7 +103,14 @@ describe("ask first rules (#142)", () => {
   it("still loads an old controls.json with the boolean askFirst: true holds everything, as before", () => {
     mkdirSync(path.join(dir, ".inspa"));
     writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "screen", locks: ["src/A.tsx:3"], askFirst: true }));
-    expect(readAgentControls(dir)).toEqual({ scope: "screen", locks: ["src/A.tsx:3"], askFirst: true, visualOnly: true, approval: DEFAULT_ASK_FIRST, guests: DEFAULT_GUEST_SETTINGS });
+    expect(readAgentControls(dir)).toEqual({
+      scope: "screen",
+      locks: ["src/A.tsx:3"],
+      askFirst: true,
+      visualOnly: true,
+      approval: DEFAULT_ASK_FIRST,
+      guests: DEFAULT_GUEST_SETTINGS,
+    });
     writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "component", locks: [], askFirst: false }));
     expect(readAgentControls(dir)).toMatchObject({ askFirst: false, approval: DEFAULT_ASK_FIRST });
   });
@@ -156,5 +181,15 @@ describe("writeHouseRules", () => {
     expect(writeHouseRules(dir, "  ")).toBeUndefined();
     expect(readHouseRules(dir)).toBeUndefined();
     expect(() => writeHouseRules(dir, 3)).toThrow(/text/);
+  });
+
+  it("replaces .inspa/rules.md in one step and leaves no temp file (#239)", () => {
+    writeHouseRules(dir, "- Use tokens.");
+    const old = path.join(dir, "old-rules.md");
+    linkSync(path.join(dir, HOUSE_RULES_FILE), old);
+    writeHouseRules(dir, "- Use spacing tokens.");
+    expect(readFileSync(old, "utf8")).toBe("- Use tokens.\n");
+    expect(readFileSync(path.join(dir, HOUSE_RULES_FILE), "utf8")).toBe("- Use spacing tokens.\n");
+    expect(readdirSync(path.dirname(path.join(dir, HOUSE_RULES_FILE)))).toEqual([path.basename(HOUSE_RULES_FILE)]);
   });
 });

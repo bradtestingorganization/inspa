@@ -10,7 +10,18 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { cellDir } from "./compat/lib/matrix.mjs";
 import { HISTORY_FILE, notPassingSince, readHistory } from "./compat/lib/trend.mjs";
-import { ageWords, PLAN_LINE, STALE_DAYS, staleIssueBody, WEBKIT_LABEL, webkitCell, webkitIssues, webkitOnly } from "./compat/lib/webkit-only.mjs";
+import {
+  ageWords,
+  DIFFERENCE_PREFIX,
+  differenceKey,
+  PLAN_LINE,
+  STALE_DAYS,
+  staleIssueBody,
+  WEBKIT_LABEL,
+  webkitCell,
+  webkitIssues,
+  webkitOnly,
+} from "./compat/lib/webkit-only.mjs";
 import { readIssues, trendMain } from "./compat/report.mjs";
 
 const PRODUCT = fileURLToPath(new URL("..", import.meta.url));
@@ -49,9 +60,38 @@ const webkit = (fx, mode, over = {}) => result(fx, mode, { browser: "webkit", ..
 const failing = (over = {}) => ({ outcome: "fail", ok: false, reasons: ["the frame rendered blank"], ...over });
 const expectedFail = (ticket) => ({ outcome: "expected-fail", ok: true, expected: "fail", ticket, reasons: ["the frame rendered blank"] });
 /** An open issue as `GET /repos/{owner}/{repo}/issues?labels=webview-rendering` returns it. */
-const issue = (number, over = {}) => ({ number, title: `rendering bug ${number}`, state: "open", html_url: `https://github.com/o/r/issues/${number}`, labels: [{ name: WEBKIT_LABEL }], created_at: daysAgo(1), ...over });
+const issue = (number, over = {}) => ({
+  number,
+  title: `rendering bug ${number}`,
+  state: "open",
+  html_url: `https://github.com/o/r/issues/${number}`,
+  labels: [{ name: WEBKIT_LABEL }],
+  created_at: daysAgo(1),
+  ...over,
+});
+/** A WebKit-only difference as render-diff.mjs `webkitOnlyDifferences` returns it. */
+const difference = (fixture, screen = "start", over = {}) => ({
+  fixture,
+  screen,
+  route: "/",
+  ratio: 0.0312,
+  tolerance: 0.005,
+  diff: `_checks/${fixture}__render-diff/${screen}.diff.png`,
+  ...over,
+});
 /** A planned cell as matrix.json has it. */
-const cell = (fixture, mode, browser, over = {}) => ({ id: `${fixture}/${mode}/${browser}`, kind: "run", fixture, mode, browser, expected: "pass", ticket: null, listed: true, required: true, ...over });
+const cell = (fixture, mode, browser, over = {}) => ({
+  id: `${fixture}/${mode}/${browser}`,
+  kind: "run",
+  fixture,
+  mode,
+  browser,
+  expected: "pass",
+  ticket: null,
+  listed: true,
+  required: true,
+  ...over,
+});
 
 describe("what counts as a WebKit-only bug, and its age", () => {
   it("0 bugs: gate 10 holds, and the section says so", () => {
@@ -70,7 +110,11 @@ describe("what counts as a WebKit-only bug, and its age", () => {
     expect(PLAN_LINE).toContain("Check in Chrome");
     expect(PLAN_LINE).toContain("Tauri's CEF runtime once it is stable");
     expect(PLAN_LINE).not.toMatch(/electron/i);
-    for (const gate of [webkitOnly({ issues: [], at: NOW }), webkitOnly({ issues: null, partial: true, at: NOW }), webkitOnly({ issues: [issue(5, { created_at: daysAgo(8) })], at: NOW })]) {
+    for (const gate of [
+      webkitOnly({ issues: [], at: NOW }),
+      webkitOnly({ issues: null, partial: true, at: NOW }),
+      webkitOnly({ issues: [issue(5, { created_at: daysAgo(8) })], at: NOW }),
+    ]) {
       const paragraphs = gate.markdown.split("\n\n");
       expect(paragraphs).toContain(PLAN_LINE);
       expect(paragraphs[1]).toMatch(/^Gate 10 /);
@@ -110,15 +154,31 @@ describe("what counts as a WebKit-only bug, and its age", () => {
     expect(gate.bugs).toHaveLength(1);
     expect(gate.bugs[0]).toMatchObject({ key: "c/plugin/webkit", ticket: null, since: daysAgo(9), stale: true });
     expect(gate.cells[0].why).toBe('fail: the frame rendered blank, excused in budgets.json (`cells["c/plugin/webkit"]`)');
-    expect(gate.markdown).toContain('| `c/plugin/webkit` | `c/plugin/webkit`: fail: the frame rendered blank, excused in budgets.json (`cells["c/plugin/webkit"]`) | 9 days (since 2026-11-19), **older than a week** |');
+    expect(gate.markdown).toContain(
+      '| `c/plugin/webkit` | `c/plugin/webkit`: fail: the frame rendered blank, excused in budgets.json (`cells["c/plugin/webkit"]`) | 9 days (since 2026-11-19), **older than a week** |',
+    );
     expect(gate.holds).toBe(false);
     // The next history keeps the first nightly, not this one.
     expect(gate.history).toEqual({ "c/plugin/webkit": daysAgo(9) });
 
     // Not in the history yet: since the previous run, when that run failed too; else since this run.
-    const fromPrevious = webkitOnly({ results: [webkit("c", "plugin", failing())], budgets, issues: [], at: NOW, previous: [webkit("c", "plugin", failing())], previousAt: daysAgo(1) });
+    const fromPrevious = webkitOnly({
+      results: [webkit("c", "plugin", failing())],
+      budgets,
+      issues: [],
+      at: NOW,
+      previous: [webkit("c", "plugin", failing())],
+      previousAt: daysAgo(1),
+    });
     expect(fromPrevious.bugs[0].since).toBe(daysAgo(1));
-    const firstSeen = webkitOnly({ results: [webkit("c", "plugin", failing())], budgets, issues: [], at: NOW, previous: [webkit("c", "plugin")], previousAt: daysAgo(1) });
+    const firstSeen = webkitOnly({
+      results: [webkit("c", "plugin", failing())],
+      budgets,
+      issues: [],
+      at: NOW,
+      previous: [webkit("c", "plugin")],
+      previousAt: daysAgo(1),
+    });
     expect(firstSeen.bugs[0]).toMatchObject({ since: NOW, ageMs: 0, stale: false });
     expect(firstSeen.markdown).toContain("under a day (since 2026-11-28)");
   });
@@ -151,16 +211,25 @@ describe("what counts as a WebKit-only bug, and its age", () => {
     const cellsOnly = webkitOnly({ results, issues: [], at: NOW, history });
     expect(cellsOnly.bugs).toHaveLength(1);
     expect(cellsOnly.bugs[0]).toMatchObject({ key: "#7", since: daysAgo(10), stale: true });
-    expect(cellsOnly.markdown).toContain("| #7 | `a/plugin/webkit`: expected failure; `a/zero-config/webkit`: expected failure | 10 days (since 2026-11-18), **older than a week** |");
+    expect(cellsOnly.markdown).toContain(
+      "| #7 | `a/plugin/webkit`: expected failure; `a/zero-config/webkit`: expected failure | 10 days (since 2026-11-18), **older than a week** |",
+    );
 
     const withIssue = webkitOnly({ results, issues: [issue(7, { created_at: daysAgo(2) })], at: NOW, history });
     expect(withIssue.bugs).toHaveLength(1);
     expect(withIssue.bugs[0]).toMatchObject({ key: "#7", since: daysAgo(2), stale: false });
-    expect(withIssue.markdown).toContain("| #7 rendering bug 7 | issue labelled `webview-rendering`; `a/plugin/webkit`: expected failure; `a/zero-config/webkit`: expected failure | 2 days (since 2026-11-26) |");
+    expect(withIssue.markdown).toContain(
+      "| #7 rendering bug 7 | issue labelled `webview-rendering`; `a/plugin/webkit`: expected failure; `a/zero-config/webkit`: expected failure | 2 days (since 2026-11-26) |",
+    );
   });
 
   it("lists the oldest first and names only the stale ones in the marker", () => {
-    const gate = webkitOnly({ results: [webkit("b", "plugin", expectedFail(8))], issues: [issue(9, { created_at: daysAgo(20) }), issue(3, { created_at: daysAgo(1) })], at: NOW, history: { "b/plugin/webkit": daysAgo(12) } });
+    const gate = webkitOnly({
+      results: [webkit("b", "plugin", expectedFail(8))],
+      issues: [issue(9, { created_at: daysAgo(20) }), issue(3, { created_at: daysAgo(1) })],
+      at: NOW,
+      history: { "b/plugin/webkit": daysAgo(12) },
+    });
     expect(gate.bugs.map((b) => b.key)).toEqual(["#9", "#8", "#3"]);
     expect(gate.marker).toBe("<!-- webkit-only-stale: #8,#9 -->");
     expect(gate.markdown.split("\n").at(-1)).toBe("Verdict: **gate 10 broken: 2 WebKit-only bugs older than a week**.");
@@ -169,7 +238,11 @@ describe("what counts as a WebKit-only bug, and its age", () => {
   it("an excuse of fixture/mode covers the WebKit cell; a planned expected failure with no result still counts", () => {
     const budgets = { schemaVersion: 1, cells: { "e/plugin": { $comment: "#43", required: false } } };
     expect(webkitCell("e/plugin/webkit", { result: webkit("e", "plugin", failing()), budgets })).toMatchObject({ ticket: 43 });
-    expect(webkitCell("f/plugin/webkit", { cell: cell("f", "plugin", "webkit", { expected: "fail", ticket: 44 }) })).toEqual({ id: "f/plugin/webkit", ticket: 44, why: "marked as an expected failure, no result in this run" });
+    expect(webkitCell("f/plugin/webkit", { cell: cell("f", "plugin", "webkit", { expected: "fail", ticket: 44 }) })).toEqual({
+      id: "f/plugin/webkit",
+      ticket: 44,
+      why: "marked as an expected failure, no result in this run",
+    });
     expect(webkitCell("g/plugin/webkit", { cell: cell("g", "plugin", "webkit") })).toBeNull();
   });
 
@@ -177,7 +250,19 @@ describe("what counts as a WebKit-only bug, and its age", () => {
     expect(webkitIssues(null)).toEqual([]);
     expect(webkitIssues({ number: 1 })).toEqual([]);
     expect(
-      webkitIssues([issue(3), issue(1), issue(1), issue(2, { pull_request: { url: "x" } }), issue(4, { state: "closed" }), issue(5, { labels: [{ name: "bug" }] }), issue(6, { labels: [WEBKIT_LABEL] }), { title: "no number" }, "junk", null, issue(-1)]).map((i) => i.number),
+      webkitIssues([
+        issue(3),
+        issue(1),
+        issue(1),
+        issue(2, { pull_request: { url: "x" } }),
+        issue(4, { state: "closed" }),
+        issue(5, { labels: [{ name: "bug" }] }),
+        issue(6, { labels: [WEBKIT_LABEL] }),
+        { title: "no number" },
+        "junk",
+        null,
+        issue(-1),
+      ]).map((i) => i.number),
     ).toEqual([1, 3, 6]);
     expect(webkitIssues([{ number: 8, created_at: "not a date" }])).toEqual([{ number: 8, title: "", url: null, createdAt: null }]);
     // No date on the issue and no cell: its age is unknown, and it breaks nothing.
@@ -192,7 +277,9 @@ describe("what counts as a WebKit-only bug, and its age", () => {
   });
 
   it("says when the issues are not in the list, and when only a part of the matrix ran", () => {
-    expect(webkitOnly({ issues: null, unread: "the issue list could not be read (x.json)", at: NOW }).markdown).toContain("The open `webview-rendering` issues are not in this list: the issue list could not be read (x.json). Only the WebKit cells are counted.");
+    expect(webkitOnly({ issues: null, unread: "the issue list could not be read (x.json)", at: NOW }).markdown).toContain(
+      "The open `webview-rendering` issues are not in this list: the issue list could not be read (x.json). Only the WebKit cells are counted.",
+    );
     expect(webkitOnly({ issues: [], at: NOW }).markdown).not.toContain("not in this list");
     expect(webkitOnly({ issues: [], partial: true, at: NOW }).markdown).toContain("A part of the matrix ran: WebKit cells outside it are not counted.");
   });
@@ -207,7 +294,87 @@ describe("what counts as a WebKit-only bug, and its age", () => {
   });
 
   it("ageWords", () => {
-    expect([ageWords(null), ageWords(0), ageWords(23 * 3600e3), ageWords(24 * 3600e3), ageWords(8.5 * 24 * 3600e3)]).toEqual(["unknown", "under a day", "under a day", "1 day", "8 days"]);
+    expect([ageWords(null), ageWords(0), ageWords(23 * 3600e3), ageWords(24 * 3600e3), ageWords(8.5 * 24 * 3600e3)]).toEqual([
+      "unknown",
+      "under a day",
+      "under a day",
+      "1 day",
+      "8 days",
+    ]);
+  });
+});
+
+describe("WebKit-only differences (the render-diff check, #225) in the count", () => {
+  it("each screen over its tolerance is one bug with its ratio and diff, keyed so it is never a cell id", () => {
+    const gate = webkitOnly({
+      issues: [],
+      at: NOW,
+      differences: [difference("vite-react19"), difference("vite-react19", "login", { route: "/login", ratio: 0.011 })],
+    });
+    expect(gate.bugs.map((b) => b.key)).toEqual(["render-diff:vite-react19/login", "render-diff:vite-react19/start"]);
+    expect(differenceKey("a", "b")).toBe(`${DIFFERENCE_PREFIX}a/b`);
+    expect(gate.bugs[0]).toMatchObject({ ticket: null, since: NOW, ageMs: 0, stale: false });
+    expect(gate.holds).toBe(true);
+    expect(gate.markdown).toContain("Open WebKit-only bugs: **2**, older than a week: **0**.");
+    expect(gate.markdown).toContain("WebKit-only differences (a render-diff screen over its tolerance), one per fixture and screen");
+    expect(gate.markdown).toContain(
+      "| vite-react19 start (`/`) | WebKit-only difference: 3.12% of pixels differ from Chromium (tolerance 0.50%), diff `_checks/vite-react19__render-diff/start.diff.png` | under a day (since 2026-11-28) |",
+    );
+    expect(gate.markdown).toContain("| vite-react19 login (`/login`) | WebKit-only difference: 1.10% of pixels differ");
+    expect(gate.history).toEqual({ "render-diff:vite-react19/login": NOW, "render-diff:vite-react19/start": NOW });
+    // The paragraph that opens with gate 10 stays the second one.
+    expect(gate.markdown.split("\n\n")[1]).toMatch(/^Gate 10 /);
+  });
+
+  it("is aged from the history; else from the last full run that had it too; else from this run", () => {
+    const history = { "render-diff:a/start": daysAgo(8) };
+    const gate = webkitOnly({
+      issues: [],
+      at: NOW,
+      history,
+      previousAt: daysAgo(1),
+      previousDifferences: [difference("b")],
+      differences: [difference("a"), difference("b"), difference("c")],
+    });
+    const since = Object.fromEntries(gate.bugs.map((b) => [b.key, b.since]));
+    expect(since).toEqual({ "render-diff:a/start": daysAgo(8), "render-diff:b/start": daysAgo(1), "render-diff:c/start": NOW });
+    expect(gate.history).toEqual(since);
+    // A history time after this run is not believed.
+    expect(
+      webkitOnly({ issues: [], at: NOW, history: { "render-diff:a/start": "2027-01-01T00:00:00.000Z" }, differences: [difference("a")] }).bugs[0].since,
+    ).toBe(NOW);
+  });
+
+  it("8 days over its tolerance breaks gate 10 and is named in the marker and the issue body", () => {
+    const gate = webkitOnly({ issues: [], at: NOW, history: { "render-diff:a/start": daysAgo(8) }, differences: [difference("a")] });
+    expect(gate.holds).toBe(false);
+    expect(gate.stale.map((b) => b.key)).toEqual(["render-diff:a/start"]);
+    expect(gate.marker).toBe("<!-- webkit-only-stale: render-diff:a/start -->");
+    expect(gate.markdown).toContain("8 days (since 2026-11-20), **older than a week** |");
+    expect(gate.markdown.split("\n").at(-1)).toBe("Verdict: **gate 10 broken: 1 WebKit-only bug older than a week**.");
+    expect(staleIssueBody(gate, "fedcba9")).toContain("1 WebKit-only bug older than a week: render-diff:a/start.");
+  });
+
+  it("a screen within its tolerance drops out of the history; one that could not be shot keeps its entry without counting", () => {
+    const history = {
+      "render-diff:a/start": daysAgo(5),
+      "render-diff:a/login": daysAgo(5),
+      "render-diff:b/start": daysAgo(5),
+      "render-diff:c/start": daysAgo(5),
+      "a/plugin/webkit": daysAgo(5),
+    };
+    const gate = webkitOnly({
+      issues: [],
+      at: NOW,
+      history,
+      differences: [],
+      notShot: [
+        { fixture: "a", screen: "login" },
+        { fixture: "b", screen: null },
+      ],
+    });
+    expect(gate.bugs).toEqual([]);
+    expect(gate.history).toEqual({ "render-diff:a/login": daysAgo(5), "render-diff:b/start": daysAgo(5) });
   });
 });
 
@@ -274,7 +441,22 @@ describe("report.mjs", () => {
       writeFileSync(join(prev, HISTORY_FILE), JSON.stringify({ schemaVersion: 1, cells: { "a/plugin/webkit": daysAgo(4) } }));
       const files = fresh();
       const t = io();
-      const args = [dir, "--trend", "--budgets", budgetsFile(), "--previous", prev, "--summary", join(files, "summary.md"), "--issues", issuesFile([issue(100, { created_at: daysAgo(opened) })]), "--gate", join(files, "stale.md"), "--history", join(files, HISTORY_FILE)];
+      const args = [
+        dir,
+        "--trend",
+        "--budgets",
+        budgetsFile(),
+        "--previous",
+        prev,
+        "--summary",
+        join(files, "summary.md"),
+        "--issues",
+        issuesFile([issue(100, { created_at: daysAgo(opened) })]),
+        "--gate",
+        join(files, "stale.md"),
+        "--history",
+        join(files, HISTORY_FILE),
+      ];
       expect(trendMain(args, t)).toBe(0);
       const text = t.lines.out.join("\n");
       expect(text).toContain("### WebKit-only bugs");
@@ -286,7 +468,9 @@ describe("report.mjs", () => {
       expect(summary).toContain(PLAN_LINE);
       expect(summary).toMatch(/^## Compat matrix at `fedcba9`: no required cell regressed\n/);
       expect(summary).toContain("### WebKit-only bugs\n\nGate 10");
-      expect(summary.trimEnd().endsWith(broken ? "Verdict: **gate 10 broken: 1 WebKit-only bug older than a week**." : "Verdict: **gate 10 holds**.")).toBe(true);
+      expect(summary.trimEnd().endsWith(broken ? "Verdict: **gate 10 broken: 1 WebKit-only bug older than a week**." : "Verdict: **gate 10 holds**.")).toBe(
+        true,
+      );
       expect(existsSync(join(files, "stale.md"))).toBe(broken);
       if (broken) expect(readFileSync(join(files, "stale.md"), "utf8").split("\n")[0]).toBe("<!-- webkit-only-stale: #100 -->");
       expect(JSON.parse(readFileSync(join(files, HISTORY_FILE), "utf8"))).toEqual({ schemaVersion: 1, at: NOW, cells: { "a/plugin/webkit": daysAgo(4) } });
@@ -298,15 +482,82 @@ describe("report.mjs", () => {
     const dir = writeResults(fresh(), [webkit("a", "plugin", failing())], matrixOf(NOW));
     const files = fresh();
     const t = io();
-    trendMain([dir, "--budgets", budgetsFile({ cells: { "a/plugin/webkit": { required: false } } }), "--previous", prev, "--issues", issuesFile([]), "--history", join(files, HISTORY_FILE)], t);
+    trendMain(
+      [
+        dir,
+        "--budgets",
+        budgetsFile({ cells: { "a/plugin/webkit": { required: false } } }),
+        "--previous",
+        prev,
+        "--issues",
+        issuesFile([]),
+        "--history",
+        join(files, HISTORY_FILE),
+      ],
+      t,
+    );
     expect(t.lines.out.join("\n")).toContain("| `a/plugin/webkit` | `a/plugin/webkit`: fail: the frame rendered blank");
     expect(JSON.parse(readFileSync(join(files, HISTORY_FILE), "utf8")).cells).toEqual({ "a/plugin/webkit": daysAgo(1) });
+  });
+
+  it("counts the render-diff checks' WebKit-only differences in gate 10, aged across runs through the history file", () => {
+    const renderDiff = (dir, screens, error = null) => {
+      mkdirSync(join(dir, "_checks", "vite-react19__render-diff"), { recursive: true });
+      writeFileSync(
+        join(dir, "_checks", "vite-react19__render-diff", "render-diff.json"),
+        JSON.stringify({ fixture: "vite-react19", tolerance: 0.005, screens, error }),
+      );
+      return dir;
+    };
+    const over = { screen: "start", route: "/", ratio: 0.0312, over: true, files: { diff: "start.diff.png" } };
+    const prev = renderDiff(writeResults(fresh(), [], matrixOf(daysAgo(9))), [over]);
+    writeFileSync(join(prev, HISTORY_FILE), JSON.stringify({ schemaVersion: 1, cells: { "render-diff:vite-react19/start": daysAgo(9) } }));
+    const dir = renderDiff(writeResults(fresh(), [], matrixOf(NOW)), [over]);
+    const files = fresh();
+    const t = io();
+    expect(
+      trendMain(
+        [
+          dir,
+          "--budgets",
+          budgetsFile(),
+          "--previous",
+          prev,
+          "--issues",
+          issuesFile([]),
+          "--gate",
+          join(files, "stale.md"),
+          "--history",
+          join(files, HISTORY_FILE),
+        ],
+        t,
+      ),
+    ).toBe(0);
+    const text = t.lines.out.join("\n");
+    expect(text.indexOf("### WebKit-only differences")).toBeLessThan(text.indexOf("### WebKit-only bugs"));
+    expect(text).toContain("Open WebKit-only bugs: **1**, older than a week: **1**.");
+    expect(text).toContain(
+      "| vite-react19 start (`/`) | WebKit-only difference: 3.12% of pixels differ from Chromium (tolerance 0.50%), diff `_checks/vite-react19__render-diff/start.diff.png` | 9 days (since 2026-11-19), **older than a week** |",
+    );
+    expect(readFileSync(join(files, "stale.md"), "utf8").split("\n")[0]).toBe("<!-- webkit-only-stale: render-diff:vite-react19/start -->");
+    expect(JSON.parse(readFileSync(join(files, HISTORY_FILE), "utf8")).cells).toEqual({ "render-diff:vite-react19/start": daysAgo(9) });
+
+    // The next night WebKit does not start: nothing is counted, and the screen keeps its age.
+    const notShot = renderDiff(writeResults(fresh(), [], matrixOf(NOW)), [], "browserType.launch: Executable doesn't exist");
+    const later = fresh();
+    trendMain([notShot, "--budgets", budgetsFile(), "--previous", prev, "--issues", issuesFile([]), "--history", join(later, HISTORY_FILE)], io());
+    expect(JSON.parse(readFileSync(join(later, HISTORY_FILE), "utf8")).cells).toEqual({ "render-diff:vite-react19/start": daysAgo(9) });
   });
 
   it("a missing issue list (the fetch failed) costs the issues' share, not the report", () => {
     const dir = writeResults(fresh(), [webkit("a", "plugin", failing())]);
     const t = io();
-    expect(trendMain([dir, "--budgets", budgetsFile({ cells: { "a/plugin/webkit": { required: false } } }), "--issues", join(tmp, "no-such.json")], { ...t, now: () => new Date(NOW) })).toBe(0);
+    expect(
+      trendMain([dir, "--budgets", budgetsFile({ cells: { "a/plugin/webkit": { required: false } } }), "--issues", join(tmp, "no-such.json")], {
+        ...t,
+        now: () => new Date(NOW),
+      }),
+    ).toBe(0);
     const text = t.lines.out.join("\n");
     expect(text).toContain("Open WebKit-only bugs: **1**");
     expect(text).toMatch(/The open `webview-rendering` issues are not in this list: the issue list could not be read/);
@@ -314,9 +565,17 @@ describe("report.mjs", () => {
 
   it("--dry-run prints the WebKit-only bugs with ages and the verdict, and goes to no network", () => {
     const t = io();
-    expect(trendMain(["--dry-run", "--issues", issuesFile([issue(100, { created_at: daysAgo(3) })])], { ...t, defaultDir: join(tmp, "no-results"), now: () => new Date(NOW) })).toBe(0);
+    expect(
+      trendMain(["--dry-run", "--issues", issuesFile([issue(100, { created_at: daysAgo(3) })])], {
+        ...t,
+        defaultDir: join(tmp, "no-results"),
+        now: () => new Date(NOW),
+      }),
+    ).toBe(0);
     const text = t.lines.out.join("\n");
-    expect(text).toMatch(/### WebKit-only bugs\n\nGate 10 \(master doc, Designer panel, the ditch-Figma gate, test 10\): no open WebKit-only bug older than a week\. Open WebKit-only bugs: \*\*\d+\*\*/);
+    expect(text).toMatch(
+      /### WebKit-only bugs\n\nGate 10 \(master doc, Designer panel, the ditch-Figma gate, test 10\): no open WebKit-only bug older than a week\. Open WebKit-only bugs: \*\*\d+\*\*/,
+    );
     expect(text).toContain("| #100 rendering bug 100 | issue labelled `webview-rendering` | 3 days (since 2026-11-25) |");
     expect(text).toMatch(/Verdict: \*\*gate 10 (holds|broken: \d+ WebKit-only bugs? older than a week)\*\*\./);
     expect(text).not.toMatch(/electron/i);
@@ -348,11 +607,22 @@ describe("the workflow", () => {
       writeFileSync(join(dir, "bin", "gh"), `#!/bin/bash\necho "gh $*" >> "${log}"\ncase "$*" in\n${cases}\n  *) exit 1 ;;\nesac\n`, { mode: 0o755 });
       const summary = join(dir, "summary.md");
       const child = spawn("bash", ["-e", "-c", stepScript(name)], {
-        env: { ...process.env, PATH: [join(dir, "bin"), process.env.PATH].join(delimiter), GITHUB_REPOSITORY: "o/r", GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: dir, STALE_TITLE: "WebKit-only bug older than a week", WEBKIT_LABEL: "webview-rendering", ...env },
+        env: {
+          ...process.env,
+          PATH: [join(dir, "bin"), process.env.PATH].join(delimiter),
+          GITHUB_REPOSITORY: "o/r",
+          GITHUB_STEP_SUMMARY: summary,
+          RUNNER_TEMP: dir,
+          STALE_TITLE: "WebKit-only bug older than a week",
+          WEBKIT_LABEL: "webview-rendering",
+          ...env,
+        },
       });
       let err = "";
       child.stderr.on("data", (d) => (err += d));
-      child.on("close", (code) => done({ code, err, dir, log: existsSync(log) ? readFileSync(log, "utf8") : "", summary: existsSync(summary) ? readFileSync(summary, "utf8") : "" }));
+      child.on("close", (code) =>
+        done({ code, err, dir, log: existsSync(log) ? readFileSync(log, "utf8") : "", summary: existsSync(summary) ? readFileSync(summary, "utf8") : "" }),
+      );
     });
 
   it("has no Electron wording left", () => {
@@ -363,7 +633,9 @@ describe("the workflow", () => {
   it("the matrix job reads the open webview-rendering issues with gh api REST, with the permissions it had", () => {
     const step = stepScript("the open webview-rendering issues (for the WebKit-only bugs)");
     expect(step).toContain('gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=webview-rendering&per_page=100" > "$ISSUES.part"');
-    expect(job("matrix")).toMatch(/- name: the open webview-rendering issues \(for the WebKit-only bugs\)\n\s+if: always\(\) && steps\.plan\.outcome == 'success'\n\s+env:\n\s+GH_TOKEN: \$\{\{ github\.token \}\}\n/);
+    expect(job("matrix")).toMatch(
+      /- name: the open webview-rendering issues \(for the WebKit-only bugs\)\n\s+if: always\(\) && steps\.plan\.outcome == 'success'\n\s+env:\n\s+GH_TOKEN: \$\{\{ github\.token \}\}\n/,
+    );
     expect(job("matrix")).toMatch(/permissions:\n\s+contents: read\n\s+actions: read\n\s+pull-requests: read\n\s+outputs:/);
     expect(job("matrix")).not.toMatch(/issues: (read|write)/);
     expect(job("notify")).toMatch(/permissions:\n\s+actions: read\n\s+issues: write\n/);
@@ -375,10 +647,16 @@ describe("the workflow", () => {
   });
 
   it("a failed read leaves no issue file and does not fail the job", async () => {
-    const ok = await runStep("the open webview-rendering issues (for the WebKit-only bugs)", { answers: [["issues?state=open", "echo '[{\"number\":1}]'"]], env: { ISSUES: join(tmp, "ok-issues.json") } });
+    const ok = await runStep("the open webview-rendering issues (for the WebKit-only bugs)", {
+      answers: [["issues?state=open", "echo '[{\"number\":1}]'"]],
+      env: { ISSUES: join(tmp, "ok-issues.json") },
+    });
     expect(ok.code, ok.err).toBe(0);
     expect(JSON.parse(readFileSync(join(tmp, "ok-issues.json"), "utf8"))).toEqual([{ number: 1 }]);
-    const bad = await runStep("the open webview-rendering issues (for the WebKit-only bugs)", { answers: [["issues?state=open", "echo '{\"message\":\"x\"}'; exit 1"]], env: { ISSUES: join(tmp, "bad-issues.json") } });
+    const bad = await runStep("the open webview-rendering issues (for the WebKit-only bugs)", {
+      answers: [["issues?state=open", 'echo \'{"message":"x"}\'; exit 1']],
+      env: { ISSUES: join(tmp, "bad-issues.json") },
+    });
     expect(bad.code, bad.err).toBe(0);
     expect(existsSync(join(tmp, "bad-issues.json"))).toBe(false);
     expect(existsSync(join(tmp, "bad-issues.json.part"))).toBe(false);
@@ -399,19 +677,45 @@ describe("the workflow", () => {
     // Broken, no open issue: one is opened with the board's labels.
     const files = fresh();
     writeFileSync(join(files, "webkit-only-stale.md"), "<!-- webkit-only-stale: #1,#2 -->\nbody\n");
-    const opened = await runStep(name, { answers: [["labels/webview-rendering", "true"], ["issues?state=open", "true"], ["issues -f title", "echo https://github.com/o/r/issues/9"]], env: { FILES: files } });
+    const opened = await runStep(name, {
+      answers: [
+        ["labels/webview-rendering", "true"],
+        ["issues?state=open", "true"],
+        ["issues -f title", "echo https://github.com/o/r/issues/9"],
+      ],
+      env: { FILES: files },
+    });
     expect(opened.code, opened.err).toBe(0);
     expect(opened.log).not.toContain("labels -f name");
-    expect(opened.log).toContain(`gh api repos/o/r/issues -f title=WebKit-only bug older than a week -F body=@${files}/webkit-only-stale.md -f labels[]=todo -f labels[]=P2 -f labels[]=lane:platform --jq .html_url`);
+    expect(opened.log).toContain(
+      `gh api repos/o/r/issues -f title=WebKit-only bug older than a week -F body=@${files}/webkit-only-stale.md -f labels[]=todo -f labels[]=P2 -f labels[]=lane:platform --jq .html_url`,
+    );
     expect(opened.summary).toContain("WebKit-only bug older than a week: opened https://github.com/o/r/issues/9");
 
     // Broken, an open issue that already says this list: nothing posted. A new list: a comment.
-    const said = await runStep(name, { answers: [["labels/webview-rendering", "true"], ["issues?state=open", "echo 9"], ["issues/9 --jq .body", "echo '<!-- webkit-only-stale: #1,#2 -->'"], ["comments?per_page", "true"]], env: { FILES: files } });
+    const said = await runStep(name, {
+      answers: [
+        ["labels/webview-rendering", "true"],
+        ["issues?state=open", "echo 9"],
+        ["issues/9 --jq .body", "echo '<!-- webkit-only-stale: #1,#2 -->'"],
+        ["comments?per_page", "true"],
+      ],
+      env: { FILES: files },
+    });
     expect(said.code, said.err).toBe(0);
     expect(said.summary).toContain("already said on #9");
     expect(said.log).not.toContain("-F body=@");
     writeFileSync(join(files, "webkit-only-stale.md"), "<!-- webkit-only-stale: #1,#2,#3 -->\nbody\n");
-    const commented = await runStep(name, { answers: [["labels/webview-rendering", "true"], ["issues?state=open", "echo 9"], ["issues/9 --jq .body", "echo '<!-- webkit-only-stale: #1,#2 -->'"], ["comments?per_page", "true"], ["issues/9/comments -F", "echo url"]], env: { FILES: files } });
+    const commented = await runStep(name, {
+      answers: [
+        ["labels/webview-rendering", "true"],
+        ["issues?state=open", "echo 9"],
+        ["issues/9 --jq .body", "echo '<!-- webkit-only-stale: #1,#2 -->'"],
+        ["comments?per_page", "true"],
+        ["issues/9/comments -F", "echo url"],
+      ],
+      env: { FILES: files },
+    });
     expect(commented.code, commented.err).toBe(0);
     expect(commented.log).toContain(`gh api repos/o/r/issues/9/comments -F body=@${files}/webkit-only-stale.md --jq .html_url`);
     expect(commented.summary).toContain("WebKit-only bug older than a week: commented on #9");

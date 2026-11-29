@@ -2,7 +2,7 @@
 // that writes a raw hex is checked, sent back once with the finding, and lands on-system; a step that still fails
 // lands marked; never more than one retry; the score reaches the run events.
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,11 +42,27 @@ class CountingAgent extends FakeAgent {
 
 /** A CountingAgent whose second call (the retry) fails, or waits to be stopped. */
 class FailingRetryAgent extends CountingAgent {
-  constructor(private readonly how: "throw" | "hang") {
+  constructor(private readonly how: "throw" | "write-then-throw" | "saved-under" | "hang") {
     super();
   }
-  override run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+  override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
     if (!task.check) return super.run(task, opts);
+    // The retry writes its on-system fix, then the provider goes away mid-run.
+    if (this.how === "write-then-throw") {
+      await super.run(task, opts);
+      throw new Error("the model went away");
+    }
+    // Someone else saves the selected file while the retry runs, and the retry then also writes outside the selected
+    // element: with a save under it, the landing guard cannot keep that apart, so it refuses the retry.
+    if (this.how === "saved-under") {
+      const app = join(dir, "src/App.tsx");
+      await writeFile(app, `${await readFile(app, "utf8")}// saved by someone else\n`, "utf8");
+      const result = await super.run(task, opts);
+      opts.beforeWrite?.(app);
+      await writeFile(app, `// stray line from the retry\n${await readFile(app, "utf8")}`, "utf8");
+      opts.afterWrite?.(app);
+      return result;
+    }
     this.tasks.push(task);
     if (this.how === "throw") return Promise.reject(new Error("the model went away"));
     return new Promise((_, reject) => opts.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
@@ -116,6 +132,35 @@ describe("runEdit with the check pass", () => {
     expect(app).toContain(`color: "${hex("4f46e6")}"`);
     expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
     expect(done.summary).toContain("The retry after the check failed (the model went away); the first result lands.");
+  });
+
+  it("puts back what a retry wrote before it failed, so the first result is what lands", async () => {
+    const agent = new FailingRetryAgent("write-then-throw");
+    const { events, done, app } = await edit(`make the title red\n- color: ${hex("4f46e6")}`, {}, agent);
+    expect(agent.tasks).toHaveLength(2);
+    // The retry did write its fix before it threw.
+    expect(events.some((e) => e.type === "agent-output" && e.event.type === "file-changed" && e.event.file === "src/App.tsx")).toBe(true);
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    expect(app).toContain(`color: "${hex("4f46e6")}"`);
+    expect(app).not.toContain("var(--color-accent)");
+    expect(done.files).toEqual(["src/App.tsx"]);
+    // The final look is of the first result, and says so.
+    expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
+    expect(done.summary).toContain("The retry after the check failed (the model went away); what it wrote was put back and the first result lands.");
+  });
+
+  it("lands the first result marked when the landing guard refuses the retry", async () => {
+    const agent = new FailingRetryAgent("saved-under");
+    const { events, done, app } = await edit(`make the title red\n- color: ${hex("4f46e6")}`, {}, agent);
+    expect(agent.tasks).toHaveLength(2);
+    expect(events.some((e) => e.type === "error")).toBe(false);
+    // The retry's write is put back; the other person's save stays.
+    expect(app).toContain(`color: "${hex("4f46e6")}"`);
+    expect(app).not.toContain("var(--color-accent)");
+    expect(app).toContain("// saved by someone else");
+    expect(app).not.toContain("stray line");
+    expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
+    expect(done.summary).toContain("The retry after the check was put back:");
   });
 
   it("stops the step when it is cancelled during the retry", async () => {

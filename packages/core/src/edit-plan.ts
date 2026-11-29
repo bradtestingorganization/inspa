@@ -7,23 +7,13 @@
  *
  * Everything here is pure apart from `planEdit`, which only calls the agent.
  */
+import type { EditPlan } from "@inspa/protocol";
 import { describeElementContext, extractJson, PlanParseError } from "./plan.js";
 import { formatSourceLabel } from "./source.js";
 import type { AgentAdapter, AgentEvent, EditContext } from "./agent/types.js";
 
-/** What the agent proposes before editing. */
-export interface EditPlan {
-  /** The numbered steps, in design terms (each one line). */
-  steps: string[];
-  /** Files it expects to touch, root-relative. */
-  files: string[];
-  /** Components it expects to touch, e.g. `InvoiceTable`. */
-  components: string[];
-  /** Design tokens it expects to use or change, e.g. `--color-accent`. */
-  tokens: string[];
-  /** Up to `MAX_PLAN_QUESTIONS` questions for the designer. */
-  questions: string[];
-}
+/** Moved to `@inspa/protocol` (#200): the agent adapters read it without importing core. */
+export type { EditPlan };
 
 /** The plan the designer approved: the (edited) steps plus their answers to the questions. */
 export interface ApprovedPlan {

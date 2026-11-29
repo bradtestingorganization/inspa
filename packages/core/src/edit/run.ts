@@ -824,6 +824,40 @@ async function execute(
           emit({ type: "agent-output", jobId, event });
         },
       });
+      /**
+       * A retry that failed part-way (#444): put back what it wrote, so the first result is what lands. The guard puts back
+       * the selected elements' files and the files the agent announced; a file it only reported goes back to the first
+       * result's text, or to what it held before the edit. `clean`: nothing of the retry is left.
+       */
+      const putBackRetry = async (guard: LandingGuard, rewrote: ReadonlySet<string>, firstTexts: ReadonlyMap<string, string | null>) => {
+        await guard.verify(rewrote, baseOf, false).catch(() => undefined); // says which texts were the agent's
+        const undo = await guard.restore();
+        let wrote = undo.backups.length > 0;
+        const stuck: string[] = [];
+        const covered = new Set(guard.files);
+        for (const f of rewrote) {
+          if (covered.has(f) || guard.announced(f)) continue;
+          if (firstTexts.has(f)) {
+            const abs = resolve(root, f);
+            const text = firstTexts.get(f)!;
+            if ((await readFile(abs, "utf8").catch(() => null)) === text) continue;
+            try {
+              if (text === null) await rm(abs, { force: true });
+              else await writeFile(abs, text, "utf8");
+              wrote = true;
+            } catch {
+              stuck.push(f);
+            }
+          } else if (before) {
+            const r = await revertOutOfScope(root, [f], before, baseline);
+            if (r.reverted.length) wrote = true;
+            stuck.push(...r.kept);
+          } else stuck.push(f);
+        }
+        const stuckNote = stuck.length ? `Could not put back ${stuck.join(", ")}; undo this step to restore ${stuck.length === 1 ? "it" : "them"}.` : "";
+        const message = [undo.kept.length ? refusedMessage(undo) : "", stuckNote].filter(Boolean).join(" ");
+        return { clean: !undo.kept.length && !stuck.length, wrote, message };
+      };
       const agentRun = opts.agent.run(task, runOptions(guards[0]!, wrote));
       let ran: EditResult;
       try {
@@ -883,7 +917,12 @@ async function execute(
             emit({ type: "agent-output", jobId, event: { type: "status", message: `Check: ${checkLine(looked)}. Sending it back once with the findings.` } });
             // The retry starts from the agent's first write: Inspa's own for this edit, so the landing check never takes
             // it for someone else's save (which would split the step in two).
-            for (const f of firstFiles) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
+            const firstTexts = new Map<string, string | null>();
+            for (const f of firstFiles) {
+              const text = await readFile(resolve(root, f), "utf8").catch(() => null);
+              ownWrites.set(f, text);
+              firstTexts.set(f, text);
+            }
             const rewrote = new Set<string>();
             const retryTask: EditTask = {
               ...task,
@@ -913,14 +952,21 @@ async function execute(
                 };
               }
             } catch (err) {
-              guard.stop();
               const c = getCancelReason();
               if (c || err instanceof EditFailure) {
+                guard.stop();
                 await Promise.race([retryRun.catch(() => {}), sleep(grace)]);
                 throw err instanceof EditFailure ? err : new EditFailure(c!.reason, c!.message);
               }
-              // The second result lands either way: here that is the first one, marked.
-              checkNotes.push(`The retry after the check failed (${errMessage(err)}); the first result lands.`);
+              // The second result lands either way: here that is the first one, marked. What the retry wrote before
+              // it failed is put back first, so the step never holds half a retry while it says the first result landed.
+              const why = errMessage(err);
+              const back = await putBackRetry(guard, rewrote, firstTexts);
+              checkNotes.push(
+                back.clean
+                  ? `The retry after the check failed (${why}); ${back.wrote ? "what it wrote was put back and " : ""}the first result lands.`
+                  : `The retry after the check failed (${why}), and not all of what it wrote could be put back: ${back.message}`,
+              );
             }
           }
         }

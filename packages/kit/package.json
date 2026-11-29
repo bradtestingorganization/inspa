@@ -23,6 +23,7 @@
     "./islands.css": "./islands.css",
     "./shell.css": "./shell.css",
     "./runs.css": "./runs.css",
+    "./surfaces.css": "./surfaces.css",
     "./tokens-dark.css": "./tokens-dark.css",
     "./motion": {
       "types": "./motion.d.ts",
@@ -45,6 +46,7 @@
     "islands.css",
     "shell.css",
     "runs.css",
+    "surfaces.css",
     "tokens-dark.css",
     "motion.js",
     "motion.d.ts",
