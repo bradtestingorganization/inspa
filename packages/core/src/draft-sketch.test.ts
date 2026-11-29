@@ -176,6 +176,18 @@ describe("sketchDraft", () => {
     expect(() => sketchDraft(root, boxesAndArrows(), [])).toThrow("no components");
   });
 
+  it("keeps a label take A has no text prop for as a note, so the designer's words are never dropped", () => {
+    const root = fixture("css-vars");
+    const bare = LIBRARY.map(({ textProp: _, ...c }) => c);
+    const out = sketchDraft(root, boxesAndArrows(), bare, { name: "plans" });
+    for (const p of out.takes[0].placements) expect(p.props).toBeUndefined();
+    expect(out.sketch.notes).toEqual(["Pick a plan", "Keep it calm, one choice", "Basic", "Pro", "Continue"]);
+    expect(out.intent.asked).toContain('notes: "Pick a plan", "Keep it calm, one choice", "Basic", "Pro", "Continue"');
+    // A label that is placed is not repeated as a note.
+    const mixed = LIBRARY.map((c) => (c.name === "Card" ? { name: c.name, importPath: c.importPath } : c));
+    expect(sketchDraft(root, boxesAndArrows(), mixed).sketch.notes).toEqual(["Keep it calm, one choice", "Basic", "Pro"]);
+  });
+
   it("describes a sketch in the designer's words", () => {
     expect(describeSketch({ boxes: 1, flows: [], notes: [], strokes: 0 })).toBe("1 box");
     expect(describeSketch({ boxes: 2, flows: ["Card → Button"], notes: ["a\nb"], strokes: 2 })).toBe(
@@ -193,6 +205,74 @@ describe("sketchLibrary: the components make this builds from", () => {
       { name: "Heading", importPath: "src/components/Heading.tsx", textProp: "children" },
       { name: "Input", importPath: "src/components/Input.tsx", textProp: "placeholder" },
     ]);
+  });
+
+  it("finds the text prop in the element attributes a component's props extend (ledgerly's Button and Card)", () => {
+    const root = fixture("css-vars");
+    write(
+      root,
+      "src/components/Button.tsx",
+      'import type { ButtonHTMLAttributes } from "react";\n\nexport interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {\n  variant?: "primary" | "secondary";\n}\n\nexport function Button({ variant = "primary", className, type = "button", ...rest }: ButtonProps) {\n  return <button type={type} className={[variant, className].join(" ")} {...rest} />;\n}\n',
+    );
+    write(
+      root,
+      "src/components/Card.tsx",
+      'import type { HTMLAttributes } from "react";\n\nexport function Card({ className, ...rest }: HTMLAttributes<HTMLElement>) {\n  return <section className={className} {...rest} />;\n}\n',
+    );
+    write(
+      root,
+      "src/components/Input.tsx",
+      'import type { InputHTMLAttributes } from "react";\n\nexport function Input(props: InputHTMLAttributes<HTMLInputElement>) {\n  return <input {...props} />;\n}\n',
+    );
+    write(
+      root,
+      "src/components/Avatar.tsx",
+      'import type { ImgHTMLAttributes } from "react";\n\nexport function Avatar(props: ImgHTMLAttributes<HTMLImageElement>) {\n  return <img {...props} />;\n}\n',
+    );
+    write(
+      root,
+      "src/components/Panel.tsx",
+      'import type { ComponentPropsWithoutRef } from "react";\n\nexport function Panel(props: ComponentPropsWithoutRef<"aside">) {\n  return <aside {...props} />;\n}\n',
+    );
+    write(
+      root,
+      "src/components/Chip.tsx",
+      'import type { HTMLAttributes } from "react";\n\nexport function Chip(props: Omit<HTMLAttributes<HTMLSpanElement>, "children">) {\n  return <span {...props} />;\n}\n',
+    );
+    write(
+      root,
+      "src/components/Tab.tsx",
+      'import type { ButtonHTMLAttributes } from "react";\n\nexport interface TabProps extends ButtonHTMLAttributes<HTMLButtonElement> {\n  label: string;\n}\n\nexport function Tab({ label, ...rest }: TabProps) {\n  return <button {...rest}>{label}</button>;\n}\n',
+    );
+    const lib = Object.fromEntries(sketchLibrary(root).map((c) => [c.name, c.textProp]));
+    expect(Object.keys(lib).sort()).toEqual(["Avatar", "Button", "Card", "Chip", "Heading", "Input", "Panel", "Tab"]);
+    expect(lib).toStrictEqual({
+      Button: "children",
+      Card: "children",
+      // A text field's text is its placeholder: an <input> can't hold children.
+      Input: "placeholder",
+      // An <img> holds no text, and Omit<…> may take children away: no label is made up.
+      Avatar: undefined,
+      Chip: undefined,
+      Panel: "children",
+      Heading: "children",
+      // A prop the component lists wins over what it inherits.
+      Tab: "label",
+    });
+
+    // The ledgerly repro: the sketch's words end up in the code.
+    const marks: SketchMark[] = [
+      { kind: "box", x: 0, y: 0, w: 400, h: 200 },
+      { kind: "note", at: { x: 10, y: 10 }, text: "Invoices" },
+      { kind: "box", x: 0, y: 220, w: 120, h: 40 },
+      { kind: "note", at: { x: 10, y: 230 }, text: "Send" },
+    ];
+    const ledgerly = sketchLibrary(root).filter((c) => c.name === "Button" || c.name === "Card");
+    const out = sketchDraft(root, marks, ledgerly, { name: "invoices" });
+    const code = out.takes[0].source.code;
+    expect(code).toContain("<Card>Invoices</Card>");
+    expect(code).toContain("<Button>Send</Button>");
+    expect(out.sketch.notes).toEqual([]);
   });
 
   it("leaves out what a lo-fi take can't render: drafts, default-only exports and required props it can't fill", () => {

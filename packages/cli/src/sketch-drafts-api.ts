@@ -50,12 +50,14 @@ function mark(v: unknown, i: number): SketchMark {
   if (!m || typeof m !== "object" || Array.isArray(m)) throw new BadRequest(`${what} must be a mark`);
   switch (m.kind) {
     case "box":
-      if (!coord(m.x) || !coord(m.y) || !coord(m.w) || !coord(m.h) || m.w <= 0 || m.h <= 0) throw new BadRequest(`${what} must be a box { x, y, w, h } with a size`);
+      if (!coord(m.x) || !coord(m.y) || !coord(m.w) || !coord(m.h) || m.w <= 0 || m.h <= 0)
+        throw new BadRequest(`${what} must be a box { x, y, w, h } with a size`);
       return { kind: "box", x: m.x, y: m.y, w: m.w, h: m.h };
     case "arrow":
       return { kind: "arrow", from: point(m.from, `${what}.from`), to: point(m.to, `${what}.to`) };
     case "pen": {
-      if (!Array.isArray(m.points) || m.points.length > MAX_STROKE_POINTS) throw new BadRequest(`${what}.points must be a list of at most ${MAX_STROKE_POINTS} points`);
+      if (!Array.isArray(m.points) || m.points.length > MAX_STROKE_POINTS)
+        throw new BadRequest(`${what}.points must be a list of at most ${MAX_STROKE_POINTS} points`);
       return { kind: "pen", points: m.points.map((p, j) => point(p, `${what}.points[${j}]`)) };
     }
     case "note":

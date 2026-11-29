@@ -81,7 +81,7 @@ export interface SketchSummary {
   boxes: number;
   /** Arrows between two boxes, as `Card → Button` (the take A components). */
   flows: string[];
-  /** Notes that don't label a box, in reading order. */
+  /** Notes that don't label a box, and labels take A has no text prop for, in reading order. */
   notes: string[];
   /** Freehand strokes. */
   strokes: number;
@@ -186,7 +186,7 @@ export function sketchDraft(
   const tokens = blankDraftTokens(root, styling);
 
   const labels: Array<string[]> = boxes.map(() => []);
-  const notes: string[] = [];
+  const loose: Array<{ at: SketchPoint; text: string }> = [];
   const noteMarks = marks.filter((m): m is Extract<SketchMark, { kind: "note" }> => m.kind === "note").sort((a, b) => readingOrder(a.at, b.at));
   for (const n of noteMarks) {
     const text = n.text.trim();
@@ -194,7 +194,7 @@ export function sketchDraft(
     const i = boxAt(n.at, boxes);
     const into = labels[i];
     if (into) into.push(text);
-    else notes.push(text);
+    else loose.push({ at: n.at, text });
   }
   const label = labels.map((ls) => (ls.length ? ls.join(" ") : undefined));
   const ranked = boxes.map((b, i) => rankFor(b, label[i], library));
@@ -224,6 +224,12 @@ export function sketchDraft(
   }
 
   const first = takes[0]?.placements ?? [];
+  // A label take A has no prop for stays a note on the sketch, so the designer's words are never dropped.
+  boxes.forEach((b, i) => {
+    const text = label[i];
+    if (text && !first[i]?.props) loose.push({ at: { x: b.x, y: b.y }, text });
+  });
+  const notes = loose.sort((a, b) => readingOrder(a.at, b.at)).map((n) => n.text);
   const flows: string[] = [];
   for (const m of marks) {
     if (m.kind !== "arrow") continue;
@@ -282,10 +288,40 @@ function takesText(p: ComponentProp): boolean {
   return type.split("|").some((t) => t === "string" || /^(React\.)?ReactNode$/.test(t));
 }
 
+/** Elements that can't hold children: React throws when one is given text between its tags. */
+const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+/** Elements whose text is a placeholder, not children. */
+const FIELD_TAGS = new Set(["input", "textarea"]);
+/** Elements a lo-fi label can't go into at all: the void ones and `select` (its children are options). */
+const NO_TEXT_TAGS = new Set([...VOID_TAGS, "select"]);
+
+/**
+ * The text prop an extended type gives, when the component's own props don't list one: `children` for an element's
+ * attributes (`ButtonHTMLAttributes<HTMLButtonElement>`, `HTMLAttributes<HTMLElement>`, `ComponentProps<"button">`,
+ * `PropsWithChildren<...>`, `DOMAttributes<...>`), `placeholder` for a text field's (`InputHTMLAttributes`,
+ * `ComponentProps<"textarea">`), none for other elements that can't hold text (`img`, `select`) and for any type it
+ * can't read (`ComponentProps<typeof X>`, `Omit<...>`, a project's own imported type).
+ */
+function extendedTextProp(ext: string): string | undefined {
+  const t = ext.replace(/\s+/g, "").replace(/^React\./, "");
+  if (/^PropsWithChildren(<.*>)?$/.test(t)) return "children";
+  if (/^DOMAttributes<.*>$/.test(t)) return "children";
+  const attrs = /^(\w*?)HTMLAttributes<.*>$/.exec(t);
+  const tag = attrs ? (attrs[1] ?? "").toLowerCase() : /^ComponentProps(?:WithoutRef|WithRef)?<["']([a-z][a-z0-9]*)["']>$/.exec(t)?.[1];
+  if (tag === undefined) return undefined;
+  if (FIELD_TAGS.has(tag)) return "placeholder";
+  return NO_TEXT_TAGS.has(tag) ? undefined : "children";
+}
+
 function textPropOf(c: CatalogComponent): string | undefined {
   for (const name of TEXT_PROPS) {
     const p = c.props.find((x) => x.name === name);
     if (p && takesText(p)) return name;
+  }
+  // Nothing listed takes text: it may come from an element's attributes the props extend (`...rest`).
+  for (const ext of c.extends) {
+    const name = extendedTextProp(ext);
+    if (name && !c.props.some((p) => p.name === name)) return name;
   }
   return undefined;
 }
@@ -313,7 +349,8 @@ function defaultOnly(root: string, c: CatalogComponent): boolean {
  *   name), and components with a required prop the draft can't fill (any but the label's), since a
  *   lo-fi take renders each component with nothing but its label.
  * - `textProp` is the first of `children`, `label`, `title`, `text`, `heading`, `placeholder`,
- *   `name`, `value` that takes a plain string.
+ *   `name`, `value` that takes a plain string; else what the element attributes the props extend
+ *   give (`children`, or `placeholder` for a text field; see `extendedTextProp`).
  * - Most used first, then in the catalog's order; at most {@link MAX_SKETCH_LIBRARY}.
  *
  * Empty when the project has no component it could use: `sketchDraft` then says so.

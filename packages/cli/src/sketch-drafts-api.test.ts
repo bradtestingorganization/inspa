@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { blankDraftTokens, checkDiff, checkDraftImports } from "@inspa/core";
+import { findCommand } from "@inspa/protocol";
 import { createSketchDraftsApi, MAX_SKETCH_MARKS, parseSketchDraftRequest } from "./sketch-drafts-api.js";
 import { createEditRoutes } from "./edit-routes.js";
 
@@ -130,6 +131,53 @@ describe("POST /api/sketch-drafts: make this", () => {
     expect(checkDiff({ before: {}, after: inRepo, tokens: blankDraftTokens(dir) })).toEqual([]);
   });
 
+  it("puts a box's words into components that take text through the element attributes they extend (ledgerly's Button and Card)", async () => {
+    await write(
+      "src/components/Button.tsx",
+      'import type { ButtonHTMLAttributes } from "react";\n\nexport interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {\n  variant?: "primary" | "secondary";\n}\n\nexport function Button({ variant = "primary", className, type = "button", ...rest }: ButtonProps) {\n  return <button type={type} className={[variant, className].join(" ")} {...rest} />;\n}\n',
+    );
+    await write(
+      "src/components/Card.tsx",
+      'import type { HTMLAttributes } from "react";\n\nexport function Card({ className, ...rest }: HTMLAttributes<HTMLElement>) {\n  return <section className={className} {...rest} />;\n}\n',
+    );
+    const lib = (await (await fetch(`${base}/api/sketch-drafts/library`)).json()) as { components: Array<{ name: string; textProp?: string }> };
+    expect(lib.components.filter((c) => c.name !== "Heading")).toEqual([
+      { name: "Button", importPath: "src/components/Button.tsx", textProp: "children" },
+      { name: "Card", importPath: "src/components/Card.tsx", textProp: "children" },
+    ]);
+
+    // The QA repro: 4 boxes, "Invoices" in the top one and "Send" in the bottom one, an arrow and a stroke.
+    const r = await post({
+      marks: [
+        { kind: "box", x: 0, y: 0, w: 480, h: 200 },
+        { kind: "note", at: { x: 10, y: 10 }, text: "Invoices" },
+        { kind: "box", x: 0, y: 220, w: 232, h: 160 },
+        { kind: "box", x: 248, y: 220, w: 232, h: 160 },
+        { kind: "box", x: 0, y: 400, w: 120, h: 40 },
+        { kind: "note", at: { x: 10, y: 410 }, text: "Send" },
+        { kind: "arrow", from: { x: 100, y: 300 }, to: { x: 50, y: 420 } },
+        {
+          kind: "pen",
+          points: [
+            { x: 600, y: 0 },
+            { x: 640, y: 40 },
+          ],
+        },
+      ],
+    });
+    expect(r.status).toBe(200);
+    const code = r.body.takes[0]!.code;
+    expect(code).toContain("<Card>Invoices</Card>");
+    expect(code).toContain("<Button>Send</Button>");
+  });
+
+  it("answers what the protocol's command describes", async () => {
+    const r = await post({ marks: BOXES_AND_ARROWS, takes: 2 });
+    expect(findCommand("POST", "/api/sketch-drafts")!.response.safeParse(r.body).error).toBeUndefined();
+    const lib = await (await fetch(`${base}/api/sketch-drafts/library`)).json();
+    expect(findCommand("GET", "/api/sketch-drafts/library")!.response.safeParse(lib).error).toBeUndefined();
+  });
+
   it("makes ×3 when asked", async () => {
     const r = await post({ marks: BOXES_AND_ARROWS, takes: 3 });
     expect(r.status).toBe(200);
@@ -168,7 +216,9 @@ describe("parseSketchDraftRequest", () => {
       marks: [{ kind: "box", x: 1, y: 2, w: 3, h: 4 }],
       takes: 2,
     });
-    expect(parseSketchDraftRequest({ marks: [{ kind: "pen", points: [{ x: 0, y: 0, p: 1 }] }] })).toEqual({ marks: [{ kind: "pen", points: [{ x: 0, y: 0 }] }] });
+    expect(parseSketchDraftRequest({ marks: [{ kind: "pen", points: [{ x: 0, y: 0, p: 1 }] }] })).toEqual({
+      marks: [{ kind: "pen", points: [{ x: 0, y: 0 }] }],
+    });
   });
 
   it("refuses too many marks, unknown kinds and non-finite numbers", () => {
