@@ -12,9 +12,10 @@
  * a take is written or picked, and never block the run: no screenshot browser, or any failure,
  * leaves them stale and is reported back as `skipped`, never thrown ({@link writeDraftShots}).
  */
-import { mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { DRAFT_SHOTS_DIR, DRAFTS_PATH, draftDir, isDraftName } from "./design-workspace.js";
+import { formatIntent, readIntent, withTakeShot, writeIntent } from "./draft-intent.js";
 import type { Screenshotter } from "./handoff.js";
 import { shortError } from "./screenshot-browser.js";
 
@@ -133,6 +134,7 @@ export async function writeDraftShots(opts: WriteDraftShotsOptions): Promise<Dra
       return { written, skipped: shortError(e) };
     }
   }
+  linkShotsQuietly(root, opts.name);
   return { written };
 }
 
@@ -173,5 +175,40 @@ export class DraftShotQueue {
   /** Resolves once every queued job has run (tests, shutdown). */
   idle(): Promise<void> {
     return this.tail;
+  }
+}
+
+/**
+ * Links each take's shot from its `## Takes` line in the draft's `intent.md` (`[shot](shots/A.png)`,
+ * through `draft-intent.ts`): a take whose desktop shot exists gets the link, and a take whose
+ * shot is gone loses a link to it (a link someone pointed elsewhere by hand stays). A draft with no
+ * `intent.md` gets none, and the file is only written when a link changed. Returns the letters
+ * whose line changed. Throws on a bad draft name or an `intent.md` that can't be written.
+ */
+export function linkDraftShots(root: string, name: string): string[] {
+  const had = readIntent(root, name);
+  if (!had) return [];
+  const abs = path.resolve(root);
+  let next = had;
+  const changed: string[] = [];
+  for (const take of had.takes) {
+    if (!isTakeLetter(take.letter)) continue;
+    const link = `${DRAFT_SHOTS_DIR}/${shotFileName(take.letter)}`;
+    const exists = existsSync(path.join(abs, draftShotPath(name, take.letter)));
+    const want = exists ? link : take.shot === link ? undefined : take.shot;
+    if (want === take.shot) continue;
+    next = withTakeShot(next, take.letter, want);
+    changed.push(take.letter);
+  }
+  if (changed.length && formatIntent(next) !== had.source) writeIntent(root, name, next);
+  return changed;
+}
+
+/** {@link linkDraftShots} on the side of writing shots: a failure leaves the links as they were. */
+function linkShotsQuietly(root: string, name: string): void {
+  try {
+    linkDraftShots(root, name);
+  } catch {
+    // intent.md is a record on the side; a shot that was written stays written
   }
 }

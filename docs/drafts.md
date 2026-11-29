@@ -109,14 +109,14 @@ Read and written only by `packages/core/src/draft-intent.ts` (public from `@insp
 
 - `parseIntent(text)` → `IntentRecord` (`draft`, `status`, `by`, `references`, `asked`, `takes`, `offSystem`, and `source`, the text it came from). Never throws; a missing key or section is empty.
 - `formatIntent(record)` → the text. For a parsed record it rewrites only what the record changed: keys and sections it does not know, comments, blank lines and the spacing of untouched lines come back byte for byte, so a hand-edited file survives.
-- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands; refuses a summary with a lone `#`, which would read back as the note), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withOffSystem(record, item)` (adds, or replaces the token where it stands; a run of spaces in the value becomes one, since two start the note), `withStatus(record, status)`.
+- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands; refuses a summary with a lone `#`, which would read back as the note), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withOffSystem(record, item)` (adds, or replaces the token where it stands; a run of spaces in the value becomes one, since two start the note), `withStatus(record, status)`, `withTakeShot(record, letter, shot)` (links a take's shot, `shots/A.png`, or drops the link when `shot` is undefined; never adds a take; `withTake` keeps a take's link unless given another).
 - `readIntent(root, name)` (undefined when the draft has none) and `writeIntent(root, name, record)` (calls `ensureDesignWorkspace`, creates the draft folder, refuses a bad name or a record for another draft, writes through a temp file, returns the record as written). `isIntentStatus` and `pickedTake` read the status.
 
 The rules the reader follows:
 
 - Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, `picked <A-Z>`, or `picked mix` when sections of several takes were mixed; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
 - `## Asked`: the prompt, in double quotes; lines after the first are set in one space.
-- `## Takes`: one line per take, `<letter>  <summary>`, then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
+- `## Takes`: one line per take, `<letter>  <summary>`, then `[shot](shots/<letter>.png)` when the take has a shot (#305), then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
 - `## Off-system`: one line per proposed token, `<token>: <value>`, then two or more spaces and a note.
 - Headings match without case (`## off system` is Off-system). Anything else, other `##` sections and text before the first one included, is the team's and is kept where it is.
 
@@ -179,6 +179,7 @@ A screenshot per take, so reviewers and agents can see a draft without running i
 - A shot is stale when it is missing or older than its take's file (`staleShots(root, name)`). Only stale takes are shot.
 - Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`). Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
 - `shots/` is part of the draft, so a hand-off leaves it out with the rest of an unpromoted draft.
+- `intent.md`'s `## Takes` lines link their shot: `A  stat-first, two cards  [shot](shots/A.png)  # rejected` (relative to the draft folder, so it opens from the file on GitHub). `linkDraftShots(root, name)` adds the link for each take line whose `shots/<letter>.png` exists and drops a link to one that is gone (a link pointed elsewhere by hand stays); `writeDraftShots` calls it after every run, quietly. A shot never adds a take line, and a draft with no `intent.md` gets none.
 
 ### Blank drafts (#217)
 

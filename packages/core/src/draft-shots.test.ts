@@ -8,12 +8,14 @@ import {
   draftTakeLetters,
   shotFileName,
   draftShotPath,
+  linkDraftShots,
   staleShots,
   writeDraftShots,
   type DraftShotsResult,
 } from "./draft-shots.js";
 import type { ScreenshotRequest, Screenshotter } from "./handoff.js";
 import { ScreenshotsUnavailableError } from "./screenshot-browser.js";
+import { readIntent } from "./draft-intent.js";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -197,5 +199,43 @@ describe("DraftShotQueue", () => {
     queue.enqueue({ root, name: "home", takeUrl, screenshot: shoot });
     await queue.idle();
     expect(shoot.calls).toHaveLength(1);
+  });
+});
+
+describe("intent.md shot links", () => {
+  const INTENT = "---\ndraft: home\nstatus: draft\n---\n## Takes\nA  stat-first     # rejected\nB  big preview\n";
+  const intent = () => readFileSync(path.join(draft("home"), "intent.md"), "utf8");
+
+  it("writeDraftShots links each take line whose shot it wrote, and keeps the rest of the file", async () => {
+    writeTake("home", "A", 1000);
+    writeTake("home", "B", 1000);
+    writeFileSync(path.join(draft("home"), "intent.md"), INTENT);
+    const r = await writeDraftShots({ root, name: "home", letters: ["A"], takeUrl, screenshot: fakeShooter() });
+    expect(r.written).toEqual(["inspa/drafts/home/shots/A.png"]);
+    expect(intent()).toBe("---\ndraft: home\nstatus: draft\n---\n## Takes\nA  stat-first  [shot](shots/A.png)  # rejected\nB  big preview\n");
+    expect(readIntent(root, "home")!.takes.map((t) => t.shot)).toEqual(["shots/A.png", undefined]);
+  });
+
+  it("links a shot that already existed, drops a link to one that's gone, and leaves a hand-pointed link", () => {
+    writeTake("home", "A", 1000);
+    writeTake("home", "B", 1000);
+    writeTake("home", "C", 1000);
+    writeShot("home", "A", 2000);
+    writeFileSync(path.join(draft("home"), "intent.md"), "## Takes\nA  one\nB  two  [shot](shots/B.png)\nC  three  [shot](old/C.png)\nD  no file\n");
+    expect(linkDraftShots(root, "home")).toEqual(["A", "B"]);
+    expect(intent()).toBe("---\ndraft: home\n---\n## Takes\nA  one  [shot](shots/A.png)\nB  two\nC  three  [shot](old/C.png)\nD  no file\n");
+    expect(linkDraftShots(root, "home")).toEqual([]);
+  });
+
+  it("gives a draft with no intent.md none, and a broken intent.md never fails the shots", async () => {
+    writeTake("home", "A", 1000);
+    const r = await writeDraftShots({ root, name: "home", takeUrl, screenshot: fakeShooter() });
+    expect(r).toEqual({ written: ["inspa/drafts/home/shots/A.png"] });
+    expect(readIntent(root, "home")).toBeUndefined();
+    // intent.md is a folder here, so reading it throws: the shot is still reported written
+    writeTake("home", "B", 1000);
+    mkdirSync(path.join(draft("home"), "intent.md"));
+    const r2 = await writeDraftShots({ root, name: "home", takeUrl, screenshot: fakeShooter() });
+    expect(r2).toEqual({ written: ["inspa/drafts/home/shots/B.png"] });
   });
 });

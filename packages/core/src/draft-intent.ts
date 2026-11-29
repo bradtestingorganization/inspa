@@ -39,10 +39,15 @@ export type DraftStage = (typeof DRAFT_STAGES)[number];
 /** The `status:` value: a stage, or `picked <letter>` once a take is picked. */
 export type IntentStatus = DraftStage | `picked ${string}`;
 
-/** One take: its letter (the file `A.tsx`), a short summary, and an optional verdict note after `#`. */
+/**
+ * One take: its letter (the file `A.tsx`), a short summary, an optional link to its screenshot
+ * (`[shot](shots/A.png)` after the summary, #305) and an optional verdict note after `#`.
+ */
 export interface IntentTake {
   letter: string;
   summary: string;
+  /** The take's shot, relative to the draft folder (`shots/A.png`); written as `[shot](shots/A.png)`. */
+  shot?: string;
   note?: string;
 }
 
@@ -77,6 +82,10 @@ const TAKE_LETTER = /^[A-Z]$/;
 const LONE_HASH = /(^|\s)#(\s|$)/;
 const OFF_TOKEN = /^[^\s:]+$/;
 const PICKED = /^picked ([A-Z])$/;
+/** A take line's shot link at the end of its summary: `[shot](shots/A.png)`. */
+const SHOT_LINK = /(^|\s)\[shot\]\(([^()\s]+)\)$/;
+/** A shot path a link can carry: no spaces, brackets or parentheses, and not empty. */
+const SHOT_PATH = /^[^()[\]\s]+$/;
 /** The status once sections of several takes were mixed into one (flow-level options, #232). */
 export const PICKED_MIX = "picked mix";
 
@@ -93,15 +102,20 @@ export function pickedTake(record: Pick<IntentRecord, "status">): string | undef
 // ---------------------------------------------------------------------------------------------
 // Updaters: no I/O, never change the record they are given.
 
-/** Add a take, or replace the take with the same letter where it stands. */
+/**
+ * Add a take, or replace the take with the same letter where it stands. A take given without a
+ * `shot` keeps the shot link the record already has for that letter ({@link withTakeShot} drops one).
+ */
 export function withTake(record: IntentRecord, take: IntentTake): IntentRecord {
   if (!TAKE_LETTER.test(take.letter)) throw new Error(`Not a take letter: ${JSON.stringify(take.letter)} (use one capital letter)`);
   oneLine(take.summary, "A take's summary");
   // A `#` on its own starts the verdict note, so a summary holding one would not read back.
   if (LONE_HASH.test(take.summary)) throw new Error(`A take's summary cannot hold a lone "#": ${JSON.stringify(take.summary)}`);
   if (take.note !== undefined) oneLine(take.note, "A take's note");
-  const t = normTake(take);
-  const i = record.takes.findIndex((x) => x.letter === t.letter);
+  if (take.shot !== undefined) shotPath(take.shot);
+  const i = record.takes.findIndex((x) => x.letter === take.letter);
+  const shot = take.shot ?? record.takes[i]?.shot;
+  const t = normTake(shot === undefined ? take : { ...take, shot });
   return { ...record, takes: i >= 0 ? record.takes.map((x, j) => (j === i ? t : x)) : [...record.takes, t] };
 }
 
@@ -115,9 +129,29 @@ export function withPick(record: IntentRecord, letter: string, why?: string): In
   const reason = why?.trim();
   const takes = record.takes.map((t) => {
     if (t.letter === letter) return normTake({ ...t, note: reason ? `picked, ${reason}` : "picked" });
-    return t.note !== undefined && /^picked\b/i.test(t.note) ? normTake({ letter: t.letter, summary: t.summary }) : t;
+    return t.note !== undefined && /^picked\b/i.test(t.note) ? normTake({ letter: t.letter, summary: t.summary, ...(t.shot ? { shot: t.shot } : {}) }) : t;
   });
   return { ...record, status: `picked ${letter}`, takes };
+}
+
+/**
+ * Link take `letter`'s screenshot from its `## Takes` line (`shot`, relative to the draft folder:
+ * `shots/A.png`), or drop the link when `shot` is undefined. A letter the record has no take for
+ * is left alone: a shot never adds a take line.
+ */
+export function withTakeShot(record: IntentRecord, letter: string, shot: string | undefined): IntentRecord {
+  const i = record.takes.findIndex((t) => t.letter === letter);
+  const t = record.takes[i];
+  if (!t) return record;
+  if (shot !== undefined) shotPath(shot);
+  if (t.shot === shot) return record;
+  const { shot: _old, ...rest } = t;
+  const next = normTake(shot === undefined ? rest : { ...rest, shot });
+  return { ...record, takes: record.takes.map((x, j) => (j === i ? next : x)) };
+}
+
+function shotPath(v: string): void {
+  if (typeof v !== "string" || !SHOT_PATH.test(v)) throw new Error(`Not a shot path: ${JSON.stringify(v)} (no spaces or brackets)`);
 }
 
 /** Add a reference (an image, URL or file) unless it is there already. */
@@ -426,8 +460,15 @@ function normTake(t: IntentTake): IntentTake {
   const note = t.note?.trim();
   // A lone `#` would start the note when the line is read back (withTake refuses one; a record
   // built by hand loses it here).
-  const summary = t.summary.replace(/(^|\s)#(?=\s|$)/g, "").trim();
-  return note ? { letter: t.letter, summary, note } : { letter: t.letter, summary };
+  let summary = t.summary.replace(/(^|\s)#(?=\s|$)/g, "").trim();
+  let shot = t.shot;
+  // A shot link at the end of the summary is the take's shot (a parsed line); one given as `shot` wins.
+  const link = SHOT_LINK.exec(summary);
+  if (link) {
+    summary = summary.slice(0, link.index).trim();
+    shot ??= link[2];
+  }
+  return { letter: t.letter, summary, ...(shot ? { shot } : {}), ...(note ? { note } : {}) };
 }
 
 function normOff(o: IntentOffSystem): IntentOffSystem {
@@ -449,7 +490,8 @@ function parseTakeLine(line: string): { take: IntentTake; hashAt: number } | und
 }
 
 function takeLine(t: IntentTake, col: number): string {
-  const base = t.summary ? `${t.letter}  ${t.summary}` : t.letter;
+  const head = t.summary ? `${t.letter}  ${t.summary}` : t.letter;
+  const base = t.shot ? `${head}  [shot](${t.shot})` : head;
   return t.note ? `${base}${" ".repeat(Math.max(2, col - base.length))}# ${t.note}` : base;
 }
 
@@ -558,7 +600,7 @@ function formatSection(key: SectionKey, text: string | undefined, r: IntentRecor
     // New and changed notes line up with the ones already in the file, else with each other.
     const col =
       content.map((l) => parseTakeLine(l)?.hashAt ?? -1).find((c) => c >= 0) ??
-      Math.max(0, ...takes.map((t) => takeLine({ letter: t.letter, summary: t.summary }, 0).length)) + 2;
+      Math.max(0, ...takes.map((t) => takeLine({ letter: t.letter, summary: t.summary, ...(t.shot ? { shot: t.shot } : {}) }, 0).length)) + 2;
     return mergeList(text, key, takes, (l) => parseTakeLine(l)?.take, (t) => t.letter, (t) => takeLine(t, col));
   }
   return mergeList(text, key, want as IntentOffSystem[], parseOffLine, (o) => o.token, offLine);
