@@ -46,7 +46,7 @@ import { enqueue, moveQueued, removeQueued, takeNext, waitReason, type EditQueue
 import { useSelectionSync } from "./selection-sync.js";
 import { parseGroupResults } from "./editGroups.js";
 import { MultiScopeChoice } from "./MultiScopeChoice.js";
-import { multiOptionsBlocked, multiScopeTarget, selectedComponents, targetComponents, useComponentUses, type MultiScope } from "./multiScope.js";
+import { multiOptionsBlocked, multiScopeTarget, selectedComponents, useComponentUses, type MultiScope } from "./multiScope.js";
 import { PeekLayer } from "./Peek.js";
 import { TicketChips, ticketsOfSession, ticketsOnRoute, useTickets } from "./TicketDraft.js";
 import { type KeyPointer, parseKeyPointer } from "./protocol.js";
@@ -131,7 +131,7 @@ import { libraryMatch, variantAdded } from "./library.js";
 import type { AddVariantInput, AddVariantOutcome } from "./AddVariant.js";
 import { type CatalogDetail, type ComponentView, harnessUrl } from "./components.js";
 import { canBack, canForward, routeOf } from "./pages.js";
-import { ComponentPreviewSheet, type PreviewState } from "./ComponentPreview.js";
+import { ComponentPreviewSheet } from "./ComponentPreview.js";
 import {
   createVariantsClient,
   type ApprovedPlan,
@@ -170,6 +170,7 @@ import { perfMark } from "./perf.js";
 import { isMac, type KeyLike, type ShortcutId } from "./commands.js";
 import { appCommands, type AppCommandContext } from "./palette/index.js";
 import { useAssets } from "./app/useAssets.js";
+import { useComponentPreview } from "./app/useComponentPreview.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
 import { useProjectDepth } from "./app/useProjectDepth.js";
 import { useDepthFlags } from "./modes/index.js";
@@ -368,8 +369,6 @@ function Editor({
   const [scope, setScope] = useState<EditScope>("instance");
   /** Several elements (#1368): each at its own place, or the selected instances' components. */
   const [multiScope, setMultiScope] = useState<MultiScope>("instances");
-  /** Component scope (#260): the edit previewed across usages before it is kept. */
-  const [preview, setPreview] = useState<PreviewState | null>(null);
   /** `location.href` of the app on the canvas (from the overlay), for the preview's usage close-ups. */
   const appHref = useRef<string | null>(null);
   useSelectionSync(selection, multi, appHref.current); // MCP get_selection (#591)
@@ -1252,70 +1251,27 @@ function Editor({
   };
 
   // Component scope (#260): run the edit in a scratch worktree, then Keep (one step) or Discard.
-  // Several elements (#1368): the preview covers every selected component and the usages of each.
-  const previewNames = multiOn
-    ? multiByComponent && target
-      ? targetComponents(target)
-      : []
-    : scope === "component" && shared?.usage
-      ? [shared.component]
-      : [];
-  const previewLabel = previewNames.map((n) => `<${n}>`).join(", ");
-  const canPreview = !!variantsClient.previewComponent && previewNames.length > 0 && optionCount === 1 && canSubmit && !pending && !!target;
-  const runPreview = async () => {
-    if (!canPreview || !target) return;
-    const text = prompt.trim();
-    let pagePath: string | undefined;
-    try {
-      if (appHref.current) {
-        const u = new URL(appHref.current);
-        pagePath = `${u.pathname}${u.search}`;
-      }
-    } catch {
-      pagePath = undefined;
-    }
-    setUndoable(false);
-    setUndoNote(null);
-    setPreview({ kind: "pending", component: previewNames[0]!, ...(previewNames.length > 1 ? { components: previewNames } : {}), prompt: text });
-    setEdit({ kind: "pending", progress: `Previewing the ${previewLabel} change across ${previewNames.length > 1 ? "their" : "its"} usages…` });
-    try {
-      const p = await variantsClient.previewComponent!({ prompt: text, selection: target, ...(pagePath ? { pagePath } : {}) });
-      setPreview({ kind: "ready", preview: p });
-      setEdit({ kind: "idle" });
-    } catch (err) {
-      setPreview(null);
-      setEdit({ kind: "error", message: `Couldn't preview the change: ${err instanceof Error ? err.message : String(err)}` });
-    }
-  };
-  const keepPreview = async () => {
-    if (preview?.kind !== "ready" || preview.busy || !variantsClient.keepPreview) return;
-    const p = preview.preview;
-    setPreview({ kind: "ready", preview: p, busy: "keep" });
-    try {
-      const res = await variantsClient.keepPreview();
-      setPreview(null);
-      setPrompt("");
-      setEdit({ kind: "done", summary: res.step.summary ?? p.summary ?? "Kept the component change", files: p.changedFiles, diffs: p.diffs });
-      setChain((c) => [...c, p.prompt]);
-      setHistoryNote(null);
-      void refreshSession();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const reason = err instanceof ApiError ? err.reason : undefined;
-      const files = err instanceof ApiError ? err.files : undefined;
-      setPreview({ kind: "ready", preview: p, error: { message, ...(files?.length ? { files } : {}), conflict: reason === "conflict" } });
-    }
-  };
-  const discardPreview = async () => {
-    if (preview?.kind !== "ready" || preview.busy) return;
-    setPreview({ kind: "ready", preview: preview.preview, busy: "discard" });
-    try {
-      await variantsClient.discardPreview?.();
-      setPreview(null);
-    } catch (err) {
-      setPreview({ kind: "ready", preview: preview.preview, error: { message: `Couldn't discard: ${err instanceof Error ? err.message : String(err)}` } });
-    }
-  };
+  const componentPreview = useComponentPreview({
+    variantsClient,
+    multiOn,
+    multiByComponent,
+    target,
+    scope,
+    shared,
+    optionCount,
+    canSubmit,
+    pending,
+    prompt,
+    appHref,
+    setPrompt,
+    setEdit,
+    setUndoable,
+    setUndoNote,
+    setChain,
+    setHistoryNote,
+    refreshSession,
+  });
+  const { preview, canPreview, runPreview, keepPreview, discardPreview } = componentPreview;
 
   // Plan first (#736): the agent proposes a plan and questions; nothing is edited until Run.
   const planEditFirst = async (sel: MultiEditSelection, text: string, n: number) => {
@@ -3210,7 +3166,7 @@ function Editor({
                     Review first
                   </label>
                 )}
-                {variantsClient.previewComponent && previewNames.length > 0 && optionCount === 1 && (
+                {componentPreview.showButton && (
                   <button
                     type="button"
                     className="ip-preview-btn"
