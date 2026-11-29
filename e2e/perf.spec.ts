@@ -239,6 +239,8 @@ const longTasksStop = (doc: Doc) =>
     delete w.__lt;
     return state.max;
   });
+/** `longTask`'s statistic: the longest of all its gestures' longest tasks (0 for none). */
+const longestOf = (values: number[]) => Math.max(0, ...values);
 /** Let the last task of a gesture end (and its long-task entry be made): the next frame, then 50 ms. */
 const settle = (doc: Doc) => doc.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 50))));
 
@@ -468,7 +470,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // No main-thread task over 50 ms during hover, drag or a camera move (#416, SY-6; E03-Canvas › Done when, "the e2e
   // frame-timing check"), on the same canvas: a `longtask` PerformanceObserver in the Inspa page and in the live screen's
   // app frame while one gesture runs, in turn a hover across the live app, a drag of the screen by its title (there
-  // and back) and a pan and zoom of the camera. Each sample is the longest task of one gesture (0: none over 50 ms).
+  // and back) and a pan and zoom of the camera. Each sample is the longest task of one gesture (0: none over 50 ms), and
+  // a round's value is the longest of them, not a p95: SY-6 and E03 say no task, so two slow gestures must show.
   // Not enforced until main's perf runs give it a baseline.
   await test.step("long tasks during hover, drag and camera", async () => {
     // The hover must reach a live app (the overlay's hover), not a picture of one.
@@ -543,7 +546,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
         out.push(longest);
       }
       return out.slice(-SAMPLES);
-    });
+    }, longestOf);
   });
 
   // The two new budgets (#125, docs/architecture.md › Budgets), enforced since main's baseline (#180).
