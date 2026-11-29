@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { type ChromeFrame, CHROME_FAILED, checkInChrome, chromeTarget, chromeTargets, DEFAULT_FAILED, openExternal, openFailureText, openInDefaultBrowser, THEME_QUERY } from "./checkInChrome.js";
+import {
+  type ChromeFrame,
+  CHROME_FAILED,
+  checkInChrome,
+  chromeTarget,
+  chromeTargets,
+  DEFAULT_FAILED,
+  openExternal,
+  openFailureText,
+  openInDefaultBrowser,
+  THEME_QUERY,
+} from "./checkInChrome.js";
 
 // Ported from closed PR #260's packages/ui/src/checkInChrome.test.ts (#235). The frame now brings its own `src` (the
 // host builds it from the route, the state and the branch), so the base-branch and data-state cases are the host's.
@@ -17,7 +28,9 @@ describe("chromeTarget (#235)", () => {
     const t = chromeTarget(frame("a", { src: `${APP}invoices?page=2` }), APP);
     expect(t?.url).toBe("http://127.0.0.1:5173/invoices?page=2");
     expect(t?.theme).toBeNull();
-    expect(chromeTarget(frame("a", { src: `${APP}invoices?page=2`, theme: "dark" }), APP)?.url).toBe(`http://127.0.0.1:5173/invoices?page=2&${THEME_QUERY}=dark`);
+    expect(chromeTarget(frame("a", { src: `${APP}invoices?page=2`, theme: "dark" }), APP)?.url).toBe(
+      `http://127.0.0.1:5173/invoices?page=2&${THEME_QUERY}=dark`,
+    );
   });
 
   it("a draft, or a frame with no app running, gives nothing", () => {
@@ -95,7 +108,13 @@ describe("openExternal (#235)", () => {
   it("checkInChrome opens one page per target, all in the click's task in a browser tab", async () => {
     const open = vi.fn(() => ({}) as Window);
     const win = { open } as unknown as Window;
-    const p = checkInChrome([{ frameId: "a", url: "http://x/a", width: 390, height: 844, theme: null }, { frameId: "b", url: "http://x/b", width: 1280, height: 800, theme: "dark" }], win);
+    const p = checkInChrome(
+      [
+        { frameId: "a", url: "http://x/a", width: 390, height: 844, theme: null },
+        { frameId: "b", url: "http://x/b", width: 1280, height: 800, theme: "dark" },
+      ],
+      win,
+    );
     expect(open).toHaveBeenCalledTimes(2);
     expect(await p).toBe("opened");
   });
@@ -105,7 +124,13 @@ describe("openExternal (#235)", () => {
       if (args.url.endsWith("/a")) throw new Error("not allowed");
     });
     const win = { __TAURI__: { core: { invoke } } } as unknown as Window;
-    const r = await checkInChrome([{ frameId: "a", url: "http://x/a", width: 390, height: 844, theme: null }, { frameId: "b", url: "http://x/b", width: 1280, height: 800, theme: null }], win);
+    const r = await checkInChrome(
+      [
+        { frameId: "a", url: "http://x/a", width: 390, height: 844, theme: null },
+        { frameId: "b", url: "http://x/b", width: 1280, height: 800, theme: null },
+      ],
+      win,
+    );
     expect(r).toBe("chrome-failed");
     expect(invoke).toHaveBeenCalledTimes(1);
   });
