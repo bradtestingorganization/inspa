@@ -32,6 +32,29 @@
  *                   value and Propose rows, .sep a hairline. Local to the inspector until E12's .v-pop/.v-menu land
  *                   (#418); then it can sit on that surface.
  *
+ * v2 sections, the Code tab and the ten contexts (E09 IN-5 to IN-10, IN-12, IN-15; #520): only what the parts above
+ * can't draw.
+ *   IN-5 Props      an enum is a .v-f with its value and a "▾" in .u (or a <select>); a string a .v-f with an <input>.
+ *                   .v-f--toggle a boolean: .k the prop, then a .v-tg (role="switch" aria-checked) or the kit Switch
+ *                   pushed right, in the same 28 px row. .v-f--ro (or aria-readonly="true") a value set in code or
+ *                   read from data: muted, no hover; .u says which ("set in code", "from data").
+ *                   "+ variant" is a <button class="n"> in a <span class="v-sh"> (a folding header is a button already)
+ *   IN-6 Layout     .v-iseg--icons the direction (Row, Column, Grid): 24 px icon items, a 14 px <svg> each and an
+ *                   aria-label; the current one as on .v-iseg. W, H, align and gap are .v-g2 fields
+ *   IN-7, IN-8      .v-g2 / .v-g3 fields with .tk tokens; the type token as one .v-f with its size in .u
+ *   IN-9 Colour     .v-f with .v-sw and .tk; .v-sw--mixed a two-value "Mixed" swatch, split on the diagonal from
+ *                   --v-sw-a and --v-sw-b set inline (the two values), in a .v-f--mixed
+ *   IN-10           folded until used: <button class="v-sh" aria-expanded="false"> (above), no new class
+ *   IN-12 Code      .v-code the code block (pre-wrap mono 11/18, 10 x 12 padding, 8 px radius, the panel's 14 px
+ *                   margin) on --code-bg, dark in both themes: .p a comment, .hl the component, .a an added line or a
+ *                   value, .r a removed line (each line keeps its "+" or "-", so colour is never the only sign).
+ *                   .v-codefoot the line under it ("1 change this session · open in Cursor ⌘O"): muted, a <button>
+ *                   or <a> in ink for the action, <kbd> its shortcut
+ *   IN-15 contexts  .v-note a muted line in a section (a fixture's "Recorded from staging, 3 days ago"); .v-empty the
+ *                   pinned-open "Select anything in your app"; .v-f--multi a field that wraps (the text context's
+ *                   string); .v-li rows (@inspa/kit/menu.css) sit in a .v-sec on its 14 px edge (Links out: "→ target"
+ *                   and .r the source kind); .v-acts a wrapping row of kit buttons (Check in Chrome, Compare with main)
+ *
  * E00 pieces (#369), kept working:
  *   .e-scope        the same part as .v-scope, so one rule draws both: use .v-scope
  *   .e-blast        the same part as .v-blast, so one rule draws both, at the v2 size (40 x 28, was 38 x 26): use .v-blast
@@ -376,6 +399,128 @@ button.v-sh:hover { background: var(--fill); }
 .v-tokpick .o:is(:hover, [data-highlighted]) { background: var(--fill-hover); }
 .v-tokpick .sep { flex: none; height: 1px; margin: 4px 6px; background: var(--line); }
 
+/* ---------------------------------------------------------------- v2 sections, Code tab, contexts (#520) */
+
+/* IN-6 Layout direction: Row, Column, Grid as 24 px icon items on the .v-iseg track (an aria-label on each) */
+.v-iseg--icons > * { min-width: 24px; height: 24px; }
+.v-iseg--icons > * > svg { display: block; flex: none; width: 14px; height: 14px; }
+
+/* IN-5 Props: a boolean as a toggle on the right of a 28 px field row: the kit Switch's 28 x 16 track and 12 px thumb,
+   drawn from the tokens. Its track at rest is --line-strong, not the Switch's --fill-on: it sits on the field's fill. */
+.v-f--toggle > :is(.v-tg, [role="switch"]) { margin-left: auto; }
+.v-tg {
+  box-sizing: border-box;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--line-strong);
+  cursor: default;
+}
+.v-tg::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--sh-1);
+}
+.v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked]) { background: var(--ink); }
+.v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked])::after { left: auto; right: 2px; }
+.v-tg:hover,
+.v-f--toggle:hover > .v-tg { background: var(--muted); }
+.v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked]):hover,
+.v-f--toggle:hover > .v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked]) { background: var(--ink-2); }
+
+/* IN-5 Props: a value computed in code or read from data ("set in code", "from data"): muted, no hover */
+.v-f:is(.v-f--ro, [aria-readonly="true"]) { color: var(--muted); }
+:is(label, button).v-f:is(.v-f--ro, [aria-readonly="true"]):hover { background: var(--fill); }
+
+/* IN-5 "+ variant" (or one other action) in a section header's .n slot: a <button class="n"> in a <span class="v-sh"> */
+.v-sh button.n {
+  box-sizing: border-box;
+  height: 20px;
+  margin: -2px -6px -2px auto;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--muted);
+  font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
+  cursor: default;
+}
+.v-sh button.n:hover { background: var(--fill); color: var(--ink); }
+.v-sh button.n:active { background: var(--fill-hover); color: var(--ink); }
+
+/* IN-9 / Several: a two-value Mixed swatch, split on the diagonal; the two colours inline as --v-sw-a and --v-sw-b */
+.v-sw--mixed { background: linear-gradient(135deg, var(--v-sw-a, var(--fill)) 50%, var(--v-sw-b, var(--fill-on)) 50%); }
+
+/* IN-12 Code tab: this use's JSX and the session's changes as an inline diff, on the dark code ground in both themes */
+.v-code {
+  box-sizing: border-box;
+  display: block;
+  flex: none;
+  min-width: 0;
+  margin: 0 var(--pad-panel) 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-3);
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 1px var(--code-line);
+  color: var(--code-ink);
+  font: var(--fw-regular) 11px / 18px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.v-tabs + .v-code { margin-top: 12px; }
+.v-code .p { color: var(--code-comment); }
+.v-code .hl { color: var(--code-hl); }
+.v-code .a { color: var(--code-add); }
+.v-code .r { color: var(--code-del); }
+.v-codefoot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--pad-panel) 12px;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  white-space: nowrap;
+}
+.v-codefoot > :is(button, a) {
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: none;
+  cursor: default;
+}
+.v-codefoot > :is(button, a):hover { background: var(--fill); }
+.v-codefoot kbd { color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--mono); }
+
+/* IN-15 contexts: a muted line in a section (a fixture's provenance, a note); the empty inspector's one line */
+.v-note { margin: 0; color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); white-space: normal; }
+.v-empty { margin: 0; padding: 24px var(--pad-panel); color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); text-align: center; }
+/* Text context: the string itself, wrapping in a field that grows from 28 px */
+.v-f--multi { align-items: flex-start; height: auto; min-height: 28px; padding: 6px 8px; white-space: normal; }
+.v-f--multi > :is(.val, .tk) { flex: 1 1 auto; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+/* Frame context: Links out as @inspa/kit/menu.css .v-li rows, their text on the section's 14 px edge and the hover
+   fill out in the panel margin */
+.v-sec > .v-li { margin: 0 -8px; }
+/* A section's buttons (Check in Chrome, Compare with main; Go to source, Play from here; Revert to here): kit buttons */
+.v-acts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+
 /* ---------------------------------------------------------------- E00 pieces (#369) */
 
 /* Token row: swatch, name, role. v2: a .v-f with .v-sw and .tk, or a .v-tokpick option. */
@@ -451,6 +596,7 @@ button.v-sh:hover { background: var(--fill); }
 .v-tokpick .q:has(> :focus-visible) { background: var(--paper); box-shadow: var(--focus-ring); }
 .v-tokpick .o:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
 :is(button.v-scope, button.v-sh, .v-ih :is(a, button).src):focus-visible { outline: none; box-shadow: var(--focus-ring); }
+:is(.v-tg, .v-sh button.n, .v-codefoot > :is(button, a)):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 :is(button, a).e-token:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 :is(.v-blast, .e-blast) > :is(button, a):focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
 :is(.v-blast, .e-blast) > :is(button, a):is(.hit, [data-hit]):focus-visible { box-shadow: inset 0 0 0 1.5px var(--note), var(--focus-ring); }
