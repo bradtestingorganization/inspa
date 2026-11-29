@@ -25,7 +25,7 @@
  * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
  * rule as the plugin's `listPrototypes`.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -50,6 +50,7 @@ import {
   isDraftName,
   isEditRunning,
   isTakeLetter,
+  loadConfig,
   MAX_TAKES,
   nextTakeLetters,
   OutOfScopeError,
@@ -63,6 +64,8 @@ import {
   sketchDraft,
   SketchDraftError,
   takeFile,
+  WIREFRAME_KIT_CSS,
+  WIREFRAME_KIT_IMPORT,
   writeBlankDraft,
   type BlankDraftStyling,
   type DraftPickReasons,
@@ -246,8 +249,9 @@ export function draftImportWarning(root: string, draft: string): DraftImportWarn
   } catch {
     return undefined;
   }
-  // The wireframe kit ships with inspa: a blank draft with no repo imports it (#639), so it is never an undeclared package.
-  findings = findings.filter((f) => !(f.rule === "draft-imports-outside" && f.specifier === WIREFRAME_IMPORT));
+  // The wireframe kit ships with inspa: a blank draft with no repo imports its parts and its stylesheet (#639, #649), so
+  // neither is ever an undeclared package.
+  findings = findings.filter((f) => !(f.rule === "draft-imports-outside" && (f.specifier === WIREFRAME_IMPORT || f.specifier === WIREFRAME_KIT_CSS)));
   if (!findings.length) return undefined;
   const outside = findings.some((f) => f.rule === "draft-imports-outside");
   const appImports = findings.some((f) => f.rule === "app-imports-draft");
@@ -656,7 +660,7 @@ export interface BlankLibraryEntry {
 }
 
 /** The module a draft imports the wireframe kit from (master doc › Decisions › Wireframe kit, #569). */
-export const WIREFRAME_IMPORT = "@inspa/kit/wireframe";
+export const WIREFRAME_IMPORT = WIREFRAME_KIT_IMPORT;
 /** The design workspace folder (`inspa/`): drafts, scratch and proposals, never the project's own library. */
 const WORKSPACE_DIR = DRAFTS_PATH.split("/")[0]!;
 
@@ -670,12 +674,12 @@ export const WIREFRAME_KIT: ReadonlyArray<{ id: string; name: string }> = Object
 
 /**
  * True when a project with its own library opts in to the wireframe kit too: `"wireframeKit": true` in
- * `inspa.config.json`. Read here (core's `InspaConfig` has no such key yet); a missing or unreadable file is false.
+ * `inspa.config.json` (core's `InspaConfig.wireframeKit`, #649). A missing or invalid file is false, so a bad config
+ * never fails a draft write.
  */
 export function wireframeKitOptIn(root: string): boolean {
   try {
-    const raw = JSON.parse(readFileSync(path.join(root, "inspa.config.json"), "utf8")) as unknown;
-    return !!raw && typeof raw === "object" && (raw as Record<string, unknown>).wireframeKit === true;
+    return loadConfig(root).wireframeKit === true;
   } catch {
     return false;
   }

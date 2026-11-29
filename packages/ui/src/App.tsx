@@ -39,8 +39,7 @@ import { TicketChips, ticketsOfSession, ticketsOnRoute, useTickets } from "./Tic
 import { type KeyPointer, parseKeyPointer } from "./protocol.js";
 import type { OmnibarIssue } from "./CommandPalette.js";
 import { frameLayout } from "./viewport.js";
-import { AgentOnlyLabel, DirectChip, useAgentOnly, useDirectPlan, writeDirect } from "./DirectChip.js";
-import type { DirectPlan } from "./directWrite.js";
+import { AgentOnlyLabel, DirectChip, useAgentOnly, useDirectPlan } from "./DirectChip.js";
 import { selectionEdited } from "./writeTarget.js";
 import { WriteFooter } from "./WriteFooter.js";
 import { uploadRequest, type DroppedAsset } from "./assets.js";
@@ -118,15 +117,7 @@ import type { AddVariantInput, AddVariantOutcome } from "./AddVariant.js";
 import { type CatalogDetail, type ComponentView, harnessUrl } from "./components.js";
 import { canBack, canForward, routeOf } from "./pages.js";
 import { ComponentPreviewSheet } from "./ComponentPreview.js";
-import {
-  createVariantsClient,
-  type ApprovedPlan,
-  type EditPlanInfo,
-  MAX_OPTIONS,
-  optionsFromPrompt,
-  type VariantInfo,
-  type VariantsClient,
-} from "./variantsApi.js";
+import { createVariantsClient, type ApprovedPlan, MAX_OPTIONS, optionsFromPrompt, type VariantInfo, type VariantsClient } from "./variantsApi.js";
 import { type ViewportId } from "./viewport.js";
 import { useWorkspaceKeys } from "./Workspace.js";
 import { Shell } from "./shell/Shell.js";
@@ -157,6 +148,9 @@ import { useTailwind } from "./app/useTailwind.js";
 import { useOptionsRun } from "./app/useOptionsRun.js";
 import { useBoardState } from "./app/useBoardState.js";
 import { useComponentPreview } from "./app/useComponentPreview.js";
+import { useEditPlan } from "./app/useEditPlan.js";
+import { useDirectWrite } from "./app/useDirectWrite.js";
+import { useStylePreview } from "./app/useStylePreview.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
 import { useProjectDepth } from "./app/useProjectDepth.js";
 import { useDepthFlags } from "./modes/index.js";
@@ -475,8 +469,6 @@ function Editor({
   const [reviewFirst, setReviewFirst] = useState(false);
   /** Plan first (#736): ask the agent for a plan and questions before it edits anything. */
   const [planOn, setPlanOn] = useState(false);
-  /** The plan being reviewed (#736), with the prompt and selection it was made for. */
-  const [editPlan, setEditPlan] = useState<{ prompt: string; sel: MultiEditSelection; plan: EditPlanInfo; n: number } | null>(null);
   // Opened from a canvas screen that has options (#521): straight to its board.
   const [view, setView] = useState<"app" | "board">(() => (boardProp && boardProp.kind !== "none" && !optionsOnCanvas ? "board" : "app"));
   /** The `src` the last finished edit targeted, to label its changed files `path:line`. */
@@ -1158,31 +1150,18 @@ function Editor({
   const { preview, canPreview, runPreview, keepPreview, discardPreview } = componentPreview;
 
   // Plan first (#736): the agent proposes a plan and questions; nothing is edited until Run.
-  const planEditFirst = async (sel: MultiEditSelection, text: string, n: number) => {
-    setEditPlan(null);
-    setEdit({ kind: "pending", progress: "Planning the change…" });
-    try {
-      const plan = await variantsClient.planEdit!({ prompt: text, selection: sel as EditSelection });
-      setEditPlan({ prompt: text, sel, plan, n });
-      setEdit({ kind: "idle" });
-    } catch (err) {
-      setEdit({ kind: "error", message: `Couldn't plan the change: ${err instanceof Error ? err.message : String(err)}` });
-    }
-  };
-  const runEditPlan = async (plan: ApprovedPlan, n: number) => {
-    const draft = editPlan;
-    if (!draft || pending) return;
-    setEditPlan(null);
-    setUndoable(false);
-    setUndoNote(null);
-    if (n > 1) {
-      await runVariants(draft.sel as EditSelection, draft.prompt, n, undefined, comparison(), plan);
-      return;
-    }
-    // On failure, keep the plan so the designer can run it again.
-    const onFail = () => setEditPlan(draft);
-    if (await runEdit(draft.sel, draft.prompt, undefined, [], undefined, undefined, undefined, undefined, plan, { onFail })) setPrompt("");
-  };
+  // `runEdit` is declared further down: the wrapper reads it when a plan runs.
+  const { editPlan, setEditPlan, planEditFirst, runEditPlan } = useEditPlan({
+    variantsClient,
+    pending,
+    runEdit: (...args) => runEdit(...args),
+    runVariants,
+    comparison,
+    setEdit,
+    setPrompt,
+    setUndoable,
+    setUndoNote,
+  });
   const planFiles = multiOn ? multi.map((s) => s.src.replace(/:\d+(?::\d+)?$/, "")) : selection ? [selection.src.replace(/:\d+(?::\d+)?$/, "")] : [];
   const planHint = variantsClient.planEdit && !planOn && !rerunOf && !pending ? suggestPlan(prompt, { selected: !!selection, files: planFiles }) : null;
 
@@ -1332,33 +1311,22 @@ function Editor({
    * classes, or the element's own CSS rule). True when it is handled (written, or failed with its
    * error shown); false when it was refused and the agent should get the prompt (a note says why).
    */
-  const writeDirectNow = async (plan: DirectPlan, text: string): Promise<boolean> => {
-    if (!selection) return false;
-    setUndoable(false);
-    setUndoNote(null);
-    setEdit({ kind: "pending", progress: "Writing the change…" });
-    const res = await writeDirect(api, { plan, src: selection.src, tailwind: !!tailwind, prompt: text, ...routeField() });
-    if (res.kind === "agent") {
-      setEdit({ kind: "idle" });
-      setMoveNote({ message: `Not written directly: ${res.message} Your agent is making the change.` });
-      return false;
-    }
-    if (res.kind === "error") {
-      setEdit({ kind: "error", message: `Couldn't write the change: ${res.message}`, ...(res.reason ? { reason: res.reason } : {}) });
-      return true;
-    }
-    setEdit({ kind: "done", summary: `Direct write: ${res.message}`, files: res.files, diffs: parseDiffs(res.diffs) });
-    setUndoable(res.files.length > 0 && !!api.undo);
-    if (res.files.length) {
-      setChain((c) => [...c, text]);
-      setHistoryNote(null);
-      void refreshSession();
-    }
-    recordRecent(sessionId, [plan.change]); // Recent tokens (#392)
-    setPrompt("");
-    historyAt.current = null;
-    return true;
-  };
+  const { writeDirectNow } = useDirectWrite({
+    api,
+    selection,
+    tailwind,
+    sessionId,
+    routeField,
+    historyAt,
+    setPrompt,
+    setEdit,
+    setUndoable,
+    setUndoNote,
+    setChain,
+    setHistoryNote,
+    setMoveNote,
+    refreshSession,
+  });
 
   /** Pending design changes → one structured edit through the same job (#190). */
   /**
@@ -1625,41 +1593,7 @@ function Editor({
   const selectionHidden = useMemo(() => !!selection && hiddenIn(selection, layersHidden, layerTree?.nodes ?? null), [selection, layersHidden, layerTree]);
 
   // Live preview of the inspector's changes: one inspa:style-preview per element whose set changed.
-  useEffect(() => {
-    const wanted = new Map<string, { g: PendingGroup; changes: StyleChange[] }>();
-    for (const g of pendingDesign) {
-      const changes = g.changes.filter((c) => inspectorOwned.includes(`${g.key}|${changeKey(c)}`));
-      if (changes.length) wanted.set(g.src, { g, changes });
-    }
-    const sent = previewSent.current;
-    for (const [src, { g, changes }] of wanted) {
-      const json = JSON.stringify(changes);
-      if (sent.get(src) === json) continue;
-      sent.set(src, json);
-      broadcast({
-        type: "inspa:style-preview",
-        version: PROTOCOL_VERSION,
-        src,
-        ...(g.usage ? { usage: g.usage } : {}),
-        component: g.component,
-        tag: g.tag,
-        changes,
-      });
-    }
-    for (const src of [...sent.keys()]) {
-      if (wanted.has(src)) continue;
-      sent.delete(src);
-      const g = selection && selection.src === src ? selection : null;
-      broadcast({
-        type: "inspa:style-preview",
-        version: PROTOCOL_VERSION,
-        src,
-        component: g?.component ?? "",
-        tag: g?.tag ?? "",
-        changes: [],
-      });
-    }
-  }, [pendingDesign, inspectorOwned, broadcast, selection]);
+  useStylePreview({ pendingDesign, inspectorOwned, broadcast, selection, previewSent });
 
   // "3 options" from the inspector: seed the prompt with its values; the designer presses Create.
   const selectedChanges = selection ? (pendingDesign.find((g) => g.key === groupKey(selection))?.changes ?? []) : [];

@@ -9,10 +9,12 @@
  * One prompt over many targets is one event per target, one card each.
  *
  * What today's stream carries: the thread id, progress lines (the card's activity), `done` (landed) and `error`
- * (failed, or stopped when `reason` is `cancelled`). Approvals, questions, clashes, the check pass, steps and cost
- * come with the engine's run events (#443, #444); until then a card shows none of them rather than made-up data.
+ * (failed, or stopped when `reason` is `cancelled`), and on `done` the check pass and on-system score when the server
+ * ran it (`check`, #444; RN-11, RN-12). Approvals, questions, clashes, steps and cost come with the engine's run events
+ * (#443, #556); until then a card shows none of them rather than made-up data.
  */
 import { createRunsStore, SOLO, type Run, type RunsCommands, type RunsHost, type RunsStore, type SessionStore } from "@inspa/editor";
+import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
 
@@ -63,7 +65,7 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
     const p = pending.get(run.id);
     if (!p) return;
     current = run.id;
-    patch(run.id, { state: "running", error: undefined, activity: undefined, at: Date.now(), endedAt: undefined });
+    patch(run.id, { state: "running", error: undefined, activity: undefined, check: undefined, at: Date.now(), endedAt: undefined });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
     try {
@@ -74,6 +76,11 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
             const a = activityOf(e);
             if (a) patch(run.id, { activity: a });
             if (e.type === "files-changed" && e.files?.length === 1) patch(run.id, { file: e.files[0]!.split("/").pop()! });
+            // RN-11 / RN-12: the check pass the step lands with, when the server ran it (#444); a malformed one is dropped.
+            if (e.type === "done") {
+              const check = StepCheckSchema.safeParse((e as { check?: unknown }).check);
+              if (check.success) patch(run.id, { check: check.data });
+            }
           },
         },
       );

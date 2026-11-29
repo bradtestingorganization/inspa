@@ -112,10 +112,10 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     await expect(page.getByTestId("topbar-handoff")).toBeVisible();
     await expect(page.getByTestId("topbar-make-it-real")).toHaveCount(0);
     await page.getByTestId("topbar-handoff").click();
-    await expect(page.getByRole("dialog", { name: "Hand off this session" })).toBeVisible();
-    await expect(page.getByTestId("handoff-title")).toContainText("Hand off 1 change");
+    await expect(page.getByRole("dialog", { name: "Send to dev" })).toBeVisible();
+    await expect(page.getByTestId("handoff-title")).toContainText("Send 1 change to dev");
     await expect(page.getByTestId("handoff-files")).toContainText(rel);
-    await expect(page.getByTestId("session-handoff-submit")).toHaveText("Hand off");
+    await expect(page.getByTestId("session-handoff-submit")).toHaveText("Send to dev");
     await info.attach("hand-off-sheet-pro", { body: await page.screenshot(), contentType: "image/png" });
     await page.keyboard.press("Escape");
   });

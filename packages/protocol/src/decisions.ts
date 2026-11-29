@@ -59,7 +59,14 @@ export const DecisionSchema = z.object({
   losers: z.array(DecisionLoserSchema),
   criteria: z.array(z.string()),
   votes: z.array(DecisionVoteSchema),
-  /** Where to open it: the draft and, when recorded, the History step. */
-  links: z.object({ draft: ExploreDraftIdSchema.optional(), step: z.number().int().nonnegative().optional() }),
+  /**
+   * Where to open it: the draft and, when recorded, the History step the pick made (`step`, 0 is the start) in the
+   * design (session id) `session`. A draft's pick made with no design open has no step.
+   */
+  links: z.object({
+    draft: ExploreDraftIdSchema.optional(),
+    step: z.number().int().nonnegative().optional(),
+    session: z.string().min(1).optional(),
+  }),
 });
 export type Decision = z.infer<typeof DecisionSchema>;

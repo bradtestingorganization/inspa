@@ -7,14 +7,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NEXT_NEEDS_INTEGRATION, runInit, type InitOptions } from "./init.js";
-import { nextInstall, planInit } from "./init-plan.js";
+import { checkoutClosure, nextInstall, planInit } from "./init-plan.js";
 
 /** The packages' version (`npm pack` names the tarballs after it). */
 const V: string = JSON.parse(readFileSync(new URL("../../next/package.json", import.meta.url), "utf8")).version;
 
 const CHECKOUT_CLI = realpathSync(fileURLToPath(new URL("..", import.meta.url)));
 const NEXT_DIR = join(CHECKOUT_CLI, "..", "next");
-const PLUGIN_DIR = join(CHECKOUT_CLI, "..", "vite-plugin");
+/** What a Turbopack app packs from the checkout: @inspa/next and every @inspa package it depends on, each after the ones it needs (#673). */
+const PACKED = ["protocol", "overlay", "vite-plugin", "next"];
+const PACK = `npm pack ${PACKED.map((f) => join(CHECKOUT_CLI, "..", f)).join(" ")}`;
+const TARBALLS = PACKED.map((f) => `./inspa-${f}-${V}.tgz`).join(" ");
 
 let dir: string;
 let published: string;
@@ -88,7 +91,10 @@ describe("inspa init in a Next.js app adds the overlay too", () => {
     expect(yes.out).toContain("Updated next.config.mjs");
     expect(yes.out).toContain("Updated app/layout.tsx");
     expect(read("app/layout.tsx")).toBe(
-      LAYOUT.replace(`import "./globals.css";\n`, `import "./globals.css";\nimport { InspaScript } from "@inspa/next/client";\n`).replace("{children}</body>", "{children}<InspaScript /></body>"),
+      LAYOUT.replace(`import "./globals.css";\n`, `import "./globals.css";\nimport { InspaScript } from "@inspa/next/client";\n`).replace(
+        "{children}</body>",
+        "{children}<InspaScript /></body>",
+      ),
     );
     expect(read("next.config.mjs")).toContain("export default withInspa(nextConfig);");
     expect(yes.out).toContain("npm install -D @inspa/next");
@@ -135,7 +141,9 @@ describe("inspa init in a Next.js app adds the overlay too", () => {
     app("15.5.0");
     write("app/layout.tsx", LAYOUT);
     write("pages/_app.tsx", APP);
-    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(expect.arrayContaining(["next.config.mjs", "app/layout.tsx", "pages/_app.tsx"]));
+    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(
+      expect.arrayContaining(["next.config.mjs", "app/layout.tsx", "pages/_app.tsx"]),
+    );
 
     rmSync(join(dir, "pages/_app.tsx"));
     write("pages/api/hello.ts", "export default function handler(req, res) {\n  res.json({});\n}\n");
@@ -148,7 +156,9 @@ describe("inspa init in a Next.js app adds the overlay too", () => {
     app("15.5.0");
     write("app/(shop)/layout.tsx", LAYOUT);
     write("app/(marketing)/layout.tsx", LAYOUT);
-    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(expect.arrayContaining(["app/(shop)/layout.tsx", "app/(marketing)/layout.tsx"]));
+    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(
+      expect.arrayContaining(["app/(shop)/layout.tsx", "app/(marketing)/layout.tsx"]),
+    );
   });
 
   it("a layout it cannot edit safely: the config is still written, the layout is left alone with the lines to paste, exit 1", async () => {
@@ -203,13 +213,49 @@ describe("the install command init prints for a Next.js app works for its bundle
     expect(how.note).toContain("Turbopack cannot load a linked package");
   });
 
+  it("packs the @inspa dependencies the checkout's package.json files name, so a new package split is packed too (#673)", () => {
+    const packages = join(dir, "checkout", "packages");
+    const pkg = (folder: string, json: object) => {
+      mkdirSync(join(packages, folder), { recursive: true });
+      writeFileSync(join(packages, folder, "package.json"), JSON.stringify(json));
+    };
+    pkg("cli", { name: "inspa", version: "1.0.0" });
+    pkg("next", { name: "@inspa/next", version: "1.0.0", dependencies: { "@inspa/vite-plugin": "1.0.0", react: "*" } });
+    pkg("vite-plugin", { name: "@inspa/vite-plugin", version: "1.0.0", dependencies: { "@inspa/split": "1.0.0", "@inspa/protocol": "1.0.0" } });
+    pkg("split", { name: "@inspa/split", version: "1.0.0", optionalDependencies: { "@inspa/protocol": "1.0.0" } });
+    pkg("protocol", { name: "@inspa/protocol", version: "1.0.0" });
+    pkg("unrelated", { name: "@inspa/unrelated", version: "1.0.0" });
+    const cli = join(packages, "cli");
+    expect(checkoutClosure("@inspa/next", cli)?.map((p) => p.name)).toEqual(["@inspa/protocol", "@inspa/split", "@inspa/vite-plugin", "@inspa/next"]);
+    const how = nextInstall(cli, "yarn", true);
+    expect(how.install.split("\n")[1]).toBe(
+      "yarn add -D ./inspa-protocol-1.0.0.tgz ./inspa-split-1.0.0.tgz ./inspa-vite-plugin-1.0.0.tgz ./inspa-next-1.0.0.tgz",
+    );
+    expect(how.note).toContain("into four .tgz files");
+    expect(how.note).toContain(`"@inspa/split": "file:./inspa-split-1.0.0.tgz"`);
+    // A dependency missing from the checkout: no pack that would 404, the link install instead.
+    rmSync(join(packages, "split"), { recursive: true });
+    expect(checkoutClosure("@inspa/next", cli)).toBeNull();
+    expect(nextInstall(cli, "npm", true).install).toBe(`npm install -D ${join(packages, "next")}`);
+  });
+
   it("from a checkout on Turbopack: never the link; pack the checkout and install the tarballs, and say why", () => {
     const how = nextInstall(CHECKOUT_CLI, "npm", true);
-    expect(how.install.split("\n")).toEqual([`npm pack ${PLUGIN_DIR} ${NEXT_DIR}`, `npm install -D ./inspa-vite-plugin-${V}.tgz ./inspa-next-${V}.tgz`]);
+    expect(how.install.split("\n")).toEqual([PACK, `npm install -D ${TARBALLS}`]);
     expect(how.note).toContain("Turbopack, which cannot load a package linked from a folder outside the project");
-    const pnpm = nextInstall(CHECKOUT_CLI, "pnpm", true);
-    expect(pnpm.install).toContain(`pnpm add -D ./inspa-vite-plugin-${V}.tgz ./inspa-next-${V}.tgz`);
-    expect(pnpm.note).toContain("pnpm.overrides");
+    expect(how.note).toContain("packs your Inspa checkout into four .tgz files");
+    for (const [manager, add, field] of [
+      ["pnpm", "pnpm add -D", "pnpm.overrides"],
+      ["yarn", "yarn add -D", "resolutions"],
+      ["bun", "bun add -d", "overrides"],
+    ] as const) {
+      const how = nextInstall(CHECKOUT_CLI, manager, true);
+      expect(how.install.split("\n")).toEqual([PACK, `${add} ${TARBALLS}`]);
+      // An override for every packed dependency, not only the plugin; none for @inspa/next itself.
+      const overrides = ["protocol", "overlay", "vite-plugin"].map((f) => `"@inspa/${f}": "file:./inspa-${f}-${V}.tgz"`).join(", ");
+      expect(how.note).toContain(`add ${overrides} under \`${field}\` in package.json`);
+      expect(how.note).not.toContain(`"@inspa/next": "file:`);
+    }
   });
 
   it("init reads the bundler from the project: --turbopack or --turbo on the dev script, or Next 16", async () => {
@@ -244,7 +290,7 @@ describe("the install command init prints for a Next.js app works for its bundle
     write("app/layout.tsx", LAYOUT);
     const r = await init({ yes: true }, CHECKOUT_CLI);
     expect(r.code).toBe(0);
-    expect(r.out).toContain(`\n  npm pack ${PLUGIN_DIR} ${NEXT_DIR}\n  npm install -D ./inspa-vite-plugin-${V}.tgz ./inspa-next-${V}.tgz\n\nTwo commands, because this app runs on Turbopack`);
+    expect(r.out).toContain(`\n  ${PACK}\n  npm install -D ${TARBALLS}\n\nTwo commands, because this app runs on Turbopack`);
   });
 
   it("with no next.config yet, the manual steps name the overlay step and the same install", async () => {

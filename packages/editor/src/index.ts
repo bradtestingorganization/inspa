@@ -3,7 +3,21 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
-export type { AgentConnection, ConnectionsInfo, EditorCommands, SettingsPatch } from "./stores.js";
+export type {
+  AgentConnection,
+  ConnectionsInfo,
+  ContextInput,
+  EditorCommands,
+  HomeDraft,
+  HomeFolder,
+  HomeFolderListing,
+  HomeInfo,
+  HomeItem,
+  HomeProject,
+  SettingsPatch,
+  StartKind,
+} from "./stores.js";
+export { HomeSheet } from "./home/HomeSheet.js";
 export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
@@ -144,3 +158,4 @@ export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, 
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
 export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
+export type { OverlayCommands, OverlayFeed, OverlayTarget } from "./overlay/commands.js";
