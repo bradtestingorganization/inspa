@@ -115,15 +115,16 @@ var f=find(m,u);if(f)return Promise.resolve(new Response(text(f),{status:f.s,hea
 var v=under(u);if(v)return f0(req?new Request(v.href,req):v.href,init);
 return f0(input,init)};
 var X=window.XMLHttpRequest;if(X){var xo=X.prototype.open,xs=X.prototype.send;
-X.prototype.open=function(m,raw){var a=[].slice.call(arguments),u=new URL(String(raw),location.href);this.__inspaFx=null;
+X.prototype.open=function(m,raw){var a=[].slice.call(arguments),u=new URL(String(raw),location.href);this.__inspaFx=null;this.__inspaSync=a.length>2&&!a[2];
 if(u.origin===location.origin){var f=find(String(m),u);if(f)this.__inspaFx=f;else{var v=under(u);if(v)a[1]=v.href}}
 return xo.apply(this,a)};
 X.prototype.send=function(){var f=this.__inspaFx;if(!f)return xs.apply(this,arguments);var x=this,b=text(f);
 function d(k,v){Object.defineProperty(x,k,{configurable:true,value:v})}
-setTimeout(function(){var t=x.responseType,r=b;if(t==="json"){try{r=JSON.parse(b)}catch(e){r=null}}else if(t==="blob")r=new Blob([b],{type:f.t});else if(t==="arraybuffer")r=new TextEncoder().encode(b).buffer;
+function done(){var t=x.responseType,r=b;if(t==="json"){try{r=JSON.parse(b)}catch(e){r=null}}else if(t==="blob")r=new Blob([b],{type:f.t});else if(t==="arraybuffer")r=new TextEncoder().encode(b).buffer;
 d("readyState",4);d("status",f.s);d("statusText","");d("responseURL",location.href);d("response",r);if(t===""||t==="text")d("responseText",b);
 d("getResponseHeader",function(n){return String(n).toLowerCase()==="content-type"?f.t:null});d("getAllResponseHeaders",function(){return "content-type: "+f.t+"\\r\\n"});
-x.dispatchEvent(new Event("readystatechange"));x.dispatchEvent(new ProgressEvent("load"));x.dispatchEvent(new ProgressEvent("loadend"))},0)}}
+x.dispatchEvent(new Event("readystatechange"));x.dispatchEvent(new ProgressEvent("load"));x.dispatchEvent(new ProgressEvent("loadend"))}
+if(x.__inspaSync)done();else setTimeout(done,0)}}
 var q=new URLSearchParams(location.search),r=q.get(${JSON.stringify(ROUTE_PARAM)});
 if(r&&r.charAt(0)==="/"&&r.charAt(1)!=="/"){q.delete(${JSON.stringify(ROUTE_PARAM)});var s=q.toString();history.replaceState(null,"",r+(s?"?"+s:"")+location.hash)}
 })();</script>`;

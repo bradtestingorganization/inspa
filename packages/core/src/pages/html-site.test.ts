@@ -209,9 +209,15 @@ describe("HTML/CSS project snapshot (#445)", () => {
       const seen = await about!.evaluate(async () => {
         const team = await fetch("/api/team");
         const css = await fetch("/styles/tokens.css");
-        return { team: await team.json(), css: css.status };
+        // A synchronous XHR on a fixture is answered before send() returns.
+        const x = new XMLHttpRequest();
+        let loaded = false;
+        x.onload = () => void (loaded = true);
+        x.open("GET", "/api/team", false);
+        x.send();
+        return { team: await team.json(), css: css.status, sync: { status: x.status, text: x.responseText, loaded } };
       });
-      expect(seen).toEqual({ team: { team: ["Ada"] }, css: 200 });
+      expect(seen).toEqual({ team: { team: ["Ada"] }, css: 200, sync: { status: 200, text: '{"team":["Ada"]}', loaded: true } });
     } finally {
       await browser.close();
       server?.close();
