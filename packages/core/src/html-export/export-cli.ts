@@ -1,5 +1,6 @@
 /**
- * `node packages/core/dist/html-export/export-cli.js <project> <out.zip>`: Export → Zip from a shell (#301), for QA
+ * `node packages/core/dist/html-export/export-cli.js <project> <out.zip> [--web-components]`: Export → Zip from a
+ * shell (#301; `--web-components` adds the shared sections as web components, #566), for QA
  * and for scripts until `inspa export --zip` and `POST /api/static/export` are wired by the engine lane. Prints the
  * shipped files and any warnings; exits 1 when the folder can't be exported.
  */
@@ -9,13 +10,14 @@ import { fileURLToPath } from "node:url";
 import { exportSiteZip } from "./export.js";
 
 export function runExportCli(argv: readonly string[], log: (line: string) => void = console.log): number {
-  const [project, out] = argv;
+  const webComponents = argv.includes("--web-components");
+  const [project, out] = argv.filter((a) => a !== "--web-components");
   if (!project || !out) {
-    log("usage: export-cli <project folder> <out.zip>");
+    log("usage: export-cli <project folder> <out.zip> [--web-components]");
     return 2;
   }
   try {
-    const { zip, files, warnings } = exportSiteZip(project);
+    const { zip, files, warnings } = exportSiteZip(project, { webComponents });
     writeFileSync(out, zip);
     for (const f of files) log(f.path);
     for (const w of warnings) log(`warning: ${w}`);

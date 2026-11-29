@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- The kit's Home sheet body (#747; E12 SF-1 Full, drawn on C02), on @inspa/kit/sheets.css and the parts it builds on.
+     Open it from disk. ?dark adds .e-dark; ?list shows the folder in List; ?empty shows an empty folder; ?off shows the
+     project with its app stopped; ?drag puts the Onboarding folder and the Add context panel mid-drag-over.
+     A polish fixture, not product code: the editor (#586) owns what clicking, filing and dropping do. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit Home fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../tokens-neutral.css">
+<link rel="stylesheet" href="../../menu.css">
+<link rel="stylesheet" href="../../rail.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../surfaces.css">
+<link rel="stylesheet" href="../../islands.css">
+<link rel="stylesheet" href="../../sheets.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .stage { position: relative; height: 100vh; min-height: 640px; overflow: hidden; }
+  [hidden] { display: none !important; }
+</style>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.has("dark")) document.documentElement.classList.add("e-dark");
+</script>
+</head>
+<body>
+<div class="stage">
+<section class="e-sheet e-sheet--full" role="dialog" aria-modal="true" aria-labelledby="home-t">
+  <div class="e-sheet-h"><span class="t"><h2 id="home-t">Home</h2><span class="sub">Your projects, designs and drafts</span></span>
+    <button class="v-sb g" type="button" aria-label="Close Home">Esc</button></div>
+  <div class="v-home">
+    <nav class="v-home-nav" aria-label="Folders and projects">
+      <h2>Home</h2>
+      <label class="v-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="search" placeholder="Search designs, projects, context" aria-label="Search designs, projects, context"><kbd>⌘P</kbd></label>
+      <div class="v-gh">Folders</div>
+      <button class="v-li" type="button" aria-current="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg>Billing redesign<span class="r">3</span></button>
+      <button class="v-li" type="button" id="drop-folder"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg>Onboarding<span class="r">2</span></button>
+      <button class="v-li" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11v8.5h-11z"/><path d="M2.5 8h3.5l1 1.5h2l1-1.5h3.5"/></svg>Unfiled<span class="r">3</span></button>
+      <button class="v-li v-li--dim" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New folder</button>
+      <p class="v-home-hint"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.3"/><circle cx="10.5" cy="3.5" r="1.3"/><circle cx="5.5" cy="8" r="1.3"/><circle cx="10.5" cy="8" r="1.3"/><circle cx="5.5" cy="12.5" r="1.3"/><circle cx="10.5" cy="12.5" r="1.3"/></svg><span>Drag a design or draft onto a folder to file it.</span></p>
+      <div class="v-gh">Projects<span class="r">one per repo</span></div>
+      <button class="v-li" type="button"><span class="v-dot" style="color: var(--ok)" aria-hidden="true"></span>Ledgerly<span class="r">2 designs</span></button>
+      <button class="v-li" type="button"><span class="v-dot" style="color: var(--line-strong)" aria-hidden="true"></span>Spring campaign<span class="r">1 design</span></button>
+      <button class="v-li" type="button"><span class="v-dot" style="color: var(--line-strong)" aria-hidden="true"></span>Acme console<span class="r">1 design</span></button>
+      <button class="v-li" type="button"><span class="v-thumb v-thumb--draft" aria-hidden="true"></span>Drafts<span class="r">3 · no repo</span></button>
+    </nav>
+
+    <div class="v-home-body">
+      <div class="v-home-hd">
+        <span class="t"><h2>Billing redesign</h2><span class="sub">Folder · 2 designs on Ledgerly · 1 draft</span></span>
+        <span class="v-seg" role="group" aria-label="View"><button type="button" id="v-cards" aria-pressed="true">Cards</button><button type="button" id="v-list" aria-pressed="false">List</button></span>
+        <button class="v-sb g v-home-sort" type="button"><span class="m">Sort</span>Last opened</button>
+      </div>
+
+      <div class="v-home-empty" id="empty" hidden><b>Nothing in this folder yet</b><span>Drag a design or draft here, or start one.</span><button class="v-sb" type="button">New design</button></div>
+
+      <div class="v-home-blocks" id="cards">
+        <section class="v-home-proj" id="proj" aria-label="Ledgerly project">
+          <div class="v-home-proj-h">
+            <b>Ledgerly</b>
+            <span class="v-status v-status--live" id="status"><span class="v-dot"></span>Running</span>
+            <span class="m">localhost:5173 · Vite + React · Tailwind</span>
+            <a class="v-home-fix" href="#" id="fix" hidden>Start it</a>
+            <span class="sp"></span>
+            <button class="v-sb g v-home-ctx" type="button">Context<span class="n">· 4</span></button>
+            <button class="v-sb" type="button">New design</button>
+          </div>
+          <div class="v-home-cards">
+            <a class="v-home-card" href="#" id="card"><span class="v-thumb" aria-hidden="true"></span><span class="t"><span>Invoices polish</span><span class="v-home-tag">Design</span></span><span class="d"><span class="m">invoices-polish</span> · 12 steps · 2 hours ago</span></a>
+            <a class="v-home-card" href="#"><span class="v-thumb" aria-hidden="true"></span><span class="t"><span>Overdue states explore</span><span class="v-home-tag">Design</span></span><span class="d"><span class="m">overdue-states</span> · 3 options · yesterday</span></a>
+          </div>
+        </section>
+        <section class="v-home-proj" aria-label="Drafts in this folder">
+          <div class="v-home-proj-h"><b>Drafts</b><span class="n">not linked to a repo</span><span class="sp"></span><button class="v-sb" type="button">New draft</button></div>
+          <div class="v-home-cards">
+            <a class="v-home-card" href="#"><span class="v-thumb v-thumb--draft" aria-hidden="true"></span><span class="t"><span>Payment reminder email</span><span class="v-home-tag v-home-tag--draft">Draft</span></span><span class="d">1 frame · Monday</span></a>
+          </div>
+        </section>
+      </div>
+
+      <div class="v-home-tbl" role="table" aria-label="Billing redesign" id="list" hidden>
+        <div class="v-home-tr v-home-tr--h" role="row"><span role="columnheader"></span><span role="columnheader">Name</span><span role="columnheader">Kind</span><span class="src" role="columnheader">Source</span><span role="columnheader">Folder</span><span class="when" role="columnheader">Last opened</span></div>
+        <a class="v-home-tr" href="#" role="row"><span class="v-thumb" aria-hidden="true"></span><b role="cell">Invoices polish</b><span role="cell"><span class="v-home-tag">Design</span></span><span class="src" role="cell">Ledgerly · localhost:5173</span><span role="cell">Billing redesign</span><span class="when" role="cell">2 hours ago</span></a>
+        <a class="v-home-tr" href="#" role="row"><span class="v-thumb" aria-hidden="true"></span><b role="cell">Overdue states explore</b><span role="cell"><span class="v-home-tag">Design</span></span><span class="src" role="cell">Ledgerly · localhost:5173</span><span role="cell">Billing redesign</span><span class="when" role="cell">yesterday</span></a>
+        <a class="v-home-tr" href="#" role="row"><span class="v-thumb v-thumb--draft" aria-hidden="true"></span><b role="cell">Payment reminder email</b><span role="cell"><span class="v-home-tag v-home-tag--draft">Draft</span></span><span class="src" role="cell">no repo</span><span role="cell">Billing redesign</span><span class="when" role="cell">Monday</span></a>
+      </div>
+
+      <section class="v-home-sec" aria-labelledby="recent-h">
+        <header><h3 id="recent-h">Recent</h3><span class="n">Across all folders</span></header>
+        <div class="v-home-tbl" role="table" aria-labelledby="recent-h">
+          <div class="v-home-tr v-home-tr--h" role="row"><span role="columnheader"></span><span role="columnheader">Name</span><span role="columnheader">Kind</span><span class="src" role="columnheader">Source</span><span role="columnheader">Folder</span><span class="when" role="columnheader">Last opened</span></div>
+          <a class="v-home-tr" href="#" role="row" id="row"><span class="v-thumb" aria-hidden="true"></span><b role="cell">Invoices polish</b><span role="cell"><span class="v-home-tag">Design</span></span><span class="src" role="cell">Ledgerly · localhost:5173</span><span role="cell">Billing redesign</span><span class="when" role="cell">2 hours ago</span></a>
+          <a class="v-home-tr" href="#" role="row"><span class="v-thumb" aria-hidden="true"></span><b role="cell">Spring landing</b><span role="cell"><span class="v-home-tag">Design</span></span><span class="src" role="cell">Spring campaign · HTML/CSS · ~/sites/spring-campaign</span><span role="cell">Unfiled</span><span class="when" role="cell">yesterday</span></a>
+          <a class="v-home-tr" href="#" role="row"><span class="v-thumb" aria-hidden="true"></span><b role="cell">Console nav</b><span role="cell"><span class="v-home-tag">Design</span></span><span class="src" role="cell">Acme console · acme-console-git-main.vercel.app</span><span role="cell">Unfiled</span><span class="when" role="cell">2 days ago</span></a>
+          <a class="v-home-tr" href="#" role="row"><span class="v-thumb v-thumb--draft" aria-hidden="true"></span><b role="cell">Pricing table sketch</b><span role="cell"><span class="v-home-tag v-home-tag--draft">Draft</span></span><span class="src" role="cell">no repo</span><span role="cell">Unfiled</span><span class="when" role="cell">3 days ago</span></a>
+          <a class="v-home-tr" href="#" role="row"><span class="v-thumb" aria-hidden="true"></span><b role="cell">Signup steps</b><span role="cell"><span class="v-home-tag">Design</span></span><span class="src" role="cell">onboarding-flow · React Router 7</span><span role="cell">Onboarding</span><span class="when" role="cell">last week</span></a>
+        </div>
+      </section>
+
+      <section class="v-home-sec" aria-labelledby="new-h">
+        <h3 id="new-h">Start something new</h3>
+        <div class="v-home-start">
+          <button class="v-home-new" type="button" id="new"><span class="t"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/></svg>Blank draft</span><span class="d">An empty frame; drag components in, get on-system code</span></button>
+          <button class="v-home-new" type="button"><span class="t"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7.5H7L4 13v-2.5H2.5z"/></svg>From a prompt</span><span class="d">Your agent writes the first screens as drafts</span></button>
+          <button class="v-home-new" type="button"><span class="t"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M2.5 13.5h11"/></svg>Import an AI-built app</span><span class="d">v0, Lovable, Bolt, Replit or Figma Make</span></button>
+          <button class="v-home-new" type="button"><span class="t"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg>Open your app</span><span class="d">Running on localhost, a folder, or a preview URL</span></button>
+          <div class="v-home-add" role="group" aria-labelledby="ctx-h" id="add">
+            <span class="t" id="ctx-h"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4.5l-5 5a1.6 1.6 0 0 0 2.3 2.3l5.4-5.4a3 3 0 0 0-4.3-4.3L3.4 7.6a4.4 4.4 0 0 0 6.2 6.2l3.4-3.4"/></svg>Add context<span class="n">or drop files here</span></span>
+            <span class="d">Saved to a project (Ledgerly here). Every agent run can read it.</span>
+            <span class="v-home-chips"><button class="v-sb" type="button">Upload a file</button><button class="v-sb" type="button">Paste a link</button><button class="v-sb" type="button">Meeting transcript</button><button class="v-sb" type="button">Doc</button></span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const view = (list) => {
+    $("cards").hidden = list;
+    $("list").hidden = !list;
+    $("v-cards").setAttribute("aria-pressed", String(!list));
+    $("v-list").setAttribute("aria-pressed", String(list));
+  };
+  $("v-cards").onclick = () => view(false);
+  $("v-list").onclick = () => view(true);
+  view(q.has("list"));
+  if (q.has("empty")) { $("cards").hidden = true; $("list").hidden = true; $("empty").hidden = false; }
+  if (q.has("off")) {
+    $("proj").classList.add("v-home-proj--off");
+    $("status").className = "v-status v-status--off";
+    $("status").lastChild.textContent = "Stopped";
+    $("fix").hidden = false;
+  }
+  if (q.has("drag")) { $("drop-folder").setAttribute("data-drop-over", ""); $("add").setAttribute("data-drop-over", ""); }
+  // Real drags set the same attribute the editor sets, in the same frame.
+  for (const el of [$("drop-folder"), $("add")]) {
+    el.addEventListener("dragover", (e) => { e.preventDefault(); el.setAttribute("data-drop-over", ""); });
+    el.addEventListener("dragleave", () => el.removeAttribute("data-drop-over"));
+    el.addEventListener("drop", (e) => { e.preventDefault(); el.removeAttribute("data-drop-over"); });
+  }
+</script>
+</body>
+</html>

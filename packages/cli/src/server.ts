@@ -12,6 +12,7 @@ import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions } fr
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
 import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
+import { createProjectWatcher } from "./file-watcher.js";
 import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
 import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
@@ -60,6 +61,8 @@ export interface InspaServerOptions {
   events?: EventBus;
   /** Debounce for committing draft writes to `inspa/workspace` under side-branch (#431); tests shorten it. */
   draftsSyncDebounceMs?: number;
+  /** The project file watcher's debounce (`file.changed`, #12, file-watcher.ts); `false` turns it off. */
+  fileWatch?: { debounceMs?: number } | false;
 }
 
 export interface InspaServer {
@@ -146,6 +149,15 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const token = newSessionToken();
   const events = opts.events ?? createEventBus();
   const eventSocket = createEventSocket(events);
+  // `file.changed` (#12): files under the project root changed, by Inspa or by someone else.
+  const fileWatcher =
+    projectRoot && opts.fileWatch !== false
+      ? createProjectWatcher({
+          root: projectRoot,
+          events,
+          ...(opts.fileWatch?.debounceMs !== undefined ? { debounceMs: opts.fileWatch.debounceMs } : {}),
+        })
+      : undefined;
   // Frame snapshots and the live-frame lease (#439, SH-3): shot through the canvas shots, refreshed on hot reloads.
   const frameSnapshots = createFrameSnapshots({
     shots: canvasShots.frames,
@@ -248,6 +260,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
     // socket drops its clients first; server.close() would otherwise wait on them.
+    fileWatcher?.close();
     await eventSocket.close();
     await new Promise<void>((ok) => {
       server.closeAllConnections();

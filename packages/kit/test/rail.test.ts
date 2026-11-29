@@ -151,8 +151,8 @@ describe("@inspa/kit rail and panels (#461)", () => {
     // As a button: 10 px drawn, 24 px to hit.
     expect(decl(rule("button.v-tw::before"), "inset")).toBe("0 -7px");
     expect(10 + 7 + 7).toBeGreaterThanOrEqual(24);
-    expect(decl(rule(".v-kind"), "border")).toBe("1.5px solid var(--muted)");
-    expect(decl(rule(".v-kind--comp"), "border-color")).toBe("var(--component)");
+    expect(decl(rule(":where(.v-pan, .v-tree) .v-kind"), "border")).toBe("1.5px solid var(--muted)");
+    expect(decl(rule(":where(.v-pan, .v-tree) .v-kind--comp"), "border-color")).toBe("var(--component)");
     expect(decl(rule(".v-li .r--err"), "color")).toBe("var(--danger)");
   });
 
@@ -285,7 +285,8 @@ describe("@inspa/kit panel bodies (#522)", () => {
     const on = rule(".v-flow--on .v-step");
     expect(decl(on, "background")).toBe("var(--ink)");
     expect(decl(on, "color")).toBe("var(--on-ink)");
-    expect(decl(rule(".v-flow-dim, [data-flow-dim]"), "opacity")).toBe("0.3");
+    // The canvas dim is connectors.css's one flow-dim API (#748): rail.css only names it in its header.
+    expect(css).not.toMatch(/\.v-flow-dim|\[data-flow-dim\]/);
     const n = rule(".v-stepn");
     expect(decl(n, "height")).toBe("20px");
     expect(decl(n, "min-width")).toBe("20px");

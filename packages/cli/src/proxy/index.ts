@@ -85,6 +85,10 @@
  *   (`record`), answered from it without the target (`replay`), or answered from it when the target is down or
  *   answers 5xx (`fallback`). `handle.fixtures.setMode()` switches between them while the proxy runs.
  *
+ * - States per frame (#243, ./states.ts): with `fixtures`, a request naming a state (`x-inspa-state`, or
+ *   `__inspa_state` on its URL or its page's) is answered from that state (empty, loading, error, or another
+ *   fixtures file), in any mode; other frames' requests are unaffected.
+ *
  * - Frame status (FR-8, #442, ./app-signals.ts): with `onAppSignal`, the proxy reports what it sees of the app: a page
  *   navigation redirected (`redirect`, for sign-in) or answered (`page`), the dev server answering (`reachable`) or
  *   refusing the connection (`unreachable`), and its hot-reload sockets' messages and losses (./upgrade.ts). Only
@@ -113,12 +117,14 @@ import { createSourceTextService, fetchFromTarget, serveSourceText, SOURCE_TEXT_
 import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopbackTarget, withNonce, type HeaderMap } from "./headers.js";
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
-import { createFixtureStore, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+import { createFixtureStore, fixturesFilePath, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
 import { type AppSignalListener, redirectRoute, safeSignal } from "./app-signals.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
 export { FIXTURE_HEADER, fixturesFilePath, importHarFile, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+export { STATE_HEADER, STATE_PARAM, stateIdOf, stripStateParam } from "./states.js";
 export type { AppSignal, AppSignalListener, HmrKind } from "./app-signals.js";
 
 /** Everything under this path is served by the proxy itself. */
@@ -183,6 +189,8 @@ export interface ProxyOptions {
   requestTimeoutMs?: number;
   /** Record, replay or fall back to fixtures (#242, ./fixtures.ts). Default: none, the plain proxy. */
   fixtures?: ProxyFixturesOptions;
+  /** How long the `loading` state holds an answer (#243, ./states.ts). Default `LOADING_DELAY_MS`; for tests. */
+  stateLoadingDelayMs?: number;
   /** Hears what the proxy sees of the app, for frame status (FR-8, ./app-signals.ts). Never changes a response. */
   onAppSignal?: AppSignalListener;
 }
@@ -515,6 +523,13 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   setImmediate(warmUpRuntimeParser);
   const log = options.onRequestError ?? ((line: string) => console.error(line));
   const fixtures = options.fixtures ? createFixtureStore(options.fixtures, log) : null;
+  // States per frame (#243) need no fixtures mode: without `fixtures`, they read the project's `inspa/fixtures/`
+  // (only when a request names a state), and `handle.fixtures` stays null.
+  const stateStore =
+    fixtures ?? (typeof options.root === "string" && path.isAbsolute(options.root) ? createFixtureStore({ file: fixturesFilePath(options.root) }, log) : null);
+  const states = stateStore
+    ? createStateServer(stateStore, { log, ...(options.stateLoadingDelayMs === undefined ? {} : { loadingDelayMs: options.stateLoadingDelayMs }) })
+    : null;
 
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(
@@ -579,6 +594,11 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     }
     if (runtime?.kind === "raw") url = runtime.forward;
 
+    // States per frame (#243, ./states.ts): a request naming a state is answered from it, in any fixtures mode.
+    const stateId = states ? stateIdOf(req, url) : null;
+    url = stripStateParam(url);
+    if (stateId !== null && states!.answer(req, res, url, stateId)) return;
+
     // Fixtures (#242): in replay, a request a fixture matches never reaches the target.
     const fixtureMode = fixtures?.mode() ?? "off";
     const fixtureFor = () => fixtures?.match(req.method ?? "GET", url);
@@ -591,7 +611,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       }
     }
 
-    const headers = headerMap(req.rawHeaders, () => false);
+    const headers = headerMap(req.rawHeaders, (lower) => lower === STATE_HEADER);
     const acceptEncoding = req.headers["accept-encoding"];
     if (acceptEncoding !== undefined) setHeader(headers, "accept-encoding", narrowAcceptEncoding(first(acceptEncoding)));
     // A script the proxy may edit (a webpack runtime, ./webpack-runtime.ts) is asked for uncompressed: it is

@@ -22,6 +22,8 @@ export interface Run {
   byName?: string;
   agent?: string;
   file?: string;
+  /** Where the element it was sent on is written (the selection's `data-inspa-src`): what RN-9's wash lands on. */
+  src?: string;
   /** "step 2 of 3", only when the engine says. */
   step?: number;
   parts?: number;
