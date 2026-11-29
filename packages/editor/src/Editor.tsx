@@ -42,14 +42,7 @@ export interface EditorProps {
 
 const NO_COMMANDS: EditorCommands = {};
 
-export function Editor({
-  session,
-  doc: docProp,
-  view: viewProp,
-  commands = NO_COMMANDS,
-  depth = "pro",
-  snapshots,
-}: EditorProps) {
+export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", snapshots }: EditorProps) {
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
