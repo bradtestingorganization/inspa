@@ -7,7 +7,7 @@
 //    layout to resources/runtime/: bin/node, bin/{npm,npx,corepack} as two-line sh shims (Tauri's resource copy
 //    drops symlinks), lib/node_modules/{npm,corepack}. No Tauri `externalBin`: npm and Corepack find Node
 //    through that layout (the desktop-shell decision record, Runtime).
-// 2. Builds and packs the four packages (npm pack) and installs them with
+// 2. Builds and packs the workspace packages the app installs (npm pack) and installs them with
 //    --omit=dev --omit=optional --no-bin-links --ignore-scripts into resources/app/. --omit=optional leaves out the
 //    Claude Code and Codex executables (713 MB), which their SDKs pull in as optional per-platform packages: the
 //    app finds or fetches an agent when it is first used (ADR, Agents). The script fails if one got in anyway,
@@ -331,9 +331,15 @@ async function buildRuntime(opts, t, version, expected, work) {
   return out;
 }
 
-/** Step 2: the four packages' production install in `<out>/app.partial`. */
+/** Step 2: the workspace packages' production install in `<out>/app.partial`. */
 function buildApp(opts, t, runtime, work) {
+  // Every workspace package the app installs, in build order: @inspa/core depends on @inspa/protocol and
+  // @inspa/agents at runtime, @inspa/vite-plugin on @inspa/overlay (which needs protocol). Without their tarballs
+  // here (and in `overrides`), the install below would look them up on the npm registry instead.
   const PACKAGES = [
+    ["@inspa/protocol", "packages/protocol"],
+    ["@inspa/agents", "packages/agents"],
+    ["@inspa/overlay", "packages/overlay"],
     ["@inspa/core", "packages/core"],
     ["@inspa/vite-plugin", "packages/vite-plugin"],
     ["@inspa/ui", "packages/ui"],
