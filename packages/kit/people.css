@@ -115,6 +115,19 @@
 .v-msg .n { color: var(--ink); font-weight: var(--fw-semibold); }
 .v-msg .age { margin-left: 6px; color: var(--muted); font-size: var(--fs-label); }
 .v-thread-a { display: flex; gap: 6px; }
+.v-thread-f {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+}
+.v-thread-f::placeholder { color: var(--muted); opacity: 1; }
+.v-thread-f:focus-visible { outline: none; background: var(--paper); box-shadow: var(--focus-ring); }
 
 /* PP-7 @agent proposal card, PP-8 the guest run approval card's sandbox line */
 .v-card--propose { box-shadow: var(--sh-1), inset 0 0 0 1px var(--line); }
