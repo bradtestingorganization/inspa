@@ -1,5 +1,5 @@
 // Affected-only CI (#526): the map selects what the ticket promises; the projects map is computed, not committed (#680).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
@@ -215,24 +215,46 @@ group("e2e/affected.mjs", () => {
       .map((p) => p.name)
       .filter((n) => n.startsWith("editor-"));
     expect(editorSpecs).toEqual(expect.arrayContaining(["editor-shell", "editor-islands", "editor-lod", "editor-navigator", "editor-theme"]));
-    for (const f of ["packages/kit/runs.css", "packages/kit/islands.css", "packages/kit/motion.js", "packages/kit/reorder.d.ts"]) {
+    for (const f of ["packages/kit/runs.css", "packages/kit/shell.css", "packages/kit/motion.js", "packages/kit/reorder.d.ts"]) {
       const sel = select([f]);
       expect(sel.all, f).toBe(false);
       expect(sel.unmapped, f).toEqual([]);
-      expect(sel.projects.sort(), f).toEqual(["edit-loop", "full-loop", ...editorSpecs].sort());
+      // fidelity.spec.ts reads kit sheets (tokens-dark.css, shell.css, frames.css) from disk: every kit file runs it.
+      expect(sel.projects.sort(), f).toEqual(["edit-loop", "fidelity", "full-loop", ...editorSpecs].sort());
       const plan = ciPlan([f]);
       expect(plan.all, f).toBe(false);
       expect(plan.shards, f).toBeLessThan(CI_SHARDS);
       expect(plan.projects, f).toEqual(expect.arrayContaining(editorSpecs));
     }
-    // The fidelity layer also runs its own spec.
-    expect(select(["packages/kit/fidelity.js"]).projects).toEqual(expect.arrayContaining(["fidelity", ...editorSpecs]));
+    for (const f of ["packages/kit/fidelity.js", "packages/kit/tokens-dark.css", "packages/kit/frames.css"]) {
+      expect(select([f]).projects, f).toEqual(expect.arrayContaining(["fidelity", ...editorSpecs]));
+    }
     // The old shell and the overlay import these (packages/ui/src/tokens.css, canvas-kit.css, overlay/src/kit-css.ts),
+    // islands.css reaches the old shell's built CSS through the @inspa/editor root (BlastRadiusStrip.tsx imports it),
     // and kit's exports resolve them all: every spec.
-    for (const f of ["packages/kit/tokens.css", "packages/kit/fonts.css", "packages/kit/canvas.css", "packages/kit/package.json"]) {
+    for (const f of ["packages/kit/tokens.css", "packages/kit/fonts.css", "packages/kit/canvas.css", "packages/kit/islands.css", "packages/kit/package.json"]) {
       expect(select([f]).all, f).toBe(true);
       expect(ciPlan([f]).all, f).toBe(true);
     }
+  });
+
+  it("every @inspa/kit sheet that @inspa/editor imports is shared: packages/ui imports the editor root (#514)", () => {
+    // packages/ui imports @inspa/editor (BlastRadiusStrip.tsx, editor2/EditorHost.tsx), so a kit sheet the editor's
+    // sources import lands in the classic shell's built CSS that the classic-shell specs load. A new import fails here.
+    const { shared } = loadMap();
+    const sheets = new Set();
+    const scan = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) scan(p);
+        else if (/\.(tsx?|css)$/.test(e.name))
+          for (const m of readFileSync(p, "utf8").matchAll(/(?:^|\n)\s*(?:@?import)\s[^;\n]*["']@inspa\/kit\/([\w.-]+\.css)["']/g))
+            sheets.add(`packages/kit/${m[1]}`);
+      }
+    };
+    scan(join(product, "packages", "editor", "src"));
+    expect([...sheets]).toEqual(expect.arrayContaining(["packages/kit/tokens.css", "packages/kit/islands.css", "packages/kit/canvas.css"]));
+    for (const s of sheets) expect(shared, s).toContain(s);
   });
 
   it("ci plan: shared files, CI files and unmapped sources run all 4 shards (#322)", () => {

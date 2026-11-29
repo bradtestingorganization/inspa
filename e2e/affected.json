@@ -1,5 +1,5 @@
 {
-  "_readme": "Hand-written (#526, #680): `always`, `shared`, `unitAll` and `manual`, plus the PR tier's `smoke` and `trainOnly` (read by the CI runner's PR tier): a PR that changes a `shared` file runs the `smoke` projects instead of every project, and `trainOnly` projects (perf budgets, axe scans) run on the merge train's full suite, not on PRs, unless the PR edits that spec. The project -> globs map is computed by e2e/affected.mjs at selection time from the e2e/*.spec.ts files (e2e/projects.mjs) and the source file names, so a new spec needs no edit here. A `manual` key may be a project glob (`editor-*`: every editor spec, #514). @inspa/kit (#514): the tokens, fonts and canvas kit the old shell and the overlay import, and kit's package.json, are `shared`; any other kit file runs every `editor-*` spec, and fidelity.* the fidelity spec. See the testing docs (Affected-only CI). Inspa Cloud and the website (cloud/) have their own specs and are not selected here.",
+  "_readme": "Hand-written (#526, #680): `always`, `shared`, `unitAll` and `manual`, plus the PR tier's `smoke` and `trainOnly` (read by the CI runner's PR tier): a PR that changes a `shared` file runs the `smoke` projects instead of every project, and `trainOnly` projects (perf budgets, axe scans) run on the merge train's full suite, not on PRs, unless the PR edits that spec. The project -> globs map is computed by e2e/affected.mjs at selection time from the e2e/*.spec.ts files (e2e/projects.mjs) and the source file names, so a new spec needs no edit here. A `manual` key may be a project glob (`editor-*`: every editor spec, #514). @inspa/kit (#514): the kit sheets the old shell and the overlay import, or that reach the old shell's bundle through the @inspa/editor root (packages/ui imports it, e.g. BlastRadiusStrip.tsx: tokens, fonts, canvas, islands), and kit's package.json, are `shared`; any other kit file runs every `editor-*` spec and the fidelity spec (it reads kit sheets from disk). See the testing docs (Affected-only CI). Inspa Cloud and the website (cloud/) have their own specs and are not selected here.",
   "always": ["full-loop", "edit-loop"],
   "smoke": ["full-loop", "edit-loop", "dev", "prod", "text-edit", "session-handoff"],
   "trainOnly": ["perf", "canvas-perf", "startup-perf", "ui-a11y"],
@@ -16,6 +16,7 @@
     "packages/kit/tokens.css",
     "packages/kit/fonts.css",
     "packages/kit/canvas.css",
+    "packages/kit/islands.css",
     "packages/kit/package.json",
     "examples/ledgerly/**",
     "e2e/helpers.ts",
@@ -43,7 +44,7 @@
     "editor-shell": ["packages/editor/**"],
     "editor-islands": ["packages/editor/**"],
     "editor-*": ["packages/kit/**"],
-    "fidelity": ["packages/kit/fidelity.*"],
+    "fidelity": ["packages/kit/**"],
     "box-model": ["packages/ui/src/boxSpacing.ts"],
     "a11y": ["packages/ui/src/Accessibility.tsx"],
     "add-label": ["packages/ui/src/Accessibility.tsx", "packages/ui/src/AddLabel.tsx", "packages/ui/src/api/labels.ts"],
