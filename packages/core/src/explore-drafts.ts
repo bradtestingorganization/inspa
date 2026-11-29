@@ -568,10 +568,11 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     let cleared = true;
     try {
       await deleteExploreDraft(root, s.id, id);
-      await noteMadeReal(root, s.id, { id, step: step.at, createdAt: record.createdAt });
     } catch {
       cleared = false;
     }
+    // Without its note, Undo leaves the draft cleared: a note that can't be written never fails the step.
+    if (cleared) await noteMadeReal(root, s.id, { id, step: step.at, createdAt: record.createdAt }).catch(() => undefined);
     return { id, ...made, files: [...new Set(written)].sort(), step, cleared };
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
