@@ -8,8 +8,10 @@
  * middle of the window; the menu is the view store's "zoom" popover, so Escape and a press outside close it as they
  * close the project island's (popovers.tsx).
  *
- * ⌘\ (hide all chrome, SY-1) is the shell's key (#404), not bound here: when it lands, the navigator and the minimap
- * take its `chromeHidden` like the other islands.
+ * ⌘\ (hide all chrome, SY-1) is the shell's key (keys.ts), not bound here: the navigator and the minimap read the view
+ * store's `chromeHidden` like the other islands, slide 8 px toward their edge and take no input (E03 SH-5, "Hidden:
+ * with ⌘\, like all chrome"). Hiding closes the zoom menu with every other popover; the minimap stays open under it and
+ * comes back with the chrome.
  */
 import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { stepZoom } from "./camera.js";
@@ -30,13 +32,20 @@ export function navigatorStep(zoom: number, dir: 1 | -1): number {
   return stepZoom(Math.round(zoom * 100) / 100, dir);
 }
 
+/** M toggles the minimap; with the chrome hidden it brings the chrome back with the minimap open, as ⇧H does History. */
+export function pressMinimapKey(view: ViewStore): void {
+  const s = view.getState();
+  if (s.chromeHidden) s.toggleChrome();
+  if (!s.chromeHidden || !s.minimap) s.toggleMinimap();
+}
+
 /** M opens and closes the minimap, wherever focus is but a text field. */
 export function useMinimapKey(view: ViewStore) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || !isMinimapKey(e)) return;
       e.preventDefault();
-      view.getState().toggleMinimap();
+      pressMinimapKey(view);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -48,6 +57,7 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
   const pct = useView((s) => Math.round(s.camera.zoom * 100));
   const minimap = useView((s) => s.minimap);
   const menu = useView((s) => s.popover === "zoom");
+  const hidden = useView((s) => s.chromeHidden);
 
   /** The camera at `zoom`, about the middle of the window. */
   const zoomTo = useCallback(
@@ -64,9 +74,16 @@ export function Navigator({ onFit, canvas }: { onFit: () => void; canvas: RefObj
 
   return (
     <>
-      {minimap && <Minimap canvas={canvas} />}
+      {minimap && <Minimap canvas={canvas} hidden={hidden} />}
       {menu && <ZoomMenu pct={pct} onFit={onFit} zoomTo={zoomTo} canvas={canvas} overMap={minimap} />}
-      <div className="e-isl ed-br ed-isl ed-nav" role="group" aria-label="Navigator" data-testid="editor-navigator">
+      <div
+        className="e-isl ed-br ed-isl ed-nav"
+        role="group"
+        aria-label="Navigator"
+        data-testid="editor-navigator"
+        data-hidden={hidden ? "" : undefined}
+        inert={hidden}
+      >
         <button type="button" className="ed-press ed-ib" aria-label="Zoom out" title="Zoom out (⌘−)" data-testid="editor-zoom-out" onClick={() => step(-1)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M3 8h10" />

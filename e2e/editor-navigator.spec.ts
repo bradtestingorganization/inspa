@@ -3,7 +3,8 @@
 //   1. The navigator sits 12 px from the bottom-right corner: − and + walk the zoom presets, the percentage opens the
 //      zoom menu (fit, selection, 50%, 100%, 200%), and Tab reaches every one of its buttons in order.
 //   2. M (or the map button) opens the minimap above it, not while a text field has focus; a press in the map moves
-//      the camera there and dragging the view box pans. (⌘\, hiding all chrome, is #404's and tested with it.)
+//      the camera there and dragging the view box pans. ⌘\ (hide all chrome, SY-1) hides the navigator and the open
+//      minimap with the islands, and a second ⌘\ brings both back, the minimap still open.
 //   3. A project with no screens shows the "No screens found" card centred on the canvas, never a blank window.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -161,6 +162,14 @@ test("the minimap: M toggles it (not while typing), a press moves the camera the
   await page.mouse.move(you.x + you.width / 2 - 30, you.y + you.height / 2, { steps: 4 });
   await page.mouse.up();
   await expect.poll(async () => (await box(customers)).x - before.x).toBeGreaterThan(100);
+
+  // ⌘\ hides all chrome: the navigator and the open minimap go with the islands, and come back, the map still open.
+  await page.keyboard.press("ControlOrMeta+Backslash");
+  for (const el of [nav, minimap, page.getByTestId("project-island")]) await expect(el).toBeHidden();
+  await expect(minimap).toHaveAttribute("inert", "");
+  await page.keyboard.press("ControlOrMeta+Backslash");
+  for (const el of [nav, minimap, page.getByTestId("project-island")]) await expect(el).toBeVisible();
+  await expect(page.getByTestId("editor-minimap-toggle")).toHaveAttribute("aria-pressed", "true");
 
   // The map button closes it, and M opens it again.
   await page.getByTestId("editor-minimap-toggle").click();

@@ -26,7 +26,16 @@ const NO_VIEWS: readonly MapView[] = [];
 /** A press that moves less than this (screen px) is a click, not a drag. */
 const CLICK_SLOP = 3;
 
-export function Minimap({ canvas, views = NO_VIEWS }: { canvas: RefObject<HTMLDivElement | null>; views?: readonly MapView[] }) {
+export function Minimap({
+  canvas,
+  views = NO_VIEWS,
+  hidden = false,
+}: {
+  canvas: RefObject<HTMLDivElement | null>;
+  views?: readonly MapView[];
+  /** ⌘\ hid all chrome: the map stays open, but slides away with the islands and takes no input. */
+  hidden?: boolean;
+}) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const you = useSession((s) => s.you?.name ?? null);
@@ -161,7 +170,14 @@ export function Minimap({ canvas, views = NO_VIEWS }: { canvas: RefObject<HTMLDi
   }, [view, canvas, fit]);
 
   return (
-    <div className="e-isl ed-isl ed-minimap" role="group" aria-label="Minimap" data-testid="editor-minimap">
+    <div
+      className="e-isl ed-isl ed-minimap"
+      role="group"
+      aria-label="Minimap"
+      data-testid="editor-minimap"
+      data-hidden={hidden ? "" : undefined}
+      inert={hidden}
+    >
       <div ref={area} className="ed-map" style={{ width: MAP_INNER.w, height: MAP_INNER.h }} data-testid="editor-minimap-map">
         {fit && <MapFrames fit={fit} />}
         {fit &&

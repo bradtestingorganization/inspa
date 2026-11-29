@@ -1,13 +1,13 @@
 // The navigator, minimap and empty canvas's pure parts (#406; master doc › E03 Canvas, SH-4 to SH-6): the zoom
 // presets and their step, the minimap's scale and placement (content box → 232 × 168), click-to-camera and
-// drag-to-pan, the canvas's empty-state choice and the first-open stagger, and the minimap's key (M).
+// drag-to-pan, the canvas's empty-state choice and the first-open stagger, the minimap's key (M) and ⌘\ with it.
 // The presets and stepZoom themselves are camera.ts's (#405), tested in camera.test.ts.
 import { describe, expect, it } from "vitest";
 import { ZOOM_PRESETS } from "./camera.js";
 import { HEADER_ROOM, type Camera } from "./doc.js";
 import { canvasState, emptyWords, riseDelay, riseTotal, RISE_MS } from "./EmptyCanvas.js";
 import { centreOn, clipToMap, fromMap, isMinimapKey, MAP_H, MAP_INNER, MAP_W, mapFit, panByMap, toMap, viewBoxOf } from "./map-geometry.js";
-import { navigatorStep } from "./Navigator.js";
+import { navigatorStep, pressMinimapKey } from "./Navigator.js";
 import { createViewStore } from "./view.js";
 
 describe("the navigator's − and + (SH-4)", () => {
@@ -166,6 +166,8 @@ describe("empty and first-load canvas (SH-6)", () => {
 describe("the minimap's key (SY-1)", () => {
   const key = (k: Partial<KeyboardEvent> & { key: string }, target: unknown = null) =>
     isMinimapKey({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, target: target as EventTarget | null, ...k });
+  // An element as keys.ts's isTextField sees it, without a DOM.
+  const el = (tagName: string, more: Record<string, unknown> = {}) => ({ tagName, closest: () => null, ...more });
 
   it("M toggles the minimap, but not with a modifier, held down, or while a text field has focus", () => {
     expect(key({ key: "m" })).toBe(true);
@@ -175,11 +177,34 @@ describe("the minimap's key (SY-1)", () => {
     // ⌘⇧M is the depth switch (SY-1), ⇧M nothing of ours.
     expect(key({ key: "M", shiftKey: true })).toBe(false);
     expect(key({ key: "m", repeat: true })).toBe(false);
-    expect(key({ key: "m" }, { tagName: "INPUT" })).toBe(false);
-    expect(key({ key: "m" }, { tagName: "TEXTAREA" })).toBe(false);
-    expect(key({ key: "m" }, { tagName: "DIV", isContentEditable: true })).toBe(false);
-    expect(key({ key: "m" }, { tagName: "BUTTON" })).toBe(true);
+    expect(key({ key: "m" }, el("INPUT", { type: "text" }))).toBe(false);
+    expect(key({ key: "m" }, el("TEXTAREA"))).toBe(false);
+    expect(key({ key: "m" }, el("DIV", { isContentEditable: true }))).toBe(false);
+    expect(key({ key: "m" }, el("BUTTON"))).toBe(true);
+    // A checkbox isn't a text field (the same rule as the shell's other single keys).
+    expect(key({ key: "m" }, el("INPUT", { type: "checkbox" }))).toBe(true);
     expect(key({ key: "\\", metaKey: true })).toBe(false);
+  });
+
+  it("⌘\\ hides the minimap with the chrome but leaves it open; M brings the chrome back with the minimap open", () => {
+    const v = createViewStore();
+    pressMinimapKey(v);
+    expect(v.getState()).toMatchObject({ minimap: true, chromeHidden: false });
+    v.getState().open("zoom");
+    v.getState().toggleChrome();
+    // Hiding closes the zoom menu like any popover; the minimap is still open, under the hidden chrome.
+    expect(v.getState()).toMatchObject({ minimap: true, chromeHidden: true, popover: null });
+    v.getState().toggleChrome();
+    expect(v.getState()).toMatchObject({ minimap: true, chromeHidden: false });
+    // M with the chrome hidden shows it again and keeps (or opens) the minimap, never closes it unseen.
+    v.getState().toggleChrome();
+    pressMinimapKey(v);
+    expect(v.getState()).toMatchObject({ minimap: true, chromeHidden: false });
+    pressMinimapKey(v);
+    expect(v.getState().minimap).toBe(false);
+    v.getState().toggleChrome();
+    pressMinimapKey(v);
+    expect(v.getState()).toMatchObject({ minimap: true, chromeHidden: false });
   });
 
   it("the view store keeps the minimap open until it is closed", () => {

@@ -5,6 +5,7 @@
  * box pans by the drag, scaled back up to canvas px. Also the minimap's key, M, as a pure test of a keydown.
  */
 import { frameBounds, type Box, type Camera } from "./doc.js";
+import { isTextField } from "./keys.js";
 
 /** The minimap's size on screen (the popover), its padding, and the caption row under the map. */
 export const MAP_W = 232;
@@ -69,18 +70,13 @@ export function centreOn(cam: Camera, x: number, y: number, vw: number, vh: numb
   return { zoom: cam.zoom, x: vw / 2 - x * cam.zoom, y: vh / 2 - y * cam.zoom };
 }
 
-/** A text field (or anything editable) has the key: single-letter shortcuts leave it alone. */
-export function isTyping(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true);
-}
-
 /**
  * Whether a keydown is M, which opens and closes the minimap (master doc › E14 System, SY-1): a bare M, not held
- * down, and not while a text field has focus (⌘M minimises the window on macOS, and ⌘⇧M is the depth switch).
+ * down, and not while a text field has focus (keys.ts's isTextField; ⌘M minimises the window on macOS, and ⌘⇧M is the
+ * depth switch).
  */
 export function isMinimapKey(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "repeat" | "target">): boolean {
-  return !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && (e.key === "m" || e.key === "M") && !isTyping(e.target);
+  return !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && (e.key === "m" || e.key === "M") && !isTextField(e.target);
 }
 
 /** The camera after dragging the view box (dmx, dmy) map px from where it was at `start`. */
