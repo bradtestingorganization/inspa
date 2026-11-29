@@ -203,10 +203,11 @@
 
 /* Under a 1280 px window (SY-5): changes list + detail, the right column below the detail */
 @media (max-width: 1279px) {
-  .v-sd { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: auto auto; overflow: auto; }
-  .v-sd > * { overflow: visible; }
+  .v-sd { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: max-content max-content; overflow: auto; }
+  .v-sd > * { min-height: auto; overflow: visible; }
+  .v-sd-detail { grid-column: 2; grid-row: 1; }
   .v-sd-list { grid-row: 1 / span 2; }
-  .v-sd-side { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
+  .v-sd-side { grid-column: 2; grid-row: 2; border-left: 0; border-top: 1px solid var(--line); }
   .v-sd-grow { display: none; }
 }
 

@@ -1,0 +1,140 @@
+<!doctype html>
+<!-- The kit's Send to dev sheet body (#691, SH-17 in SF-1 Large) on @inspa/kit/handoff.css and the parts it builds on.
+     Open it from disk. ?dark adds .e-dark; ?code shows the "I ship code" variant; ?none unticks every change (0 selected);
+     ?fail fails the checks; ?sending shows the sending state. The tabs switch (Before and after · Changes).
+     A polish fixture, not product code: the editor (#312) owns what clicking does. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit Send to dev fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../inspector.css">
+<link rel="stylesheet" href="../../runs.css">
+<link rel="stylesheet" href="../../islands.css">
+<link rel="stylesheet" href="../../sheets.css">
+<link rel="stylesheet" href="../../handoff.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .e-sheet { display: flex; flex-direction: column; }
+  [hidden] { display: none !important; }
+  /* the frame thumbnails: a tiny drawing of the user's invoices app, on --white in both themes */
+  .app { position: absolute; inset: 0; display: grid; grid-template-columns: 22% 1fr; color: var(--app-ink); font: 7px / 10px var(--sans); }
+  .app .side { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; box-shadow: inset -1px 0 0 color-mix(in srgb, var(--app-ink) 12%, var(--white)); }
+  .app .main { display: flex; flex-direction: column; gap: 5px; padding: 8px; }
+  .app .row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 4px; padding: 2px 3px; box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--app-ink) 12%, var(--white)); }
+  .app .row.over { background: var(--danger-soft); }
+  .app b { font-weight: 700; }
+  .app .pill { justify-self: start; padding: 0 4px; border-radius: 6px; background: color-mix(in srgb, var(--app-ink) 8%, var(--white)); }
+  .app .pill.o { background: var(--danger-soft); color: var(--danger); }
+</style>
+<script>
+  const q = location.search;
+  if (q.includes("dark")) document.documentElement.classList.add("e-dark");
+</script>
+</head>
+<body>
+<div class="e-scrim"></div>
+<section class="e-sheet e-sheet--lg" role="dialog" aria-modal="true" aria-labelledby="sd-t">
+  <div class="e-sheet-h"><span class="t"><h2 id="sd-t">Send <span id="count">3</span> changes to dev</h2><span class="sub">to acme/ledgerly</span></span>
+    <button class="v-sb g" type="button" aria-label="Close">Esc</button></div>
+  <div class="v-sd" id="sd">
+    <div class="v-sd-list" role="group" aria-label="Changes">
+      <span class="v-sd-lh" id="lh">Changes</span>
+      <button class="v-sd-chg v-sd-chg--on" type="button" role="checkbox" aria-checked="true" aria-current="true"><span class="v-sd-box"></span><span class="tx"><b>Overdue rows louder</b><span class="m">InvoiceTable.tsx · 3 steps · Claude Code</span></span></button>
+      <button class="v-sd-chg" type="button" role="checkbox" aria-checked="true"><span class="v-sd-box"></span><span class="tx"><b>Sort overdue first</b><span class="m">useInvoices.ts · 1 step</span><span class="v-sd-flag">Behaviour change</span></span></button>
+      <button class="v-sd-chg" type="button" role="checkbox" aria-checked="true"><span class="v-sd-box"></span><span class="tx"><b>Empty states, 4 screens</b><span class="m">4 files · direct edits and Claude Code</span></span></button>
+      <button class="v-sd-chg v-sd-chg--off" type="button" role="checkbox" aria-checked="false"><span class="v-sd-box"></span><span class="tx"><b>Spacing experiment</b><span class="m">kept as a draft</span></span></button>
+    </div>
+    <div class="v-sd-detail">
+      <div class="v-sd-dh"><b>Overdue rows louder</b>
+        <div class="v-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-tab="ba">Before and after</button><button type="button" role="tab" aria-selected="false" data-tab="chg">Changes</button></div></div>
+      <div class="v-sd-pane" id="ba" role="tabpanel">
+        <div class="v-sd-ba">
+          <div><span class="v-sd-cap">Before · main</span><div class="v-sd-shot"><div class="app"><div class="side"><b>Ledgerly</b><span>Dashboard</span><span>Invoices</span><span>Customers</span></div><div class="main"><b>Invoices</b>
+            <div class="row"><span>Globex Corporation</span><span>$29,900.00</span><span>Oct 20</span><span class="pill o">Overdue</span></div>
+            <div class="row"><span>Acme Robotics</span><span>$4,820.50</span><span>Nov 8</span><span class="pill">Due</span></div>
+            <div class="row"><span>Initech</span><span>$750.00</span><span>Nov 12</span><span class="pill">Due</span></div>
+            <div class="row"><span>Stark Logistics</span><span>$1,840.00</span><span>Oct 14</span><span class="pill o">Overdue</span></div></div></div></div></div>
+          <div><span class="v-sd-cap">After</span><div class="v-sd-shot"><div class="app"><div class="side"><b>Ledgerly</b><span>Dashboard</span><span>Invoices</span><span>Customers</span></div><div class="main"><b>Invoices</b>
+            <div class="row over"><span>Globex Corporation</span><b>$29,900.00</b><span>Oct 20</span><span class="pill o">Overdue</span></div>
+            <div class="row"><span>Acme Robotics</span><span>$4,820.50</span><span>Nov 8</span><span class="pill">Due</span></div>
+            <div class="row"><span>Initech</span><span>$750.00</span><span>Nov 12</span><span class="pill">Due</span></div>
+            <div class="row over"><span>Stark Logistics</span><b>$1,840.00</b><span>Oct 14</span><span class="pill o">Overdue</span></div></div></div></div></div>
+        </div>
+      </div>
+      <div class="v-sd-pane" id="chg" role="tabpanel" hidden>
+<pre class="v-code"><span class="p">src/components/InvoiceTable.tsx</span>
+<span class="r">-  &lt;tr className="border-b"&gt;</span>
+<span class="a">+  &lt;tr className={cn("border-b", overdue &amp;&amp; "bg-danger-soft")}&gt;</span>
+<span class="r">-  &lt;td&gt;{formatMoney(amount)}&lt;/td&gt;</span>
+<span class="a">+  &lt;td className={cn(overdue &amp;&amp; "font-semibold")}&gt;{formatMoney(amount)}&lt;/td&gt;</span></pre>
+      </div>
+    </div>
+    <div class="v-sd-side">
+      <span class="v-sh">Summary</span>
+      <p class="v-sd-sum">Overdue invoices now read first: tinted rows, bold amounts. Tokens only, no logic changed in this one.</p>
+      <span class="v-sh">Checks</span>
+      <div class="v-sd-kv" id="kv">
+        <span class="k">Check pass</span><span class="ok" id="pass">All passed</span>
+        <span class="k">On-system</span><span class="v-score" id="score"><span class="n">100%</span> on system</span>
+        <span class="k">Contrast</span><span class="ok" id="aa">All AA</span>
+        <span class="k">Behaviour</span><span class="v-sd-flag">1 change, flagged</span>
+      </div>
+      <p class="v-sd-fail" id="fail" hidden>2 checks failed: "No raw hex in components" on EmptyState.tsx and one contrast pair under AA. You can still send; the engineer sees them.</p>
+      <span class="v-sd-dec">2 decisions · Empty states picked B</span>
+      <span class="v-sh" id="as">Send as</span>
+      <div class="v-sd-send" id="designer">
+        <div class="v-sd-kv"><span class="k">Reviewers</span><span>Engineering</span></div>
+        <div class="v-sd-link"><span>inspa.dev/s/ledgerly-7f3a</span><button class="v-sb" type="button">Copy link</button></div>
+      </div>
+      <div class="v-sd-send" id="code" hidden>
+        <div class="v-iseg" role="radiogroup" aria-label="Send as"><button type="button" role="radio" aria-checked="true">Stacked PRs</button><button type="button" role="radio" aria-checked="false">One PR</button><button type="button" role="radio" aria-checked="false">Branch</button></div>
+        <div class="v-sd-kv"><span class="k">Host</span><span>GitHub</span><span class="k">Reviewers</span><span>Engineering</span></div>
+      </div>
+      <span class="v-sd-grow"></span>
+      <button class="v-sd-go" type="button" id="go">Send to dev<span class="n" id="gon">3</span></button>
+      <span class="v-sd-why" id="why" hidden>Tick a change to send it.</span>
+      <span class="v-sd-note">inspa never merges. An engineer does.</span>
+    </div>
+  </div>
+</section>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const code = q.includes("code");
+  if (code) {
+    $("designer").hidden = true;
+    $("code").hidden = false;
+    $("lh").textContent = "Changes · one PR each";
+    $("go").firstChild.textContent = "Open 3 stacked PRs";
+    $("gon").hidden = true;
+  }
+  if (q.includes("none")) {
+    for (const r of document.querySelectorAll(".v-sd-chg")) { r.classList.add("v-sd-chg--off"); r.setAttribute("aria-checked", "false"); }
+    $("count").textContent = "0";
+    $("go").disabled = true;
+    $("gon").textContent = "0";
+    $("why").hidden = false;
+  }
+  if (q.includes("fail")) {
+    $("pass").className = "danger"; $("pass").textContent = "2 failed";
+    $("score").classList.add("v-score--miss"); $("score").firstChild.textContent = "92%";
+    $("aa").className = "warn"; $("aa").textContent = "1 pair under AA";
+    $("fail").hidden = false;
+  }
+  if (q.includes("sending")) {
+    $("sd").setAttribute("data-sending", "");
+    $("go").innerHTML = '<span class="v-ring" aria-hidden="true"></span>Sending';
+    $("go").setAttribute("aria-disabled", "true");
+  }
+  for (const t of document.querySelectorAll("[data-tab]")) t.addEventListener("click", () => {
+    for (const o of document.querySelectorAll("[data-tab]")) o.setAttribute("aria-selected", String(o === t));
+    for (const p of document.querySelectorAll(".v-sd-pane")) p.hidden = p.id !== t.dataset.tab;
+  });
+</script>
+</body>
+</html>
