@@ -5,27 +5,12 @@
  * (default export, called with `(phase, ctx)`) and writes what it resolved, plus the env it ran with, to `out/`.
  */
 import { randomBytes } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SnapshotBuildError } from "./build.js";
-import {
-  buildNextApp,
-  isNextApp,
-  nextBasePath,
-  nextExportOverrides,
-  nextWrapperConfig,
-  stageNextProject,
-} from "./next-export.js";
+import { buildNextApp, isNextApp, nextBasePath, nextExportOverrides, nextWrapperConfig, stageNextProject } from "./next-export.js";
 
 const token = (label: string) => `${label}-${randomBytes(6).toString("hex")}`;
 
@@ -48,10 +33,7 @@ writeFileSync("out/about/index.html", "<html><body>about</body></html>");
 writeFileSync("out/config.json", JSON.stringify({ config: c, env: Object.keys(process.env), cwd: process.cwd(), files: readdirSync(".") }));
 `;
 
-function nextProject(
-  config: { name: string; text: string } | null,
-  extra: Record<string, string> = {},
-): string {
+function nextProject(config: { name: string; text: string } | null, extra: Record<string, string> = {}): string {
   const root = mkdtempSync(path.join(tmpdir(), "inspa-nextapp-"));
   dirs.push(root);
   const pkgDir = path.join(root, "node_modules", "next");
@@ -66,10 +48,7 @@ function nextProject(
     }),
   );
   writeFileSync(path.join(pkgDir, "bin.mjs"), FAKE_NEXT_BIN);
-  writeFileSync(
-    path.join(root, "package.json"),
-    JSON.stringify({ name: "app", private: true, dependencies: { next: "*" } }),
-  );
+  writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "app", private: true, dependencies: { next: "*" } }));
   if (config) writeFileSync(path.join(root, config.name), config.text);
   for (const [f, text] of Object.entries(extra)) {
     mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
@@ -79,10 +58,7 @@ function nextProject(
 }
 
 async function exportOf(root: string, basePath = "/repo/s/abc/app") {
-  const outDir = path.join(
-    mkdtempSync(path.join(tmpdir(), "inspa-nextout-")),
-    "out",
-  );
+  const outDir = path.join(mkdtempSync(path.join(tmpdir(), "inspa-nextout-")), "out");
   dirs.push(path.dirname(outDir));
   await buildNextApp({ root, outDir, basePath });
   return {
@@ -98,18 +74,10 @@ async function exportOf(root: string, basePath = "/repo/s/abc/app") {
 
 describe("nextBasePath", () => {
   it("is the snapshot's app folder on the site, without a trailing slash", () => {
-    expect(nextBasePath("https://octo.github.io/shop/", "abc123")).toBe(
-      "/shop/s/abc123/app",
-    );
-    expect(nextBasePath("https://octo.github.io/shop", "abc123")).toBe(
-      "/shop/s/abc123/app",
-    );
-    expect(nextBasePath("https://octo.github.io/", "abc123")).toBe(
-      "/s/abc123/app",
-    );
-    expect(nextBasePath("https://design.example.com/", "abc123")).toBe(
-      "/s/abc123/app",
-    );
+    expect(nextBasePath("https://octo.github.io/shop/", "abc123")).toBe("/shop/s/abc123/app");
+    expect(nextBasePath("https://octo.github.io/shop", "abc123")).toBe("/shop/s/abc123/app");
+    expect(nextBasePath("https://octo.github.io/", "abc123")).toBe("/s/abc123/app");
+    expect(nextBasePath("https://design.example.com/", "abc123")).toBe("/s/abc123/app");
   });
 
   it("refuses a basePath Next wouldn't take", () => {
@@ -152,14 +120,8 @@ describe("buildNextApp", () => {
       images: { domains: ["a.test"], unoptimized: true },
     });
     expect(config).not.toHaveProperty("rewrites");
-    expect(readdirSync(outDir).sort()).toEqual([
-      "about",
-      "config.json",
-      "index.html",
-    ]);
-    expect(
-      readFileSync(path.join(outDir, "about", "index.html"), "utf8"),
-    ).toContain("about");
+    expect(readdirSync(outDir).sort()).toEqual(["about", "config.json", "index.html"]);
+    expect(readFileSync(path.join(outDir, "about", "index.html"), "utf8")).toContain("about");
   });
 
   it("resolves the function form and a CommonJS config", async () => {
@@ -182,9 +144,7 @@ describe("buildNextApp", () => {
   });
 
   it("works with no config at all", async () => {
-    expect(
-      (await exportOf(nextProject(null), "/s/abc/app")).config,
-    ).toMatchObject({
+    expect((await exportOf(nextProject(null), "/s/abc/app")).config).toMatchObject({
       output: "export",
       basePath: "/s/abc/app",
       images: { unoptimized: true },
@@ -208,15 +168,7 @@ describe("buildNextApp", () => {
     expect(readFileSync(path.join(root, "next.config.mjs"), "utf8")).toBe(text);
     expect(cwd).not.toBe(root);
     expect(existsSync(cwd)).toBe(false);
-    expect(files).toEqual(
-      expect.arrayContaining([
-        "app",
-        "next.config.mjs",
-        "inspa-user.next.config.mjs",
-        "node_modules",
-        "package.json",
-      ]),
-    );
+    expect(files).toEqual(expect.arrayContaining(["app", "next.config.mjs", "inspa-user.next.config.mjs", "node_modules", "package.json"]));
     expect(files).not.toContain(".git");
     expect(files).not.toContain(".next");
     expect(existsSync(path.join(outDir, "stale.html"))).toBe(false);
@@ -261,14 +213,7 @@ describe("buildNextApp", () => {
   });
 
   it("generates a wrapper that names what it wraps", () => {
-    expect(
-      nextWrapperConfig(
-        "inspa-user.next.config.mjs",
-        nextExportOverrides("/s/a/app"),
-      ),
-    ).toContain('import * as user from "./inspa-user.next.config.mjs"');
-    expect(nextWrapperConfig(null, nextExportOverrides("/s/a/app"))).toContain(
-      "const base = {};",
-    );
+    expect(nextWrapperConfig("inspa-user.next.config.mjs", nextExportOverrides("/s/a/app"))).toContain('import * as user from "./inspa-user.next.config.mjs"');
+    expect(nextWrapperConfig(null, nextExportOverrides("/s/a/app"))).toContain("const base = {};");
   });
 });
