@@ -109,7 +109,8 @@ describe("@inspa/kit inspector (#313)", () => {
   describe("v2 (E09, #419)", () => {
     it("IN-1 frame: 296 px (280 to 420), 12 px radius, paper, sh-2, a clipped column with its own type", () => {
       const f = rule(".v-insp");
-      expect(decl(f, "width")).toBe("296px");
+      expect(decl(f, "width")).toBe("var(--v-insp-w, var(--v-insp-base))");
+      expect(decl(f, "--v-insp-base")).toBe("296px");
       expect(decl(f, "min-width")).toBe("280px");
       expect(decl(f, "max-width")).toBe("420px");
       expect(decl(f, "border-radius")).toBe("var(--r-4)");
@@ -528,11 +529,13 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(noPref.size).toBe(2);
     });
 
-    it("the two swatch inputs are the only custom properties read that aren't tokens, and each has a token fallback", () => {
+    it("the swatch inputs and the frame's width are the only custom properties read that aren't tokens", () => {
       const names = new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!));
       const local = [...names].filter((n) => !new RegExp(`${n}:`).test(lightSheet));
-      expect(local.sort()).toEqual(["--v-sw-a", "--v-sw-b"]);
-      for (const n of local) expect(css).toMatch(new RegExp(`var\\(${n}, var\\(--[a-z0-9-]+\\)\\)`));
+      // --v-insp-base is the frame's own (SY-5, declared on .v-insp); the dragged width and the swatches fall back.
+      expect(local.sort()).toEqual(["--v-insp-base", "--v-insp-w", "--v-sw-a", "--v-sw-b"]);
+      expect(decl(rule(".v-insp"), "--v-insp-base")).toBe("296px");
+      for (const n of local.filter((x) => x !== "--v-insp-base")) expect(css).toMatch(new RegExp(`var\\(${n}, var\\(--[a-z0-9-]+\\)\\)`));
     });
   });
 
@@ -606,7 +609,8 @@ describe("@inspa/kit inspector (#313)", () => {
       // Type, space, shape, motion and --white are the same in both themes (tokens.css says so); everything else is a
       // colour, shadow or ring and must be in @inspa/kit/tokens-dark.css so .e-dark turns it.
       const invariant = /^--(?:fw-|fs-|lh-|sans$|mono$|r-|pad-|control|dur-|ease-|white$)/;
-      const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]!));
+      // --v-insp-base is the frame's own width (SY-5), declared on .v-insp, not a token.
+      const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]!).filter((n) => n !== "--v-insp-base"));
       expect(used.size).toBeGreaterThan(20);
       for (const name of used) {
         expect(lightSheet, `${name} is a token`).toMatch(new RegExp(`${name}:`));

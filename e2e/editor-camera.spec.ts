@@ -222,17 +222,28 @@ test.describe("with motion", () => {
     expect(Math.abs(end.width - landed.width)).toBeLessThan(1.5);
 
     // Again from the fitted camera, stopped by a wheel (a pan) right after it starts: it stays where it was stopped.
-    await page.keyboard.press("Shift+!");
-    await expect(pct(page)).toHaveText(fitted!);
-    await page.mouse.move(emptyAt.x, emptyAt.y);
-    await page.keyboard.press("f");
-    await page.waitForTimeout(90);
-    await page.mouse.wheel(0, 10);
-    await expect(canvas(page)).not.toHaveAttribute("data-flying", "");
-    const stopped = await pct(page).textContent();
+    // The wheel follows F with no wait in between, and the probe's flyingBefore guard, not a timer, proves it landed
+    // mid-flight. A fixed wait plus a round trip under load outlasted a short flight (1 run in 3 locally, #322), and
+    // the zoom readout eases into the target's percentage before the flight ends, so "not the target" did not prove
+    // a stop either. Under load the wheel can still miss a flight: then the attempt is made again, at most 3 times.
+    let probe: ClickProbe | undefined;
+    for (let attempt = 0; attempt < 3 && !probe?.flyingBefore; attempt++) {
+      await page.keyboard.press("Shift+!");
+      await expect(pct(page)).toHaveText(fitted!);
+      await page.mouse.move(emptyAt.x, emptyAt.y);
+      await armClickProbe(page, '[data-testid="editor-canvas"]', "wheel");
+      await page.keyboard.press("f");
+      await page.mouse.wheel(0, 10);
+      await expect.poll(async () => (await readClickProbe(page)).flyingAfter).not.toBeNull();
+      probe = await readClickProbe(page);
+      await expect(canvas(page)).not.toHaveAttribute("data-flying", "", { timeout: 2_000 });
+    }
+    expect(probe!.flyingBefore, "the wheel landed mid-flight").toBe(true);
+    expect(probe!.flyingAfter, "the wheel stopped the flight at once").toBe(false);
+    // Where it stopped is where it stays: the readout of the moment the wheel came, 700 ms later.
+    await expect(pct(page)).toHaveText(probe!.pctBefore);
     await page.waitForTimeout(700);
-    await expect(pct(page)).toHaveText(stopped!);
-    expect(stopped).not.toBe(target);
+    await expect(pct(page)).toHaveText(probe!.pctBefore);
   });
 
   test("the navigator's + mid-flight stops the flight there, and the flight never overwrites its zoom", async ({ page }) => {
@@ -316,7 +327,7 @@ interface ClickProbe {
  * Records, on the first `type` event on `selector`, whether the canvas was flying and what the readout said before any
  * handler ran (capture on window), and whether it was flying after they all ran (bubble on window).
  */
-async function armClickProbe(page: Page, selector: string, type: "click" | "pointerdown" = "click") {
+async function armClickProbe(page: Page, selector: string, type: "click" | "pointerdown" | "wheel" = "click") {
   await page.evaluate(
     ({ selector, type }) => {
       const w = window as unknown as { __probe: ClickProbe };
@@ -432,22 +443,20 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   await expect(page.getByTestId("editor-frame")).toHaveCount(3);
   await expect(pct(page)).toHaveText(fitted!);
 
-  // A right-click on the empty canvas opens the canvas menu at the pointer; only Fit all works in this slice.
+  // A right-click on the empty canvas opens the canvas menu (E12 SF-3) at the pointer. Items with no handler yet are
+  // left out, never drawn disabled: only Fit all works in this slice.
   await page.keyboard.press("Control+-");
   await expect(pct(page)).toHaveText("25%");
   await page.mouse.click(400, 650, { button: "right" });
-  const menu = page.getByTestId("editor-canvas-menu");
+  const menu = page.getByTestId("editor-context-menu");
   await expect(menu).toBeVisible();
+  await expect(menu).toHaveCount(1);
   const m = await box(menu);
   expect(Math.abs(m.x - 400)).toBeLessThan(2);
   expect(Math.abs(m.y - 650)).toBeLessThan(2);
   const items = menu.getByRole("menuitem");
-  await expect(items).toHaveText(["Paste⌘V", "Add a draftD", "Add a noteN", "Arrange by flow", "Fit all⇧1", "Show connectors⇧C"]);
+  await expect(items).toHaveCount(1);
   await expect(menu.getByRole("menuitem", { name: /Fit all/ })).toBeEnabled();
-  await expect(menu.getByRole("menuitem", { name: /Fit all/ })).toBeFocused();
-  for (const name of ["Paste", "Add a draft", "Add a note", "Arrange by flow", "Show connectors"]) {
-    await expect(menu.getByRole("menuitem", { name: new RegExp(`^${name}`) })).toBeDisabled();
-  }
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await page.mouse.click(400, 650, { button: "right" });
@@ -465,7 +474,7 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   expect(flipped.y + flipped.height).toBeLessThanOrEqual(900);
   const overIsland = { x: Math.max(flipped.x, zoom.x) + 4, y: Math.max(flipped.y, zoom.y) + 4 };
   expect(overIsland.x < flipped.x + flipped.width && overIsland.y < flipped.y + flipped.height, "the menu covers the island's corner").toBe(true);
-  const top = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid="editor-canvas-menu"]'), overIsland);
+  const top = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-testid="editor-context-menu"]'), overIsland);
   expect(top, "the canvas menu is drawn above the navigator").toBe(true);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);

@@ -45,9 +45,13 @@
 //                          and every route it lists is opened; --cell-timeout limits the dev server's
 //                          start. <out>/real-world/<app>/result.json says how each stage went and
 //                          <out>/real-world/report.md is the table. With --dry-run it prints the apps,
-//                          their pins and which framework has no app yet. Opening the canvas on them is
-//                          the next part of #229.
+//                          their pins and which framework has no app yet. An app with a `canvas` entry
+//                          then has the canvas opened on it (lib/real-world-canvas.mjs): the built
+//                          `inspa --url <its dev server> --proxy`, a click that selects with a source,
+//                          and one direct text edit that must change only the entry's file (put back
+//                          after). This part needs `npm run build` and Playwright's Chromium.
 //   --no-start             with --real-world: stop after the checkout
+//   --no-canvas            with --real-world: stop after the routes, even for an app with a `canvas` entry
 //
 // Exit code: 0 when the matrix ran to its end, whatever the cells did (report.mjs gives the verdict),
 // 1 when a --real-world app did not pass, 2 for a usage or configuration error, 129 / 130 / 143 when SIGHUP / SIGINT / SIGTERM stopped it.
@@ -60,6 +64,7 @@ import { DEFAULT_VIA } from "./lib/manifest.mjs";
 import { BROWSERS, cellDir, DEFAULT_BROWSER, findFixtures, loadBudgets, planMatrix, PRODUCT, renderPlan } from "./lib/matrix.mjs";
 import { acquireLock, cacheRoot, killRegisteredGroups } from "./lib/prepare.mjs";
 import { checkoutApp, coverage, loadRealWorld, renderRealWorldPlan, selectApps } from "./lib/real-world.mjs";
+import { runCanvas } from "./lib/real-world-canvas.mjs";
 import { freePort, installApp, probeRoutes, renderRealWorldReport, startDev, stopDev } from "./lib/real-world-run.mjs";
 import { RESULT_SCHEMA_VERSION } from "./lib/result.mjs";
 
@@ -67,10 +72,24 @@ export class UsageError extends Error {}
 
 export const MATRIX_SCHEMA_VERSION = 1;
 const LIST_RE = /^[a-z0-9*-]+(,[a-z0-9*-]+)*$/;
-const USAGE = "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers] [--real-world <apps|all> [--no-start]]";
+const USAGE =
+  "usage: node scripts/compat/matrix.mjs [--out <dir>] [--fixtures a,b*] [--changed-file <file>] [--browsers firefox,webkit] [--cell-timeout <s>] [--budget-min <m>] [--no-checks] [--dry-run] [--list-browsers] [--real-world <apps|all> [--no-start] [--no-canvas]]";
 
 export function parseArgs(argv) {
-  const opts = { out: null, fixtures: null, changedFile: null, browsers: null, cellTimeoutMs: 600_000, budgetMs: null, checks: true, dryRun: false, listBrowsers: false, realWorld: null, start: true };
+  const opts = {
+    out: null,
+    fixtures: null,
+    changedFile: null,
+    browsers: null,
+    cellTimeoutMs: 600_000,
+    budgetMs: null,
+    checks: true,
+    dryRun: false,
+    listBrowsers: false,
+    realWorld: null,
+    start: true,
+    canvas: true,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -85,7 +104,8 @@ export function parseArgs(argv) {
     if (arg === "--out") opts.out = value();
     else if (arg === "--fixtures") {
       const list = value();
-      if (!LIST_RE.test(list)) throw new UsageError(`--fixtures takes fixture names separated by commas (lower-case letters, digits, "-", and "*" for anything), got "${list}"`);
+      if (!LIST_RE.test(list))
+        throw new UsageError(`--fixtures takes fixture names separated by commas (lower-case letters, digits, "-", and "*" for anything), got "${list}"`);
       opts.fixtures = list.split(",");
     } else if (arg === "--changed-file") opts.changedFile = value();
     else if (arg === "--browsers") {
@@ -98,28 +118,46 @@ export function parseArgs(argv) {
     else if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--list-browsers") opts.listBrowsers = true;
     else if (arg === "--no-start") opts.start = false;
+    else if (arg === "--no-canvas") opts.canvas = false;
     else if (arg === "--real-world") {
       const list = value();
-      if (!LIST_RE.test(list)) throw new UsageError(`--real-world takes app names separated by commas (lower-case letters, digits, "-", "*" for anything, or all), got "${list}"`);
+      if (!LIST_RE.test(list))
+        throw new UsageError(`--real-world takes app names separated by commas (lower-case letters, digits, "-", "*" for anything, or all), got "${list}"`);
       opts.realWorld = list.split(",");
-    }
-    else throw new UsageError(arg.startsWith("-") ? `unknown option ${arg}\n${USAGE}` : `unexpected argument "${arg}"\n${USAGE}`);
+    } else throw new UsageError(arg.startsWith("-") ? `unknown option ${arg}\n${USAGE}` : `unexpected argument "${arg}"\n${USAGE}`);
   }
   if (!opts.start && !opts.realWorld) throw new UsageError("--no-start only goes with --real-world (it stops after the checkout)");
-  if (opts.realWorld && (opts.fixtures || opts.changedFile || opts.browsers || opts.listBrowsers)) throw new UsageError("--real-world runs the real-world apps, not the fixtures: it does not go with --fixtures, --changed-file, --browsers or --list-browsers");
+  if (!opts.canvas && !opts.realWorld) throw new UsageError("--no-canvas only goes with --real-world (it stops after the routes)");
+  if (opts.realWorld && (opts.fixtures || opts.changedFile || opts.browsers || opts.listBrowsers))
+    throw new UsageError(
+      "--real-world runs the real-world apps, not the fixtures: it does not go with --fixtures, --changed-file, --browsers or --list-browsers",
+    );
   return opts;
 }
 
 /**
  * `--real-world`: for each app, fetch its pinned commit into the cache, install it and run its setup
  * (cached per commit and recipe), start its own dev server on a free port and open every route it
- * lists; then stop it. One app at a time, under the cache folder's lock, like the fixtures' cells.
+ * lists, then open the canvas on it when it has a `canvas` entry; then stop it. One app at a time, under the cache folder's lock, like the fixtures' cells.
  * Writes <out>/real-world/<app>/result.json (and dev.log when the server started) and
  * <out>/real-world/report.md. Returns the exit code: 0 when every app passed, 1 when one did not.
  * `--no-start` stops after the checkout.
  */
 export async function realWorldMain(opts, deps = {}) {
-  const { log, root = PRODUCT, file = join(root, "scripts", "compat", "real-world.json"), checkout = checkoutApp, install = installApp, start = startDev, stop = stopDev, probe = probeRoutes, port = freePort, lock = acquireLock, env = process.env } = deps;
+  const {
+    log,
+    root = PRODUCT,
+    file = join(root, "scripts", "compat", "real-world.json"),
+    checkout = checkoutApp,
+    install = installApp,
+    start = startDev,
+    stop = stopDev,
+    probe = probeRoutes,
+    canvas = runCanvas,
+    port = freePort,
+    lock = acquireLock,
+    env = process.env,
+  } = deps;
   let cfg;
   let apps;
   try {
@@ -154,7 +192,21 @@ export async function realWorldMain(opts, deps = {}) {
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       const startedAt = Date.now();
-      const record = { name: app.name, framework: app.framework, repo: app.repo, sha: app.sha, licence: app.licence, startedAt: new Date(startedAt).toISOString(), ok: false, error: null, checkout: null, install: null, dev: null, routes: [] };
+      const record = {
+        name: app.name,
+        framework: app.framework,
+        repo: app.repo,
+        sha: app.sha,
+        licence: app.licence,
+        startedAt: new Date(startedAt).toISOString(),
+        ok: false,
+        error: null,
+        checkout: null,
+        install: null,
+        dev: null,
+        routes: [],
+        canvas: null,
+      };
       const save = () => writeFileSync(join(dir, "result.json"), `${JSON.stringify({ ...record, durationMs: Date.now() - startedAt }, null, 2)}\n`);
       results.push(record);
       let co;
@@ -193,6 +245,17 @@ export async function realWorldMain(opts, deps = {}) {
         record.ok = bad.length === 0;
         if (bad.length) record.error = `route ${bad.map((r) => `${r.route}: ${r.error}`).join("; ")}`;
         for (const r of record.routes) log(`${app.name}: ${r.route} ${r.ok ? "rendered" : `FAILED (${r.error})`} in ${(r.ms / 1000).toFixed(1)}s`);
+        // The canvas (part 3): only for an app with a `canvas` entry, and only once its routes rendered.
+        if (record.ok && app.canvas && opts.canvas) {
+          const { log: inspaLog, ...seen } = await canvas(app, co.appDir, server.url, { log, timeoutMs: opts.cellTimeoutMs });
+          record.canvas = seen;
+          if (inspaLog) writeFileSync(join(dir, "inspa.log"), inspaLog);
+          record.ok = seen.ok;
+          if (!seen.ok) record.error = `canvas: ${seen.error}`;
+          log(
+            `${app.name}: canvas ${seen.ok ? `passed (selectable after ${(seen.firstSelectableMs / 1000).toFixed(1)}s, edit landed in ${app.canvas.edit.file})` : `FAILED (${seen.error})`}`,
+          );
+        }
       } catch (err) {
         record.dev = { ok: false, port: devPort, url: null, readyMs: null };
         record.error = `dev: ${String(err.message ?? err).split("\n")[0]}`;
@@ -376,7 +439,10 @@ const readJson = (file) => {
   }
 };
 
-export async function main(argv, { log = (line) => console.log(`[matrix] ${line}`), run = runProcess, root = PRODUCT, graceMs = 20_000, handleSignals = true } = {}) {
+export async function main(
+  argv,
+  { log = (line) => console.log(`[matrix] ${line}`), run = runProcess, root = PRODUCT, graceMs = 20_000, handleSignals = true } = {},
+) {
   const opts = parseArgs(argv);
   if (opts.realWorld) return realWorldMain(opts, { log, root, handleSignals });
   let plan;
@@ -392,19 +458,35 @@ export async function main(argv, { log = (line) => console.log(`[matrix] ${line}
   }
   if (!opts.checks) plan = { ...plan, checks: [], full: false };
   if (opts.listBrowsers) {
-    process.stdout.write(`${[...new Set(plan.cells.map((c) => c.browser))].filter((b) => b !== DEFAULT_BROWSER).sort().join(" ")}\n`);
+    process.stdout.write(
+      `${[...new Set(plan.cells.map((c) => c.browser))]
+        .filter((b) => b !== DEFAULT_BROWSER)
+        .sort()
+        .join(" ")}\n`,
+    );
     return 0;
   }
   if (opts.dryRun) {
     process.stdout.write(`${renderPlan(plan, budgets)}\n`);
     return 0;
   }
-  if (plan.cells.length + plan.checks.length > 0 && !existsSync(join(root, "packages", "cli", "dist", "index.js"))) throw new UsageError("packages/cli/dist/index.js is not built: run `npm run build` in product/ first");
+  if (plan.cells.length + plan.checks.length > 0 && !existsSync(join(root, "packages", "cli", "dist", "index.js")))
+    throw new UsageError("packages/cli/dist/index.js is not built: run `npm run build` in product/ first");
 
   const outDir = resolve(opts.out ?? join(root, "scripts", "compat", ".results"));
   const env = environment();
   const startedAt = new Date();
-  const matrix = { schemaVersion: MATRIX_SCHEMA_VERSION, startedAt: startedAt.toISOString(), finishedAt: null, environment: env, full: plan.full, notes: plan.notes, plan: { cells: plan.cells, checks: plan.checks }, ran: [], stopped: null };
+  const matrix = {
+    schemaVersion: MATRIX_SCHEMA_VERSION,
+    startedAt: startedAt.toISOString(),
+    finishedAt: null,
+    environment: env,
+    full: plan.full,
+    notes: plan.notes,
+    plan: { cells: plan.cells, checks: plan.checks },
+    ran: [],
+    stopped: null,
+  };
   mkdirSync(outDir, { recursive: true });
   const writeMatrix = () => writeFileSync(join(outDir, "matrix.json"), `${JSON.stringify(matrix, null, 2)}\n`);
   writeMatrix();
@@ -476,7 +558,14 @@ export async function main(argv, { log = (line) => console.log(`[matrix] ${line}
             : r.code === 2
               ? `run.mjs refused the run: ${r.output.trim().split("\n").pop() ?? "usage error"}`
               : `run.mjs ${r.signal ? `was killed (${r.signal})` : `exited ${r.code}`} without a result`;
-        result = crashResult(cell, { reason, startedAt: cellStart.toISOString(), durationMs: r.durationMs, log: r.output, labels: labels.get(cell.fixture), environment: env });
+        result = crashResult(cell, {
+          reason,
+          startedAt: cellStart.toISOString(),
+          durationMs: r.durationMs,
+          log: r.output,
+          labels: labels.get(cell.fixture),
+          environment: env,
+        });
         writeFileSync(join(dir, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
       }
       matrix.ran.push({ id: cell.id, outcome: result.outcome, exitCode: r.code, durationMs: r.durationMs });
@@ -497,18 +586,42 @@ export async function main(argv, { log = (line) => console.log(`[matrix] ${line}
       const dir = join(outDir, "_checks", check.id.replace("/", "__"));
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const base = { id: check.id, kind: check.kind, fixtures: check.fixtures, run: check.run, required: check.required, startedAt: new Date().toISOString(), environment: env };
+      const base = {
+        id: check.id,
+        kind: check.kind,
+        fixtures: check.fixtures,
+        run: check.run,
+        required: check.required,
+        startedAt: new Date().toISOString(),
+        environment: env,
+      };
       let record;
       if (check.skip) record = { ...base, ok: false, skipped: check.skip, exitCode: null, timedOut: false, durationMs: 0, tail: "" };
       else {
         // A check that writes files of its own (render-diff's screenshots) writes them next to its check.json.
         const r = await runCell([join(root, check.run[0]), ...check.run.slice(1)], { INSPA_COMPAT_CHECK_DIR: dir });
         writeFileSync(join(dir, "log.txt"), r.output);
-        record = { ...base, ok: r.code === 0 && !r.timedOut && !r.stopped, skipped: null, exitCode: r.code, timedOut: r.timedOut, stopped: r.stopped, durationMs: r.durationMs, tail: r.output.slice(-3000) };
+        record = {
+          ...base,
+          ok: r.code === 0 && !r.timedOut && !r.stopped,
+          skipped: null,
+          exitCode: r.code,
+          timedOut: r.timedOut,
+          stopped: r.stopped,
+          durationMs: r.durationMs,
+          tail: r.output.slice(-3000),
+        };
       }
       writeFileSync(join(dir, "check.json"), `${JSON.stringify(record, null, 2)}\n`);
-      matrix.ran.push({ id: check.id, outcome: record.skipped ? "skipped" : record.ok ? "ok" : "failed", exitCode: record.exitCode, durationMs: record.durationMs });
-      log(`check ${check.id}: ${record.skipped ? `skipped (${record.skipped})` : record.ok ? "ok" : "FAILED"}${record.skipped ? "" : ` in ${(record.durationMs / 1000).toFixed(0)}s`}`);
+      matrix.ran.push({
+        id: check.id,
+        outcome: record.skipped ? "skipped" : record.ok ? "ok" : "failed",
+        exitCode: record.exitCode,
+        durationMs: record.durationMs,
+      });
+      log(
+        `check ${check.id}: ${record.skipped ? `skipped (${record.skipped})` : record.ok ? "ok" : "FAILED"}${record.skipped ? "" : ` in ${(record.durationMs / 1000).toFixed(0)}s`}`,
+      );
       if (stoppedBy && !matrix.stopped) matrix.stopped = `${stopNote()} during ${check.id}`;
       writeMatrix();
     }

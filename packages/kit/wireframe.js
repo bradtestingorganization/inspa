@@ -1,7 +1,8 @@
 // @inspa/kit/wireframe (#569, FR-18): the wireframe kit's React components, for drafts with no design system yet
 // (inspa/drafts/<slug>/A.tsx), and WIREFRAME_COMPONENTS, the manifest the Library panel (PN-5) and the agent's draft
-// prompt read. Plain DOM with no Base UI and no build step (createElement, not JSX). The look is
-// @inspa/kit/wireframe.css: import it once in the draft. Master doc › Decisions › Wireframe kit (29 Nov).
+// prompt read, and WIREFRAME_SPACING, the kit's spacing scale (#648). Plain DOM with no Base UI and no build step
+// (createElement, not JSX). The look is @inspa/kit/wireframe.css: import it once in the draft. Master doc › Decisions ›
+// Wireframe kit (29 Nov).
 //
 // Every component takes `size` ({ width, height } in px or any CSS length, or a number for the width) and an optional
 // `label`; anything else (className, style, aria-*) goes to its root element.
@@ -157,6 +158,13 @@ export function WFCard(props) {
 export function WFAvatar(props) {
   return h("span", { role: "img", "aria-label": props.label || "Avatar", ...root(props, "wf-avatar") });
 }
+
+/**
+ * The kit's spacing scale (#648), as data: `--wf-space-1` … `--wf-space-8`, the 4 px grid of master doc ›
+ * DS-Foundations › Space. wireframe.css declares the same custom properties on `:root` and `.wf-root`. A draft with no
+ * design system snaps its layout's gaps and padding to these (`{ name, value }`, the shape core's spacing tokens take).
+ */
+export const WIREFRAME_SPACING = Object.freeze([4, 8, 12, 16, 24, 32, 48, 64].map((px, i) => Object.freeze({ name: `--wf-space-${i + 1}`, value: `${px}px` })));
 
 /**
  * The manifest: one entry per component, in the order the Library lists them. `example` is a JSX snippet for a draft;

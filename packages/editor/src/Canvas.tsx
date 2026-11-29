@@ -24,7 +24,7 @@
  *
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { arrowBetween, chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
@@ -33,11 +33,12 @@ import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { useDoc, useSession, useView, useViewApi } from "./stores.js";
+import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
+import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
 import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
 import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
-import { CanvasMenu } from "./CanvasMenu.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -51,8 +52,6 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const marquee = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const closeMenu = useCallback(() => setMenu(null), []);
   // The frames as the input handlers read them (the marquee, ⇧2, F, the soft bounds), without re-binding per change.
   const framesRef = useRef(frames);
   framesRef.current = frames;
@@ -96,6 +95,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     personInput();
     fit();
   }, [personInput, fit]);
+  const openCanvasMenu = useCallback((at: { x: number; y: number }) => openSurfaceMenu("canvas", at.x, at.y), []);
 
   // The frames' first arrival fits them in the window, once: after that the camera is the person's.
   useEffect(() => {
@@ -103,14 +103,16 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     fit();
   }, [loaded, frames, fit, view]);
 
-  useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: setMenu });
+  // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
+  // from the menu is the person's input, like the navigator's (SH-2).
+  useEffect(() => registerMenu("canvas", emptyCanvasItems({ fitAll: personFit })), [personFit]);
+  useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu });
   useCanvasArrival(root);
 
   const byId = new Map(frames.map((f) => [f.id, f]));
   return (
     <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas">
       <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
-      {menu && <CanvasMenu x={menu.x} y={menu.y} onFit={personFit} onClose={closeMenu} />}
       <div ref={world} className="ed-world" data-testid="editor-world">
         {arrows.map((a) => {
           const from = byId.get(a.from);
@@ -237,7 +239,8 @@ interface CanvasInput {
   motion: CameraMotion;
   /** Set once the person moves the camera (a saved camera is restored only before that). */
   touched: React.RefObject<boolean>;
-  openMenu: (at: { x: number; y: number }) => void;
+  /** Opens the canvas menu at the pointer, in window px; false when it has nothing to show. */
+  openMenu: (at: { x: number; y: number }) => boolean;
 }
 
 /** Wheel, pinch, drag, the marquee, the canvas menu and the camera keys on the canvas. */
@@ -371,9 +374,9 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     const onContextMenu = (e: MouseEvent) => {
       const t = e.target as Element | null;
       if (!t || t.closest(".ed-isl, .ed-pop, [data-frame]")) return;
+      if (!openMenu({ x: e.clientX, y: e.clientY })) return;
       e.preventDefault();
       motion.stop();
-      openMenu(local(e));
     };
 
     const onKey = (e: KeyboardEvent) => {

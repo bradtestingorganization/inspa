@@ -20,3 +20,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* OV-10: the boundary's clip is the frame's rect, its edge the instance's box inside it (both placed by the layer). */
+.ed-ov .k-boundary-clip { position: absolute; }
+.ed-ov .k-boundary { position: absolute; left: 0; top: 0; }

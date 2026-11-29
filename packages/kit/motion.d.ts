@@ -10,6 +10,14 @@ export declare const dur: {
   readonly settle: 600;
 };
 
+/** The agent at work in ms, the same values as tokens.css's --agent-aura, --agent-aura-out, --agent-breathe, --agent-wind. */
+export declare const agent: {
+  readonly aura: 3200;
+  readonly auraOut: 320;
+  readonly breathe: 1800;
+  readonly wind: 2400;
+};
+
 /** The easing family, the same curves as tokens.css's --ease-out, --ease-in-out, --ease-exit. */
 export declare const ease: {
   readonly out: "cubic-bezier(.2, .8, .2, 1)";

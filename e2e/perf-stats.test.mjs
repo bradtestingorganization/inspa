@@ -155,10 +155,22 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(budgets.longTask40x8).toMatchObject({ p95: 50 });
     // "First frame after opening Ledgerly: 1.5 s" (SY-6, SH-6).
     expect(budgets.firstFrame).toMatchObject({ p95: 1500 });
+    // The same SY-6 rows on the new editor (`?editor=2`), as written: hover 16 ms and 1 frame, click 100, no task over 50.
+    expect(budgets.hoverV2).toMatchObject({ p95: 16 });
+    expect(budgets.hoverFramesV2).toMatchObject({ p95: 1, unit: "frames" });
+    expect(budgets.clickV2).toMatchObject({ p95: 100 });
+    expect(budgets.longTaskV2).toMatchObject({ p95: 50 });
   });
 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
-  const REPORTED_ONLY = { longTask: 416, daemonStart: 416, longTask40x8: 416, firstFrame: 416 };
+  const REPORTED_ONLY = {
+    daemonStart: 416,
+    longTask40x8: 416,
+    hoverV2: 416,
+    hoverFramesV2: 416,
+    clickV2: 416,
+    longTaskV2: 416,
+  };
 
   it("every budget in perf-budgets.json is enforced, except the ones reported only with a follow-up ticket (#180, #416)", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));

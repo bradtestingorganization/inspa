@@ -26,6 +26,7 @@ import {
   NO_SNAPSHOTS,
   type Arrow,
   type DocData,
+  type DesignWrite,
   type DocStore,
   type EditorCommands,
   type Frame,
@@ -43,7 +44,9 @@ import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "
 import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
+import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostRuns } from "./hostRuns.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -248,14 +251,33 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         const url = store.getState().app.url;
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
       },
+      // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
+      ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
+      ...(api.styleEdit || api.tailwindEdit
+        ? {
+            writeStyle: async (req: DesignWrite) => {
+              const tailwind = /tailwind/i.test(store.getState().facts.styling ?? "");
+              if (tailwind && api.tailwindEdit) {
+                await api.tailwindEdit({
+                  items: [{ src: req.src, changes: req.changes.map(({ from: _f, ...c }) => c) }],
+                  ...(req.route ? { route: req.route } : {}),
+                });
+              } else if (api.styleEdit) {
+                await api.styleEdit({ src: req.src, changes: req.changes, ...(req.route ? { route: req.route } : {}) });
+              } else return false;
+              return true;
+            },
+          }
+        : {}),
     }),
-    [go, store],
+    [go, store, api],
   );
 
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
+  const runs = useHostRuns(api, store);
 
-  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} />;
+  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} runs={runs} />;
 }
 
 /**

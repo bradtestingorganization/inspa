@@ -1,4 +1,5 @@
-// Types for @inspa/kit/wireframe (wireframe.js): the wireframe kit's components and manifest (#569, FR-18).
+// Types for @inspa/kit/wireframe (wireframe.js): the wireframe kit's components and manifest (#569, FR-18), and its
+// spacing scale (#648).
 import type { CSSProperties, FunctionComponent, HTMLAttributes, ReactElement, ReactNode } from "react";
 
 /** A component's size: a number is a width in px; width and height may be px numbers or CSS lengths. */
@@ -41,3 +42,14 @@ export interface WireframeComponent {
 }
 
 export declare const WIREFRAME_COMPONENTS: readonly WireframeComponent[];
+
+/** One step of the kit's spacing scale: a custom property wireframe.css declares, and its value. */
+export interface WireframeSpaceToken {
+  /** `--wf-space-1` … `--wf-space-8`. */
+  readonly name: string;
+  /** A px length, e.g. `"16px"`. */
+  readonly value: string;
+}
+
+/** The kit's spacing scale, 4 px grid (DS-Foundations › Space): 4, 8, 12, 16, 24, 32, 48, 64 px, smallest first. */
+export declare const WIREFRAME_SPACING: readonly WireframeSpaceToken[];

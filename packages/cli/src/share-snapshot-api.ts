@@ -6,7 +6,8 @@
  *   POST /api/share/snapshot { title, frames, publicAcknowledged? }  →  { ok: true, id, url, ... } | { ok: false, reason, message, ... }
  *
  * Where each input comes from:
- * - the app: the project's folder (`root`), built with its own Vite (core `build.ts`);
+ * - the app: the project's folder (`root`), built with its own Vite, or copied as it is for an HTML/CSS project
+ *   (core `build.ts`);
  * - the remote: `origin`. Its URL says which GitHub repo to ask about; the push goes to the remote by name, so the
  *   designer's own git credentials (ssh, a credential helper) are used. When `origin` is https on github.com and the
  *   designer signed in with GitHub in the launcher (`github.json`), git is also given that token through the same
@@ -18,7 +19,11 @@
  * - the public notice: accepted once per project and remembered in `.inspa/share.json`.
  *
  * Pages being off doesn't block: the snapshot is published (the first one creates the `inspa-pages` branch a repo
- * admin then selects in Settings › Pages) with `url: null` and `pagesSetup`, the steps left.
+ * admin then selects in Settings › Pages) with `url: null` and `pagesSetup`, the steps left. When the designer is
+ * signed in with GitHub, inspa then turns Pages on itself (core `enablePages`, `POST /repos/{o}/{r}/pages`) and the
+ * reply has the snapshot's `url` and no `pagesSetup`; GitHub's first Pages build takes a minute or two. Only after a
+ * pushed snapshot (GitHub refuses a branch that doesn't exist) and only when Pages was off, so no site is replaced.
+ * If GitHub says no (not an admin, a plan that can't serve the repo), the reply keeps `pagesSetup`.
  *
  * A blocked publish (notice not accepted, Pages can't serve it, the scan found something) is a 200 with `ok: false`
  * and the plain message the Share popover shows; what can't work offers Live and Private links. Refusals: 400 a body
@@ -33,9 +38,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
   classifyPagesSupport,
+  enablePages,
   type Fixture,
   FIXTURES_DIR,
   type GitHubGet,
+  type GitHubPost,
   type GitHubRepoRef,
   isSyntheticFixture,
   notGitHubSupport,
@@ -51,6 +58,7 @@ import {
   readPagesRepoInfo,
   SnapshotBuildError,
   SnapshotRefusedError,
+  snapshotUrl,
 } from "@inspa/core";
 import { shareSnapshotPublishCommand } from "@inspa/protocol";
 import type { Env } from "./cloud-auth.js";
@@ -79,6 +87,8 @@ export interface ShareSnapshotApiOptions {
   remoteUrl?: () => Promise<string | null>;
   /** GitHub REST GET. Default: `fetch` against the GitHub API with the launcher's sign-in. */
   get?: GitHubGet;
+  /** GitHub REST POST, used to turn Pages on. Default: `fetch` against the GitHub API with the launcher's sign-in. */
+  post?: GitHubPost;
   /** The launcher's GitHub token for `origin`'s host, or null. Default: `github.json` when it belongs to the API. */
   token?: () => string | null;
   /** Default: core's {@link publishSnapshot}. */
@@ -97,6 +107,33 @@ function storedToken(env: Env): string | null {
   const stored = readGithubAuth(githubAuthPath(env));
   const api = githubEndpoints(env)?.api;
   return stored && api && stored.api === api ? stored.token : null;
+}
+
+/**
+ * A GitHub REST POST with the token. Without a token it answers 401 and sends nothing; like the GET, it never
+ * follows a redirect.
+ */
+export function createGithubPost(token: () => string | null, env: Env = process.env, doFetch: typeof fetch = fetch): GitHubPost {
+  return async (p, body) => {
+    const api = githubEndpoints(env)?.api;
+    if (!api) throw new Error("GitHub isn't set up in this build of inspa.");
+    const t = token();
+    if (!t) return { status: 401, body: null };
+    const res = await doFetch(`${api}${p}`, {
+      method: "POST",
+      headers: {
+        accept: "application/vnd.github+json",
+        "content-type": "application/json",
+        "user-agent": "inspa",
+        "x-github-api-version": "2022-11-28",
+        authorization: `Bearer ${t}`,
+      },
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
 }
 
 /** A GitHub REST GET with the token, if any. Never follows a redirect (it must not carry the token elsewhere). */
@@ -198,6 +235,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
   const env = opts.env ?? process.env;
   const token = opts.token ?? (() => storedToken(env));
   const get = opts.get ?? createGithubGet(token, env);
+  const post = opts.post ?? createGithubPost(token, env);
   const remoteUrl = opts.remoteUrl ?? (() => gitRemoteUrl(opts.root));
   const publish = opts.publish ?? publishSnapshot;
   let busy = false;
@@ -227,6 +265,18 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     }
   }
 
+  /**
+   * Pages was off and the snapshot is now on `inspa-pages`: with a GitHub sign-in, turn Pages on for that branch and
+   * give the snapshot its link. Anything GitHub refuses leaves the reply as it was, with the steps for an admin.
+   */
+  async function turnPagesOn(result: Extract<PublishSnapshotResult, { ok: true }>, repo: GitHubRepoRef | null): Promise<PublishSnapshotResult> {
+    if (!result.pagesSetup || !repo || !token()) return result;
+    const on = await enablePages(repo, post);
+    if (!on.ok) return result;
+    const { pagesSetup: _done, ...rest } = result;
+    return { ...rest, url: snapshotUrl(on.siteUrl, result.id) };
+  }
+
   const blank = (s: string) => {
     const t = token();
     return t ? s.split(t).join("***") : s;
@@ -252,7 +302,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
       const base = { root: opts.root, remote: SNAPSHOT_REMOTE, title, frames };
       // Core answers this before it builds or asks anything.
       if (!acknowledged) return sendJson(res, 200, await publish({ ...base, publicAcknowledged: false }));
-      const { support, url } = await lookup();
+      const { support, url, repo } = await lookup();
       // Pages off still publishes (core `canPublish`): the first snapshot creates the branch the admin selects.
       if (!support.ok && !("canPublish" in support && support.canPublish))
         return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
@@ -261,10 +311,12 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         ...base,
         publicAcknowledged: true,
         support: support as PagesSupport,
+        // A Next export needs the site's address before it builds; GitHub's default for this repo when unknown.
+        ...(repo ? { repo } : {}),
         fixtures: fixtures.synthetic,
         gitEnv: snapshotGitEnv(url, token(), env),
       });
-      sendJson(res, 200, result.ok ? { ...result, fixturesLeftOut: fixtures.recorded } : result);
+      sendJson(res, 200, result.ok ? { ...(await turnPagesOn(result, repo)), fixturesLeftOut: fixtures.recorded } : result);
     } catch (e) {
       const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
       const reason =

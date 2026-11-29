@@ -221,63 +221,11 @@ import { MENTION_LIST_ID, MentionPopup, mentionOptionId } from "./MentionPopup.j
 import { isClientBoundary } from "./diff.js";
 import { drawingChip, drawSelection, type DrawnMark } from "./drawModel.js";
 import { useDrawing } from "./useDrawing.js";
-import { currentLiveCheck, showScreenCheck } from "./designCheckBus.js";
+import type { BoardState, Comparison } from "./editorBoardState.js";
+import { hiddenIn, isOtherCanvasFrame, modeMessage, openScreenCheck, originOf, RefSlot } from "./editorHelpers.js";
 import "./styles.css";
 
-/** The System tab's health summary: open the screen's design check (its chip's popover, values outlined on the page). */
-function openScreenCheck(): void {
-  const check = currentLiveCheck();
-  if (check) showScreenCheck(check);
-}
-
-/** What the board compares (#188): the selected element and its styles before the options. */
-interface Comparison {
-  inspect?: InspectTarget;
-  beforeStyles?: Selection["styles"];
-  /** Accessibility facts of the selected element before the options (#281), to flag a contrast regression. */
-  beforeA11y?: A11yFacts;
-}
-
-/** The variant board (#10): nothing yet, directions to review (#188), agents running, or live variants to pick from. */
-/**
- * The options board of this editor: nothing, a plan to review (#188), N options generating, or N
- * options ready. Owned here, or by the canvas home view per screen (#521, `AppProps.board`).
- */
-export type BoardState =
-  | { kind: "none" }
-  | ({
-      kind: "plan";
-      prompt: string;
-      n: number;
-      sel: EditSelection;
-      directions: Direction[];
-      note?: string;
-    } & Comparison)
-  | {
-      kind: "pending";
-      branches: string[];
-      names?: string[];
-      /** What was asked, and of what (`<InvoiceSummary>`): the Options tab's header while the options are written. */
-      prompt?: string;
-      target?: string;
-    }
-  | ({
-      kind: "ready";
-      variants: VariantInfo[];
-      prompt: string;
-      /** What the options change (`<InvoiceSummary>`), for the Options tab's header. */
-      target?: string;
-      planNote?: string;
-      uncommittedNote?: string;
-      highlight: HighlightTarget | null;
-    } & Comparison);
-
-function modeMessage(mode: CanvasMode): UiToOverlayMessage {
-  // Plain `on` for Select/Interact so older overlays understand it; `design` falls back to edit there.
-  return mode === "design"
-    ? { type: "inspa:mode", version: PROTOCOL_VERSION, on: true, mode: "design" }
-    : { type: "inspa:mode", version: PROTOCOL_VERSION, on: mode === "edit" };
-}
+export type { BoardState } from "./editorBoardState.js";
 
 export interface AppProps {
   api?: InspaApi;
@@ -345,23 +293,6 @@ export interface AppProps {
    */
   full?: boolean;
   onFull?: (on: boolean) => void;
-}
-
-/** A frame of one of the canvas's screens (the canvas stays under a focused screen's editor), other than the editor's own. */
-function isOtherCanvasFrame(source: MessageEventSource): boolean {
-  if (typeof document === "undefined") return false;
-  for (const f of document.querySelectorAll<HTMLIFrameElement>(".ip-home iframe")) {
-    if (f.contentWindow === source) return true;
-  }
-  return false;
-}
-
-function originOf(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -1408,11 +1339,9 @@ function Editor({
       await runVariants(draft.sel as EditSelection, draft.prompt, n, undefined, comparison(), plan);
       return;
     }
-    if (await runEdit(draft.sel, draft.prompt, undefined, [], undefined, undefined, undefined, undefined, plan)) {
-      setPrompt("");
-    } else {
-      setEditPlan(draft); // keep the plan so the designer can run it again
-    }
+    // On failure, keep the plan so the designer can run it again.
+    const onFail = () => setEditPlan(draft);
+    if (await runEdit(draft.sel, draft.prompt, undefined, [], undefined, undefined, undefined, undefined, plan, { onFail })) setPrompt("");
   };
   const planFiles = multiOn ? multi.map((s) => s.src.replace(/:\d+(?::\d+)?$/, "")) : selection ? [selection.src.replace(/:\d+(?::\d+)?$/, "")] : [];
   const planHint = variantsClient.planEdit && !planOn && !rerunOf && !pending ? suggestPlan(prompt, { selected: !!selection, files: planFiles }) : null;
@@ -1500,17 +1429,18 @@ function Editor({
       setAttached([]);
       if (!marks) setImageNote(null);
     }
-    if (await runEdit(sel, text, undefined, images, undefined, undefined, undefined, marks)) {
+    // From the omnibar too: the failed prompt lands in the composer, ready to send again, with
+    // the right panel open so the error is seen.
+    const onFail = () => {
+      setPrompt((p) => (p === "" ? text : p));
+      if (omni) setRightCollapsed(false);
+      else setAttached((a) => (a.length ? a : sent));
+    };
+    if (await runEdit(sel, text, undefined, images, undefined, undefined, undefined, marks, undefined, { onFail })) {
       if (marks) {
         draw.reset();
         draw.setOn(false);
       }
-    } else {
-      // From the omnibar too: the failed prompt lands in the composer, ready to send again, with
-      // the right panel open so the error is seen.
-      setPrompt((p) => (p === "" ? text : p));
-      if (omni) setRightCollapsed(false);
-      else setAttached((a) => (a.length ? a : sent));
     }
   };
   const onSubmit = (e: FormEvent) => {
@@ -1702,12 +1632,16 @@ function Editor({
         agentPrompt = `${scoped}\n\nThis project styles with Tailwind${tailwind.version === 3 ? " v3" : ""}: write these changes as Tailwind utility classes (theme scale first, arbitrary values like p-[13px] only for off-system values), not CSS. Inspa couldn't edit the classes itself: ${tw.agent}`;
       }
     }
-    const failure: { reason?: string } = {};
+    // A failed edit keeps the changes, except #1754: refused because the element's location no longer holds of its
+    // file (the preview was behind): the change is dropped, not kept for that old location; the designer makes it
+    // again on the element as it is now.
+    const failure: { reason?: string; onFail?: () => void } = {
+      onFail: () => {
+        if (failure.reason !== STALE_SOURCE) setPendingDesign(groups);
+      },
+    };
     const ok = await runEdit(editSel, agentPrompt, undefined, [], undefined, made?.token, undefined, undefined, undefined, failure);
-    // #1754: refused because the element's location no longer holds of its file (the preview was behind):
-    // the change is dropped, not kept for that old location; the designer makes it again on the element as it is now.
-    if (!ok && failure.reason !== STALE_SOURCE) setPendingDesign(groups);
-    else
+    if (ok || failure.reason === STALE_SOURCE)
       recordRecent(
         sessionId,
         groups.flatMap((g) => g.changes),
@@ -1964,13 +1898,18 @@ function Editor({
     marks?: DrawnMark[],
     /** Plan first (#736): the approved plan this edit carries out. */
     plan?: ApprovedPlan,
-    /** Gets the reason of a failure (#1754: `stale-source`). */
-    failure?: { reason?: string },
+    /**
+     * Gets the reason of a failure (#1754: `stale-source`). `onFail` puts back what the caller cleared as the
+     * edit started (the composer's text, the pending changes): it runs with the failure's own state updates,
+     * so the error never renders without them (#584).
+     */
+    failure?: { reason?: string; onFail?: () => void },
   ): Promise<boolean> => {
     const signedOut = signInGate.pending() ? await signInGate.check() : null;
     if (signedOut) {
       // Not sent: the banner (#1509) names the fix, and its "Check again" runs this same edit.
       agentFailure.report(signedOut, { selection: editSel, prompt: text, images });
+      failure?.onFail?.();
       setEdit({ kind: "error", message: signedOut.title, reason: "signed-out", ...(signedOut.fix ? { hint: signedOut.fix } : {}) });
       if (out) out.message = signedOut.title;
       return false;
@@ -2075,6 +2014,7 @@ function Editor({
       const reason = err instanceof ApiError ? err.reason : undefined;
       const hint = err instanceof ApiError ? err.hint : undefined;
       if (failure && reason) failure.reason = reason;
+      failure?.onFail?.();
       dispatchThread({ type: "failed", id: tid, message, ...(reason ? { reason } : {}) });
       void refreshThread();
       agentFailure.report(describeAgentFailure(failureReportOf(err, failKind)), { selection: editSel, prompt: text, images });
@@ -4249,25 +4189,4 @@ function Editor({
       {stepDiff && <DiffDialog diffs={stepDiff.diffs} title={`Step ${stepDiff.n} changes`} onClose={() => setStepDiff(null)} />}
     </Shell>
   );
-}
-
-/** Renders what a ref holds when it renders: a part of the tree built after the JSX that places it. */
-function RefSlot({ slot }: { slot: { current: ReactNode } }) {
-  return <>{slot.current}</>;
-}
-
-/** Is this element hidden: the fresher state the Inspector knows (`fresh`), else the layer tree's. */
-function hiddenIn(el: { src: string; usage?: string }, fresh: ReadonlyMap<string, boolean>, nodes: readonly LayerNode[] | null): boolean {
-  const key = groupKey(el);
-  const o = fresh.get(key);
-  if (o !== undefined) return o;
-  const find = (list: readonly LayerNode[]): LayerNode | undefined => {
-    for (const n of list) {
-      if (groupKey(n) === key) return n;
-      const sub = find(n.children);
-      if (sub) return sub;
-    }
-    return undefined;
-  };
-  return !!(nodes && find(nodes)?.hidden);
 }

@@ -135,6 +135,89 @@ export function CanvasProposals({ items, proposals, appUrl, zoom, selected, relo
   );
 }
 
+/** A screen draft's takes (#138): the draft's slug, its take letters in order, and the picked one (intent.md `status: picked B`). */
+export interface DraftTakesInfo {
+  slug: string;
+  takes: readonly string[];
+  picked?: string | undefined;
+}
+
+/** The hidden page take `letter` of screen draft `slug` renders at: A the plain route, any other `?take=<letter>` (cli `prototypeTakeRoute`). */
+export function takeRoute(slug: string, letter: string): string {
+  return letter === "A" ? `/__inspa/proto/${slug}` : `/__inspa/proto/${slug}?take=${encodeURIComponent(letter)}`;
+}
+
+/**
+ * A screen draft's takes side by side (#138, master doc › Simple and Pro › MODE-Drafts: `welcome/A.tsx B.tsx C.tsx`):
+ * each labelled Take A, Take B, Take C with a live render from its hidden page and Pick. The picked one is marked
+ * (`data-picked`, "Picked"); the others stay at rest and are kept: a pick never removes a take. One take shows on
+ * its own, with no Pick (one result by default; ×3 is a choice).
+ */
+export function DraftTakes({
+  draft,
+  appUrl,
+  reloadKey,
+  onPick,
+}: {
+  draft: DraftTakesInfo;
+  appUrl: string | null;
+  reloadKey?: number | undefined;
+  onPick: (slug: string, letter: string) => void | Promise<void>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const pick = async (letter: string) => {
+    setBusy(letter);
+    try {
+      await onPick(draft.slug, letter);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const many = draft.takes.length > 1;
+  return (
+    <div
+      className="ip-draft-takes"
+      data-testid="draft-takes"
+      data-draft={draft.slug}
+      style={{ display: "flex", gap: "var(--space-4, 16px)", alignItems: "flex-start" }}
+    >
+      {draft.takes.map((letter) => {
+        const url = sheetUrl(appUrl, takeRoute(draft.slug, letter));
+        const picked = draft.picked === letter;
+        return (
+          <section
+            key={letter}
+            className="ip-proposal ip-draft-take"
+            data-testid="draft-take"
+            data-take={letter}
+            data-picked={picked ? "" : undefined}
+            data-selected={picked ? "" : undefined}
+            aria-label={`Take ${letter}`}
+            style={{ position: "relative", flex: "1 1 0", minWidth: 0 }}
+          >
+            <div className="ip-proposal-head">
+              <b className="ip-proposal-name">Take {letter}</b>
+              {picked ? <span className="ip-scratch-meta">Picked</span> : null}
+              {many && !picked ? (
+                <button type="button" className="ip-toggle" disabled={busy !== null} onClick={() => void pick(letter)}>
+                  {busy === letter ? "Picking…" : "Pick"}
+                </button>
+              ) : null}
+            </div>
+            <div className="ip-proposal-body">
+              {url ? (
+                <iframe key={reloadKey ?? 0} className="ip-proposal-frame" title={`Take ${letter} of ${draft.slug}`} src={url} tabIndex={-1} />
+              ) : (
+                <span className="ip-scratch-meta">The app isn't running, so this take can't render.</span>
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * The draft import warning on a selected proposal (#392; master doc › MODE-Drafts, "Rules that keep drafts honest" and
  * "What each depth shows": Errors). `GET /api/proposals` adds `draftImports` to a proposal whose draft imports

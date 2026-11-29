@@ -61,7 +61,10 @@ describe("agent edit commands", () => {
       asset: { name: "logo.svg", mediaType: "image/svg+xml", data: png },
       route: "/invoices?state=empty",
       token: { name: "--color-accent", value: "#2b59ff", kind: "color" },
-      marks: [{ kind: "note", text: "here", src, rect: { x: 0, y: 0, width: 10, height: 10 } }, { n: 2, kind: "arrow" }],
+      marks: [
+        { kind: "note", text: "here", src, rect: { x: 0, y: 0, width: 10, height: 10 } },
+        { n: 2, kind: "arrow" },
+      ],
       plan: { steps: ["Raise the header weight"], answers: [{ question: "Which?", answer: "All" }] },
       view: { width: 1280, height: 800, theme: "dark" },
     };
@@ -81,7 +84,9 @@ describe("agent edit commands", () => {
     expect(run.request.safeParse({ selection, prompt: "x", images: [{ ref: "entry-1" }] }).success).toBe(false);
     const big = "A".repeat(Math.ceil((4 * 1024 * 1024 + 3) / 3) * 4);
     expect(run.request.safeParse({ selection, prompt: "x", images: [{ mediaType: "image/png", data: big }] }).success, "over 4 MB").toBe(false);
-    expect(run.request.safeParse({ selection, prompt: "x", asset: { mediaType: "image/svg+xml", data: "A".repeat(2_800_000) } }).success, "over 2 MB").toBe(false);
+    expect(run.request.safeParse({ selection, prompt: "x", asset: { mediaType: "image/svg+xml", data: "A".repeat(2_800_000) } }).success, "over 2 MB").toBe(
+      false,
+    );
     expect(run.request.safeParse({ selection, prompt: "x", asset: { mediaType: "application/pdf", data: png } }).success).toBe(false);
     expect(run.request.safeParse({ selection, prompt: "x", marks: [{ kind: "circle" }] }).success).toBe(false);
     expect(run.request.safeParse({ selection, prompt: "x", marks: [{ kind: "pen", src: "App.tsx" }] }).success).toBe(false);
@@ -133,7 +138,12 @@ describe("agent edit commands", () => {
     const lines: unknown[] = [
       { type: "thread", id: "t3" },
       { type: "started", jobId: "j1", root: "/Users/me/ledgerly", selection, prompt: "bolder", agent: "fake", at: "2026-11-28T15:00:00.000Z" },
-      { type: "context", jobId: "j1", summary: "<InvoiceTable> src/billing/InvoiceTable.tsx:42 · 12 tokens", context: { target: { file: "src/billing/InvoiceTable.tsx", line: 42, column: 5 }, tokens: [] } },
+      {
+        type: "context",
+        jobId: "j1",
+        summary: "<InvoiceTable> src/billing/InvoiceTable.tsx:42 · 12 tokens",
+        context: { target: { file: "src/billing/InvoiceTable.tsx", line: 42, column: 5 }, tokens: [] },
+      },
       { type: "group", jobId: "j1", index: 0, of: 2, file: "src/A.tsx", elements: 2, state: "queued" },
       { type: "agent-output", jobId: "j1", event: { type: "status", message: "Reading" } },
       { type: "agent-output", jobId: "j1", event: { type: "tool", message: "Read src/A.tsx", tool: "Read" }, group: { index: 0, file: "src/A.tsx" } },
@@ -142,7 +152,16 @@ describe("agent edit commands", () => {
       { ...done, history: 0 },
     ];
     for (const line of lines) expect(EditStreamLineSchema.safeParse(line).success, JSON.stringify(line)).toBe(true);
-    const error = { type: "error", jobId: "j1", reason: "agent-failed", message: "Not signed in", agentErrorKind: "auth", hint: "Run claude login", files: [], durationMs: 5 };
+    const error = {
+      type: "error",
+      jobId: "j1",
+      reason: "agent-failed",
+      message: "Not signed in",
+      agentErrorKind: "auth",
+      hint: "Run claude login",
+      files: [],
+      durationMs: 5,
+    };
     expect(EditStreamLineSchema.safeParse(error).success).toBe(true);
     expect(EditEventSchema.safeParse(error).success).toBe(true);
 
@@ -151,7 +170,9 @@ describe("agent edit commands", () => {
     expect(EditEventSchema.safeParse(done).success).toBe(true);
     // The two lines the CLI adds are not core events.
     expect(EditEventSchema.safeParse({ type: "thread", id: "t3" }).success).toBe(false);
-    expect(EditStreamLineSchema.safeParse({ type: "prototype", slug: "billing", file: ".inspa/prototypes/billing.tsx", route: "/__inspa/proto/billing" }).success).toBe(true);
+    expect(
+      EditStreamLineSchema.safeParse({ type: "prototype", slug: "billing", file: ".inspa/prototypes/billing.tsx", route: "/__inspa/proto/billing" }).success,
+    ).toBe(true);
     expect(EditStreamLineSchema.safeParse({ ...error, reason: "exploded" }).success).toBe(false);
     expect(EditStreamLineSchema.safeParse({ type: "agent-output", jobId: "j1", event: { type: "file-changed", message: "x" } }).success).toBe(false);
     expect(EditStreamLineSchema.safeParse({ type: "group", jobId: "j1", index: 0, of: 1, file: "a", elements: 1, state: "paused" }).success).toBe(false);
@@ -163,7 +184,15 @@ describe("agent edit commands", () => {
     expect(plan.request.safeParse({ prompt: "make it premium", context: { target: { file: "src/A.tsx", line: 3 } } }).success).toBe(true);
     expect(plan.request.safeParse({ prompt: "make it premium" }).success, "no element").toBe(false);
     expect(plan.request.safeParse({ prompt: "x", selection, n: 27 }).success, "n is still checked").toBe(false);
-    const answer = { plan: { steps: ["Raise the header weight to 600 (--font-weight-strong)"], files: ["src/A.tsx"], components: ["InvoiceTable"], tokens: ["--font-weight-strong"], questions: [] } };
+    const answer = {
+      plan: {
+        steps: ["Raise the header weight to 600 (--font-weight-strong)"],
+        files: ["src/A.tsx"],
+        components: ["InvoiceTable"],
+        tokens: ["--font-weight-strong"],
+        questions: [],
+      },
+    };
     expect(plan.response.safeParse(answer).success).toBe(true);
     expect(plan.response.safeParse({ plan: { ...answer.plan, steps: [] } }).success).toBe(false);
     expect(plan.response.safeParse({ plan: { steps: ["x"] } }).success).toBe(false);
@@ -184,7 +213,9 @@ describe("agent edit commands", () => {
     const list = cmd("GET", "/api/prototypes");
     const proto = { slug: "billing-overview", file: ".inspa/prototypes/billing-overview.tsx", route: "/__inspa/proto/billing-overview" };
     expect(list.response.safeParse({ prototypes: [] }).success).toBe(true);
-    expect(list.response.safeParse({ prototypes: [{ ...proto, promote: { file: "src/app/billing-overview/page.tsx", route: "/billing-overview" } }] }).success).toBe(true);
+    expect(
+      list.response.safeParse({ prototypes: [{ ...proto, promote: { file: "src/app/billing-overview/page.tsx", route: "/billing-overview" } }] }).success,
+    ).toBe(true);
     expect(list.response.safeParse({ prototypes: [proto] }).success, "no promote").toBe(false);
     expect(list.response.safeParse({ prototypes: [{ ...proto, slug: "Billing", promote: { file: "a", route: "/a" } }] }).success).toBe(false);
 
@@ -214,5 +245,26 @@ describe("agent edit commands", () => {
     expect(support.response.safeParse({ direct: null, via: "tailwind" }).success).toBe(true);
     expect(support.response.safeParse({ direct: false, via: "css-rule" }).success, "a refusal says why").toBe(false);
     expect(support.response.safeParse({ direct: true, via: "inline" }).success).toBe(false);
+  });
+});
+
+describe("screen draft takes (#138)", () => {
+  it("asks for one more take of a draft by its slug", () => {
+    const create = cmd("POST", "/api/prototypes");
+    expect(create.request.safeParse({ prompt: "A settings page", slug: "settings" }).success).toBe(true);
+    expect(create.request.safeParse({ prompt: "A settings page", slug: 3 }).success).toBe(false);
+  });
+
+  it("picks a take, as cli proposals-api.ts `handlePick` answers it", () => {
+    const pick = cmd("POST", "/api/prototypes/pick");
+    expect(pick.request.safeParse({ slug: "welcome", take: "B" }).success).toBe(true);
+    const reasons = { why: "3 votes to 1", rejected: { A: "too busy", C: "weak on phone" } };
+    expect(pick.request.safeParse({ slug: "welcome", take: "B", ...reasons }).success).toBe(true);
+    expect(pick.request.safeParse({ slug: "welcome", take: "b" }).success, "one capital letter").toBe(false);
+    expect(pick.request.safeParse({ slug: "welcome", take: "B", rejected: { aa: "x" } }).success).toBe(false);
+    const files = ["inspa/drafts/welcome/intent.md"];
+    const reply = { ok: true, slug: "welcome", take: "B", takes: ["A", "B", "C"], files, message: "Picked take B of welcome", step: 4 };
+    expect(pick.response.safeParse(reply).success).toBe(true);
+    expect(ErrorReplySchema.safeParse({ ok: false, reason: "no-take", error: "This screen has no take D." }).success).toBe(true);
   });
 });

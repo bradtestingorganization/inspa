@@ -29,7 +29,9 @@ describe("Ink (#1324)", () => {
     for (const f of CSS) {
       if (f === "tokens.css" || f === "theme-force.css") continue; // theme-force.css is generated from tokens.css (theme-force.test.ts)
       const n = (read(f).match(/var\(--ip-accent\)/g) ?? []).length;
-      expect(n, `${f} uses var(--ip-accent) ${n} times; the baseline is ${ACCENT_BASELINE[f] ?? 0}. Blue is for selection only.`).toBeLessThanOrEqual(ACCENT_BASELINE[f] ?? 0);
+      expect(n, `${f} uses var(--ip-accent) ${n} times; the baseline is ${ACCENT_BASELINE[f] ?? 0}. Blue is for selection only.`).toBeLessThanOrEqual(
+        ACCENT_BASELINE[f] ?? 0,
+      );
     }
   });
 
@@ -38,12 +40,19 @@ describe("Ink (#1324)", () => {
     for (const a of ACCENT_COMMENTS) {
       expect(a.selector, `${a.file}:${a.line} allow-accent goes outside every rule`).toBe("");
       expect(allowParts(a.text).what, `${a.file}:${a.line} allow-accent: <count>`).toMatch(/^[1-9]\d*$/);
-      expect(ACCENT_COMMENTS.filter((b) => b.file === a.file), `${a.file} has more than one allow-accent`).toHaveLength(1);
+      expect(
+        ACCENT_COMMENTS.filter((b) => b.file === a.file),
+        `${a.file} has more than one allow-accent`,
+      ).toHaveLength(1);
     }
   });
 
   it("the only accent fill in the kit and ink.css's areas is the active tool and the marquee (the live mark's blue is its art's selection frame, #133)", () => {
-    const fills = [...INK_AREAS.map(read).join("\n").matchAll(/([^{}]+)\{[^{}]*background(?:-color)?:\s*var\(--ip-accent\)[^{}]*\}/g)].map((m) => m[1]!.trim().replace(/\s+/g, " "));
+    const fills = [
+      ...INK_AREAS.map(read)
+        .join("\n")
+        .matchAll(/([^{}]+)\{[^{}]*background(?:-color)?:\s*var\(--ip-accent\)[^{}]*\}/g),
+    ].map((m) => m[1]!.trim().replace(/\s+/g, " "));
     for (const sel of fills) expect(sel).toMatch(/\.ip-tools/);
     expect(read("live-mark.css")).not.toMatch(/--ip-accent/);
     expect(read("kit.css")).not.toMatch(/background(-color)?:\s*var\(--ip-accent(-hover)?\)/);
@@ -60,16 +69,15 @@ describe("Ink (#1324)", () => {
     }
   });
 
-  it("the live mark's spiral turns linearly once per 2.4 s while busy, the spark's comet laps in 1.6 s, linear (POL-Motion › Agent working, #133, #201)", () => {
+  it("the live mark never spins (DS-Canvas, Rule 29 Nov); the spark's comet laps in 1.6 s, linear; the kit's agent is an aura (#570)", () => {
     const live = read("live-mark.css");
-    expect(live).toMatch(/\.ip-live\[data-state="busy"\]::after \{ animation: ip-wind 2\.4s linear infinite; \}/);
-    expect(live).toMatch(/@keyframes ip-wind \{ to \{ transform: rotate\(360deg\); \} \}/);
+    expect(live.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/ip-wind|rotate|animation/);
     // Only the spiral moves: the frame (::before) never animates.
     expect(live).not.toMatch(/::before[^{}]*\{[^{}]*animation/);
     const css = read("spark.css");
     expect(css).toMatch(/\.ip-spark::after[^{}]*\{ animation: ip-comet 1\.6s linear infinite; \}/);
-    // The kit's comet on the held element (in the app frame) laps at the same 1.6 s.
-    expect(readFileSync(join(SRC, "../../kit/canvas.css"), "utf8")).toMatch(/\.k-agent::before \{ animation: k-comet 1\.6s linear infinite; \}/);
+    // The kit's held element (in the app frame) is an aura now, not a comet (#570).
+    expect(readFileSync(join(SRC, "../../kit/canvas.css"), "utf8")).toMatch(/\.k-agent \{ animation: k-aura 3\.2s ease-in-out infinite alternate; \}/);
     // One comet: no second, older orbit left to fight it.
     for (const f of INK_AREAS) expect(read(f), f).not.toMatch(/ip-orbit|--dur-orbit/);
   });
@@ -81,7 +89,11 @@ describe("Ink (#1324)", () => {
   it("the failed live mark's spiral is --ip-danger, and never moves (#1508, #133)", () => {
     const css = read("live-mark.css");
     expect(css).toMatch(/\.ip-live\[data-state="error"\]::after \{ background: var\(--ip-danger\); \}/);
-    const moving = [...INK_AREAS.map(read).join("\n").matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g)].map((m) => m[1]!);
+    const moving = [
+      ...INK_AREAS.map(read)
+        .join("\n")
+        .matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g),
+    ].map((m) => m[1]!);
     expect(moving.length).toBeGreaterThan(0);
     for (const sel of moving) expect(sel).not.toMatch(/data-state="error"/);
   });
@@ -101,7 +113,9 @@ describe("Ink (#1324)", () => {
   });
 
   it("the banner is one pattern: three kinds, four parts, tokens only (#1508)", () => {
-    const rules = [...read("banner.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! })).filter((r) => r.sel.includes(".ip-banner"));
+    const rules = [...read("banner.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
+      .filter((r) => r.sel.includes(".ip-banner"));
     const sels = rules.map((r) => r.sel);
     for (const part of [".ip-banner", ".ip-banner-icon", ".ip-banner-text", ".ip-banner-action", ".ip-banner-close"]) expect(sels, part).toContain(part);
     const body = (sel: string) => rules.find((r) => r.sel === sel)?.body ?? "";
