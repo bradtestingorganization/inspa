@@ -14,8 +14,9 @@
  * Reading never writes and never uses the network. A missing or unreadable file means "no house
  * rules", never an error.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeFileAtomicSync } from "./atomic-write.js";
 import { DESIGN_DIR, DESIGN_RULES_FILE } from "./design-workspace.js";
 
 /**
@@ -148,6 +149,6 @@ export function writeHouseRules(root: string, text: unknown): HouseRules | undef
   const file = path.join(root, rel);
   mkdirSync(path.dirname(file), { recursive: true });
   const body = text.replace(/\r\n/g, "\n").trim();
-  writeFileSync(file, body ? `${body}\n` : "", "utf8");
+  writeFileAtomicSync(file, body ? `${body}\n` : "", "utf8");
   return parseHouseRules(body, rel);
 }

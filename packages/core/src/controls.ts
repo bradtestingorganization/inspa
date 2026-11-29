@@ -21,10 +21,12 @@
  *    session may prompt their own agents on these files (`allowRuns`, default true), and whether each guest run
  *    waits for the host's approval before it starts (`approveEachRun`, default true). See `guests.ts`.
  *
- * Reading never throws: a missing or broken file means the defaults. Writing validates every field.
+ * Reading never throws: a missing or broken file means the defaults. Writing validates every field, and replaces the
+ * file in one step (`writeFileAtomicSync`), so a reader never sees it half-written and falls back to the defaults.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeFileAtomicSync } from "./atomic-write.js";
 
 export const CONTROLS_FILE = ".inspa/controls.json";
 
@@ -183,7 +185,7 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   }
   const out = clean(next);
   mkdirSync(path.join(root, ".inspa"), { recursive: true });
-  writeFileSync(path.join(root, CONTROLS_FILE), `${JSON.stringify(out, null, 2)}\n`, "utf8");
+  writeFileAtomicSync(path.join(root, CONTROLS_FILE), `${JSON.stringify(out, null, 2)}\n`, "utf8");
   return out;
 }
 
