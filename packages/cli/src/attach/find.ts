@@ -134,12 +134,16 @@ export async function projectListeners(project: DetectedProject, owners: OwnerLo
     if (!pids.length) return [];
     const cwds = owners.cwdsOf
       ? await owners.cwdsOf(pids)
-      : new Map((await Promise.all(pids.map(async (pid) => [pid, await owners.cwdOf(pid)] as const))).filter((e): e is readonly [number, string] => e[1] !== null));
+      : new Map(
+          (await Promise.all(pids.map(async (pid) => [pid, await owners.cwdOf(pid)] as const))).filter((e): e is readonly [number, string] => e[1] !== null),
+        );
     // Exactly this app's root: a folder below it can be another checkout or app (#1569 QA).
-    const ours = new Set(pids.filter((pid) => {
-      const cwd = cwds.get(pid);
-      return cwd !== undefined && isSameDir(cwd, project.dir);
-    }));
+    const ours = new Set(
+      pids.filter((pid) => {
+        const cwd = cwds.get(pid);
+        return cwd !== undefined && isSameDir(cwd, project.dir);
+      }),
+    );
     const seen = new Set<string>();
     return all
       .filter((l) => ours.has(l.pid) && !seen.has(`${l.port} ${l.pid}`) && seen.add(`${l.port} ${l.pid}`))
@@ -450,7 +454,10 @@ export async function servesThisRoot(
   const named = (file: string, served: string): { ok: boolean; reason: string } => {
     if (isSameDir(served, root)) return { ok: true, reason: `it serves this folder's own ${file} by its path, from the folder it serves` };
     if (isInside(served, root) && belongsTo(served, root)) {
-      return { ok: true, reason: `it serves this folder's own ${file} by its path, and the folder it serves is this project's ${path.relative(root, realDir(served))}` };
+      return {
+        ok: true,
+        reason: `it serves this folder's own ${file} by its path, and the folder it serves is this project's ${path.relative(root, realDir(served))}`,
+      };
     }
     const how = isInside(root, served) ? "above this folder" : isInside(served, root) ? "another app inside this one" : "not part of this project";
     return { ok: false, reason: `it hands out this folder's ${file} by its path, but the folder it serves is ${served}, ${how}: its page is not this app's` };
@@ -675,7 +682,8 @@ export async function findRunningDevServer(project: DetectedProject, opts: FindO
     if (unconfirmed.some((u) => u.port === port)) continue;
     const mine = checked.filter((c) => c.port === port);
     const told = mine.find((c) => c.verdict === "not-dev-server") ?? mine.find((c) => c.verdict !== "no-answer") ?? mine[0];
-    const why = !told || told.verdict === "no-answer" ? "it does not answer plain HTTP at the root (HTTPS, or a base path)" : told.reason.replace(/^.*?, but /, "");
+    const why =
+      !told || told.verdict === "no-answer" ? "it does not answer plain HTTP at the root (HTTPS, or a base path)" : told.reason.replace(/^.*?, but /, "");
     unconfirmed.push({ url: originOf("localhost", port), port, pid, why });
   }
   const turnedDown = checked.filter((c) => c.verdict !== "no-answer" && c.verdict !== "not-dev-server" && c.verdict !== "unconfirmed");
