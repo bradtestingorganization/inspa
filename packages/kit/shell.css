@@ -37,7 +37,7 @@
  *                   .v-li--danger for "Reset to main…"
  *   .v-hist         SH-12, History: the clock and .n the step count; .n[data-tick] crossfades in when a step lands
  *                   (140 ms linear, POL-Motion; reduced motion: instant). Re-key the count per step to replay it.
- *   .v-facts        SH-9, the project popover's facts: an 84 px key column (.k muted), 12 px; .mono for the dev
+ *   .v-pop--project SH-9, the project popover. .v-facts its facts: an 84 px key column (.k muted), 12 px; .mono for the dev
  *                   server; .nf a fact that wasn't found (muted, with a button or link to fix it). .v-pop-h the
  *                   "Switch to" heading, then .v-li rows with a .v-thumb and a .r kind; .v-pop-sep a hairline.
  *   .v-avcard       SH-14, the presence hover card: b the name, .m the role and what they're on ("on Invoices").
@@ -47,7 +47,7 @@
  *                   .v-map-fr a frame (white, line-strong inset; [data-draft] hatched; [data-crashed] danger),
  *                   .v-ring a spark where a run holds something, .v-map-view your view box (ink, 1.5 px) or a
  *                   teammate's (data-person="1".."4"); .v-map-cap the caption ("You · Maya", .k2 the M key).
- *   .v-empty        SH-6, the empty canvas: a .v-card (runs.css) centred, 380 px: .t, a line and .a three actions.
+ *   .v-card--empty  SH-6, the empty canvas: a .v-card (runs.css) centred, 380 px: .t, a line and .a three actions.
  *   .v-stopped      SH-6, the app stopped: last session's snapshots at 60%.
  *
  * SH-10, every state (E07 › App status), text AA at 11 px on the island's paper in light and dark:
@@ -321,9 +321,9 @@
 /* The session popover (SH-11): a mono title, the summary, the action rows; Reset to main in danger. */
 .v-pop--session .t { font-family: var(--mono); font-size: 12.5px; }
 .v-pop-sum { color: var(--ink-2); }
-.v-pop .v-li { margin: 0; }
-.v-pop .v-li .r { margin-left: auto; color: var(--muted); }
-.v-li--danger { color: var(--danger); }
+:is(.v-pop--session, .v-pop--project) .v-li { margin: 0; }
+:is(.v-pop--session, .v-pop--project) .v-li .r { margin-left: auto; color: var(--muted); }
+.v-pop--session .v-li--danger { color: var(--danger); }
 
 /* History (SH-12): the clock and the step count. */
 .v-hist { padding: 0 8px; }
@@ -395,9 +395,18 @@
 .v-map-cap .k2 { font-family: var(--mono); }
 
 /* Empty canvas (SH-6): one .v-card centred on the canvas, never a blank window; the app stopped dims the snapshots. */
-.v-empty { position: absolute; left: 50%; top: 50%; width: 380px; max-width: calc(100% - 24px); gap: 10px; transform: translate(-50%, -50%); }
-.v-empty .a { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-card--empty { position: absolute; left: 50%; top: 50%; width: 380px; max-width: calc(100% - 24px); gap: 10px; transform: translate(-50%, -50%); }
+.v-card--empty .a { display: flex; flex-wrap: wrap; gap: 6px; }
 .v-stopped { opacity: 0.6; }
+
+/* History's count crossfades in when a step lands (140 ms linear); the zoom menu and the minimap open from their
+   corner, scale .97 to 1 and fade, 80 ms ease-out (POL-Motion). Reduced motion: all instant. */
+@media (prefers-reduced-motion: no-preference) {
+  .v-hist .n[data-tick] { animation: v-tick var(--dur-2) linear; }
+  :is(.v-menu--zoom, .v-map) { animation: v-open var(--dur-1) var(--ease-out); }
+}
+@keyframes v-tick { from { opacity: 0; } }
+@keyframes v-open { from { opacity: 0; transform: scale(0.97); } }
 
 /* Keyboard focus: the kit ring (1 px paper, 2 px blue) on chrome only (E14 SY-2). */
 :is(.v-ib, .v-tb, .v-mark, .v-status, .v-av, .v-seg > *):focus-visible { outline: none; box-shadow: var(--focus-ring); }
@@ -409,9 +418,5 @@
 /* The working mark turns; reduced motion keeps it still in the spark colours (rule above). */
 @media (prefers-reduced-motion: no-preference) {
   :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral { animation: v-wind 2.4s linear infinite; }
-  .v-hist .n[data-tick] { animation: v-tick var(--dur-2) linear; }
-  :is(.v-menu--zoom, .v-map) { animation: v-open var(--dur-1) var(--ease-out); }
 }
 @keyframes v-wind { to { transform: rotate(360deg); } }
-@keyframes v-tick { from { opacity: 0; } }
-@keyframes v-open { from { opacity: 0; transform: scale(0.97); } }

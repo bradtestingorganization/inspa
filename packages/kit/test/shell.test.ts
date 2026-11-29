@@ -50,7 +50,14 @@ const rule = (sel: string, from: Map<string, string> = top) => {
   return body;
 };
 const decl = (body: string, prop: string) => body.match(new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`))?.[1]?.trim();
-const noPref = rules(block(css, "@media (prefers-reduced-motion: no-preference) {"));
+/** Every block's body that opens with `head` (the mark's and the shell parts' motion each have their own). */
+function blocks(src: string, head: string): string[] {
+  const out: string[] = [];
+  for (let at = src.indexOf(head); at >= 0; at = src.indexOf(head, at + 1)) out.push(block(src.slice(at), head));
+  return out;
+}
+const noPrefBodies = blocks(css, "@media (prefers-reduced-motion: no-preference) {");
+const noPref = new Map(noPrefBodies.flatMap((b) => [...rules(b)]));
 
 /** Custom properties declared in a block. */
 function props(body: string): Map<string, string> {
@@ -230,7 +237,7 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(decl(rule(":is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral", noPref), "animation")).toBe("v-wind 2.4s linear infinite");
     expect(css).toMatch(/@keyframes v-wind\s*\{\s*to\s*\{\s*transform:\s*rotate\(360deg\);\s*\}\s*\}/);
     // Outside no-preference nothing animates or transitions, so under reduce the spark spiral stands still.
-    const outside = css.replace(block(css, "@media (prefers-reduced-motion: no-preference) {"), "");
+    const outside = noPrefBodies.reduce((s, b) => s.replace(b, ""), css);
     expect(outside).not.toMatch(/\b(?:transition|animation)\s*:/);
     expect(css).not.toMatch(/\btransition\s*:/);
   });
@@ -376,7 +383,9 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(decl(conflict, "background")).toBe("var(--warn-soft)");
     expect(decl(rule(".v-session[data-conflict] :is(svg, .m, .v-session-n)"), "color")).toBe("var(--warn-text)");
     expect(decl(rule(".v-pop--session .t"), "font-family")).toBe("var(--mono)");
-    expect(decl(rule(".v-li--danger"), "color")).toBe("var(--danger)");
+    expect(decl(rule(".v-pop--session .v-li--danger"), "color")).toBe("var(--danger)");
+    // Scoped to this ticket's popovers, so the share link's and the inspector's .v-pop rows are untouched.
+    expect([...top.keys()].filter((k) => /(^|[\s,])\.v-pop \.v-li/.test(k))).toEqual([]);
     for (const theme of ["light", "dark"] as const) {
       expect(textOn("var(--muted)", theme, paper(theme)), `behind ${theme}`).toBeGreaterThanOrEqual(4.5);
       const soft = paint("var(--warn-soft)", theme, paper(theme));
@@ -401,7 +410,7 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(decl(rule(".v-facts .mono"), "font-family")).toBe("var(--mono)");
     expect(decl(rule(".v-facts .nf"), "color")).toBe("var(--muted)");
     expect(decl(rule(".v-facts .nf :is(a, button)"), "color")).toBe("var(--sel-text)");
-    expect(decl(rule(".v-pop .v-li .r"), "color")).toBe("var(--muted)");
+    expect(decl(rule(":is(.v-pop--session, .v-pop--project) .v-li .r"), "color")).toBe("var(--muted)");
     expect(px(decl(rule(".v-pop-sep"), "height"))).toBe(1);
     for (const theme of ["light", "dark"] as const) {
       for (const c of ["var(--muted)", "var(--ink)", "var(--sel-text)"]) {
@@ -456,13 +465,13 @@ describe("@inspa/kit shell v2 (#417)", () => {
   });
 
   it("empty canvas (SH-6): the card centred at 380 px with its actions; the app stopped dims snapshots to 60%", () => {
-    const e = rule(".v-empty");
+    const e = rule(".v-card--empty");
     expect(decl(e, "position")).toBe("absolute");
     expect(decl(e, "left")).toBe("50%");
     expect(decl(e, "top")).toBe("50%");
     expect(decl(e, "transform")).toBe("translate(-50%, -50%)");
     expect(px(decl(e, "width"))).toBe(380);
-    expect(decl(rule(".v-empty .a"), "display")).toBe("flex");
+    expect(decl(rule(".v-card--empty .a"), "display")).toBe("flex");
     expect(decl(rule(".v-stopped"), "opacity")).toBe("0.6");
   });
 
