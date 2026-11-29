@@ -17,7 +17,7 @@ const sheet = (path: string) => strip(readFileSync(path, "utf8"));
 function rulesFor(css: string, selector: string): string[] {
   const out: string[] = [];
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
-    if (m[1].split(",").some((s) => s.trim() === selector)) out.push(m[2]);
+    if ((m[1] ?? "").split(",").some((s) => s.trim() === selector)) out.push(m[2] ?? "");
   return out;
 }
 const has = (css: string, selector: string, decl: RegExp) => rulesFor(css, selector).some((d) => decl.test(d));
