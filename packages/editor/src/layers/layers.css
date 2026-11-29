@@ -1,0 +1,6 @@
+/* The Layers panel's own layout (PN-4); rows, twisties and kinds are the kit's (.v-tree, .v-tw, .v-kind). */
+.v-tree > .v-li { gap: 6px; }
+.v-tree > .v-li > .q { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-tree > .v-li > .r { flex: none; margin-left: auto; }
+.v-tree > .v-li.ed-layer--hidden { opacity: 0.5; }
+.v-list[aria-busy="true"] > .v-li--skel { padding-left: calc(8px + var(--v-depth, 0) * 12px); }
