@@ -60,9 +60,10 @@
  *   Relay lost     .v-status--warn      --warn-text on --warn-soft
  *
  * The mark (SH-8): ink at rest. While an agent works (.v-mark--working or data-working on the button) the spiral
- * takes the spark colours and turns once every 2.4 s, linear, about the frame's centre (docs/polish.md, Agent
- * working; brand/README.md). Under reduced motion it keeps the spark colours and stands still: the meaning stays, the
- * movement goes (E14 SY-2, as the live mark does, #177).
+ * takes the spark colours and winds: its line draws in from the fixed centre outward and back, 2.4 s ease-in-out
+ * (DS-Canvas "The live mark", Rule 29 Nov). The mark never spins as a whole: the frame and the centre stay still, and
+ * nothing transforms. Under reduced motion it keeps the spark colours and stands still, fully drawn: the meaning stays,
+ * the movement goes (E14 SY-2, #177).
  *
  * States: hover and press change the fill in the same frame (never animated, docs/polish.md); [aria-expanded="true"]
  * looks pressed while its popover is open; keyboard focus is the kit focus ring (--focus-ring, #359). Disabled
@@ -214,13 +215,17 @@
 .v-mark-stop1 { stop-color: var(--spark-1); }
 .v-mark-stop2 { stop-color: var(--spark-2); }
 .v-mark-stop3 { stop-color: var(--spark-3); }
-/* Working: the spiral in the spark gradient, turning about the frame's centre, (50, 50) in the viewBox. The gradient
-   is the SVG's own <linearGradient id="v-mark-spark"> (x1 0 y1 0 x2 1 y2 1) of the three stops; a page that needs
-   another id passes it as --v-mark-spark: url(#its-id). */
+/* Working: the spiral in the spark gradient, a slow aura along the line. The gradient is the SVG's own
+   <linearGradient id="v-mark-spark"> (x1 0 y1 0 x2 1 y2 1) of the three stops; a page that needs another id passes it
+   as --v-mark-spark: url(#its-id). The spiral path (brand/inspa-mark.svg) is three half turns of radius 16, 11.8 and
+   7.6 from the outside in, so its length is pi x 35.4 = 111.2 user units; CSS can't set pathLength, so the dash is that
+   measured length (--v-mark-len). The path ends at the centre, so a dash offset of minus the length shows nothing and
+   0 shows it all, drawn from the centre outward. */
 :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral {
+  --v-mark-len: 111.2;
   stroke: var(--v-mark-spark, url(#v-mark-spark));
-  transform-box: view-box;
-  transform-origin: 50px 50px;
+  stroke-dasharray: var(--v-mark-len) var(--v-mark-len);
+  stroke-dashoffset: 0;
 }
 
 /* App status (SH-10) */
@@ -415,8 +420,12 @@
 /* Disabled: dimmed, no hover or press (the primary has its own disabled look above). */
 :is(.v-ib, .v-tb:not(.v-tb--primary), .v-mark, .v-seg > *):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
-/* The working mark turns; reduced motion keeps it still in the spark colours (rule above). */
+/* The working mark winds: the line draws out from the centre to the rim and back, the innermost tenth always drawn so
+   the centre never blinks out. Reduced motion keeps it still, whole, in the spark colours (rule above). */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral { animation: v-wind 2.4s linear infinite; }
+  :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral { animation: v-wind 2.4s ease-in-out infinite; }
 }
-@keyframes v-wind { to { transform: rotate(360deg); } }
+@keyframes v-wind {
+  0%, 100% { stroke-dashoffset: calc(var(--v-mark-len) * -0.9); }
+  50% { stroke-dashoffset: 0; }
+}
