@@ -29,14 +29,9 @@
 /* Failed (#1508): the spiral in --ip-danger, and still. It has no rule in the motion block below: a failure waits for you. */
 .ip-live[data-state="error"]::after { background: var(--ip-danger); }
 .ip-live--lg { width: 28px; height: 28px; }
-/* POL-Motion › Agent working (#201): the logo's spiral turns slower than the comet, one turn per 2.4 s, linear,
-   transform only (the comet and the run card's ring keep 1.6 s). It turns about the frame's centre: the master doc's
-   47.5% 47.5% is (50, 50) in the large cut's 17–86.5 viewBox; this is the small cut, where the same point is 47.333%.
-   Reduced motion keeps the spark spiral, still: the meaning stays, the movement goes. */
-@media (prefers-reduced-motion: no-preference) {
-  .ip-live[data-state="busy"]::after { animation: ip-wind 2.4s linear infinite; }
-}
-@keyframes ip-wind { to { transform: rotate(360deg); } }
+/* DS-Canvas "The live mark", Rule 29 Nov: the mark never spins as a whole. This spiral is a CSS mask, so it can't wind
+   its line the way the top bar's .v-mark does (packages/kit/shell.css); busy, it is a still spark spiral, in every
+   motion setting. It retires with this mark (#562). */
 
 /* The live mark opens the agent's status (§10.4). */
 .ip-menu-trigger.ip-live-btn { width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; justify-content: center; }

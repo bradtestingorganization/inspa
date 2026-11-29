@@ -6,10 +6,11 @@
  *   .k-selchip      the chip on the selection with the component's name, riding with the box
  *   .k-hover        hover: 1 px dashed, never animated
  *   .k-measure      a measurement label (px and token); .k-pad the padding it measures
- *   .k-agent        the spark comet round what a run holds, 1.6 s a lap; reduced motion: a still spark ring
- *   .k-agentchip    the agent and the file it is editing
+ *   .k-agent        the aura round what a run holds: a hairline and soft blooms drifting through the three spark
+ *                   colours, 3.2 s each way (29 Nov: an aura, never a comet or a stripe); reduced motion: a still aura
+ *   .k-agentchip    the agent and the file it is editing; the name (<b>) is plain ink, the aura is the signal
  *   .k-landed       a change landed: a blue wash settles on exactly what changed, once, in 600 ms; on a .k-agent the
- *                   comet stops and fades into the outline in 140 ms
+ *                   aura fades out over 320 ms while the wash plays
  *   .k-undone       undo or redo: the same wash in a neutral tone on what came back, in 220 ms (faster than doing)
  *   .k-cursor       a teammate's pointer (an svg arrow and a <span> name); placed with transform every frame by script
  *   .k-pin          a comment pin, Note orange, stuck to an element
@@ -18,8 +19,9 @@
  *   .k-option-in    an option frame arriving: rises 8 px and fades in, `--k-i` (0, 1, 2 ...) times --stagger late
  *   .k-option-out   a losing take on a pick: folds down from its top edge and fades; the pick FLIPs with flipTo()
  *                   from @inspa/kit/motion
- *   .k-generating   a generating option or frame: the page's layout as .k-skel bars that shimmer; add .k-agent for the comet
- *   .k-skel         one skeleton bar, sized like the part of the page it stands for
+ *   .k-generating   a generating option or frame: the page's layout as .k-skel bars that breathe; add .k-agent for the aura
+ *   .k-skel         one skeleton bar, sized like the part of the page it stands for, in the frame's own tone
+ *                   (`--k-last`, else --white), never the editor's chrome
  *   .k-new          a new sheet: white, with a dashed placement line where the content will go
  *   .k-frame-loading, .k-frame-ready
  *                   a frame while its app loads: a skeleton in `--k-last` (the frame's last colour, else --white) only
@@ -28,9 +30,9 @@
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
  * Strokes are hairlines at any zoom: set `--k-zoom` to the camera's scale where the kit is drawn under a transform.
- * Only transform and opacity move, inside prefers-reduced-motion: no-preference (docs/polish.md).
+ * Only transform and opacity move, inside prefers-reduced-motion: no-preference (docs/polish.md); the one exception is
+ * the agent's aura, a box-shadow that drifts (DS-Canvas, 29 Nov).
  */
-@property --k-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor) { --k-color: var(--sel); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="1"] { --k-color: var(--person-1); }
@@ -86,18 +88,19 @@
 }
 .k-pad { background: var(--measure-soft); }
 
-/* The agent: a comet of spark colours orbits what the run holds. The blue leaves anything the comet is on. */
-.k-agent { border-radius: var(--r-1); }
-.k-agent::before {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  padding: 2px;
-  border-radius: 4px;
-  background: conic-gradient(from var(--k-a), var(--spark-rest) 0 60%, var(--spark-1) 74%, var(--spark-2) 88%, var(--white) 93%, var(--spark-3) 96%, var(--spark-rest) 98%);
-  -webkit-mask: linear-gradient(var(--ink) 0 0) content-box, linear-gradient(var(--ink) 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(var(--ink) 0 0) content-box exclude, linear-gradient(var(--ink) 0 0);
+/* The agent (DS-Canvas "Agent working", inspa.css .k-agent, 29 Nov): an aura, not a comet or a stripe. A hairline
+   for the exact edge and three soft blooms, one per spark colour, that drift round the box through the three colours.
+   The spark is mixed with transparent, so there is no raw colour. The blue leaves anything the aura is on. */
+.k-agent {
+  --k-s1: var(--spark-1);
+  --k-s2: var(--spark-2);
+  --k-s3: var(--spark-3);
+  border-radius: var(--r-1);
+  box-shadow:
+    0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent),
+    0 0 14px 3px color-mix(in srgb, var(--k-s1) 26%, transparent),
+    0 0 24px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
+    0 0 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
 }
 .k-agentchip {
   display: inline-flex;
@@ -112,13 +115,9 @@
   font: var(--fw-regular) var(--fs-label) / 1 var(--sans);
   white-space: nowrap;
 }
-.k-agentchip b {
-  background: linear-gradient(90deg, var(--spark-1), var(--spark-2), var(--spark-3));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-weight: var(--fw-semibold);
-}
+/* Agent names are plain ink (29 Nov): the aura is the signal, never spark text. An optional 16 px avatar before it. */
+.k-agentchip b { color: var(--ink); font-weight: var(--fw-semibold); }
+.k-agentchip .v-av, .k-agentchip img { width: 16px; height: 16px; border-radius: 50%; flex: none; }
 
 /* A change lands, or an undo brings something back: a wash and a 1.5 px outline on the box's own pseudo-element,
    placed over what changed (the kit's box, never the app's element, so nothing is painted inside the app's document).
@@ -141,8 +140,10 @@
   box-shadow: inset 0 0 0 calc(1.5 * var(--k-px)) var(--k-ring);
   opacity: 0;
 }
-/* The comet collapses into the outline: when a run's .k-agent box takes .k-landed, the spark ring stops and fades. */
-.k-agent.k-landed::before { opacity: 0; }
+/* The aura lands (DS-Canvas): when a run's .k-agent box takes .k-landed, the aura fades out over 320 ms on the box's
+   own box-shadow, while the blue wash (its ::after) plays once over 600 ms on what changed. At rest after landing the
+   box carries no aura. */
+.k-agent.k-landed { box-shadow: none; }
 
 /* Presence: teammate cursors and comment pins */
 .k-cursor { left: 0; top: 0; display: flex; align-items: flex-start; gap: 2px; will-change: transform; }
@@ -173,23 +174,20 @@
 
 /* Pending (DS-Canvas "Pending: generating and new"): what is not real yet is a clean sheet or a skeleton of the page's
    own layout, never a checkerboard. Frame grounds are --white in both themes: the user's app is never recoloured.
-   Their pseudo-elements are ::after, so each composes with .k-agent, whose comet is its ::before. */
+   The aura is .k-agent's own box-shadow, so each composes with it: a generating frame sits inside the aura. */
 :where(.k-new, .k-frame-loading, .k-frame-ready) { position: relative; }
 .k-generating { border-radius: 4px; background: var(--paper); }
+/* A skeleton bar takes the frame's own tone (E04 FR-8 Loading, #535): the frame's ground (`--k-last`, the app's last
+   colour, else --white) mixed a little toward a fixed mid grey, so a white frame shows light greys in every editor theme
+   and a dark app's frame shows its own dark greys. Never --fill, which is the editor's chrome. */
 .k-skel {
+  --k-ground: var(--k-last, var(--white));
   display: block;
   position: relative;
-  overflow: hidden;
   border-radius: 4px;
-  background: var(--fill);
-}
-.k-skel::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, var(--paper), transparent);
-  transform: translateX(-100%);
-  pointer-events: none;
+  background: radial-gradient(120% 140% at 30% 40%,
+    color-mix(in srgb, var(--k-ground) 94%, var(--skel-tint)) 0,
+    color-mix(in srgb, var(--k-ground) 86%, var(--skel-tint)) 70%);
 }
 .k-new { border-radius: 4px; background: var(--white); }
 .k-new::after {
@@ -251,31 +249,70 @@
 
 /* Motion (docs/polish.md): a selection that follows another travels 140 ms and its handles fade in 80 ms; from nothing
    selected it appears at once (script sets data-glide only when one selection follows another). The chip rides with
-   the box and its label crossfades; its width changes at once. Hover never animates. A skeleton bar's glint sweeps
-   across every 1.8 s. A loading frame's skeleton waits 300 ms; its content crossfades in over 120 ms. */
+   the box and its label crossfades; its width changes at once. Hover never animates. The agent's aura drifts
+   through the spark colours, 3.2 s each way, and fades out in 320 ms when it lands. A skeleton bar breathes (opacity
+   65 to 100%, 1.8 s each way); it never sweeps. A loading frame's skeleton waits 300 ms; its content crossfades in over 120 ms. */
 @media (prefers-reduced-motion: no-preference) {
   .k-sel[data-glide], .k-selchip[data-glide] { transition: transform var(--dur-2) var(--ease-out); }
   .k-sel[data-glide] > i { animation: k-fade var(--dur-1) var(--ease-out) both; }
-  .k-agent::before { animation: k-comet 1.6s linear infinite; }
+  .k-agent { animation: k-aura 3.2s ease-in-out infinite alternate; }
   .k-landed::after { animation: k-settle var(--dur-settle) var(--ease-out) both; }
   .k-undone::after { animation: k-settle var(--dur-3) var(--ease-out) both; }
-  .k-agent.k-landed::before { animation: k-settle var(--dur-2) var(--ease-out) both; }
+  .k-agent.k-landed { animation: k-aura-out 320ms var(--ease-out) both; }
   .k-option-in { animation: k-rise var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
   .k-option-out { animation: k-fold var(--dur-3) var(--ease-exit) both; }
-  .k-skel::after { animation: k-shimmer 1.8s linear infinite; }
+  .k-skel { animation: k-breathe 1.8s ease-in-out infinite alternate; }
   .k-frame-loading::after { animation: k-fade 120ms linear 300ms backwards; }
   .k-frame-ready > * { animation: k-fade 120ms linear both; }
 }
 @keyframes k-fade { from { opacity: 0; } }
-@keyframes k-comet { to { --k-a: 360deg; } }
+@keyframes k-aura {
+  0% {
+    box-shadow:
+      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent),
+      -6px -4px 16px 3px color-mix(in srgb, var(--k-s1) 28%, transparent),
+      8px 2px 26px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
+      0 10px 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s2) 45%, transparent),
+      6px -6px 18px 4px color-mix(in srgb, var(--k-s2) 26%, transparent),
+      -6px 6px 26px 6px color-mix(in srgb, var(--k-s3) 18%, transparent),
+      0 -8px 34px 10px color-mix(in srgb, var(--k-s1) 14%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s3) 45%, transparent),
+      4px 6px 16px 3px color-mix(in srgb, var(--k-s3) 24%, transparent),
+      -8px -2px 26px 6px color-mix(in srgb, var(--k-s1) 20%, transparent),
+      0 0 34px 10px color-mix(in srgb, var(--k-s2) 14%, transparent);
+  }
+}
+@keyframes k-aura-out {
+  from {
+    box-shadow:
+      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent),
+      0 0 14px 3px color-mix(in srgb, var(--k-s1) 26%, transparent),
+      0 0 24px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
+      0 0 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 var(--k-px) transparent,
+      0 0 14px 3px transparent,
+      0 0 24px 6px transparent,
+      0 0 34px 10px transparent;
+  }
+}
 @keyframes k-settle { from { opacity: 1; } to { opacity: 0; } }
 @keyframes k-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes k-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scaleY(0); } }
-@keyframes k-shimmer { to { transform: translateX(100%); } }
+@keyframes k-breathe { from { opacity: 0.65; } to { opacity: 1; } }
 
-/* Reduced motion keeps the meaning: the agent still holds it, so a still ring in the spark colours. A landing or an
-   undo draws no wash, only the still outline, for as long as script keeps the class on. */
+/* Reduced motion keeps the meaning: the agent still holds it, so the still aura (its resting box-shadow, no animation
+   anywhere: every animation above is inside no-preference). Skeleton bars are still bars. A landing or an undo draws no
+   wash, only the still outline, for as long as script keeps the class on. */
 @media (prefers-reduced-motion: reduce) {
-  .k-agent::before { background: linear-gradient(135deg, var(--spark-1), var(--spark-2) 50%, var(--spark-3)); }
   .k-landed::after, .k-undone::after { background: none; opacity: 1; }
 }

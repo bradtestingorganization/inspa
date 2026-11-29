@@ -6,6 +6,7 @@
  * (#18) the host in @inspa/ui feeds it from the local API; then the events on the socket do.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { BannerSignals } from "./surfaces/banners.js";
 
 /**
  * The app status chip's seven states (master doc › E07 Islands, SH-10), plus `none` (no app configured):
@@ -110,6 +111,8 @@ export interface SessionData {
   handoff: { ready: number; available: boolean; behaviour?: boolean };
   /** Any agent in this session, for the mark: ink at rest, the spiral winds while one works. */
   agent: "idle" | "working";
+  /** What the top-centre banner says is true now (E12 SF-6): build broken, relay lost, following, update ready. */
+  banners?: BannerSignals;
 }
 
 export interface SessionState extends SessionData {

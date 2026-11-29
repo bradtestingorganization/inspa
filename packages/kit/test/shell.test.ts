@@ -230,14 +230,20 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(decl(rule(".v-mark-stop3"), "stop-color")).toBe("var(--spark-3)");
     const working = rule(":is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral");
     expect(decl(working, "stroke")).toBe("var(--v-mark-spark, url(#v-mark-spark))");
-    // About the frame's centre: (50, 50) in the small cut's viewBox (14.5 14.5 75 75).
-    expect(decl(working, "transform-box")).toBe("view-box");
-    expect(decl(working, "transform-origin")).toBe("50px 50px");
+    // The spiral's measured length (pi x 35.4) as the dash; nothing transforms (#570, Rule 29 Nov).
+    expect(decl(working, "--v-mark-len")).toBe("111.2");
+    expect(decl(working, "stroke-dasharray")).toBe("var(--v-mark-len) var(--v-mark-len)");
+    expect(working).not.toMatch(/transform/);
   });
 
-  it("the working mark turns 2.4 s a turn, linear, only without reduced motion; reduced motion keeps it still in spark", () => {
-    expect(decl(rule(":is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral", noPref), "animation")).toBe("v-wind 2.4s linear infinite");
-    expect(css).toMatch(/@keyframes v-wind\s*\{\s*to\s*\{\s*transform:\s*rotate\(360deg\);\s*\}\s*\}/);
+  it("the working mark winds its line (stroke-dashoffset) from the centre, 2.4 s ease-in-out, never rotating; still under reduce", () => {
+    expect(decl(rule(":is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral", noPref), "animation")).toBe("v-wind 2.4s ease-in-out infinite");
+    const wind = block(css, "@keyframes v-wind {");
+    expect([...wind.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1])).toEqual(["stroke-dashoffset", "stroke-dashoffset"]);
+    // No mark or spiral is ever transformed or rotated (the zoom menu and minimap scale from their corner, #604).
+    expect(css).not.toMatch(/rotate\(/);
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/v-mark/.test(m[1])) expect(m[2]).not.toMatch(/transform/);
+    for (const [sel, body] of [...noPref].map(([s, b]) => [s, b] as const)) if (/v-mark/.test(sel)) expect(body).not.toMatch(/transform/);
     // Outside no-preference nothing animates or transitions, so under reduce the spark spiral stands still.
     const outside = noPrefBodies.reduce((s, b) => s.replace(b, ""), css);
     expect(outside).not.toMatch(/\b(?:transition|animation)\s*:/);
@@ -482,7 +488,12 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(css).not.toMatch(/\b(?:rgba?|hsla?)\(/i);
     // --v-* are the parts' own properties (the avatar's person pair, the mark's gradient hook), not tokens.
     const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!).filter((n) => !n.startsWith("--v-")));
-    expect([...css.matchAll(/var\((--v-[\w-]+)/g)].map((m) => m[1]).sort()).toEqual(["--v-mark-spark", "--v-on-person", "--v-person"]);
+    expect([...new Set([...css.matchAll(/var\((--v-[\w-]+)/g)].map((m) => m[1]))].sort()).toEqual([
+      "--v-mark-len",
+      "--v-mark-spark",
+      "--v-on-person",
+      "--v-person",
+    ]);
     expect(used.size).toBeGreaterThan(20);
     for (const name of used) {
       expect(lightRoot.has(name), `${name} in tokens.css :root`).toBe(true);

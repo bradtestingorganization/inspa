@@ -14,6 +14,13 @@ export const ease = Object.freeze({
   exit: "cubic-bezier(.4, 0, 1, 1)",
 });
 
+/**
+ * The agent at work, in ms (DS-Canvas, 29 Nov): the aura's drift through the spark colours (alternate), its fade when
+ * the edit lands (dur[4]), the skeleton's breath (alternate) and the top-bar mark's wind, all ease-in-out. The same
+ * values as tokens.css's --agent-*. They loop, so reduced motion stops them outright instead of shortening them.
+ */
+export const agent = Object.freeze({ aura: 3200, auraOut: 320, breathe: 1800, wind: 2400 });
+
 /** Motion springs: the camera (focus a screen, follow mode), teammate cursors, and picking an option. */
 export const spring = Object.freeze({
   camera: Object.freeze({ stiffness: 260, damping: 32 }),

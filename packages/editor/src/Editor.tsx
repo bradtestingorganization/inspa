@@ -26,6 +26,7 @@ import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
+import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
@@ -84,6 +85,7 @@ export function Editor({
           <Composer />
           <Popovers />
           <Sheets settingsSections={settingsSections} />
+          <Surfaces />
         </div>
       </InspectorProvider>
     </EditorContext.Provider>
