@@ -126,7 +126,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       set((s) => (s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) ? s : { selection: [...ids], selected: ids[0] ?? null })),
     select: (id) =>
       set((s) =>
-        s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector ? s : { selected: id, selection: id ? [id] : [], selectedConnector: null },
+        s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector
+          ? s
+          : { selected: id, selection: id ? [id] : [], selectedConnector: null },
       ),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
@@ -137,7 +139,8 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     toggleConnectors: () => set((s) => ({ allConnectors: !s.allConnectors })),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
-    selectConnector: (id) => set((s) => (s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [] } : { selectedConnector: null })),
+    selectConnector: (id) =>
+      set((s) => (s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [] } : { selectedConnector: null })),
     hideConnector: (id) =>
       set((s) => ({
         hiddenConnectors: s.hiddenConnectors.includes(id) ? s.hiddenConnectors : [...s.hiddenConnectors, id],
