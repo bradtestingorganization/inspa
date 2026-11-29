@@ -1,10 +1,13 @@
 import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { KIT_DIR_ENV, SHIPPED_KIT_DIR, bundledKitDir, isKitDir, kitEnv } from "./kit-dir.js";
+import { startProxy } from "./proxy/index.js";
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const KIT = path.resolve(CLI, "..", "kit");
@@ -67,5 +70,29 @@ describe.runIf(existsSync(path.join(CLI, "dist", "index.js")))("the CLI's build 
     const files = (JSON.parse(r.stdout) as { files: { path: string }[] }[])[0]!.files.map((f) => f.path);
     expect(files).toContain("dist/kit/wireframe.js");
     expect(files).toContain("dist/kit/wireframe.css");
+  });
+});
+
+// Drafts under the zero-config proxy (no plugin in the app): every `/__inspa/` URL is the proxy's own and it has no
+// draft page, so no draft is served there and nothing asks it for the kit. Only @inspa/vite-plugin serves drafts today
+// (`/__inspa/proto/`); @inspa/next serves none either.
+describe("the zero-config proxy and drafts (#713)", () => {
+  it("answers a draft's page itself, with a 404, and never passes it to the app", async () => {
+    let reached = 0;
+    const app = createServer((_req, res) => {
+      reached++;
+      res.end("app");
+    });
+    await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
+    const proxy = await startProxy({ target: `http://127.0.0.1:${(app.address() as AddressInfo).port}`, root: tmp });
+    try {
+      const res = await fetch(`${proxy.url}/__inspa/proto/signup`);
+      expect(res.status).toBe(404);
+      expect(await res.text()).toContain("Inspa proxy: not found.");
+      expect(reached).toBe(0);
+    } finally {
+      await proxy.close();
+      await new Promise((resolve) => app.close(resolve));
+    }
   });
 });
