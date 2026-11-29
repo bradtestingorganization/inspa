@@ -26,6 +26,10 @@ export interface StyleEditRequest {
   changes: Array<{ prop: string; value: string; token?: string; from: string }>;
   /** The text the designer typed: the step's headline, and what marks it "Direct write". */
   direct?: string;
+  /** IN-3: write into `@media <media> { .class { … } }` (the scope chip's size). */
+  media?: string;
+  /** IN-3: the themes the write is for; `["dark"]` writes the project's dark rule. Left out: the element's own rule. */
+  themes?: Array<"light" | "dark">;
   route?: string;
 }
 
