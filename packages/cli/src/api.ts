@@ -147,7 +147,7 @@ export interface VariantsApiOptions {
   startDevServer?: DevServerStarter;
   /**
    * Option metrics (#456, E15 › RN-13): measures the built app for each option's bundle size change. Default
-   * `viteBundleMeasurer()` (Vite apps; others are left unmeasured); false: never build.
+   * `appBundleMeasurer()` (Vite and Next apps; others are left unmeasured); false: never build.
    */
   measureBundle?: core.BundleMeasurer | false;
   /**
@@ -402,7 +402,7 @@ function excludeList(v: unknown): number[] {
 export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   // Dev servers for options and previews pick `next dev` or Vite per worktree (#1083).
   const opts = { ...options, startDevServer: options.startDevServer ?? frameworkDevServer() };
-  const measureBundle = options.measureBundle === false ? undefined : (options.measureBundle ?? core.viteBundleMeasurer());
+  const measureBundle = options.measureBundle === false ? undefined : (options.measureBundle ?? core.appBundleMeasurer());
   let variants: Variant[] = [];
   /** `options.measured` (#456): the set as the options route now serves it. Advice: a refused event never fails the request. */
   const publishMeasured = (reason: "made" | "retried" | "more" | "combined"): void => {
