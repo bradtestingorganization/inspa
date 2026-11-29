@@ -29,7 +29,8 @@ const listOf = (answer: unknown): RememberedWorkspace[] => {
   const found = (answer as { workspaces?: unknown } | null | undefined)?.workspaces;
   if (!Array.isArray(found)) return [];
   return (found as Array<Partial<RememberedWorkspace> | null>).filter(
-    (w): w is RememberedWorkspace => !!w && typeof w.workspace === "string" && typeof w.name === "string" && typeof w.app?.name === "string" && typeof w.app.path === "string",
+    (w): w is RememberedWorkspace =>
+      !!w && typeof w.workspace === "string" && typeof w.name === "string" && typeof w.app?.name === "string" && typeof w.app.path === "string",
   );
 };
 
