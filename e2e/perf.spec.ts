@@ -899,7 +899,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
               expect(f.skeleton, `a frame that took ${Math.round(f.loaded - f.live)} ms to load showed its skeleton (SH-6)`).toBeDefined();
               expect(f.skeleton!, "the skeleton showed before the app").toBeLessThan(f.loaded);
             }
-            out.push(f.shown);
+            out.push(Math.round(f.shown));
           } finally {
             await tab.close();
           }
