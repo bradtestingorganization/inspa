@@ -48,7 +48,9 @@ export const GuestFromSchema = z.object({
  */
 export const GUEST_COMMAND_NAMES: readonly string[] = ["runs.enqueue", "runs.approve", "runs.reject", ...directEditCommands.map((c) => c.name)];
 
-export const GuestCommandNameSchema = z.string().refine((name) => GUEST_COMMAND_NAMES.includes(name), "runs.enqueue, runs.approve, runs.reject or a direct edit command");
+export const GuestCommandNameSchema = z
+  .string()
+  .refine((name) => GUEST_COMMAND_NAMES.includes(name), "runs.enqueue, runs.approve, runs.reject or a direct edit command");
 
 export const GuestCommandSchema = z.object({
   name: GuestCommandNameSchema,

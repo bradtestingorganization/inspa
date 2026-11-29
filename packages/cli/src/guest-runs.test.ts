@@ -62,7 +62,8 @@ const envelope = (role: "editor" | "reviewer", name = "runs.enqueue", input: Rec
   from: { person: GUEST, role },
   command: { name, input, agent: "claude" },
 });
-const guest = (role: "editor" | "reviewer" = "editor", name?: string, input?: Record<string, unknown>) => post("/api/guest/command", envelope(role, name, input));
+const guest = (role: "editor" | "reviewer" = "editor", name?: string, input?: Record<string, unknown>) =>
+  post("/api/guest/command", envelope(role, name, input));
 /** The session's steps after step 0, with their credit. */
 const steps = () => {
   const s = state.current();

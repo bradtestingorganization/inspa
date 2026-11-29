@@ -184,7 +184,8 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     return ids;
   }
 
-  const list = () => [...runs.values()].map((g) => ({ id: g.id, state: g.state, person: g.author.person, prompt: String(g.envelope.command.input["prompt"] ?? ""), at: g.at }));
+  const list = () =>
+    [...runs.values()].map((g) => ({ id: g.id, state: g.state, person: g.author.person, prompt: String(g.envelope.command.input["prompt"] ?? ""), at: g.at }));
 
   /** Routes `/api/guest/*`; true when it answered. */
   function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
