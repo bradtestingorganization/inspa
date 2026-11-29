@@ -294,8 +294,10 @@ describe("RunScheduler (#13)", () => {
   it("stops runs: a queued one never starts, a running one is aborted", async () => {
     const s = scheduler();
     let aborted = false;
+    let working = false;
     const running = s.submit(
       ask("A", async (ctx) => {
+        working = true;
         await new Promise<void>((r) => ctx.signal.addEventListener("abort", () => r(), { once: true }));
         aborted = true;
       }),
@@ -306,7 +308,8 @@ describe("RunScheduler (#13)", () => {
         started = true;
       }),
     );
-    await until(() => s.get(running.id)?.state === "running", "the running run");
+    // `running` is set once its lease is taken; its work starts once the scheduler has noted where its files start.
+    await until(() => s.get(running.id)?.state === "running" && working, "the running run");
     expect(queued.stop("Not now")).toBe(true);
     expect((await queued.done).state).toBe("stopped");
     running.stop();
@@ -645,7 +648,7 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
       error: { kind: "TypeError", message: "Unexpected token (1:20)" },
       triedFix: false,
       choices: ["fix", "undo-step", "retry-from-last-good"],
-      ref: runRef(h.id),
+      ref: heldStepRef(h.id),
     });
     expect({ len: session.checkpoints.length, cur: session.cur, sha: git(top, "rev-parse", session.ref) }).toEqual(before);
     // The held step never reached the run's ref either: the ref holds its last good step.
@@ -694,7 +697,7 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
       ),
     ).done;
     expect(r.state).toBe("failed");
-    expect(r.failure?.ref).toBe(runRef(r.id));
+    expect(r.failure?.ref).toBe(heldStepRef(r.id));
     // On disk: the last good step (step 1, the run's head), not the broken one, and not the base.
     expect(onDisk("src/A.tsx")).toBe(`${git(top, "show", `${r.head}:app/src/A.tsx`)}\n`);
     expect(onDisk("src/A.tsx")).toContain('data-inspa-edit="a"');
@@ -725,6 +728,28 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
     expect(r.head).toBeUndefined();
     expect(onDisk("src/A.tsx")).toBe(component("A"));
     expect(git(top, "rev-parse", `${r.heldStep}^`)).toBe(r.base);
+    expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
+  });
+
+  it("putting a failed first step back keeps a hand edit made before the run, and a file it never touched", async () => {
+    const handEdit = component("A").replace(">A<", ">Hand<");
+    writeFileSync(join(root, "src/A.tsx"), handEdit); // not on any checkpoint
+    writeFileSync(join(root, "src/Draft.tsx"), "export const Draft = 1;\n"); // untracked
+    const s = scheduler();
+    const r = await s.submit(
+      ask(
+        "A",
+        async (ctx) => {
+          writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+          throw new Error("boom");
+        },
+        { files: ["src/A.tsx", "src/Draft.tsx"] },
+      ),
+    ).done;
+    expect(r.state).toBe("failed");
+    expect(onDisk("src/A.tsx")).toBe(handEdit);
+    expect(onDisk("src/Draft.tsx")).toBe("export const Draft = 1;\n");
+    expect(r.failure?.ref).toBe(heldStepRef(r.id));
     expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
   });
 });

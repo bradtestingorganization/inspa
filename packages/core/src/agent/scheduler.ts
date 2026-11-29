@@ -140,7 +140,7 @@ export interface RunFailure {
   triedFix: boolean;
   /** `retry-from-last-good` only when an earlier step was committed. */
   choices: RunFailureChoice[];
-  /** Where the run's committed steps are kept (`refs/inspa/runs/<id>`), when it has any. */
+  /** Where the held step is kept ({@link heldStepRef}, `refs/inspa/held-steps/<id>`), when it changed a file. Its last good step is the run's `head`. */
   ref?: string;
 }
 
@@ -250,6 +250,8 @@ interface Entry {
   /** Ended (or ending): nothing may commit or land any more. */
   over: boolean;
   steps: number;
+  /** The tree of its leased files as they were on disk when it started (on its base): what a failure before its first step puts back. */
+  start?: string;
   /** The question it waits on: its id and how to hand the answer back. */
   pending?: { questionId: string; answer: (a: string) => void; fail: (err: unknown) => void };
   resolve: (r: RunRecord) => void;
@@ -635,6 +637,14 @@ export class RunScheduler {
       const cur = s.checkpoints[s.cur];
       if (!cur) throw new Error("The session has no current checkpoint.");
       run.base = cur.sha;
+      // A hand edit not yet on a checkpoint, or an untracked file, is part of where the run starts.
+      const { top, prefix } = await repoPaths(this.root);
+      e.start = await diskTree(
+        top,
+        cur.sha,
+        run.scope.files.map((f) => prefix + f),
+      );
+      if (e.over) return;
       this.leases.renew(run.id);
       this.changed(e);
 
@@ -663,7 +673,6 @@ export class RunScheduler {
         if (e.over) return;
         // The step it was on is held back (RN-10): the session stays where it was, and so do its files. Its lease is
         // kept until they are put back, so no other run commits the broken files from disk.
-        const failure = failureOf(e, err);
         let error = errorMessage(err);
         let heldStep: string | undefined;
         try {
@@ -672,7 +681,7 @@ export class RunScheduler {
           error += ` Its files could not be put back as they were: ${errorMessage(holdErr)}`;
         }
         if (e.over) return;
-        this.end(e, "failed", { error, failure, ...(heldStep ? { heldStep } : {}) });
+        this.end(e, "failed", { error, failure: failureOf(e, err, heldStep), ...(heldStep ? { heldStep } : {}) });
         return;
       }
       if (e.over) return;
@@ -725,17 +734,20 @@ export class RunScheduler {
   private async holdBack(e: Entry): Promise<string | undefined> {
     const { run } = e;
     if (!run.base) return undefined;
-    const good = run.head ?? run.base;
+    const parent = run.head ?? run.base;
     this.leases.renew(run.id); // putting the files back must not outlast the lease
     const { top, prefix } = await repoPaths(this.root);
+    // The last good step: its head, else the files as they were on disk when it started (never just the checkpoint,
+    // which would undo a hand edit made before the run).
+    const good = run.head ? await text(top, ["rev-parse", `${run.head}^{tree}`]) : (e.start ?? (await text(top, ["rev-parse", `${run.base}^{tree}`])));
     const tree = await diskTree(
       top,
-      good,
+      parent,
       run.scope.files.map((f) => prefix + f),
     );
-    if (tree === (await text(top, ["rev-parse", `${good}^{tree}`]))) return undefined;
+    if (tree === good) return undefined;
     const message = `inspa run ${run.id}: step ${e.steps + 1} held back, it failed\n`;
-    const sha = await text(top, ["commit-tree", tree, "-p", good], { env: IDENTITY, input: message });
+    const sha = await text(top, ["commit-tree", tree, "-p", parent], { env: IDENTITY, input: message });
     await git(top, ["update-ref", heldStepRef(run.id), sha]);
     for (const f of run.scope.files) {
       const file = join(this.root, f);
@@ -864,7 +876,7 @@ function errorMessage(err: unknown): string {
 }
 
 /** The failure card of a run whose work threw: the step after its last commit, and what the designer may pick. */
-function failureOf(e: Entry, err: unknown): RunFailure {
+function failureOf(e: Entry, err: unknown, heldStep?: string): RunFailure {
   const message = errorMessage(err).trim().slice(0, 2000) || "The agent's step failed.";
   const kind = err instanceof Error && err.name && err.name !== "Error" ? err.name : undefined;
   return {
@@ -872,7 +884,7 @@ function failureOf(e: Entry, err: unknown): RunFailure {
     error: { ...(kind ? { kind } : {}), message },
     triedFix: false,
     choices: e.steps > 0 ? ["fix", "undo-step", "retry-from-last-good"] : ["fix", "undo-step"],
-    ...(e.run.head ? { ref: runRef(e.run.id) } : {}),
+    ...(heldStep ? { ref: heldStepRef(e.run.id) } : {}),
   };
 }
 
