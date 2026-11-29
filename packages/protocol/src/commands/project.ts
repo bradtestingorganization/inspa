@@ -98,7 +98,7 @@ export const putSettingsCommand = defineCommand({
   group: "project",
   method: "PUT",
   path: "/api/settings",
-  summary: "Merge fields into the agent settings and save them; `\"\"` or `null` resets one. 400 an unknown provider or a bad model id.",
+  summary: 'Merge fields into the agent settings and save them; `""` or `null` resets one. 400 an unknown provider or a bad model id.',
   request: z.object({
     provider: z.union([AgentNameSchema, reset]).optional(),
     model: z.union([ModelIdSchema, reset]).optional(),
@@ -106,6 +106,38 @@ export const putSettingsCommand = defineCommand({
     planModel: z.union([ModelIdSchema, reset]).optional(),
   }),
   response: AgentSettingsReplySchema,
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Where drafts live (#393, #431): cli `routes/drafts-location.ts`, core `draft-location.ts`
+
+/** Core `DRAFT_LOCATIONS`: `local` is this machine's choice; `project` and `side-branch` are the team's. */
+export const DraftLocationSchema = z.enum(["project", "side-branch", "local"]);
+
+const DraftsLocationReplySchema = z.object({
+  drafts: DraftLocationSchema,
+  choices: z.array(z.object({ id: DraftLocationSchema, label: z.string() })),
+});
+
+export const getDraftsLocationCommand = defineCommand({
+  name: "project.draftsLocation",
+  group: "project",
+  method: "GET",
+  path: "/api/settings/drafts-location",
+  summary: "Where drafts live on this machine, and every choice with its plain label (the Settings row).",
+  request: NoRequestSchema,
+  response: DraftsLocationReplySchema,
+});
+
+export const putDraftsLocationCommand = defineCommand({
+  name: "project.saveDraftsLocation",
+  group: "project",
+  method: "PUT",
+  path: "/api/settings/drafts-location",
+  summary:
+    "Save where drafts live and make git match. `local` is this machine's; `project` and `side-branch` rewrite the committed inspa/settings.json for the team. 400 an unknown choice.",
+  request: z.object({ drafts: DraftLocationSchema }),
+  response: DraftsLocationReplySchema,
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -121,15 +153,28 @@ const RegionSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/);
  */
 export const AgentProviderSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("anthropic") }),
-  z.object({ kind: z.literal("bedrock"), region: RegionSchema, profile: z.string().regex(/^[\w.@+-]{1,64}$/).optional() }),
+  z.object({
+    kind: z.literal("bedrock"),
+    region: RegionSchema,
+    profile: z
+      .string()
+      .regex(/^[\w.@+-]{1,64}$/)
+      .optional(),
+  }),
   z.object({ kind: z.literal("vertex"), projectId: z.string().regex(/^[a-z0-9][a-z0-9.:-]{1,62}[a-z0-9]$/), region: RegionSchema }),
   z.object({
     kind: z.literal("azure-openai"),
     /** `https://<resource>.openai.azure.com`, with no user, query or fragment. */
     endpoint: z.url({ protocol: /^https$/ }),
     deployment: z.string().regex(/^[\w.-]{1,64}$/),
-    apiVersion: z.string().regex(/^[\w.-]{1,40}$/).optional(),
-    apiKeyEnv: z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/).optional(),
+    apiVersion: z
+      .string()
+      .regex(/^[\w.-]{1,40}$/)
+      .optional(),
+    apiKeyEnv: z
+      .string()
+      .regex(/^[A-Z_][A-Z0-9_]{0,63}$/)
+      .optional(),
   }),
 ]);
 export type AgentProvider = z.infer<typeof AgentProviderSchema>;
@@ -384,8 +429,7 @@ export const getWorkspaceCommand = defineCommand({
   group: "project",
   method: "GET",
   path: "/api/workspace",
-  summary:
-    "The canvas layout. `fresh` on the first run (no file yet, the default layout); `warning` when an unreadable file was moved aside.",
+  summary: "The canvas layout. `fresh` on the first run (no file yet, the default layout); `warning` when an unreadable file was moved aside.",
   request: NoRequestSchema,
   response: z.object({ workspace: WorkspaceSchema, warning: z.string().optional(), fresh: z.literal(true).optional() }),
 });
@@ -434,6 +478,8 @@ export const appRoutesCommand = defineCommand({
 export const projectCommands = [
   getSettingsCommand,
   putSettingsCommand,
+  getDraftsLocationCommand,
+  putDraftsLocationCommand,
   getAgentProviderCommand,
   putAgentProviderCommand,
   getRulesCommand,

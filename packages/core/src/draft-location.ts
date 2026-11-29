@@ -17,9 +17,9 @@
  * leaving `local` / `side-branch` only removes inspa's own exclude line.
  *
  * Limits: `info/exclude` hides untracked files only, so drafts the session branch already tracks
- * stay tracked (nothing is `git rm --cached`, which would change the session branch). A sync only
- * adds and updates files on `inspa/workspace`; deleting a draft from the branch is left to the
- * delete-draft flow.
+ * stay tracked (nothing is `git rm --cached`, which would change the session branch). A sync adds
+ * and updates files on `inspa/workspace`, and removes only the deleted files it is handed
+ * (`removed`, from the CLI's drafts watcher, #431).
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -173,6 +173,15 @@ async function identityEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
   return env;
 }
 
+export interface SideBranchSyncOptions {
+  /**
+   * Root-relative draft files (under `inspa/drafts/`) that were deleted on disk and should leave
+   * `inspa/workspace` too. Only these are removed: a sync never drops a file it was not told about,
+   * so a fresh clone that has not restored yet still never wipes the branch.
+   */
+  removed?: readonly string[];
+}
+
 export interface SideBranchSync {
   /** The new commit on `inspa/workspace`, or undefined when nothing changed (or there was nothing to sync). */
   commit?: string;
@@ -185,28 +194,44 @@ export interface SideBranchSync {
  * branch but not on disk stays there (a fresh clone that has not restored yet never wipes it).
  * No commit when the tree is unchanged. A project outside git does nothing.
  */
-export async function syncDraftsToSideBranch(root: string, message = "inspa: update drafts"): Promise<SideBranchSync> {
+export async function syncDraftsToSideBranch(root: string, message = "inspa: update drafts", opts: SideBranchSyncOptions = {}): Promise<SideBranchSync> {
   const abs = path.resolve(root);
   const repo = await repoOf(abs);
   if (!repo) return {};
-  const parent = await gitOk(abs, ["rev-parse", "--verify", "--quiet", `${DRAFTS_SIDE_REF}^{commit}`]);
-  if (!parent && !existsSync(path.join(abs, DRAFTS_PATH))) return {};
-  const tmp = await mkdtemp(path.join(os.tmpdir(), "inspa-drafts-index-"));
-  const env: NodeJS.ProcessEnv = { ...process.env, ...(await identityEnv(abs)), GIT_INDEX_FILE: path.join(tmp, "index") };
-  try {
-    if (parent) await git(abs, ["read-tree", parent], env);
-    if (existsSync(path.join(abs, DRAFTS_PATH))) {
-      // -f: our own exclude line (and any .gitignore) would otherwise skip the drafts; --ignore-removal: additive only.
-      await git(abs, ["add", "-f", "--ignore-removal", "--", DRAFTS_PATH], env);
+  // Deletions the caller saw: only files under inspa/drafts/ that are really gone from disk.
+  const gone = (opts.removed ?? [])
+    .map((f) => f.split(path.sep).join("/").replace(/^\.\//, ""))
+    .filter((f) => f.startsWith(`${DRAFTS_PATH}/`) && !f.split("/").includes("..") && !existsSync(path.join(abs, f)));
+  const env0: NodeJS.ProcessEnv = { ...process.env, ...(await identityEnv(abs)) };
+  // Two syncs at once (the server's drafts watch and "make real", #431) race on the branch: the
+  // compare-and-swap below fails for the slower one, which then rebuilds on the new tip.
+  for (let attempt = 0; ; attempt++) {
+    const parent = await gitOk(abs, ["rev-parse", "--verify", "--quiet", `${DRAFTS_SIDE_REF}^{commit}`]);
+    if (!parent && !existsSync(path.join(abs, DRAFTS_PATH))) return {};
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "inspa-drafts-index-"));
+    const env: NodeJS.ProcessEnv = { ...env0, GIT_INDEX_FILE: path.join(tmp, "index") };
+    try {
+      if (parent) await git(abs, ["read-tree", parent], env);
+      if (existsSync(path.join(abs, DRAFTS_PATH))) {
+        // -f: our own exclude line (and any .gitignore) would otherwise skip the drafts; --ignore-removal: additive only.
+        await git(abs, ["add", "-f", "--ignore-removal", "--", DRAFTS_PATH], env);
+      }
+      if (parent && gone.length) await git(abs, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", ...gone], env);
+      const tree = (await git(abs, ["write-tree"], env)).trim();
+      if (parent && (await gitOk(abs, ["rev-parse", `${parent}^{tree}`])) === tree) return {};
+      const commit = (await git(abs, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message], env)).trim();
+      // Compare-and-swap: a concurrent sync that moved the branch makes this fail instead of losing its commit.
+      try {
+        await git(abs, ["update-ref", "-m", message, DRAFTS_SIDE_REF, commit, parent ?? ""], env);
+      } catch (e) {
+        const now = await gitOk(abs, ["rev-parse", "--verify", "--quiet", `${DRAFTS_SIDE_REF}^{commit}`]);
+        if (attempt < 4 && now !== parent) continue; // the branch moved under us: rebuild on its new tip
+        throw e;
+      }
+      return { commit };
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
     }
-    const tree = (await git(abs, ["write-tree"], env)).trim();
-    if (parent && (await gitOk(abs, ["rev-parse", `${parent}^{tree}`])) === tree) return {};
-    const commit = (await git(abs, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message], env)).trim();
-    // Compare-and-swap: a concurrent sync that moved the branch makes this fail instead of losing its commit.
-    await git(abs, ["update-ref", "-m", message, DRAFTS_SIDE_REF, commit, parent ?? ""], env);
-    return { commit };
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
   }
 }
 
