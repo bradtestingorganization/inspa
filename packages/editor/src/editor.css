@@ -172,6 +172,7 @@
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
+  justify-content: flex-start;
   text-align: left;
   flex: none;
 }
