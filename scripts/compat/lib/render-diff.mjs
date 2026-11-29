@@ -94,12 +94,25 @@ export function collectRenderDiffs(dir) {
 
 /**
  * The WebKit-only differences of a run: every screen over its tolerance, by fixture. Returns
- * `{ differences, markdown }`; `differences` is what the WebKit-only bugs count of gate test 10 takes.
+ * `{ differences, notShot, markdown }`: `differences` is what the WebKit-only bugs count of gate test
+ * 10 takes (lib/webkit-only.mjs); `notShot` the screens that could not be shot (`{ fixture, screen }`,
+ * `screen: null` when the whole fixture was not), whose age the count keeps.
  */
 export function webkitOnlyDifferences({ records, unreadable = [] }) {
   const differences = [];
   for (const r of records)
-    for (const s of r.screens) if (s.over) differences.push({ fixture: r.fixture, screen: s.screen, route: s.route, ratio: s.ratio, tolerance: r.tolerance, diff: join(r.dir, s.files?.diff ?? "").split("\\").join("/") });
+    for (const s of r.screens)
+      if (s.over)
+        differences.push({
+          fixture: r.fixture,
+          screen: s.screen,
+          route: s.route,
+          ratio: s.ratio,
+          tolerance: r.tolerance,
+          diff: join(r.dir, s.files?.diff ?? "")
+            .split("\\")
+            .join("/"),
+        });
   const lines = ["### WebKit-only differences", ""];
   if (records.length === 0) lines.push("No render-diff check ran: no Chromium/WebKit screenshots to compare.");
   else {
@@ -114,12 +127,16 @@ export function webkitOnlyDifferences({ records, unreadable = [] }) {
     ]);
     if (shotScreens === 0) lines.push(`No screen was shot in both Chromium and WebKit, so nothing was compared; ${failed.length} not shot:`);
     else {
-      lines.push(`${shotFixtures} fixture(s), ${shotScreens} screen(s) shot in Chromium and WebKit at 1280x800; a screen whose pixels differ by more than the tolerance is a WebKit-only difference.`, "");
+      lines.push(
+        `${shotFixtures} fixture(s), ${shotScreens} screen(s) shot in Chromium and WebKit at 1280x800; a screen whose pixels differ by more than the tolerance is a WebKit-only difference.`,
+        "",
+      );
       if (differences.length === 0 && failed.length === 0) lines.push("None: every screen is within its tolerance.");
       else if (differences.length === 0) lines.push(`No WebKit-only difference among the ${shotScreens} screen(s) shot; ${failed.length} not shot:`);
       else {
         lines.push("| Fixture | Screen | Differing pixels | Tolerance | Diff |", "| --- | --- | --- | --- | --- |");
-        for (const d of differences) lines.push(`| ${d.fixture} | ${d.screen} (\`${d.route}\`) | ${percent(d.ratio)} | ${percent(d.tolerance)} | \`${d.diff}\` |`);
+        for (const d of differences)
+          lines.push(`| ${d.fixture} | ${d.screen} (\`${d.route}\`) | ${percent(d.ratio)} | ${percent(d.tolerance)} | \`${d.diff}\` |`);
       }
     }
     if (failed.length) lines.push("", ...failed);
@@ -127,5 +144,9 @@ export function webkitOnlyDifferences({ records, unreadable = [] }) {
     if (within.length) lines.push("", `Within tolerance: ${within.join(", ")}.`);
   }
   if (unreadable.length) lines.push("", `Unreadable and left out: ${unreadable.join(", ")}.`);
-  return { differences, markdown: lines.join("\n") };
+  const notShot = records.flatMap((r) => [
+    ...(r.error ? [{ fixture: r.fixture, screen: null }] : []),
+    ...r.screens.filter((s) => s.error).map((s) => ({ fixture: r.fixture, screen: s.screen })),
+  ]);
+  return { differences, notShot, markdown: lines.join("\n") };
 }
