@@ -72,6 +72,11 @@ jobs:
             check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             check-${{ runner.os }}-
       - run: npm run build
+      # The draft import boundary (#515, drafts' command from #392) on every project with an inspa/ folder: a draft
+      # imports only what the app could, the app never imports a draft. After the build (it runs
+      # packages/core/dist/draft-imports-cli.js), not inside `npm run lint`, which a clean clone runs with no dist.
+      - name: draft imports
+        run: node scripts/draft-imports-all.mjs
       - run: npm run lint
       - run: npm run typecheck:built
       - run: npx vitest run
