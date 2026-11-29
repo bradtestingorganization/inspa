@@ -108,7 +108,7 @@ describe("SessionHandoffSheet", () => {
       expect(open).toHaveLength(1);
       expect(open[0]!.getAttribute("href")).toBe(compareUrl);
       expect(open[0]!.getAttribute("target")).toBe("_blank");
-      expect(screen.getByTestId("handoff-title").textContent).toContain("Branch pushed");
+      expect(screen.getByTestId("handoff-title").textContent).toContain("One click left");
       expect(screen.getByTestId("handoff-compare").textContent).toContain("Pushed inspa/billing-polish");
       expect(screen.getByTestId("manual-reason").textContent).toContain("pushed the branch with git");
       expect(screen.queryByTestId("manual-steps")).toBeNull();

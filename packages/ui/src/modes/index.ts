@@ -13,7 +13,7 @@ export { MAKE_IT_REAL_TITLE, MakeItReal } from "./MakeItReal.js";
 export type { MakeItRealProps } from "./MakeItReal.js";
 export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";
 export type { MadeRealProps } from "./MadeReal.js";
-export { leavingCopy } from "./leaving.js";
+export { LEAVING_OUTCOMES, leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
 export {
   DRAFT_FAILURE,
