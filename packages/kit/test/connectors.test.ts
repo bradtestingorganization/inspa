@@ -16,7 +16,12 @@ type RGBA = ReturnType<typeof colour>;
 /** Decisions › Themes: neutral light is the editor's default ground (E03 SH-1 draws #e6e6e4). */
 const NEUTRAL_CANVAS: RGBA = [0xe6, 0xe6, 0xe4, 1];
 const grounds = (theme: string): [string, RGBA][] =>
-  theme === light ? [["warm", colour(light, "--canvas")], ["neutral", NEUTRAL_CANVAS]] : [["canvas", colour(theme, "--canvas")]];
+  theme === light
+    ? [
+        ["warm", colour(light, "--canvas")],
+        ["neutral", NEUTRAL_CANVAS],
+      ]
+    : [["canvas", colour(theme, "--canvas")]];
 
 describe("@inspa/kit connectors and flows (#313, E05)", () => {
   it("is a public export of the kit, shipped with it", () => {
