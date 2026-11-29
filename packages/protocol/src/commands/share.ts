@@ -89,6 +89,11 @@ export const shareSnapshotPublishCommand = defineCommand({
     frames: z.array(SnapshotFrameSchema).min(1).max(40),
     /** The designer accepted the public notice now; remembered for the project. Omitted: what was accepted before. */
     publicAcknowledged: z.boolean().optional(),
+    /**
+     * Options (#633, C06): include a picture of each option of the open option set (the option shot endpoint's PNG).
+     * Omitted: included whenever a set is open; `false` leaves them out.
+     */
+    options: z.boolean().optional(),
   }),
   response: z.discriminatedUnion("ok", [
     z.object({
@@ -106,6 +111,10 @@ export const shareSnapshotPublishCommand = defineCommand({
       siteBytes: z.number().int(),
       /** Recorded fixtures left out: snapshots answer the app's requests from synthetic ones only. */
       fixturesLeftOut: z.number().int(),
+      /** Options of the open set shown as pictures (#633). */
+      options: z.number().int().optional(),
+      /** Options whose picture couldn't be taken, left out (the publish still goes ahead). */
+      optionsLeftOut: z.number().int().optional(),
       /**
        * Pages was off: the snapshot is on `inspa-pages`. `url` (the snapshot's address, top-level `url` stays null)
        * works once a repo admin follows `steps`.

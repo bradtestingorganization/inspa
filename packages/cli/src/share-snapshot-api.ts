@@ -16,7 +16,12 @@
  *   signed-in token when it belongs to the API being asked (`INSPA_GITHUB_API` in tests);
  * - data: synthetic fixtures from `inspa/fixtures/` only (core `isSyntheticFixture`); recorded ones are left out and
  *   counted, never sent;
- * - the public notice: accepted once per project and remembered in `.inspa/share.json`.
+ * - the public notice: accepted once per project and remembered in `.inspa/share.json`;
+ * - options (#633, C06): while an option set is open, each of its options is a picture in the snapshot, the PNG the
+ *   option shot endpoint takes of its own dev server (`GET /api/canvas/shot?option=<id>`, #331) at the first frame's
+ *   route and size. Only the current set can be shot. An option whose shot fails is left out and counted
+ *   (`optionsLeftOut`), never blocking the publish; `options: false` in the request leaves them all out. The pictures
+ *   are files of the snapshot, so they pass the same scan as the build.
  *
  * Pages being off doesn't block: the snapshot is published (the first one creates the `inspa-pages` branch a repo
  * admin then selects in Settings › Pages) with `url: null` and `pagesSetup`, the steps left. When the designer is
@@ -56,6 +61,8 @@ import {
   type PublishSnapshotOptions,
   type PublishSnapshotResult,
   readPagesRepoInfo,
+  type SnapshotFrame,
+  type SnapshotOptionShot,
   SnapshotBuildError,
   SnapshotRefusedError,
   snapshotUrl,
@@ -93,7 +100,54 @@ export interface ShareSnapshotApiOptions {
   token?: () => string | null;
   /** Default: core's {@link publishSnapshot}. */
   publish?: (opts: PublishSnapshotOptions) => Promise<PublishSnapshotResult>;
+  /** The open option set's options (#633), in order; empty when no set is open. Default: none. */
+  options?: () => ShareOption[];
+  /** The option shot endpoint: a PNG of option `id` at `shot`'s route and size. A throw leaves that option out. */
+  shootOption?: (id: string, shot: OptionShotSpec) => Promise<Buffer>;
   env?: Env;
+}
+
+/** An option of the open set, as the snapshot labels it. */
+export interface ShareOption {
+  id: string;
+  /** `Option A · Denser rows`. */
+  name: string;
+}
+
+/** Where and how big an option is shot: the first frame's route and size. */
+export interface OptionShotSpec {
+  route: string;
+  width: number;
+  height: number;
+}
+
+/** An option's picture size when the first frame has none, and the shot endpoint's bounds (canvas-shot-api.ts). */
+export const OPTION_SHOT_DEFAULT = { width: 1280, height: 800 } as const;
+const SHOT_MIN = 100;
+const SHOT_MAX = 4000;
+
+/** The option shots' route and size: the snapshot's first frame, inside what the shot endpoint takes. */
+export function optionShotSpec(frame: Pick<SnapshotFrame, "route" | "width" | "height">): OptionShotSpec {
+  const side = (n: number | undefined, d: number) => Math.min(SHOT_MAX, Math.max(SHOT_MIN, Math.round(n ?? d)));
+  return { route: frame.route, width: side(frame.width, OPTION_SHOT_DEFAULT.width), height: side(frame.height, OPTION_SHOT_DEFAULT.height) };
+}
+
+/** Shoot every option; the ones that fail are counted, not thrown. */
+export async function shootOptions(
+  options: readonly ShareOption[],
+  shoot: (id: string, shot: OptionShotSpec) => Promise<Buffer>,
+  shot: OptionShotSpec,
+): Promise<{ shots: SnapshotOptionShot[]; leftOut: number }> {
+  const results = await Promise.all(
+    options.map((o) =>
+      shoot(o.id, shot).then(
+        (png) => ({ ...o, png, ...shot }),
+        () => null,
+      ),
+    ),
+  );
+  const shots = results.filter((r): r is NonNullable<typeof r> => r !== null).map(({ route: _r, ...s }) => s);
+  return { shots, leftOut: results.length - shots.length };
 }
 
 function gitRemoteUrl(root: string): Promise<string | null> {
@@ -296,7 +350,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
     if (busy) return sendJson(res, 409, { ok: false, reason: "busy", error: "A snapshot is already publishing. Wait for it, then share again." });
     busy = true;
     try {
-      const { title, frames, publicAcknowledged } = parsed.data;
+      const { title, frames, publicAcknowledged, options: wantOptions } = parsed.data;
       if (publicAcknowledged === true) writePublicAcknowledged(opts.root);
       const acknowledged = publicAcknowledged ?? readPublicAcknowledged(opts.root);
       const base = { root: opts.root, remote: SNAPSHOT_REMOTE, title, frames };
@@ -307,6 +361,8 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
       if (!support.ok && !("canPublish" in support && support.canPublish))
         return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
       const fixtures = readSnapshotFixtures(opts.root);
+      const open = wantOptions === false || !opts.shootOption ? [] : (opts.options?.() ?? []);
+      const options = open.length ? await shootOptions(open, opts.shootOption!, optionShotSpec(frames[0]!)) : null;
       const result = await publish({
         ...base,
         publicAcknowledged: true,
@@ -314,9 +370,11 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         // A Next export needs the site's address before it builds; GitHub's default for this repo when unknown.
         ...(repo ? { repo } : {}),
         fixtures: fixtures.synthetic,
+        ...(options?.shots.length ? { options: options.shots } : {}),
         gitEnv: snapshotGitEnv(url, token(), env),
       });
-      sendJson(res, 200, result.ok ? { ...(await turnPagesOn(result, repo)), fixturesLeftOut: fixtures.recorded } : result);
+      const optionCounts = options ? { options: options.shots.length, optionsLeftOut: options.leftOut } : {};
+      sendJson(res, 200, result.ok ? { ...(await turnPagesOn(result, repo)), fixturesLeftOut: fixtures.recorded, ...optionCounts } : result);
     } catch (e) {
       const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
       const reason =
