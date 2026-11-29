@@ -57,7 +57,10 @@ export const ExploreRejectedSchema = z.object({
   /** The pick it lost: the name of the options run (`onboarding`). */
   pick: z.string().min(1),
   /** Its letter in that run (`A`). */
-  option: z.string().regex(/^[A-Z]$/).optional(),
+  option: z
+    .string()
+    .regex(/^[A-Z]$/)
+    .optional(),
   /** What won: the letter (`B`) or the mix (`header from A, table from B`). */
   won: z.string().min(1).optional(),
   /** The vote's reasons it lost (`too busy`). */

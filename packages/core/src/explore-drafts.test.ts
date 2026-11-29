@@ -337,7 +337,13 @@ describe("losing options kept as explore drafts (#594)", () => {
       session: s.id,
       name: "welcome",
       prompt: "Calmer welcome",
-      options: looks.map(([l, look]) => ({ letter: l, direction: look, baseCommit: base, branch: `inspa/opt-${l}`, ...(l === "c" ? { why: "weak on phone" } : {}) })),
+      options: looks.map(([l, look]) => ({
+        letter: l,
+        direction: look,
+        baseCommit: base,
+        branch: `inspa/opt-${l}`,
+        ...(l === "c" ? { why: "weak on phone" } : {}),
+      })),
       picked: "b",
       why: "3 votes to 1",
       parent: { route: "/welcome", file: "src/pages/Welcome.tsx" },
@@ -410,9 +416,9 @@ describe("losing options kept as explore drafts (#594)", () => {
     const [old] = await threeBesideWelcome();
     expect(old!.rejected).toBeUndefined();
     expect(ExploreDraftRecordSchema.parse({ ...old })).toEqual(old);
-    await expect(
-      createExploreDraft(root, s.id, { intent: { asked: "x" }, files: { "A.tsx": "x" }, rejected: { pick: "", reasons: [] } }),
-    ).rejects.toThrow(/Not a rejected option/);
+    await expect(createExploreDraft(root, s.id, { intent: { asked: "x" }, files: { "A.tsx": "x" }, rejected: { pick: "", reasons: [] } })).rejects.toThrow(
+      /Not a rejected option/,
+    );
     await expect(
       createExploreDraft(root, s.id, { intent: { asked: "x" }, files: { "A.tsx": "x" }, rejected: { pick: "p", reasons: [], votes: -1 } }),
     ).rejects.toThrow(/Not a rejected option/);

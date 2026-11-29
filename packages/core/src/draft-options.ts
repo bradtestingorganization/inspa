@@ -140,7 +140,8 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
   if (mix) {
     if (!Array.isArray(mix) || mix.length === 0) throw new Error("A mix needs at least one section");
     for (const part of mix) {
-      if (!known.has(normLetter(part.letter))) throw new Error(`The mix takes ${JSON.stringify(part.section)} from option ${JSON.stringify(part.letter)}, which is not one of the options`);
+      if (!known.has(normLetter(part.letter)))
+        throw new Error(`The mix takes ${JSON.stringify(part.section)} from option ${JSON.stringify(part.letter)}, which is not one of the options`);
       oneLine(part.section, "A mixed section");
       if (!part.section.trim()) throw new Error("A mixed section needs a name");
     }
@@ -178,7 +179,12 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
     const set = new Set(files.map((f) => f.rel));
     const body: Record<string, Buffer> = {};
     for (const { rel, data } of files) {
-      body[rel] = SOURCE_EXT.test(rel) ? Buffer.from(repointImports(data.toString("utf8"), rel, `${AS_IF_IN}/${rel}`, (spec) => sameTake(rel, spec, set)), "utf8") : data;
+      body[rel] = SOURCE_EXT.test(rel)
+        ? Buffer.from(
+            repointImports(data.toString("utf8"), rel, `${AS_IF_IN}/${rel}`, (spec) => sameTake(rel, spec, set)),
+            "utf8",
+          )
+        : data;
     }
     const reasons = (option.reasons ?? (option.why?.trim() ? [option.why] : [])).map((r) => r.trim()).filter(Boolean);
     const record = await createExploreDraft(top, session, {

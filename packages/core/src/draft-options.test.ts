@@ -135,9 +135,21 @@ describe("keepRejectedOptions", () => {
 
     const listed = await listExploreDrafts(root, SESSION);
     expect(listed.map((r) => r.id)).toEqual(["onboarding-a", "onboarding-c"]);
-    expect(listed[0]!.rejected).toEqual({ pick: "onboarding", option: "A", won: "B", reasons: ["too busy"], votes: 1, criteria: ["calm", "works on phone"], metrics: { onSystem: 0.82, contrastIssues: 2, bundleDeltaKb: 3.5, lcpDeltaMs: 40 } });
+    expect(listed[0]!.rejected).toEqual({
+      pick: "onboarding",
+      option: "A",
+      won: "B",
+      reasons: ["too busy"],
+      votes: 1,
+      criteria: ["calm", "works on phone"],
+      metrics: { onSystem: 0.82, contrastIssues: 2, bundleDeltaKb: 3.5, lcpDeltaMs: 40 },
+    });
     expect(listed[1]!.rejected).toEqual({ pick: "onboarding", option: "C", won: "B", reasons: ["weak on phone"], criteria: ["calm", "works on phone"] });
-    expect(listed[0]).toMatchObject({ parent: { route: "/welcome", file: "src/flow/Welcome.tsx" }, intent: { asked: "Make onboarding calmer" }, fidelity: "real" });
+    expect(listed[0]).toMatchObject({
+      parent: { route: "/welcome", file: "src/flow/Welcome.tsx" },
+      intent: { asked: "Make onboarding calmer" },
+      fidelity: "real",
+    });
     expect(listed[0]!.files).toEqual([...SCREENS].sort());
     expect((await rejectedOf(root, SESSION, "onboarding")).map((r) => r.id)).toEqual(["onboarding-a", "onboarding-c"]);
     expect(await rejectedOf(root, SESSION, "checkout")).toEqual([]);
@@ -172,9 +184,18 @@ describe("keepRejectedOptions", () => {
       name: "onboarding",
       prompt: "Make onboarding calmer",
       options: opts(),
-      picked: { mixed: [{ letter: "a", section: "header" }, { letter: "B", section: "table" }] },
+      picked: {
+        mixed: [
+          { letter: "a", section: "header" },
+          { letter: "B", section: "table" },
+        ],
+      },
     });
-    expect(res.takes.map((t) => [t.letter, t.verdict, t.files.length])).toEqual([["A", "picked", 0], ["B", "picked", 0], ["C", "rejected", 4]]);
+    expect(res.takes.map((t) => [t.letter, t.verdict, t.files.length])).toEqual([
+      ["A", "picked", 0],
+      ["B", "picked", 0],
+      ["C", "rejected", 4],
+    ]);
     expect(git("status", "--porcelain")).toBe("");
     const listed = await listExploreDrafts(root, SESSION);
     expect(listed.map((r) => [r.id, r.rejected?.won])).toEqual([["onboarding-c", "header from A, table from B"]]);
@@ -195,7 +216,14 @@ describe("keepRejectedOptions", () => {
     option("inspa/more-b", "preview-airy", "inspa/onboarding-b");
     option("inspa/more-c", "preview-dark", "inspa/onboarding-b");
     const more: FlowOption[] = ["a", "b", "c"].map((l) => ({ letter: l, direction: `More like B, ${l}`, baseCommit: base, branch: `inspa/more-${l}` }));
-    const res = await keepRejectedOptions(root, { session: SESSION, name: "onboarding", prompt: "Three more like B", options: more, picked: "c", why: "airy wins on phone" });
+    const res = await keepRejectedOptions(root, {
+      session: SESSION,
+      name: "onboarding",
+      prompt: "Three more like B",
+      options: more,
+      picked: "c",
+      why: "airy wins on phone",
+    });
 
     expect(res.takes.map((t) => [t.option, t.letter, t.verdict, t.explore])).toEqual([
       ["a", "D", "rejected", "onboarding-d"],
@@ -288,9 +316,15 @@ describe("keepRejectedOptions", () => {
     await expect(keepRejectedOptions(root, { ...base, session: "bad session", name: "onboarding", picked: "b" })).rejects.toThrow(/Not a session/);
     await expect(keepRejectedOptions(root, { ...base, name: "Bad Name", picked: "b" })).rejects.toThrow(/Not a draft name/);
     await expect(keepRejectedOptions(root, { ...base, name: "onboarding", picked: "d" })).rejects.toThrow(/not one of the options/);
-    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", picked: { mixed: [{ letter: "z", section: "header" }] } })).rejects.toThrow(/not one of the options/);
-    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", options: [...opts(), { ...opts()[0]! }], picked: "b" })).rejects.toThrow(/share a letter/);
-    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", options: opts().map((o) => ({ ...o, reasons: ["two\nlines"] })), picked: "b" })).rejects.toThrow(/one line/);
+    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", picked: { mixed: [{ letter: "z", section: "header" }] } })).rejects.toThrow(
+      /not one of the options/,
+    );
+    await expect(keepRejectedOptions(root, { ...base, name: "onboarding", options: [...opts(), { ...opts()[0]! }], picked: "b" })).rejects.toThrow(
+      /share a letter/,
+    );
+    await expect(
+      keepRejectedOptions(root, { ...base, name: "onboarding", options: opts().map((o) => ({ ...o, reasons: ["two\nlines"] })), picked: "b" }),
+    ).rejects.toThrow(/one line/);
     const broken = opts().map((o) => (o.letter === "c" ? { ...o, branch: "inspa/gone" } : o));
     await expect(keepRejectedOptions(root, { ...base, name: "onboarding", options: broken, picked: "b" })).rejects.toThrow(/No such branch/);
     expect(existsSync(path.join(root, "inspa"))).toBe(false);
@@ -298,7 +332,8 @@ describe("keepRejectedOptions", () => {
   });
 
   it("is public from @inspa/core", () => {
-    for (const f of ["keepRejectedOptions", "rejectedOf", "readPickIntent", "writePickIntent"]) expect(typeof (core as Record<string, unknown>)[f]).toBe("function");
+    for (const f of ["keepRejectedOptions", "rejectedOf", "readPickIntent", "writePickIntent"])
+      expect(typeof (core as Record<string, unknown>)[f]).toBe("function");
     expect((core as Record<string, unknown>).PICKED_MIX).toBe("picked mix");
   });
 });
