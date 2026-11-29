@@ -6,7 +6,7 @@
  *
  * A polite live region says when a run lands or needs you (E14 SY-2).
  */
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/menu.css";
 import "@inspa/kit/shell.css";
@@ -46,10 +46,13 @@ export function Runs({ host }: { host: RunsHost }) {
   const shown = pillShown(counts) || open;
   useRunsKeys(store, commands, you, pill);
 
-  const close = (focusPill: boolean) => {
-    store.getState().setTray(false);
-    if (focusPill) pill.current?.focus();
-  };
+  const close = useCallback(
+    (focusPill: boolean) => {
+      store.getState().setTray(false);
+      if (focusPill) pill.current?.focus();
+    },
+    [store],
+  );
 
   return (
     <div className="ed-runs" data-hidden={hidden || undefined}>
@@ -112,8 +115,12 @@ function Tray({
   const g = runGroups(runs, filter, you, now);
   const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
 
+  // Focus moves into the tray once, when it opens; the pill's clock re-renders it every second.
   useEffect(() => {
     tray.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
       if (tray.current?.contains(t) || pill.current?.contains(t)) return;

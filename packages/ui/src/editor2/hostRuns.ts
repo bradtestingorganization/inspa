@@ -128,16 +128,8 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
     },
     resume: requeue,
     retry: requeue,
-    ...(api.undo
-      ? {
-          undo: (id: string) => {
-            void api.undo!().then(
-              () => store.getState().remove(id),
-              () => undefined,
-            );
-          },
-        }
-      : {}),
+    // No `undo` yet: `/api/undo` takes back the session's last change, not this run's, so a landed card's Undo is
+    // drawn disabled until RN-10's "Undo the step" can name the step (#610, part 2).
   };
 
   // Un-pausing the queue starts the next run.
@@ -168,6 +160,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore): RunsHost {
     window.addEventListener(PROMPT_EVENT, on);
     return () => window.removeEventListener(PROMPT_EVENT, on);
   }, [controller]);
-  useEffect(() => () => controller.dispose(), [controller]);
+  // No dispose on unmount: StrictMode's double mount would leave the kept controller disposed. Its subscription is to
+  // its own store, so both go together.
   return useMemo(() => ({ store: controller.store, commands: controller.commands }), [controller]);
 }

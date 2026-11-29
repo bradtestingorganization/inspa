@@ -89,6 +89,11 @@ test("a run: pill running within 1 s, queue, tray, then landed and gone", async 
   const tray = page.getByTestId("runs-tray");
   await expect(tray).toBeVisible();
   for (const g of ["needs", "running", "queued", "ended"]) await expect(page.getByTestId(`runs-group-${g}`)).toBeVisible();
+  // Keyboard focus stays where it is while the pill's clock ticks.
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("runs-everyone")).toBeFocused();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("runs-everyone")).toBeFocused();
   await expect(page.getByTestId("runs-group-needs")).toContainText("Needs you · 0");
   await expect(page.getByTestId("runs-group-running")).toContainText("Overdue rows louder");
   const queued = page.getByTestId("runs-group-queued").getByTestId("run-card");
