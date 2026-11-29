@@ -99,6 +99,9 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     // No file chips: the step's element is named plainly ("Button"), not "Button · src/…:33".
     await expect(sheet.locator("code", { hasText: /\.tsx|src\// })).toHaveCount(0);
     await expect(sheet.locator("code", { hasText: /^Button$/ })).toHaveCount(1);
+    // #187: the step reads as a short line, not the agent's instruction, and nothing on the sheet names a file.
+    await expect(page.getByTestId("handoff-step-1")).toContainText("Padding to space-3 on Button");
+    await expect(sheet).not.toContainText(/\.tsx|\.css\b|src\//);
     await info.attach("make-it-real-sheet", { body: await page.screenshot(), contentType: "image/png" });
   });
 
