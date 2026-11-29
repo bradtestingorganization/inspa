@@ -7,7 +7,16 @@
  * adds the notes (`onPasteBack`).
  */
 import { useState } from "react";
-import { type CritDeck as Deck, type CritNoteBack, type CritShots, parseCritComments, reviewPageHtml } from "./critDeckModel.js";
+import { type CritDeck as Deck, critCommentsMarkdown, type CritNoteBack, type CritShots, parseCritComments, reviewPageHtml } from "./critDeckModel.js";
+
+/** What paste back did: how many notes it added, and the comments it could not place (they stay in the box). */
+export interface CritPasteResult {
+  added: number;
+  /** Comments with nowhere to go yet (say, their screen's page has not loaded on the canvas). */
+  skipped?: CritNoteBack[];
+  /** Why those were skipped, in a few plain words. */
+  reason?: string;
+}
 
 export interface CritDeckProps {
   deck: Deck;
@@ -15,8 +24,8 @@ export interface CritDeckProps {
   loadShots?: (deck: Deck) => Promise<CritShots>;
   /** Save the page (a download of `filename`). */
   onDownload: (html: string, filename: string) => void;
-  /** Add the pasted comments as designer notes; resolves with how many were added. */
-  onPasteBack?: (notes: CritNoteBack[]) => Promise<number>;
+  /** Add the pasted comments as designer notes; resolves with how many were added (and any it could not place). */
+  onPasteBack?: (notes: CritNoteBack[]) => Promise<number | CritPasteResult>;
   onClose: () => void;
 }
 
@@ -84,9 +93,14 @@ export function CritDeck({ deck, loadShots, onDownload, onPasteBack, onClose }: 
     }
     setBusy(true);
     try {
-      const n = await onPasteBack(notes);
-      setPasteResult(`Added ${n} note${n === 1 ? "" : "s"}${unmatched.length ? `; ${unmatched.length} comment${unmatched.length === 1 ? "" : "s"} matched no slide` : ""}.`);
-      setPasted("");
+      const r = await onPasteBack(notes);
+      const { added: n, skipped = [], reason } = typeof r === "number" ? { added: r } : r;
+      const parts = [`Added ${n} note${n === 1 ? "" : "s"}`];
+      if (unmatched.length) parts.push(`${unmatched.length} comment${unmatched.length === 1 ? "" : "s"} matched no slide`);
+      if (skipped.length) parts.push(`${skipped.length} couldn't be placed${reason ? ` (${reason})` : ""} and ${skipped.length === 1 ? "is" : "are"} still below`);
+      setPasteResult(parts.join("; ") + ".");
+      // What could not be placed stays in the box, alone, so a second Add never adds the others twice.
+      setPasted(skipped.length ? critCommentsMarkdown(deck.title, skipped.map((c) => ({ title: c.slideTitle, text: c.text }))) : "");
     } catch (e) {
       setPasteResult(`Couldn't add the notes: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
