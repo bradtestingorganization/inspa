@@ -373,6 +373,28 @@ describe("POST /api/variants/continue (#208)", () => {
     expect(session.current()!.checkpoints).toHaveLength(1);
   }, 30_000);
 
+  it("keepRejected (#258): the options that lost stay as rejected takes of a draft, and the reply lists them", async () => {
+    await start();
+    const { variants } = await create("Make the summary pop");
+    const res = await post("/api/variants/continue", { id: variants[1]!.id, keepRejected: "summary", why: "reads best" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { kept?: { dir: string; takes: { letter: string; verdict: string }[] }; keptError?: string };
+    expect(body.keptError).toBeUndefined();
+    expect(body.kept!.dir).toBe("inspa/drafts/summary");
+    expect(body.kept!.takes.map((t) => `${t.letter} ${t.verdict}`)).toEqual(["A rejected", "B picked", "C rejected"]);
+    expect(existsSync(path.join(repo, "inspa/drafts/summary/A/src/App.tsx"))).toBe(true);
+    expect(await readFile(path.join(repo, "inspa/drafts/summary/intent.md"), "utf8")).toContain("reads best");
+    expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+  }, 30_000);
+
+  it("without keepRejected a pick keeps no draft (#258)", async () => {
+    await start();
+    const { variants } = await create("Make the summary pop");
+    const body = (await (await post("/api/variants/continue", { id: variants[0]!.id })).json()) as Record<string, unknown>;
+    expect(body["kept"]).toBeUndefined();
+    expect(existsSync(path.join(repo, "inspa/drafts"))).toBe(false);
+  }, 30_000);
+
   it("records the continued option in the chain-editing history (#207), so follow-ups carry it", async () => {
     await start();
     const { variants } = await create("Make the summary pop");

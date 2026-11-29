@@ -136,5 +136,6 @@ export * from "./user-settings.js";
 export * from "./variants-branch.js";
 export * from "./variants-combine.js";
 export * from "./variants.js";
+export * from "./variants-keep.js";
 export * from "./webpack-runtime-ast.js";
 export * from "./workspace.js";

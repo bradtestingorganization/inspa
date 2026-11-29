@@ -28,6 +28,8 @@ import { slugify, variantCommitMessage } from "./naming.js";
 import { outsideScope, type VariantDirection } from "./plan.js";
 import { type CombinePick, combineInstruction } from "./variants-combine.js";
 import { assertSourceAtCommit } from "./source-resolve.js";
+import type { KeepRejectedOptionsResult } from "./draft-options.js";
+import { keepRejectedVariants } from "./variants-keep.js";
 
 export interface Variant {
   /** Stable id, e.g. `blue-header-a`. */
@@ -632,7 +634,8 @@ export interface ContinueOptions {
   /** The option to continue with. */
   variant: Variant;
   /** Every live variant of the set (all are cleaned up on success, including the picked one). */
-  variants: (Pick<Variant, "id" | "branch" | "worktree"> & Partial<Pick<Variant, "letter" | "url" | "summary" | "headline" | "direction" | "usage">>)[];
+  variants: (Pick<Variant, "id" | "branch" | "worktree"> &
+    Partial<Pick<Variant, "letter" | "url" | "summary" | "headline" | "direction" | "usage" | "baseCommit" | "combinedFrom">>)[];
   /** The prompt that made the options. */
   prompt: string;
   /** Source location / component the options targeted. */
@@ -655,6 +658,13 @@ export interface ContinueOptions {
   onStepShots?: (after: Promise<unknown>, step: number) => void;
   /** #141: the vote that picked this option, when the Cloud vote attached one; kept on the step. */
   vote?: CheckpointInput["vote"];
+  /**
+   * Flow-level options (#258, P1-2): keep the options that lost as takes of the draft
+   * `inspa/drafts/<name>/`, marked rejected in its intent.md (`keepRejectedOptions`), before their
+   * branches are removed. A combined option keeps every option none of whose sections it used.
+   * Best effort: the pick has already happened, so a failure is handed to `done`, never thrown.
+   */
+  keepRejected?: { name: string; why?: string; done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void };
 }
 
 /** `Option B (Bold)`. */
@@ -719,6 +729,17 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
   if (stepRun) {
     const after = stepRun.after(cp.sha);
     opts.onStepShots?.(after, session.cur);
+  }
+  if (opts.keepRejected) {
+    const { name, why, done } = opts.keepRejected;
+    let kept: KeepRejectedOptionsResult | undefined;
+    let error: unknown;
+    try {
+      kept = await keepRejectedVariants(session.root, variant, opts.variants, { name, prompt: opts.prompt, ...(why ? { why } : {}) });
+    } catch (e) {
+      error = e;
+    }
+    done?.(kept, ...(error === undefined ? [] : [error]));
   }
   await cleanupVariants({ root: session.root, variants: opts.variants });
   return cp;
