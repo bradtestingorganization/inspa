@@ -206,6 +206,8 @@
   stroke: currentColor;
   stroke-width: 1.6;
 }
+/* Its outgoing label sits after the glyph (6 px padding, 11 px glyph, 4 px gap), never over it. */
+.k-selchip--lock > .k-label-out { left: 21px; }
 
 /* OV-12: sketch marks in note orange, 2 px strokes whatever the scale; the word in the serif italic. */
 .k-sketch { color: var(--note); overflow: visible; }

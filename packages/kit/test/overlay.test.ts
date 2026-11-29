@@ -92,7 +92,7 @@ describe("@inspa/kit overlay marks (#519)", () => {
   it("strokes are --k-px multiples: no bare pixel length on a mark", () => {
     // Sizes that are not strokes: the chip's padding and gap (canvas.css's 6 px, E06's 4 px), the caret's line height, the lock glyph and the
     // handwritten word are screen-size type, set like canvas.css's chips.
-    const typeSized = new Set([".k-selchip > .k-label-out", ".k-selchip--lock", ".k-caret", ".k-selchip--lock > svg", ".k-sketch-word"]);
+    const typeSized = new Set([".k-selchip > .k-label-out", ".k-selchip--lock > .k-label-out", ".k-selchip--lock", ".k-caret", ".k-selchip--lock > svg", ".k-sketch-word"]);
     for (const [sel, body] of top) {
       if (typeSized.has(sel)) continue;
       // The one --k-px definition (1px / --k-zoom) is the device pixel itself.
@@ -202,6 +202,9 @@ describe("@inspa/kit overlay marks (#519)", () => {
     const glyph = rule(".k-selchip--lock > svg");
     expect([decl(glyph, "width"), decl(glyph, "height")]).toEqual(["11px", "11px"]);
     expect(decl(glyph, "stroke")).toBe("currentColor");
+    // The crossfading label starts after the glyph: padding 6 + glyph 11 + gap 4.
+    expect(decl(rule(".k-selchip--lock > .k-label-out"), "left")).toBe("21px");
+    expect(decl(rule(".k-selchip--lock"), "gap")).toBe("4px");
   });
 
   it("OV-12: --note strokes 2 px at any scale, the word in the serif italic, faded to 40% outside Sketch", () => {
