@@ -42,7 +42,6 @@ import { useView } from "../stores/viewStore.js";
 /** Canvas modes: Select (click selects), Design (handles, #190), Interact (the app's own clicks). */
 export type CanvasMode = "edit" | "design" | "off";
 
-
 /** A popover's edit that landed as a step (swap, replace image/text, selection colours). */
 export interface LandedEdit {
   message: string;
@@ -270,7 +269,16 @@ export function CanvasArea(p: CanvasAreaProps) {
 
   // Ink v8 (the canvas prototype): one row of tools, the same in focus and on the overview: Select, Frame, Note,
   // Pen, Insert, Interact, Comment. Design handles, the eyedropper and locks stay on their keys (D, I, L).
-  const tool = (key: string, icon: Parameters<typeof Icon>[0]["name"], label: string, title: string, pressed: boolean, onClick: (() => void) | undefined, testId: string, disabled = false) =>
+  const tool = (
+    key: string,
+    icon: Parameters<typeof Icon>[0]["name"],
+    label: string,
+    title: string,
+    pressed: boolean,
+    onClick: (() => void) | undefined,
+    testId: string,
+    disabled = false,
+  ) =>
     onClick ? (
       <button type="button" className="ip-toggle" data-testid={testId} aria-pressed={pressed} title={title} onClick={onClick} disabled={disabled} key={key}>
         <Icon name={icon} />
@@ -279,14 +287,45 @@ export function CanvasArea(p: CanvasAreaProps) {
     ) : null;
   const modeButtons = (
     <>
-      {tool("select", "select", "Select", "Select: click an element to change it (V)", p.mode === "edit" && !p.draw.on && !p.noteTool && !p.eyedropper, () => p.onMode("edit"), "tool-select", !appUrl)}
+      {tool(
+        "select",
+        "select",
+        "Select",
+        "Select: click an element to change it (V)",
+        p.mode === "edit" && !p.draw.on && !p.noteTool && !p.eyedropper,
+        () => p.onMode("edit"),
+        "tool-select",
+        !appUrl,
+      )}
       {tool("frame", "section", "Frame", "Frame: draw a new screen on the canvas, then Build it (F)", false, p.onFrameTool, "tool-frame")}
       {tool("sticky", "sticky", "Sticky note", "Sticky note for the team", false, p.onStickyTool, "tool-sticky")}
-      {tool("pen", "draw", "Draw", "Pen: sketch boxes, arrows and notes over the page; they go with your next prompt (P)", p.draw.on, p.draw.toggle, "draw-tool", !p.canDraw)}
+      {tool(
+        "pen",
+        "draw",
+        "Draw",
+        "Pen: sketch boxes, arrows and notes over the page; they go with your next prompt (P)",
+        p.draw.on,
+        p.draw.toggle,
+        "draw-tool",
+        !p.canDraw,
+      )}
       {tool("insert", "plus", "Insert a component", "Insert a component from your kit, written as code", false, p.onInsertTool, "tool-insert")}
-      {tool("interact", "play", "Interact", "Interact: use your app normally (Alt/Option-click still selects)", p.mode === "off", () => p.onMode("off"), "tool-interact", !appUrl)}
+      {tool(
+        "interact",
+        "play",
+        "Interact",
+        "Interact: use your app normally (Alt/Option-click still selects)",
+        p.mode === "off",
+        () => p.onMode("off"),
+        "tool-interact",
+        !appUrl,
+      )}
       {p.notesApi && tool("comment", "comment", "Comment", "Comment: pin a note to an element (N)", p.noteTool, p.onNoteTool, "note-tool", !p.noteToolOn)}
-      {p.eyedropper && <span className="ip-sr-only" data-testid="eyedropper-tool" aria-pressed="true">Eyedropper on</span>}
+      {p.eyedropper && (
+        <span className="ip-sr-only" data-testid="eyedropper-tool" aria-pressed="true">
+          Eyedropper on
+        </span>
+      )}
     </>
   );
 
@@ -344,59 +383,58 @@ export function CanvasArea(p: CanvasAreaProps) {
     </button>
   ) : null;
 
-  const fullToggle = p.onFull && p.host ? (
-    <button
-      type="button"
-      className="ip-hbtn ip-full-toggle"
-      data-testid="full-screen"
-      aria-pressed={!!p.full}
-      aria-label="Full screen"
-      title="Full screen (F)"
-      onClick={() => p.onFull?.(!p.full)}
-    >
-      <Icon name={p.full ? "minimize" : "maximize"} />
-    </button>
-  ) : null;
+  const fullToggle =
+    p.onFull && p.host ? (
+      <button
+        type="button"
+        className="ip-hbtn ip-full-toggle"
+        data-testid="full-screen"
+        aria-pressed={!!p.full}
+        aria-label="Full screen"
+        title="Full screen (F)"
+        onClick={() => p.onFull?.(!p.full)}
+      >
+        <Icon name={p.full ? "minimize" : "maximize"} />
+      </button>
+    ) : null;
 
   // The layers laid over the app's frame: in the editor's own frame box, or (focused on the canvas) in the screen's.
   const layerStyle = p.host ? { width: `${p.host.w}px`, height: `${p.host.h}px` } : frameLayout(viewport, zoom).frame;
   const frameLayers = (
     <>
-                {/* A change landed on this screen (a blue wash), or Undo or Redo moved it (a neutral one). */}
-                {p.land ? <LandWash key={p.land.key} kind={p.land.kind} /> : null}
-                {compareMain.kind === "ready" && compareView === "overlay" ? (
-                  <MainFrame
-                    url={compareMain.url}
-                    route={p.route}
-                    sessionWindow={p.sessionWindow}
-                    sessionOrigin={appOrigin}
-                    frameStyle={layerStyle}
-                    overlay
-                    opacity={p.compareOpacity}
-                    difference={p.compareDiff}
-                  />
-                ) : null}
-                {mockOverlay.mock ? (
-                  <MockLayer mock={mockOverlay.mock} frameStyle={layerStyle} sessionWindow={p.sessionWindow} sessionOrigin={appOrigin} />
-                ) : null}
-                {p.peekLayer}
-                {p.elementBar}
-                {p.canDraw && (p.draw.on || p.draw.marks.length > 0) ? (
-                  <DrawLayer
-                    frameStyle={layerStyle}
-                    marks={p.draw.marks}
-                    active={p.draw.on}
-                    tool={p.draw.tool}
-                    onTool={p.draw.setTool}
-                    onAdd={p.draw.add}
-                    onUndo={p.draw.undo}
-                    onRedo={p.draw.redo}
-                    onClear={p.draw.clear}
-                    onDone={() => p.draw.setOn(false)}
-                    canUndo={p.draw.canUndo}
-                    canRedo={p.draw.canRedo}
-                  />
-                ) : null}
+      {/* A change landed on this screen (a blue wash), or Undo or Redo moved it (a neutral one). */}
+      {p.land ? <LandWash key={p.land.key} kind={p.land.kind} /> : null}
+      {compareMain.kind === "ready" && compareView === "overlay" ? (
+        <MainFrame
+          url={compareMain.url}
+          route={p.route}
+          sessionWindow={p.sessionWindow}
+          sessionOrigin={appOrigin}
+          frameStyle={layerStyle}
+          overlay
+          opacity={p.compareOpacity}
+          difference={p.compareDiff}
+        />
+      ) : null}
+      {mockOverlay.mock ? <MockLayer mock={mockOverlay.mock} frameStyle={layerStyle} sessionWindow={p.sessionWindow} sessionOrigin={appOrigin} /> : null}
+      {p.peekLayer}
+      {p.elementBar}
+      {p.canDraw && (p.draw.on || p.draw.marks.length > 0) ? (
+        <DrawLayer
+          frameStyle={layerStyle}
+          marks={p.draw.marks}
+          active={p.draw.on}
+          tool={p.draw.tool}
+          onTool={p.draw.setTool}
+          onAdd={p.draw.add}
+          onUndo={p.draw.undo}
+          onRedo={p.draw.redo}
+          onClear={p.draw.clear}
+          onDone={() => p.draw.setOn(false)}
+          canUndo={p.draw.canUndo}
+          canRedo={p.draw.canRedo}
+        />
+      ) : null}
     </>
   );
 
@@ -409,11 +447,7 @@ export function CanvasArea(p: CanvasAreaProps) {
             {viewSwitch}
           </div>
           {board.kind === "pending" ? (
-            <BoardPending
-              branches={board.branches}
-              originalUrl={p.originalUrl}
-              {...(board.names ? { names: board.names } : {})}
-            />
+            <BoardPending branches={board.branches} originalUrl={p.originalUrl} {...(board.names ? { names: board.names } : {})} />
           ) : board.kind === "plan" ? (
             <PlanEditor
               directions={board.directions}
@@ -447,27 +481,36 @@ export function CanvasArea(p: CanvasAreaProps) {
           {...(p.route && !p.componentView ? { name: p.route } : {})}
           frameStart={
             <>
-            {p.dataStates && !p.componentView ? (
-              <Menu
-                label="Data state"
-                testId="data-menu"
-                closeOnSelect
-                value={p.dataState ? <span data-testid="data-state-chip"><span className="ip-sr-only">Data: </span>{dataStateLabel(p.dataState)}</span> : "Live data"}
-                {...(p.dataState ? { title: `The canvas shows ?${p.dataStates.query}=${p.dataState}` } : {})}
-              >
-                <span className="ip-seg" role="group" aria-label="Data state">
-                  <button type="button" className="ip-toggle" aria-pressed={!p.dataState} aria-label="Back to live data" onClick={() => p.onDataState(null)}>
-                    Live data
-                  </button>
-                  {p.dataStates.values.map((v) => (
-                    <button key={v} type="button" className="ip-toggle" aria-pressed={p.dataState === v} onClick={() => p.onDataState(v)}>
-                      {dataStateLabel(v)}
+              {p.dataStates && !p.componentView ? (
+                <Menu
+                  label="Data state"
+                  testId="data-menu"
+                  closeOnSelect
+                  value={
+                    p.dataState ? (
+                      <span data-testid="data-state-chip">
+                        <span className="ip-sr-only">Data: </span>
+                        {dataStateLabel(p.dataState)}
+                      </span>
+                    ) : (
+                      "Live data"
+                    )
+                  }
+                  {...(p.dataState ? { title: `The canvas shows ?${p.dataStates.query}=${p.dataState}` } : {})}
+                >
+                  <span className="ip-seg" role="group" aria-label="Data state">
+                    <button type="button" className="ip-toggle" aria-pressed={!p.dataState} aria-label="Back to live data" onClick={() => p.onDataState(null)}>
+                      Live data
                     </button>
-                  ))}
-                </span>
-              </Menu>
-            ) : null}
-            {p.frameTickets}
+                    {p.dataStates.values.map((v) => (
+                      <button key={v} type="button" className="ip-toggle" aria-pressed={p.dataState === v} onClick={() => p.onDataState(v)}>
+                        {dataStateLabel(v)}
+                      </button>
+                    ))}
+                  </span>
+                </Menu>
+              ) : null}
+              {p.frameTickets}
             </>
           }
           {...(check.view
@@ -588,7 +631,11 @@ export function CanvasArea(p: CanvasAreaProps) {
           <div className="ip-audit-anchor">
             <ExportImage
               key={p.exportOpen}
-              selection={selection ? { src: selection.src, tag: selection.tag, component: selection.component, ...(selection.usage ? { usage: selection.usage } : {}) } : null}
+              selection={
+                selection
+                  ? { src: selection.src, tag: selection.tag, component: selection.component, ...(selection.usage ? { usage: selection.usage } : {}) }
+                  : null
+              }
               exportImage={api.exportImage}
               route={p.routeField}
               viewport={() => (p.iframeRef.current ? { width: p.iframeRef.current.clientWidth, height: p.iframeRef.current.clientHeight } : null)}
@@ -756,8 +803,7 @@ export function CanvasArea(p: CanvasAreaProps) {
             <div className="ip-empty" role="alert">
               <p>No app to show.</p>
               <p>
-                Run <code>npx inspa</code> in your app, or open this page with{" "}
-                <code>?app=http://localhost:5173</code>.
+                Run <code>npx inspa</code> in your app, or open this page with <code>?app=http://localhost:5173</code>.
               </p>
             </div>
           ) : (
