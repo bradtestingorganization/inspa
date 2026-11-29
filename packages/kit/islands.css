@@ -12,6 +12,12 @@
  *   .e-thumb .e-search .e-pills .e-pill   a row's screen thumbnail, the panel search field, state filter pills
  *   .e-scrim        the scrim behind a sheet; .e-sheet the one modal surface (hand-off, connections, settings)
  *   .e-sheet-h      the sheet's header with its h2
+ *   .e-sheet--md .e-sheet--lg .e-sheet--full    the v2 sheet in its three sizes (E12 SF-1, #462), one anatomy:
+ *                   medium is 720 wide, centred, up to 80% of the window tall (Connections, Settings, Share in full);
+ *                   large stands 48 px from every edge (Hand off, Compare across a flow); full is the whole window
+ *                   (Home: the islands stay, drawn above it; the canvas hides). In a sized sheet the header is 56 px
+ *                   (.t holds the h2 and .sub, a one-line muted subtitle; Close goes after it), .e-sheet-b the body that
+ *                   scrolls, .e-sheet-f an optional footer with the primary action on the right.
  *
  * State, set by script (Base UI sets the last two itself on Dialog's Backdrop and Popup):
  *   [data-hidden]          Tab hid the islands: they slide 8 px toward their edge and fade, and take no input
@@ -150,6 +156,16 @@
 }
 .e-sheet-h { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .e-sheet-h h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; flex: 1; }
+
+/* Sheet sizes (E12 SF-1): one anatomy in three sizes. Centred without a transform, which the rise owns. */
+.e-sheet--md { inset: 0; width: 720px; max-width: calc(100% - 96px); height: fit-content; max-height: 80%; margin: auto; }
+.e-sheet--lg { inset: 48px; }
+.e-sheet--full { inset: 0; border-radius: 0; box-shadow: none; }
+:is(.e-sheet--md, .e-sheet--lg, .e-sheet--full) > .e-sheet-h { box-sizing: border-box; flex: none; height: 56px; padding: 0 12px 0 20px; }
+.e-sheet-h .t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.e-sheet-h .sub { color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.e-sheet-b { flex: 1 1 auto; min-height: 0; padding: 16px 20px; overflow: auto; }
+.e-sheet-f { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
 
 /* Hidden (Tab), mounting and unmounting: the pose each surface slides from and back to. Hidden islands take no input. */
 :is(.e-isl, .e-panel, .e-sheet):is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; transform: var(--e-from); }
