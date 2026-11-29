@@ -14,7 +14,9 @@ import { useMemo } from "react";
 
 /** The live page of frame `id` in `root`, if it has one now. */
 export function frameIframe(root: ParentNode, id: string): HTMLIFrameElement | null {
-  return root.querySelector<HTMLIFrameElement>(`[data-frame="${CSS.escape(id)}"] iframe`);
+  // Matched by value, not a selector built from the id, so no id ever needs escaping.
+  for (const el of root.querySelectorAll<HTMLElement>("[data-frame]")) if (el.dataset.frame === id) return el.querySelector("iframe");
+  return null;
 }
 
 /** Load frame `id`'s page again in its own iframe; false when it has none. */

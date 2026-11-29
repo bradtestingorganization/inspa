@@ -76,17 +76,7 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
   );
 }
 
-function FrameMenu({
-  frame,
-  at,
-  onClose,
-  host,
-}: {
-  frame: Frame;
-  at: { x: number; y: number };
-  onClose: (refocus: boolean) => void;
-  host: HTMLElement;
-}) {
+function FrameMenu({ frame, at, onClose, host }: { frame: Frame; at: { x: number; y: number }; onClose: (refocus: boolean) => void; host: HTMLElement }) {
   const commands = useFrameCommands();
   const facts = useFrameFacts(frame.id);
   const simple = useView((s) => s.depth === "simple");
