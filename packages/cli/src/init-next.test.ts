@@ -171,8 +171,10 @@ describe("inspa init in a Next app", () => {
     // From this repo's checkout the package is not on npm yet (#34). Next 16 runs Turbopack, which cannot
     // load a linked folder, so the checkout is packed and the tarballs installed (#1618).
     const nextDir = realpathSync(fileURLToPath(new URL("../../next", import.meta.url)));
-    expect(out).toContain(`npm pack ${realpathSync(fileURLToPath(new URL("../../vite-plugin", import.meta.url)))} ${nextDir}`);
-    expect(out).toContain(`npm install -D ./inspa-vite-plugin-${V}.tgz ./inspa-next-${V}.tgz`);
+    // Packed with every @inspa package it depends on, none of which is on a registry yet (#673).
+    const packed = ["protocol", "overlay", "vite-plugin"].map((f) => realpathSync(fileURLToPath(new URL(`../../${f}`, import.meta.url))));
+    expect(out).toContain(`npm pack ${[...packed, nextDir].join(" ")}`);
+    expect(out).toContain(`npm install -D ./inspa-protocol-${V}.tgz ./inspa-overlay-${V}.tgz ./inspa-vite-plugin-${V}.tgz ./inspa-next-${V}.tgz`);
     expect(out).not.toContain(`npm install -D ${nextDir}`);
 
     let again = "";
