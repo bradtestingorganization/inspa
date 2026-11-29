@@ -117,21 +117,21 @@ describe("@inspa/kit sheets (#636)", () => {
   });
 
   it("History (SF-10): steps of 34 px and up, an 18 px avatar, 10.5 px tabular time; hover, selected and You are here", () => {
-    const s = rule(".v-step");
+    const s = rule(".v-hstep");
     expect(decl(s, "min-height")).toBe("34px");
     expect(decl(s, "padding")).toBe("7px 8px");
     expect(decl(s, "align-items")).toBe("flex-start");
     expect(decl(s, "border-radius")).toBe("6px");
-    const av = rule(".v-step .v-av");
+    const av = rule(".v-hstep .v-av");
     expect(decl(av, "width")).toBe("18px");
     expect(decl(av, "height")).toBe("18px");
-    const w = rule(".v-step .when");
+    const w = rule(".v-hstep .when");
     expect(decl(w, "margin-left")).toBe("auto");
     expect(decl(w, "font")).toBe("var(--fw-regular) 10.5px / 16px var(--mono)");
     expect(decl(w, "font-variant-numeric")).toBe("tabular-nums");
-    expect(decl(rule(".v-step .d .m"), "font-family")).toBe("var(--mono)");
-    expect(decl(rule(".v-step:hover"), "background")).toBe("var(--fill-hover)");
-    const on = rule('.v-step:is([aria-selected="true"], .v-step--on)');
+    expect(decl(rule(".v-hstep .d .m"), "font-family")).toBe("var(--mono)");
+    expect(decl(rule(".v-hstep:hover"), "background")).toBe("var(--fill-hover)");
+    const on = rule('.v-hstep:is([aria-selected="true"], .v-hstep--on)');
     expect(decl(on, "background")).toBe("var(--sel-soft)");
     expect(decl(on, "box-shadow")).toBe("inset 0 0 0 1px var(--sel)");
     const here = rule(".v-here");
@@ -139,9 +139,9 @@ describe("@inspa/kit sheets (#636)", () => {
     expect(decl(here, "font")).toBe("var(--fw-semibold) var(--fs-label) / 16px var(--sans)");
     expect(decl(rule(".v-here::after"), "height")).toBe("1.5px");
     expect(decl(rule(".v-here::after"), "background")).toBe("var(--sel)");
-    const f = rule(".v-hist-f");
+    const f = rule(".v-history-f");
     expect(decl(f, "border-top")).toBe("1px solid var(--line)");
-    expect(decl(f, "gap")).toBe("6px");
+    expect(decl(f, "gap")).toBe("4px");
   });
 
   it("text reads at 4.5:1 in light, the dark block, .e-dark and Neutral light", () => {

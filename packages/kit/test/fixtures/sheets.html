@@ -1,0 +1,170 @@
+<!doctype html>
+<!-- The kit's Settings sheet (C10, SF-1 Medium) and History panel (SF-10) bodies (#636), on @inspa/kit/sheets.css and
+     the parts it builds on. Open it from disk; ?dark adds .e-dark; ?s=<section> opens that section; the nav switches.
+     A polish fixture, not product code: the editor (#585, #586) owns what clicking does. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit sheets fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../tokens-neutral.css">
+<link rel="stylesheet" href="../../menu.css">
+<link rel="stylesheet" href="../../rail.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../inspector.css">
+<link rel="stylesheet" href="../../surfaces.css">
+<link rel="stylesheet" href="../../islands.css">
+<link rel="stylesheet" href="../../sheets.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .stage { position: relative; width: 1200px; height: 760px; overflow: hidden; }
+  .stage > .e-sheet { left: 24px; right: auto; }
+  .hist { position: absolute; right: 24px; top: 24px; bottom: 24px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .hist .v-insp { flex: 1; }
+  [hidden] { display: none !important; }
+</style>
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");</script>
+</head>
+<body>
+<div class="stage">
+  <div class="e-scrim"></div>
+  <section class="e-sheet e-sheet--md" id="sheet" role="dialog" aria-modal="true" aria-labelledby="set-t" style="height: 640px">
+    <div class="e-sheet-h"><span class="t"><h2 id="set-t">Settings</h2><span class="sub">Agents drive inspa; inspa pulls from your tools. Keys stay on this computer.</span></span>
+      <button class="v-sb g" type="button" aria-label="Close settings">Esc</button></div>
+    <div class="v-set">
+      <nav class="v-set-nav" aria-label="Settings sections" id="nav">
+        <button class="v-li" type="button" data-s="general"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2"/></svg>General</button>
+        <button class="v-li" type="button" data-s="appearance"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 010 11z" fill="currentColor"/></svg>Appearance</button>
+        <button class="v-li" type="button" data-s="agents"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z"/></svg>Agents</button>
+        <button class="v-li" type="button" data-s="connections"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5 7.5L3.5 9a2.1 2.1 0 003 3L8 10.5M11 8.5L12.5 7a2.1 2.1 0 00-3-3L8 5.5"/></svg>Connections</button>
+        <button class="v-li" type="button" data-s="shortcuts"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M5 9.5h6"/></svg>Shortcuts</button>
+        <button class="v-li" type="button" data-s="account"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="6" r="2.5"/><path d="M3 13.5c.8-2.2 2.7-3.5 5-3.5s4.2 1.3 5 3.5"/></svg>Account</button>
+      </nav>
+
+      <div class="v-set-body" data-s="general">
+        <section class="v-set-sec"><h3>General<span class="n">For you, on this computer</span></h3>
+          <div class="v-set-list">
+            <div class="v-set-row v-set-row--2"><span class="tx"><b>I ship code</b><span>Shows code words, Open pull request, Push and the terminal</span></span><button class="v-sb" type="button" role="switch" aria-checked="false">Off</button></div>
+            <div class="v-set-row"><span class="tx"><b>Open on start</b><span>The last design you had open</span></span><button class="v-sb" type="button">Change</button></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="v-set-body" data-s="appearance">
+        <section class="v-set-sec"><h3>Theme<span class="n">The editor's chrome. Your app keeps its own colours</span></h3>
+          <div class="v-set-list">
+            <div class="v-set-themes" role="radiogroup" aria-label="Theme">
+              <button class="v-set-theme" type="button" role="radio" aria-checked="true"><span class="v-set-sw v-set-sw--sys"><span class="v-set-sw e-neutral"></span><span class="v-set-sw e-dark"></span></span>System</button>
+              <button class="v-set-theme" type="button" role="radio" aria-checked="false"><span class="v-set-sw e-neutral"></span>Light</button>
+              <button class="v-set-theme" type="button" role="radio" aria-checked="false"><span class="v-set-sw e-dark"></span>Dark</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="v-set-body" data-s="agents">
+        <section class="v-set-sec"><h3>Agents<span class="n">They drive inspa and run your prompts</span></h3>
+          <div class="v-set-list">
+            <div class="v-set-row"><span class="v-set-mono">CC</span><span class="tx"><b>Claude Code</b><span>Over MCP · runs your prompts by default</span></span><span class="v-set-tag">Default</span><span class="v-set-ok">Connected</span></div>
+            <div class="v-set-row"><span class="v-set-mono">Cx</span><span class="tx"><b>Codex</b><span>Over MCP · pick it per prompt</span></span><span class="v-set-ok">Connected</span></div>
+            <div class="v-set-row"><span class="v-set-mono">Cu</span><span class="tx"><b>Cursor</b><span>Not found on this computer</span></span><button class="v-sb" type="button">Connect</button></div>
+            <div class="v-set-row v-set-row--2"><span class="v-set-mono">AI</span><span class="tx"><b>No CLI? Sign in to Claude</b><span>Or Bedrock, Vertex, Azure under your company's contract</span></span><button class="v-sb" type="button">Sign in</button></div>
+            <div class="v-set-row"><span class="v-set-mono">$</span><span class="tx"><b>Daily cost cap</b><span>Per agent</span></span><span class="v-set-spend">$1.12 today</span><label class="v-f"><span class="tk">$5.00</span><span class="u">/ day</span></label></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="v-set-body" data-s="connections">
+        <section class="v-set-sec"><h3>inspa as an MCP server<span class="n">For agents outside inspa</span></h3>
+          <div class="v-set-list">
+            <div class="v-set-row"><span class="v-set-mono">i</span><span class="tx"><b>Running</b><span class="v-set-mcp">stdio · inspa mcp · tools from @inspa/protocol</span></span><span class="v-set-ok">Running</span></div>
+            <div class="v-set-row v-set-cmd" id="cmd"><span class="v-f"><span class="tk">claude mcp add inspa -- inspa mcp</span></span><button class="v-sb" type="button" id="copy">Copy</button></div>
+          </div>
+        </section>
+        <section class="v-set-sec"><h3>Bring work in, one way<span class="n">In only. Nothing goes back out or syncs</span></h3>
+          <div class="v-set-list">
+            <div class="v-set-row v-set-row--2"><span class="v-set-mono">F</span><span class="tx"><b>Figma</b><span>Frames in as explore drafts, variables in as token proposals</span></span><button class="v-sb" type="button">Connect</button></div>
+            <div class="v-set-row"><span class="v-set-mono">P</span><span class="tx"><b>Paper</b><span>Frames in as references</span></span><button class="v-sb" type="button">Connect</button></div>
+          </div>
+        </section>
+        <section class="v-set-sec"><h3>Builders, assets and data</h3>
+          <div class="v-set-list">
+            <div class="v-set-row v-set-row--2"><span class="v-set-mono">v0</span><span class="tx"><b>v0, Lovable, Bolt, Replit, Figma Make</b><span>Import an app into a real project</span></span><button class="v-sb" type="button">Import</button></div>
+            <div class="v-set-row"><span class="v-set-mono">S</span><span class="tx"><b>Storybook</b><span>Stories become frames</span></span><button class="v-sb" type="button">Connect</button></div>
+            <div class="v-set-row"><span class="v-set-mono">+</span><span class="tx"><b>Any MCP server</b><span>Your APIs, your data, your tools</span></span><button class="v-sb" type="button">Add server</button></div>
+          </div>
+        </section>
+        <section class="v-set-sec"><h3>Extensions<span class="n">3 in this project · From inspa/extensions/</span></h3>
+          <div class="v-set-list">
+            <div class="v-set-row v-set-row--2"><span class="v-set-mono">ex</span><span class="tx"><b>inspa/extensions/</b><span>Critics, checks, house rules, reviewed like code</span></span><button class="v-sb" type="button">Open folder</button></div>
+            <div class="v-set-row v-set-kinds"><span class="v-set-kind">copy-voice · critic</span><span class="v-set-kind">no-raw-hex · check</span><span class="v-set-kind">chart-tokens · house rule</span></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="v-set-body" data-s="shortcuts">
+        <section class="v-set-sec"><h3>Shortcuts<span class="n">Every menu item shows its key too</span></h3>
+          <div class="v-set-list v-set-keys">
+            <span class="v-gh">Canvas</span>
+            <div class="v-set-row"><span>Fit all</span><span class="k"><kbd>⇧</kbd><kbd>1</kbd></span></div>
+            <div class="v-set-row"><span>Interact</span><span class="k"><kbd>I</kbd></span></div>
+            <div class="v-set-row"><span>Add a draft frame</span><span class="k"><kbd>D</kbd></span></div>
+            <span class="v-gh">Panels</span>
+            <div class="v-set-row"><span>History</span><span class="k"><kbd>⇧</kbd><kbd>H</kbd></span></div>
+            <div class="v-set-row"><span>Settings</span><span class="k"><kbd>⌘</kbd><kbd>,</kbd></span></div>
+            <div class="v-set-row"><span>Ask the agent</span><span class="k"><kbd>⌘</kbd><kbd>K</kbd></span></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="v-set-body" data-s="account">
+        <section class="v-set-sec"><h3>Account<span class="n">inspa Cloud: sharing, comments and sessions</span></h3>
+          <div class="v-set-list">
+            <div class="v-set-row"><span class="v-av" data-person="1" style="width: 22px; height: 22px; box-shadow: none">BH</span><span class="tx"><b>Not signed in</b><span>Live and snapshot links work without an account</span></span><button class="v-sb p" type="button">Sign in</button></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <div class="hist">
+    <div class="v-banner v-banner--quiet" role="status" id="viewing" hidden>Viewing 13:30<button type="button" id="back">Back to now</button></div>
+    <aside class="v-insp v-history" aria-label="History">
+      <div class="v-ph"><b>History</b><span class="n">12 steps</span></div>
+      <div class="v-filters" role="radiogroup" aria-label="Show"><button class="v-filter" type="button" role="radio" aria-checked="true">All</button><button class="v-filter" type="button" role="radio" aria-checked="false">Mine</button><button class="v-filter" type="button" role="radio" aria-checked="false">Agents</button></div>
+      <div class="v-history-list" id="steps">
+        <span class="v-gh">Today</span>
+        <button class="v-hstep" type="button" aria-current="step"><span class="v-av v-av--agent" aria-label="Claude Code"></span><span class="tx"><b>Overdue rows louder</b><span class="d">Claude Code · 3 steps · <span class="m">$0.05</span></span></span><span class="when">14:02</span></button>
+        <div class="v-here">You are here</div>
+        <button class="v-hstep" type="button"><span class="v-av" data-person="2">MC</span><span class="tx"><b>Denser stat cards</b><span class="d">Codex · 2 steps · from Maya's prompt</span></span><span class="when">13:48</span></button>
+        <button class="v-hstep" type="button" id="s1330"><span class="v-av" data-person="1">BH</span><span class="tx"><b>Padding on StatusPill</b><span class="d">Direct edit · <span class="m">space-3 → space-2</span></span></span><span class="when">13:30</span></button>
+        <button class="v-hstep" type="button"><span class="v-av" data-person="1">BH</span><span class="tx"><b>Picked option B</b><span class="d">Empty states · 3 votes to 1</span></span><span class="when">11:15</span></button>
+        <span class="v-gh">Yesterday</span>
+        <button class="v-hstep" type="button"><span class="v-av" data-person="1">BH</span><span class="tx"><b>Design started</b><span class="d">From the latest version</span></span><span class="when">17:40</span></button>
+      </div>
+      <div class="v-history-f"><button class="v-sb" type="button">Compare with main</button><button class="v-sb" type="button">Revert to here</button><button class="v-sb g" type="button">Fork</button></div>
+    </aside>
+  </div>
+</div>
+<script>
+  const show = (s) => {
+    for (const b of document.querySelectorAll("#nav .v-li")) b.toggleAttribute("aria-current", b.dataset.s === s), b.dataset.s === s && b.setAttribute("aria-current", "page");
+    for (const p of document.querySelectorAll(".v-set-body")) p.hidden = p.dataset.s !== s;
+  };
+  show(new URLSearchParams(location.search).get("s") || "connections");
+  document.getElementById("nav").addEventListener("click", (e) => { const b = e.target.closest(".v-li"); if (b) show(b.dataset.s); });
+  document.getElementById("copy").addEventListener("click", (e) => { document.getElementById("cmd").setAttribute("data-copied", ""); e.currentTarget.textContent = "Copied"; });
+  const steps = document.getElementById("steps");
+  steps.addEventListener("click", (e) => {
+    const b = e.target.closest(".v-hstep"); if (!b) return;
+    for (const s of steps.querySelectorAll(".v-hstep")) s.setAttribute("aria-selected", String(s === b));
+    document.getElementById("viewing").hidden = false;
+    document.getElementById("viewing").firstChild.textContent = `Viewing ${b.querySelector(".when").textContent}`;
+  });
+  document.getElementById("back").addEventListener("click", () => { document.getElementById("viewing").hidden = true; for (const s of steps.querySelectorAll(".v-hstep")) s.removeAttribute("aria-selected"); });
+</script>
+</body>
+</html>
