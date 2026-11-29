@@ -3,7 +3,10 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
-export type { EditorCommands } from "./stores.js";
+export type { AgentConnection, ConnectionsInfo, EditorCommands, SettingsPatch } from "./stores.js";
+export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
+export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
+export { SHORTCUTS } from "./keys.js";
 export { type RunsHost } from "./runs/Runs.js";
 export {
   createRunsStore,
