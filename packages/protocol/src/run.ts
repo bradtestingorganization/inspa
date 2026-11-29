@@ -32,6 +32,12 @@ export const MentionRefsSchema = z.object({
   components: z.array(z.object({ name: z.string(), file: z.string(), line: z.number().int().positive().optional() })),
 });
 
+/** A run's ceiling (#14): tokens are `inputTokens + outputTokens`, dollars `costUsd` when the provider reports it. */
+export const RunBudgetSchema = z.object({ tokens: z.number().int().nonnegative().optional(), usd: z.number().nonnegative().optional() });
+
+/** Why a run was `stopped`: `budget` when it reached its ceiling (#14). Absent when a person stopped it. */
+export const RunStopReasonSchema = z.enum(["budget"]);
+
 /** Who asked for a run and what ran it. */
 export const RunAuthorSchema = z.object({
   person: z.string().optional(),
@@ -57,9 +63,11 @@ export const RunRecordSchema = z.object({
   /** The tip of `refs/inspa/runs/<id>`. */
   head: z.string().optional(),
   state: RunStateSchema,
-  budget: z.object({ tokens: z.number().int().nonnegative().optional(), usd: z.number().nonnegative().optional() }).optional(),
+  budget: RunBudgetSchema.optional(),
   usage: AgentUsageSchema.optional(),
   needsApproval: NeedsApprovalSchema.optional(),
   /** Follow up on a run: the run this one follows. */
   parentRunId: RunIdSchema.optional(),
+  /** For a `stopped` run, why. */
+  stopReason: RunStopReasonSchema.optional(),
 });
