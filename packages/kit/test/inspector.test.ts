@@ -250,7 +250,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(input, "min-width")).toBe("0");
       expect(decl(input, "background")).toBe("transparent");
       expect(decl(input, "font")).toBe("inherit");
-      expect(px(":is(label, button).v-f:hover:not(:focus-within)", "background")).toBe("var(--fill-hover)");
+      expect(px(":is(label, button).v-f:hover:not(:focus-within, .v-f--focus)", "background")).toBe("var(--fill-hover)");
     });
 
     it("IN-13 states: focus is paper and the kit ring; warn a 1 px --warn inset, kept inside the ring; mixed is muted", () => {
@@ -300,8 +300,10 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(cur, "font-weight")).toBe("var(--fw-semibold)");
       expect(px(".v-iseg .c", "font")).toBe("var(--fw-regular) 10px / 1 var(--mono)");
       expect(px(".v-iseg .c", "color")).toBe("var(--muted)");
-      // Hover is an instant fill, declared before the current state so it never repaints it.
-      expect(px(".v-iseg > :hover", "background")).toBe("var(--fill-hover)");
+      // Hover inks the label in the same frame and adds no fill: in dark the current segment's paper is below the
+      // track's fill, so a hover fill would look more selected than the selection. Declared before the current state.
+      expect(px(".v-iseg > :hover", "color")).toBe("var(--ink)");
+      expect(px(".v-iseg > :hover", "background")).toBeUndefined();
       expect(css.indexOf(".v-iseg > :hover")).toBeLessThan(css.indexOf(`${segOn} {`));
       // Inside the 2 px track the ring is drawn inward, so a neighbour never covers it.
       expect(px(".v-iseg > :focus-visible", "box-shadow")).toBe(ringInset);
@@ -438,6 +440,8 @@ describe("@inspa/kit inspector (#313)", () => {
         // Field keys and units, Applies to and +n counts: on the fill; a field hovered.
         expect(ratio("--muted", "--fill", theme)).toBeGreaterThanOrEqual(4.5);
         expect(ratio("--muted", "--fill-hover", theme)).toBeGreaterThanOrEqual(4.5);
+        // Applies to: muted on the track, ink on the current segment's paper.
+        expect(ratio("--ink", "--paper", theme)).toBeGreaterThanOrEqual(4.5);
         // Off-token unit on a field.
         expect(ratio("--warn-text", "--fill", theme)).toBeGreaterThanOrEqual(4.5);
         // Token picker: header and values on the float, a highlighted option, the current one.

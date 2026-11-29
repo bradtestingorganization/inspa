@@ -44,9 +44,10 @@
  * (#369's QA finding). Wrapped, it ellipsises and whatever is on the right stays.
  *
  * Interactive parts may be <button>s (tabs, segments, a field that opens the token picker, thumbnails that jump to a
- * screen, token options): hover and press change the fill in the same frame, never animated. Keyboard focus is the kit
- * focus ring (--focus-ring, #359: 1 px paper, 2 px --sel); inside a tight track or list (segments, token options) its
- * inset form (--focus-ring-inset). The tab strip leaves room above and below so the whole band shows (#360).
+ * screen, token options): hover and press change the fill (a tab or segment: its label) in the same frame, never
+ * animated. Keyboard focus is the kit focus ring (--focus-ring, #359: 1 px paper, 2 px --sel); inside a tight track or
+ * list (segments, token options) its inset form (--focus-ring-inset). The tab strip leaves room above and below so the
+ * whole band shows (#360).
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light, OS dark, [data-theme=dark]
  * and .e-dark (@inspa/kit/tokens-dark.css) all follow the tokens; there are no dark rules here. Thumbnails stay --white
@@ -225,7 +226,7 @@ button.v-sh:hover { background: var(--fill); }
 .v-f--warn { box-shadow: inset 0 0 0 1px var(--warn); }
 .v-f--warn .u { color: var(--warn-text); }
 :is(label, button).v-f { cursor: default; }
-:is(label, button).v-f:hover:not(:focus-within) { background: var(--fill-hover); }
+:is(label, button).v-f:hover:not(:focus-within, .v-f--focus) { background: var(--fill-hover); }
 .v-g2,
 .v-g3,
 .v-g4 { display: grid; gap: 6px; min-width: 0; }
@@ -261,7 +262,8 @@ button.v-sh:hover { background: var(--fill); }
   white-space: nowrap;
   cursor: default;
 }
-.v-iseg > :hover { background: var(--fill-hover); color: var(--ink); }
+/* Hover only inks the label: a hover fill would out-rank the current segment in dark, where paper is below the fill. */
+.v-iseg > :hover { color: var(--ink); }
 .v-iseg > :is(.on, [aria-pressed="true"], [aria-checked="true"], [data-pressed], [data-checked]) {
   background: var(--paper);
   color: var(--ink);
