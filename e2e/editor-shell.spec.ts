@@ -152,7 +152,9 @@ test("frames: one free frame per screen with its name and route, flow arrows bet
   expect(arrow.x).toBeGreaterThanOrEqual(dash.x + dash.width);
   expect(arrow.x + arrow.width).toBeLessThanOrEqual(inv.x + 1);
 
-  // The frames are the live app: the Invoices frame shows the Invoices page.
+  // The frames are the live app: the Invoices frame shows the Invoices page. Fit is under 40%, where frames are
+  // snapshots or blocks (SH-3, #407): at 100% the middle frame, Invoices, is live.
+  await page.keyboard.press("Control+0");
   const invoices = page.frameLocator('iframe[title="Screen Invoices"]');
   await expect(invoices.getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
 });
