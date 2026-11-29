@@ -80,7 +80,8 @@ const at = (file: string, lineNumber: number, columnNumber?: number): Source => 
   lineNumber,
   ...(columnNumber === undefined ? {} : { columnNumber }),
 });
-const stamps = (el: Element | null) => (el ? [el.getAttribute("data-inspa-src"), el.getAttribute("data-inspa-component"), el.getAttribute("data-inspa-usage")] : "missing");
+const stamps = (el: Element | null) =>
+  el ? [el.getAttribute("data-inspa-src"), el.getAttribute("data-inspa-component"), el.getAttribute("data-inspa-usage")] : "missing";
 const fiberOf = (el: Element) => {
   const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"))!;
   return (el as unknown as Record<string, unknown>)[key];
@@ -108,10 +109,24 @@ function app({ React, jsxDEV }: { React: React18; jsxDEV: JsxDEV }) {
   const controls: { setRows?: (rows: string[]) => void; setAlt?: (alt: boolean) => void } = {};
 
   function Button(this: unknown, props: Props) {
-    return jsxDEV("button", { ...props, children: jsxDEV("span", { className: "label", children: props.children }, undefined, false, at("src/ui/Button.tsx", 4, 7), this) }, undefined, false, at("src/ui/Button.tsx", 3, 10), this);
+    return jsxDEV(
+      "button",
+      { ...props, children: jsxDEV("span", { className: "label", children: props.children }, undefined, false, at("src/ui/Button.tsx", 4, 7), this) },
+      undefined,
+      false,
+      at("src/ui/Button.tsx", 3, 10),
+      this,
+    );
   }
   const Row = React.memo(function Row(this: unknown, { name }: Props) {
-    return jsxDEV(React.Fragment, { children: jsxDEV("li", { id: name, children: name }, undefined, false, at("src/Row.tsx", 2, 12), this) }, undefined, false, at("src/Row.tsx", 2, 10), this);
+    return jsxDEV(
+      React.Fragment,
+      { children: jsxDEV("li", { id: name, children: name }, undefined, false, at("src/Row.tsx", 2, 12), this) },
+      undefined,
+      false,
+      at("src/Row.tsx", 2, 10),
+      this,
+    );
   });
   const Search = React.forwardRef(function Search(this: unknown, _props: Props, ref: unknown) {
     return jsxDEV("input", { ref, id: "q" }, undefined, false, at("src/Search.tsx", 4, 10), this);
@@ -127,7 +142,14 @@ function app({ React, jsxDEV }: { React: React18; jsxDEV: JsxDEV }) {
         className: "app",
         children: [
           jsxDEV(Button, { kind: "primary", id: "save", children: "Save" }, undefined, false, at("src/App.tsx", 7, 7), this),
-          jsxDEV("ul", { children: rows.map((r) => jsxDEV(Row, { name: r }, r, false, at("src/App.tsx", 8, 26), this)) }, undefined, false, at("src/App.tsx", 8, 7), this),
+          jsxDEV(
+            "ul",
+            { children: rows.map((r) => jsxDEV(Row, { name: r }, r, false, at("src/App.tsx", 8, 26), this)) },
+            undefined,
+            false,
+            at("src/App.tsx", 8, 7),
+            this,
+          ),
           alt
             ? jsxDEV("p", { id: "msg", children: "on" }, undefined, false, at("src/App.tsx", 9, 16), this)
             : jsxDEV("p", { id: "msg", children: "off" }, undefined, false, at("src/App.tsx", 9, 35), this),
@@ -162,7 +184,15 @@ let stamper: RuntimeStamper | undefined;
 let unmount: (() => void) | undefined;
 
 // A capture of another file's test must not be replayed here, nor this one's there (`isolate: false`).
-beforeEach(() => clearBundlerGlobals());
+// Nor another file's DevTools hook: React loaded with one left on the page reports its commits to it, and the
+// stamper behind it stamped the page that "installed after React" expects bare (#322, --sequence.shuffle
+// --sequence.seed=7). The afterEach below removes this file's own; this removes whatever ran before it.
+beforeEach(() => {
+  clearBundlerGlobals();
+  const w = window as unknown as Record<string, unknown>;
+  delete w[HOOK];
+  delete w.__INSPA__;
+});
 
 afterEach(() => {
   clearBundlerGlobals();

@@ -4,8 +4,8 @@
  * - anything shaped like a credential (the same shapes the repository's own guard refuses,
  *   `scripts/credential-literals.mjs`, mirrored here because core cannot import a script), and
  * - every built env value: each value of each `VITE_*` and `NEXT_PUBLIC_*` variable in the project's env files
- *   (`.env`, `.env.local`, `.env.production`, `.env.production.local`) and in the process that runs inspa. Those
- *   are the variables a Vite or Next build inlines into the bundle, so a value of one found in a shipped file is a
+ *   (`.env`, `.env.local`, `.env.production`, `.env.production.local`) and in the process that runs inspa, plus a
+ *   vite.config's own `envPrefix` and `envDir` (read from the app's resolved config, build.ts). Those are the variables a Vite or Next build inlines into the bundle, so a value of one found in a shipped file is a
  *   value the build exposed to anyone with the link. Every file's value is searched for, not only the one that wins
  *   (Vite and Next read the files in opposite orders), and a value with `$VAR` / `${VAR}` references is searched for
  *   expanded too, as dotenv-expand does for both, so a server-only secret a `VITE_` key refers to is found.
@@ -72,7 +72,16 @@ export const BUILT_ENV_FILES = [".env", ".env.local", ".env.production", ".env.p
 /** Shorter values (`1`, `dev`, `us-east`) are too common to mean anything when found. */
 const MIN_ENV_VALUE = 8;
 
-const isBuiltEnvName = (name: string) => BUILT_ENV_PREFIXES.some((p) => name.startsWith(p));
+/** What the app's own build config says about env (build.ts `builtEnvOptions`). */
+export interface BuiltEnvOptions {
+  /**
+   * More prefixes the build inlines (a vite.config `envPrefix` such as `APP_`). `VITE_` and `NEXT_PUBLIC_` are always
+   * searched for too: over-scanning only costs a false alarm, under-scanning publishes a secret.
+   */
+  prefixes?: readonly string[];
+  /** Folders the build reads its env files from (a vite.config `envDir`), relative to `root` or absolute. */
+  envDirs?: readonly string[];
+}
 
 /** Parse a dotenv file: `KEY=value`, `export KEY=value`, quotes stripped, `#` comments ignored. */
 export function parseDotenv(text: string): Record<string, string> {
@@ -117,23 +126,35 @@ export function expandDotenvValue(value: string, lookup: Readonly<Record<string,
 const identifies = (value: string) => value.length >= MIN_ENV_VALUE && !/^(?:true|false|null|undefined)$/i.test(value) && !/^-?\d+(?:\.\d+)?$/.test(value);
 
 /**
- * The built env values of the project at `root`, keyed by name: every value a `VITE_*` / `NEXT_PUBLIC_*` variable has
- * in any of its env files ({@link BUILT_ENV_FILES}) or in `processEnv` (default `process.env`). A value with
+ * The built env values of the project at `root`, keyed by name: every value a `VITE_*` / `NEXT_PUBLIC_*` variable (or
+ * one with a prefix from `opts.prefixes`) has in any of its env files ({@link BUILT_ENV_FILES}, in `root` and in each
+ * of `opts.envDirs`) or in `processEnv` (default `process.env`). A value with
  * references is kept as written and expanded against the files merged in Vite's order, with and without
  * `processEnv` over them (the snapshot build runs with a bare env; the designer's own build may not). Values that
  * cannot identify anything are left out.
  */
-export function readBuiltEnv(root: string, processEnv: Record<string, string | undefined> = process.env): Map<string, string[]> {
-  const files: Record<string, string>[] = [];
-  for (const file of BUILT_ENV_FILES) {
-    const p = path.join(root, file);
-    if (existsSync(p)) files.push(parseDotenv(readFileSync(p, "utf8")));
-  }
-  const merged: Record<string, string> = Object.assign({}, ...files);
+export function readBuiltEnv(root: string, processEnv: Record<string, string | undefined> = process.env, opts: BuiltEnvOptions = {}): Map<string, string[]> {
+  const prefixes = [...new Set([...BUILT_ENV_PREFIXES, ...(opts.prefixes ?? [])].filter(Boolean))];
+  const isBuilt = (name: string) => prefixes.some((p) => name.startsWith(p));
+  const readDir = (dir: string) => {
+    const parsed: Record<string, string>[] = [];
+    for (const file of BUILT_ENV_FILES) {
+      const p = path.join(dir, file);
+      if (existsSync(p)) parsed.push(parseDotenv(readFileSync(p, "utf8")));
+    }
+    return parsed;
+  };
+  const rootDir = path.resolve(root);
+  const envDirs = [...new Set((opts.envDirs ?? []).map((d) => path.resolve(rootDir, d)))];
+  // The files the build reads: the config's envDir when it has one, else the app's root. Every folder's values are
+  // searched for; references expand against the files the build reads.
+  const buildFiles = envDirs.length ? envDirs.flatMap(readDir) : readDir(rootDir);
+  const files = envDirs.length && !envDirs.includes(rootDir) ? [...readDir(rootDir), ...buildFiles] : buildFiles;
+  const merged: Record<string, string> = Object.assign({}, ...buildFiles);
   const withProcess: Record<string, string | undefined> = { ...merged, ...processEnv };
   const out = new Map<string, string[]>();
   const add = (name: string, raw: string) => {
-    if (!isBuiltEnvName(name)) return;
+    if (!isBuilt(name)) return;
     const candidates = raw.includes("$") ? [raw, expandDotenvValue(raw, merged), expandDotenvValue(raw, withProcess)] : [raw];
     for (const c of candidates) {
       const value = c.trim();
