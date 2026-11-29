@@ -47,7 +47,9 @@ function shooter() {
 }
 
 async function start(shoot: (r: CanvasShotRequest) => Promise<Buffer>, root: string) {
-  server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:5173/", port: 0, projectRoot: root, canvasShooter: shoot });
+  // No project file watcher (#12): these tests send the hot reloads themselves, and its `file.changed` for `touch()`
+  // would add a re-shoot at a time the counts below can't know.
+  server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:5173/", port: 0, projectRoot: root, canvasShooter: shoot, fileWatch: false });
   return server;
 }
 

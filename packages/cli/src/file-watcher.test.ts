@@ -80,7 +80,7 @@ describe("project file watcher (file.changed, #12)", () => {
     expect(got[0]).toMatchObject({ by: "outside" });
   });
 
-  it("ignores node_modules and editor swap files", async () => {
+  it("ignores node_modules, editor swap files and atomic-write temp files", async () => {
     const root = project();
     const { bus, changes } = fakeBus();
     watchers.push(createProjectWatcher({ root, events: bus, debounceMs: 30 }));
@@ -88,6 +88,7 @@ describe("project file watcher (file.changed, #12)", () => {
     writeFileSync(path.join(root, "node_modules", "pkg", "index.js"), "x");
     writeFileSync(path.join(root, "src", ".App.tsx.swp"), "x");
     writeFileSync(path.join(root, "src", "App.tsx~"), "x");
+    writeFileSync(path.join(root, "src", "App.tsx.inspa-123-1.tmp"), "x"); // core's atomic-write temp file
     await settle();
     expect(changes()).toEqual([]);
     writeFileSync(path.join(root, "package.json"), "{}");

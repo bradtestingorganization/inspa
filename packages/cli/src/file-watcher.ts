@@ -10,10 +10,12 @@
  *   POSIX paths relative to the root). A change to a path that no longer exists is still reported: a deletion is a
  *   change.
  * - **`by`.** The daemon's writes come with a History event: `step.moved` names the files it wrote, `step.added` and
- *   `run.*` do not. A batch is `inspa` when it is within `attributeMs` of a `step.added`/`run.*` event, or when every
- *   file in it was named by a `step.moved` in that window; otherwise it is `outside`. Files of one batch with both
- *   kinds are split into two events. This is a time window, not proof: an outside edit saved in the same second as an
- *   Inspa step is reported as `inspa`.
+ *   `run.*` do not. A batch is `inspa` when a `step.added`/`run.*` event arrived within `attributeMs` before it is
+ *   sent, or when every file in it was named by a `step.moved` in that window; otherwise it is `outside`. Files of one
+ *   batch with both kinds are split into two events. This is a time window that only looks back, not proof: an edit
+ *   whose step is recorded more than `debounceMs` after its files were written (an agent edit checkpoints after its
+ *   writes) is reported as `outside`, and an outside save right after an Inspa step as `inspa`. Marking Inspa's
+ *   writes where they happen is #12's follow-up.
  */
 import { type FSWatcher, readdirSync, watch } from "node:fs";
 import path from "node:path";
@@ -40,8 +42,8 @@ export const IGNORED_DIRS: ReadonlySet<string> = new Set([
   "coverage",
 ]);
 
-/** Files never reported, wherever they are (editor swap files, OS litter). */
-const QUIET_FILE = /(^|\/)(\.DS_Store|[^/]*~|[^/]*\.swp|[^/]*\.swx|\.#[^/]*|4913)$/;
+/** Files never reported, wherever they are (editor swap files, OS litter, files a dev server writes on start). */
+const QUIET_FILE = /(^|\/)(\.DS_Store|[^/]*~|[^/]*\.swp|[^/]*\.swx|\.#[^/]*|4913|[^/]*\.inspa-[^/]*\.tmp|[^/]*\.tsbuildinfo|next-env\.d\.ts)$/;
 /** Paths under an ignored folder at any depth (a nested package's node_modules). */
 const QUIET_DIR = /(^|\/)(node_modules|\.git)(\/|$)/;
 
