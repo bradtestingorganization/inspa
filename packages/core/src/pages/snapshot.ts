@@ -28,7 +28,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Fixture } from "../fixtures.js";
-import { buildViteApp, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
+import { buildViteApp, builtEnvOptions, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
 import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
 import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot } from "./scan.js";
 import { type PagesSupport, snapshotUrl } from "./support.js";
@@ -238,7 +238,7 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
     await build(outDir);
     const record: SnapshotRecord = { id, title: opts.title, createdAt: (opts.now?.() ?? new Date()).toISOString(), frames: opts.frames };
     const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures });
-    const findings = scanSnapshot(files, opts.env ?? readBuiltEnv(opts.root));
+    const findings = scanSnapshot(files, opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root)));
     if (findings.length) {
       const lines = findings.slice(0, 20).map(describeScanFinding);
       const more = findings.length > lines.length ? `\n…and ${findings.length - lines.length} more` : "";
