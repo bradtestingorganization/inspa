@@ -217,7 +217,7 @@ test("a landed card shows its check pass rows and on-system score", async ({ pag
   await expect(card.getByTestId("run-score")).toHaveText("On-system 75%");
   await expect(card.getByTestId("run-checks")).toHaveCount(0);
   await card.getByTestId("run-checks-toggle").click();
-  await expect(card.getByTestId("run-checks-toggle")).toHaveText(/Checked after 1 retry/);
+  await expect(card.getByTestId("run-checks-toggle")).toHaveText(/Check pass · 1 retry/);
   const rows = card.getByTestId("run-checks").locator("li");
   await expect(rows).toHaveText([/1Edited/, /2Check.*1 off-token value, 1 contrast issue.*1 issue/, /3Retry 1/, /4Check.*1 contrast issue.*Passed/]);
   expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);

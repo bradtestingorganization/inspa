@@ -295,19 +295,22 @@ function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | n
   );
 }
 
-/** RN-12: the run's on-system score; "Needs a look" in the miss colours when it landed still failing. */
+/**
+ * RN-12: the run's on-system score, in the miss colours under 100% or when it landed still failing. "Needs a look"
+ * with no number only when the step changed no values to score (draft files' wording is a later part, SY-3).
+ */
 function Score({ run }: { run: Run }) {
   const check = run.check!;
   const score = scoreText(check.result.score);
-  if (check.marked)
-    return (
+  const miss = check.marked || scoreMiss(check.result.score);
+  if (!score)
+    return check.marked ? (
       <span className="v-score v-score--miss" data-testid="run-score">
         {checkWord(check)}
       </span>
-    );
-  if (!score) return null;
+    ) : null;
   return (
-    <span className={`v-score${scoreMiss(check.result.score) ? " v-score--miss" : ""}`} data-testid="run-score" title={checkWord(check)}>
+    <span className={`v-score${miss ? " v-score--miss" : ""}`} data-testid="run-score" title={checkWord(check)}>
       On-system <span className="n">{score.slice("On-system ".length)}</span>
     </span>
   );
@@ -321,8 +324,7 @@ function CheckPass({ run }: { run: Run }) {
   return (
     <>
       <button type="button" className="v-act v-act--ghost ed-run-checks" aria-expanded={open} data-testid="run-checks-toggle" onClick={() => setOpen(!open)}>
-        {checkWord(check)}
-        {check.retried ? " after 1 retry" : ""} {open ? "▾" : "▸"}
+        Check pass{check.retried ? " · 1 retry" : ""} {open ? "▾" : "▸"}
       </button>
       {open && (
         <ol className="v-steps ed-run-steps" data-testid="run-checks" aria-label="Check pass">
