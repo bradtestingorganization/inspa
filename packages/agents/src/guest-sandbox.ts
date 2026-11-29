@@ -44,8 +44,8 @@ export const GUEST_DISALLOWED_TOOLS = [
 
 /**
  * inspa's MCP read tools (packages/cli/src/mcp/tools), the only MCP tools a guest run may call. Kept here by name
- * because core does not depend on the cli; the tools that change anything (handoff, record_step, pick_variant,
- * variants, check) are not in it.
+ * because core does not depend on the cli; the tools that change anything (handoff, record_step, pick_option,
+ * make_options, check) are not in it.
  */
 export const INSPA_MCP_READ_TOOLS = [
   "list_tokens",
@@ -54,9 +54,9 @@ export const INSPA_MCP_READ_TOOLS = [
   "resolve_element",
   "get_selection",
   "get_styles",
-  "get_notes",
+  "get_comments",
   "get_session",
-  "list_routes",
+  "get_canvas",
   "find_usages",
   "get_page_errors",
 ] as const;

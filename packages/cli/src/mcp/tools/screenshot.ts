@@ -3,9 +3,12 @@
  * `data-inspa-src`), so an agent that just changed UI code can see the result (#590).
  * Uses the same screenshot browser as handoffs (`sharedScreenshotBrowser()`); the browser is
  * injectable so unit tests never launch Chromium. No MCP SDK import.
+ *
+ * In the master doc's set (#143): its input schema comes from `@inspa/protocol`.
  */
 import { SCREENSHOT_BROWSER_FIX, sharedScreenshotBrowser, shortError, srcSelector } from "@inspa/core";
 import { pngSize } from "../../export-image-api.js";
+import { protocolTool } from "../protocol-tool.js";
 import { clip, QUOTE_MAX, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
@@ -134,36 +137,13 @@ export async function shootOnce(browser: ShotBrowser, o: ShootOptions): Promise<
 export function createScreenshotTool(deps: ScreenshotToolDeps): McpTool {
   const elementTimeoutMs = deps.elementTimeoutMs ?? 5_000;
   const navigationTimeoutMs = deps.navigationTimeoutMs ?? 30_000;
-  return {
+  return protocolTool({
     name: "screenshot",
     description:
       "Screenshot the local dev server (http(s) on localhost only) as a PNG, so you can see the UI you just changed. " +
       "Pass `src` (a data-inspa-src value, file:line:col) to capture just that element, else the viewport is captured. " +
       "Before saying a UI change is done, check it at phone and desktop widths in light and dark mode in ONE call: " +
       '`widths: [375, 1280], colorScheme: "both"` returns one labelled image per width and scheme (at most 6 images).',
-    inputSchema: {
-      type: "object",
-      properties: {
-        url: { type: "string", description: "Page on the local dev server, e.g. http://localhost:5173/settings" },
-        src: { type: "string", description: "Optional data-inspa-src value (file:line:col) of the element to capture." },
-        width: { type: "number", description: `Viewport width in px (default ${DEFAULT_WIDTH}). Don't combine with \`widths\`.` },
-        widths: {
-          type: "array",
-          items: { type: "number" },
-          minItems: 1,
-          maxItems: MAX_WIDTHS,
-          description: `Several viewport widths in px (1-${MAX_WIDTHS}), e.g. [375, 1280]; one image per width.`,
-        },
-        height: { type: "number", description: `Viewport height in px (default ${DEFAULT_HEIGHT}).` },
-        colorScheme: {
-          type: "string",
-          enum: ["light", "dark", "both"],
-          description: 'prefers-color-scheme to emulate (default "light"); "both" returns a light and a dark image per width.',
-        },
-      },
-      required: ["url"],
-      additionalProperties: false,
-    },
     async run(args) {
       const url = localUrl(args?.url);
       if (typeof url === "string") return error(url);
@@ -251,7 +231,7 @@ export function createScreenshotTool(deps: ScreenshotToolDeps): McpTool {
       }
       return { content };
     },
-  };
+  });
 }
 
 export const tool: McpTool = createScreenshotTool({

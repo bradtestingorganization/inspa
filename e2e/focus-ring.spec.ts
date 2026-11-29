@@ -6,6 +6,9 @@
 // to the side panel's tab and its Find layer field; each one's computed box-shadow is exactly that ring, in light, on a dark OS and with the
 // editor pinned to Dark (<html data-theme="dark">), at 1x and 2x. A focused Button, Field and Tab are attached as
 // screenshots in each theme and scale (the PR's polish evidence).
+// #360: the ring also fits its control. Read from the real screenshot, the focused tab shows, above and left of it,
+// 1 px of --paper and then 2 px of --sel (its clipping tab track leaves room for the whole band), and the focused
+// field is paper and the ring only: its border is not blue ("a fill or a line, never both").
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -34,6 +37,12 @@ const RING = {
   light: "rgb(251, 250, 246) 0px 0px 0px 1px, rgb(47, 91, 255) 0px 0px 0px 3px",
   dark: "rgb(33, 31, 28) 0px 0px 0px 1px, rgb(91, 125, 255) 0px 0px 0px 3px",
 } as const;
+/** The same two colours as [r, g, b], for reading screenshot pixels. */
+const BANDS = {
+  light: { paper: [251, 250, 246], sel: [47, 91, 255] },
+  dark: { paper: [33, 31, 28], sel: [91, 125, 255] },
+} as const;
+type Rgb = readonly [number, number, number];
 
 interface Stop {
   kitButton: boolean;
@@ -92,10 +101,58 @@ async function shoot(page: Page, name: string) {
   await test.info().attach(name, { path, contentType: "image/png" });
 }
 
+/**
+ * The screen pixels just outside the focused element, outward from its edge: `n` device pixels above its top edge (at
+ * its horizontal middle) and `n` left of its left edge (at its vertical middle), nearest first. Decoded from a real
+ * screenshot in a blank page's canvas, so no PNG library is needed.
+ */
+async function outside(page: Page, scale: number, n: number): Promise<{ top: Rgb[]; left: Rgb[] }> {
+  const r = await page.evaluate(() => {
+    const b = (document.activeElement as HTMLElement).getBoundingClientRect();
+    return { x: b.x, y: b.y, width: b.width, height: b.height };
+  });
+  const pad = 8;
+  const clip = { x: Math.floor(r.x) - pad, y: Math.floor(r.y) - pad, width: Math.ceil(r.width) + 2 * pad, height: Math.ceil(r.height) + 2 * pad };
+  const png = (await page.screenshot({ clip })).toString("base64");
+  const blank = await page.context().newPage();
+  try {
+    return await blank.evaluate(
+      async ({ png, scale, n, ox, oy, w, h }) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${png}`;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+        ctx.drawImage(img, 0, 0);
+        const at = (x: number, y: number) => {
+          const d = ctx.getImageData(x, y, 1, 1).data;
+          return [d[0], d[1], d[2]] as [number, number, number];
+        };
+        // The element's edges and middles in device pixels of the clip.
+        const left = Math.round(ox * scale),
+          top = Math.round(oy * scale);
+        const midX = Math.round((ox + w / 2) * scale),
+          midY = Math.round((oy + h / 2) * scale);
+        return {
+          top: Array.from({ length: n }, (_, i) => at(midX, top - 1 - i)),
+          left: Array.from({ length: n }, (_, i) => at(left - 1 - i, midY)),
+        };
+      },
+      { png, scale, n, ox: r.x - clip.x, oy: r.y - clip.y, w: r.width, h: r.height },
+    );
+  } finally {
+    await blank.close();
+  }
+}
+
+const near = (a: Rgb, b: Rgb | undefined) => !!b && a.every((v, i) => Math.abs(v - (b[i] ?? -99)) <= 3);
+
 const themes = [
-  { name: "light", colorScheme: "light", pin: null, ring: RING.light },
-  { name: "OS dark", colorScheme: "dark", pin: null, ring: RING.dark },
-  { name: 'data-theme="dark"', colorScheme: "light", pin: "dark", ring: RING.dark },
+  { name: "light", colorScheme: "light", pin: null, ring: RING.light, bands: BANDS.light },
+  { name: "OS dark", colorScheme: "dark", pin: null, ring: RING.dark, bands: BANDS.dark },
+  { name: 'data-theme="dark"', colorScheme: "light", pin: "dark", ring: RING.dark, bands: BANDS.dark },
 ] as const;
 
 // At 1x a 1 px paper band is one device pixel; at 2x it is two. Both must show the paper gap (#295).
@@ -118,9 +175,33 @@ for (const scale of [1, 2]) {
         const tab = await tabTo(page, (s) => s.tab);
         expect(tab.shadow, `focused tab ${tab.label}`).toBe(theme.ring);
         await shoot(page, `tab-${slug}`);
+        // 1 px paper, then 2 px blue, in device pixels (#360): nothing of the band is clipped by the tab track.
+        const { paper, sel } = theme.bands;
+        const want: Rgb[] = [...Array<Rgb>(scale).fill(paper), ...Array<Rgb>(2 * scale).fill(sel)];
+        const px = await outside(page, scale, 3 * scale);
+        for (const side of ["top", "left"] as const) {
+          expect(
+            px[side].map((p, i) => near(p, want[i])),
+            `focused tab ${tab.label}: ${side} band ${JSON.stringify(px[side])}, want ${JSON.stringify(want)}`,
+          ).toEqual(want.map(() => true));
+        }
 
         const field = await tabTo(page, (s) => s.field);
         expect(field.shadow, `focused field ${field.label}`).toBe(theme.ring);
+        // Paper and the ring only (#360): no blue border inside the ring.
+        const border = await page.evaluate(() => {
+          const s = getComputedStyle(document.activeElement as HTMLElement);
+          return [s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor];
+        });
+        const blue = `rgb(${sel.join(", ")})`;
+        expect(
+          border.filter((c) => c === blue),
+          `focused field ${field.label} border ${border.join(", ")}`,
+        ).toEqual([]);
+        expect(
+          border.every((c) => c === "rgba(0, 0, 0, 0)" || c === "transparent"),
+          `focused field ${field.label} border ${border.join(", ")} is not transparent`,
+        ).toBe(true);
         await shoot(page, `field-${slug}`);
       });
     }

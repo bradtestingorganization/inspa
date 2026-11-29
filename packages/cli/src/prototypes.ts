@@ -28,13 +28,16 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
+  checkDraftImports,
   DRAFT_FIRST_TAKE,
   DraftShotQueue,
   DRAFTS_PATH,
+  formatDraftImportFinding,
   isDraftName,
   playwrightScreenshotter,
   screenDraftFile,
   screenDraftSlugs,
+  type DraftImportFinding,
   type Screenshotter,
 } from "@inspa/core";
 
@@ -121,6 +124,55 @@ export function afterPrototypeRun(
 ): DraftShotQueue | undefined {
   if (status !== "done" || !shots?.url) return undefined;
   return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter);
+}
+
+/**
+ * The on-write draft import check (#392, master doc › MODE-Drafts › "Rules that keep drafts honest"):
+ * what goes back on a run or step after a draft is written, when the draft crosses the boundary.
+ */
+export interface DraftImportWarning {
+  /** core `checkDraftImports` for this draft only: its files' imports and the app's imports of it. */
+  findings: DraftImportFinding[];
+  /** Pro: one line per finding, `file:line specifier (rule: why)`. */
+  lines: string[];
+  /** Simple: one plain sentence, no path or file name. */
+  sentence: string;
+}
+
+/** Simple's sentence for each rule, and for both at once. */
+export const DRAFT_IMPORT_SENTENCE = {
+  outside: "This draft uses something the app doesn't have.",
+  appImports: "The app uses this draft directly, but a draft stays out of the app until it's made real.",
+  both: "This draft uses something the app doesn't have, and the app uses this draft directly.",
+} as const;
+
+/**
+ * After an agent or Inspa writes the draft `draft` (a folder under `inspa/drafts/`: a new screen's
+ * take, a ×3 take, a component proposal): `checkDraftImports` for that draft and the app files that
+ * import it. Undefined when it is clean, so a clean write carries no warning and no extra step text.
+ * Only reads, and never throws: a check that can't run is no warning.
+ */
+export function draftImportWarning(root: string, draft: string): DraftImportWarning | undefined {
+  let findings: DraftImportFinding[];
+  try {
+    findings = checkDraftImports(root, { draft });
+  } catch {
+    return undefined;
+  }
+  if (!findings.length) return undefined;
+  const outside = findings.some((f) => f.rule === "draft-imports-outside");
+  const appImports = findings.some((f) => f.rule === "app-imports-draft");
+  const sentence = outside && appImports ? DRAFT_IMPORT_SENTENCE.both : outside ? DRAFT_IMPORT_SENTENCE.outside : DRAFT_IMPORT_SENTENCE.appImports;
+  return { findings, lines: findings.map(formatDraftImportFinding), sentence };
+}
+
+/**
+ * The warning for a new screen's run (#392), for the engine hook beside {@link afterPrototypeRun}
+ * (#361): only a run that finished (`done`) is checked; undefined otherwise or when the take is clean.
+ */
+export function prototypeImportWarning(root: string, slug: string, status: string | undefined): DraftImportWarning | undefined {
+  if (status !== "done" || !isPrototypeSlug(slug)) return undefined;
+  return draftImportWarning(root, slug);
 }
 
 /** A short name from the description: its first few words. */

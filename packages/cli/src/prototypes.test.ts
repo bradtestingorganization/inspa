@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ScreenshotsUnavailableError, type ScreenshotRequest, type Screenshotter } from "@inspa/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { afterPrototypeRun, queuePrototypeShot } from "./prototypes.js";
+import { afterPrototypeRun, DRAFT_IMPORT_SENTENCE, draftImportWarning, prototypeImportWarning, queuePrototypeShot } from "./prototypes.js";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -88,5 +88,63 @@ describe("afterPrototypeRun (#305)", () => {
     await expect(afterPrototypeRun(root, "pricing", "done", { url: "http://127.0.0.1:5173", screenshot: unavailable })!.idle()).resolves.toBeUndefined();
     expect(existsSync(path.join(root, "inspa/drafts/pricing/A.tsx"))).toBe(true);
     expect(existsSync(path.join(root, "inspa/drafts/pricing/shots/A.png"))).toBe(false);
+  });
+});
+
+describe("draftImportWarning: the on-write draft import check (#392)", () => {
+  const put = (rel: string, text: string) => {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), text);
+  };
+  beforeEach(() => {
+    put("package.json", JSON.stringify({ name: "app", dependencies: { react: "^19.0.0" } }));
+    put("src/components/Button.tsx", "export function Button() { return null; }\n");
+    put("src/App.tsx", 'import { Button } from "./components/Button";\nexport const App = Button;\n');
+  });
+
+  it("a clean take gives no warning", () => {
+    put("inspa/drafts/pricing/A.tsx", 'import { useState } from "react";\nimport { Button } from "../../../src/components/Button";\nexport default Button;\n');
+    expect(draftImportWarning(root, "pricing")).toBeUndefined();
+    expect(prototypeImportWarning(root, "pricing", "done")).toBeUndefined();
+  });
+
+  it("a take importing a package the app doesn't declare gives a warning: file:line specifier and the rule; Simple has no path", () => {
+    put("inspa/drafts/pricing/A.tsx", 'import { useState } from "react";\nimport pad from "left-pad";\nexport default pad;\n');
+    const w = draftImportWarning(root, "pricing");
+    expect(w?.findings).toEqual([{ file: "inspa/drafts/pricing/A.tsx", line: 2, specifier: "left-pad", rule: "draft-imports-outside" }]);
+    expect(w?.lines).toEqual([
+      "inspa/drafts/pricing/A.tsx:2 left-pad (draft-imports-outside: a draft imports only what the app could: its own files and declared packages)",
+    ]);
+    expect(w?.sentence).toBe(DRAFT_IMPORT_SENTENCE.outside);
+    expect(w?.sentence).not.toMatch(/\/|\.tsx|left-pad/);
+  });
+
+  it("src/App.tsx importing the draft gives a warning", () => {
+    put("src/App.tsx", 'import { Button } from "./components/Button";\nimport A from "../inspa/drafts/pricing/A";\nexport const App = A ?? Button;\n');
+    const w = draftImportWarning(root, "pricing");
+    expect(w?.findings).toEqual([{ file: "src/App.tsx", line: 2, specifier: "../inspa/drafts/pricing/A", rule: "app-imports-draft" }]);
+    expect(w?.sentence).toBe(DRAFT_IMPORT_SENTENCE.appImports);
+  });
+
+  it("both rules at once: one sentence for both", () => {
+    put("inspa/drafts/pricing/A.tsx", 'import pad from "left-pad";\nexport default pad;\n');
+    put("src/App.tsx", 'import A from "../inspa/drafts/pricing/A";\nexport const App = A;\n');
+    const w = draftImportWarning(root, "pricing");
+    expect(w?.findings.map((f) => f.rule)).toEqual(["draft-imports-outside", "app-imports-draft"]);
+    expect(w?.sentence).toBe(DRAFT_IMPORT_SENTENCE.both);
+  });
+
+  it("only the written draft: another draft's findings, and the app's imports of it, are not this draft's", () => {
+    put("inspa/drafts/welcome/A.tsx", 'import pad from "left-pad";\nexport default pad;\n');
+    put("src/App.tsx", 'import W from "../inspa/drafts/welcome/A";\nexport const App = W;\n');
+    expect(draftImportWarning(root, "pricing")).toBeUndefined();
+    expect(draftImportWarning(root, "welcome")?.findings.map((f) => f.file)).toEqual(["inspa/drafts/welcome/A.tsx", "src/App.tsx"]);
+  });
+
+  it("a new screen's run: only a finished run with a draft-name slug is checked", () => {
+    put("inspa/drafts/pricing/A.tsx", 'import pad from "left-pad";\nexport default pad;\n');
+    expect(prototypeImportWarning(root, "pricing", "done")?.findings).toHaveLength(1);
+    for (const status of ["error", "stopped", "running", undefined]) expect(prototypeImportWarning(root, "pricing", status)).toBeUndefined();
+    expect(prototypeImportWarning(root, "../x", "done")).toBeUndefined();
   });
 });

@@ -23,6 +23,7 @@ import { CanvasToOverlayMessageSchema, CanvasToUiMessageSchema } from "./canvas.
 import { CoreToOverlayMessageSchema, CoreToUiMessageSchema } from "./core.js";
 import { DrawToOverlayMessageSchema, DrawToUiMessageSchema } from "./draw.js";
 import { EditsToOverlayMessageSchema, EditsToUiMessageSchema } from "./edits.js";
+import { FrameErrorToUiMessageSchema } from "./frame-error.js";
 import { LayersToOverlayMessageSchema, LayersToUiMessageSchema } from "./layers.js";
 import { PresenceToOverlayMessageSchema, PresenceToUiMessageSchema } from "./presence.js";
 import { RequestsToOverlayMessageSchema, RequestsToUiMessageSchema } from "./requests.js";
@@ -51,6 +52,7 @@ export * from "./tokens.js";
 export * from "./anchors.js";
 export * from "./presence.js";
 export * from "./draw.js";
+export * from "./frame-error.js";
 
 /** Every message the overlay posts to the editor (app → UI). */
 export const OverlayToUiMessageSchema = z.discriminatedUnion("type", [
@@ -69,6 +71,7 @@ export const OverlayToUiMessageSchema = z.discriminatedUnion("type", [
   AnchorsToUiMessageSchema,
   PresenceToUiMessageSchema,
   DrawToUiMessageSchema,
+  FrameErrorToUiMessageSchema,
 ]);
 export type OverlayToUiMessage = z.infer<typeof OverlayToUiMessageSchema>;
 

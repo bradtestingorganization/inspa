@@ -8,6 +8,7 @@
  */
 export { installDraw } from "./draw.js";
 export { installFileDrop } from "./file-drop.js";
+export { installFrameError } from "./frame-error.js";
 export { installGlint } from "./glint.js";
 export { installInspect } from "./inspect.js";
 export { installLinks } from "./links.js";

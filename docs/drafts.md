@@ -57,10 +57,29 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - `draft-imports-outside`: a file under `inspa/drafts/` that imports a bare package not in the root `package.json` `dependencies` or `devDependencies`, a path through a `.inspa/` folder, or a path that leaves the project root.
   - Allowed from a draft: the app's own files (`src/` and anything else in the project outside `.inspa/`), the draft's other files, **other drafts** (a take can reuse a proposal's component before it is promoted), Node built-ins, and the app's declared packages.
   - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
+  - Its callers (#392). **On write**, `checkDraftImports(root, { draft })` keeps one draft's findings: its own files' imports and app files whose import resolves into its folder. `draftImportWarning(root, draft)` (`packages/cli/src/prototypes.ts`) turns them into a step warning, `{ findings, lines, sentence }`: Pro shows `lines` (`file:line specifier (rule: why)`), Simple shows `sentence`, one plain sentence with no path ("This draft uses something the app doesn't have."). A clean draft gives no warning and no extra step text. Make component's create and rename (`proposals-api.ts`) answer it as `draftImports` and end the step's summary with the sentence. New screen's run has `prototypeImportWarning(root, slug, status)` beside `afterPrototypeRun`, for the call in `edit-api.ts` (engine, #361); ×3 takes have no CLI write path yet (engine, #258). This only reports: Simple's one automatic fix (FR-8) may take it later. **For lint**, `node packages/core/dist/draft-imports-cli.js <root>` prints one finding per line and exits 1 when there are any, 0 when there are none, 2 for a root that is missing or not a folder; `npm run lint` (platform, #322) and `inspa check` (engine, #10) are asked to run it.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
   - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
-- Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
+- Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice). Below.
+
+## Where drafts live (#393)
+
+`packages/core/src/draft-location.ts`, public from `@inspa/core`. Settings labels (`DRAFT_LOCATION_LABELS`): "With the project", "On a side branch", "On this computer only".
+
+| Choice | Saved in | What git sees |
+| --- | --- | --- |
+| `project` (default) | nothing (the default is never written) | `inspa/drafts/` committed with the project, as above |
+| `side-branch` | committed `inspa/settings.json`: `{ "drafts": "side-branch" }` (a team choice; other keys are kept) | drafts committed to `refs/heads/inspa/workspace`; `inspa/drafts/` kept out of the session branch through `.git/info/exclude` |
+| `local` | git-ignored `.inspa/drafts-location.json`: `{ "drafts": "local" }` (this machine only) | `inspa/drafts/` in `.git/info/exclude` (never the committed `.gitignore`): on disk, rendered, never in git status, steps or hand-offs |
+
+- `draftsLocation(root)` reads the choice; the local one wins on that machine. Unknown or broken files read as `project`.
+- `setDraftsLocation(root, where)` saves it and makes git match. `local` touches no committed file; `project` and `side-branch` clear this machine's `local`. `applyDraftsLocation(root)` makes git match the saved choice (call it on open): the exclude line, and for `side-branch` a restore.
+- The exclude line is `/<prefix>inspa/drafts/` (anchored at the repository's top, so a project below a monorepo's top works), under a marker comment; switching back removes only inspa's own lines. The file is found with `git rev-parse --git-path info/exclude`, so worktrees share it.
+- `syncDraftsToSideBranch(root)` commits the drafts on disk to `inspa/workspace` on a temporary index (`read-tree` of the branch tip, `add -f --ignore-removal`, `write-tree`, `commit-tree`, compare-and-swap `update-ref`): never checks the branch out, never moves HEAD or the real index. No commit when the tree is unchanged; the first commit has no parent. A sync only adds and updates: a draft missing on disk (a fresh clone that hasn't restored yet) stays on the branch.
+- `restoreDraftsFromSideBranch(root)` writes back every draft file on the branch that is missing on disk (binary-safe, keeps the executable bit) and never overwrites one.
+- Switching never deletes, converts or loses a draft: files on disk are left alone, switching to `side-branch` syncs at once, and leaving it restores the branch's drafts first.
+- Not done here: drafts the session branch already tracks stay tracked under `local` / `side-branch` (`info/exclude` only hides untracked files, and inspa doesn't `git rm --cached` on the session branch); deleting a draft from the side branch belongs to the delete-draft flow; calling `applyDraftsLocation` on open and `syncDraftsToSideBranch` after draft writes is the engine's session wiring; the Settings row is the editor's.
 
 ### Where prototypes and proposals go (#28)
 

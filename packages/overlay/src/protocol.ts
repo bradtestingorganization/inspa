@@ -270,6 +270,7 @@ export * from "./protocol/tokens.js";
 export * from "./protocol/anchors.js";
 export * from "./protocol/presence.js";
 export * from "./protocol/draw.js";
+export * from "./protocol/frame-error.js";
 
 import type { InspaMessage, ModeMessage, OverlayMode } from "@inspa/protocol";
 import { OVERLAY_MODES, PROTOCOL_VERSION } from "./protocol/core.js";

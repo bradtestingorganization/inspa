@@ -9,9 +9,12 @@
  * the server answers `stale` instead, and so does this tool (`previewBehind`, with what to do). The
  * source is read with the location's selection token, so a file that changes between the server's
  * answer and this read is refused by the one resolver too, not read at the wrong lines.
+ *
+ * In the master doc's set (#143): its input schema comes from `@inspa/protocol`.
  */
 import { buildContext, PathOutsideRootError, StaleSourceError } from "@inspa/core";
 import { readServerInfo, type SharedSelection, type StaleSelection } from "../../selection-api.js";
+import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
@@ -75,7 +78,7 @@ async function fetchSelection(url: string): Promise<Read | undefined> {
   }
 }
 
-export const tool: McpTool = {
+export const tool: McpTool = protocolTool({
   name: "get_selection",
   description:
     "Get the UI element the designer has selected in the running Inspa window (what they mean by \"this\"). " +
@@ -84,7 +87,6 @@ export const tool: McpTool = {
     "`also` (the other elements of a multi-selection). Says so in plain text when Inspa isn't running or nothing is selected, " +
     "and answers `stale: true` with a message instead of a location when the selection can't be proven against the files as they are " +
     "(`previewBehind: true`: its file changed since it was selected, so the old location points at other code): then ask the designer to reload the preview and select it again.",
-  inputSchema: { type: "object", properties: {}, additionalProperties: false },
   async run(_args, ctx) {
     const info = readServerInfo(ctx.root);
     if (!info) return text(NOT_RUNNING);
@@ -120,4 +122,4 @@ export const tool: McpTool = {
     };
     return text(JSON.stringify(result, null, 2));
   },
-};
+});
