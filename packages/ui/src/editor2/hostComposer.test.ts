@@ -125,7 +125,15 @@ describe("hostComposer", () => {
   it("sends an element where it is written, an instance at its use, without a route lookup (CM-4)", async () => {
     const { prompt, sent, getRoutes } = setup();
     const box = { x: 4, y: 8, width: 60, height: 20 };
-    await prompt(p("a", { target: { frameId: "a", name: "StatusPill", element: { src: "src/StatusPill.tsx:5:3", name: "StatusPill", isComponent: true, usage: "src/Invoices.tsx:40:11", box } } }));
+    await prompt(
+      p("a", {
+        target: {
+          frameId: "a",
+          name: "StatusPill",
+          element: { src: "src/StatusPill.tsx:5:3", name: "StatusPill", isComponent: true, usage: "src/Invoices.tsx:40:11", box },
+        },
+      }),
+    );
     await prompt(p("a", { target: { frameId: "a", name: "td", element: { src: "src/Invoices.tsx:38:9", name: "td", isComponent: false, box } } }));
     expect(getRoutes).not.toHaveBeenCalled();
     expect(sent[0]).toMatchObject({ route: "/invoices", context: "Screen: Invoices (/invoices)" });

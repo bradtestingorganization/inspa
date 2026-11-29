@@ -9,7 +9,17 @@
  * prompt per target. Without `prompt` (no agent connected), commands and Go to still work and the prompt row says how
  * to connect, in place. Classes are the kit's (@inspa/kit/composer.css); composer.css only places it.
  */
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/composer.css";
 import "./composer.css";
@@ -97,12 +107,7 @@ function useCommandList(): readonly ComposerCommand[] {
  * Selecting an element selects its frame too, so the elements replace their frames rather than add to them. With
  * `screens`, the element chip was taken off (⌫): the prompt goes to the screens the elements are on.
  */
-export function targetsFor(
-  selection: readonly string[],
-  frames: readonly Frame[],
-  elements: readonly ElementRef[] = [],
-  screens = false,
-): PromptTarget[] {
+export function targetsFor(selection: readonly string[], frames: readonly Frame[], elements: readonly ElementRef[] = [], screens = false): PromptTarget[] {
   const live = elements.filter((e) => frames.some((f) => f.id === e.frameId));
   if (live.length && !screens) {
     return live.map((e) => ({

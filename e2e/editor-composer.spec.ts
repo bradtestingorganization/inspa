@@ -344,10 +344,17 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 1000 });
     expect(Date.now() - t0).toBeLessThan(1500);
-    const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string; scope?: string; definition?: string; component?: string }; route?: string };
+    const body = (await edit).postDataJSON() as {
+      prompt: string;
+      selection: { src: string; scope?: string; definition?: string; component?: string };
+      route?: string;
+    };
     // StatusPill doesn't pass its props to its span, so the page stamps no use (`data-inspa-usage`): the element is
     // where it is written, the span in StatusPill.tsx (an instance stamped with its use goes there, hostComposer.test.ts).
-    const line = readFileSync(join(app, "src/components/StatusPill.tsx"), "utf8").split(/\r?\n/).findIndex((l) => l.includes("<span")) + 1;
+    const line =
+      readFileSync(join(app, "src/components/StatusPill.tsx"), "utf8")
+        .split(/\r?\n/)
+        .findIndex((l) => l.includes("<span")) + 1;
     expect(body.selection.src).toMatch(new RegExp(`StatusPill\\.tsx:${line}:\\d+$`));
     expect(body.selection.component).toBe("StatusPill");
     expect(body.route).toBe("/invoices");
