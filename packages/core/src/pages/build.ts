@@ -123,6 +123,23 @@ export function isViteApp(root: string): boolean {
   return VITE_CONFIGS.some((f) => existsSync(path.join(root, f)));
 }
 
+/** TanStack Start's packages (the framework adapters and the pre-1.0 umbrella), any of which makes an app a Start app. */
+const TANSTACK_START_PACKAGES = ["@tanstack/react-start", "@tanstack/solid-start", "@tanstack/vue-start", "@tanstack/start"];
+
+/**
+ * True when the app at `root` is a TanStack Start app: one of {@link TANSTACK_START_PACKAGES} in its dependencies.
+ * Such an app has a vite.config, but a plain `vite build` of it writes a server build and no `index.html`, so it
+ * would pass for a Vite SPA and fail confusingly; snapshot.ts refuses it up front until it gets a build of its own.
+ */
+export function isTanStackStartApp(root: string): boolean {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
+    return TANSTACK_START_PACKAGES.some((name) => Boolean(pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]));
+  } catch {
+    return false;
+  }
+}
+
 const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"];
 
 /**

@@ -43,7 +43,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Fixture } from "../fixtures.js";
-import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
+import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isTanStackStartApp, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
 import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
 import { buildNextApp, isNextApp, nextBasePath } from "./next-export.js";
 import { buildReactRouterApp, isReactRouterApp } from "./react-router-export.js";
@@ -396,6 +396,13 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
   }
   if (opts.support && !opts.support.ok && !opts.support.canPublish)
     return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
+  // A TanStack Start app has a vite.config, so it would otherwise take the plain Vite path, whose build has no
+  // index.html. It has no snapshot build yet (Decisions › Frameworks lists it "in full"; still open on #445): say so
+  // before anything is built or pushed.
+  if (!opts.build && !opts.kind && isTanStackStartApp(opts.root))
+    throw new SnapshotRefusedError(
+      "Snapshots can't build TanStack Start apps yet, so this one can't be shared as a snapshot. Share a Live or Private link instead.",
+    );
   // A Next app is exported (checked first: one with a root index.html would otherwise pass for an HTML/CSS project);
   // an HTML/CSS project is its own site, copied as it is, one page per frame.
   // A React Router app is checked first too: it has a vite.config, and a plain Vite build of it has no index.html.
