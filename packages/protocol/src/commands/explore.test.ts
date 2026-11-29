@@ -32,7 +32,10 @@ describe("explore commands", () => {
     expect(ExploreDesignSystemSchema.safeParse({ ...starter, starterKit: undefined }).success, "starter names its kit").toBe(false);
     expect(ExploreDesignSystemSchema.safeParse({ ...starter, starterKit: "other" }).success).toBe(false);
     expect(ExploreDesignSystemSchema.safeParse({ ...repo, source: "elsewhere" }).success).toBe(false);
-    expect(ExploreDesignSystemSchema.safeParse({ ...repo, components: [{ name: "Button", file: "src/components/Button.tsx", line: 0 }] }).success, "1-based").toBe(false);
+    expect(
+      ExploreDesignSystemSchema.safeParse({ ...repo, components: [{ name: "Button", file: "src/components/Button.tsx", line: 0 }] }).success,
+      "1-based",
+    ).toBe(false);
     expect(ExploreDesignSystemSchema.safeParse({ ...repo, components: [{ name: 3, file: "a.tsx", line: 1 }] }).success).toBe(false);
     expect(ExploreDesignSystemSchema.safeParse({ ...repo, tokens: [{ name: "--x" }] }).success, "a token has a value and a file").toBe(false);
     expect(ExploreDesignSystemSchema.safeParse({ source: "repo" }).success).toBe(false);
