@@ -7,7 +7,8 @@
 //      selection and on hover, `GET /api/controls` lists it, an agent edit on it is refused, a hand edit still works,
 //      the live region says it; L again unlocks. In Simple the lock still shows and there is no boundary.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -277,6 +278,40 @@ test("OV-11: in Simple the lock still shows; there is no component boundary", as
   await page.keyboard.press("l");
   await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
   await expect.poll(() => controls(page)).toHaveLength(1);
+  await page.keyboard.press("l");
+  await expect.poll(() => controls(page)).toEqual([]);
+});
+
+test("OV-11: a locked element is still yours: its text is edited by hand", async ({ page }) => {
+  await open(page);
+  // ⌘-click (Ctrl) the "Customer" header cell: literal text in InvoiceTable.tsx.
+  const th = center(await rectIn(page, "th"));
+  await page.mouse.move(th.x, th.y);
+  await page.keyboard.down("Control");
+  await page.mouse.move(th.x + 1, th.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("th");
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("th · locked");
+  await expect.poll(() => controls(page)).toHaveLength(1);
+
+  const src = await page.frameLocator("iframe.ed-app").locator("th").first().getAttribute("data-inspa-src");
+  expect(src).toBeTruthy();
+  const file = join(app, "src", "billing", "InvoiceTable.tsx");
+  const res = await page.evaluate(async (s) => {
+    const r = await fetch("/api/text-edit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ src: s, text: "Client", expect: "Customer" }),
+    });
+    return { status: r.status, body: await r.text() };
+  }, src!);
+  expect(res.body, "a hand edit is never refused for the lock").not.toMatch(/lock/i);
+  expect(res.status).toBe(200);
+  await expect.poll(() => readFileSync(file, "utf8")).toContain(">Client</th>");
+
   await page.keyboard.press("l");
   await expect.poll(() => controls(page)).toEqual([]);
 });
