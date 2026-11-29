@@ -80,6 +80,7 @@ import {
   type SketchLibraryComponent,
   type SketchMark,
 } from "@inspa/core";
+import { type ContextEntry, moveDraftContextToProject } from "./context-store.js";
 import type { EditApiOptions } from "./edit-api.js";
 import { editState, readBody, sendJson } from "./edit-routes/shared.js";
 import { starterFiles } from "./launcher/starter.js";
@@ -476,13 +477,17 @@ export interface PrototypeSketch {
 }
 
 /** The agent's instructions for a new screen (with the sketch it is to follow, when Build sent one). */
-export function prototypePrompt(file: string, description: string, sketch?: PrototypeSketch): string {
+export function prototypePrompt(file: string, description: string, sketch?: PrototypeSketch, library: DraftPromptLibrary = "repo"): string {
+  const parts =
+    library === "kit"
+      ? `- This draft has no repo linked yet, so build it from the wireframe kit: import its parts (${WIREFRAME_KIT.map((c) => c.name).join(", ")}) from "${WIREFRAME_IMPORT}" and its stylesheet once with \`import "${WIREFRAME_KIT_CSS}";\`. Never write lookalike markup or hard-coded colours and spacing.`
+      : `- Import and use the app's own components, layout and design tokens (relative imports from ${file} into the app's source). Never write lookalike markup or hard-coded colours and spacing.`;
   const lines = [
     `Create a new screen (a prototype page) in ${file}, replacing its placeholder content: ${description.trim()}`,
     ``,
     `Rules for this file:`,
     `- Keep it one React module whose default export is the page component.`,
-    `- Import and use the app's own components, layout and design tokens (relative imports from ${file} into the app's source). Never write lookalike markup or hard-coded colours and spacing.`,
+    parts,
     `- Use realistic sample data inline. Don't change any other file.`,
   ];
   if (sketch) {
@@ -703,6 +708,92 @@ export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
   }
   if (own.length && !wireframeKitOptIn(root)) return own;
   return [...own, ...WIREFRAME_KIT.map((c) => ({ name: c.name, file: WIREFRAME_IMPORT, id: c.id }))];
+}
+
+/**
+ * Which library the agent's draft prompt names (#569 on #565, master doc › Decisions › Wireframe kit): the wireframe
+ * kit while the draft has no repo (no library of its own), the repo's components once one is linked.
+ */
+export type DraftPromptLibrary = "kit" | "repo";
+
+/** `"kit"` when `root` has no component library of its own (a repo-less draft), else `"repo"`. */
+export function draftPromptLibrary(root: string): DraftPromptLibrary {
+  return blankDraftLibrary(root).some((c) => c.id === undefined) ? "repo" : "kit";
+}
+
+/** A placed wireframe kit part matched to the repo component that takes its place. */
+export interface KitSwap {
+  /** The placement's id. */
+  id: string;
+  /** The kit part (`WF-Button`). */
+  from: string;
+  /** The repo's component and its file. */
+  to: { name: string; file: string };
+}
+
+/**
+ * The repo component a kit part becomes: the one named like the part (`WFButton` → `Button`), else the one whose name
+ * ends with it (`PrimaryButton`), else none. Ties go to the first in the catalog.
+ */
+function repoPartFor(kitName: string, own: readonly BlankLibraryEntry[]): BlankLibraryEntry | undefined {
+  const base = kitName.replace(/^WF/, "").toLowerCase();
+  return own.find((c) => c.name.toLowerCase() === base) ?? own.find((c) => c.name.toLowerCase().endsWith(base));
+}
+
+/**
+ * The wireframe kit swapped for the repo's components (master doc › Decisions › Wireframe kit: "a draft linked to a
+ * repo swaps to that repo's components"). Each placed kit part with a repo match takes that component, its file and
+ * only its text as `children` (other kit props are the kit's); one with no match stays a kit part, so nothing on the
+ * canvas is lost.
+ * Positions and sizes never change: linking doesn't move the canvas.
+ */
+export function swapKitPlacements(
+  placements: readonly DraftPlacement[],
+  library: readonly BlankLibraryEntry[],
+): { placements: DraftPlacement[]; swapped: KitSwap[]; kept: string[] } {
+  const own = library.filter((c) => c.id === undefined);
+  const swapped: KitSwap[] = [];
+  const kept: string[] = [];
+  const out = placements.map((p) => {
+    if (noExt(p.importPath) !== noExt(WIREFRAME_IMPORT)) return { ...p };
+    const kit = WIREFRAME_KIT.find((c) => c.name === p.component);
+    const to = repoPartFor(p.component, own);
+    if (!to) {
+      kept.push(p.id);
+      return { ...p };
+    }
+    swapped.push({ id: p.id, from: kit?.id ?? p.component, to: { name: to.name, file: to.file } });
+    const next: DraftPlacement = { ...p, component: to.name, importPath: to.file };
+    delete next.props;
+    // The kit's text (`label`, `text`) becomes the component's children, so a swapped button still says "Save".
+    const children = p.props?.children ?? p.props?.label ?? p.props?.text;
+    if (typeof children === "string" || typeof children === "number") next.props = { children };
+    return next;
+  });
+  return { placements: out, swapped, kept };
+}
+
+/** What linking a draft to a repo did. */
+export interface DraftLink {
+  /** The draft's own context, now in the repo's `inspa/context/`, by its new names. */
+  context: ContextEntry[];
+  /** The draft's placements with the kit swapped for the repo's components (`swapKitPlacements`). */
+  placements: DraftPlacement[];
+  swapped: KitSwap[];
+  /** Kit parts the repo has nothing like: they stay kit parts. */
+  kept: string[];
+}
+
+/**
+ * Make it real for a draft (FR-19; master doc › Decisions › Words, Context, Wireframe kit): link draft `draft` (held
+ * in `from`, the project or computer that keeps it) to the repo at `toRoot`. It never converts or moves the canvas:
+ * the draft's own context moves into the repo's `inspa/context/` (#595's store), and its placed kit parts become the
+ * repo's components. From then on the draft is a repo file (`fileDepth({ repoLinked: true })`).
+ */
+export function linkDraftToRepo(opts: { from: string; draft: string; toRoot: string; placements: readonly DraftPlacement[] }): DraftLink {
+  const swap = swapKitPlacements(opts.placements, blankDraftLibrary(opts.toRoot));
+  const context = moveDraftContextToProject(opts.from, opts.draft, opts.toRoot);
+  return { context, ...swap };
 }
 
 const noExt = (f: string) =>
