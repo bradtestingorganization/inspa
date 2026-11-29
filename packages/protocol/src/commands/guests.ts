@@ -17,6 +17,7 @@
  */
 
 import { z } from "zod";
+import { directEditCommands } from "./direct-edits.js";
 
 /** A guest's role in the session. Only editors prompt. */
 export const GuestRoleSchema = z.enum(["editor", "reviewer"]);
@@ -38,11 +39,14 @@ export const GuestFromSchema = z.object({
 });
 
 /**
- * The commands a guest may send: `runs.enqueue` (prompt the guest's agent on the host's files), a direct edit
- * (`edit.*`, as `./direct-edits.ts` names them), or `runs.approve` / `runs.reject` (always refused from a guest; named
- * here so the refusal is an answer, not a parse error).
+ * The command names a guest envelope may carry, an allow-list: `runs.enqueue` (prompt the guest's agent on the host's
+ * files), the direct edits of `./direct-edits.ts`, and `runs.approve` / `runs.reject` / `edit.undo`, which are always
+ * refused from a guest (named here so the refusal is an answer, not a parse error). Core `GUEST_DIRECT_EDITS` is the
+ * same direct-edit list without `edit.undo`; `guests.test.ts` pins both.
  */
-export const GuestCommandNameSchema = z.string().regex(/^(?:runs\.(?:enqueue|approve|reject)|edit\.[A-Za-z]+)$/, "runs.enqueue, runs.approve, runs.reject or an edit.* command");
+export const GUEST_COMMAND_NAMES: readonly string[] = ["runs.enqueue", "runs.approve", "runs.reject", ...directEditCommands.map((c) => c.name)];
+
+export const GuestCommandNameSchema = z.string().refine((name) => GUEST_COMMAND_NAMES.includes(name), "runs.enqueue, runs.approve, runs.reject or a direct edit command");
 
 export const GuestCommandSchema = z.object({
   name: GuestCommandNameSchema,
@@ -62,7 +66,7 @@ export const GuestCommandEnvelopeSchema = z.object({
 });
 
 /** Why a guest command was refused (core `GuestRefusal`). */
-export const GuestRefusalCodeSchema = z.enum(["reviewer", "runs-off", "host-only", "locked"]);
+export const GuestRefusalCodeSchema = z.enum(["reviewer", "runs-off", "host-only", "locked", "unknown-command", "bad-location"]);
 
 /** The host's settings for guests (core `GuestSettings`), `guests` in `.inspa/controls.json`. */
 export const GuestSettingsSchema = z.object({
