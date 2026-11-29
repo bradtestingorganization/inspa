@@ -3,7 +3,7 @@
  * POL-Motion › "Drag to reorder": "Lifted item gets sh-2; neighbours make room. 180 ms, --ease-out."
  *
  * State, set by reorder.js:
- *   [data-reorder]     the list createReorder() was given
+ *   [data-reorder]     the list createReorder() was given; its value is the axis, "y" (a column) or "x" (a row)
  *   [data-reordering]  the list while an item is lifted; --reorder-gap is then the lifted item's size plus the list's
  *                      gap, the room the neighbours make, so the drop gap matches the item
  *   [data-lifted]      the item under the pointer: sh-2, above its neighbours, cursor: grabbing, no transition (it
@@ -12,15 +12,26 @@
  * --reorder-dur is POL-Motion's 180 ms. tokens.css has no 180 ms duration (80, 140, 220, 320, 600), so it is named
  * here and not added there; reorder.js reads it, and falls back to 180 ms without this file. Neighbours move through
  * the Web Animations API on transform only; nothing here transitions width, height, top or left. Colours and shadows
- * come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Reduced motion: neighbours jump.
+ * come only from the inspa tokens (@inspa/kit/tokens.css): load them first.
+ *
+ * Reduced motion: neighbours jump. reorder.js decides it (the caller's reducedMotion switch, else the OS setting), so
+ * this file has no prefers-reduced-motion block: one would force 0 ms even when the caller passes reducedMotion: false
+ * (#375). Touch and pen: an item leaves the browser only the pan across the drag axis, so a drag along the list is a
+ * reorder and not a scroll the browser takes over (pan-x pan-y let it cancel the pointer, #375). An item that is
+ * already positioned (absolute, fixed, sticky) keeps its position when lifted: the lift's position: relative has no
+ * specificity (:where), so any rule of the caller's wins.
  */
 
 [data-reorder] {
   --reorder-dur: 180ms;
 }
 
-[data-reorder] > * {
-  touch-action: pan-x pan-y;
+[data-reorder="y"] > * {
+  touch-action: pan-x;
+}
+
+[data-reorder="x"] > * {
+  touch-action: pan-y;
 }
 
 [data-reordering] {
@@ -29,17 +40,14 @@
   -webkit-user-select: none;
 }
 
-[data-lifted] {
+:where([data-lifted]) {
   position: relative;
+}
+
+[data-lifted] {
   z-index: 1;
   box-shadow: var(--sh-2);
   cursor: grabbing;
   transition: none;
   will-change: transform;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-reorder] {
-    --reorder-dur: 0ms;
-  }
 }

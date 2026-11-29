@@ -169,7 +169,6 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
   const REPORTED_ONLY = {
     longTask40x8: 416,
-    hoverFramesV2: 416,
     longTaskV2: 416,
     composerSuggest: 416,
     // SY-6 "teammate cursor, end to end: 150 ms" (#724), through the presence relay and e2e/fake-presence-room.ts.

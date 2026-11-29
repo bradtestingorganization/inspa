@@ -1095,7 +1095,7 @@ class MergeCheckWorkflow(unittest.TestCase):
         ci = self.read("ci.yml")
         job = re.search(r"\n  check:\n(.*?)(?=\n  [a-z][\w-]*:\n|\Z)", ci, re.S).group(1)
         runs = re.findall(r"^\s+- run: (.+)$", job, re.M)
-        self.assertIn("npx vitest run", runs)
+        self.assertIn("node e2e/affected.mjs --vitest", runs)  # affected-only vitest (#674), the same plan in both
         mine = self.read("merge-check.yml")
         for cmd in runs:
             self.assertIn(f"- run: {cmd}\n", mine, f"ci.yml's check runs `{cmd}`: run it in merge-check.yml too")

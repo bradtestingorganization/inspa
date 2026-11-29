@@ -35,6 +35,9 @@
   --fill: #eeeeee;
   --fill-hover: #e5e5e5;
   --fill-on: #dadada;
+  /* A hatch's second stripe, over --paper (#518: the Draft chip, FR-9). --fill in light, as the master doc draws it;
+     dark takes --fill-on, so the stripes still read (1.5:1 on dark paper, where --fill is 1.1:1). */
+  --hatch: var(--fill);
   /* The floating ground (#297): menus, selects, popovers, dialogs and the paper toast. Paper in light; in dark one
      step lighter than the panel under it (DS-Dark › Depth without shadows: "Lighter is closer"). */
   --float: var(--paper);
@@ -84,19 +87,21 @@
   --skel-tint: #8a8578;
   --measure: #e2366f;
   --measure-soft: rgba(226, 54, 111, 0.14);
-  --person-1: #0e9f6e;
+  /* E13 PP-9's slots, each at least 3:1 on the light and the dark canvas (#643): E13's #0e9f6e is deepened to #08875c
+     (3.6:1 on the light canvas, it was under 3:1) and its #a21caf lifted to #ab26b8 (3.3:1 dark, it was 2.9:1); #7c3aed is E13's own. */
+  --person-1: #08875c;
   --person-2: #0e7490;
-  --person-3: #b45309;
-  --person-4: #6d28d9;
+  --person-3: #7c3aed;
+  --person-4: #ab26b8;
   /* Teammates 5 to 8 (#637; E13 PP-9: eight colours in join order, none blue or orange), the same in both themes like
      1 to 4. E13's #475569 and #854d0e are lifted to #5f6f84 and #92570f so they clear 3:1 on the dark canvas too. */
   --person-5: #4d7c0f;
   --person-6: #a16207;
   --person-7: #5f6f84;
   --person-8: #92570f;
-  /* Initials and names on a person's colour (#219), the same in both themes like the colours: white is 3.4:1 on the
-     green --person-1, so it takes ink (5.1:1); the other three keep white (5.0:1 and up). */
-  --on-person-1: #1c1b18;
+  /* Initials and names on a person's colour (#219), the same in both themes like the colours: white on all eight, 4.5:1
+     and up (4.54:1 on the green --person-1, which took ink while it was the lighter #0e9f6e). */
+  --on-person-1: #ffffff;
   --on-person-2: #ffffff;
   --on-person-3: #ffffff;
   --on-person-4: #ffffff;
@@ -175,6 +180,11 @@
   --sh-1: 0 1px 2px rgba(28, 27, 24, 0.08);
   --sh-2: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 8px 24px rgba(28, 27, 24, 0.1);
   --sh-3: 0 0 0 1px rgba(28, 27, 24, 0.07), 0 24px 64px rgba(28, 27, 24, 0.18);
+  /* The app frame (FR-1, #518; E04, project/editor2.css .v-frame): a contact shadow and a soft drop, from --ink.
+     --sh-frame-drop is the drop alone, for the selected and hovered frames, whose ring takes the contact layer's place
+     with the drop still under it. Dark has no drop: a 1 px line, as --sh-1. */
+  --sh-frame: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent), 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
+  --sh-frame-drop: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
   /* Focus (#295; DS-Components "Focus is the two-tone ring: 1 px paper, 2 px blue"): a 1 px band of --paper that
      parts the ring from the control, then 2 px of --sel (3 px out in all). The inset form draws inside the box for
      controls in tight rows: 2 px of --sel at the edge, then 1 px of --paper inside it. Dark lifts --sel and --paper on
@@ -288,6 +298,12 @@
     --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
     --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
     --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
+    /* The app frame (#518): the master doc has no dark variant. The frame is already the brightest thing on screen,
+       so its depth is the 1 px line of --sh-1, and the "drop" under a selected or hovered ring is that same line. */
+    --sh-frame: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    --sh-frame-drop: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    /* The hatch's second colour (#518): --fill on dark --paper is 1.1:1 and the Draft chip reads as a plain one. */
+    --hatch: var(--fill-on);
     color-scheme: dark;
   }
 }

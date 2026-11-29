@@ -40,8 +40,7 @@ export function createReorder(list, options) {
     const r = options.reducedMotion;
     return typeof r === "function" ? r() : (r ?? prefersReducedMotion(win));
   };
-  const raf = (/** @type {() => void} */ fn) =>
-    typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : win.setTimeout(fn, 16);
+  const raf = (/** @type {() => void} */ fn) => (typeof win.requestAnimationFrame === "function" ? win.requestAnimationFrame(fn) : win.setTimeout(fn, 16));
 
   /** @returns {HTMLElement[]} */
   const items = () => {
@@ -50,7 +49,10 @@ export function createReorder(list, options) {
     if (typeof pick === "string") return /** @type {HTMLElement[]} */ (Array.from(list.querySelectorAll(pick)));
     return /** @type {HTMLElement[]} */ (Array.from(list.children));
   };
-  /** The duration from reorder.css's --reorder-dur when it is loaded, else POL-Motion's 180 ms. */
+  /**
+   * The duration from reorder.css's --reorder-dur when it is loaded, else POL-Motion's 180 ms. Reduced motion is decided
+   * here only (`reducedMotion`, else the OS setting), so a caller's `reducedMotion: false` wins over the OS (#375).
+   */
   const duration = () => {
     if (reduced()) return 0;
     const raw = win.getComputedStyle?.(list).getPropertyValue("--reorder-dur").trim();
@@ -125,7 +127,18 @@ export function createReorder(list, options) {
     const all = items();
     const el = all.find((it) => it.contains(target));
     if (!el) return;
-    drag = { el, id: e.pointerId, from: all.indexOf(el), to: all.indexOf(el), at: axis === "y" ? e.clientY : e.clientX, lifted: false, all, slots: [], space: 0, offsets: [] };
+    drag = {
+      el,
+      id: e.pointerId,
+      from: all.indexOf(el),
+      to: all.indexOf(el),
+      at: axis === "y" ? e.clientY : e.clientX,
+      lifted: false,
+      all,
+      slots: [],
+      space: 0,
+      offsets: [],
+    };
     win.addEventListener("pointermove", onMovePointer, true);
     win.addEventListener("pointerup", onUp, true);
     win.addEventListener("pointercancel", onCancel, true);
@@ -190,7 +203,12 @@ export function createReorder(list, options) {
     });
   }
 
-  function end(/** @type {boolean} */ commit) {
+  /**
+   * @param {boolean} commit drop (true) or put it back (false)
+   * @param {boolean} [released] the pointer is up already (pointerup, pointercancel); false for Esc and destroy, where
+   *   the button is still down and its release is still to come
+   */
+  function end(/** @type {boolean} */ commit, released = false) {
     const d = /** @type {NonNullable<typeof drag>} */ (drag);
     drag = null;
     win.removeEventListener("pointermove", onMovePointer, true);
@@ -203,13 +221,27 @@ export function createReorder(list, options) {
     } catch {
       // Already released.
     }
-    // The drag ends in a click on the item: swallow that one, it was not a click.
+    // The drag ends in a click on the item: swallow that one, it was not a click. The browser fires it right after the
+    // pointerup, so the guard stays armed until one task after the release. After Esc the button is still down: wait
+    // for its release (#375: a 0 ms guard from the Esc let the later release click the row).
     const swallow = (/** @type {Event} */ e) => {
       e.stopPropagation();
       e.preventDefault();
     };
     win.addEventListener("click", swallow, { capture: true, once: true });
-    win.setTimeout(() => win.removeEventListener("click", swallow, true), 0);
+    const disarm = () => win.setTimeout(() => win.removeEventListener("click", swallow, true), 0);
+    if (released) disarm();
+    else {
+      const id = d.id;
+      const release = (/** @type {PointerEvent} */ e) => {
+        if (e.pointerId !== id) return;
+        win.removeEventListener("pointerup", release, true);
+        win.removeEventListener("pointercancel", release, true);
+        disarm();
+      };
+      win.addEventListener("pointerup", release, true);
+      win.addEventListener("pointercancel", release, true);
+    }
     const before = new Map(d.all.map((it) => [it, start(it.getBoundingClientRect())]));
     const moved = commit && d.to !== d.from;
     if (moved) {
@@ -224,8 +256,8 @@ export function createReorder(list, options) {
       list.style.removeProperty("--reorder-gap");
     });
   }
-  const onUp = (/** @type {PointerEvent} */ e) => drag && e.pointerId === drag.id && end(true);
-  const onCancel = (/** @type {PointerEvent} */ e) => drag && e.pointerId === drag.id && end(false);
+  const onUp = (/** @type {PointerEvent} */ e) => drag && e.pointerId === drag.id && end(true, true);
+  const onCancel = (/** @type {PointerEvent} */ e) => drag && e.pointerId === drag.id && end(false, true);
   function onEsc(/** @type {KeyboardEvent} */ e) {
     if (e.key !== "Escape" || !drag) return;
     e.preventDefault();
@@ -253,7 +285,8 @@ export function createReorder(list, options) {
 
   list.addEventListener("pointerdown", onDown);
   list.addEventListener("keydown", onKey);
-  list.setAttribute("data-reorder", "");
+  // The axis, so reorder.css can leave the browser only the cross-axis pan (touch-action) and keep the drag axis.
+  list.setAttribute("data-reorder", axis);
   return {
     destroy() {
       if (drag) end(false);

@@ -817,7 +817,7 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
   });
 
   it("CM-3c @ list: type tag muted 11 on the right, the ◇ glyph in --component, the @file: filter as a chip", () => {
-    const kind = rule(".v-kind");
+    const kind = rule(".v-tag");
     expect(decl(kind, "margin-left")).toBe("auto");
     expect(decl(kind, "color")).toBe("var(--muted)");
     expect(decl(kind, "font")).toBe("var(--fw-regular) var(--fs-label) / 1 var(--sans)");
@@ -932,11 +932,11 @@ describe("@inspa/kit composer input menus and dictation (#607)", () => {
           expect(ratio(sheet, text, ...ground), `${text} on ${ground.join(" + ")}`).toBeGreaterThanOrEqual(4.5);
         }
       }
-      const stepUp = rule('.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-kind, .k2, .r)');
+      const stepUp = rule('.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-tag, .k2, .r)');
       expect(decl(stepUp, "color")).toBe("var(--ink-2)");
       // It outranks menu.css's .v-li .k2 / .v-li .r (0,2,0) and .v-desc (0,1,0) whatever the load order.
       expect(
-        specificity('.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-kind, .k2, .r)')[1],
+        specificity('.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-tag, .k2, .r)')[1],
       ).toBeGreaterThan(2);
       expect(ratio(sheet, "--component", "--float")).toBeGreaterThanOrEqual(4.5);
       expect(ratio(sheet, "--ink", "--float", "--sel-soft")).toBeGreaterThanOrEqual(4.5);
