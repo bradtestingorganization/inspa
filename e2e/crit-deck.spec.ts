@@ -151,6 +151,45 @@ test("frames plus options → crit deck → offline review page → comments bac
     await expect(page.getByTestId("screen-more-s2")).toBeFocused();
   });
 
+  await test.step("from the keyboard: Enter on ⋯ › Crit deck opens it, ⌘K over it does nothing, ⌘K's own entry gives focus back to the canvas", async () => {
+    // The ⋯ has focus: Enter opens its menu, Enter on the item opens the sheet (not the selected screen).
+    const trigger = page.getByTestId("screen-more-s2");
+    const item = screenEl(page, "s2").getByTestId("canvas-crit-deck");
+    // A menu closes when the window loses focus (a frame still loading can take it): open and check until it shows.
+    await expect(async () => {
+      if ((await trigger.getAttribute("aria-expanded")) !== "true") {
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+      }
+      await item.waitFor({ state: "visible", timeout: 1_500 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByTestId("focus-editor")).toHaveCount(0);
+    await item.focus();
+    await page.keyboard.press("Enter");
+    await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("focus-editor")).toHaveCount(0);
+    // E12 SF-1, one at a time: no palette over the sheet, so Esc closes the sheet and nothing is left open.
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("command-palette")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("command-palette")).toHaveCount(0);
+
+    await page.getByTestId("canvas-space").focus();
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette).toBeVisible();
+    await page.keyboard.type("crit deck");
+    await expect(palette.getByRole("option", { selected: true })).toContainText("Make a crit deck from 3 screens");
+    await page.keyboard.press("Enter");
+    await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await expect(palette).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("canvas-space")).toBeFocused();
+    await expect(page.locator('[data-testid="canvas-screen"][data-selected]')).toHaveCount(3);
+  });
+
   await test.step("the notes are the session's designer notes: the Review tab lists both (the ticket's History › Notes)", async () => {
     await screenEl(page, "s2").locator(".ip-screen-shield").dblclick();
     await expect(page.getByTestId("focus-editor")).toBeVisible({ timeout: 30_000 });
