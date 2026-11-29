@@ -15,3 +15,4 @@ export * from "./mcp/index.js";
 export * from "./fixtures.js";
 export * from "./events.js";
 export * from "./source.js";
+export * from "./explore.js";
