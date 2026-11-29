@@ -165,9 +165,12 @@ describe("follow-up with the fake agent", () => {
   class Recording implements AgentAdapter {
     readonly name = "fake";
     readonly prompts: string[] = [];
+    /** Each run's own id and the run it follows, as the adapter got them. */
+    readonly runs: Array<{ runId?: string; followsRun?: string }> = [];
     private readonly inner = new FakeAgent();
     run(task: EditTask, opts: RunOptions): Promise<EditResult> {
       this.prompts.push(buildEditPrompt(task));
+      this.runs.push({ runId: opts.runId, followsRun: task.followsRun });
       return this.inner.run(task, opts);
     }
   }
@@ -199,7 +202,7 @@ describe("follow-up with the fake agent", () => {
     expect(b).toMatchObject({ parentRunId: a.jobId, base: landedA, targets: [selection.src], state: "ready" });
     expect(git("rev-parse", "HEAD")).toBe(b.base);
 
-    const done = await runEdit({ root: dir, selection: { src: b.targets[0]!, component: "App" }, prompt: b.prompt, agent, history: b.history, variant: 1 }).result;
+    const done = await runEdit({ root: dir, selection: { src: b.targets[0]!, component: "App" }, prompt: b.prompt, agent, history: b.history, followsRun: b.parentRunId, variant: 1 }).result;
     expect(done).toMatchObject({ type: "done", files: ["src/App.tsx"] });
     const landedB = commit("step 2: tighter");
     expect(git("rev-list", "--count", `${base}..${landedB}`)).toBe("2");
@@ -208,5 +211,10 @@ describe("follow-up with the fake agent", () => {
     expect(agent.prompts[1]).toContain("Designer's request: tighter");
     expect(agent.prompts[1]).toContain('"make it pop"');
     if (a.summary) expect(agent.prompts[1]).toContain(`Result: ${a.summary}`);
+    // The adapter learns each run's id (the edit's jobId) and which run B follows.
+    expect(agent.runs).toEqual([
+      { runId: a.jobId, followsRun: undefined },
+      { runId: done.jobId, followsRun: a.jobId },
+    ]);
   });
 });
