@@ -887,8 +887,11 @@ function Editor({
         if (ins && (msg.usage === ins.src || msg.src === ins.src) && msg.component === ins.name && (ins.text === undefined || msg.text === ins.text)) {
           if (ins.timer) clearTimeout(ins.timer);
           insertSelectRef.current = null;
-          setRightTab("inspector");
-          setRightCollapsed(false);
+          // A tab the person picked while it loaded stays (#618: Changes after a swap was sent back to Design).
+          if (viewApi.getState().rightTab === ins.tab) {
+            setRightTab("inspector");
+            setRightCollapsed(false);
+          }
         }
       }
       notesUi.noteSelected(msg);
@@ -1405,11 +1408,9 @@ function Editor({
       await runVariants(draft.sel as EditSelection, draft.prompt, n, undefined, comparison(), plan);
       return;
     }
-    if (await runEdit(draft.sel, draft.prompt, undefined, [], undefined, undefined, undefined, undefined, plan)) {
-      setPrompt("");
-    } else {
-      setEditPlan(draft); // keep the plan so the designer can run it again
-    }
+    // On failure, keep the plan so the designer can run it again.
+    const onFail = () => setEditPlan(draft);
+    if (await runEdit(draft.sel, draft.prompt, undefined, [], undefined, undefined, undefined, undefined, plan, { onFail })) setPrompt("");
   };
   const planFiles = multiOn ? multi.map((s) => s.src.replace(/:\d+(?::\d+)?$/, "")) : selection ? [selection.src.replace(/:\d+(?::\d+)?$/, "")] : [];
   const planHint = variantsClient.planEdit && !planOn && !rerunOf && !pending ? suggestPlan(prompt, { selected: !!selection, files: planFiles }) : null;
@@ -1497,17 +1498,18 @@ function Editor({
       setAttached([]);
       if (!marks) setImageNote(null);
     }
-    if (await runEdit(sel, text, undefined, images, undefined, undefined, undefined, marks)) {
+    // From the omnibar too: the failed prompt lands in the composer, ready to send again, with
+    // the right panel open so the error is seen.
+    const onFail = () => {
+      setPrompt((p) => (p === "" ? text : p));
+      if (omni) setRightCollapsed(false);
+      else setAttached((a) => (a.length ? a : sent));
+    };
+    if (await runEdit(sel, text, undefined, images, undefined, undefined, undefined, marks, undefined, { onFail })) {
       if (marks) {
         draw.reset();
         draw.setOn(false);
       }
-    } else {
-      // From the omnibar too: the failed prompt lands in the composer, ready to send again, with
-      // the right panel open so the error is seen.
-      setPrompt((p) => (p === "" ? text : p));
-      if (omni) setRightCollapsed(false);
-      else setAttached((a) => (a.length ? a : sent));
     }
   };
   const onSubmit = (e: FormEvent) => {
@@ -1699,12 +1701,16 @@ function Editor({
         agentPrompt = `${scoped}\n\nThis project styles with Tailwind${tailwind.version === 3 ? " v3" : ""}: write these changes as Tailwind utility classes (theme scale first, arbitrary values like p-[13px] only for off-system values), not CSS. Inspa couldn't edit the classes itself: ${tw.agent}`;
       }
     }
-    const failure: { reason?: string } = {};
+    // A failed edit keeps the changes, except #1754: refused because the element's location no longer holds of its
+    // file (the preview was behind): the change is dropped, not kept for that old location; the designer makes it
+    // again on the element as it is now.
+    const failure: { reason?: string; onFail?: () => void } = {
+      onFail: () => {
+        if (failure.reason !== STALE_SOURCE) setPendingDesign(groups);
+      },
+    };
     const ok = await runEdit(editSel, agentPrompt, undefined, [], undefined, made?.token, undefined, undefined, undefined, failure);
-    // #1754: refused because the element's location no longer holds of its file (the preview was behind):
-    // the change is dropped, not kept for that old location; the designer makes it again on the element as it is now.
-    if (!ok && failure.reason !== STALE_SOURCE) setPendingDesign(groups);
-    else
+    if (ok || failure.reason === STALE_SOURCE)
       recordRecent(
         sessionId,
         groups.flatMap((g) => g.changes),
@@ -1961,13 +1967,18 @@ function Editor({
     marks?: DrawnMark[],
     /** Plan first (#736): the approved plan this edit carries out. */
     plan?: ApprovedPlan,
-    /** Gets the reason of a failure (#1754: `stale-source`). */
-    failure?: { reason?: string },
+    /**
+     * Gets the reason of a failure (#1754: `stale-source`). `onFail` puts back what the caller cleared as the
+     * edit started (the composer's text, the pending changes): it runs with the failure's own state updates,
+     * so the error never renders without them (#584).
+     */
+    failure?: { reason?: string; onFail?: () => void },
   ): Promise<boolean> => {
     const signedOut = signInGate.pending() ? await signInGate.check() : null;
     if (signedOut) {
       // Not sent: the banner (#1509) names the fix, and its "Check again" runs this same edit.
       agentFailure.report(signedOut, { selection: editSel, prompt: text, images });
+      failure?.onFail?.();
       setEdit({ kind: "error", message: signedOut.title, reason: "signed-out", ...(signedOut.fix ? { hint: signedOut.fix } : {}) });
       if (out) out.message = signedOut.title;
       return false;
@@ -2072,6 +2083,7 @@ function Editor({
       const reason = err instanceof ApiError ? err.reason : undefined;
       const hint = err instanceof ApiError ? err.hint : undefined;
       if (failure && reason) failure.reason = reason;
+      failure?.onFail?.();
       dispatchThread({ type: "failed", id: tid, message, ...(reason ? { reason } : {}) });
       void refreshThread();
       agentFailure.report(describeAgentFailure(failureReportOf(err, failKind)), { selection: editSel, prompt: text, images });
@@ -2427,7 +2439,7 @@ function Editor({
   const { styleClip, setPaste, clipNote, selectedKeys, pasteNow, siteLabel, copyStyleNow, pasteStyleNow, isPasteChecked, togglePaste, pasteSuggestion } =
     clipboard;
 
-  const insert = useInsert({ api, pending, historyBusy, send, broadcast, routeField, runEdit, landing });
+  const insert = useInsert({ api, pending, historyBusy, send, broadcast, routeField, runEdit, rightTab: () => viewApi.getState().rightTab, landing });
   const { inserting, beginInsert, cancelInsert, selectInserted, insertSelectRef } = insert;
   // Component proposals (Ink's Scratch rule): the "proposed <Name>" outlines on the screen, and Make component's proposals.
   const proposalMarkers = useProposalMarkers({ api, broadcast, sendTo, componentView: !!componentView });
