@@ -91,6 +91,17 @@ export const ON_INSPA_NAMES = [
   "activity.css",
   "canvas-menus.css",
   "canvas-panel.css",
+  "change-cards.css",
+  "change-groups.css",
+  "check-badge.css",
+  "chrome-heads.css",
+  "composer-controls.css",
+  "design-head.css",
+  "design-scope-control.css",
+  "design-scope.css",
+  "dock-narrow.css",
+  "focus.css",
+  "frame-heads.css",
 ] as const;
 
 /** One block's custom properties, with the selectors around it (outermost first; `@media ...` included). */
