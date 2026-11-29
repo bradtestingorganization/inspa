@@ -48,6 +48,14 @@ export interface ViewData {
   depth: Depth;
   /** ⇧C (E05, SY-1): every connector at full strength with its label. */
   allConnectors: boolean;
+  /** The frame under the pointer (E05): its connectors are at full strength, like the selected frame's. */
+  hoveredFrame: string | null;
+  /** A frame being dragged, where it is now (canvas px): connectors re-route live before the move is saved. */
+  dragging: { id: string; x: number; y: number } | null;
+  /** The selected connector (E05 › Select): drawn blue, with its popover. Selecting one clears the frame selection. */
+  selectedConnector: string | null;
+  /** Connectors hidden from the canvas (E05 › Delete: a code link can only be hidden); the canvas menu brings them back. */
+  hiddenConnectors: readonly string[];
 }
 
 export interface ViewState extends ViewData {
@@ -72,6 +80,13 @@ export interface ViewState extends ViewData {
   setShipCode: (on: boolean) => void;
   /** ⇧C: shows every connector at full strength, or back to the selected frame's. */
   toggleConnectors: () => void;
+  setHoveredFrame: (id: string | null) => void;
+  setDragging: (d: { id: string; x: number; y: number } | null) => void;
+  selectConnector: (id: string | null) => void;
+  /** Hides a connector (and clears its selection). */
+  hideConnector: (id: string) => void;
+  /** Brings every hidden connector back. */
+  showHiddenConnectors: () => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -99,13 +114,26 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     chromeHidden: false,
     depth: "pro",
     allConnectors: false,
+    hoveredFrame: null,
+    dragging: null,
+    selectedConnector: null,
+    hiddenConnectors: [],
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
     setCamera: (c) => set((s) => (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom ? s : { camera: c, placed: true })),
     selectMany: (ids) =>
-      set((s) => (s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) ? s : { selection: [...ids], selected: ids[0] ?? null })),
-    select: (id) => set((s) => (s.selected === id && s.selection.length === (id ? 1 : 0) ? s : { selected: id, selection: id ? [id] : [] })),
+      set((s) =>
+        s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) && !s.selectedConnector
+          ? s
+          : { selection: [...ids], selected: ids[0] ?? null, selectedConnector: null },
+      ),
+    select: (id) =>
+      set((s) =>
+        s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector
+          ? s
+          : { selected: id, selection: id ? [id] : [], selectedConnector: null },
+      ),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
@@ -113,5 +141,15 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     setSettingsSection: (section) => set((s) => (s.settingsSection === section ? s : { settingsSection: section })),
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
     toggleConnectors: () => set((s) => ({ allConnectors: !s.allConnectors })),
+    setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
+    setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
+    selectConnector: (id) =>
+      set((s) => (s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [] } : { selectedConnector: null })),
+    hideConnector: (id) =>
+      set((s) => ({
+        hiddenConnectors: s.hiddenConnectors.includes(id) ? s.hiddenConnectors : [...s.hiddenConnectors, id],
+        selectedConnector: s.selectedConnector === id ? null : s.selectedConnector,
+      })),
+    showHiddenConnectors: () => set((s) => (s.hiddenConnectors.length ? { hiddenConnectors: [] } : s)),
   }));
 }
