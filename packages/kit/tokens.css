@@ -88,12 +88,22 @@
   --person-2: #0e7490;
   --person-3: #b45309;
   --person-4: #6d28d9;
+  /* Teammates 5 to 8 (#637; E13 PP-9: eight colours in join order, none blue or orange), the same in both themes like
+     1 to 4. E13's #475569 and #854d0e are lifted to #5f6f84 and #92570f so they clear 3:1 on the dark canvas too. */
+  --person-5: #4d7c0f;
+  --person-6: #a16207;
+  --person-7: #5f6f84;
+  --person-8: #92570f;
   /* Initials and names on a person's colour (#219), the same in both themes like the colours: white is 3.4:1 on the
      green --person-1, so it takes ink (5.1:1); the other three keep white (5.0:1 and up). */
   --on-person-1: #1c1b18;
   --on-person-2: #ffffff;
   --on-person-3: #ffffff;
   --on-person-4: #ffffff;
+  --on-person-5: #ffffff;
+  --on-person-6: #ffffff;
+  --on-person-7: #ffffff;
+  --on-person-8: #ffffff;
   /* The code block (#520, E09 IN-12 Code tab): dark in both themes, so the syntax colours are one set. The ground is
      the light theme's ink; dark sinks it to the canvas step and gives it a --line edge, since ink on dark paper would
      vanish. Every text colour is at least 4.9:1 on both grounds (inspector.test.ts checks each). */

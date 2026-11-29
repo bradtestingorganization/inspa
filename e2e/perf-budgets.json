@@ -91,6 +91,28 @@
     "firstFrame": {
       "label": "First frame after opening Ledgerly, new editor (navigation start → the frame that paints the first loaded app; fresh tab, median of 5 opens)",
       "p95": 1500
+    },
+    "hoverV2": {
+      "$comment": "hoverV2, hoverFramesV2, clickV2 and longTaskV2 (#416) are `hover`, `hoverFrames`, `click` and `longTask` (SY-6, E03-Canvas › Done when) on the new editor (`?editor=2`, @inspa/editor) on the same one-screen demo, at 75% zoom, so the budgets are measured there before SY-7 deletes the old shell. The new editor draws its hover outline in its own layer with no performance mark, so the hover rows read the outline node's attribute change (a MutationObserver) from the pointermove's event time, and count frames as `hoverFrames` does. The clicks are the minimap on and off, the frame selected by its header and the selection cleared on empty canvas; the long-task gestures are a hover across the live app, a marquee drag from empty canvas into the frame and a middle-button drag pan, watched by the editor page's observer (it sees the live frame's tasks too, checked first). Reported only until main's perf runs give them a baseline, as #180 did.",
+      "label": "Hover outline placed, new editor (pointer → outline placed in the editor's layer)",
+      "p95": 16,
+      "enforce": false
+    },
+    "hoverFramesV2": {
+      "label": "Hover outline follows the pointer, new editor (animation frames from the pointer event to the frame that places the outline; 1 = the next frame)",
+      "p95": 1,
+      "unit": "frames",
+      "enforce": false
+    },
+    "clickV2": {
+      "label": "Any click → visible change, new editor (pointerdown → the frame that paints it: minimap on/off, frame select/clear)",
+      "p95": 100,
+      "enforce": false
+    },
+    "longTaskV2": {
+      "label": "Longest main-thread task during hover and drag, new editor (longtask and long-animation-frame observer, longest of 40 hovers, marquee drags and drag pans; 0 = none over 50 ms)",
+      "p95": 50,
+      "enforce": false
     }
   }
 }

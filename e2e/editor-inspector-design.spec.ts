@@ -44,6 +44,9 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
+// Polish evidence (INSPA_POLISH_DIR): a video of every test, the token picker's among them.
+if (process.env.INSPA_POLISH_DIR) test.use({ video: "on" });
+
 const inspector = (page: Page) => page.getByTestId("editor-inspector");
 
 async function open(page: Page) {
@@ -149,6 +152,73 @@ test("IN-9: Colour shows the fill and text as tokens with a swatch", async ({ pa
   await expect(page.getByTestId("editor-design-colour").locator(".v-sw")).toHaveCount(2);
 });
 
+test("IN-8, IN-10: Type shows the size, line height, weight and case; Border, radius, effects is folded until used", async ({ page }) => {
+  await open(page);
+  await clickPill(page, "s1", 0);
+  await expect(page.getByTestId("editor-design-type")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("editor-field-size").getByRole("textbox", { name: "Font size" })).not.toHaveValue("");
+  await expect(page.getByTestId("editor-field-weight").getByRole("textbox", { name: "Weight" })).not.toHaveValue("");
+  // StatusPill is rounded (a pill), so its Border section opens by itself with the radius.
+  const border = page.getByTestId("editor-design-border");
+  await expect(border.getByTestId("editor-design-border-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("editor-field-radius").getByRole("textbox", { name: "Radius" })).toBeVisible();
+  await border.getByTestId("editor-design-border-toggle").click();
+  await expect(page.getByTestId("editor-field-radius")).toBeHidden();
+});
+
+test("IN-14: ⌥-click Fill opens the token picker; 'dang' lists the danger tokens with uses; ↓ previews; ↵ writes the token", async ({ page }) => {
+  await open(page);
+  await clickPill(page, "s1", 0);
+  const fill = page.getByTestId("editor-field-fill");
+  await expect(fill.getByRole("textbox", { name: "Fill" })).toHaveValue(/^--color-/, { timeout: 15_000 });
+  await fill.click({ modifiers: ["Alt"] });
+  const picker = page.getByTestId("editor-tokpick");
+  await expect(picker).toBeVisible();
+  // It sits beside the field, left of the inspector.
+  const pickBox = (await picker.boundingBox())!;
+  const panel = (await inspector(page).boundingBox())!;
+  expect(pickBox.x + pickBox.width).toBeLessThanOrEqual(panel.x);
+  const search = picker.getByRole("combobox", { name: "Search tokens" });
+  await expect(search).toBeFocused();
+  await search.fill("dang");
+  const rows = picker.getByTestId("editor-tokpick-token");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).locator(".n")).toHaveText("--color-danger");
+  await expect(rows.nth(1).locator(".n")).toHaveText("--color-danger-bg");
+  await expect(rows.nth(0).locator(".r")).toContainText(/\d+ uses?/);
+  await expect(picker.getByTestId("editor-tokpick-propose")).toHaveAttribute("aria-disabled", "true");
+
+  // ↓ previews the highlighted token on the frame in the same frame; ↵ writes it.
+  const frame = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".pill").first();
+  const bg = () => frame.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const before = await bg();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(bg).toBe("rgb(180, 35, 24)");
+  const wrote = page.waitForResponse((r) => r.url().includes("/api/style-edit"));
+  await page.keyboard.press("Enter");
+  await expect(picker).toBeHidden();
+  const res = await wrote;
+  expect(JSON.parse(res.request().postData() ?? "{}")).toMatchObject({
+    src: expect.stringContaining("src/components/StatusPill.tsx"),
+    changes: [{ prop: "background-color", value: "var(--color-danger)", token: "--color-danger" }],
+  });
+  // StatusPill's className is a template, so the direct write is refused (#547 part 1): the frame goes back with a note.
+  expect(((await res.json()) as { reason?: string }).reason).toBe("no-class");
+  await expect(page.getByTestId("editor-field-fill-note")).toContainText("back as it was");
+  await expect.poll(bg).toBe(before);
+  await expect(fill.getByRole("textbox", { name: "Fill" })).toBeFocused();
+
+  // Esc closes the picker and puts the frame back.
+  await fill.click({ modifiers: ["Alt"] });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect.poll(bg).toBe(before);
+  await expect(inspector(page)).toBeVisible();
+});
+
 test("polish: the Design tab in light and dark", async ({ page }) => {
   const out = process.env.INSPA_POLISH_DIR;
   test.skip(!out, "set INSPA_POLISH_DIR to save the screenshots");
@@ -161,5 +231,10 @@ test("polish: the Design tab in light and dark", async ({ page }) => {
     await page.waitForTimeout(300);
     await inspector(page).screenshot({ path: `${out}/inspector-design-${theme}.png` });
     await page.screenshot({ path: `${out}/editor-design-${theme}.png` });
+    await page.getByTestId("editor-field-fill").click({ modifiers: ["Alt"] });
+    await expect(page.getByTestId("editor-tokpick")).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${out}/editor-tokpick-${theme}.png` });
+    await page.keyboard.press("Escape");
   }
 });
