@@ -196,17 +196,14 @@ describe("classifyChange: gaps QA found in part 1 (#239)", () => {
     expect(classifyChanges([{ file: "src/tokens.json", before: null, after: null, unread: true }]).kind).toBe("visual");
   });
 
-  it("a type that mentions onX is not labelled an event handler", () => {
+  it("a type that mentions onX is not an event handler (part 3: types are erased, so not behaviour at all)", () => {
     const before = "type Props = { title: string };\nexport function A(p: Props) { return null; }\n";
-    const r = classifyChange("src/A.tsx", before, before.replace("title: string", "title: string; onPick: () => void"));
-    expect(r.kind).toBe("behaviour");
-    expect(r.reasons).toEqual(['type: "type Props = { title: string; onPick: () => void };"']);
+    expect(classifyChange("src/A.tsx", before, before.replace("title: string", "title: string; onPick: () => void"))).toEqual({ kind: "visual", reasons: [] });
     const sig = "export function A({ title }: { title: string }) { return null; }\n";
-    const r2 = classifyChange("src/A.tsx", sig, sig.replace("title: string", "title: string; onPick?: () => void"));
-    expect(r2.kind).toBe("behaviour");
-    expect(r2.reasons.join("\n")).not.toMatch(/event handler/);
-    // A real handler still is.
+    expect(classifyChange("src/A.tsx", sig, sig.replace("title: string", "title: string; onPick?: () => void"))).toEqual({ kind: "visual", reasons: [] });
+    // A real handler still is; so is taking the new prop (a binding, not a type).
     expect(classifyChange("src/A.ts", "const a = {};\n", "const a = { onPick: () => go() };\n").reasons[0]).toMatch(/^event handler onPick: /);
+    expect(classifyChange("src/A.tsx", sig, sig.replace("{ title }:", "{ title, onPick }:")).kind).toBe("behaviour");
   });
 });
 
@@ -244,6 +241,37 @@ export function Save({ size }) {
       kind: "behaviour",
       reasons: ['call in className: "button({ size })"'],
     });
+  });
+
+  it("types are erased when the code runs: a change to one is visual (Add variant, #455)", () => {
+    const button = `import type { ReactNode } from "react";
+interface ButtonProps {
+  variant?: "primary" | "secondary";
+  children?: ReactNode;
+}
+export function Button({ variant = "primary", children }: ButtonProps) {
+  const [open, setOpen] = useState<boolean>(false);
+  const classes = ["btn", \`btn--\${variant}\`].join(" ") as string;
+  return <button className={classes} onClick={() => setOpen(!open)}>{children}</button>;
+}
+`;
+    const visual = (after: string) => expect(classifyChange("src/Button.tsx", button, after)).toEqual({ kind: "visual", reasons: [] });
+    // Add variant: a new union member, in an interface and in an inline parameter type.
+    visual(button.replace('"primary" | "secondary"', '"primary" | "secondary" | "ghost"'));
+    const inline = button.replace("{ variant = \"primary\", children }: ButtonProps", '{ variant = "primary", children }: { variant?: "primary" | "secondary"; children?: ReactNode }');
+    expect(classifyChange("src/Button.tsx", inline, inline.replace('"primary" | "secondary";', '"primary" | "secondary" | "ghost";')).kind).toBe("visual");
+    // Annotations, type arguments, as / satisfies / !, type aliases and type-only imports.
+    visual(button.replace("useState<boolean>(false)", "useState(false)"));
+    visual(button.replace(' as string;', ";"));
+    visual(button.replace("(!open)", "(!open!)"));
+    visual(button.replace('import type { ReactNode } from "react";', 'import type { ReactNode } from "react";\nimport type { Tone } from "./tone";\ntype Size = "sm" | "lg";'));
+    // What runs still counts: a class's base, an enum, a default value.
+    const cls = "class Panel extends Base<Props> implements Shown {}\n";
+    expect(classifyChange("src/Panel.ts", cls, cls.replace("extends Base", "extends Other")).kind).toBe("behaviour");
+    expect(classifyChange("src/Panel.ts", cls, cls.replace("Base<Props>", "Base<State>").replace("Shown", "Hidden")).kind).toBe("visual");
+    const tone = "export enum Tone { Info = 1, Danger = 2 }\n";
+    expect(classifyChange("src/tone.ts", tone, tone.replace("Danger = 2", "Danger = 3")).kind).toBe("behaviour");
+    expect(classifyChange("src/Button.tsx", button, button.replace('variant = "primary"', 'variant = "secondary"')).kind).toBe("behaviour");
   });
 
   it("a token file's &&, || and ?? are conditions, like a ternary", () => {
