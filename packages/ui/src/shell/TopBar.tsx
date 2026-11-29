@@ -12,6 +12,8 @@ import { DepthGate, DepthSwitch, MakeItReal } from "../modes/index.js";
 export interface TopBarProps {
   /** The project's name, the first crumb (Ink v8). */
   project?: string | undefined;
+  /** The client this project runs under (#278): its name goes in front of the project's (`Acme · Ledgerly / …`). */
+  client?: string | undefined;
   /** Canvas home view (#327): back to the canvas. Omitted = no Canvas button. */
   onCanvas?: (() => void) | undefined;
   sessionName: string | null;
@@ -211,6 +213,16 @@ export function TopBar(p: TopBarProps) {
     <header className="ip-topbar">
       <LiveMark setup={p.setup} busy={history.busy} appUrl={appUrl} failure={p.failure} onPalette={p.onPalette} onShortcuts={p.onShortcuts} />
       <nav className="ip-crumbs" aria-label="Where you are">
+        {p.client && (
+          <>
+            <span className="ip-crumb ip-crumb--static ip-crumb-client" data-testid="client-name" title={`Client: runs use ${p.client}'s agent and house rules`}>
+              {p.client}
+            </span>
+            <span className="ip-crumb-sep" aria-hidden="true">
+              {p.project ? "·" : "/"}
+            </span>
+          </>
+        )}
         {p.project && (
           <>
             <span className="ip-crumb ip-crumb--static ip-crumb-project" data-testid="project-name">

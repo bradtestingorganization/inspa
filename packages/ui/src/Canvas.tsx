@@ -330,6 +330,8 @@ export interface CanvasProps {
   people?: ReactNode;
   /** The project's name, the first crumb, and the Share menu (Ink v8: the same top bar as in focus). */
   project?: string;
+  /** The client this project runs under (#278): its name goes in front of the project's, as in the editor's top bar. */
+  client?: string;
   share?: ReactNode;
   /** `#` in the omnibar: the open issues, and starting a session from one. */
   issues?: OmnibarIssues;
@@ -379,7 +381,7 @@ export interface HostedFrame {
  * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
  * survives a trip to the editor.
  */
-export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, optionsView = "side", warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
+export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, optionsView = "side", warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, projectApi, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, client, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful, draftCodegen }: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -2020,6 +2022,16 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         {/* The logo goes home, to the Inspa launcher (the projects home). */}
         <InspaHome />
         <nav className="ip-crumbs" aria-label="Where you are">
+          {client && (
+            <>
+              <span className="ip-crumb ip-crumb--static ip-crumb-client" data-testid="client-name" title={`Client: runs use ${client}'s agent and house rules`}>
+                {client}
+              </span>
+              <span className="ip-crumb-sep" aria-hidden="true">
+                {project ? "·" : "/"}
+              </span>
+            </>
+          )}
           {project && (
             <>
               <span className="ip-crumb ip-crumb--static ip-crumb-project" data-testid="project-name">

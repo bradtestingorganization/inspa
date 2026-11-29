@@ -40,6 +40,9 @@ test("Settings → options model sonnet → 3 options show sonnet → reload kee
     const sheet = page.getByTestId("settings-sheet");
     await expect(sheet).toBeVisible();
     await expect(sheet.getByTestId("settings-env-provider")).toContainText("INSPA_AGENT=fake");
+    // #278: this server has no /api/workspaces (404), so no Client section and no client in the crumb.
+    await expect(sheet.getByTestId("settings-client")).toHaveCount(0);
+    await expect(page.getByTestId("client-name")).toHaveCount(0);
     await sheet.getByTestId("settings-optionsModel").selectOption("sonnet");
     await expect(sheet.getByTestId("settings-optionsModel-effective")).toHaveText("sonnet");
     await expect(sheet.getByTestId("settings-model-effective")).toHaveText("default");

@@ -3496,7 +3496,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
           componentView={!!componentView}
           route={route} canBack={canBack(nav)} canForward={canForward(nav)} onBack={goBack} onForward={goForward} onPages={() => showLeft("pages")}
           selectionLabel={selectionLabel} edited={edited}
-          project={projectName}
+          project={projectName} client={settingsUi.client}
           changeCount={session?.cur ?? 0}
           history={historyCtl}
           boardReady={board.kind === "ready"} canHandoffSession={canHandoffSession} onHandOff={handOff}

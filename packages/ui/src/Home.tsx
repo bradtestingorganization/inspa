@@ -61,6 +61,7 @@ import { People, ScreenPeople } from "./shell/People.js";
 import { ShareMenu } from "./shell/Share.js";
 import { SendToEngineers } from "./shell/SendToEngineers.js";
 import { Splash } from "./Splash.js";
+import { useClientName } from "./clientWorkspaces.js";
 import { boardFrames, type OptionFrame } from "./CanvasOptions.js";
 import type { OptionsView } from "./OptionsTab.js";
 
@@ -249,6 +250,7 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
   useEffect(() => {
     api.getConfig?.().then((c) => setProjectName(c.project), () => {});
   }, [api]);
+  const clientName = useClientName(api); // the client this project runs under (#278), before the project in the crumb
   const peopleHere = useMemo(() => byRoute(people.peers), [people.peers]);
   useEffect(() => {
     if (!open) presenceRoom().where(null, null);
@@ -699,6 +701,7 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
       )}
       people={<People people={people} />}
       {...(projectName ? { project: projectName } : {})}
+      {...(clientName ? { client: clientName } : {})}
       share={
         <>
           <SendToEngineers api={api} />

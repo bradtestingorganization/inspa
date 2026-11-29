@@ -9,6 +9,11 @@
  *   hint plus a free-text custom id; options and planning can follow the single-edit model.
  *   `INSPA_MODEL` / `INSPA_OPTIONS_MODEL` / `INSPA_PLAN_MODEL` override them.
  *
+ * - **Client** (#278, master doc › PANEL-Actions P2-4): above Provider, when the server has client workspaces. A project
+ *   put under a client runs with that client's agent and house rules: its provider, model and a line about its rules
+ *   show read-only ("Set by Acme") and the Provider and Models rows are locked until "None" is picked. No keys here:
+ *   they stay with the daemon (Connections). A server without `/api/workspaces` (404) shows no Client section.
+ *
  * Every change is saved at once to `.inspa/settings.json` (git-ignored), which the server reads
  * on every run: no restart. The fake agent ignores the model.
  *
@@ -17,6 +22,7 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AgentSettingsInfo, AgentSettingsPatch, InspaApi } from "./api.js";
+import { currentClient, useClientName, useClientWorkspaces, type WorkspacesClient } from "./clientWorkspaces.js";
 import type { Command } from "./commands.js";
 
 /** `48s`, `2m 05s`; under a second rounds up to `1s` (0 = `0s`). */
@@ -45,10 +51,15 @@ export interface SettingsSheetUi {
   command: Command;
   gear: ReactNode;
   sheet: ReactNode;
+  /** The client this project runs under (#278), for the top bar's crumb; undefined when none. */
+  client: string | undefined;
 }
 
-export function useSettingsSheet(api: Pick<InspaApi, "getSettings" | "saveSettings">): SettingsSheetUi {
+type SettingsClient = Pick<InspaApi, "getSettings" | "saveSettings"> & Partial<WorkspacesClient>;
+
+export function useSettingsSheet(api: SettingsClient): SettingsSheetUi {
   const [open, setOpen] = useState(false);
+  const client = useClientName(api);
   const available = !!api.getSettings && !!api.saveSettings;
   const command: Command = {
     id: "settings",
@@ -64,14 +75,78 @@ export function useSettingsSheet(api: Pick<InspaApi, "getSettings" | "saveSettin
     </button>
   ) : null;
   const sheet = open && available ? <SettingsSheet api={api} onClose={() => setOpen(false)} /> : null;
-  return { command, gear, sheet };
+  return { command, gear, sheet, client };
 }
 
-export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettings" | "saveSettings">; onClose: () => void }) {
+/**
+ * The Client picker (#278): which client's agent and house rules this project runs with, or none. Shown only when the
+ * server has workspaces. `onPicked` runs after the server took a pick (the sheet reloads the settings it resolves).
+ */
+function ClientSection({ api, providers, onPicked }: { api: Partial<WorkspacesClient>; providers: AgentSettingsInfo["providers"]; onPicked: () => void }) {
+  const { info, picking, error, pick } = useClientWorkspaces(api, true);
+  if (!info) return null;
+  const client = currentClient(info);
+  const providerLabel = (id: string) => providers.find((p) => p.id === id)?.label ?? id;
+  return (
+    <div className="ip-settings-row" data-testid="settings-client">
+      <label htmlFor="ip-settings-client" className="ip-settings-label">
+        Client
+      </label>
+      <select
+        id="ip-settings-client"
+        data-testid="settings-client-pick"
+        value={client?.id ?? ""}
+        disabled={picking}
+        onChange={(e) => {
+          void pick(e.target.value || null).then((ok) => ok && onPicked());
+        }}
+      >
+        <option value="">None (this project's own settings)</option>
+        {info.workspaces.map((w) => (
+          <option key={w.id} value={w.id}>
+            {w.name}
+          </option>
+        ))}
+      </select>
+      {client ? (
+        <>
+          <p className="ip-note" data-testid="settings-client-provider">
+            Provider: <strong>{client.provider ? providerLabel(client.provider) : "this project's"}</strong> · Set by {client.name}
+          </p>
+          <p className="ip-note" data-testid="settings-client-model">
+            Model: <strong>{client.model ?? "this project's"}</strong> · Set by {client.name}
+          </p>
+          <p className="ip-note" data-testid="settings-client-rules">
+            House rules: <strong>{client.rulesSummary ?? "none"}</strong> · Set by {client.name}
+          </p>
+        </>
+      ) : (
+        <p className="ip-note">
+          {info.workspaces.length
+            ? "Put this project under a client to run it with that client's agent and house rules."
+            : "No clients yet. A client keeps its own agent and house rules for its projects."}
+        </p>
+      )}
+      {error && (
+        <p className="ip-tile-error" role="alert" data-testid="settings-client-error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function SettingsSheet({ api, onClose }: { api: SettingsClient; onClose: () => void }) {
   const [info, setInfo] = useState<AgentSettingsInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [custom, setCustom] = useState<Partial<Record<Field, string>>>({});
+
+  // Settings set by a client (#278): its provider and models win, so the rows below are locked while it is picked.
+  const lockedBy = currentClient(useClientWorkspaces(api).info)?.name;
+  const reload = useCallback(() => {
+    api.getSettings!().then(setInfo, (e: unknown) => setError((e as Error).message));
+  }, [api]);
 
   useEffect(() => {
     let live = true;
@@ -120,8 +195,14 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
         {!info && !error && <p className="ip-note">Loading…</p>}
         {info && (
           <>
+            <ClientSection api={api} providers={info.providers} onPicked={reload} />
             <fieldset className="ip-sheet-steps" data-testid="settings-provider">
               <legend>Agent</legend>
+              {lockedBy && (
+                <p className="ip-note" data-testid="settings-client-lock">
+                  Set by {lockedBy}: runs use {lockedBy}'s agent and house rules. Pick None under Client to use this project's own.
+                </p>
+              )}
               {info.resolved.env.provider && (
                 <p className="ip-note" data-testid="settings-env-provider">
                   INSPA_AGENT={info.resolved.env.provider} is set, so runs use that agent whatever is picked here.
@@ -134,7 +215,7 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
                     name="ip-settings-provider"
                     value={p.id}
                     checked={providerId === p.id}
-                    disabled={!p.available}
+                    disabled={!p.available || !!lockedBy}
                     onChange={() => void save({ provider: p.id === "claude" ? "" : p.id, model: "", optionsModel: "", planModel: "" })}
                   />
                   <span>
@@ -162,7 +243,7 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
                     id={id}
                     data-testid={`settings-${field}`}
                     value={value}
-                    disabled={!!envValue}
+                    disabled={!!envValue || !!lockedBy}
                     onChange={(e) => {
                       const v = e.target.value;
                       if (v === CUSTOM) return setCustom((c) => ({ ...c, [field]: listed ? "" : current }));
@@ -179,7 +260,7 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
                     ))}
                     <option value={CUSTOM}>Custom id…</option>
                   </select>
-                  {value === CUSTOM && (
+                  {value === CUSTOM && !lockedBy && (
                     <form
                       className="ip-settings-custom"
                       onSubmit={(e) => {
@@ -206,7 +287,8 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
                   <p className="ip-note">
                     {help}
                     {hint ? ` ${hint}.` : ""}
-                    {envValue ? ` ${env}=${envValue} is set and wins.` : ""} Runs on: <code data-testid={`settings-${field}-effective`}>{effective}</code>
+                    {envValue ? ` ${env}=${envValue} is set and wins.` : ""}
+                    {lockedBy && !envValue ? ` Set by ${lockedBy}.` : ""} Runs on: <code data-testid={`settings-${field}-effective`}>{effective}</code>
                   </p>
                 </div>
               );

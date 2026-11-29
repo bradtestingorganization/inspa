@@ -86,3 +86,23 @@ describe("the top bar's Edited badge and Hand off count", () => {
     expect(screen.getByTestId("handoff-count").getAttribute("aria-label")).toBe("1 change");
   });
 });
+
+describe("the top bar's client crumb (#278)", () => {
+  const crumbs = () => screen.getByRole("navigation", { name: "Where you are" }).textContent;
+
+  it("puts the client in front of the project, in Simple and in Pro", () => {
+    for (const depth of ["simple", "pro"] as const) {
+      act(() => depthStore.set(depth));
+      const { unmount } = render(<TopBar {...props({ project: "Ledgerly", client: "Acme", sessionName: "Invoices" })} />);
+      expect(screen.getByTestId("client-name").textContent).toBe("Acme");
+      expect(crumbs()).toMatch(/^Acme·Ledgerly\/Invoices/);
+      unmount();
+    }
+  });
+
+  it("is not there without a client", () => {
+    render(<TopBar {...props({ project: "Ledgerly", sessionName: "Invoices" })} />);
+    expect(screen.queryByTestId("client-name")).toBeNull();
+    expect(crumbs()).toMatch(/^Ledgerly\/Invoices/);
+  });
+});
