@@ -24,15 +24,15 @@
  * inherits inspa's own env, as before.
  */
 import { formatSourceLabel } from "../source.js";
-import { splitHeadline } from "./headline.js";
+import { splitHeadline } from "@inspa/agents";
 import { buildPlanPrompt, type PlanRequest } from "../plan.js";
 import { buildEditPlanPrompt, type EditPlanRequest } from "../edit-plan.js";
 import { buildEditPrompt, withoutFigmaMcp, type EditPromptOptions } from "./prompt.js";
-import { AgentError, withAgentErrors } from "./errors.js";
-import { providerEnv, providerFor, providerKey, type AgentProviderConfig, type ProviderConfigError } from "./provider.js";
+import { AgentError, withAgentErrors } from "@inspa/agents";
+import { providerEnv, providerFor, providerKey, type AgentProviderConfig, type ProviderConfigError } from "@inspa/agents";
 import { throwIfAborted } from "./types.js";
-import { claudeUsage } from "./usage.js";
-import { assertKnownSandbox, guestEnv, SandboxUnavailable, type RunSandbox } from "./guest-sandbox.js";
+import { claudeUsage } from "@inspa/agents";
+import { assertKnownSandbox, guestEnv, SandboxUnavailable, type RunSandbox } from "@inspa/agents";
 import {
   DISALLOWED_TOOLS,
   EditGuard,

@@ -1,0 +1,99 @@
+/**
+ * The prompt queue and one prompt over many targets (#14, master doc › AG-Features › Many prompts; Staying in control
+ * › Stop all, Budgets per run). Core's side is the run scheduler (`packages/core/src/agent/scheduler.ts`: `enqueue`,
+ * `stop`, `stopAll`, `reorder`, `subscribeQueue`).
+ *
+ * - `runs.enqueue { prompt, targets[], budget?, marks?, mentions? }`: one run per target, asked in the order given;
+ *   each starts at once when its files are free and a slot is open, else it is `queued`. Answers with the runs. A bad
+ *   target asks none (400).
+ * - `runs.cancel { id }`: a queued run never starts; a going one is stopped. Its steps stay on its ref. 404
+ *   `not-found`; 409 `not-cancellable` for a run that has ended or is landing.
+ * - `runs.stopAll`: stop every queued and going run (the runs landing finish landing). Answers with the ids stopped.
+ * - `runs.reorder { ids }`: those queued runs go first, in that order; the other queued runs follow as they were;
+ *   running and ended runs keep their place. 409 `not-queued` (and nothing moves) when an id is not a queued run.
+ * - Event `runs.queue { queued }`: the queued ids, in the order they will start, after every change of the queue.
+ *
+ * A run stopped at its ceiling (`budget`: tokens are `inputTokens + outputTokens`, dollars `costUsd` when the
+ * provider reports it) is `stopped` with `stopReason: "budget"` and does not land; its steps stay on its ref.
+ *
+ * These commands join `COMMANDS` (and `runsCommands`) with their routes, once the daemon serves the scheduler's runs;
+ * `commands.test.ts` holds every listed command to a route the CLI serves. Likewise `RunQueueEventSchema` joins
+ * `DaemonEventSchema` once the daemon sends it.
+ */
+
+import { z } from "zod";
+import { DrawnMarkSchema, MAX_DRAWN_MARKS } from "./agent-edit.js";
+import { defineCommand, NoRequestSchema } from "./command.js";
+import { RunIdSchema } from "./runs.js";
+import { MentionRefsSchema, RunBudgetSchema, RunRecordSchema } from "../run.js";
+
+/** The most targets one prompt asks over. */
+export const MAX_ENQUEUE_TARGETS = 100;
+
+/** One target: the element asked about, `file:line[:col]`. */
+const TargetSchema = z.string().min(1).max(1000);
+
+export const EnqueueRunsRequestSchema = z.object({
+  prompt: z.string().refine((s) => s.trim() !== "", "a prompt"),
+  targets: z.array(TargetSchema).min(1).max(MAX_ENQUEUE_TARGETS),
+  /** The ceiling of each run, not of the batch. */
+  budget: RunBudgetSchema.optional(),
+  marks: z.array(DrawnMarkSchema).max(MAX_DRAWN_MARKS).optional(),
+  mentions: MentionRefsSchema.optional(),
+});
+
+export const enqueueRunsCommand = defineCommand({
+  name: "runs.enqueue",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/enqueue",
+  summary: "Ask one prompt over one or many targets: one run per target, each running or queued. 400 on a bad target (none is asked).",
+  request: EnqueueRunsRequestSchema,
+  response: z.object({ ok: z.literal(true), runs: z.array(RunRecordSchema).min(1) }),
+});
+
+export const cancelRunCommand = defineCommand({
+  name: "runs.cancel",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/cancel",
+  summary: "Cancel a run: a queued one never starts, a going one stops; its steps stay on its ref. 404 not-found, 409 not-cancellable.",
+  request: z.object({ id: RunIdSchema }),
+  response: z.object({ ok: z.literal(true), id: RunIdSchema }),
+});
+
+export const stopAllRunsCommand = defineCommand({
+  name: "runs.stopAll",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/stop-all",
+  summary: "Stop all: every queued and going run stops (runs already landing finish). Answers with the ids stopped.",
+  request: NoRequestSchema,
+  response: z.object({ ok: z.literal(true), stopped: z.array(RunIdSchema) }),
+});
+
+export const ReorderRunsRequestSchema = z.object({
+  ids: z
+    .array(RunIdSchema)
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, "each run once"),
+});
+
+export const reorderRunsCommand = defineCommand({
+  name: "runs.reorder",
+  group: "runs",
+  method: "POST",
+  path: "/api/runs/reorder",
+  summary: "Move queued runs to the front of the queue, in the order given. 409 not-queued when one is not queued (nothing moves).",
+  request: ReorderRunsRequestSchema,
+  response: z.object({ ok: z.literal(true), queued: z.array(RunIdSchema) }),
+});
+
+/** The queue changed: the queued ids, in the order they will start. */
+export const RunQueueEventSchema = z.object({
+  type: z.literal("runs.queue"),
+  queued: z.array(RunIdSchema),
+});
+export type RunQueueEvent = z.infer<typeof RunQueueEventSchema>;
+
+export const runQueueCommands = [enqueueRunsCommand, cancelRunCommand, stopAllRunsCommand, reorderRunsCommand] as const;

@@ -9,12 +9,14 @@ import "../live-mark.css";
 import "../base.css";
 import "../forced-colors.css";
 import "./launcher.css";
-import { applyChromeTheme, readChromeTheme } from "../chromeTheme.js";
+import { applyStoredAppearance } from "../kit/appearance.js";
 import { Launcher } from "./Launcher.js";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");
-applyChromeTheme(readChromeTheme());
+// The viewer's theme (Settings > Appearance in the editor, the same per-browser key): launcher.html's head script
+// (public/appearance-boot.js) put it on <html> before the first frame; this sets up the kit's store before the render.
+applyStoredAppearance();
 createRoot(root).render(
   <StrictMode>
     <Launcher />

@@ -51,6 +51,7 @@ export * from "./intentional.js";
 export * from "./runs.js";
 export * from "./guests.js";
 export * from "./run-follow-up.js";
+export * from "./run-queue.js";
 export * from "./proposals.js";
 export * from "./scratch-images.js";
 export * from "./events.js";
