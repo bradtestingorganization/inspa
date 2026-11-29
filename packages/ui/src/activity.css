@@ -1,25 +1,25 @@
-/* The agent's activity: the terminal under the dock. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* The agent's activity: the terminal under the dock. Moved from ink-v8.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* The agent's activity (Ink v8, §12.10): the design's terminal, under the dock, on the inverse ground. */
 .ip-activity { flex: none; display: flex; flex-direction: column; height: 240px; color: var(--ip-inverse-text); background: var(--ip-inverse-bg); font-family: var(--ip-mono); font-size: var(--ip-fs-sm); line-height: var(--ip-lh-md); /* allow-mono: code -- the agent's transcript, as its terminal shows it */ }
-.ip-activity-bar { display: flex; align-items: center; gap: var(--ip-space-8); flex: none; height: var(--ip-control-lg); padding: 0 var(--ip-space-6); border-bottom: 1px solid color-mix(in srgb, var(--ip-inverse-text) 14%, transparent); }
-.ip-activity-tab { display: inline-flex; align-items: center; gap: var(--ip-space-6); height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); border-radius: var(--ip-radius-sm); background: color-mix(in srgb, var(--ip-inverse-text) 8%, transparent); }
+.ip-activity-bar { display: flex; align-items: center; gap: var(--space-8); flex: none; height: var(--ip-control-lg); padding: 0 var(--ip-space-6); border-bottom: 1px solid color-mix(in srgb, var(--ip-inverse-text) 14%, transparent); }
+.ip-activity-tab { display: inline-flex; align-items: center; gap: var(--ip-space-6); height: var(--control-sm); padding: 0 var(--space-8); font-size: var(--ip-fs-xs); border-radius: var(--r-1); background: color-mix(in srgb, var(--ip-inverse-text) 8%, transparent); }
 .ip-activity-tab > svg { width: 12px; height: 12px; }
 .ip-activity-mcp { display: inline-flex; align-items: center; gap: var(--ip-space-6); margin-left: auto; font-size: var(--ip-fs-xs); opacity: 0.7; }
-.ip-activity-mcp > i { width: 8px; height: 8px; border-radius: var(--ip-radius-full); background: var(--ip-ok); }
-.ip-activity-x { display: grid; place-items: center; width: var(--ip-control-sm); height: var(--ip-control-sm); padding: 0; color: inherit; background: none; border: 0; border-radius: var(--ip-radius-sm); opacity: 0.7; cursor: pointer; }
+.ip-activity-mcp > i { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--ok); }
+.ip-activity-x { display: grid; place-items: center; width: var(--control-sm); height: var(--control-sm); padding: 0; color: inherit; background: none; border: 0; border-radius: var(--r-1); opacity: 0.7; cursor: pointer; }
 .ip-activity-x:hover { opacity: 1; }
 .ip-activity-x:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-activity-x > svg { width: var(--ip-icon); height: var(--ip-icon); }
-.ip-activity-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--ip-space-8) var(--ip-space-12); }
+.ip-activity-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-8) var(--space-12); }
 .ip-activity-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ip-activity-entry + .ip-activity-entry { margin-top: var(--ip-space-8); }
+.ip-activity-entry + .ip-activity-entry { margin-top: var(--space-8); }
 .ip-activity-user { font-weight: 500; }
 .ip-activity-dim, .ip-activity-step { opacity: 0.65; }
 .ip-activity-running { opacity: 1; }
-.ip-activity-ok, .ip-activity-add { color: var(--ip-ok); }
-.ip-activity-err, .ip-activity-del { color: var(--ip-danger); }
+.ip-activity-ok, .ip-activity-add { color: var(--ok); }
+.ip-activity-err, .ip-activity-del { color: var(--danger); }
 .ip-activity-file { opacity: 0.85; }
-.ip-activity-input { display: flex; align-items: center; gap: var(--ip-space-8); flex: none; height: var(--ip-control-lg); margin: var(--ip-space-4) var(--ip-space-8) var(--ip-space-8); padding: 0 var(--ip-space-8); border: 1px solid color-mix(in srgb, var(--ip-inverse-text) 20%, transparent); border-radius: var(--ip-radius-md); }
+.ip-activity-input { display: flex; align-items: center; gap: var(--space-8); flex: none; height: var(--ip-control-lg); margin: var(--space-4) var(--space-8) var(--space-8); padding: 0 var(--space-8); border: 1px solid color-mix(in srgb, var(--ip-inverse-text) 20%, transparent); border-radius: var(--r-2); }
 .ip-activity-input:focus-within { box-shadow: var(--ip-focus-ring); }
 .ip-activity-input input { flex: 1 1 auto; min-width: 0; font: inherit; color: inherit; background: none; border: 0; }
 .ip-activity-input input:focus-visible { outline: none; box-shadow: none; /* allow-focus: the input's box draws the ring (.ip-activity-input:focus-within) */ }
