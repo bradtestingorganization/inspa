@@ -88,7 +88,7 @@ interface Family {
   invalid: object;
 }
 
-/** One valid and one invalid example per message family and direction (17 families app → UI). */
+/** One valid and one invalid example per message family and direction (17 families). */
 const toUi: Family[] = [
   {
     name: "core",
