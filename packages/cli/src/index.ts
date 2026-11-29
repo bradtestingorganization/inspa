@@ -83,6 +83,7 @@ export const HELP = `Usage: inspa [options]
        inspa desktop [--port <port>] [--no-open] [--json]
        inspa open <github pull request url> [--port <port>] [--no-open]
        inspa handoff "<title>" [--to owner/repo] [--draft-pr] [--dry-run]
+       inspa fixtures import <file.har> [--name <name>] [--origin <url>]
 
 Run it from your React app's folder (Vite, Next.js and other common setups are detected),
 or from a folder of HTML and CSS (an index.html, no build step), which Inspa serves itself.
@@ -386,6 +387,8 @@ export async function run(
   runOptions: RunOptions = {},
 ): Promise<number> {
   if (argv[0] === "check") return runCheck(argv.slice(1), io, cwd);
+  // HAR → inspa/fixtures/<name>.json (#242). Lazy, like the other one-off commands.
+  if (argv[0] === "fixtures") return (await import("./fixtures-cli.js")).runFixtures(argv.slice(1), io, cwd);
   // The agent hooks `init --agent` installs (#1380). Lazy: only a hook run loads the module.
   if (argv[0] === "hook") return (await import("./agent-hooks.js")).runHook(argv.slice(1), io, cwd);
   // Inspa no longer hosts whole projects (https://inspa.app/docs/no-project-hosting.html): `inspa share <folder>` and `inspa pull` say so.
