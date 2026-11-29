@@ -7,6 +7,8 @@ export type {
   AgentConnection,
   ConnectionsInfo,
   ContextInput,
+  DecisionLink,
+  DecisionQuery,
   EditorCommands,
   HomeDraft,
   HomeFolder,
@@ -18,6 +20,7 @@ export type {
   StartKind,
 } from "./stores.js";
 export { HomeSheet } from "./home/HomeSheet.js";
+export { DecisionsPanel, decisionFilters } from "./panels/DecisionsPanel.js";
 export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";

@@ -50,6 +50,7 @@ import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostFrames } from "./hostFrames.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
+import { decisionsCommands } from "./decisionsHost.js";
 import { homeCommands } from "./homeHost.js";
 import { propsCommands } from "./hostProps.js";
 
@@ -258,6 +259,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       },
       // Home (C02, #586): folders and context over #595's routes.
       ...homeCommands(store),
+      // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
+      ...decisionsCommands(),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
