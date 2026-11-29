@@ -250,13 +250,31 @@ def render(rows: dict) -> str:
             links = " ".join(f"[{i + 1}]({x['url']})" for i, x in enumerate(r["runs"]))
             lines.append(f"| `{cell(r['file'])}:{r.get('line') or ''}` › {cell(r['title'])} | {cell(r['lane'])} | "
                          f"{r['count']}{flag} | {r['first'][:16]} | {r['last'][:16]} | {links} | {cell(r['error'])[:120]} |")
-    lines += ["", f"<!-- flake-ledger-data {json.dumps(rows, sort_keys=True, separators=(',', ':'))} -->"]
+    # Spaced JSON, not compact: a cloud session's outbound GitHub writes wrap every whitespace-free token that holds
+    # more than one URL in a code span (probe on #749), and compact JSON made a row's run urls and its title's first
+    # word one such token. With the default separators each token holds at most one URL, and older readers (same
+    # marker, json.loads) still read it.
+    lines += ["", f"<!-- flake-ledger-data {json.dumps(rows, sort_keys=True)} -->"]
     return "\n".join(lines) + "\n"
+
+
+# The wrapping that rewrite left in compact blobs: a run of n backticks, a space, the token (it has a URL), a space and
+# the same n backticks, before whitespace. A fence n is one longer than the longest run already in the comment, so it
+# grew row by row and write by write; a token wrapped again nests, so heal until nothing changes.
+WRAPPED = re.compile(r"(?<!`)(`+) (\S*?://\S*?) \1(?=\s|$)")
+
+
+def heal(blob: str) -> str:
+    while True:
+        out = WRAPPED.sub(lambda m: m.group(2), blob)
+        if out == blob:
+            return out
+        blob = out
 
 
 def parse(body: str) -> dict:
     m = DATA.search(body or "")
-    return json.loads(m.group(1)) if m else {}
+    return json.loads(heal(m.group(1))) if m else {}
 
 
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ?")
