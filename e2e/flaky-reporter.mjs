@@ -9,8 +9,8 @@ import { dirname, relative } from "node:path";
 
 /** First non-empty line of an error message, without ANSI colours, at most 200 characters. */
 export function firstLine(message) {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: strips the ANSI colour codes Playwright puts in errors
-  const plain = String(message ?? "").replace(/\u001b\[[0-9;]*m/g, "");
+  // Strips the ANSI colour codes Playwright puts in errors (built from a string: no control character in a regex literal).
+  const plain = String(message ?? "").replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "");
   const line = plain.split("\n").find((l) => l.trim()) ?? "";
   return line.trim().slice(0, 200);
 }

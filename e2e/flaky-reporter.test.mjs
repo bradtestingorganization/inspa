@@ -45,11 +45,11 @@ describe("flaky reporter", () => {
     const out = join(dir, "flaky.json");
     const summary = join(dir, "summary.md");
     writeFileSync(summary, "");
-    const run = spawnSync(
-      process.execPath,
-      [join(repo, "node_modules/@playwright/test/cli.js"), "test", "-c", join(dir, "fixture.config.mjs")],
-      { cwd: repo, encoding: "utf8", env: { ...process.env, CI: "", INSPA_FLAKY_JSON: out, GITHUB_STEP_SUMMARY: summary } },
-    );
+    const run = spawnSync(process.execPath, [join(repo, "node_modules/@playwright/test/cli.js"), "test", "-c", join(dir, "fixture.config.mjs")], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, CI: "", INSPA_FLAKY_JSON: out, GITHUB_STEP_SUMMARY: summary },
+    });
     expect(run.status, run.stdout + run.stderr).toBe(1); // "always fails" keeps the run red
     const { flaky } = JSON.parse(readFileSync(out, "utf8"));
     expect(flaky).toHaveLength(1);
