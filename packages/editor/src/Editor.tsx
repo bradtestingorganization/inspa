@@ -18,6 +18,7 @@ import { createDocStore, type DocStore } from "./doc.js";
 import { PeopleIsland, ProjectIsland } from "./islands.js";
 import { Popovers } from "./popovers.js";
 import type { SessionStore } from "./session.js";
+import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { createViewStore, type ViewStore } from "./view.js";
 
@@ -29,11 +30,13 @@ export interface EditorProps {
   /** The view store; by default a new one per mount (tests pass their own). */
   view?: ViewStore;
   commands?: EditorCommands;
+  /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
+  snapshots?: SnapshotSource;
 }
 
 const NO_COMMANDS: EditorCommands = {};
 
-export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS }: EditorProps) {
+export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, snapshots }: EditorProps) {
   const [ownView] = useState(() => viewProp ?? createViewStore());
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
@@ -43,7 +46,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
     <EditorContext.Provider value={value}>
       <div className="ed" data-testid="editor" data-editor="2">
         {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-        <Canvas />
+        <Canvas snapshots={snapshots} />
         <ProjectIsland />
         <PeopleIsland />
         <Popovers />

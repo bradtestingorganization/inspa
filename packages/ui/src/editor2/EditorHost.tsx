@@ -16,8 +16,10 @@
  */
 import {
   createDocStore,
+  createFakeSnapshotSource,
   createSessionStore,
   Editor,
+  NO_SNAPSHOTS,
   type Arrow,
   type DocData,
   type DocStore,
@@ -26,6 +28,7 @@ import {
   type Person,
   type SessionData,
   type SessionStore,
+  type SnapshotSource,
   type Step,
 } from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";
@@ -103,9 +106,7 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
-  const steps: Step[] = session.steps
-    .filter((s) => s.n > 0)
-    .map((s) => ({ n: s.n, label: stepTitle(s), ...(s.route ? { route: s.route } : {}) }));
+  const steps: Step[] = session.steps.filter((s) => s.n > 0).map((s) => ({ n: s.n, label: stepTitle(s), ...(s.route ? { route: s.route } : {}) }));
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
 }
 
@@ -113,6 +114,15 @@ export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" 
 export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
   const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
   return { you, people: presence.peers.map((p) => ({ id: p.id, name: p.name })) };
+}
+
+/**
+ * Where the frames' snapshot tiles come from (SH-3). The engine takes them (#314); until its source lands there are
+ * none, so a frame outside the live budget is a white block with its name. `?snapshots=fake` paints a fake tile for
+ * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
+ */
+export function snapshotsFor(search: string): SnapshotSource {
+  return new URLSearchParams(search).get("snapshots") === "fake" ? createFakeSnapshotSource() : NO_SNAPSHOTS;
 }
 
 export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp, doc: docProp }: EditorHostProps) {
@@ -185,5 +195,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     [go],
   );
 
-  return <Editor session={store} doc={doc} commands={commands} />;
+  const snapshots = useMemo(() => snapshotsFor(query), [query]);
+
+  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} />;
 }

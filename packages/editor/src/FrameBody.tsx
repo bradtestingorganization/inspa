@@ -1,0 +1,130 @@
+/**
+ * What a frame shows inside its edge (master doc › E03 Canvas, SH-3), at the detail lod.ts gives it:
+ *
+ * - block: the app's white with the screen's name in it, the same size on screen at any zoom (the header is hidden);
+ * - snapshot: the tile from the frame's last load (SnapshotSource), refreshed when the source says so; a draft keeps
+ *   its own dashed sheet;
+ * - live: the app in an iframe. The snapshot stays under it until the app has loaded, then the app crossfades in over
+ *   it in 120 ms (opacity only, so it stays with reduced motion, SY-2): never a white flash. With no snapshot to hold
+ *   the frame, a skeleton shows, but only after 300 ms.
+ *
+ * Each FrameBody reads only its own frame's detail and tile, so a camera move renders none of them until a frame
+ * changes tier (detail.ts plans from the camera subscription).
+ */
+import "@inspa/kit/canvas.css";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createDetailStore, type DetailStore } from "./detail.js";
+import type { Frame } from "./doc.js";
+import { CROSSFADE_MS, showSkeleton, SKELETON_MS, type Detail } from "./lod.js";
+import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
+import { EditorContext } from "./stores.js";
+
+interface LodContextValue {
+  detail: DetailStore;
+  snapshots: SnapshotSource;
+}
+
+const LodContext = createContext<LodContextValue | null>(null);
+export const LodProvider = LodContext.Provider;
+
+/**
+ * The canvas's level of detail: one detail store per set of stores and snapshot source, following them while the
+ * canvas is mounted, sized from the canvas element (`root`) and kept to its size as the window changes. Give the
+ * result to <LodProvider> round the frames.
+ */
+export function useLevelOfDetail(root: React.RefObject<HTMLElement | null>, snapshots: SnapshotSource = NO_SNAPSHOTS): LodContextValue {
+  const editor = useContext(EditorContext);
+  if (!editor) throw new Error("@inspa/editor: no <Editor> above the canvas");
+  const { view, doc } = editor;
+  const value = useMemo(() => ({ detail: createDetailStore({ view, doc, snapshots }), snapshots }), [view, doc, snapshots]);
+  useLayoutEffect(() => {
+    const d = value.detail;
+    const el = root.current;
+    // Sized and planned before the first paint (connect plans at once), so no frame shows the wrong detail first.
+    if (el) d.resize(el.clientWidth, el.clientHeight);
+    const stop = d.connect();
+    const ro = typeof ResizeObserver === "undefined" || !el ? null : new ResizeObserver(() => d.resize(el.clientWidth, el.clientHeight));
+    if (el) ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      stop();
+    };
+  }, [value, root]);
+  return value;
+}
+
+function useLod(): LodContextValue {
+  const ctx = useContext(LodContext);
+  if (!ctx) throw new Error("@inspa/editor: no <LodProvider> above this frame");
+  return ctx;
+}
+
+/** This frame's detail, from the detail store: renders only when it changes. */
+export function useFrameDetail(frameId: string): Detail {
+  const { detail } = useLod();
+  const subscribe = useCallback((cb: () => void) => detail.subscribe(frameId, cb), [detail, frameId]);
+  const read = () => detail.get(frameId);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** This frame's snapshot tile, or null: renders only when its own tile changes. */
+export function useSnapshot(frameId: string): string | null {
+  const { snapshots } = useLod();
+  const subscribe = useCallback((cb: () => void) => snapshots.subscribe((id) => id === frameId && cb()), [snapshots, frameId]);
+  const read = () => snapshots.get(frameId);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The frame's inside: the .ed-frame box, at its detail. */
+export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame }) {
+  const detail = useFrameDetail(f.id);
+  const tile = useSnapshot(f.id);
+  const snap = !f.draft && detail !== "block" ? tile : null;
+  const draft = !!f.draft && detail !== "block";
+  return (
+    <div className={draft ? "ed-frame ed-draft" : "ed-frame"} data-detail={detail} data-testid="editor-frame-body">
+      {detail === "block" && (
+        <span className="ed-block-name" data-testid="editor-frame-block">
+          {f.name}
+        </span>
+      )}
+      {snap && <img className="ed-snap" src={snap} alt="" draggable={false} decoding="async" data-testid="editor-snapshot" />}
+      {detail === "live" && f.src && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} />}
+    </div>
+  );
+});
+
+/** The live app over the snapshot: hidden until it loads, then a 120 ms crossfade. A skeleton only after 300 ms. */
+function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snapshot: boolean }) {
+  const [loaded, setLoaded] = useState(false);
+  const [late, setLate] = useState(false);
+  // The app has finished fading in: what was under it can go.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const t = loaded ? setTimeout(() => setShown(true), CROSSFADE_MS) : setTimeout(() => setLate(true), SKELETON_MS);
+    return () => clearTimeout(t);
+  }, [loaded]);
+  // From 300 ms while it loads (`late` is only set before the load), and kept under the app while it fades in.
+  const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
+  return (
+    <>
+      {skeleton && (
+        <div className="ed-skel" aria-hidden="true" data-testid="editor-frame-skeleton">
+          <span className="k-skel ed-skel-side" />
+          <span className="k-skel ed-skel-head" />
+          <span className="k-skel ed-skel-body" />
+        </div>
+      )}
+      <iframe
+        className="ed-app"
+        src={src}
+        title={`Screen ${f.name}`}
+        tabIndex={-1}
+        width={f.w}
+        height={f.h}
+        data-loaded={loaded ? "" : undefined}
+        onLoad={() => setLoaded(true)}
+      />
+    </>
+  );
+}

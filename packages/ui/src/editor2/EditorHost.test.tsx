@@ -147,7 +147,11 @@ describe("new editor shell (#312)", () => {
     mount({ room: fakeRoom(PRESENCE) });
     const island = screen.getByTestId("people-island");
     const avatars = within(island).getByRole("group", { name: "3 people here" });
-    expect(within(avatars).getAllByRole("img").map((a) => a.textContent)).toEqual(["AL", "MC", "BH"]);
+    expect(
+      within(avatars)
+        .getAllByRole("img")
+        .map((a) => a.textContent),
+    ).toEqual(["AL", "MC", "BH"]);
     expect(within(avatars).getByRole("img", { name: "Ana Lima (you)" }).getAttribute("data-person")).toBe("1");
     expect(within(island).getByRole("button", { name: "Share" })).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("editor-handoff").textContent).toBe("Hand off 2"));
@@ -190,7 +194,13 @@ describe("host mapping", () => {
   });
 
   it("people: you first, then the others", () => {
-    expect(peopleOf(PRESENCE)).toEqual({ you: { id: "me", name: "Ana Lima" }, people: [{ id: "p1", name: "Maya Chen" }, { id: "p2", name: "Ben Howard" }] });
+    expect(peopleOf(PRESENCE)).toEqual({
+      you: { id: "me", name: "Ana Lima" },
+      people: [
+        { id: "p1", name: "Maya Chen" },
+        { id: "p2", name: "Ben Howard" },
+      ],
+    });
     expect(peopleOf(EMPTY_PRESENCE)).toEqual({ you: null, people: [] });
   });
 });
@@ -231,7 +241,9 @@ describe("canvas frames (#312, part 2)", () => {
     const headers = screen.getAllByTestId("editor-frame-header").map((h) => h.textContent);
     expect(headers).toEqual(["/invoices/invoices", "/invoices/1/invoices/1", "Dashboard/", "/customers/customers", "Empty state ideaDraft"]);
     const frame = screen.getByRole("group", { name: "Dashboard, /" });
-    expect(frame.querySelector("iframe")?.getAttribute("src")).toBe("http://localhost:5173/");
+    // jsdom's window is 0 × 0, so fit goes to the smallest zoom: every frame is a block with its name (SH-3; the live
+    // frames are in EditorLod.test.tsx).
+    expect(frame.querySelector("[data-testid=editor-frame-block]")?.textContent).toBe("Dashboard");
     expect(screen.getByRole("group", { name: "Empty state idea, draft" }).querySelector("iframe")).toBeNull();
     const flows = screen.getAllByTestId("editor-flow");
     expect(flows.map((a) => `${a.dataset.from}>${a.dataset.to}`)).toEqual(["s2>s4"]);
