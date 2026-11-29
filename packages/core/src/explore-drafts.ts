@@ -33,9 +33,9 @@ import {
 } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
 import { DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
-import { formatIntent, parseIntent, type IntentRecord } from "./draft-intent.js";
+import { formatIntent, parseIntent, withPick, withTake, type IntentRecord } from "./draft-intent.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
-import { recordDraftAsked, recordDraftTakes } from "./draft-record.js";
+import { recordDraftAsked, recordDraftTakes, takeSummary } from "./draft-record.js";
 import { promotePrototypeSource, promotionTarget, validPromotionFile, validPromotionRoute } from "./prototypes.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 
@@ -557,4 +557,107 @@ function lostToNote(r: ExploreRejected): string {
   const won = r.won ? ` (${r.won} won)` : "";
   const why = r.reasons.length ? `: ${r.reasons.join("; ")}` : "";
   return `lost to ${r.pick}${won}${why}; made real`.replace(/\s+/g, " ").replace(/(^|\s)#(?=\s|$)/g, "$1no.");
+}
+
+// ---- picking one, with a reason -----------------------------------------
+
+export interface ExplorePickInput {
+  /** The pick's name (a draft name, `plans`): its intent record and the losers' `rejected.pick`. */
+  name: string;
+  /** The explore draft that won. */
+  winner: string;
+  /** The explore drafts that lost; each keeps its files and gets a Rejected block. */
+  losers: readonly string[];
+  /** Why the winner won. */
+  why?: string;
+  /** Why each loser lost, by its id (`plans-a: ["too busy"]`). */
+  reasons?: Readonly<Record<string, readonly string[]>>;
+  /** Who picked (`Maya`). */
+  by?: string;
+}
+
+export interface ExplorePicked {
+  winner: ExploreDraftRecord;
+  rejected: ExploreDraftRecord[];
+  /** The pick's intent record, kept on the explore ref at `_picks/<name>/intent.md`. */
+  intent: IntentRecord;
+}
+
+/**
+ * The take letter an explore draft stands for: the one its ask names (`make this: ... (take B)`, how "make this" keeps
+ * each x3 take as its own one-take draft), else the one take file it holds (`B` for `B.tsx`), else `A`.
+ */
+function takeLetterOf(record: ExploreDraftRecord): string {
+  const named = /\(take ([A-Z])\)$/.exec(record.intent.asked)?.[1];
+  if (named) return named;
+  const letters = record.files.flatMap((f) => {
+    const m = TAKE_FILE.exec(f);
+    return m?.[1] ? [m[1]] : [];
+  });
+  return letters.length === 1 ? letters[0]! : "A";
+}
+
+/** The ask without the take it was for: `make this: 3 boxes (take B)` → `make this: 3 boxes`. */
+function askedOf(record: ExploreDraftRecord): string {
+  return record.intent.asked.replace(/\s*\(take [A-Z]\)$/, "");
+}
+
+const oneLineText = (s: string) =>
+  s
+    .replace(/[\r\n]+/g, " ")
+    .replace(/(^|\s)#(?=\s|$)/g, "$1no.")
+    .trim();
+
+/**
+ * Pick one explore draft over the others, with a reason (#656; master doc › Decisions › "Losing options"): each
+ * loser stays on the explore ref, Rejected, with the pick it lost, what won and its reasons (#594's model), and the
+ * pick's intent record (every take, the winner and why each lost) is kept beside them at `_picks/<name>/intent.md`.
+ * The winner is left as it is, ready for Make it real. Nothing in the working tree or the session changes.
+ */
+export async function pickExploreDraft(root: string, sessionId: string, input: ExplorePickInput): Promise<ExplorePicked> {
+  const ref = exploreRef(sessionId);
+  if (!isDraftName(input.name)) throw new ExploreDraftError("bad-input", `Not a draft name: ${JSON.stringify(input.name)}`);
+  const losers = [...new Set(input.losers)].filter((id) => id !== input.winner);
+  const byId = new Map((await listExploreDrafts(root, sessionId)).map((r) => [r.id, r]));
+  const winner = byId.get(input.winner);
+  if (!winner) throw new ExploreDraftError("not-found", `There is no explore draft "${input.winner}" to pick`);
+  for (const id of losers) if (!byId.has(id)) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to set aside`);
+  const won = takeLetterOf(winner);
+  const top = await topOf(root);
+  const rejected: ExploreDraftRecord[] = [];
+  await commitChange(top, ref, `inspa explore: pick ${input.name}`, async (env, tip) => {
+    rejected.length = 0;
+    const present = await ids(top, tip);
+    for (const id of losers) {
+      if (!present.has(id)) throw new ExploreDraftError("not-found", `There is no explore draft "${id}" to set aside`);
+      const before = byId.get(id)!;
+      const reasons = (input.reasons?.[id] ?? []).map(oneLineText).filter(Boolean);
+      const next = ExploreDraftRecordSchema.parse({ ...before, rejected: { pick: input.name, option: takeLetterOf(before), won, reasons } });
+      await addBlob(top, env, `${id}/${EXPLORE_RECORD_FILE}`, `${JSON.stringify(next, null, 2)}\n`);
+      rejected.push(next);
+    }
+    return true;
+  });
+  const by = input.by?.trim() ? oneLineText(input.by) : winner.intent.by;
+  let record: IntentRecord = {
+    draft: input.name,
+    references: [...winner.intent.references],
+    asked: askedOf(winner),
+    takes: [],
+    offSystem: [],
+    ...(by ? { by } : {}),
+  };
+  const summary = (r: ExploreDraftRecord) => takeSummary(`${r.id}: ${askedOf(r)}`);
+  const takes = [{ letter: won, summary: summary(winner) } as { letter: string; summary: string; note?: string }];
+  for (const r of rejected) {
+    const letter = r.rejected!.option!;
+    if (takes.some((t) => t.letter === letter)) continue;
+    const why = r.rejected!.reasons;
+    takes.push({ letter, summary: summary(r), note: `rejected${why.length ? `: ${why.join("; ")}` : ""}` });
+  }
+  for (const t of takes.sort((a, b) => a.letter.localeCompare(b.letter))) record = withTake(record, t);
+  const why = input.why ? oneLineText(input.why) : "";
+  record = withPick(record, won, why || undefined);
+  const intent = await writePickIntent(root, sessionId, input.name, record);
+  return { winner, rejected, intent };
 }

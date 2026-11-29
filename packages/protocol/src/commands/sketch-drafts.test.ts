@@ -58,6 +58,8 @@ describe("make this commands", () => {
         offSystem: [],
       },
       sketch: { boxes: 2, flows: ["Card → Button"], notes: [], strokes: 0 },
+      library: "repo",
+      explore: [],
     };
     expect(response.safeParse(answer).success).toBe(true);
     expect(response.safeParse({ ...answer, takes: [] }).success).toBe(false);

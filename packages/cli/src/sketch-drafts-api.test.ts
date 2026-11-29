@@ -190,12 +190,16 @@ describe("POST /api/sketch-drafts: make this", () => {
     const noBox = await post({ marks: [{ kind: "note", at: { x: 0, y: 0 }, text: "hi" }] });
     expect(noBox.status).toBe(422);
     expect(noBox.body).toEqual({ ok: false, error: "Draw at least one box to make a draft from.", reason: "nothing-to-make" });
+  });
 
+  it("builds from the starter kit when the project has no component library (P0-12, #656)", async () => {
     await rm(path.join(dir, "src/components"), { recursive: true });
     const noLibrary = await post({ marks: BOXES_AND_ARROWS });
-    expect(noLibrary.status).toBe(422);
-    expect(noLibrary.body.reason).toBe("nothing-to-make");
-    expect(noLibrary.body.error).not.toMatch(/git|src\/|\.tsx/);
+    expect(noLibrary.status).toBe(200);
+    expect((noLibrary.body as unknown as { library: string }).library).toBe("starter");
+    expect(noLibrary.body.takes).toHaveLength(1);
+    expect(noLibrary.body.takes[0]!.code).toContain('from "./kit/');
+    expect(Object.keys(noLibrary.body.files)).toEqual(expect.arrayContaining(["A.tsx", "kit/tokens.css", "kit/Button.tsx", "kit/Card.tsx"]));
   });
 
   it("refuses a malformed request with 400 and the wrong method with 405", async () => {

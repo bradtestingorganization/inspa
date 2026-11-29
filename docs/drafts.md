@@ -319,8 +319,10 @@ The library is `sketchLibrary(root)`: the project's shared components (`inspa.co
 The daemon serves it (`packages/cli/src/sketch-drafts-api.ts`):
 
 - `GET /api/sketch-drafts/library` → `{ components }`.
-- `POST /api/sketch-drafts { marks, name?, takes? }` → `{ ok, name, takes: [{ letter, summary, components, code, cssFile?, css? }], files, intent, sketch }`.
-- Both are described as commands in `@inspa/protocol` (`packages/protocol/src/commands/sketch-drafts.ts`: `canvas.sketchLibrary`, `canvas.makeSketchDraft`). Nothing is written yet; storing it as an explore draft (#446) is the next part. A selection with no box, or a project with no component to build from, answers 422 `nothing-to-make` with a plain sentence.
+- `POST /api/sketch-drafts { marks, name?, takes? }` → `{ ok, name, takes: [{ letter, summary, components, code, cssFile?, css? }], files, intent, sketch, library, explore }`.
+- Both are described as commands in `@inspa/protocol` (`packages/protocol/src/commands/sketch-drafts.ts`: `canvas.sketchLibrary`, `canvas.makeSketchDraft`). A selection with no box answers 422 `nothing-to-make` with a plain sentence.
+- The result is kept (#656, OV-12 / FR-16): each take becomes one lo-fi explore draft on the session's explore ref, so one take (the default, Decisions › "Defaults") gives one explore draft named `name`, and ×3 gives three beside each other, `name-a`, `name-b`, `name-c`. Each is a one-take screen draft: its take is saved as `A.tsx` (take B's `B.module.css` becomes `A.module.css`, re-imported), so once made real it is listed and served like any draft and `{ to: "route" }` takes it by default; the take it was stays in its `intent.asked` (`... (take B)`), which a pick reads for its letters. Their records are `explore`. Nothing reaches the working tree or the session. With no design session open nothing is kept and `explore` is empty.
+- A project with no component library (P0-12) builds from the inspa starter kit (`exploreStarterSketchDraft`, below) instead of refusing: `library` is `starter` (else `repo`), and each explore draft carries the kit in `kit/`.
 
 ## Explore drafts (#446)
 
@@ -342,7 +344,17 @@ From the master doc's Explore without Figma page (PF-Explore) and E15 (FR-19): l
   - `{ to: "route", take?, file?, route? }` writes one take as a page (`promotionTarget` picks the file; relative imports re-pointed by `promotePrototypeSource`). Refused when the page file exists, or when the draft holds more than its takes (make it real as a draft instead).
   - The step lands first, then the draft is cleared from the explore ref (`cleared: false` when that fails; it is still listed). The session's other explore drafts stay. Files written for a step that fails are removed again.
 - Errors are `ExploreDraftError` (`no-history`, `bad-input`, `not-found`, `taken`, `busy`), in the designer's words, with no git words (SY-3: Simple says "Make it real").
-- Not done here (#446 continues): the daemon's routes and agent-made explore drafts (a prompt that writes into an explore draft instead of the working tree), rendering an explore draft on the canvas (its files served from a git-ignored `.inspa/` copy or straight from the ref), clearing a session's explore ref when the session is deleted (engine's `deleteSession`), and the canvas side (the Explore badge, filter and frame menu, editor #312).
+- `pickExploreDraft(root, sessionId, { name, winner, losers, why?, reasons?, by? })` picks one with a reason (#656): each loser's record gets `rejected: { pick: name, option, won, reasons }` (its take letter, the winner's letter, its reasons) and stays on the ref with its files; the pick's intent record (every take; `picked B, <why>` and `rejected: <reasons>` notes; status `picked B`) goes to `_picks/<name>/intent.md` on the same ref (`writePickIntent`, #594's model). The winner is unchanged, ready for Make it real; nothing in the working tree or the session changes.
+
+The daemon serves them (`packages/cli/src/explore-drafts-api.ts`, #656; commands in `packages/protocol/src/commands/explore-drafts.ts`), always on the current design session's ref:
+
+- `GET /api/explore-drafts` → `{ drafts }`; `POST /api/explore-drafts { name?, parent?, intent, fidelity?, files }` → `{ ok, draft }`.
+- `GET /api/explore-drafts/<id>` → `{ draft, files }`; `DELETE /api/explore-drafts/<id>` → `{ ok, id }`; `POST /api/explore-drafts/<id>/restore` → `{ ok, draft }`.
+- `POST /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }` → `{ ok, winner, rejected, intent }`; the pick's name defaults to the winner's without its take (`plans-b` → `plans`).
+- `POST /api/explore-drafts/<id>/make-real { to?, name? } | { to: "route", take?, file?, route? }` → `{ ok, made: { id, to, name?, page?, files, step, cleared } }`. History's Undo takes the step's files back out.
+- Refusals are plain sentences: 400 `invalid-request`, 404 `not-found`, 409 `taken`/`busy`, 422 `no-history` (no design open), 500 `explore-failed`. An `ExploreDraftError` message is passed on only when it has no git words; any other error (a raw `git ... failed`) becomes "Couldn't change the explore drafts. Try again."
+
+- Not done here (#656 continues): undoing a Make it real step putting the explore draft back on the ref, a starter draft's `kit/` on Make it real `{ to: "route" }` (refused today), agent-made explore drafts (a prompt that writes into an explore draft instead of the working tree), rendering an explore draft on the canvas (its files served from a git-ignored `.inspa/` copy or straight from the ref), clearing a session's explore ref when the session is deleted (engine's `deleteSession`), and the canvas side (the Explore badge, filter and frame menu, editor #312).
 
 ## Decision memory (#657)
 

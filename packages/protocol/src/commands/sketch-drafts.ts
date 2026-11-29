@@ -5,17 +5,17 @@
  *
  * - `GET /api/sketch-drafts/library` lists the components a draft may use (core `sketchLibrary`).
  * - `POST /api/sketch-drafts` answers the takes' code, the draft's files relative to its folder and its intent
- *   record. Nothing is written yet: storing it as an explore draft (#446) is the next part of #449.
+ *   record, and keeps each take as one lo-fi explore draft (#656; the starter kit when the project has no library).
  *
  * Refusals are {@link ErrorReplySchema} with `ok: false` and a `reason`: 400 `invalid-request` (a malformed body),
- * 422 `nothing-to-make` (the selection has no box, or the project has no component to build from), 405 for another
+ * 422 `nothing-to-make` (the selection has no box), 405 for another
  * method, 500 `sketch-failed`.
  *
  * Schemas only, no exported types: `@inspa/ui` re-exports this package's types next to its own names (#60).
  */
 
 import { z } from "zod";
-import { ExploreDraftIdSchema } from "../explore.js";
+import { ExploreDraftIdSchema, ExploreDraftRecordSchema } from "../explore.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 
 /** Cli `MAX_SKETCH_MARKS`, `MAX_STROKE_POINTS`, `MAX_NOTE_TEXT`; core `MAX_SKETCH_TAKES`. */
@@ -73,7 +73,7 @@ export const sketchDraftCommand = defineCommand({
   method: "POST",
   path: "/api/sketch-drafts",
   summary:
-    '"Make this": lo-fi draft takes from selected sketch marks and notes, built from the project\'s components (1 take, or up to 3). Writes nothing yet.',
+    '"Make this": lo-fi draft takes from selected sketch marks and notes, built from the project\'s components (1 take, or up to 3). Each take is kept as one explore draft.',
   request: z.object({
     marks: z.array(SketchDraftMarkSchema).min(1).max(MAX_SKETCH_MARKS),
     /** A draft folder name (core `isDraftName`); default `sketch`. */
@@ -107,6 +107,10 @@ export const sketchDraftCommand = defineCommand({
       notes: z.array(z.string()),
       strokes: z.number().int().min(0),
     }),
+    /** What the takes are built from: the project's own components, or the inspa starter kit (P0-12). */
+    library: z.enum(["repo", "starter"]),
+    /** The explore drafts the takes were kept as, one per take; empty with no design open. */
+    explore: z.array(ExploreDraftRecordSchema),
   }),
 });
 
