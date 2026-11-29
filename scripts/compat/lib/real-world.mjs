@@ -22,6 +22,8 @@ const REPO_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]*$/;
 const APP_KEYS = ["$comment", "name", "repo", "sha", "licence", "framework", "dir", "packageManager", "lockfile", "install", "setup", "dev", "env", "routes", "verified"];
 const STAMP = ".compat-checkout.json";
+/** How a checkout is laid out; a checkout of an older layout is fetched again. 2: a monorepo app's folder alone, without the root's files. */
+const CHECKOUT_LAYOUT = 2;
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const isArgv = (v) => Array.isArray(v) && v.length > 0 && v.every((a) => typeof a === "string" && a.length > 0);
@@ -107,8 +109,10 @@ function runGit(cwd, args) {
 
 /**
  * The pinned commit of an app, checked out under the cache: a shallow fetch of exactly that commit
- * (no history, no other branches), sparse to the app's `dir` in a monorepo. Cached by sha: a second
- * call reuses the checkout. An older pin's checkout of the same app is removed.
+ * (no history, no other branches), sparse to the app's `dir` in a monorepo. Only that folder: not the
+ * monorepo's root files either, since bundlers look upwards and would pick up its tsconfig.json or
+ * lockfile, which someone who copies the example out never has. Cached by sha: a second call reuses
+ * the checkout. An older pin's checkout of the same app is removed.
  * Returns `{ repoDir, appDir, cached, durationMs }`.
  */
 export function checkoutApp(app, { root = cacheRoot(), log = () => {}, git = runGit } = {}) {
@@ -122,7 +126,8 @@ export function checkoutApp(app, { root = cacheRoot(), log = () => {}, git = run
 
   const stamp = join(repoDir, STAMP);
   try {
-    if (JSON.parse(readFileSync(stamp, "utf8")).sha === app.sha && existsSync(appDir)) return { repoDir, appDir, cached: true, durationMs: Date.now() - t0 };
+    const was = JSON.parse(readFileSync(stamp, "utf8"));
+    if (was.sha === app.sha && was.layout === CHECKOUT_LAYOUT && existsSync(appDir)) return { repoDir, appDir, cached: true, durationMs: Date.now() - t0 };
   } catch {
     // no checkout yet, or a broken one
   }
@@ -131,7 +136,7 @@ export function checkoutApp(app, { root = cacheRoot(), log = () => {}, git = run
   log(`fetching ${app.repo} at ${app.sha.slice(0, 12)} into ${repoDir}`);
   git(repoDir, ["init", "-q"]);
   git(repoDir, ["remote", "add", "origin", app.repo]);
-  if (app.dir) git(repoDir, ["sparse-checkout", "set", app.dir]);
+  if (app.dir) git(repoDir, ["sparse-checkout", "set", "--no-cone", `/${app.dir}/`]);
   git(repoDir, ["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", app.sha]);
   git(repoDir, ["checkout", "-q", "FETCH_HEAD"]);
   const head = git(repoDir, ["rev-parse", "HEAD"]);
@@ -139,7 +144,7 @@ export function checkoutApp(app, { root = cacheRoot(), log = () => {}, git = run
   if (!existsSync(appDir)) throw new Error(`${app.name}: ${app.dir} is not in ${app.repo} at ${app.sha.slice(0, 12)}`);
   writeFileSync(join(repoDir, ".git", "info", "exclude"), `${STAMP}\nnode_modules/\n`, { flag: "a" });
   const durationMs = Date.now() - t0;
-  writeFileSync(stamp, `${JSON.stringify({ name: app.name, repo: app.repo, sha: app.sha, fetchedAt: new Date().toISOString(), durationMs }, null, 2)}\n`);
+  writeFileSync(stamp, `${JSON.stringify({ name: app.name, repo: app.repo, sha: app.sha, layout: CHECKOUT_LAYOUT, fetchedAt: new Date().toISOString(), durationMs }, null, 2)}\n`);
   return { repoDir, appDir, cached: false, durationMs };
 }
 
