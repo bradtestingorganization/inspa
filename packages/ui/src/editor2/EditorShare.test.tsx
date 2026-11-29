@@ -152,12 +152,13 @@ describe("shareHost: /api/share/snapshot in the editor's words", () => {
 });
 
 describe("composer › Manage agents (C10)", () => {
-  it("the agent chip opens Settings on Connections", async () => {
+  it("the agent chip's Connect another agent opens Settings on Connections", async () => {
     const session = createSessionStore({ project: "Ledgerly", app: { state: "running", url: "http://localhost:5173" } });
     const view = createViewStore({ reducedMotion: true });
     render(<Editor session={session} view={view} commands={{ prompt: async () => undefined } as EditorCommands} />);
     act(() => screen.getByTestId("composer-input").focus());
     fireEvent.click(await screen.findByTestId("composer-agent"));
+    fireEvent.click(screen.getByTestId("composer-agent-connect"));
     expect(view.getState().sheet).toBe("settings");
     expect(view.getState().settingsSection).toBe("connections");
   });

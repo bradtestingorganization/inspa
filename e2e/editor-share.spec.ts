@@ -151,11 +151,11 @@ test("Share popover in dark, with the notice", async ({ page }, info) => {
   await expect(page.getByTestId("editor-share-notice")).toHaveCount(0);
 });
 
-test("the composer's connect button opens Settings on Connections", async ({ page }) => {
+test("the composer's agent chip › Connect another agent opens Settings on Connections", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");
-  const connect = page.getByTestId("composer-agent").or(page.getByTestId("composer-connect"));
-  await connect.first().click();
+  await page.getByTestId("composer-agent").click();
+  await page.getByTestId("composer-agent-connect").click();
   await expect(page.getByTestId("editor-settings-connections")).toBeVisible();
   await expect(page.getByTestId("editor-settings-tab-connections")).toHaveAttribute("aria-current", "page");
 });
