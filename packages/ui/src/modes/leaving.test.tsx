@@ -37,14 +37,7 @@ const pr: SessionHandoffResponse = {
 
 function open(onHandoff: (req: SessionHandoffRequest) => Promise<SessionHandoffResponse> = async () => pr) {
   render(
-    <SessionHandoffSheet
-      session={session}
-      onHandoff={onHandoff}
-      onClose={() => {}}
-      onLoadDiff={async () => []}
-      onLoadPrStatus={null}
-      pinnedNotes={notes}
-    />,
+    <SessionHandoffSheet session={session} onHandoff={onHandoff} onClose={() => {}} onLoadDiff={async () => []} onLoadPrStatus={null} pinnedNotes={notes} />,
   );
   return screen.getByTestId("session-handoff");
 }
@@ -75,7 +68,18 @@ describe("leavingCopy", () => {
   it("no sheet at any depth says Hand off any more", () => {
     for (const leaving of ["make-it-real", "hand-off"] as const) {
       const c = leavingCopy(leaving);
-      const words = [c.dialogLabel, c.title(1), c.title(3), c.doneTitle("pr"), c.doneTitle("pushed"), c.doneTitle("kept"), c.sticker, c.note, c.submit, c.pending];
+      const words = [
+        c.dialogLabel,
+        c.title(1),
+        c.title(3),
+        c.doneTitle("pr"),
+        c.doneTitle("pushed"),
+        c.doneTitle("kept"),
+        c.sticker,
+        c.note,
+        c.submit,
+        c.pending,
+      ];
       for (const w of words) expect(w, `${leaving}: ${w}`).not.toMatch(/hand(ed|ing)?[ -]?off/i);
     }
   });

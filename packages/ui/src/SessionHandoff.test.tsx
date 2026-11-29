@@ -23,7 +23,13 @@ const session: SessionInfo = {
 
 const manual: SessionHandoffResponse = {
   kept: "inspa/billing-polish",
-  handoff: { branch: "inspa/billing-polish", prUrl: null, screenshots: [], manualSteps: "1. git push -u origin inspa/billing-polish", manualReason: "gh isn't installed." },
+  handoff: {
+    branch: "inspa/billing-polish",
+    prUrl: null,
+    screenshots: [],
+    manualSteps: "1. git push -u origin inspa/billing-polish",
+    manualReason: "gh isn't installed.",
+  },
 };
 
 function sheet(onHandoff: (req: SessionHandoffRequest) => Promise<SessionHandoffResponse>) {
@@ -37,7 +43,11 @@ describe("SessionHandoffSheet", () => {
     sheet(async () => manual);
     const dialog = screen.getByRole("dialog", { name: "Send to dev" });
     expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
-    expect(within(dialog).getAllByRole("checkbox").every((c) => (c as HTMLInputElement).checked)).toBe(true);
+    expect(
+      within(dialog)
+        .getAllByRole("checkbox")
+        .every((c) => (c as HTMLInputElement).checked),
+    ).toBe(true);
     expect(screen.getByTestId("handoff-step-1").textContent).toContain("Bolder header");
     expect(screen.getByTestId("handoff-step-1").textContent).toContain("InvoiceTable · src/InvoiceTable.tsx:42");
     expect(screen.queryByText("Undone step")).toBeNull();
@@ -59,7 +69,10 @@ describe("SessionHandoffSheet", () => {
   });
 
   it("shows the PR link when the draft PR was opened", async () => {
-    sheet(async () => ({ kept: "inspa/billing-polish", handoff: { branch: "inspa/billing-polish", prUrl: "https://github.com/acme/app/pull/9", screenshots: [] } }));
+    sheet(async () => ({
+      kept: "inspa/billing-polish",
+      handoff: { branch: "inspa/billing-polish", prUrl: "https://github.com/acme/app/pull/9", screenshots: [] },
+    }));
     await act(async () => {
       fireEvent.click(screen.getByTestId("session-handoff-submit"));
     });
@@ -215,8 +228,7 @@ describe("api.sessionHandoff", () => {
   });
 
   it("turns a 409 conflict into an ApiError with reason and files", async () => {
-    const fetchImpl = async () =>
-      new Response(JSON.stringify({ ok: false, reason: "conflict", error: "clash", files: ["a.tsx"] }), { status: 409 });
+    const fetchImpl = async () => new Response(JSON.stringify({ ok: false, reason: "conflict", error: "clash", files: ["a.tsx"] }), { status: 409 });
     const err = await createApi("", fetchImpl as unknown as typeof fetch).sessionHandoff!({ exclude: [1] }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 409, reason: "conflict", files: ["a.tsx"], message: "clash" });
