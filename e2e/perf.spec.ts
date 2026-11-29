@@ -241,14 +241,14 @@ function firstFrameProbe() {
 const SKELETON_MS = 300;
 const SKELETON_MARGIN = 200;
 
+/** Per document and gesture, the longest entries over 50 ms `longTasksStart`'s observer keeps as records. */
+const LONG_TASKS_KEPT = 6;
 /**
  * `longTask` (#416, SY-6 "no main-thread task during hover, drag or camera < 50 ms"): start a `longtask`
  * PerformanceObserver in `doc`. The browser reports only tasks over 50 ms, so what it collects is the long tasks.
  * Where the browser has it, the same observer also takes `long-animation-frame` entries (frames over 50 ms, counting
  * the style, layout and paint a `longtask` leaves out; QA's note on #437), and the reading is the longest of both.
  */
-/** Per document and gesture, the longest entries over 50 ms `longTasksStart`'s observer keeps as records. */
-const LONG_TASKS_KEPT = 6;
 const longTasksStart = (doc: Doc) =>
   doc.evaluate((keep) => {
     type Rec = Record<string, unknown> & { duration: number };
