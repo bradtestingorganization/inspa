@@ -1,0 +1,49 @@
+# cargo check and cargo test of the Tauri shell (apps/desktop/src-tauri), on pull requests that change it (#322). It
+# was the `desktop` job of ci.yml, run on every PR: a macOS runner, the scarcest and slowest kind, for the few PRs that
+# touch the shell. Its own workflow with a `paths` filter, not a paths job in ci.yml that `desktop` needs: a job in
+# front costs a second queue wait, and a filtered workflow costs nothing at all on a PR that doesn't match.
+#
+# The paths are everything these steps read: the shell's crate (its sources, Cargo.toml and Cargo.lock, build.rs,
+# tauri.conf.json, the include_str! files under src/ and tests/) lives in apps/desktop/src-tauri; the bundling scripts
+# next to it (apps/desktop/scripts) are kept in so a desktop change always gets a run; and this file. No npm package is
+# built here, so a packages/ change can't change what cargo sees. GitHub compares a PR's first 300 changed files
+# against the filter; a bigger PR whose desktop files fall past that gets no run (rare: say so on the PR if it does).
+#
+# Not a required check (tools/board.py REQUIRED_CHECKS). board.py's verdict (#265) counts every check run present on a
+# PR's head, so when this runs, a red or still-running `desktop` holds the PR like any other job; when it doesn't run,
+# there is nothing to hold. It used to name `macos-14`, an image GitHub's hosted runners no longer start ("The
+# configuration 'macos-14-arm64-us-default' is not supported"): the job was cancelled before its first step and turned
+# every run cancelled. `macos-latest` follows GitHub's current image.
+name: desktop
+
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+# A new push to a PR replaces that PR's running desktop check, as in ci.yml.
+concurrency:
+  group: desktop-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - name: cargo check
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --locked
+      # The shell's unit tests (lifecycle, records and sweep, deep links, Check in Chrome, ...); some start node.
+      - name: cargo test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
