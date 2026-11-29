@@ -225,7 +225,7 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
               role="menuitem"
               className="v-li"
               tabIndex={-1}
-              data-testid={`editor-menu-${item.id}`}
+              data-testid={`editor-ctx-${item.id}`}
               {...(n === at ? { "data-highlighted": "" } : {})}
               onPointerEnter={() => setAt(n)}
               onClick={() => run(item)}
