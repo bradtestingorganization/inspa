@@ -6,16 +6,53 @@
  * parsed with that command's `request` schema, and a query the schema refuses is answered here, before any
  * handler runs, with the reply the routes already give a missing parameter:
  * `400 { ok: false, error, reason: "invalid-request" }`. A request the schemas do not describe goes on as it is.
- * Writes are not checked yet: their handlers read the Node body stream themselves, so a check in front of
- * them would starve them; each write area moves onto a Hono handler that is given the checked body in a later
- * slice of #11.
+ *
+ * Writes (#11, part 3) are checked for the commands on {@link CHECKED_WRITES}: the check reads the body off the Node
+ * stream (up to {@link MAX_CHECKED_BODY} bytes), parses it with the command's `request` schema, and hands the same
+ * bytes to the handler through `stashBody` (http.ts), so the handler's own `readBody` still applies its byte limit,
+ * its JSON errors and its defaults. A body that is empty, not JSON, or over the cap is not judged here: the handler
+ * answers it as it always has. This is the bridge to the end state (each area a Hono handler given the parsed
+ * body): a command joins the list only once its handler reads its body through `readBody`/`readJsonBody` of
+ * http.ts, since a handler that reads the stream itself would wait for a body the check has already taken.
  *
  * The query is read the way the handlers read it, `URLSearchParams.get`: the first value of a repeated name, and an
- * empty value counts as no value. The check only refuses; the handlers still read the query themselves.
+ * empty value counts as no value. The check only refuses; the handlers still read the query and body themselves.
  */
-import { findCommand, type Command } from "@inspa/protocol";
+import type { IncomingMessage } from "node:http";
+import { findCommand, type Command, type HttpMethod } from "@inspa/protocol";
 import type { MiddlewareHandler } from "hono";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
+import { stashBody, type StashedBody } from "./http.js";
+
+/**
+ * The writes whose bodies are checked. Each handler reads its body with http.ts `readJsonBody` (so it takes the
+ * stashed copy), has a limit at or under {@link MAX_CHECKED_BODY}, and its schema accepts every body its tests send.
+ * Not yet here: the edit routes (edit-routes/shared.ts, icons, tailwind and token-new read the stream themselves),
+ * bodies over the cap (assets, fonts, images, scratch images), and areas whose schema is stricter than the route
+ * (tickets.ts).
+ */
+export const CHECKED_WRITES: ReadonlySet<string> = new Set([
+  "project.saveSettings",
+  "project.saveDraftsLocation",
+  "project.saveAgentProvider",
+  "project.saveControls",
+  "project.saveRecipe",
+  "project.saveWorkspace",
+  "tokens.rename",
+  "components.swap",
+  "components.editSlot",
+  "edit.style",
+  "edit.setAttr",
+  "edit.replaceText",
+  "edit.revertElement",
+  "edit.selectionColours",
+  "edit.intentional",
+  "edit.markIntentional",
+  "canvas.frame-status.report",
+]);
+
+/** The most the check reads into memory: the largest limit among {@link CHECKED_WRITES} (project.saveWorkspace). */
+export const MAX_CHECKED_BODY = 1_000_000;
 
 /** The query string as the handlers see it: one string per name, the first one given. */
 export function queryObject(search: URLSearchParams): Record<string, string> {
@@ -67,12 +104,80 @@ export function checkQuery(method: string, url: URL): { command: Command; error:
   return { command, error: `${command.name}: invalid query: ${describeIssues(parsed.error)}` };
 }
 
-/** The check as a router middleware: a refused read is answered `400 { ok: false, error, reason: "invalid-request" }`. */
-export function commandCheck(): MiddlewareHandler<NodeEnv> {
+/** The checked write for one request, or undefined when its body is not checked. */
+export function checkedWrite(method: string, url: URL, checked: ReadonlySet<string> = CHECKED_WRITES): Command | undefined {
+  const m = method.toUpperCase();
+  if (m === "GET" || m === "HEAD") return undefined;
+  const path = decodedPath(url);
+  if (path === undefined) return undefined;
+  const command = findCommand(m as HttpMethod, path);
+  return command && checked.has(command.name) ? command : undefined;
+}
+
+/** The whole body as bytes, or `{ over: true }` once more than `cap` bytes arrive (the rest is drained). */
+export function collectBody(req: IncomingMessage, cap: number): Promise<StashedBody> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    req.on("data", (chunk: Buffer | string) => {
+      if (over) return;
+      const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      size += buf.length;
+      if (size > cap) {
+        over = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on("end", () => resolve(over ? { over: true } : { over: false, bytes: Buffer.concat(chunks, size) }));
+    req.on("error", reject);
+  });
+}
+
+/**
+ * Check one write's body. Returns the refusal, or undefined when the handler should judge it: valid, empty, not
+ * JSON (the handler gives its own `BAD_JSON_MESSAGE`), or over the cap (the handler gives its 413).
+ */
+export function checkBody(command: Command, body: StashedBody): string | undefined {
+  if (body.over) return undefined;
+  const text = body.bytes.toString("utf8");
+  if (!text.trim()) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const parsed = command.request.safeParse(value);
+  // Never quote the body back (#1572): describeIssues names paths and rules, not the values sent.
+  return parsed.success ? undefined : `${command.name}: invalid request: ${describeIssues(parsed.error)}`;
+}
+
+export interface CommandCheckOptions {
+  /** The writes whose bodies are checked; {@link CHECKED_WRITES} by default. */
+  writes?: ReadonlySet<string>;
+  /** The largest body read for the check; {@link MAX_CHECKED_BODY} by default. */
+  maxBody?: number;
+}
+
+const refusal = (error: string): string => JSON.stringify({ ok: false, error, reason: "invalid-request" });
+
+/** The check as a router middleware: a refused read or write is answered `400 { ok: false, error, reason: "invalid-request" }`. */
+export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<NodeEnv> {
+  const writes = opts.writes ?? CHECKED_WRITES;
+  const maxBody = opts.maxBody ?? MAX_CHECKED_BODY;
   return async (c, next) => {
-    const refused = checkQuery(c.req.method, new URL(c.req.url));
-    if (refused) {
-      return c.body(JSON.stringify({ ok: false, error: refused.error, reason: "invalid-request" }), 400, JSON_HEADERS);
+    const url = new URL(c.req.url);
+    const refused = checkQuery(c.req.method, url);
+    if (refused) return c.body(refusal(refused.error), 400, JSON_HEADERS);
+    const command = checkedWrite(c.req.method, url, writes);
+    if (command) {
+      const body = await collectBody(c.env.incoming, maxBody);
+      const error = checkBody(command, body);
+      if (error) return c.body(refusal(error), 400, JSON_HEADERS);
+      stashBody(c.env.incoming, body);
     }
     await next();
   };
