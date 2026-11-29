@@ -315,9 +315,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const events = createEventBus();
   // Frame status (FR-8, ./frame-status.ts): sign-in redirects, the app stopping and build errors, from what the app's
   // proxy sees. `takenAt` comes from the server's canvas shots once it is up.
-  let inspaRef: InspaServer | undefined;
+  const late: { inspa?: InspaServer } = {};
   const devUrl = appUrl;
-  const frameStatus = createFrameStatus({ events, root: opts.cwd, takenAt: (route) => inspaRef?.shotTakenAt(route), probe: () => probeTcp(devUrl) });
+  const frameStatus = createFrameStatus({ events, root: opts.cwd, takenAt: (route) => late.inspa?.shotTakenAt(route), probe: () => probeTcp(devUrl) });
   // Zero-config (#1424): without the Inspa plugin in the config, the app (and every option /
   // compare dev server) is opened through the local proxy. The rule and the flags: ./app-proxy.ts.
   let app: OpenedApp;
@@ -373,7 +373,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     unlock();
     throw new CliError(`Could not start the Inspa server: ${(e as Error).message}`);
   }
-  inspaRef = inspa;
+  late.inspa = inspa;
   // #1448: from now on the proxied app's pages may be framed by this UI's origin only.
   app.frameUi(inspa.port);
   await lock.update({ port: inspa.port, url: inspa.url }).catch(() => undefined);

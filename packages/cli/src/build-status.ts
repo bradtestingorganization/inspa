@@ -21,10 +21,10 @@
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { FRAME_ERROR_MESSAGE_MAX, type FrameSource, type ProjectBuildStatus } from "@inspa/protocol";
 import type { HmrKind } from "./proxy/app-signals.js";
 
-const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 /** `src/App.tsx:12:5`, `/abs/app/page.tsx:3`, `./app/page.tsx:3:1` in an error's text. */
 const PATH_LINE = /((?:[A-Za-z]:)?[\w@.~/\\-]*[\w-]\.(?:[cm]?[jt]sx?|css|scss|sass|less|vue|svelte|astro|mdx?|json|html)):(\d+)(?::(\d+))?/;
 /** A module path on its own line: `./app/page.tsx` (Next prints the module first). */
@@ -32,7 +32,7 @@ const MODULE_LINE = /^\.{1,2}\/[^\s:]+\.(?:[cm]?[jt]sx?|css|scss|sass|less|mdx?)
 /** `(3:1)` or `3:1-5` after a module path. */
 const LINE_COL = /\(?(\d+):(\d+)(?:-\d+)?\)?/;
 
-const clean = (s: string) => s.replace(ANSI, "");
+const clean = (s: string) => stripVTControlCharacters(s);
 const cut = (s: string) => (s.length > FRAME_ERROR_MESSAGE_MAX ? `${s.slice(0, FRAME_ERROR_MESSAGE_MAX - 1)}…` : s);
 
 /**

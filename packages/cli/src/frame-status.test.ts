@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import { type DaemonEvent, DaemonEventSchema } from "@inspa/protocol";
+import { type DaemonEvent, DaemonEventSchema, type FrameStatusChangedEvent } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, type FrameStatusTracker, isSignInRoute, probeTcp, routePath, workspaceFrames } from "./frame-status.js";
@@ -130,7 +130,7 @@ let root: string;
 let overlayDir: string;
 const TAKEN = "2026-11-29T02:00:00.000Z";
 
-const frameEvents = () => events.filter((e) => e.type === "frames.status.changed");
+const frameEvents = () => events.filter((e): e is FrameStatusChangedEvent => e.type === "frames.status.changed");
 const buildEvents = () => events.filter((e) => e.type === "project.build.changed");
 
 beforeEach(async () => {
@@ -220,7 +220,7 @@ describe("snapshot (FR-8, #442)", () => {
     expect(
       frameEvents()
         .slice(2)
-        .map((e) => e.type === "frames.status.changed" && [e.frameId, e.status.kind]),
+        .map((e) => [e.frameId, e.status.kind]),
     ).toEqual([
       ["settings", "live"],
       ["invoices", "live"],
@@ -232,7 +232,7 @@ describe("snapshot (FR-8, #442)", () => {
     const res = await navigate(proxy, "/invoices");
     expect(res.status).toBe(502);
     await until(() => frameEvents().length >= 2, "snapshots");
-    expect(frameEvents().every((e) => e.type === "frames.status.changed" && e.status.kind === "snapshot" && e.status.reason === "app-stopped")).toBe(true);
+    expect(frameEvents().every((e) => e.status.kind === "snapshot" && e.status.reason === "app-stopped")).toBe(true);
   });
 
   it("a hot-reload socket the dev server drops while it still answers is relay-lost", async () => {
