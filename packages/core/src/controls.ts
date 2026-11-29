@@ -93,8 +93,17 @@ export function lockKey(src: string): string | null {
 function clean(raw: unknown): AgentControls {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const scope = AGENT_SCOPES.includes(o.scope as AgentScope) ? (o.scope as AgentScope) : DEFAULT_CONTROLS.scope;
-  const locks = Array.isArray(o.locks) ? [...new Set(o.locks.map((l) => (typeof l === "string" ? lockKey(l) : null)).filter((l): l is string => !!l))].slice(0, MAX_LOCKS) : [];
-  return { scope, locks, askFirst: o.askFirst === true, visualOnly: o.visualOnly !== false, approval: cleanApproval(o.approval), guests: cleanGuests(o.guests) };
+  const locks = Array.isArray(o.locks)
+    ? [...new Set(o.locks.map((l) => (typeof l === "string" ? lockKey(l) : null)).filter((l): l is string => !!l))].slice(0, MAX_LOCKS)
+    : [];
+  return {
+    scope,
+    locks,
+    askFirst: o.askFirst === true,
+    visualOnly: o.visualOnly !== false,
+    approval: cleanApproval(o.approval),
+    guests: cleanGuests(o.guests),
+  };
 }
 
 const GUEST_KEYS = ["allowRuns", "approveEachRun"] as const;
@@ -177,7 +186,10 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
     if (!Array.isArray(p.locks) || p.locks.some((l) => typeof l !== "string")) throw new Error("locks must be a list of source locations");
     next.locks = (p.locks as string[]).map(lockKey).filter((l): l is string => !!l);
   }
-  for (const [key, add] of [["lock", true], ["unlock", false]] as const) {
+  for (const [key, add] of [
+    ["lock", true],
+    ["unlock", false],
+  ] as const) {
     if (!(key in p)) continue;
     const k = typeof p[key] === "string" ? lockKey(p[key] as string) : null;
     if (!k) throw new Error(`${key} must be a source location like src/App.tsx:12`);
@@ -200,7 +212,8 @@ export function lockedAmong(controls: Pick<AgentControls, "locks">, srcs: readon
 }
 
 const SCOPE_LINE: Record<AgentScope, string> = {
-  element: "Change only the selected element, in its own file. Do not change shared components, tokens or other files; if the request needs that, say so in your summary instead.",
+  element:
+    "Change only the selected element, in its own file. Do not change shared components, tokens or other files; if the request needs that, say so in your summary instead.",
   component: "You may change the selected element's component file, so every use of it updates. Do not change unrelated files.",
   screen: "You may change any file the screen renders, as the request needs.",
 };

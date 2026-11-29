@@ -12,12 +12,7 @@ let counter = 0;
  * `mode` sets the file's permission bits (e.g. 0o755 from a git tree); without it an existing
  * file keeps its own mode and a new one gets the default.
  */
-export async function writeFileAtomic(
-  file: string,
-  data: string | Uint8Array,
-  encoding?: BufferEncoding,
-  modeOverride?: number,
-): Promise<void> {
+export async function writeFileAtomic(file: string, data: string | Uint8Array, encoding?: BufferEncoding, modeOverride?: number): Promise<void> {
   const tmp = `${file}.inspa-${process.pid}-${++counter}.tmp`;
   const mode =
     modeOverride ??
@@ -42,12 +37,7 @@ export async function writeFileAtomic(
  * fall back to the defaults (`visualOnly` back on, say). Nothing else in this process runs between
  * the temp write and the rename.
  */
-export function writeFileAtomicSync(
-  file: string,
-  data: string | Uint8Array,
-  encoding?: BufferEncoding,
-  modeOverride?: number,
-): void {
+export function writeFileAtomicSync(file: string, data: string | Uint8Array, encoding?: BufferEncoding, modeOverride?: number): void {
   const tmp = `${file}.inspa-${process.pid}-${++counter}.tmp`;
   let mode = modeOverride;
   if (mode === undefined) {

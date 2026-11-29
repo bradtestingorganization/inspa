@@ -51,7 +51,14 @@ describe("readAgentControls / writeAgentControls", () => {
   });
 
   it("merges a patch, locks and unlocks one location, and keeps the file", () => {
-    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true, visualOnly: true, approval: DEFAULT_ASK_FIRST, guests: DEFAULT_GUEST_SETTINGS });
+    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({
+      scope: "element",
+      locks: [],
+      askFirst: true,
+      visualOnly: true,
+      approval: DEFAULT_ASK_FIRST,
+      guests: DEFAULT_GUEST_SETTINGS,
+    });
     expect(writeAgentControls(dir, { visualOnly: false }).visualOnly).toBe(false);
     expect(readAgentControls(dir).visualOnly).toBe(false);
     expect(writeAgentControls(dir, { visualOnly: true }).visualOnly).toBe(true);
@@ -96,7 +103,14 @@ describe("ask first rules (#142)", () => {
   it("still loads an old controls.json with the boolean askFirst: true holds everything, as before", () => {
     mkdirSync(path.join(dir, ".inspa"));
     writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "screen", locks: ["src/A.tsx:3"], askFirst: true }));
-    expect(readAgentControls(dir)).toEqual({ scope: "screen", locks: ["src/A.tsx:3"], askFirst: true, visualOnly: true, approval: DEFAULT_ASK_FIRST, guests: DEFAULT_GUEST_SETTINGS });
+    expect(readAgentControls(dir)).toEqual({
+      scope: "screen",
+      locks: ["src/A.tsx:3"],
+      askFirst: true,
+      visualOnly: true,
+      approval: DEFAULT_ASK_FIRST,
+      guests: DEFAULT_GUEST_SETTINGS,
+    });
     writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "component", locks: [], askFirst: false }));
     expect(readAgentControls(dir)).toMatchObject({ askFirst: false, approval: DEFAULT_ASK_FIRST });
   });

@@ -102,7 +102,7 @@ export const VISUAL_ONLY_RULE: readonly string[] = [
   "Visual only (inspa's built-in house rule for this project): change how things look, not how they work.",
   "- You may change classNames and the class strings in cn() / clsx(), inline styles, CSS and CSS Module files, design tokens, text, and the JSX structure (add, remove, wrap or reorder elements).",
   "- Do not change behaviour: no new or changed hooks, state, event handlers, conditions, data fetching, sorting or filtering, props other than className and style, imports of anything but stylesheets and images, or dependencies in package.json.",
-  "- If the request needs a behaviour change, make the visual part only and say in your summary what logic it would also need. Inspa flags any logic change as a \"Behaviour change\" for the reviewing engineer.",
+  '- If the request needs a behaviour change, make the visual part only and say in your summary what logic it would also need. Inspa flags any logic change as a "Behaviour change" for the reviewing engineer.',
 ];
 
 /**
