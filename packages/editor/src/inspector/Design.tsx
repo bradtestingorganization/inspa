@@ -7,7 +7,8 @@
  * IN-14 the token picker (./TokenPicker.tsx) on every field that has tokens: ⌥-click the field, or double-click its
  * token. There is no Simple depth here (Decisions 29 Nov, Files, not modes): every section shows in full.
  *
- * Still to come (#547): IN-4 Applies to, IN-5 Props, and the scope chip's prefixes on writes (./write.ts has them).
+ * IN-4 Applies to sits above these sections, in Inspector.tsx. Still to come (#547): IN-5 Props, and the scope chip's
+ * prefixes on writes (./write.ts has them).
  */
 import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";

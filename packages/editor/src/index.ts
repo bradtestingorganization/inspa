@@ -85,6 +85,16 @@ export {
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
 export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
+export { AppliesTo, type AppliesToProps } from "./inspector/AppliesTo.js";
+export {
+  appliesOptions,
+  appliesTarget,
+  defaultAppliesTo,
+  validAppliesTo,
+  type AppliesFacts,
+  type AppliesOption,
+  type AppliesTo as AppliesToChoice,
+} from "./inspector/appliesToModel.js";
 export {
   colourDistance,
   moveRow,
