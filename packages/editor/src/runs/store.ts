@@ -34,6 +34,10 @@ export interface Run {
   activity?: string;
   /** A failed run's error (RN-10's "See error"). */
   error?: string;
+  /** A failed run's one-line fix when its agent couldn't run (sign in, install, pick another model). */
+  hint?: string;
+  /** The files a failed run had changed before it stopped (the edit's `error.files`): what Undo the step puts back. */
+  left?: string[];
   /** What waits on the designer: today only an approval held by the house rules (RN-5, the edit's `done.needsApproval`). */
   needs?: Approval;
   /** Why the last answer to what it needs didn't go through ("Another run is going"). */
@@ -58,6 +62,8 @@ export interface RunsCommands {
   resume?: (id: string) => void;
   retry?: (id: string) => void;
   undo?: (id: string) => void;
+  /** RN-10 Fix it: a new run on the same element with the failed run's error attached. */
+  fix?: (id: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
   approve?: (id: string) => void;
   skip?: (id: string) => void;

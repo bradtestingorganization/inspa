@@ -16,6 +16,7 @@
  */
 import {
   createRunsStore,
+  fixPrompt,
   parseApproval,
   SOLO,
   type Approval,
@@ -162,7 +163,17 @@ export function createRunsController(
       if (reason === "cancelled" || stopping.has(run.id)) {
         patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
       } else {
-        patch(run.id, { state: "failed", endedAt: Date.now(), activity: undefined, error: (err as Error).message || "The edit failed" });
+        // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
+        const { hint, files } = err as { hint?: unknown; files?: unknown };
+        const left = Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
+        patch(run.id, {
+          state: "failed",
+          endedAt: Date.now(),
+          activity: undefined,
+          error: (err as Error).message || "The edit failed",
+          hint: typeof hint === "string" && hint.trim() ? hint : undefined,
+          left: left.length ? left : undefined,
+        });
         store.getState().say(`${run.prompt} failed`);
       }
     } finally {
@@ -186,7 +197,7 @@ export function createRunsController(
     if (!r || !pending.has(id)) return;
     // Back of the queue, as a fresh card in the same place in the list.
     store.getState().remove(id);
-    store.getState().add({ ...r, state: "queued", error: undefined, endedAt: undefined, at: Date.now() });
+    store.getState().add({ ...r, state: "queued", error: undefined, hint: undefined, left: undefined, endedAt: undefined, at: Date.now() });
     pump();
   };
 
@@ -206,6 +217,13 @@ export function createRunsController(
     },
     resume: requeue,
     retry: requeue,
+    // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
+    fix: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const p = pending.get(id);
+      if (r?.state !== "failed" || !p) return;
+      queue(fixPrompt(r), p.selection);
+    },
     approve: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
       if (!r?.needs) return;

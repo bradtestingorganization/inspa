@@ -1,0 +1,48 @@
+/**
+ * RN-10 the failure card's words (#610, master doc › Canvas screens › E11 Runs, RN-10: "The step is held back; the
+ * session never moves onto broken code. Fix it, Undo the step, or Retry from the last good step."). Pure, so the
+ * card and its tests read the same lines. No git words (Decisions 29 Nov).
+ *
+ * What a failure carries today is what `POST /api/edit`'s `error` line carries: the message, a one-line fix for an
+ * agent that couldn't run (`hint`), and the files the agent had changed before it stopped (`files`). The engine's
+ * run events (#443) add the step that broke and the agent's own one fix; until then the card names no step.
+ */
+import type { Run } from "./store.js";
+
+/** The longest error line drawn on the card; See error shows the whole message. */
+export const ERROR_LINE_MAX = 160;
+
+/** "Step 2 didn't land", or "This step didn't land" when the engine named no step. */
+export function failureTitle(r: Pick<Run, "step">): string {
+  return r.step ? `Step ${r.step} didn't land` : "This step didn't land";
+}
+
+/** The error's first line, cut to {@link ERROR_LINE_MAX}: the card's mono line. */
+export function errorLine(error: string | undefined): string {
+  const first = (error ?? "").split("\n").find((l) => l.trim()) ?? "";
+  const line = first.trim();
+  return line.length > ERROR_LINE_MAX ? `${line.slice(0, ERROR_LINE_MAX - 1)}…` : line;
+}
+
+/** Just the file names, for the card's line ("InvoiceTable.tsx"). */
+function base(f: string): string {
+  return f.split("/").pop() || f;
+}
+
+/**
+ * Where the session is after the failure. Nothing changed: still on the last good step. Files the agent changed
+ * before it stopped are named, so the designer knows the session is not back yet (Undo the step puts them back).
+ */
+export function failureWhere(r: Pick<Run, "left">): string {
+  const left = r.left ?? [];
+  if (!left.length) return "Nothing changed. You're still on the last good step.";
+  const names = left.slice(0, 2).map(base).join(", ");
+  const more = left.length > 2 ? ` and ${left.length - 2} more` : "";
+  return `It changed ${names}${more} before it stopped.`;
+}
+
+/** Fix it: a new run on the same element with the error attached (RN-10, "Fix it, with the error attached"). */
+export function fixPrompt(r: Pick<Run, "prompt" | "error">): string {
+  const line = errorLine(r.error);
+  return line ? `Fix this error from "${r.prompt}": ${line}` : `Fix what went wrong in "${r.prompt}"`;
+}
