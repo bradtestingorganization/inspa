@@ -7,7 +7,7 @@
  *   Never put an awaited command or RPC in front of it.
  * - `<ChromeNotice />` goes once in the editor, beside the menus (the frame menu's ticket, #490, mounts it with the
  *   item), because the menu closes on the click and the notice outlives it. It is a quiet banner (SF-6, `.v-banner--quiet`), top centre: plain words and no URL, the same
- *   in Simple. When Chrome couldn't be opened it offers "Open in default browser". The kit's toast (SF-1, #462) is
+ *   in Simple. When Chrome couldn't be opened it offers "Open in default browser". The kit's toast (SF-4, #525) is
  *   the better home once it lands; the banner is what the kit ships today.
  */
 import { useCallback } from "react";
