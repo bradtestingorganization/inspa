@@ -53,11 +53,15 @@ class NoQaGate(unittest.TestCase):
         self.assertNotIn("NEEDS_QA", out.getvalue())
         self.assertIn("MERGED #40", out.getvalue())
 
-    def run_reject(self, reason, earlier):
+    def run_reject(self, reason, earlier, pr=None, unhold=None):
         posted, labels = [], []
-        with mock.patch.object(board, "gh", lambda *a, **k: fake_pr()), \
+        got = [{"body": b, "created_at": at, "html_url": f"https://example.test/c/{i}"}
+               for i, (b, at) in enumerate(e if isinstance(e, tuple) else (e, None) for e in earlier)]
+        with mock.patch.object(board, "gh", lambda *a, **k: pr or fake_pr()), \
                 mock.patch.object(board, "ticket_of_pr", lambda pr: 128), \
-                mock.patch.object(board, "comments", lambda n: [{"body": b} for b in earlier]), \
+                mock.patch.object(board, "last_unhold", lambda t, before=None: unhold), \
+                mock.patch.object(board.time, "sleep", lambda s: None), \
+                mock.patch.object(board, "comments", lambda n, since=None: got), \
                 mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
                 mock.patch.object(board, "set_labels", lambda n, add=(), remove=(): labels.append((n, tuple(add)))):
             board.reject(40, reason)
@@ -71,8 +75,80 @@ class NoQaGate(unittest.TestCase):
 
     def test_three_real_send_backs_still_need_a_human(self):
         r = "<!-- sent-back -->\nSent back"
-        _, labels = self.run_reject("the empty state is missing", [r, r, r])
+        posted, labels = self.run_reject("the empty state is missing", [r, r, r])
         self.assertIn((128, ("needs-human",)), labels)
+        hold = [t for n, t in posted if n == 128][0]
+        for i in range(3):  # the hold lists the send-backs it counted
+            self.assertIn(f"https://example.test/c/{i}", hold)
+
+    def test_a_dirty_pr_is_a_conflict_whatever_the_reason_says(self):
+        r = "<!-- sent-back -->\nSent back"
+        dirty = dict(fake_pr(), mergeable=False, mergeable_state="dirty")
+        posted, labels = self.run_reject("the tests fail", [r, r], pr=dirty)
+        self.assertIn("<!-- conflict -->", posted[0][1])
+        clean = dict(fake_pr(), mergeable=True, mergeable_state="blocked")
+        posted, _ = self.run_reject("the tests fail", [r, r], pr=clean)
+        self.assertNotIn("<!-- conflict -->", posted[0][1])
+
+    def test_mergeable_unknown_is_asked_again(self):
+        answers = [dict(fake_pr(), mergeable=None, mergeable_state="unknown")] * 2 + \
+                  [dict(fake_pr(), mergeable=False, mergeable_state="dirty")]
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                mock.patch.object(board, "gh", lambda *a, **k: answers.pop(0)), \
+                mock.patch.object(board.time, "sleep", lambda s: None):
+            self.assertTrue(board.pr_dirty(40))
+
+    def test_conflict_with_main_in_capitals_is_a_conflict(self):
+        posted, _ = self.run_reject("CONFLICT with main: merge origin/main in, keep both sides", [])
+        self.assertIn("<!-- conflict -->", posted[0][1])
+        posted, _ = self.run_reject("Merges with main with no conflicts; the empty state is missing", [])
+        self.assertNotIn("<!-- conflict -->", posted[0][1])
+
+    def test_a_legacy_unmarked_conflict_send_back_is_not_counted(self):
+        r = "<!-- sent-back -->\nSent back"
+        legacy = "<!-- sent-back -->\nSent back by `qa-1`:\n\nCONFLICT with main: merge origin/main in and rerun."
+        _, labels = self.run_reject("the empty state is missing", [r, legacy, r])
+        self.assertNotIn((128, ("needs-human",)), labels)
+        self.assertIn((128, ("todo",)), labels)
+
+    def test_only_send_backs_after_the_last_cleared_hold_count(self):
+        r = "<!-- sent-back -->\nSent back"
+        old = [(r, "2026-11-29T08:00:00Z")] * 3
+        new = [(r, "2026-11-29T11:00:00Z")]
+        _, labels = self.run_reject("a red merge-check", old + new, unhold="2026-11-29T10:00:00Z")
+        self.assertNotIn((128, ("needs-human",)), labels)
+        _, labels = self.run_reject("a red merge-check", old + new * 3, unhold="2026-11-29T10:00:00Z")
+        self.assertIn((128, ("needs-human",)), labels)
+
+    def test_last_unhold_reads_the_ticket_events(self):
+        ev = [{"event": "labeled", "label": {"name": "needs-human"}, "created_at": "2026-11-29T09:00:00Z"},
+              {"event": "unlabeled", "label": {"name": "needs-human"}, "created_at": "2026-11-29T10:00:00Z"},
+              {"event": "unlabeled", "label": {"name": "todo"}, "created_at": "2026-11-29T12:00:00Z"},
+              {"event": "unlabeled", "label": {"name": "needs-human"}, "created_at": "2026-11-29T14:00:00Z"}]
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", lambda *a, **k: ev):
+            self.assertEqual(board.last_unhold(128), "2026-11-29T14:00:00Z")
+            self.assertEqual(board.last_unhold(128, before="2026-11-29T13:00:00Z"), "2026-11-29T10:00:00Z")
+
+    def test_recount_is_read_only_and_rejudges_a_hold(self):
+        r = "<!-- sent-back -->\nSent back by `x`:\n\nthe tests fail"
+        legacy = "<!-- sent-back -->\nSent back by `x`:\n\nThe PR conflicts with main. Merge origin/main"
+        pr_cs = [{"body": b, "created_at": at, "html_url": f"https://example.test/{i}"}
+                 for i, (b, at) in enumerate([(r, "2026-11-29T08:00:00Z"), (r, "2026-11-29T09:00:00Z"),
+                                              (legacy, "2026-11-29T09:30:00Z"), (r, "2026-11-29T11:00:00Z")])]
+        hold = {"body": "PR #40 was sent back 3 times; needs a human look.", "created_at": "2026-11-29T10:00:00Z"}
+        calls = []
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append(method)
+            return []
+
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "comments", lambda n, since=None: [hold] if n == 128 else pr_cs):
+            out = board.recount_hold(128)
+        self.assertIn("new rule counts 2 -> would NOT have been placed", out)
+        self.assertIn("not counted (conflict): https://example.test/2", out)
+        self.assertNotIn("https://example.test/3", out)  # after the hold: not what placed it
+        self.assertEqual(set(calls), {"GET"})
 
 
 class PrMergeQueue(unittest.TestCase):
@@ -591,6 +667,7 @@ class FakeRepo:
         self.main_e2e = [main_e2e_run("success", "main99")]
         self.checks = []  # merge-check runs, oldest first
         self.pr_comments, self.notes, self.calls, self.merged, self.dispatches, self.sleeps = [], [], [], [], [], []
+        self.events, self.reruns, self.rerun_error = [], [], None  # ticket #128's events; reruns of failed jobs (#675)
 
     def gh(self, method, path, body=None, ok404=False):
         self.calls.append((method, path))
@@ -636,6 +713,14 @@ class FakeRepo:
         if method == "PUT" and path.endswith("/pulls/40/merge"):
             self.merged.append(body)
             return {"merged": True}
+        m = re.search(r"actions/runs/(\d+)/rerun-failed-jobs$", path)
+        if method == "POST" and m:
+            if self.rerun_error:
+                raise RuntimeError(self.rerun_error)
+            self.reruns.append(int(m.group(1)))
+            return None
+        if method == "GET" and "/issues/128/events?" in path:
+            return list(self.events)
         m = re.search(r"actions/runs/(\d+)/jobs", path)
         if method == "GET" and m:
             return {"jobs": [{"id": 70, "name": "merge-check", "conclusion": "failure"}]}
@@ -653,6 +738,19 @@ class FakeRepo:
     def finish(self, conclusion, status="completed"):
         """The newest merge-check run ends (or moves on) as given."""
         self.checks[-1].update(status=status, conclusion=conclusion if status == "completed" else None)
+
+    def rerun_ends(self, conclusion):
+        """The rerun pr-merge started on the newest merge-check run ends as given (its second attempt)."""
+        self.test.assertEqual(self.reruns[-1], self.checks[-1]["id"])
+        self.checks[-1].update(status="completed", conclusion=conclusion, run_attempt=2)
+
+    def fail_twice(self):
+        """The newest merge-check run fails, pr-merge reruns it once (no send-back), and the rerun fails too."""
+        self.finish("failure")
+        out = self.pr_merge()
+        self.test.assertIn("rerunning its failed jobs once", out)
+        self.test.assertNotIn("SENT_BACK", out)
+        self.rerun_ends("failure")
 
     def pr_merge(self, env=None):
         """One pr-merge call; its output. Notes, calls, merges and sleeps accumulate on the repo."""
@@ -691,7 +789,7 @@ class PrMergeOverlap(unittest.TestCase):
         r = self.repo()
         out = self.dispatched(r)
         self.assertIn("main moved 1 commit since this PR's base, overlapping it in packages/core, packages/protocol", out)
-        r.finish("failure")
+        r.fail_twice()
         out = r.pr_merge()
         self.assertEqual(r.merged, [])
         self.assertEqual(r.sleeps, [])
@@ -705,6 +803,57 @@ class PrMergeOverlap(unittest.TestCase):
         self.assertIn("error TS2305", sent_back[0])
         self.assertTrue(any(n == 128 and "sent back" in t for n, t in r.notes))  # the ticket goes back to todo
         self.assertEqual(len(r.dispatches), 1)
+
+    def test_a_red_check_is_rerun_once_and_a_green_rerun_merges_and_notes_the_flake(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("failure")
+        out = r.pr_merge()
+        self.assertIn("rerunning its failed jobs once", out)
+        self.assertEqual(r.reruns, [500])
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+        self.assertIn("<!-- merge-check-rerun run=500 attempt=1 head=abc123 base=main01 -->", r.pr_comments[-1][0])
+        self.assertIn("error TS2305", r.pr_comments[-1][0])  # what failed, for the flake note
+        # GitHub still shows the old red attempt for a moment after the POST: wait, never a send-back.
+        out = r.pr_merge()
+        self.assertIn("has not started yet", out)
+        self.assertEqual((r.reruns, r.merged), ([500], []))
+        r.rerun_ends("success")
+        out = r.pr_merge()
+        self.assertIn("MERGED #40", out)
+        self.assertEqual(len(r.dispatches), 1)  # the rerun is not a dispatch: it uses none of MAX_CHECKS
+        self.assertEqual(sum(len(board.CHECK_MARK.findall(b)) for b, _ in r.pr_comments), 1)  # used stays at one
+        flake = [t for n, t in r.notes if n == board.FLAKE_TICKET]
+        self.assertEqual(len(flake), 1)
+        self.assertIn("https://example.test/run/500/attempts/1", flake[0])
+        self.assertIn("error TS2305", flake[0])
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+
+    def test_red_twice_is_sent_back_once_with_both_runs(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.fail_twice()
+        out = r.pr_merge()
+        self.assertIn("SENT_BACK", out)
+        sent_back = [t for n, t in r.notes if n == 40 and "<!-- sent-back -->" in t]
+        self.assertEqual(len(sent_back), 1)
+        self.assertIn("first run https://example.test/run/500/attempts/1", sent_back[0])
+        self.assertIn("rerun https://example.test/run/500", sent_back[0])
+        self.assertEqual(r.reruns, [500])
+        self.assertEqual([t for n, t in r.notes if n == board.FLAKE_TICKET], [])
+
+    def test_a_refused_rerun_sends_back_as_before(self):
+        r = self.repo()
+        self.dispatched(r)
+        r.finish("failure")
+        r.rerun_error = "HTTP 403"
+        out = r.pr_merge()
+        self.assertIn("RERUN_FAILED", out)
+        self.assertIn("SENT_BACK", out)
+        sent_back = [t for n, t in r.notes if n == 40 and "<!-- sent-back -->" in t]
+        self.assertEqual(len(sent_back), 1)
+        self.assertIn("the automatic rerun was refused: HTTP 403", sent_back[0])
+        self.assertNotIn("twice", sent_back[0])
 
     def test_green_check_merges_the_same_head_and_says_so(self):
         r = self.repo([p for p in PR_340 if "lock" not in p], behind=2)
@@ -870,7 +1019,7 @@ class PrMergeOverlap(unittest.TestCase):
         self.assertIn("MAIN_RED", r.pr_merge())
         r.main, r.main_e2e = "main02", [main_e2e_run("success", "main99")]
         r.pr_merge()
-        r.finish("failure")
+        r.fail_twice()
         out = r.pr_merge()
         self.assertIn("SENT_BACK", out)
         self.assertEqual(r.merged, [])
@@ -880,7 +1029,7 @@ class PrMergeOverlap(unittest.TestCase):
                          RuntimeError("gh: Not Found (HTTP 404)")):
             r = self.repo()
             self.dispatched(r)
-            r.finish("failure")
+            r.fail_twice()
             r.main_e2e = main_e2e
             out = r.pr_merge()
             self.assertIn("SENT_BACK", out, main_e2e)
@@ -1037,7 +1186,7 @@ class BatchRepo:
         self.prs = {n: {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
                     for n in members}
         self.comments = {n: [] for n in members}
-        self.notes, self.merged, self.dispatches = [], [], []
+        self.notes, self.merged, self.dispatches, self.reruns = [], [], [], []
         self.checks = []
         for n in members:  # each PR's own earlier run: green on main00
             self.comments[n].append((f"<!-- merge-check head=head{n} base=main00 -->\nRunning...", stamp(40)))
@@ -1110,6 +1259,14 @@ class BatchRepo:
             return {"sha": sha, "merged": True}
         if method == "GET" and re.search(r"actions/runs/(\d+)/jobs", path):
             return {"jobs": [{"id": 70, "name": "merge-check", "conclusion": "failure"}]}
+        m = re.search(r"actions/runs/(\d+)/rerun-failed-jobs$", path)
+        if method == "POST" and m:  # #675: a red per-PR run gets one rerun of its failed jobs before a send-back
+            run = next(c for c in self.checks if c["id"] == int(m.group(1)))
+            self.reruns.append(run["id"])
+            run.update(status="queued", conclusion=None, run_attempt=int(run.get("run_attempt") or 1) + 1)
+            return None
+        if method == "GET" and re.search(r"/issues/\d+/events\?per_page=100&page=", path):
+            return []  # no needs-human hold was ever cleared
         if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
             return None
         m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
@@ -1260,6 +1417,7 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual(len(r.dispatches), 3)
         self.assertEqual(r.merged, [])
         self.assertFalse(any(n in (41, 43, 141, 143) and "<!-- sent-back -->" in t for n, t in r.notes))
+        self.assertEqual(r.reruns, [])  # a red batch is never rerun (#675's rerun is for a PR's own run)
 
     def test_a_red_batch_that_shows_no_one_sends_back_no_one(self):
         r = BatchRepo(self, log="noise\nFAIL packages/core/test/x.test.ts\n")
@@ -1270,12 +1428,19 @@ class PrMergeBatch(unittest.TestCase):
             self.assertIn("the log does not show which PR broke it", out)
         self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
         self.assertEqual([d.get("batch") for d in r.dispatches[1:]], [None, None, None])  # each alone now
+        self.assertEqual(r.reruns, [])
         # Each one's own run then decides: 42's is red, and that red is its own, so only 42 is sent back.
         runs = {d["pr"]: c for d, c in zip(r.dispatches[1:], r.checks[-3:])}
         runs["41"].update(status="completed", conclusion="success")
         runs["42"].update(status="completed", conclusion="failure")
         runs["43"].update(status="completed", conclusion="success")
+        out = r.pr_merge(42)  # #675: its own red is rerun once first, never on a red batch
+        self.assertIn("rerunning its failed jobs once", out)
+        self.assertEqual(r.reruns, [runs["42"]["id"]])
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+        runs["42"].update(status="completed", conclusion="failure")  # red again on the rerun
         r.pr_merge(42)
+        self.assertEqual(r.reruns, [runs["42"]["id"]])
         self.assertEqual(sum("<!-- sent-back -->" in t for _, t in r.notes), 1)
         r.pr_merge(41)
         r.pr_merge(43)

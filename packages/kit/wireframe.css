@@ -16,6 +16,12 @@
  * currentColor mixed down (the crossed image box, the same strings as fidelity.css's Lo-fi image boxes, so a Lo-fi
  * frame and a wireframe draft read as one family).
  *
+ * Spacing (#648): `--wf-space-1` … `--wf-space-8` are the kit's spacing scale, the 4 px grid of master doc ›
+ * DS-Foundations › Space (4, 8, 12, 16, 24, 32, 48, 64 px). A draft with no design system has no spacing tokens of its
+ * own, so its layout's gaps and padding snap to these; WIREFRAME_SPACING in wireframe.js is the same scale as data, for
+ * code that snaps without parsing CSS. They sit on `:root` (the draft's document, where generated layout code may sit
+ * outside a WireframeRoot) and on `.wf-root`.
+ *
  * Nothing here moves (a wireframe is still), so there is no reduced-motion variant.
  */
 
@@ -32,6 +38,19 @@
   --wf-ink: color-mix(in srgb, black 16%, white);
   --wf-fill: color-mix(in srgb, black 70%, white);
   --wf-line: color-mix(in srgb, black 60%, white);
+}
+
+/* The spacing scale: DS-Foundations' 4 px grid. Keep in step with WIREFRAME_SPACING (wireframe.js). */
+:root,
+.wf-root {
+  --wf-space-1: 4px;
+  --wf-space-2: 8px;
+  --wf-space-3: 12px;
+  --wf-space-4: 16px;
+  --wf-space-5: 24px;
+  --wf-space-6: 32px;
+  --wf-space-7: 48px;
+  --wf-space-8: 64px;
 }
 
 /* The ground: system type in the kit's ink. */

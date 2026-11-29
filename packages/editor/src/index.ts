@@ -96,7 +96,30 @@ export {
   type OpenResult,
 } from "./frames/checkInChrome.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
+export { Composer, registerCommand, type ComposerCommand, type ComposerCommands, type ComposerPrompt, type PromptTarget } from "./composer/Composer.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
+export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
+export { AppliesTo, type AppliesToProps } from "./inspector/AppliesTo.js";
+export {
+  appliesOptions,
+  appliesTarget,
+  defaultAppliesTo,
+  validAppliesTo,
+  type AppliesFacts,
+  type AppliesOption,
+  type AppliesTo as AppliesToChoice,
+} from "./inspector/appliesToModel.js";
+export {
+  colourDistance,
+  moveRow,
+  pickerModel,
+  searchTokens,
+  startRow,
+  suggestFor,
+  type PickerGroup,
+  type PickerModel,
+  type PickerRow,
+} from "./inspector/tokenPickerModel.js";
 export {
   completeToken,
   cssValue,
@@ -120,3 +143,4 @@ export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type B
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
+export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";

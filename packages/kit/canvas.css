@@ -39,6 +39,11 @@
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="2"] { --k-color: var(--person-2); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="3"] { --k-color: var(--person-3); }
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor)[data-person="4"] { --k-color: var(--person-4); }
+/* The cursor's name tab takes the person's own text colour (#637: AA on every person colour; ink on the green). */
+.k-cursor[data-person="1"] { --k-on-color: var(--on-person-1); }
+.k-cursor[data-person="2"] { --k-on-color: var(--on-person-2); }
+.k-cursor[data-person="3"] { --k-on-color: var(--on-person-3); }
+.k-cursor[data-person="4"] { --k-on-color: var(--on-person-4); }
 :where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state) {
   --k-px: calc(1px / var(--k-zoom, 1));
   position: absolute;
@@ -154,7 +159,7 @@
   padding: 2px 6px;
   border-radius: var(--r-1);
   background: var(--k-color);
-  color: var(--white);
+  color: var(--k-on-color, var(--white));
   font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans);
   white-space: nowrap;
 }
@@ -311,8 +316,10 @@
 @keyframes k-breathe { from { opacity: 0.65; } to { opacity: 1; } }
 
 /* Reduced motion keeps the meaning: the agent still holds it, so the still aura (its resting box-shadow, no animation
-   anywhere: every animation above is inside no-preference). Skeleton bars are still bars. A landing or an undo draws no
-   wash, only the still outline, for as long as script keeps the class on. */
+   anywhere: every animation above is inside no-preference). Skeleton bars are still bars. A landing keeps its blue
+   wash and outline, still, for as long as script keeps the class on, and the aura goes at once instead of fading into
+   it (E11 RN-9: "the wash without the collapse", #608). An undo draws only the still outline. */
 @media (prefers-reduced-motion: reduce) {
-  .k-landed::after, .k-undone::after { background: none; opacity: 1; }
+  .k-landed::after { opacity: 1; }
+  .k-undone::after { background: none; opacity: 1; }
 }

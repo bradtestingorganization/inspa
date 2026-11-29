@@ -162,7 +162,8 @@ describe("GET /api/frames/:frameId/snapshot (#439, SH-3)", () => {
     expect((await snapshot(s, "f3", "route=/f3&w=400&h=300")).status).toBe(404);
     await s.frames.idle();
     await events.flush();
-    expect(events.updates.map((e) => [e.frameId, e.version])).toEqual([
+    // f1 and f2 are shot in one pass, side by side (the shots' concurrency cap), so either can finish first.
+    expect(events.updates.map((e) => [e.frameId, e.version]).sort()).toEqual([
       ["f1", 1],
       ["f2", 1],
       ["f3", 1],

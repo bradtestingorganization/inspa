@@ -45,6 +45,7 @@ export * from "./draft-intent.js";
 export * from "./draft-record.js";
 export * from "./draft-takes.js";
 export * from "./draft-options.js";
+export * from "./decisions.js";
 export * from "./draft-layout.js";
 
 /** The hidden dev route the Vite plugin renders a proposal's sheet at: `/__inspa/proposal/<Name>`. */

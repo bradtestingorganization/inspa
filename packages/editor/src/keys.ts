@@ -37,6 +37,8 @@ export function canHandOff(session: SessionStore, commands: EditorCommands): boo
 /** The keys this editor registers, as the Keyboard shortcuts section lists them (⌘ is Ctrl on Windows and Linux). */
 export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⌘,", label: "Settings" },
+  { keys: "⌘K", label: "Composer" },
+  { keys: "⌘P", label: "Go to a screen" },
   { keys: "⌘\\", label: "Hide or show all chrome" },
   { keys: "⇧H", label: "History" },
   { keys: "⌘⇧M", label: "Simple or Pro" },

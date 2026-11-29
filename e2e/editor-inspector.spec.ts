@@ -109,8 +109,10 @@ test("IN-1: a click on an element opens the inspector at 296 px on the right; Es
 
   await clickPill(page, "s1", 0);
   await expect(region).toBeVisible();
-  // The empty canvas, below the frames.
-  await page.mouse.move(700, 880);
+  // The empty canvas, below the frames and left of the composer (CM-1 sits bottom centre).
+  const composer = await page.getByTestId("composer").boundingBox();
+  if (!composer) throw new Error("no composer");
+  await page.mouse.move(composer.x - 40, composer.y + composer.height / 2);
   await page.mouse.down();
   await page.mouse.up();
   await expect(inspector(page)).toBeHidden();
@@ -148,6 +150,17 @@ test("IN-2, IN-3, IN-11: a component instance's header, scope chip, source and U
   await expect(menu.getByRole("menuitemradio")).toHaveText(["All sizes", /^xl and up/, /^xl only/, "Light only", /^Light and dark/]);
   await menu.getByRole("menuitemradio", { name: "All sizes" }).click();
   await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all sizes · light");
+
+  // IN-4: Applies to. Every write lands in StatusPill's file today (no call-site writes yet), so it is a Component
+  // edit: Component is checked and This one and Like this can't be picked, with a tooltip that says why.
+  const applies = page.getByRole("radiogroup", { name: "Applies to" });
+  await expect(applies.getByRole("radio")).toHaveText(["This one", "Like this", "Component"]);
+  await expect(page.getByTestId("editor-applies-component")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("editor-applies-one")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("editor-applies-one")).toHaveAttribute("title", /call site/);
+  // Playwright waits for an aria-disabled control to enable; force sends the click a person can still make.
+  await page.getByTestId("editor-applies-one").click({ force: true });
+  await expect(page.getByTestId("editor-applies-component")).toHaveAttribute("aria-checked", "true");
 
   // IN-11: StatusPill is on both /invoices frames, and a Component edit changes both.
   const used = page.getByTestId("editor-inspector-usedon");

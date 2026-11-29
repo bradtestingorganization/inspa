@@ -25,16 +25,20 @@ import {
   formatIntent,
   isIntentStatus,
   readIntent,
+  withCriteria,
   withOffSystem,
   withPick,
+  withPickedAt,
   withReference,
   withStatus,
   withTake,
+  withVote,
   writeIntent,
   type DraftStage,
   type IntentOffSystem,
   type IntentRecord,
   type IntentStatus,
+  type IntentVote,
 } from "./draft-intent.js";
 
 /** The longest summary {@link takeSummary} makes, in characters. */
@@ -81,7 +85,10 @@ export function promptReferences(prompt: string): string[] {
   for (const m of String(prompt ?? "").matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)) {
     let url = m[0].replace(/[.,;:!?]+$/, "");
     // A closing bracket the address did not open is the sentence's: "(see https://x.dev/a)".
-    for (const [open, close] of [["(", ")"], ["[", "]"]] as const) {
+    for (const [open, close] of [
+      ["(", ")"],
+      ["[", "]"],
+    ] as const) {
       while (url.endsWith(close) && url.split(open).length < url.split(close).length) url = url.slice(0, -1);
     }
     if (!out.includes(url)) out.push(url);
@@ -135,6 +142,12 @@ export function recordDraftTakes(root: string, name: string, takes: ReadonlyArra
 export interface DraftPickReasons {
   why?: string;
   rejected?: Readonly<Record<string, string>>;
+  /** What the pick was judged on (RN-13), set in the composer before ×3; replaces the record's criteria (#657). */
+  criteria?: readonly string[];
+  /** The votes cast, each with an optional reason (E15 › RN-13 "A vote"); added to `## Votes` (#657). */
+  votes?: readonly IntentVote[];
+  /** When the pick was made (an ISO time), written as `picked-at:` (#657). Left out, the record keeps what it had. */
+  at?: string;
 }
 
 /**
@@ -152,6 +165,10 @@ export function recordDraftPick(root: string, name: string, letter: string, reas
       if (reason) next = withTake(next, { ...t, note: `rejected: ${reason}` });
       else if (t.note === undefined) next = withTake(next, { ...t, note: "rejected" });
     }
+    if (reasons.criteria?.length) next = withCriteria(next, reasons.criteria);
+    // A vote for a letter the draft has no take for counts for nothing, so it is left out rather than failing the pick.
+    for (const v of reasons.votes ?? []) if (next.takes.some((t) => t.letter === v.letter)) next = withVote(next, v);
+    if (reasons.at) next = withPickedAt(next, reasons.at);
     return next;
   });
 }

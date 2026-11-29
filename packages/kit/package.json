@@ -41,6 +41,7 @@
       "default": "./reorder.js"
     },
     "./fidelity.css": "./fidelity.css",
+    "./options.css": "./options.css",
     "./fidelity": {
       "types": "./fidelity.d.ts",
       "default": "./fidelity.js"
@@ -53,7 +54,8 @@
     "./wireframe": {
       "types": "./wireframe.d.ts",
       "default": "./wireframe.js"
-    }
+    },
+    "./people.css": "./people.css"
   },
   "files": [
     "bar.css",
@@ -80,13 +82,15 @@
     "reorder.js",
     "reorder.d.ts",
     "fidelity.css",
+    "options.css",
     "fidelity.js",
     "fidelity.d.ts",
     "follow.js",
     "follow.d.ts",
     "wireframe.css",
     "wireframe.js",
-    "wireframe.d.ts"
+    "wireframe.d.ts",
+    "people.css"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
