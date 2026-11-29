@@ -96,9 +96,26 @@ describe("admitGuestCommand (#198)", () => {
     expect(admitGuestCommand(controls(), edit("reviewer"))).toMatchObject({ ok: false, code: "reviewer" });
   });
 
+  it("finds a locked location in any field: a move's from, srcs[], items[].src, a run's marks", () => {
+    const locked = controls({ locks: ["src/App.tsx:7"] });
+    const env = (name: string, input: Record<string, unknown>): GuestCommandEnvelope => ({ from: { person: "Maya Guest", role: "editor" }, command: { name, input } });
+    expect(admitGuestCommand(locked, env("edit.move", { from: "src/App.tsx:7:3", to: "src/App.tsx:3:1" }))).toMatchObject({ ok: false, code: "locked", lock: "src/App.tsx:7" });
+    expect(admitGuestCommand(locked, env("edit.wrap", { srcs: ["src/App.tsx:3:1", "src/App.tsx:7:7"] }))).toMatchObject({ ok: false, code: "locked" });
+    expect(admitGuestCommand(locked, env("edit.structure", { items: [{ src: "src/App.tsx:7" }] }))).toMatchObject({ ok: false, code: "locked" });
+    expect(admitGuestCommand(locked, env("runs.enqueue", { prompt: "x", targets: [{ marks: [{ src: "src/App.tsx:7:1" }] }] }))).toMatchObject({ ok: false, code: "locked" });
+    expect(admitGuestCommand(locked, env("edit.move", { from: "src/App.tsx:3:1", to: "src/App.tsx:4:1" }))).toMatchObject({ ok: true });
+  });
+
+  it("refuses a guest's undo: it would take back the host's step", () => {
+    expect(admitGuestCommand(controls(), { from: { person: "Maya Guest", role: "editor" }, command: { name: "edit.undo", input: {} } })).toMatchObject({ ok: false, code: "host-only" });
+  });
+
   it("reads targets and keeps a guest's name to one bounded line", () => {
-    expect(guestCommandTargets({ input: { selection: { src: "a.tsx:1", also: [{ src: "b.tsx:2" }, {}, null] } } })).toEqual(["a.tsx:1", "b.tsx:2"]);
+    expect(guestCommandTargets({ input: { selection: { src: "a.tsx:1:4", also: [{ src: "b.tsx:2" }, {}, null] }, prompt: "make it pop" } })).toEqual(["a.tsx:1", "b.tsx:2"]);
     expect(guestCommandTargets({ input: {} })).toEqual([]);
+    let deep: Record<string, unknown> = { src: "a.tsx:1" };
+    for (let i = 0; i < 20; i++) deep = { x: deep };
+    expect(() => guestCommandTargets({ input: deep })).toThrow(/too large/);
     expect(cleanGuestPerson("  Maya\nGuest\u0007 ")).toBe("Maya Guest");
     expect(cleanGuestPerson("x".repeat(500))).toHaveLength(MAX_GUEST_PERSON);
     expect(cleanGuestPerson("   ")).toBeNull();

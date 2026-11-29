@@ -9,9 +9,9 @@
  * {@link admitGuestCommand} before it starts anything, and runs an admitted command the way it runs its own.
  *
  *  - Only editors prompt: a reviewer's `runs.enqueue` is refused (reviewers ask through `@agent` proposals later).
- *  - `runs.approve` / `runs.reject` are the host's alone: from any guest they are refused.
+ *  - `runs.approve` / `runs.reject` and `edit.undo` are the host's alone: from any guest they are refused.
  *  - `guests.allowRuns: false` refuses every guest `runs.enqueue`.
- *  - A locked element is never leased: a command whose targets include one is refused, naming the lock.
+ *  - A locked element is never leased: a command with a locked location anywhere in its input is refused, naming it.
  *  - `guests.approveEachRun` (default true) admits a run as waiting for the host (`needsApproval: "host"`): it does
  *    not start until the host approves it.
  *  - A guest run is sandboxed (`sandbox: "guest"` on the edit task, #240 `agent/guest-sandbox.ts`): edit tools only,
@@ -20,7 +20,7 @@
  *    never used for a guest step (the session fills `person` from the host only when it is missing).
  */
 import type { RunSandbox } from "./agent/guest-sandbox.js";
-import { lockedAmong, type AgentControls } from "./controls.js";
+import { lockedAmong, lockKey, type AgentControls } from "./controls.js";
 
 export type GuestRole = "editor" | "reviewer";
 
@@ -75,23 +75,32 @@ export type GuestAdmission =
 /** At most this many characters in a guest's name (protocol `GuestFromSchema`). */
 export const MAX_GUEST_PERSON = 120;
 
-const HOST_ONLY = new Set(["runs.approve", "runs.reject"]);
+/** Only the host approves or rejects a run, and only the host undoes a step (a guest's undo would take back the host's). */
+const HOST_ONLY = new Set(["runs.approve", "runs.reject", "edit.undo"]);
 
-/** The source locations a command targets: `input.selection.src` and each `input.selection.also[].src`, or `input.src`. */
+/** How deep, and over how many values, {@link guestCommandTargets} looks into a command's input. */
+const MAX_TARGET_DEPTH = 8;
+const MAX_TARGET_NODES = 5000;
+
+/**
+ * Every source location (`file:line`, as {@link lockKey} reads it) anywhere in a command's input: `src`,
+ * `selection.also[].src`, `srcs[]`, `items[].src`, a move's `from`, a run's targets and marks. Fail closed: the walk
+ * does not trust field names, so a lock can't be stepped around through a field this file does not know. Throws
+ * when the input is too deep or too big to check (the routes' own body limits keep real commands far below it).
+ */
 export function guestCommandTargets(command: Pick<GuestCommand, "input">): string[] {
   const out: string[] = [];
-  const push = (v: unknown) => {
-    if (typeof v === "string" && v) out.push(v);
+  let nodes = 0;
+  const walk = (v: unknown, depth: number): void => {
+    if (++nodes > MAX_TARGET_NODES || depth > MAX_TARGET_DEPTH) throw new Error("A guest command too large to check against the host's locks");
+    if (typeof v === "string") {
+      const k = lockKey(v);
+      if (k) out.push(k);
+    } else if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
+    else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, depth + 1);
   };
-  const input = command.input ?? {};
-  push(input.src);
-  const sel = input.selection;
-  if (sel && typeof sel === "object" && !Array.isArray(sel)) {
-    const s = sel as Record<string, unknown>;
-    push(s.src);
-    if (Array.isArray(s.also)) for (const a of s.also) if (a && typeof a === "object") push((a as Record<string, unknown>).src);
-  }
-  return out;
+  walk(command.input ?? {}, 0);
+  return [...new Set(out)];
 }
 
 /** A guest's name as one bounded line, or null when there is nothing usable. */
@@ -116,7 +125,8 @@ export function guestAuthor(from: Pick<GuestFrom, "person">, agent?: string): Gu
 export function admitGuestCommand(controls: Pick<AgentControls, "locks" | "guests">, envelope: GuestCommandEnvelope): GuestAdmission {
   const { from, command } = envelope;
   if (HOST_ONLY.has(command.name)) {
-    return { ok: false, code: "host-only", reason: `Only the host can ${command.name === "runs.approve" ? "approve" : "reject"} a run.` };
+    const what = command.name === "runs.approve" ? "approve a run" : command.name === "runs.reject" ? "reject a run" : "undo a step";
+    return { ok: false, code: "host-only", reason: `Only the host can ${what}.` };
   }
   const run = command.name === "runs.enqueue";
   if (from.role !== "editor") {
