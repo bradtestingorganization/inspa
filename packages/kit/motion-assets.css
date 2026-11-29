@@ -1,0 +1,227 @@
+/*
+ * inspa motion assets (#726, P2-10): Rive and Lottie files play inside frames, and their motion values (and a selected
+ * element's CSS transition or animation) are tuned in the inspector on the POL-Motion tokens. inspa tunes values; it
+ * never authors animation (master doc › PF-Explore › What it doesn't replace). Kit's part is this stylesheet and the
+ * helpers in @inspa/kit/motion (motionTokens, motionCurvePath, motionTiming). The Rive and Lottie runtimes, loading the
+ * files and writing values back to code are the editor's and the engine's.
+ *
+ * Load order: @inspa/kit/tokens.css (and tokens-dark.css for .e-dark), canvas.css, overlay.css, rail.css, inspector.css,
+ * then this file (it refines the rail's .v-kind and the canvas chip, .k-selchip).
+ *
+ * Markup, per part:
+ *
+ *   Player bar: a small screen-space bar (E02 layer 4, --k-zoom: 1) pinned under a selected Rive or Lottie element.
+ *     <div class="k-motion" data-kind="rive|lottie" [data-playing] [data-reduced] style="--k-t: 0.42">
+ *       <button class="k-mbtn" aria-label="Play" data-key="Space">svg</button>  play or pause (IconButton, tooltip)
+ *       <span class="k-mtrack" role="slider" aria-valuenow="…"><span class="k-mfill"></span><span class="k-mhead"></span></span>
+ *       <span class="k-mtime">0:01.20 / 0:02.80</span>                         mono, tabular numbers
+ *       <button class="k-mbtn k-mloop" aria-pressed="true" aria-label="Loop">svg</button>
+ *       <span class="k-minputs"><button class="k-minput" aria-pressed="true">hover</button>
+ *         <button class="k-minput">level <span class="v">3</span></button></span>   Rive state-machine inputs only
+ *       <span class="k-mnote">Paused · reduced motion</span>                   shown only with [data-reduced]
+ *     </div>
+ *     --k-t (0 to 1) is the playhead; the editor sets it each frame from the runtime and on scrub. [data-playing]
+ *     while it plays. [data-reduced] under reduced motion: the editor shows a still frame and the note; play stays.
+ *     The bar hugs its content (the track is 120 px); the editor places it under the element with left and top.
+ *     Every stroke is one device pixel (--k-px) at any zoom. The bar takes the pointer; nothing on it animates.
+ *
+ *   Motion marker: the glyph that says an element is motion, not an image (one 1.5 stroke set)
+ *     <span class="v-kind v-kind--motion"></span>   on a Layers row (rail.css's .v-kind)
+ *     <span class="k-selchip"><span class="k-mmark"></span><span class="k-label">hero.riv</span></span>   on the chip
+ *
+ *   Inspector Motion section: a .v-sec of IN-13 .v-f fields (inspector.css), with the curve preview
+ *     <section class="v-sec v-sec--motion"><div class="v-sh">Motion</div>
+ *       <div class="v-g2"><label class="v-f"><span class="k">Duration</span><span class="tk">dur-3</span>
+ *         <span class="u">220ms</span></label> … Delay, Easing, Loop; .v-f--warn on a raw (off-token) value
+ *       <div class="v-curve" data-run style="--v-curve-ease: …; --v-curve-dur: 220ms">
+ *         <svg viewBox="0 0 120 48"><path class="g" d="M0 48 L120 48 M0 0 L120 0"/><path d="motionCurvePath(…)"/></svg>
+ *         <span class="x"><span class="y"><i></i></span></span></div></section>
+ *     Duration and easing pick from the IN-14 token picker (.v-tokpick) whose options are motionTokens; the easing
+ *     options carry a 24 x 12 swatch, <svg class="v-curve-sw" viewBox="0 0 24 12"><path d="motionCurvePath(c, 24, 12)"/>.
+ *     The dot runs the curve once on change: re-key the .v-curve (or remove and set [data-run]) with --v-curve-ease
+ *     and --v-curve-dur from motionTiming(curve, ms). It moves on transform only, two nested spans: .x across in
+ *     linear time, .y up on the curve's own easing, so the dot traces the drawing. Under reduced motion it rests at
+ *     the end and the drawing alone shows the curve.
+ *
+ * Colours come only from the inspa tokens, light and dark. Nothing animates on hover (DS-Components); the only motion
+ * here is the curve's dot, inside prefers-reduced-motion: no-preference.
+ */
+
+/* Player bar */
+.k-motion {
+  --k-px: calc(1px / var(--k-zoom, 1));
+  --k-t: 0;
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  height: 32px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--r-3);
+  background: var(--float);
+  box-shadow: 0 0 0 var(--k-px) var(--line), var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  user-select: none;
+}
+.k-motion > * { flex: none; }
+.k-mbtn {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--ink-2);
+  cursor: default;
+}
+.k-mbtn > svg { width: 14px; height: 14px; }
+.k-mbtn:hover { background: var(--fill-hover); color: var(--ink); }
+.k-mbtn:focus-visible,
+.k-minput:focus-visible,
+.k-mtrack:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.k-mloop:not([aria-pressed="true"]) { color: var(--muted); }
+.k-mloop[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
+.k-mtrack {
+  position: relative;
+  flex: 1 1 auto;
+  width: 120px;
+  min-width: 72px;
+  height: 20px;
+  margin: 0 4px;
+  border-radius: var(--r-1);
+  cursor: default;
+}
+.k-mtrack::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% - var(--k-px));
+  height: calc(2 * var(--k-px));
+  border-radius: var(--k-px);
+  background: var(--line-strong);
+}
+.k-mfill {
+  position: absolute;
+  left: 0;
+  top: calc(50% - var(--k-px));
+  width: 100%;
+  height: calc(2 * var(--k-px));
+  border-radius: var(--k-px);
+  background: var(--ink-2);
+  transform: scaleX(var(--k-t));
+  transform-origin: 0 50%;
+}
+/* The playhead moves on transform only: a track-wide layer slid by --k-t, its 2 px bar drawn at the layer's left edge. */
+.k-mhead {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--k-t) * 100%));
+}
+.k-mhead::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 6px);
+  left: -1px;
+  width: 2px;
+  height: 12px;
+  border-radius: var(--k-px);
+  background: var(--ink);
+  box-shadow: 0 0 0 var(--k-px) var(--float);
+}
+.k-mtime { color: var(--ink-2); font-family: var(--mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.k-minputs { display: flex; gap: 4px; margin-left: 4px; padding-left: 8px; border-left: var(--k-px) solid var(--line); }
+.k-minput {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  box-shadow: inset 0 0 0 var(--k-px) var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-medium) 10.5px / 1 var(--mono);
+  cursor: default;
+}
+.k-minput .v { color: var(--muted); font-variant-numeric: tabular-nums; }
+.k-minput:hover { color: var(--ink); }
+.k-minput[aria-pressed="true"] { background: var(--fill); box-shadow: inset 0 0 0 var(--k-px) var(--ink-2); color: var(--ink); }
+.k-mnote { display: none; color: var(--muted); }
+.k-motion[data-reduced] > .k-mnote { display: inline; margin-left: 4px; }
+
+/* Motion marker: a circle with a play wedge, 1.5 stroke, on a Layers row and on the chip */
+.v-kind.v-kind--motion,
+.k-mmark {
+  box-sizing: border-box;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.v-kind.v-kind--motion { border-color: var(--ink-2); color: var(--ink-2); }
+.v-kind.v-kind--motion::after,
+.k-mmark::after {
+  content: "";
+  position: absolute;
+  left: 2.5px;
+  top: 1.5px;
+  width: 3.5px;
+  height: 4px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.k-selchip > .k-mmark { margin-right: 4px; }
+
+/* Inspector Motion section and the curve preview */
+.v-sec--motion .v-f .tk { color: var(--ink); }
+.v-curve {
+  position: relative;
+  box-sizing: content-box;
+  width: 120px;
+  height: 48px;
+  padding: 8px;
+  border-radius: var(--r-3);
+  background: var(--fill);
+}
+.v-curve > svg { position: absolute; left: 8px; top: 8px; width: 120px; height: 48px; overflow: visible; }
+.v-curve path { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.v-curve path.g { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 2 3; }
+.v-curve > .x { position: absolute; left: 8px; top: 56px; width: 0; height: 0; transform: translateX(120px); }
+.v-curve > .x > .y { position: absolute; left: 0; top: 0; width: 0; height: 0; transform: translateY(-48px); }
+.v-curve > .x > .y > i {
+  position: absolute;
+  left: -3.5px;
+  top: -3.5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--fill);
+}
+.v-curve-sw { flex: none; width: 24px; height: 12px; overflow: visible; }
+.v-curve-sw path { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+/* Motion: the dot runs the curve once, on transform only; under reduced motion it rests at the end. */
+@media (prefers-reduced-motion: no-preference) {
+  .v-curve[data-run] > .x { animation: v-curve-x var(--v-curve-dur, var(--dur-settle)) linear both; }
+  .v-curve[data-run] > .x > .y { animation: v-curve-y var(--v-curve-dur, var(--dur-settle)) var(--v-curve-ease, var(--ease-out)) both; }
+}
+@keyframes v-curve-x { from { transform: translateX(0); } to { transform: translateX(120px); } }
+@keyframes v-curve-y { from { transform: translateY(0); } to { transform: translateY(-48px); } }

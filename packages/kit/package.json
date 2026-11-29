@@ -61,6 +61,7 @@
     "./drag.css": "./drag.css",
     "./handoff.css": "./handoff.css",
     "./import.css": "./import.css",
+    "./motion-assets.css": "./motion-assets.css",
     "./surface.css": "./surface.css",
     "./surface": {
       "types": "./surface.d.ts",
@@ -106,6 +107,7 @@
     "drag.css",
     "handoff.css",
     "import.css",
+    "motion-assets.css",
     "surface.css",
     "surface.js",
     "surface.d.ts"
