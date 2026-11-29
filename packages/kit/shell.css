@@ -334,7 +334,7 @@
 .v-facts .k { color: var(--muted); }
 .v-facts .mono { font-family: var(--mono); font-size: 11.5px; }
 .v-facts .nf { color: var(--muted); }
-.v-facts .nf :is(a, button) { margin-left: 6px; color: var(--sel-text); text-decoration: underline; cursor: pointer; }
+.v-facts .nf :is(a, button) { appearance: none; margin: 0 0 0 6px; padding: 0; border: 0; background: none; color: var(--sel-text); font: inherit; text-decoration: underline; cursor: pointer; }
 .v-pop-h { color: var(--muted); font-size: var(--fs-label); font-weight: var(--fw-semibold); }
 .v-pop-sep { flex: none; height: 1px; background: var(--line); }
 

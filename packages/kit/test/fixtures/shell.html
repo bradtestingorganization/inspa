@@ -1,0 +1,145 @@
+<!doctype html>
+<!-- The kit's top islands and navigator (#597) as E07 and E03 draw them, on @inspa/kit/shell.css and the parts it
+     builds on. Open it from disk; ?dark adds .e-dark. A polish fixture, not product code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit shell fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../menu.css">
+<link rel="stylesheet" href="../../surfaces.css">
+<link rel="stylesheet" href="../../rail.css">
+<link rel="stylesheet" href="../../runs.css">
+<link rel="stylesheet" href="../../shell.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .row { position: relative; height: 64px; margin: 0 0 8px; }
+  .lab { position: absolute; left: 12px; top: 0; color: var(--muted); font-size: 11px; }
+  .row .v-isl { position: absolute; top: 18px; }
+  .pops { display: grid; grid-template-columns: repeat(4, 260px); gap: 16px; align-items: start; padding: 0 12px 16px; }
+  .pops > * { width: 100%; }
+  .stage { position: relative; height: 460px; margin: 0 12px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  [hidden] { display: none !important; }
+  .tip { position: absolute; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--on-ink); font-size: 11px; }
+  .frames { position: absolute; left: 24px; top: 24px; display: flex; gap: 16px; }
+  .frames > span { width: 140px; height: 90px; border-radius: 4px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+</style>
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");</script>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute"><defs><symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol><symbol id="branch" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4"/></g></symbol></defs></svg>
+
+<div class="row" id="repo"><span class="lab">Repo file: Send to dev 3 with a Behaviour change; session behind main</span>
+  <div class="v-isl" style="left: 12px">
+    <button class="v-mark" type="button" aria-label="inspa menu" aria-expanded="false"><svg viewBox="14.5 14.5 75 75" aria-hidden="true"><rect class="v-mark-back" x="22" y="22" width="56" height="56" rx="6" stroke-width="5"/></svg></button>
+    <button class="v-tb" type="button" aria-expanded="false" id="proj"><b>Ledgerly</b></button>
+    <span class="v-status v-status--live"><span class="v-dot"></span>Running</span>
+    <span class="v-div"></span>
+    <button class="v-tb v-session" type="button" id="sess"><svg><use href="#branch"/></svg><span class="m">invoices-polish</span><span class="v-session-n">4 behind</span></button>
+    <button class="v-tb v-hist" type="button" aria-label="History, 12 steps" id="hist"><svg><use href="#clock"/></svg><span class="n" id="steps">12</span></button>
+  </div>
+  <div class="v-isl" style="right: 12px" id="people">
+    <span class="v-avs"><span class="v-av" data-person="1" id="maya">MC</span><span class="v-av v-av--follow" data-person="2">DP</span><span class="v-av v-av--agent" aria-label="Claude Code, working"></span><span class="v-av v-av--more">+2</span></span>
+    <button class="v-tb" type="button">Share</button>
+    <button class="v-tb v-tb--primary" type="button" id="send"><span class="v-swap"><span class="on" id="l-send">Send to dev</span><span id="l-pr">Open pull request</span></span><span class="n">3</span><span class="v-dot"></span></button>
+  </div>
+</div>
+
+<div class="row"><span class="lab">0 changes: disabled, hover shows why; session in conflict</span>
+  <div class="v-isl" style="left: 12px">
+    <button class="v-tb v-session" type="button" data-conflict><svg><use href="#branch"/></svg><span class="m">invoices-polish</span><span class="v-session-n">conflict</span></button>
+  </div>
+  <div class="v-isl" style="right: 12px">
+    <button class="v-tb" type="button">Share</button>
+    <button class="v-tb v-tb--primary" type="button" aria-disabled="true" id="send0" aria-describedby="tip0"><span class="v-swap"><span class="on">Send to dev</span><span>Open pull request</span></span></button>
+  </div>
+  <span class="tip" id="tip0" role="tooltip" hidden style="right: 12px; top: 62px">Nothing to send yet: change something first</span>
+</div>
+
+<div class="row" style="margin-top: 28px"><span class="lab">"I ship code" on: Open pull request; draft file: Make it real</span>
+  <div class="v-isl" style="left: 12px">
+    <button class="v-tb v-tb--primary" type="button"><span class="v-swap"><span>Send to dev</span><span class="on">Open pull request</span></span><span class="n">3</span></button>
+  </div>
+  <div class="v-isl" style="right: 12px">
+    <button class="v-tb" type="button">Share</button>
+    <button class="v-tb v-tb--primary" type="button"><span class="v-swap"><span class="on">Make it real</span></span></button>
+  </div>
+</div>
+
+<div class="pops">
+  <div class="v-menu" role="menu" aria-label="inspa menu">
+    <span class="v-li">Home<span class="k2">⌘⇧H</span></span><span class="v-li">Connections</span><span class="v-li">Settings<span class="k2">⌘,</span></span>
+    <span class="v-sep"></span><span class="v-li">Keyboard shortcuts<span class="k2">?</span></span><span class="v-li">What's new</span><span class="v-li">Send feedback</span>
+    <span class="v-sep"></span><span class="v-li">Quit inspa<span class="k2">⌘Q</span></span>
+  </div>
+  <div class="v-pop" role="dialog" aria-label="Project">
+    <div class="v-facts"><span class="k">Framework</span><span>Vite + React</span><span class="k">Styling</span><span>Tailwind v4</span><span class="k">Tokens</span><span class="nf">not found<button type="button">Point at a file</button></span><span class="k">Agent</span><span>Claude Code</span><span class="k">Dev server</span><span class="mono">localhost:5173</span><span class="k">Screens</span><span>12 · 3 drafts</span></div>
+    <span class="v-pop-sep"></span>
+    <span class="v-pop-h">Switch to</span>
+    <span class="v-li"><span class="v-thumb"></span>Spring campaign<span class="r">HTML/CSS</span></span>
+    <span class="v-li"><span class="v-thumb v-thumb--draft"></span>Acme console<span class="r">preview</span></span>
+    <button class="v-tb v-tb--fill" type="button" style="align-self: flex-start">Open a folder</button>
+  </div>
+  <div class="v-pop v-pop--session" role="dialog" aria-label="Session">
+    <span class="t">invoices-polish</span>
+    <span class="v-pop-sum">Started from main 2 days ago. 12 steps, 3 ready to send. main is 4 ahead.</span>
+    <div style="display: flex; flex-direction: column">
+      <span class="v-li">Catch up with main</span><span class="v-li">Fork this session</span><span class="v-li">Rename</span><span class="v-li">Switch session<span class="r">3 others</span></span><span class="v-li v-li--danger">Reset to main…</span>
+    </div>
+  </div>
+  <div class="v-avcard" id="avcard"><b>Maya Chen</b><span class="m">Editor · on Invoices</span></div>
+</div>
+
+<div class="stage" id="nav">
+  <div class="frames v-stopped"><span></span><span></span><span></span></div>
+  <div class="v-card v-empty"><span class="t">No screens found in Ledgerly</span><span>inspa looked for routes in src/routes and found none it could open. Pick a way in.</span><div class="a"><button class="v-tb v-tb--primary" type="button">Add a preview URL</button><button class="v-tb v-tb--fill" type="button">Start a draft</button><button class="v-tb" type="button">Point at a route</button></div></div>
+  <div class="v-map" id="map" hidden>
+    <div class="v-map-area">
+      <span class="v-map-fr" style="left: 6px; top: 10px; width: 36px; height: 24px"></span>
+      <span class="v-map-fr" style="left: 50px; top: 10px; width: 36px; height: 24px"></span>
+      <span class="v-map-fr" style="left: 94px; top: 10px; width: 36px; height: 24px"></span>
+      <span class="v-map-fr" data-draft style="left: 6px; top: 46px; width: 36px; height: 24px"></span>
+      <span class="v-map-fr" style="left: 50px; top: 46px; width: 36px; height: 24px"></span>
+      <span class="v-map-fr" data-crashed style="left: 94px; top: 46px; width: 36px; height: 24px"></span>
+      <span class="v-map-fr" style="left: 150px; top: 46px; width: 36px; height: 24px"></span>
+      <span class="v-map-view" style="left: 44px; top: 4px; width: 92px; height: 72px"></span>
+      <span class="v-map-view" data-person="2" style="left: 140px; top: 38px; width: 64px; height: 76px"></span>
+      <span class="v-ring" style="left: 172px; top: 52px"></span>
+    </div>
+    <div class="v-map-cap"><span>You · Maya</span><span class="k2">M</span></div>
+  </div>
+  <div class="v-menu v-menu--zoom" id="zoom" role="menu" hidden>
+    <span class="v-li">Zoom to fit<span class="k2">⇧1</span></span><span class="v-li">Zoom to selection<span class="k2">⇧2</span></span><span class="v-sep"></span>
+    <span class="v-li">50%</span><span class="v-li v-li--on">100%<span class="k2">⌘0</span></span><span class="v-li">200%</span>
+  </div>
+  <div class="v-isl v-br" role="group" aria-label="Navigator">
+    <button class="v-ib" type="button" aria-label="Zoom out"><svg viewBox="0 0 16 16"><path d="M3 8h10" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <button class="v-tb v-nav-zoom" type="button" id="zbtn" aria-expanded="false">56%</button>
+    <button class="v-ib" type="button" aria-label="Zoom in"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <span class="v-div"></span>
+    <button class="v-ib" type="button" aria-label="Minimap (M)" id="mbtn" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2 4l4-1.5 4 1.5 4-1.5v9.5L10 13l-4-1.5L2 13z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  </div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $("send0").addEventListener("mouseenter", () => { $("tip0").hidden = false; });
+  $("send0").addEventListener("mouseleave", () => { $("tip0").hidden = true; });
+  $("zbtn").addEventListener("click", () => {
+    const z = $("zoom"); z.hidden = !z.hidden; $("zbtn").setAttribute("aria-expanded", String(!z.hidden));
+  });
+  $("mbtn").addEventListener("click", () => {
+    const m = $("map"); m.hidden = !m.hidden; $("mbtn").setAttribute("aria-pressed", String(!m.hidden));
+    $("zoom").toggleAttribute("data-over-map", !m.hidden);
+  });
+  $("hist").addEventListener("click", () => {
+    const old = $("steps"); const n = old.cloneNode(); n.textContent = String(Number(old.textContent) + 1); n.setAttribute("data-tick", "");
+    old.replaceWith(n);
+  });
+  // "I ship code" toggles the primary's label in place.
+  $("send").addEventListener("dblclick", () => { $("l-send").classList.toggle("on"); $("l-pr").classList.toggle("on"); });
+</script>
+</body>
+</html>
