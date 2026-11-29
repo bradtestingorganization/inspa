@@ -95,17 +95,19 @@ const fmtPx = (n: number) => `${Math.round(n * 100) / 100}px`;
 export function stepValue(v: FieldValue, tokens: readonly Token[], dir: 1 | -1, shift = false): FieldValue {
   const scale = scaleOf(tokens);
   const px = pxOf(v);
+  // The project's own token object, not the scale's sized copy.
+  const own = (t: Token): FieldValue => ({ token: tokens.find((o) => o.name === t.name) ?? t });
   if (shift || !scale.length) {
     if (px === null) return v;
     return { raw: fmtPx(px + dir * (shift ? 10 : 1)) };
   }
-  if (px === null) return { token: dir > 0 ? scale[0]! : scale[scale.length - 1]! };
+  if (px === null) return own(dir > 0 ? scale[0]! : scale[scale.length - 1]!);
   if (!isMixed(v) && "token" in v) {
     const i = scale.findIndex((t) => t.name === v.token.name);
-    if (i >= 0) return { token: scale[Math.min(scale.length - 1, Math.max(0, i + dir))]! };
+    if (i >= 0) return own(scale[Math.min(scale.length - 1, Math.max(0, i + dir))]!);
   }
   const next = dir > 0 ? scale.find((t) => t.px! > px) : [...scale].reverse().find((t) => t.px! < px);
-  return next ? { token: next } : v;
+  return next ? own(next) : v;
 }
 
 /** Scrubbing: 1 px for every 2 px of drag (10 px a step with ⇧), from the size the drag started at. */
