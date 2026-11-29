@@ -1211,6 +1211,17 @@ class PrMergeBatch(unittest.TestCase):
         self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "other1",
                                             "batch": "42:head42 43:head43", "batch_prs": "42,43"})
 
+    def test_a_later_member_with_a_new_head_stops_the_batch_after_the_ones_before_it(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        r.finish("success")
+        r.prs[43]["head"] = "head43b"  # pushed after the batch ran: that run says nothing about this head
+        out = r.pr_merge(41)
+        self.assertEqual(r.merged, [41, 42])
+        self.assertIn("BATCH_STOPPED: #43 is not open on `head43` with green CI any more", out)
+        self.assertEqual(len(r.dispatches), 1)  # 41 merged: nothing more for its pr-merge to do
+        self.assertIn("is closed", r.pr_merge(42))
+
     def test_a_stopped_batch_with_the_budget_used_merges_on_todays_rule_and_says_so(self):
         r = BatchRepo(self)
         self.batched(r)

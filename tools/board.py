@@ -820,7 +820,7 @@ def merge_batch(n: int, base: str, k: dict, run: dict) -> tuple[set[str], str] |
         if pr.get("state") != "open" or pr["head"]["sha"] != head or verdict(checks_of(head))[0] != "GREEN":
             print(f"BATCH_STOPPED: #{m} is not open on `{head[:7]}` with green CI any more; it and the PRs after it "
                   "go through their own pr-merge")
-            return {f"#{m}"}, f"#{m}, checked with it in a batch, can't land as checked"
+            return None if n in done else ({f"#{m}"}, f"#{m}, checked with it in a batch, can't land as checked")
         behind, hits = batch_overlap(m, k, base, done)
         if hits:
             print(f"BATCH_STOPPED: {base} moved {behind} other commit{'s' * (behind != 1)} since the batch's main, "
@@ -829,13 +829,15 @@ def merge_batch(n: int, base: str, k: dict, run: dict) -> tuple[set[str], str] |
             if m == n:
                 return hits, (f"{base} moved {behind} commit{'s' * (behind != 1)} besides its batch since the {base} "
                               f"its batch ran on, overlapping it in {', '.join(sorted(hits))}")
-            return {f"#{m}"}, f"#{m}, checked with it in a batch, overlaps what landed on {base} since"
+            return None if n in done else ({f"#{m}"},
+                                           f"#{m}, checked with it in a batch, overlaps what landed on {base} since")
         others = ", ".join(f"#{o}" for o in members if o != m)
         try:
             res = gh("PUT", R(f"pulls/{m}/merge"), {"merge_method": "squash", "sha": head}) or {}
         except RuntimeError as e:
             print(f"MERGE_REFUSED: #{m}: {e}")
-            return {f"#{m}"}, f"#{m}, checked with it in a batch, was not merged ({str(e)[:200]})"
+            return None if n in done else ({f"#{m}"},
+                                           f"#{m}, checked with it in a batch, was not merged ({str(e)[:200]})")
         done[m] = res.get("sha") or ""
         print(f"path: direct merge on {base} (checked in batch with {others})")
         comment(m, f"<!-- merge-path -->\nChecked in batch with {others}: check on `{k['base'][:7]}` ({base}) plus "
