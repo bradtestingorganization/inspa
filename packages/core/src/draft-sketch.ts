@@ -267,8 +267,8 @@ export interface ScreenSketchAsk {
 
 /**
  * "Make this" with the marks drawn over a real screen (FR-19, OV-12 / FR-16, #775): no library layout, the take is the
- * screen itself, changed by the agent where the marks are. Boxes are numbered in reading order and placed relative to
- * the sketch's top-left corner; a note inside a box labels it, other notes are notes on the whole sketch; arrows
+ * screen itself, changed by the agent as the marks ask. Boxes are numbered in reading order and placed relative to
+ * the sketch's top-left corner (where on the screen the sketch sits is not sent yet, #560); a note inside a box labels it, other notes are notes on the whole sketch; arrows
  * between two boxes are a flow. Throws {@link SketchDraftError} when the selection has no box.
  */
 export function screenSketchAsk(marks: readonly SketchMark[]): ScreenSketchAsk {

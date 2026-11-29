@@ -24,7 +24,7 @@
  *
  * Over a real screen (FR-19, OV-12 / FR-16, #775): `parent: { route, file }` names the screen the marks were drawn on.
  * With a design open and the screen's file in the project, each take starts from a copy of that screen (as
- * `exploreFromPrompt` seeds a prompt beside a screen) and the agent changes it where the marks are (core
+ * `exploreFromPrompt` seeds a prompt beside a screen) and the agent changes it as the marks ask (core
  * `screenSketchAsk`), instead of a blank lo-fi page; the explore drafts carry the parent, and Make it real onto the
  * route puts the pick back on that screen. The reply's `library` is `screen`, `takes` are each take's code. A screen
  * with no file falls back to the lo-fi takes, kept beside the screen, and the intent says so. With no design open,
@@ -217,7 +217,7 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
       const found = await readExploreDraft(opts.root, s.id, record.id);
       const code = found?.files.get("A.tsx")?.toString("utf8") ?? "";
       files[`${letter}.tsx`] = code;
-      out.push({ letter, summary: `From the screen ${parent.route}, changed where the sketch is`, components: [], code });
+      out.push({ letter, summary: `From the screen ${parent.route}, changed as the sketch asks`, components: [], code });
     }
     return sendJson(res, 200, {
       ok: true,

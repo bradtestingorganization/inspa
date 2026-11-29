@@ -9,6 +9,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkDiff } from "@inspa/core/guardrails";
 import { discoverTokens, loadConfig } from "@inspa/core";
+import { sketchDraftCommand } from "@inspa/protocol";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -378,6 +379,8 @@ test("OV-12 / FR-16 (#775): make this over Invoices starts each take from the sc
     const r = await send(page, "POST", "/api/sketch-drafts", { marks: SKETCH, name: "over", parent });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const body = r.body as unknown as { library: string; intent: { asked: string; references: string[] }; explore: Array<{ id: string; parent: unknown }> };
+    // The reply is what the protocol says it is, so a schema-typed client reads it as sent.
+    expect(sketchDraftCommand.response.safeParse(r.body).success).toBe(true);
     expect(body.library).toBe("screen");
     expect(body.explore.map((d) => d.id)).toEqual(["over"]);
     expect(body.explore[0]!.parent).toEqual(parent);
