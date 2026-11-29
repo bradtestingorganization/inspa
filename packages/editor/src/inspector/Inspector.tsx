@@ -43,6 +43,7 @@ import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, source
 import { AppliesTo } from "./AppliesTo.js";
 import { appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
+import { PropsSection } from "./Props.js";
 import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
 import {
   defaultScope,
@@ -532,6 +533,7 @@ function ComponentDesign({ el, frame, simple, canvas }: { el: ElementRef; frame:
   return (
     <>
       <AppliesTo options={appliesOptions(facts)} value={choice} onChange={(next) => setChosen({ src: el.src, choice: next })} />
+      <PropsSection el={el} {...(frame?.route ? { route: frame.route } : {})} />
       <DesignSections frame={frame} els={[el]} />
       <UsedOnSection el={el} edit={edit} simple={simple} canvas={canvas} />
     </>

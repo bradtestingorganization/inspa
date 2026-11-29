@@ -138,6 +138,8 @@ export {
 } from "./inspector/fieldModel.js";
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
 export type { DesignChange, DesignWrite } from "./inspector/commands.js";
+export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
+export { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./inspector/propsModel.js";
 export { createToastQueue, MAX_TOASTS, toast, TOAST_MS, toasts, type Toast, type ToastClock, type ToastQueue } from "./surfaces/toasts.js";
 export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";

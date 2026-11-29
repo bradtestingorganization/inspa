@@ -40,7 +40,7 @@ function refOf(frameId: string, tree: BoxTree, i: number): ElementRef {
   const b = n.box;
   let nth = 0;
   for (let k = 0; k < i; k++) if (tree.nodes[k]!.box.src === b.src) nth++;
-  return { frameId, src: b.src, nth, box: { x: b.x, y: b.y, width: b.width, height: b.height }, name: nameOf(tree, n), isComponent: isInstance(tree, n) };
+  return { frameId, src: b.src, nth, box: { x: b.x, y: b.y, width: b.width, height: b.height }, name: nameOf(tree, n), isComponent: isInstance(tree, n), ...(b.usage ? { usage: b.usage } : {}) };
 }
 
 /** The same element in a new tree (after a hot update or a reload): the `nth` element written at its source. */
