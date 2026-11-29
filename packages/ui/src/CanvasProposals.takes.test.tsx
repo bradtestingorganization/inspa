@@ -4,7 +4,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DraftTakes, takeRoute } from "./CanvasProposals.js";
+import { DraftTakes, draftTakesFor, takeRoute } from "./CanvasProposals.js";
 
 afterEach(cleanup);
 
@@ -48,5 +48,30 @@ describe("DraftTakes (#138)", () => {
     expect(screen.getByText(/app isn't running/)).toBeTruthy();
     expect(takeRoute("welcome", "A")).toBe("/__inspa/proto/welcome");
     expect(takeRoute("welcome", "D")).toBe("/__inspa/proto/welcome?take=D");
+  });
+});
+
+describe("draftTakesFor (#138)", () => {
+  const list = [
+    { slug: "welcome", takes: ["A", "B", "C"], picked: "B" },
+    { slug: "billing", takes: ["A"] },
+    { slug: "odd", takes: ["A", "b", "AB", "C", "C"], picked: "Z" },
+  ];
+
+  it("gives a screen draft's takes and pick for its hidden page, with or without a query", () => {
+    expect(draftTakesFor("/__inspa/proto/welcome", list)).toEqual({ slug: "welcome", takes: ["A", "B", "C"], picked: "B" });
+    expect(draftTakesFor("/__inspa/proto/welcome?take=B", list)).toEqual({ slug: "welcome", takes: ["A", "B", "C"], picked: "B" });
+  });
+
+  it("is null for one take (the plain frame), an app route, an unknown draft or no list yet", () => {
+    expect(draftTakesFor("/__inspa/proto/billing", list)).toBeNull();
+    expect(draftTakesFor("/invoices", list)).toBeNull();
+    expect(draftTakesFor("/__inspa/proto/nope", list)).toBeNull();
+    expect(draftTakesFor("/__inspa/proto/welcome", null)).toBeNull();
+    expect(draftTakesFor(null, list)).toBeNull();
+  });
+
+  it("drops letters that aren't one A-Z and ignores a pick that isn't a take", () => {
+    expect(draftTakesFor("/__inspa/proto/odd", list)).toEqual({ slug: "odd", takes: ["A", "C"] });
   });
 });
