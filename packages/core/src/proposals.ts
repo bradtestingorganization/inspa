@@ -22,7 +22,7 @@
  *   `proposalVariants`, imports re-pointed back), optionally does the same at other spots with the
  *   same markup ({@link proposalMatches}), and deletes the proposal.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { mkdir, mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -32,8 +32,10 @@ import { resolveInsideRoot } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
 import { buildFileDiff, type FileDiff } from "./edit/diff.js";
 import { componentNameProblem, componentsFolder, rewriteExtractComponent } from "./edit/extract-component.js";
-import { DESIGN_DIR, DRAFTS_PATH, isDraftName, proposalDraftFiles, proposalDraftName } from "./design-workspace.js";
+import { DESIGN_DIR, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, proposalDraftFiles, proposalDraftName } from "./design-workspace.js";
 import { findJsxElement } from "./edit/text.js";
+import { readIntent, writeIntent } from "./draft-intent.js";
+import { recordDraftStage } from "./draft-record.js";
 import { commitSource, readResolved, resolveSource } from "./source-resolve.js";
 
 // A draft's intent record (#29), its recorder, its takes (#138), flow-level options' rejected
@@ -408,6 +410,8 @@ export async function discardProposal(root: string, name: string): Promise<Propo
   if (!meta) throw new ProposalError("not-found", `No proposal named ${name}.`);
   await unlink(path.join(root, proposalFile(name))).catch(() => undefined);
   await unlink(path.join(root, metaFile(name)));
+  // A discarded draft takes its intent record with it (#564), so the folder is free again.
+  await unlink(path.join(root, proposalDraftFiles(name).dir, DRAFT_INTENT_FILE)).catch(() => undefined);
   await removeEmptyFolder(root, name);
   return meta;
 }
@@ -430,8 +434,23 @@ export async function renameProposal(root: string, name: string, to: string): Pr
   await writeFile(path.join(root, metaFile(next)), JSON.stringify(nextMeta, null, 2) + "\n", "utf8");
   await unlink(path.join(root, proposalFile(name))).catch(() => undefined);
   await unlink(path.join(root, metaFile(name))).catch(() => undefined);
-  if (proposalDraftName(next) !== proposalDraftName(name)) await removeEmptyFolder(root, name);
+  if (proposalDraftName(next) !== proposalDraftName(name)) {
+    moveIntent(root, proposalDraftName(name)!, proposalDraftName(next)!);
+    await removeEmptyFolder(root, name);
+  }
   return info(root, nextMeta)!;
+}
+
+/** A renamed proposal's intent record (#564) goes with it to its new folder. Never fails the rename. */
+function moveIntent(root: string, from: string, to: string): void {
+  try {
+    const had = readIntent(root, from);
+    if (!had) return;
+    if (!readIntent(root, to)) writeIntent(root, to, { ...had, draft: to });
+    unlinkSync(path.join(root, DRAFTS_PATH, from, DRAFT_INTENT_FILE));
+  } catch (e) {
+    console.warn(`inspa: could not move ${DRAFTS_PATH}/${from}/intent.md: ${(e as Error).message}`);
+  }
 }
 
 /** The snippet as a regex that ignores how its whitespace is laid out (indentation changes when markup moves). */
@@ -664,6 +683,16 @@ export async function promoteProposal(root: string, name: string, opts: { also?:
     for (const f of written) await writeFile(resolveInsideRoot(root, f), before.get(f)!, "utf8").catch(() => undefined);
     await unlink(targetAbs).catch(() => undefined);
     throw e;
+  }
+  // The draft's intent record (#564) moves up to `proposal` and keeps the folder (the draft is marked,
+  // not deleted). A draft with no record is left as it was; recording never fails the promote.
+  const folder = proposalDraftName(name);
+  if (folder) {
+    try {
+      if (readIntent(root, folder)) recordDraftStage(root, folder, "proposal");
+    } catch (e) {
+      console.warn(`inspa: could not update ${DRAFTS_PATH}/${folder}/intent.md: ${(e as Error).message}`);
+    }
   }
   await unlink(path.join(root, proposalFile(name))).catch(() => undefined);
   await unlink(path.join(root, metaFile(name))).catch(() => undefined);
