@@ -1,0 +1,168 @@
+<!doctype html>
+<!-- The Figma on-ramp (#692; master doc › Product features › Explore without Figma › The Figma on-ramp, FR-20) on
+     @inspa/kit/import.css and the parts it builds on. Open it from disk; ?dark adds .e-dark (else Neutral light,
+     .e-neutral); ?state=loading | empty | error | notoken shows that state of the import sheet and the proposals;
+     click a frame to pick it; Accept, Skip and Accept all new work. A polish fixture, not product code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit Figma import fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../tokens-neutral.css">
+<link rel="stylesheet" href="../../canvas.css">
+<link rel="stylesheet" href="../../rail.css">
+<link rel="stylesheet" href="../../surfaces.css">
+<link rel="stylesheet" href="../../islands.css">
+<link rel="stylesheet" href="../../runs.css">
+<link rel="stylesheet" href="../../sheets.css">
+<link rel="stylesheet" href="../../import.css">
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; padding: 24px; }
+  .stage > .e-sheet { position: relative; inset: auto; margin: 0; max-width: none; }
+  .mini { position: relative; display: block; width: 100%; height: 100%; background: var(--white); }
+  .mini i { position: absolute; left: 10px; right: 10px; height: 6px; border-radius: 2px; background: var(--fill-on); }
+  .mini i:nth-child(1) { top: 10px; right: 60px; height: 8px; background: var(--ink-2); }
+  .mini i:nth-child(2) { top: 26px; }
+  .mini i:nth-child(3) { top: 38px; }
+  .mini i:nth-child(4) { top: 50px; right: 40px; }
+  .mini i:nth-child(5) { top: 62px; left: 70px; height: 10px; background: var(--ink-2); }
+  .side { display: grid; grid-template-columns: 300px 300px; gap: 8px 16px; align-items: start; }
+  .side > .v-imp-never { grid-column: 1 / -1; }
+  .draft { width: 300px; height: 200px; border-radius: 4px; background: var(--white); box-shadow: var(--sh-1); outline: 1px dashed var(--ink-2); outline-offset: 2px; }
+  .lbl { color: var(--muted); font: 11px / 14px var(--mono); }
+  [hidden] { display: none !important; }
+</style>
+<script>
+  if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");
+  else document.documentElement.classList.add("e-neutral");
+</script>
+</head>
+<body>
+<div class="stage">
+  <section class="e-sheet e-sheet--md" id="import" role="dialog" aria-labelledby="imp-t">
+    <div class="e-sheet-h"><span class="t"><h2 id="imp-t">Bring in from Figma</h2><span class="sub">Frames come in as explore drafts. One way: inspa never writes back to Figma.</span></span>
+      <button class="v-sb g" type="button" aria-label="Close">Esc</button></div>
+    <div class="e-sheet-b"><div class="v-imp">
+      <label class="v-imp-link"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6.5 9.5l3-3M5 7.5L3.5 9a2.1 2.1 0 003 3L8 10.5M11 8.5L12.5 7a2.1 2.1 0 00-3-3L8 5.5"/></svg><input type="url" aria-label="Figma link" placeholder="Paste a Figma frame or file link" value="figma.com/design/Ledgerly-Invoices"></label>
+
+      <div class="v-card v-imp-hint" data-state="notoken" hidden><span class="t">Figma isn't connected</span><span><b>Connect Figma in Settings › Connections</b> to read frames and variables with your own token. inspa only reads.</span><span class="a"><button type="button" class="v-sb">Open Connections</button></span></div>
+
+      <div data-state="ok">
+        <div class="v-imp-sec">Invoices<span class="c" id="count">3 of 6 picked</span></div>
+        <div class="v-imp-grid" id="grid">
+          <button type="button" class="v-imp-thumb" role="checkbox" aria-checked="true"><span class="v-thumb"><span class="mini"><i></i><i></i><i></i><i></i><i></i></span></span><span class="n">Invoice list</span><span class="tick" aria-hidden="true"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5.2l2 2L8 3"/></svg></span></button>
+          <button type="button" class="v-imp-thumb" role="checkbox" aria-checked="true"><span class="v-thumb"><span class="mini"><i></i><i></i><i></i><i></i><i></i></span></span><span class="n">Invoice detail</span><span class="tick" aria-hidden="true"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5.2l2 2L8 3"/></svg></span></button>
+          <button type="button" class="v-imp-thumb" role="checkbox" aria-checked="false"><span class="v-thumb"><span class="mini"><i></i><i></i><i></i><i></i><i></i></span></span><span class="n">Empty state</span><span class="tick" aria-hidden="true"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5.2l2 2L8 3"/></svg></span></button>
+          <button type="button" class="v-imp-thumb" role="checkbox" aria-checked="true"><span class="v-thumb"><span class="mini"><i></i><i></i><i></i><i></i><i></i></span></span><span class="n">New invoice</span><span class="tick" aria-hidden="true"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5.2l2 2L8 3"/></svg></span></button>
+          <button type="button" class="v-imp-thumb" role="checkbox" aria-checked="false"><span class="v-thumb"><span class="mini"><i></i><i></i><i></i><i></i><i></i></span></span><span class="n">Payment sheet</span><span class="tick" aria-hidden="true"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5.2l2 2L8 3"/></svg></span></button>
+          <button type="button" class="v-imp-thumb" role="checkbox" aria-checked="false"><span class="v-thumb"><span class="mini"><i></i><i></i><i></i><i></i><i></i></span></span><span class="n">Settings</span><span class="tick" aria-hidden="true"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5.2l2 2L8 3"/></svg></span></button>
+        </div>
+      </div>
+
+      <div data-state="loading" hidden>
+        <div class="v-imp-sec">Reading the file<span class="c">…</span></div>
+        <div class="v-imp-grid">
+          <span class="v-imp-thumb v-imp-thumb--skel"><span class="v-thumb k-skel"></span><span class="n k-skel"></span></span>
+          <span class="v-imp-thumb v-imp-thumb--skel"><span class="v-thumb k-skel"></span><span class="n k-skel"></span></span>
+          <span class="v-imp-thumb v-imp-thumb--skel"><span class="v-thumb k-skel"></span><span class="n k-skel"></span></span>
+          <span class="v-imp-thumb v-imp-thumb--skel"><span class="v-thumb k-skel"></span><span class="n k-skel"></span></span>
+        </div>
+      </div>
+
+      <div class="v-imp-empty" data-state="empty" hidden>This file has no frames yet. Paste a link to a page with frames on it.</div>
+
+      <div class="v-imp-err" data-state="error" role="alert" hidden><span class="m">Figma didn't answer (502). Nothing was brought in.</span><button type="button" class="v-sb">Retry</button></div>
+    </div></div>
+    <div class="e-sheet-f"><span class="v-imp-never" style="margin-right: auto">inspa never writes back to Figma</span><button type="button" class="v-sb g">Cancel</button><button type="button" class="v-sb p" id="bring">Bring in 3 frames</button></div>
+  </section>
+
+  <div class="side">
+    <div><span class="lbl">Explore draft · Invoice list</span><div class="draft"></div></div>
+    <figure class="v-imp-ref">
+      <img width="300" height="200" alt="The original Figma frame: Invoice list" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%23f7f7fb'/%3E%3Crect x='16' y='16' width='120' height='14' rx='3' fill='%23312e81'/%3E%3Crect x='16' y='44' width='268' height='26' rx='4' fill='%23e0e7ff'/%3E%3Crect x='16' y='78' width='268' height='26' rx='4' fill='%23ffffff' stroke='%23e5e7eb'/%3E%3Crect x='16' y='112' width='268' height='26' rx='4' fill='%23ffffff' stroke='%23e5e7eb'/%3E%3Crect x='212' y='160' width='72' height='24' rx='12' fill='%234f46e5'/%3E%3C/svg%3E">
+      <figcaption class="cap">From Figma · Ledgerly Invoices · 29 Nov 2026</figcaption>
+    </figure>
+    <p class="v-imp-never">inspa never writes back to Figma</p>
+  </div>
+
+  <section class="e-sheet e-sheet--md" id="review" role="dialog" aria-labelledby="rev-t">
+    <div class="e-sheet-h"><span class="t"><h2 id="rev-t">What came in</h2><span class="sub">Invoice list · 8 layers · 6 variables and styles</span></span></div>
+    <div class="e-sheet-b"><div class="v-imp">
+      <div class="v-imp-sum"><span class="v-score">On-system <span class="n">75%</span></span><span><b class="n">6</b> of <span class="n">8</span> layers are your components; <span class="n">2</span> came in as plain markup</span></div>
+      <div class="v-imp-map" data-state="ok">
+        <div class="v-imp-map-row"><span class="l">Header / Title</span><span class="ar">→</span><span class="v-imp-comp"><span class="g">◇</span>PageHeader</span><span class="v-imp-chip v-imp-chip--cc">Code Connect</span></div>
+        <div class="v-imp-map-row"><span class="l">Status pill</span><span class="ar">→</span><span class="v-imp-comp"><span class="g">◇</span>StatusPill</span><span class="v-imp-chip v-imp-chip--cc">Code Connect</span></div>
+        <div class="v-imp-map-row"><span class="l">Button / Primary</span><span class="ar">→</span><span class="v-imp-comp"><span class="g">◇</span>Button</span><span class="v-imp-chip v-imp-chip--name">By name</span></div>
+        <div class="v-imp-map-row"><span class="l">Table row</span><span class="ar">→</span><span class="v-imp-comp"><span class="g">◇</span>InvoiceRow</span><span class="v-imp-chip v-imp-chip--name">By name</span></div>
+        <div class="v-imp-map-row"><span class="l">Avatar</span><span class="ar">→</span><span class="v-imp-comp"><span class="g">◇</span>Avatar</span><span class="v-imp-chip v-imp-chip--name">By name</span></div>
+        <div class="v-imp-map-row"><span class="l">Search field</span><span class="ar">→</span><span class="v-imp-comp"><span class="g">◇</span>SearchInput</span><span class="v-imp-chip v-imp-chip--name">By name</span></div>
+        <div class="v-imp-map-row v-imp-map-row--unmapped"><span class="l">Promo banner</span><span class="ar">→</span><span class="v-imp-comp">plain &lt;div&gt;</span><span class="v-imp-chip v-imp-chip--unmapped">Unmapped</span></div>
+        <div class="v-imp-map-row v-imp-map-row--unmapped"><span class="l">Chart / Sparkline</span><span class="ar">→</span><span class="v-imp-comp">plain &lt;svg&gt;</span><span class="v-imp-chip v-imp-chip--unmapped">Unmapped</span></div>
+      </div><!-- /map -->
+
+      <div class="v-tokprop" id="props">
+        <div class="v-tokprop-h">Token proposals<span class="c" id="left">6 to review</span><button type="button" class="v-sb" id="all">Accept all new</button></div>
+        <div data-state="ok">
+          <div class="v-tokprop-row" data-kind="new"><span class="v-tokprop-sw v-tokprop-sw--color" style="--v-sw: #4f46e5"></span><span class="fn">Brand / Indigo 600</span><span class="tk">--brand-600</span><span class="v">#4f46e5</span><span class="v-imp-chip v-imp-chip--new">New</span><span class="a"><button type="button" class="v-sb p">Accept</button><button type="button" class="v-sb g">Skip</button></span><span class="done"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.5"/></svg><span class="w">Accepted</span> · Brand / Indigo 600 → <span class="tk">--brand-600</span></span></div>
+          <div class="v-tokprop-row" data-kind="new"><span class="v-tokprop-sw v-tokprop-sw--space" style="--v-len: 20px"></span><span class="fn">Space / 20</span><span class="tk">--space-20</span><span class="v">20px</span><span class="v-imp-chip v-imp-chip--new">New</span><span class="a"><button type="button" class="v-sb p">Accept</button><button type="button" class="v-sb g">Skip</button></span><span class="done"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.5"/></svg><span class="w">Accepted</span> · Space / 20 → <span class="tk">--space-20</span></span></div>
+          <div class="v-tokprop-row" data-kind="changed"><span class="v-tokprop-sw v-tokprop-sw--color" style="--v-sw: #b42318"></span><span class="fn">Status / Overdue</span><span class="tk">--danger</span><span class="v"><span class="old">#c0392b</span><span class="to">→</span>#b42318</span><span class="v-imp-chip v-imp-chip--changed">Changed</span><span class="a"><button type="button" class="v-sb p">Accept</button><button type="button" class="v-sb g">Skip</button></span><span class="done"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.5"/></svg><span class="w">Accepted</span> · Status / Overdue → <span class="tk">--danger</span></span></div>
+          <div class="v-tokprop-row" data-kind="changed"><span class="v-tokprop-sw v-tokprop-sw--type">Aa</span><span class="fn">Body / Default</span><span class="tk">--fs-body</span><span class="v"><span class="old">14/21</span><span class="to">→</span>14/20</span><span class="v-imp-chip v-imp-chip--changed">Changed</span><span class="a"><button type="button" class="v-sb p">Accept</button><button type="button" class="v-sb g">Skip</button></span><span class="done"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.5"/></svg><span class="w">Accepted</span> · Body / Default → <span class="tk">--fs-body</span></span></div>
+          <div class="v-tokprop-row" data-kind="changed"><span class="v-tokprop-sw v-tokprop-sw--radius" style="--v-len: 8px"></span><span class="fn">Radius / Card</span><span class="tk">--r-3</span><span class="v"><span class="old">10px</span><span class="to">→</span>8px</span><span class="v-imp-chip v-imp-chip--changed">Changed</span><span class="a"><button type="button" class="v-sb p">Accept</button><button type="button" class="v-sb g">Skip</button></span><span class="done"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.5"/></svg><span class="w">Accepted</span> · Radius / Card → <span class="tk">--r-3</span></span></div>
+          <div class="v-tokprop-row" data-kind="conflict"><span class="v-tokprop-sw v-tokprop-sw--color" style="--v-sw: #2563eb"></span><span class="fn">Accent / Blue</span><span class="tk">--sel</span><span class="v"><span class="old">#2f5bff</span><span class="to">≠</span>#2563eb</span><span class="v-imp-chip v-imp-chip--conflict">Conflict</span><span class="a"><button type="button" class="v-sb p">Accept</button><button type="button" class="v-sb g">Skip</button></span><span class="done"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.5"/></svg><span class="w">Accepted</span> · Accent / Blue → <span class="tk">--sel</span></span></div>
+        </div><!-- /props -->
+        <div data-state="loading" hidden>
+          <div class="v-tokprop-row v-tokprop-row--skel"><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span></div>
+          <div class="v-tokprop-row v-tokprop-row--skel"><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span></div>
+          <div class="v-tokprop-row v-tokprop-row--skel"><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span><span class="k-skel"></span></div>
+        </div>
+        <div class="v-tokprop-ok" id="allok" hidden><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3L9.5 3.5"/></svg>All proposals handled. Accepted tokens land as one change.</div>
+      </div>
+    </div></div>
+  </section>
+</div>
+<script>
+  const state = new URLSearchParams(location.search).get("state") || "ok";
+  const show = state === "notoken" ? "ok" : state;
+  for (const el of document.querySelectorAll("[data-state]")) el.hidden = el.dataset.state !== show && !(state === "notoken" && el.dataset.state === "notoken");
+  if (state === "error" || state === "empty") for (const el of document.querySelectorAll('#review [data-state="ok"]')) el.hidden = false;
+  // Stagger: each thumb and row carries its index.
+  for (const list of document.querySelectorAll(".v-imp-grid, .v-imp-map, #props > div")) {
+    [...list.children].forEach((el, i) => el.style.setProperty("--i", String(i)));
+  }
+  if (state !== "ok" && state !== "notoken") document.getElementById("bring").disabled = true;
+  const grid = document.getElementById("grid");
+  const sync = () => {
+    const n = grid.querySelectorAll('[aria-checked="true"]').length;
+    document.getElementById("count").textContent = `${n} of 6 picked`;
+    document.getElementById("bring").textContent = n === 1 ? "Bring in 1 frame" : `Bring in ${n} frames`;
+  };
+  grid.addEventListener("click", (e) => {
+    const t = e.target.closest(".v-imp-thumb");
+    if (!t) return;
+    t.setAttribute("aria-checked", String(t.getAttribute("aria-checked") !== "true"));
+    sync();
+  });
+  const props = document.getElementById("props");
+  const rows = () => [...props.querySelectorAll('[data-state="ok"] > .v-tokprop-row')];
+  const close = (row, accepted) => {
+    row.querySelector(".done .w").textContent = accepted ? "Accepted" : "Skipped";
+    row.classList.add("v-tokprop-row--done");
+    if (!accepted) row.classList.add("v-tokprop-row--skip");
+    const left = rows().filter((r) => !r.classList.contains("v-tokprop-row--done")).length;
+    document.getElementById("left").textContent = left ? `${left} to review` : "done";
+    document.getElementById("allok").hidden = left > 0;
+    document.getElementById("all").hidden = !rows().some((r) => r.dataset.kind === "new" && !r.classList.contains("v-tokprop-row--done"));
+  };
+  props.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.id === "all") for (const r of rows()) { if (r.dataset.kind === "new" && !r.classList.contains("v-tokprop-row--done")) close(r, true); }
+    else if (b.closest(".a")) close(b.closest(".v-tokprop-row"), b.textContent === "Accept");
+  });
+</script>
+</body>
+</html>
