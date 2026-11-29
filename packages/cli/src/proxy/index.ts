@@ -85,6 +85,11 @@
  *   (`record`), answered from it without the target (`replay`), or answered from it when the target is down or
  *   answers 5xx (`fallback`). `handle.fixtures.setMode()` switches between them while the proxy runs.
  *
+ * - Frame status (FR-8, #442, ./app-signals.ts): with `onAppSignal`, the proxy reports what it sees of the app: a page
+ *   navigation redirected (`redirect`, for sign-in) or answered (`page`), the dev server answering (`reachable`) or
+ *   refusing the connection (`unreachable`), and its hot-reload sockets' messages and losses (./upgrade.ts). Only
+ *   reported; nothing sent changes.
+ *
  * ## Not here yet
  * - Only `http:` targets.
  */
@@ -109,10 +114,12 @@ import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopb
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
 import { createFixtureStore, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+import { type AppSignalListener, redirectRoute, safeSignal } from "./app-signals.js";
 
 export { CLIENT_PATH, SCRIPT_TAG, createHtmlInjector } from "./inject.js";
 export { EARLY_PATH, EARLY_TAG } from "./react19/early.js";
 export { FIXTURE_HEADER, fixturesFilePath, importHarFile, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+export type { AppSignal, AppSignalListener, HmrKind } from "./app-signals.js";
 
 /** Everything under this path is served by the proxy itself. */
 export const RESERVED_PREFIX = "/__inspa/";
@@ -176,6 +183,8 @@ export interface ProxyOptions {
   requestTimeoutMs?: number;
   /** Record, replay or fall back to fixtures (#242, ./fixtures.ts). Default: none, the plain proxy. */
   fixtures?: ProxyFixturesOptions;
+  /** Hears what the proxy sees of the app, for frame status (FR-8, ./app-signals.ts). Never changes a response. */
+  onAppSignal?: AppSignalListener;
 }
 
 export interface ProxyHandle {
@@ -622,6 +631,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       }
       answered = true;
       const why = err.code ?? err.message;
+      if (err.code === "ECONNREFUSED" || err.code === "ECONNRESET") safeSignal(options.onAppSignal, { kind: "unreachable", code: err.code });
       if (fixtureMode === "fallback") {
         const hit = fixtureFor();
         if (hit) {
@@ -664,6 +674,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         const checked = checkedHost(first(req.headers.host), port);
         const hop: SessionHop = { browserHost: checked ?? `${HOST}:${port}`, targetHostname: targetUrl.hostname, cookies: adjustsHeaders && checked !== null };
         respond(req, res, up, target, early === null ? SCRIPT_TAG : EARLY_TAG + SCRIPT_TAG, framing(proxyHost(req, port)), hop, early === null ? null : runtimeEditing);
+        if (options.onAppSignal) signalResponse(options.onAppSignal, req, up, target, hop.browserHost);
       } catch (err) {
         // Relaying this response threw (e.g. a status line or header Node will not send on): 502 for it alone.
         up.destroy();
@@ -677,7 +688,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
 
   // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
-  const upgrades = forwardUpgrades(server, targetUrl, log);
+  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal);
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {
@@ -700,6 +711,25 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       });
     });
   });
+}
+
+/**
+ * Frame status (FR-8, ./app-signals.ts): the dev server answered; and when this was a page navigation (a `GET` for a
+ * document or a frame, or one without `Sec-Fetch-Dest`), whether it redirected (sign-in) or showed the page.
+ */
+function signalResponse(listener: AppSignalListener, req: IncomingMessage, up: IncomingMessage, target: string, browserHost: string): void {
+  safeSignal(listener, { kind: "reachable" });
+  const dest = first(req.headers["sec-fetch-dest"]);
+  const from = req.url ?? "/";
+  if (req.method !== "GET" || !(dest === "" || FRAME_DESTS.has(dest)) || !from.startsWith("/")) return;
+  const status = up.statusCode ?? 0;
+  const location = first(up.headers.location);
+  if (status >= 300 && status < 400 && location) {
+    const sent = rewriteLocation(location, { target, browserHost });
+    safeSignal(listener, { kind: "redirect", from, to: redirectRoute(sent, from, browserHost), status });
+  } else if (status >= 200 && status < 300 && /^text\/html\s*(;|$)/i.test(first(up.headers["content-type"]).trim())) {
+    safeSignal(listener, { kind: "page", route: from, status });
+  }
 }
 
 /** How a page's framing headers are changed (./headers.ts); null when they pass through. */

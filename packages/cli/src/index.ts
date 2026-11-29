@@ -19,6 +19,7 @@ import { createVariantsApi } from "./api.js";
 import { createSessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
+import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
 import type { EditApiOptions } from "./edit-api.js";
@@ -313,12 +314,21 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Only a server Inspa started is ever stopped: `dev` stays undefined for one it attached to.
   const dev: DevServer | undefined = connected.started;
   let appUrl = connected.url;
+  // The event socket (#12): History's steps and moves, and frame status (FR-8), are published on the bus the server
+  // sends from.
+  const events = createEventBus();
+  // Frame status (FR-8, ./frame-status.ts): sign-in redirects, the app stopping and build errors, from what the app's
+  // proxy sees. `takenAt` comes from the server's canvas shots once it is up.
+  let inspaRef: InspaServer | undefined;
+  const devUrl = appUrl;
+  const frameStatus = createFrameStatus({ events, root: opts.cwd, takenAt: (route) => inspaRef?.shotTakenAt(route), probe: () => probeTcp(devUrl) });
   // Zero-config (#1424): without the Inspa plugin in the config, the app (and every option /
   // compare dev server) is opened through the local proxy. The rule and the flags: ./app-proxy.ts.
   let app: OpenedApp;
   try {
-    app = await openApp({ cwd: opts.cwd, devUrl: appUrl, proxy: opts.proxy, keepHeaders: opts.keepHeaders, out: io.out });
+    app = await openApp({ cwd: opts.cwd, devUrl: appUrl, proxy: opts.proxy, keepHeaders: opts.keepHeaders, out: io.out, onAppSignal: frameStatus.signal });
   } catch (e) {
+    frameStatus.close();
     await dev?.stop();
     unlock();
     throw new CliError((e as Error).message);
@@ -335,8 +345,6 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // History (#205): the previous run's session is picked up again, and every move through
   // it rebuilds the chain-editing history.
   const history = new EditHistory();
-  // The event socket (#12): History's steps and moves are published on the bus the server sends from.
-  const events = createEventBus();
   const session = createSessionState(opts.cwd, { history, events });
   const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
@@ -356,11 +364,13 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     });
   } catch (e) {
     stopStepEvents();
+    frameStatus.close();
     setup.close();
     await Promise.all([dev?.stop(), app.close()]);
     unlock();
     throw new CliError(`Could not start the Inspa server: ${(e as Error).message}`);
   }
+  inspaRef = inspa;
   // #1448: from now on the proxied app's pages may be framed by this UI's origin only.
   app.frameUi(inspa.port);
   await lock.update({ port: inspa.port, url: inspa.url }).catch(() => undefined);
@@ -376,6 +386,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const stop = () =>
     (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close()]).then(() => {
       stopStepEvents();
+      frameStatus.close();
       process.off("exit", dropServerInfo);
       dropServerInfo();
       setup.close();

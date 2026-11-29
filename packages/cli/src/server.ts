@@ -64,6 +64,8 @@ export interface InspaServer {
   token: string;
   /** What the event socket (`/api/events`, #12) sends: publish the daemon's events here. */
   events: EventBus;
+  /** When the newest canvas shot of `route` was taken (ISO), for a frame on a snapshot (FR-8); undefined before one. */
+  shotTakenAt: (route: string) => string | undefined;
   close: () => Promise<void>;
 }
 
@@ -207,5 +209,5 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     });
     await canvasShots.close();
   };
-  return { server, port, url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`, token, events, close };
+  return { server, port, url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`, token, events, shotTakenAt: (route) => canvasShots.takenAt(route), close };
 }

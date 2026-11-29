@@ -29,6 +29,10 @@
  *   when the server is back.
  * - `close()` on the returned handle drops every proxied socket: `server.closeAllConnections()`
  *   no longer knows them once they are upgraded.
+ * - Frame status (FR-8, #442, ./app-signals.ts): with `onSignal`, the dev server refusing the connection is
+ *   `unreachable`, and on a hot-reload socket (Vite's `vite-hmr`, Next's `/_next/webpack-hmr`, webpack-dev-server's
+ *   `/ws`) its `101` is `reachable`, each JSON text message it sends is `hmr`, and its side closing while the page's
+ *   is open is `relay-lost`. The messages are read off a copy of what is piped; nothing sent changes.
  *
  * ## Event streams: `isEventStream(contentType)`
  * A `text/event-stream` response needs no special route: the proxy already relays a body chunk by
@@ -40,6 +44,7 @@ import type { IncomingMessage, Server } from "node:http";
 import net, { type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { connectionRefused, failureLine, requestProblem } from "./request-check.js";
+import { type AppSignalListener, createWsTextTap, hmrKind, safeSignal } from "./app-signals.js";
 
 /** Everything under this path belongs to the proxy (same value as `RESERVED_PREFIX` in ./index.ts). */
 const RESERVED = "/__inspa/";
@@ -97,8 +102,9 @@ function refuse(socket: Duplex, status: number, reason: string, body: string): v
  * Forward every `Upgrade` request `server` gets to the dev server at `target` and pipe the two
  * sockets together. Call `close()` on the result when the proxy stops.
  */
-export function forwardUpgrades(server: Server, target: URL, onError: (line: string) => void = (line) => console.error(line)): UpgradeHandle {
+export function forwardUpgrades(server: Server, target: URL, onError: (line: string) => void = (line) => console.error(line), onSignal?: AppSignalListener): UpgradeHandle {
   const sockets = new Set<Duplex>();
+  let closing = false;
   const track = (socket: Duplex): void => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
@@ -144,8 +150,11 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
     const upstream: Socket = net.connect({ host: target.hostname.replace(/^\[|\]$/g, ""), port: Number(target.port) || 80 });
     track(upstream);
     let connected = false;
+    let clientGone = false;
+    const hmr = onSignal ? hmrKind(req) : null;
 
     upstream.on("error", (err: NodeJS.ErrnoException) => {
+      if (!connected && (err.code === "ECONNREFUSED" || err.code === "ECONNRESET")) safeSignal(onSignal, { kind: "unreachable", code: err.code });
       if (!connected) {
         refuse(client, 502, "Bad Gateway", `Inspa proxy: could not reach the dev server at ${target.origin} (${err.code ?? err.message}). Is it still running?\n`);
       } else {
@@ -155,9 +164,14 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
     });
     // Either side gone: the other must go too, so the app's client notices and reconnects.
     upstream.on("close", () => {
+      // The dev server let go of a hot-reload socket the page still had open (FR-8): the frame gets no more updates.
+      if (hmr && connected && !clientGone && !closing) safeSignal(onSignal, { kind: "relay-lost", via: hmr });
       if (connected) client.destroy();
     });
-    client.on("close", () => upstream.destroy());
+    client.on("close", () => {
+      clientGone = true;
+      upstream.destroy();
+    });
 
     upstream.on("connect", () => {
       try {
@@ -177,6 +191,22 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
         client.setNoDelay(true);
         client.setTimeout(0);
       }
+      if (hmr) {
+        const via = hmr;
+        const tap = createWsTextTap(
+          (text) => {
+            let message: unknown;
+            try {
+              message = JSON.parse(text);
+            } catch {
+              return;
+            }
+            safeSignal(onSignal, { kind: "hmr", via, message });
+          },
+          { onOpen: (status) => status === 101 && safeSignal(onSignal, { kind: "reachable" }) },
+        );
+        upstream.on("data", tap);
+      }
       upstream.write(upgradeHead(req, target));
       // Bytes the browser sent right behind the request head.
       if (head.length) upstream.write(head);
@@ -193,6 +223,7 @@ export function forwardUpgrades(server: Server, target: URL, onError: (line: str
       return Math.ceil(sockets.size / 2);
     },
     close() {
+      closing = true;
       server.off("upgrade", onUpgrade);
       for (const socket of sockets) socket.destroy();
       sockets.clear();

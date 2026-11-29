@@ -27,6 +27,9 @@
  * after `idleMs`), at most `concurrency` pages at a time, so 20 zoomed-out screens never mean 20 browsers. Identical
  * requests in flight share one shot; results are kept in a small LRU cache too. Plain GET: the guard's Host check
  * applies; the only thing written is the shot cache under `.inspa/`.
+ *
+ * Frame status (FR-8, #442): `takenAt(route)` is when the newest shot of a route of this session's app that was served
+ * was taken (a kept shot: its file's time), so a frame on a snapshot can say how old its picture is.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
@@ -34,6 +37,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { ScreenshotsUnavailableError, sharedScreenshotBrowser } from "@inspa/core";
 import { shotUrl } from "./edit-api.js";
+import { routePath } from "./frame-status.js";
 
 /** The protocol version the overlay expects on `inspa:*` messages. */
 const PROTOCOL_VERSION = 1;
@@ -70,6 +74,8 @@ export interface CanvasShotApiOptions {
 
 export interface CanvasShotApi {
   handle(req: IncomingMessage, res: ServerResponse, path: string): boolean;
+  /** When the newest shot served for `route` (its path) was taken, ISO; undefined before one (FR-8 snapshot). */
+  takenAt(route: string): string | undefined;
   close(): Promise<void>;
 }
 
@@ -193,6 +199,20 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const diskDir = opts.root ? path.join(opts.root, SHOT_CACHE_DIR) : null;
   const idleMs = opts.backgroundIdleMs ?? 3000;
   let closed = false;
+  /** When each kept shot was taken (ms), by cache key; and the newest served per route path (FR-8). */
+  const shotAt = new Map<string, number>();
+  const routeAt = new Map<string, number>();
+  const noteTaken = (key: string, ms: number) => {
+    shotAt.delete(key);
+    shotAt.set(key, ms);
+    if (shotAt.size > 1000) shotAt.delete(shotAt.keys().next().value!);
+  };
+  const readKept = async (key: string, file: string | null): Promise<Buffer | null> => {
+    if (!file) return null;
+    const kept = await readFile(file).catch(() => null);
+    if (kept) noteTaken(key, (await stat(file).catch(() => null))?.mtimeMs ?? Date.now());
+    return kept;
+  };
 
   // The fingerprint, re-read at most once a second (a canvas asks for all its shots at once).
   let fp: { at: number; value: Promise<string> } | null = null;
@@ -227,10 +247,10 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     const pending = inflight.get(key);
     if (pending) return pending;
     const p = (async () => {
-      const file = diskFile(etag);
-      const kept = file ? await readFile(file).catch(() => null) : null;
+      const kept = await readKept(key, diskFile(etag));
       if (kept) return kept;
       const png = await limit(() => shoot(req));
+      noteTaken(key, Date.now());
       void toDisk(etag, png);
       return png;
     })().then(
@@ -254,8 +274,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     if (hit) return hit;
     const pending = inflight.get(key);
     if (pending) return pending.catch(() => null);
-    const file = diskFile(etag);
-    const kept = file ? await readFile(file).catch(() => null) : null;
+    const kept = await readKept(key, diskFile(etag));
     if (kept) cache.set(key, kept);
     return kept;
   };
@@ -323,6 +342,11 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
             return send(res, 404, { error: "not shot yet" });
           }
         } else png = await get(key, kept, shot);
+        const at = q.branch === "main" ? undefined : shotAt.get(key);
+        if (at !== undefined) {
+          const route = routePath(q.route);
+          routeAt.set(route, Math.max(at, routeAt.get(route) ?? 0));
+        }
         // The same key means the same app source: the browser keeps it and asks again (a 304 when nothing changed).
         res.writeHead(200, { "content-type": "image/png", "content-length": png.length, "cache-control": "private, no-cache", etag: quoted });
         res.end(req.method === "HEAD" ? undefined : png);
@@ -332,6 +356,10 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         send(res, unavailable ? 503 : 502, { error: e instanceof Error ? e.message : String(e) });
       });
       return true;
+    },
+    takenAt(route) {
+      const at = routeAt.get(routePath(route));
+      return at === undefined ? undefined : new Date(at).toISOString();
     },
     async close() {
       closed = true;

@@ -1,0 +1,295 @@
+/**
+ * Frame status in the daemon (FR-8, #442; master doc › Canvas screens › E04 Frames › FR-8 Frame status): what the
+ * proxy sees of the app (./proxy/app-signals.ts) turned into `@inspa/protocol`'s `frames.status.changed` and
+ * `project.build.changed` on the event bus (./event-bus.ts). The engine sends the raw facts; the editor words them.
+ *
+ * - **Sign in**: a page navigation to a frame's route answered with a redirect to a sign-in route (`/login`,
+ *   `/log-in`, `/signin`, `/sign-in`, `/sign_in`, `/auth…`, `/oauth`, `/sso`, as any segment of the path, or one of
+ *   `signInRoutes`) sets every frame showing that route to `sign-in { from, to }`. The next page that route shows
+ *   (a 2xx HTML answer once signed in) sets it back to `live`. A redirect to another origin (an identity provider) is
+ *   not one: `to` is a route of the app, so it is left out.
+ * - **Snapshot**: the dev server refusing connections sets every frame to `snapshot { reason: "app-stopped" }`; a
+ *   hot-reload socket it dropped sets them to `snapshot { reason: "relay-lost" }` once `probeDelayMs` passed with no
+ *   answer from it since, or `app-stopped` when the probe then finds nothing listening. `takenAt` is the frame's last
+ *   canvas shot (`takenAt(route)`, ./canvas-shot-api.ts), absent when it has none. The dev server answering again
+ *   sets the frames this module put on a snapshot back to `live`.
+ * - **Build broken**: the dev server's hot-reload messages (./build-status.ts) set the project's build status; one
+ *   `project.build.changed` when it changes, however many frames heard the same error, and never a frame status.
+ *
+ * Frames are the canvas's screens (`.inspa/workspace.json`, read with no side effect, a missing file being the default
+ * layout); the base branch's screens (`branch: "main"`) show another app and are left out. A screen's route is matched
+ * on its path alone (`/settings?x=1` is `/settings`; a trailing `/` does not count).
+ *
+ * Only what this module set is changed back: a frame the editor knows crashed is never set `live` from here.
+ */
+import { readFile } from "node:fs/promises";
+import net from "node:net";
+import { defaultWorkspace, parseWorkspace, workspacePath } from "@inspa/core";
+import {
+  type DaemonEvent,
+  type FrameStatus,
+  FrameStatusChangedEventSchema,
+  type ProjectBuildStatus,
+  ProjectBuildChangedEventSchema,
+  type SnapshotReason,
+} from "@inspa/protocol";
+import { buildStatusOf } from "./build-status.js";
+import type { EventBus } from "./event-bus.js";
+import type { AppSignal } from "./proxy/app-signals.js";
+
+/** A frame on the canvas: its id and the route it shows. */
+export interface FrameRef {
+  id: string;
+  route: string;
+}
+
+export interface FrameStatusOptions {
+  /** Where the events go. */
+  events: Pick<EventBus, "publish">;
+  /** The project folder (its canvas screens, and the files a build error names). */
+  root: string;
+  /** The frames now; default the canvas's screens ({@link workspaceFrames}). */
+  frames?: () => Promise<FrameRef[]>;
+  /** When the last picture of a route was taken (ISO), for `snapshot.takenAt`. */
+  takenAt?: (route: string) => string | undefined;
+  /** More sign-in routes, matched on the path (`/account/enter`). */
+  signInRoutes?: readonly string[];
+  /** Whether the dev server takes connections now; default nothing (a dropped relay is then `relay-lost`). */
+  probe?: () => Promise<boolean>;
+  /** How long a dropped hot-reload socket waits for the dev server to answer before the frames go to snapshot. */
+  probeDelayMs?: number;
+  /** A publish that failed (a bug: the bus refuses events the schema refuses). */
+  onError?: (e: unknown) => void;
+}
+
+export interface FrameStatusTracker {
+  /** Hear one thing the proxy saw (`ProxyOptions.onAppSignal`). Never throws. */
+  signal(signal: AppSignal): void;
+  /** The project's build status as last published (`{ ok: true }` before any). */
+  build(): ProjectBuildStatus;
+  /** What this module last set a frame to; undefined for `live`. */
+  status(frameId: string): FrameStatus | undefined;
+  /** Settles once the work started by the signals so far is done (tests). */
+  idle(): Promise<void>;
+  /** Stop the probe timer. */
+  close(): void;
+}
+
+/** The default sign-in path segments. */
+const SIGN_IN_SEGMENT = /^(?:log-?in|sign[-_]?in|auth|auth[-_].*|authenticate|authorize|oauth2?|sso)$/i;
+
+/** A route's path, no query or fragment, no trailing `/` (but `/` itself), with a leading `/`. */
+export function routePath(route: string): string {
+  let p = route.split(/[?#]/)[0] ?? "";
+  if (!p.startsWith("/")) p = `/${p}`;
+  p = p.replace(/\/+$/, "");
+  return p || "/";
+}
+
+/** Whether `route` is a sign-in page: a default segment (`/login`, `/auth/callback`, `/users/sign_in`) or one of `extra`. */
+export function isSignInRoute(route: string, extra: readonly string[] = []): boolean {
+  const p = routePath(route);
+  if (extra.some((r) => routePath(r) === p)) return true;
+  let segments: string[];
+  try {
+    segments = decodeURIComponent(p).split("/");
+  } catch {
+    segments = p.split("/");
+  }
+  return segments.some((s) => SIGN_IN_SEGMENT.test(s));
+}
+
+/** The canvas's screens of this session's app, read from `.inspa/workspace.json` without changing it. */
+export async function workspaceFrames(root: string): Promise<FrameRef[]> {
+  let screens = defaultWorkspace().screens;
+  try {
+    screens = parseWorkspace(JSON.parse(await readFile(workspacePath(root), "utf8"))).screens;
+  } catch {
+    /* missing or unreadable: the default layout (the app's `/`) */
+  }
+  return screens.filter((s) => s.branch !== "main").map((s) => ({ id: s.id, route: s.route }));
+}
+
+/** Whether something listens at `url`'s host and port (a TCP connect, `timeoutMs` at most). */
+export function probeTcp(url: string, timeoutMs = 1000): Promise<boolean> {
+  return new Promise((resolve) => {
+    let u: URL;
+    try {
+      u = new URL(url);
+    } catch {
+      resolve(false);
+      return;
+    }
+    const socket = net.connect({ host: u.hostname.replace(/^\[|\]$/g, ""), port: Number(u.port) || 80 });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker {
+  const frames = opts.frames ?? (() => workspaceFrames(opts.root));
+  const extra = opts.signInRoutes ?? [];
+  const probeDelayMs = opts.probeDelayMs ?? 1000;
+  /** Frames this module set to something other than `live`. */
+  const set = new Map<string, FrameStatus>();
+  let build: ProjectBuildStatus = { ok: true };
+  /** Whether the frames are on a snapshot because of the app, and which time it went down (stale work checks it). */
+  let down: SnapshotReason | null = null;
+  let downGen = 0;
+  /** Bumped whenever the dev server answers: a pending relay check that sees it changed does nothing. */
+  let answers = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  const pending = new Set<Promise<unknown>>();
+
+  const publish = (event: DaemonEvent): boolean => {
+    try {
+      opts.events.publish(event);
+      return true;
+    } catch (e) {
+      opts.onError?.(e);
+      return false;
+    }
+  };
+
+  const setFrame = (frameId: string, status: FrameStatus): void => {
+    const before = set.get(frameId) ?? { kind: "live" };
+    if (same(before, status)) return;
+    const event = FrameStatusChangedEventSchema.safeParse({ type: "frames.status.changed", frameId, status });
+    if (!event.success || !publish(event.data)) return;
+    if (status.kind === "live") set.delete(frameId);
+    else set.set(frameId, status);
+  };
+
+  const track = (work: Promise<unknown>): void => {
+    const p = work.catch((e: unknown) => opts.onError?.(e)).finally(() => pending.delete(p));
+    pending.add(p);
+  };
+
+  const framesAt = async (route: string): Promise<FrameRef[]> => {
+    const p = routePath(route);
+    return (await frames()).filter((f) => routePath(f.route) === p);
+  };
+
+  const signIn = (from: string, to: string | null): void => {
+    if (!to || !isSignInRoute(to, extra) || isSignInRoute(from, extra)) return;
+    track(
+      framesAt(from).then((at) => {
+        for (const f of at) setFrame(f.id, { kind: "sign-in", from, to });
+      }),
+    );
+  };
+
+  const page = (route: string): void => {
+    const p = routePath(route);
+    for (const [id, status] of [...set]) {
+      if (status.kind === "sign-in" && routePath(status.from) === p) setFrame(id, { kind: "live" });
+    }
+  };
+
+  const goDown = (reason: SnapshotReason): void => {
+    if (down === "app-stopped" && reason === "relay-lost") return;
+    if (down === reason) return;
+    down = reason;
+    const gen = ++downGen;
+    track(
+      frames().then((all) => {
+        if (down !== reason || downGen !== gen) return;
+        for (const f of all) {
+          const now = set.get(f.id);
+          // A frame waiting for a sign-in keeps that status: it still needs one when the app is back.
+          if (now && now.kind !== "snapshot") continue;
+          const takenAt = opts.takenAt?.(f.route);
+          setFrame(f.id, takenAt ? { kind: "snapshot", reason, takenAt } : { kind: "snapshot", reason });
+        }
+      }),
+    );
+  };
+
+  const comeBack = (): void => {
+    answers++;
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (down === null) return;
+    down = null;
+    downGen++;
+    for (const [id, status] of [...set]) if (status.kind === "snapshot") setFrame(id, { kind: "live" });
+  };
+
+  const relayLost = (): void => {
+    if (down || timer || closed) return;
+    const seen = answers;
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (closed || answers !== seen) return;
+      const probe = opts.probe ? opts.probe() : Promise.resolve(true);
+      track(
+        probe.then((up) => {
+          if (closed || answers !== seen) return;
+          goDown(up ? "relay-lost" : "app-stopped");
+        }),
+      );
+    }, probeDelayMs);
+    timer.unref?.();
+  };
+
+  const setBuild = (status: ProjectBuildStatus): void => {
+    if (same(status, build)) return;
+    const event = ProjectBuildChangedEventSchema.safeParse({ type: "project.build.changed", ...status });
+    if (!event.success || !publish(event.data)) return;
+    build = status;
+  };
+
+  return {
+    signal(signal) {
+      if (closed) return;
+      try {
+        switch (signal.kind) {
+          case "redirect":
+            signIn(signal.from, signal.to);
+            break;
+          case "page":
+            page(signal.route);
+            break;
+          case "reachable":
+            comeBack();
+            break;
+          case "unreachable":
+            if (timer) clearTimeout(timer);
+            timer = undefined;
+            goDown("app-stopped");
+            break;
+          case "relay-lost":
+            relayLost();
+            break;
+          case "hmr": {
+            const status = buildStatusOf(signal.via, signal.message, opts.root);
+            if (status) setBuild(status);
+            break;
+          }
+        }
+      } catch (e) {
+        opts.onError?.(e);
+      }
+    },
+    build: () => build,
+    status: (frameId) => set.get(frameId),
+    async idle() {
+      while (pending.size) await Promise.all([...pending]);
+    },
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
