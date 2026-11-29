@@ -163,11 +163,14 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
 });
 
+/** The step the session's files are at (`GET /api/session`'s `session.cur`); 0 before the first edit. */
 async function sessionSteps(): Promise<number> {
   const res = await fetch(new URL("/api/session", baseUrl));
-  if (!res.ok) return 0;
-  const body = (await res.json().catch(() => null)) as { steps?: unknown[] } | null;
-  return Array.isArray(body?.steps) ? body.steps.length : 0;
+  expect(res.ok).toBe(true);
+  const body = (await res.json()) as { session?: { cur?: unknown } | null };
+  if (!body.session) return 0;
+  expect(typeof body.session.cur).toBe("number");
+  return body.session.cur as number;
 }
 
 // RN-10 / AC6: the failure card with its error, the session left on the last good step, and Fix it sending a new run
@@ -176,6 +179,8 @@ test("RN-10: a failing run shows the failure card; the session stays on the last
   test.setTimeout(150_000);
   const before = readFileSync(join(app, REL), "utf8");
   const steps = await sessionSteps();
+  // The first test's landing is a real step, so this reads a live session rather than a default 0.
+  expect(steps).toBeGreaterThan(0);
   writeFileSync(failFile, "crash");
   try {
     await open(page);
