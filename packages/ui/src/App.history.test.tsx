@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type InspaApi, type SessionAction, type SessionInfo } from "./api.js";
 import { App } from "./App.js";
-import { elementChip, HistoryPanel, stepElements, stepTitle } from "./History.js";
+import { addStyle, designPrompt } from "./design.js";
+import { elementChip, HistoryPanel, stepElements, stepTitle, withoutFilePaths } from "./History.js";
 import { PROTOCOL_VERSION } from "./protocol.js";
 import { openPanel } from "./test/panels.js";
 
@@ -195,6 +196,21 @@ describe("History helpers", () => {
     expect(elementChip({})).toBeNull();
     expect(stepTitle({ n: 2, kind: "manual", summary: "Edits made outside Inspa", at: "" })).toBe("Edits made outside Inspa");
     expect(stepTitle({ n: 2, kind: "variant", at: "" })).toBe("Option");
+  });
+
+  it("a direct edit's step reads as a short line, and in Simple no headline names a file (#187)", () => {
+    const prompt = designPrompt(addStyle([], { src: `${FILE}:33:13`, component: "Button", tag: "button" }, [{ prop: "padding", value: "var(--space-3)", token: "--space-3" }]));
+    expect(prompt).toContain(`${FILE}:33`);
+    const step = { n: 1, kind: "prompt", prompt, summary: "Changed the padding.", at: "" };
+    expect(stepTitle(step)).toBe("Padding to space-3 on Button");
+    expect(stepTitle(step, { filePaths: false })).toBe("Padding to space-3 on Button");
+    // A typed prompt keeps its words in Pro; Simple drops the path and the word that named it.
+    const typed = { n: 2, kind: "prompt", prompt: `Make the button at ${FILE}:33 calmer`, at: "" };
+    expect(stepTitle(typed)).toBe(`Make the button at ${FILE}:33 calmer`);
+    expect(stepTitle(typed, { filePaths: false })).toBe("Make the button calmer");
+    expect(stepTitle({ n: 3, kind: "inspector", prompt: "Set color in src/components/Button.css (.btn)", at: "" }, { filePaths: false })).toBe("Set color (.btn)");
+    expect(stepTitle({ n: 4, kind: "inspector", prompt: `${FILE}:33`, at: "" }, { filePaths: false })).toBe("Style");
+    expect(withoutFilePaths("Paste style from Card (src/Card.tsx:3, src/Card.css) onto Button.")).toBe("Paste style from Card onto Button.");
   });
 });
 

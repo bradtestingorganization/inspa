@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { affectedScreens, blastLabel, blastTarget, parseSrcLocation, rendersTarget } from "./blastRadius.js";
+import { affectedScreens, blastLabel, blastTarget, parseSrcLocation, planTargets, rendersTarget } from "./blastRadius.js";
 import type { EditSelection } from "./protocol.js";
 
 const PILL = "src/components/StatusPill.tsx";
@@ -42,6 +42,30 @@ describe("affectedScreens", () => {
     expect(affectedScreens(screens, { s1: srcs.s1! }, { file: PILL }, "s1")).toEqual([]);
     // Only another screen renders it: that one is shown.
     expect(affectedScreens(screens, { s3: srcs.s3! }, { file: PILL }, "s1").map((s) => s.id)).toEqual(["s3"]);
+  });
+});
+
+describe("a plan's files (Plan first, #233 part 2)", () => {
+  const TABLE = "src/billing/InvoiceTable.tsx";
+
+  it("a shared file plus a page-only one: the screens of either, once each, in the canvas's order", () => {
+    expect(affectedScreens(screens, srcs, planTargets([TABLE, PILL]), "s1").map((s) => s.id)).toEqual(["s1", "s3", "s4"]);
+    expect(affectedScreens(screens, srcs, planTargets([PILL, "src/layout/PageHeader.tsx"]), "s1").map((s) => s.id)).toEqual(["s1", "s2", "s3", "s4"]);
+  });
+
+  it("only a page-only file, an unknown file or no files: empty", () => {
+    expect(affectedScreens(screens, srcs, planTargets([TABLE]), "s1")).toEqual([]);
+    expect(affectedScreens(screens, srcs, planTargets(["src/Nope.tsx"]), "s1")).toEqual([]);
+    expect(affectedScreens(screens, srcs, planTargets([]), "s1")).toEqual([]);
+    expect(affectedScreens(screens, srcs, [], "s1")).toEqual([]);
+  });
+
+  it("takes each file whole, as the overlay stamps it, once", () => {
+    expect(planTargets([PILL, `./${PILL}`, `${PILL}:16:10`, " src\\layout\\PageHeader.tsx ", "", "  "])).toEqual([
+      { file: PILL },
+      { file: "src/layout/PageHeader.tsx" },
+    ]);
+    expect(planTargets(undefined)).toEqual([]);
   });
 });
 

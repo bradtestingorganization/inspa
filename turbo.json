@@ -36,6 +36,12 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-protocol-tsconfig.build.tsbuildinfo"]
     },
+    // @inspa/overlay's build runs tsc on @inspa/protocol first (a no-op after protocol's own build, whose task caches
+    // that build info) and then on its own tsconfig.json.
+    "@inspa/overlay#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-overlay-tsconfig.build.tsbuildinfo"]
+    },
     "@inspa/vite-plugin#build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-vite-plugin-tsconfig.build.tsbuildinfo"]
@@ -44,19 +50,22 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-next-tsconfig.build.tsbuildinfo"]
     },
-    // The CLI copies @inspa/vite-plugin's built overlay into its dist/ (packages/cli/scripts/copy-overlay.mjs).
+    // The CLI copies @inspa/overlay's built dist/ into its own (packages/cli/scripts/copy-overlay.mjs, #140). The
+    // overlay is a devDependency of the CLI, so `^build` covers it too; named here so the copy's source is explicit.
     "inspa#build": {
-      "dependsOn": ["^build", "@inspa/vite-plugin#build"],
+      "dependsOn": ["^build", "@inspa/overlay#build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-cli-tsconfig.build.tsbuildinfo"]
     },
-    // The UI compiles parts of @inspa/core and @inspa/vite-plugin from their source (tsconfig paths and
-    // protocolAlias.ts) and imports @inspa/kit's CSS, which has no build task to carry its files into the key.
+    // The UI compiles parts of @inspa/core, @inspa/vite-plugin and @inspa/overlay (the overlay protocol, #140) from
+    // their source (tsconfig paths and protocolAlias.ts) and imports @inspa/kit's CSS, which has no build task to
+    // carry its files into the key.
     "@inspa/ui#build": {
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/core/src/**",
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/packages/overlay/src/**",
         "$TURBO_ROOT$/packages/kit/**"
       ],
       "outputs": ["dist/**"]
@@ -73,6 +82,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/core/src/**",
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/packages/overlay/src/**",
         "$TURBO_ROOT$/packages/kit/**"
       ],
       "outputs": []
