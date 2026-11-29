@@ -139,6 +139,7 @@ export const HELP = `Usage: inspa [options]
        inspa desktop [--port <port>] [--no-open] [--json]
        inspa open <github pull request url> [--port <port>] [--no-open]
        inspa handoff "<title>" [--to owner/repo] [--draft-pr] [--dry-run]
+       inspa export --zip [<out.zip>] [--web-components]
        inspa fixtures import <file.har> [--name <name>] [--origin <url>] | fixtures export-msw [--name <name>] [--out <file>]
 
 Run it from your React app's folder (Vite, Next.js and other common setups are detected),
@@ -183,6 +184,8 @@ Commands:
   handoff        In an HTML/CSS project: write a hand-off package (spec, screenshots, token diff,
                  components), commit it, and open an issue or a draft PR in the engineers'
                  repository with your gh (inspa handoff --help)
+  export         In an HTML/CSS project: write the site as a zip that opens from any static host,
+                 next to this folder unless you name the file (inspa export --help)
   open           Open a GitHub pull request's branch in Inspa: the launcher shows who made it and
                  where it comes from, and once you confirm, gets the branch, installs and opens the
                  editor (inspa open --help)
@@ -516,6 +519,7 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
   if (argv[0] === "pull") return runRemovedProjectHosting("pull", io);
   if (argv[0] === "desktop") return (await import("./launcher/index.js")).runDesktop(argv.slice(1), io); // the desktop launcher (#1464)
   if (argv[0] === "handoff") return (await import("./static/handoff-cli.js")).runHandoff(argv.slice(1), io, cwd); // HTML/CSS hand-off (the HTML/CSS workflow docs page)
+  if (argv[0] === "export") return (await import("./static/export-cli.js")).runExport(argv.slice(1), io, cwd); // HTML/CSS Export → Zip (#381)
   if (argv[0] === "open") return (await import("./launcher/open-pr.js")).runOpen(argv.slice(1), io); // Open in Inspa (#1670)
   if (argv[0] === "login") return runLogin(argv.slice(1), io, { openBrowser, ...runOptions.cloud });
   if (argv[0] === "logout") return runLogout(argv.slice(1), io, runOptions.cloud);
