@@ -80,3 +80,14 @@ export function parseApproval(v: unknown): Approval | null {
   }
   return a;
 }
+
+/** RN-5's pinned card (Pins.tsx): its width and its gap to the element (CSS px, screen space). */
+export const PIN_W = 300;
+export const PIN_GAP = 12;
+
+/** Where a pinned card goes for an element box on screen: right of it, else left of it, kept inside the layer. */
+export function pinPlace(box: { x: number; y: number; width: number }, layer: { width: number; height: number }): { x: number; y: number } {
+  const right = box.x + box.width + PIN_GAP;
+  const x = right + PIN_W <= layer.width - PIN_GAP ? right : Math.max(PIN_GAP, box.x - PIN_GAP - PIN_W);
+  return { x, y: Math.max(PIN_GAP, Math.min(box.y, layer.height - PIN_GAP - 120)) };
+}

@@ -37,10 +37,13 @@
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
 .ed-run-checks { align-self: flex-start; }
 .ed-run-steps { margin: 0; padding: 0; list-style: none; }
-/* RN-5 the approval card, in the tray under Needs you (kit .v-card--need). */
+/* RN-5 the approval card (kit .v-card--need), in the tray under Needs you and pinned next to the held element. */
 .ed-approval .t { flex-wrap: wrap; }
 .ed-approval-title { flex: 1; min-width: 0; }
 .ed-approval-prompt { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
 .ed-approval-meta { color: var(--muted); }
 .ed-approval-files { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.ed-approval-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The pins' layer: screen space over the canvas, under the islands (as RN-9's wash); only the cards take input. */
+.ed-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ed-pin { position: absolute; left: 0; top: 0; width: 300px; pointer-events: auto; will-change: transform; }
+.ed-pin[hidden] { display: none; }

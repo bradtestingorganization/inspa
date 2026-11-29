@@ -364,11 +364,46 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
   expect(await held()).toEqual([]);
   expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
 
-  // Allow: the held step lands; the card is landed under Landed today.
+  // Allow, from the card pinned next to the selected header: the held step lands; the card is landed under Landed today.
+  await tray.press("Escape");
+  await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const th = page.frameLocator("iframe.ed-app").locator("th", { hasText: "Status" }).first();
+  await expect(th).toBeVisible({ timeout: 60_000 });
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await th.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return { x: b.left, y: b.top, width: b.width, height: b.height };
+  });
+  const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+  await page.mouse.move(at.x + 1, at.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "th");
   await send(page, "Sort overdue first again fake:sort");
-  await expect(card).toHaveCount(1, { timeout: 60_000 });
+  const pin = page.getByTestId("run-approval-pin");
+  await expect(pin).toBeVisible({ timeout: 60_000 });
   await expect(pill).toHaveText(/1 needs you/);
-  await card.getByTestId("run-allow").click();
+  // Next to the element: its left edge 12 px right of the header's box (or left of it), level with its top.
+  const sb = (await page.getByTestId("editor-sel").boundingBox())!;
+  const cb = (await pin.boundingBox())!;
+  const beside = Math.abs(cb.x - (sb.x + sb.width + 12)) <= 2 || Math.abs(cb.x + cb.width - (sb.x - 12)) <= 2;
+  expect(beside, `pin ${JSON.stringify(cb)} next to ${JSON.stringify(sb)}`).toBe(true);
+  expect(Math.abs(cb.y - sb.y)).toBeLessThanOrEqual(2);
+  await expect(pin.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
+  expect(await pin.innerText()).not.toMatch(GIT_WORDS);
+  // Also under Needs you in the tray.
+  await pill.click();
+  await expect(card).toHaveCount(1);
+  await tray.press("Escape");
+  await pin.getByTestId("run-allow").click();
+  await expect(pin).toHaveCount(0, { timeout: 30_000 });
+  await page.keyboard.press("ControlOrMeta+j");
   await expect(card).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first again fake:sort landed");
   await expect(pill).toHaveText("✓ 1 landed");

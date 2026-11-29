@@ -286,7 +286,7 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
           {run.needsError}
         </div>
       )}
-      <div className="a ed-approval-acts">
+      <div className="a">
         <button type="button" className="v-act v-act--primary" data-testid="run-allow" disabled={!commands.approve} onClick={() => commands.approve?.(run.id)}>
           {allowLabel(a)}
         </button>

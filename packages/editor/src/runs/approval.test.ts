@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowLabel, approvalRule, approvalSummary, approvalTitle, parseApproval } from "./approval.js";
+import { allowLabel, approvalRule, approvalSummary, approvalTitle, parseApproval, pinPlace } from "./approval.js";
 
 describe("RN-5 approval card words", () => {
   it("parses done.needsApproval and drops the ref and anything malformed", () => {
@@ -26,6 +26,13 @@ describe("RN-5 approval card words", () => {
     expect(approvalRule(parseApproval({ id: "j", reasons: ["files"], maxFiles: 5 })!)).toBe("More than 5 files ask first.");
     expect(allowLabel(parseApproval({ id: "j", reasons: ["files"] })!)).toBe("Allow it");
     expect(approvalSummary(parseApproval({ id: "j", reasons: ["files"] })!)).toBeNull();
+  });
+
+  it("pins the card 12 px right of the element, or left of it when the right has no room", () => {
+    const layer = { width: 1200, height: 800 };
+    expect(pinPlace({ x: 100, y: 200, width: 80 }, layer)).toEqual({ x: 192, y: 200 });
+    expect(pinPlace({ x: 900, y: 200, width: 100 }, layer)).toEqual({ x: 900 - 12 - 300, y: 200 });
+    expect(pinPlace({ x: 900, y: -50, width: 100 }, layer).y).toBe(12);
   });
 
   it("never uses git words", () => {
