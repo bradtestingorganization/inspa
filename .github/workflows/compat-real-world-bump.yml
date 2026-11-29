@@ -95,7 +95,7 @@ jobs:
             echo "**To land it** (upstream may have moved again since this table: the one your run prints is the one that counts):"
             echo "1. \`git fetch origin && git checkout -B agent/<this ticket>-real-world-bump origin/main\`"
             echo "2. \`node scripts/compat/bump-real-world.mjs --write\`: each app that may move gets upstream's head as its \`sha\`, and \`verified: false\`."
-            echo "3. \`node scripts/compat/matrix.mjs --real-world <the bumped apps>\`. Put back the old \`sha\` of an app that goes red, and say why here."
+            echo "3. \`node scripts/compat/matrix.mjs --real-world <the bumped apps>\`. Put back the old \`sha\` and \`verified\` lines of an app that goes red, and say why here."
             echo "4. A held app stays at its pin. Read its reason; if its licence is still one real-world.json allows, pin it by hand in the same PR, or swap the app (#229)."
             echo "5. \`python3 tools/board.py pr-open <this ticket>\` with the table your run printed in the body. Only real-world.json changes."
           } > "$BODY"

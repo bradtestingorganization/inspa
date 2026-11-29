@@ -188,11 +188,9 @@ describe("applyBumps", () => {
     ]);
     const before = text.split("\n");
     const changed = out.split("\n").flatMap((line, i) => (line === before[i] ? [] : [[before[i].trim(), line.trim()]]));
-    // Every app there is verified: false today, so only the sha lines move.
-    expect(changed).toEqual([
-      [`"sha": "${first.sha}",`, `"sha": "${B}",`],
-      [`"sha": "${third.sha}",`, `"sha": "${C}",`],
-    ]);
+    // The sha line of each, and its verified line only when it was verified.
+    const lines = (a, to) => [[`"sha": "${a.sha}",`, `"sha": "${to}",`], ...(a.verified ? [['"verified": true', '"verified": false']] : [])];
+    expect(changed).toEqual([...lines(first, B), ...lines(third, C)]);
   });
 });
 
