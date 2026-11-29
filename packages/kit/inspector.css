@@ -195,6 +195,8 @@ button.v-scope:is(:hover, [aria-expanded="true"], [data-popup-open]) { box-shado
 /* A header that folds its section: the same line, a 29 px hit target drawn into the gaps around it (SY-2: 28 in panels) */
 button.v-sh {
   box-sizing: border-box;
+  justify-content: flex-start;
+  max-width: none;
   margin: -6px -8px;
   padding: 6px 8px;
   border: 0;
@@ -516,8 +518,8 @@ button.v-sh:hover { background: var(--fill); }
 .v-f--multi { align-items: flex-start; height: auto; min-height: 28px; padding: 6px 8px; white-space: normal; }
 .v-f--multi > :is(.val, .tk) { flex: 1 1 auto; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 /* Frame context: Links out as @inspa/kit/menu.css .v-li rows, their text on the section's 14 px edge and the hover
-   fill out in the panel margin */
-.v-sec > .v-li { margin: 0 -8px; }
+   fill out in the panel margin (max-width: the editor's base button rule caps a <button> at 100%) */
+.v-sec > .v-li { max-width: none; margin: 0 -8px; }
 /* A section's buttons (Check in Chrome, Compare with main; Go to source, Play from here; Revert to here): kit buttons */
 .v-acts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 

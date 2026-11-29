@@ -460,6 +460,9 @@ describe("@inspa/kit inspector (#313)", () => {
     it("IN-10 folded section: a header with aria-expanded=false hides everything but itself; no new class", () => {
       expect(px('.v-sec:has(> .v-sh[aria-expanded="false"]) > :not(.v-sh)', "display")).toBe("none");
       expect(px("button.v-sh:hover", "background")).toBe("var(--fill)");
+      // The editor's base :where(button) rule centres and caps buttons: the header stays on the left, the full width.
+      expect(px("button.v-sh", "justify-content")).toBe("flex-start");
+      expect(px("button.v-sh", "max-width")).toBe("none");
       expect(css).not.toMatch(/\.v-sec--fold|\.v-fold/);
     });
 
@@ -519,6 +522,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(m, "white-space")).toBe("normal");
       // menu.css draws .v-li 8 px in from its box: -8 px puts its text on the section's 14 px edge.
       expect(px(".v-sec > .v-li", "margin")).toBe("0 -8px");
+      expect(px(".v-sec > .v-li", "max-width")).toBe("none");
       const a = rule(".v-acts");
       expect(decl(a, "gap")).toBe("6px");
       expect(decl(a, "flex-wrap")).toBe("wrap");
