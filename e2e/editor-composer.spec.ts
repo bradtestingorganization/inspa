@@ -65,6 +65,8 @@ test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keep
   const idle = await box(composer);
   expect(idle.height).toBe(48);
   expect(Math.round(900 - (idle.y + idle.height))).toBe(12);
+  // The hidden inspector (mounted with data-hidden) takes no room: centred on the whole canvas with no panel open.
+  expect(Math.abs(idle.x + idle.width / 2 - 720)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: info.outputPath("composer-idle-light.png") });
 
   await page.keyboard.press("ControlOrMeta+k");

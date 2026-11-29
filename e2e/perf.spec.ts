@@ -796,6 +796,12 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       const emptyCanvas = async () => {
         const b = (await tab.getByTestId("editor-frame").first().boundingBox())!;
         const p = { x: b.x + 200, y: Math.min(b.y + b.height + 80, 860) };
+        // The composer (E10 CM-1) is centred between the open panels, so with the inspector open it moves left and can
+        // sit on that point: step beside it (left if there's room, else right), still on bare canvas.
+        const c = await tab.getByTestId("composer").boundingBox();
+        if (c && p.x >= c.x - 8 && p.x <= c.x + c.width + 8 && p.y >= c.y - 8 && p.y <= c.y + c.height + 8) {
+          p.x = c.x - 40 > 120 ? c.x - 40 : c.x + c.width + 40;
+        }
         const ok = await tab.evaluate(({ x, y }) => {
           const el = document.elementFromPoint(x, y);
           return !!el?.closest('[data-testid="editor-canvas"]') && !el.closest(".ed-frame") && !el.closest("button");

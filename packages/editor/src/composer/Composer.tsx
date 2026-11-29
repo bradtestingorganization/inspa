@@ -128,7 +128,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const [caret, setCaret] = useState(0);
   // Esc on the @ list closes it for that @word (its start); typing another @ opens it again.
   const [dismissed, setDismissed] = useState(-1);
-  const leftAt = useRef(0);
+  const leftAt = useRef<{ at: number; first: Event } | null>(null);
 
   const canPrompt = !!commands.prompt;
   const selected = useMemo(() => targetsFor(selection, frames), [selection, frames]);
@@ -336,9 +336,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         if (st.goTo) st.setGoTo(false);
         else {
           // Esc leaves with the draft kept; Esc again (now on the canvas, within a moment) clears it.
-          const at = Date.now();
-          // After this Esc has finished travelling, so it isn't taken for the second one.
-          setTimeout(() => (leftAt.current = at), 0);
+          // This Esc still bubbles to the document: remember it, so it isn't taken for the second one.
+          leftAt.current = { at: Date.now(), first: e.nativeEvent };
           el.blur();
         }
         return;
@@ -629,7 +628,7 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
     const measure = () => {
       const hr = host.getBoundingClientRect();
       // The inspector (E09) on the right: the composer centres between the two panels and never sits under either.
-      const insp = host.querySelector<HTMLElement>(".ed-insp");
+      const insp = host.querySelector<HTMLElement>(".ed-insp:not([data-hidden])");
       setRight(insp ? Math.max(0, Math.round(hr.right - insp.getBoundingClientRect().left)) : 0);
       const rail = host.querySelector<HTMLElement>(".ed-rail[data-open]");
       if (!rail) return setLeft(0);
@@ -639,8 +638,8 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
     measure();
     // Only the rail's open state and the window's size move it: the camera's per-frame style writes don't.
     const mo = new MutationObserver(measure);
-    mo.observe(host, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
-    // The inspector mounts and unmounts with the selection.
+    mo.observe(host, { subtree: true, attributes: true, attributeFilter: ["data-open", "data-hidden"] });
+    // The inspector stays mounted and hides with data-hidden (above); this catches it mounting late.
     const kids = new MutationObserver(measure);
     kids.observe(host, { childList: true });
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
@@ -682,13 +681,18 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean,
 }
 
 /** "Esc leaves, again clears": an Esc that reaches the document soon after the composer was left clears the draft. */
-function useSecondEscape(store: ComposerStore, inputRef: React.RefObject<HTMLTextAreaElement | null>, leftAt: React.MutableRefObject<number>) {
+function useSecondEscape(
+  store: ComposerStore,
+  inputRef: React.RefObject<HTMLTextAreaElement | null>,
+  leftAt: React.MutableRefObject<{ at: number; first: Event } | null>,
+) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !leftAt.current) return;
+      const left = leftAt.current;
+      if (e.key !== "Escape" || !left || e === left.first) return;
       if (document.activeElement === inputRef.current) return;
-      const recent = Date.now() - leftAt.current < 1500;
-      leftAt.current = 0;
+      const recent = Date.now() - left.at < 1500;
+      leftAt.current = null;
       if (recent) store.getState().setText("");
     };
     document.addEventListener("keydown", onKey);
