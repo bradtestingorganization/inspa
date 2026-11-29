@@ -9,26 +9,14 @@
  * Everything here is pure (no fs, no git) apart from `planVariants`, which only
  * calls the agent.
  */
+import type { VariantDirection, VariantPlan } from "@inspa/protocol";
 import { formatSourceLabel } from "./source.js";
 import { describeMentions } from "./context.js";
 import { variantLetter } from "./agent/fake.js";
 import type { AgentAdapter, AgentEvent, EditContext, EditTask } from "./agent/types.js";
 
-/** One planned option: a short name plus the concrete changes it makes. */
-export interface VariantDirection {
-  /** Short name, e.g. `Compact`. */
-  name: string;
-  /** Concrete changes in design terms and tokens, e.g. `row height 48→36 (--space-2 padding)`. */
-  changes: string[];
-}
-
-export interface VariantPlan {
-  directions: VariantDirection[];
-  /** True when the agent planned the directions; false for the generic fallback. */
-  planned: boolean;
-  /** Shown to the designer when planning fell back (why, and what happens instead). */
-  note?: string;
-}
+/** Moved to `@inspa/protocol` (#200): the agent adapters read them without importing core. */
+export type { VariantDirection, VariantPlan };
 
 /** What the planner gets: the designer's request, the element context, and how many options. */
 export interface PlanRequest {
