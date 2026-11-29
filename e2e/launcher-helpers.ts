@@ -25,6 +25,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliBin, isWindows, killTree, product, removeDir } from "./helpers.js";
 
+/**
+ * How `stop()` quits the launcher (#491): resolve only when nothing it started still runs, so a `start()` after it
+ * can reopen the same projects. The launcher's own stop closes its server, then its dev servers and clones, then gives
+ * each project session up to 10 s and 2 s more after a SIGKILL (packages/cli/src/launcher/session.ts), so it gets 20 s
+ * before its group is SIGKILLed; it usually exits long before. The sessions lead process groups of their own, out of
+ * reach of that SIGKILL, so they are waited for too: a session orphaned that way stops itself through its stdin
+ * lifeline (forced at 15 s, owned.ts) while it still holds its project's `.inspa/lock`, and a reopen hit that lock.
+ */
+const STOP = { graceMs: 20_000, descendants: true, descendantsMs: 20_000 } as const;
+
 export const E2E_GIT_NAME = "Inspa E2E";
 export const E2E_GIT_EMAIL = "e2e@inspa.invalid";
 
@@ -52,7 +62,7 @@ export interface E2eLauncher {
   output(): string;
   /** Send the launcher a signal (the way a terminal or the desktop app ends it) and resolve once it has exited. */
   signal(signal: NodeJS.Signals): Promise<void>;
-  /** Quit the launcher and every project it opened. Its folder stays, for `start()`. */
+  /** Quit the launcher and every project it opened; resolves once none of them runs. Its folder stays, for `start()`. */
   stop(): Promise<void>;
   /** Start it again on the same folder; resolves with the new URL. */
   start(): Promise<string>;
@@ -86,7 +96,7 @@ export async function startLauncher(opts: LauncherOptions = {}): Promise<E2eLaun
       await exited;
     },
     async stop() {
-      if (child) await killTree(child);
+      if (child) await killTree(child, STOP);
       child = undefined;
     },
     async start() {
