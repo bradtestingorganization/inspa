@@ -101,7 +101,7 @@ describe("tools never echo a 10 MB argument back (#1062)", () => {
     20_000,
   );
 
-  it("pick_variant: 10 MB branch", async () => {
+  it("pick_option: 10 MB branch", async () => {
     const r = await pickVariantTool.run({ branch: `inspa/${BIG}-b` }, ctx());
     expect(r.isError).toBe(true);
     expectSmall(r);
@@ -120,7 +120,7 @@ describe("tools never echo a 10 MB argument back (#1062)", () => {
     expectSmall(r);
   }, 20_000);
 
-  describe("get_notes: 10 MB src filter and note fields from the Inspa server", () => {
+  describe("get_comments: 10 MB src filter and note fields from the Inspa server", () => {
     let server: Server;
     beforeAll(async () => {
       server = createServer((_req, res) => {

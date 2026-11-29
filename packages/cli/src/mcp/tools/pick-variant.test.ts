@@ -62,9 +62,9 @@ async function makeOptions(count = 3): Promise<McpVariant[]> {
   return made;
 }
 
-describe("pick_variant MCP tool", () => {
+describe("pick_option MCP tool (was pick_variant)", () => {
   it("has an object schema requiring branch", () => {
-    expect(tool.name).toBe("pick_variant");
+    expect(tool.name).toBe("pick_option");
     expect(tool.inputSchema.type).toBe("object");
     expect(tool.inputSchema.required).toEqual(["branch"]);
   });
