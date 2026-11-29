@@ -46,7 +46,10 @@ export const SourceLocationSchema = z.string().trim().min(1);
  * The page a write was made on (`/invoices`), kept on its session step. The routes drop a value that isn't a
  * same-origin path rather than refuse the request.
  */
-export const PageRouteSchema = z.string().max(500).regex(/^\/(?![/\\])/);
+export const PageRouteSchema = z
+  .string()
+  .max(500)
+  .regex(/^\/(?![/\\])/);
 
 /** A repo component as the Library names it: what an insert, swap or slot fill writes. */
 export const LibraryComponentRefSchema = z.object({ name: z.string().min(1), file: z.string().min(1) });
@@ -113,7 +116,10 @@ export const PngImageSchema = z.instanceof(Uint8Array);
 
 /** A whole number written in a query string, from `min` to `max`. */
 export function intParam(min: number, max: number) {
-  return z.string().regex(/^\d+$/).refine((s) => Number(s) >= min && Number(s) <= max, `a whole number from ${min} to ${max}`);
+  return z
+    .string()
+    .regex(/^\d+$/)
+    .refine((s) => Number(s) >= min && Number(s) <= max, `a whole number from ${min} to ${max}`);
 }
 
 /**

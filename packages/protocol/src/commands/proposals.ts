@@ -35,7 +35,10 @@ const MAX_ALSO = 50;
 export const ProposalRefusalSchema = z.enum(["invalid-name", "exists", "not-found", "moved", "unsafe", "invalid"]);
 
 /** A proposal's name: the component it would be, PascalCase (core `isProposalName`). The routes trim it. */
-export const ProposalNameSchema = z.string().trim().regex(/^[A-Z][A-Za-z0-9]{0,79}$/, "PascalCase, e.g. StatusCell");
+export const ProposalNameSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Z][A-Za-z0-9]{0,79}$/, "PascalCase, e.g. StatusCell");
 
 /** A spot in the app's source, `file:line:col` (core `ProposalSpot.src`). */
 const SpotSchema = z.string().regex(/^.+:\d+:\d+$/);
@@ -95,7 +98,8 @@ export const listProposalsCommand = defineCommand({
   group: "components",
   method: "GET",
   path: "/api/proposals",
-  summary: "The project's component proposals, by name (none when there are no proposal drafts). Each one whose draft crosses the import boundary now carries `draftImports`.",
+  summary:
+    "The project's component proposals, by name (none when there are no proposal drafts). Each one whose draft crosses the import boundary now carries `draftImports`.",
   request: NoRequestSchema,
   response: z.object({ proposals: z.array(ProposalInfoSchema.extend({ draftImports: DraftImportWarningSchema.optional() })) }),
 });

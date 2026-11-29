@@ -16,7 +16,7 @@ const proposal = {
   file: TABLE,
   line: 41,
   column: 13,
-  snippet: "<td className=\"status\">\n  <StatusPill status={inv.status} />\n</td>",
+  snippet: '<td className="status">\n  <StatusPill status={inv.status} />\n</td>',
   tag: "td",
   target: "src/components/StatusCell.tsx",
   createdAt: "2026-11-28T16:59:24.000Z",
@@ -93,19 +93,35 @@ describe("proposal commands", () => {
     expect(rename.request.safeParse({ name: "StatusCell", to: "InvoiceStatus" }).success).toBe(true);
     expect(rename.request.safeParse({ name: "StatusCell" }).success, "to is required").toBe(false);
     expect(rename.request.safeParse({ name: "StatusCell", to: "invoice status" }).success).toBe(false);
-    const renamed = { ...proposal, name: "InvoiceStatus", target: "src/components/InvoiceStatus.tsx", proposalFile: "inspa/drafts/invoice-status/InvoiceStatus.tsx", route: "/__inspa/proposal/InvoiceStatus" };
-    expect(rename.response.safeParse({ ok: true, proposal: renamed, files: [renamed.proposalFile], message: "Renamed proposal <StatusCell> to <InvoiceStatus>", step: 2 }).success).toBe(true);
+    const renamed = {
+      ...proposal,
+      name: "InvoiceStatus",
+      target: "src/components/InvoiceStatus.tsx",
+      proposalFile: "inspa/drafts/invoice-status/InvoiceStatus.tsx",
+      route: "/__inspa/proposal/InvoiceStatus",
+    };
+    expect(
+      rename.response.safeParse({
+        ok: true,
+        proposal: renamed,
+        files: [renamed.proposalFile],
+        message: "Renamed proposal <StatusCell> to <InvoiceStatus>",
+        step: 2,
+      }).success,
+    ).toBe(true);
 
     const discard = cmd("POST", "/api/proposals/discard");
     expect(discard.request.safeParse({ name: "StatusCell" }).success).toBe(true);
     expect(discard.request.safeParse({}).success).toBe(false);
     expect(discard.response.safeParse({ ok: true, name: "StatusCell", files: [], message: "Discarded proposal <StatusCell>", step: 3 }).success).toBe(true);
-    expect(discard.response.safeParse({ ok: true, name: "StatusCell", files: [proposal.proposalFile], message: "x" }).success, "scratch only: no file").toBe(false);
+    expect(discard.response.safeParse({ ok: true, name: "StatusCell", files: [proposal.proposalFile], message: "x" }).success, "scratch only: no file").toBe(
+      false,
+    );
 
     const matches = cmd("GET", "/api/proposals/matches");
     expect(matches.request.safeParse({ name: "StatusCell" }).success).toBe(true);
     expect(matches.request.safeParse({}).success).toBe(false);
-    const spot = { src: "src/billing/Overdue.tsx:20:9", file: "src/billing/Overdue.tsx", line: 20, column: 9, preview: "<td className=\"status\">" };
+    const spot = { src: "src/billing/Overdue.tsx:20:9", file: "src/billing/Overdue.tsx", line: 20, column: 9, preview: '<td className="status">' };
     expect(matches.response.safeParse({ matches: [] }).success).toBe(true);
     expect(matches.response.safeParse({ matches: [spot] }).success).toBe(true);
     expect(matches.response.safeParse({ matches: [{ ...spot, preview: "x".repeat(121) }] }).success).toBe(false);
@@ -140,8 +156,17 @@ describe("proposal commands", () => {
   });
 
   it("keep the draft import warning on Make component, rename and the list (#392)", () => {
-    const made = { ok: true, proposal, files: [proposal.proposalFile], message: "Proposed <StatusCell>. This draft uses something the app doesn't have.", step: 1 };
-    for (const [method, path] of [["POST", "/api/proposals"], ["POST", "/api/proposals/rename"]] as const) {
+    const made = {
+      ok: true,
+      proposal,
+      files: [proposal.proposalFile],
+      message: "Proposed <StatusCell>. This draft uses something the app doesn't have.",
+      step: 1,
+    };
+    for (const [method, path] of [
+      ["POST", "/api/proposals"],
+      ["POST", "/api/proposals/rename"],
+    ] as const) {
       const c = cmd(method, path);
       const parsed = c.response.safeParse({ ...made, draftImports });
       expect(parsed.success, path).toBe(true);
@@ -160,7 +185,9 @@ describe("proposal commands", () => {
   });
 
   it("refuse with an error reply and core's reasons", () => {
-    expect(ErrorReplySchema.safeParse({ ok: false, error: "There is already a proposal named StatusCell. Pick another name.", reason: "exists" }).success).toBe(true);
+    expect(ErrorReplySchema.safeParse({ ok: false, error: "There is already a proposal named StatusCell. Pick another name.", reason: "exists" }).success).toBe(
+      true,
+    );
     expect(ErrorReplySchema.safeParse({ ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" }).success).toBe(true);
     expect(ErrorReplySchema.safeParse({ error: "Use POST" }).success).toBe(true);
     for (const r of ["invalid-name", "exists", "not-found", "moved", "unsafe", "invalid"]) expect(ProposalRefusalSchema.safeParse(r).success, r).toBe(true);
