@@ -50,7 +50,6 @@ import {
   usageNote,
   editTarget,
   type EditScope,
-  isInspaMessage,
   type MultiEditSelection,
   PROTOCOL_VERSION,
   SELECTION_LOST_HINT,
@@ -148,6 +147,7 @@ import { useComponentPreview } from "./app/useComponentPreview.js";
 import { useEditPlan } from "./app/useEditPlan.js";
 import { useDirectWrite } from "./app/useDirectWrite.js";
 import { useRunEdit } from "./app/useRunEdit.js";
+import { useOverlayMessages } from "./app/useOverlayMessages.js";
 import { useStylePreview } from "./app/useStylePreview.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
 import { useProjectDepth } from "./app/useProjectDepth.js";
@@ -184,15 +184,7 @@ import { useDataStates } from "./app/useDataStates.js";
 import { useThemes } from "./app/useThemes.js";
 import { useVerbWheel } from "./app/useVerbWheel.js";
 import { useTokens } from "./app/useTokens.js";
-import {
-  collectSlices,
-  dispatchMessage,
-  frameReadyHandlers,
-  runShortcutHandler,
-  type FrameReadyHandler,
-  type MessageHandlers,
-  type ShortcutHandlers,
-} from "./app/dispatch.js";
+import { collectSlices, frameReadyHandlers, runShortcutHandler, type FrameReadyHandler, type MessageHandlers, type ShortcutHandlers } from "./app/dispatch.js";
 import type { CatalogComponent } from "./components.js";
 import { useMockOverlay } from "./MockOverlay.js";
 import { recordRecent } from "./recentTokensModel.js";
@@ -201,7 +193,7 @@ import { isClientBoundary } from "./diff.js";
 import { drawingChip, drawSelection, type DrawnMark } from "@inspa/editor";
 import { useDrawing } from "./useDrawing.js";
 import type { BoardState } from "./editorBoardState.js";
-import { hiddenIn, isOtherCanvasFrame, modeMessage, openScreenCheck, originOf, RefSlot } from "./editorHelpers.js";
+import { hiddenIn, modeMessage, openScreenCheck, originOf, RefSlot } from "./editorHelpers.js";
 import "./styles.css";
 
 export type { BoardState } from "./editorBoardState.js";
@@ -897,49 +889,22 @@ function Editor({
   const [structureNote, setStructureNote] = useState<string | null>(null);
   const layers = useLayers({ send, selection, multi, showLeft, setStructureNote });
   const { layerTree, selectedNode, setSelectedNode, selectedNodes, setSelectedNodes, selectNode, hoverNode, findRequest } = layers;
-  useEffect(() => {
-    if (!appOrigin) return;
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== appOrigin) return;
-      const msg = event.data;
-      if (!isInspaMessage(msg)) return;
-      // Which frame spoke (#263). One frame (or a message we can't place): it's the active one.
-      const wins = frameWindows();
-      const idx = event.source ? wins.indexOf(event.source as Window) : -1;
-      // Focused on the canvas, the canvas's other screens are the same app, in frames of their own: not this editor's.
-      if (idx < 0 && event.source && isOtherCanvasFrame(event.source)) return;
-      // A frame of the app on the board (the Original tile, #336): not the canvas, so its route,
-      // tree and selection mustn't move the canvas.
-      if (event.source && idx < 0 && boardShownRef.current) return;
-      const fromActive = idx < 0 || idx === activeRef.current;
-      const source = idx >= 0 ? wins[idx] : wins[activeRef.current];
-      // Messages a feature takes from any frame, whichever is active (the asset drop, #314).
-      if (dispatchMessage(anyFrameHandlers.current, msg, { source, idx, wins, fromActive, sender: event.source })) return;
-      if (!fromActive) {
-        // Another breakpoint frame: it reports its own clicks (and our echoes); the rest of
-        // its chatter (tree, computed style, drags…) waits until the designer selects there.
-        if (msg.type === "inspa:select") {
-          if (echoes.current.delete(idx) || msg.restored) return;
-          activeRef.current = idx;
-          setActiveFrame(idx);
-          sendTo(source, { type: "inspa:get-tree", version: PROTOCOL_VERSION });
-        } else if (msg.type === "inspa:select-missing") {
-          echoes.current.delete(idx);
-          return;
-        } else if (msg.type !== "inspa:ready" && msg.type !== "inspa:deselect" && msg.type !== "inspa:route") {
-          return;
-        }
-      } else if (idx >= 0 && echoes.current.has(idx) && (msg.type === "inspa:select" || msg.type === "inspa:select-missing")) {
-        // The active frame re-selecting what we asked it to (e.g. after the layout changed).
-        echoes.current.delete(idx);
-        if (msg.type === "inspa:select") setSelectedNode(typeof msg.nodeId === "string" ? msg.nodeId : null);
-        return;
-      }
-      dispatchMessage(messageHandlers.current, msg, { source, idx, wins, fromActive, sender: event.source });
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [appOrigin, frameWindows, keepDataState, mirrorSelection, sendTo, seenUrl, syncRoute]);
+  useOverlayMessages({
+    appOrigin,
+    frameWindows,
+    boardShownRef,
+    activeRef,
+    echoes,
+    setActiveFrame,
+    sendTo,
+    setSelectedNode,
+    anyFrameHandlers,
+    messageHandlers,
+    keepDataState,
+    mirrorSelection,
+    seenUrl,
+    syncRoute,
+  });
 
   const recipesUi = useRecipes({ api, prompt, setPrompt, historyAt, setRightTab, setRightCollapsed, inputRef });
   const { recipes, pickRecipe, saveRecipe } = recipesUi;
