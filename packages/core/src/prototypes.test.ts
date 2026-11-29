@@ -1,8 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pascalCase, promotePrototypeSource, promotionTarget, prototypePromotions, screenDraftSlugs, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import { parseIntent, writeIntent } from "./draft-intent.js";
+import { pascalCase, promotePrototypeSource, promotePrototypesInTree, promotionTarget, prototypePromotions, screenDraftSlugs, validPromotionFile, validPromotionRoute } from "./prototypes.js";
 
 let root: string;
 const touch = (f: string) => {
@@ -82,5 +84,32 @@ describe("screen drafts in the working tree (#28)", () => {
       { slug: "billing", file: "inspa/drafts/billing/A.tsx", target: { slug: "billing", file: "src/pages/Billing.tsx", route: "/billing" } },
       { slug: "welcome", file: "inspa/drafts/welcome/A.tsx", target: { slug: "welcome", file: "src/pages/Welcome.tsx", route: "/welcome" } },
     ]);
+  });
+});
+
+describe("promotePrototypesInTree marks each promoted screen's intent.md (#564)", () => {
+  const run = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+
+  it("a promoted screen's record moves to proposal; one not promoted keeps its status", async () => {
+    run("init", "-q", "-b", "main");
+    run("config", "user.email", "t@example.com");
+    run("config", "user.name", "T");
+    touch("src/main.tsx");
+    run("add", "-A");
+    run("commit", "-q", "-m", "base");
+    const base = run("rev-parse", "HEAD^{tree}");
+    for (const slug of ["pricing", "other"]) {
+      mkdirSync(path.join(root, "inspa/drafts", slug), { recursive: true });
+      writeFileSync(path.join(root, "inspa/drafts", slug, "A.tsx"), "export default function P() { return <main />; }\n");
+      writeIntent(root, slug, { draft: slug, status: "draft", asked: "A page", references: [], takes: [{ letter: "A", summary: "A page" }], offSystem: [] });
+    }
+    run("add", "-A");
+    run("commit", "-q", "-m", "drafts");
+    const tree = run("rev-parse", "HEAD^{tree}");
+    const r = await promotePrototypesInTree(root, tree, base, [{ slug: "pricing", file: "src/pages/Pricing.tsx", route: "/pricing" }]);
+    expect(r.promoted.map((p) => p.slug)).toEqual(["pricing"]);
+    const status = (slug: string) => parseIntent(readFileSync(path.join(root, "inspa/drafts", slug, "intent.md"), "utf8")).status;
+    expect(status("pricing")).toBe("proposal");
+    expect(status("other")).toBe("draft");
   });
 });

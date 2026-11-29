@@ -5,7 +5,7 @@
  * the component and swaps the markup as one step, Discard removes it.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -103,7 +103,9 @@ describe("component proposals API", () => {
     expect(read(NEW)).toContain('data-inspa-edit="a"'); // the iterated proposal is what lands
     expect(read(NEW)).not.toContain("proposalVariants");
     expect(existsSync(join(dir, PROPOSAL))).toBe(false);
-    expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false); // its emptied draft folder goes too
+    // Its draft folder keeps only the intent record, marked as promoted (#564: marked, not deleted).
+    expect(readdirSync(join(dir, "inspa/drafts/status-cell"))).toEqual(["intent.md"]);
+    expect(read("inspa/drafts/status-cell/intent.md")).toMatch(/^status: proposal$/m);
     expect(tasks).toHaveLength(1); // Promote itself runs no agent
     // The promote step lists the app files only.
     const s = (await (await get("/api/session")).json()) as { session: { steps: Array<{ kind: string; files?: string[]; prompt?: string }> } };
