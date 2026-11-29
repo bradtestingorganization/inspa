@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- The canvas at every zoom (#769) as E03 draws it, on @inspa/kit/surface.css and @inspa/kit/surface: the same
      six-frame canvas at any zoom. ?zoom=0.1 (default 1) sets the camera, ?dark adds .e-dark, ?stopped puts .v-stopped
-     on the surface, ?fly replays the first-open fly-in, ?wait holds the live frames not ready. "Arrange by flow" moves
+     on the frames layer, ?fly replays the first-open fly-in, ?wait holds the live frames not ready. "Arrange by flow" moves
      the frames between a grid and the flow's row. Served over http (the e2e spec routes packages/kit) because the
      script is a module. A polish fixture, not product code; the "live app" is a drawn stand-in for the iframe. -->
 <html lang="en">
@@ -30,6 +30,9 @@
   .app { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--white); color: var(--app-ink); }
   .app .h { height: 36px; padding: 0 14px; display: flex; align-items: center; font: 600 14px / 1 var(--sans); box-shadow: inset 0 -1px 0 #dddddd; }
   .app .r { height: 26px; margin: 8px 14px 0; border-radius: 4px; background: #f0f0ef; }
+  .k-lod-skel { padding-top: 10px; }
+  .k-lod-skel .k-skel { height: 26px; margin: 8px 14px 0; }
+  .k-lod-skel .k-skel:first-child { width: 30%; margin-top: 0; }
   .app .r:nth-child(3) { width: calc(50% - 14px); background: #e7ecff; }
 </style>
 </head>
@@ -45,7 +48,7 @@
   if (q.has("dark")) document.documentElement.classList.add("e-dark");
   const surface = document.getElementById("surface");
   const cam = document.getElementById("cam");
-  if (q.has("stopped")) surface.classList.add("v-stopped");
+  if (q.has("stopped")) cam.classList.add("v-stopped");
   const screens = ["Invoices", "Invoice", "New invoice", "Customers", "Customer", "Settings"];
   const W = 640, H = 400, GAP = 120;
   const grid = (i) => ({ x: (i % 3) * (W + GAP), y: Math.floor(i / 3) * (H + GAP + 40) });
@@ -62,8 +65,8 @@
     f.className = "v-frame k-lod";
     f.dataset.name = name;
     f.style.cssText = `width:${W}px;height:${H}px`;
-    // The fifth screen has never loaded: no tile, so it waits for the skeleton.
-    const img = i === 4 ? "" : `<img class="k-lod-tile" alt="" src="${tile(name)}">`;
+    // The fifth screen has never loaded: no tile, so it waits for the skeleton (canvas.css .k-skel bars).
+    const img = i === 4 ? `<div class="k-lod-skel">${'<i class="k-skel"></i>'.repeat(5)}</div>` : `<img class="k-lod-tile" alt="" src="${tile(name)}">`;
     f.innerHTML = `<div class="k-lod-block"><span>${name}</span></div>${img}<div class="k-lod-live"><div class="app"><div class="h">${name}</div>${"<div class=\"r\"></div>".repeat(6)}</div></div>`;
     cam.append(f);
     return f;

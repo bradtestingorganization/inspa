@@ -73,7 +73,9 @@ describe("@inspa/kit canvas surface and level of detail (#769)", () => {
     expect(decl(rule('.k-surface[data-lod="block"] .k-lod > .k-lod-block'), "display")).toBe("flex");
     expect(
       decl(
-        rule('.k-surface[data-lod="block"] .k-lod > :is(.k-lod-tile, .k-lod-live),\n.k-surface[data-lod="block"] .k-lod::after'.replace(/\s+/g, " ")),
+        rule(
+          '.k-surface[data-lod="block"] .k-lod > :is(.k-lod-tile, .k-lod-live, .k-lod-skel),\n.k-surface[data-lod="block"] .k-lod::after'.replace(/\s+/g, " "),
+        ),
         "display",
       ),
     ).toBe("none");
@@ -101,13 +103,22 @@ describe("@inspa/kit canvas surface and level of detail (#769)", () => {
     expect(decl(rule(".k-lod-live"), "opacity")).toBe("0");
     expect(decl(rule(".k-lod[data-ready] > .k-lod-live"), "opacity")).toBe("1");
     // The live layer sits over the tile (later in the frame, same box), so the tile shows until it has faded in.
-    expect(decl(rule(":where(.k-lod) > :is(.k-lod-block, .k-lod-tile, .k-lod-live)"), "inset")).toBe("0");
+    expect(decl(rule(":where(.k-lod) > :is(.k-lod-block, .k-lod-tile, .k-lod-live, .k-lod-skel)"), "inset")).toBe("0");
     expect(noPref).toContain(".k-lod > .k-lod-live { transition: opacity 120ms linear; }");
     // Reduced motion keeps the crossfade: it is a fade, not a movement.
     expect(reduce).toContain(".k-lod > .k-lod-live { transition: opacity 120ms linear; }");
     // No picture yet: the frame's last colour, never --white unless that is its colour; shown only after 300 ms.
     expect(decl(rule(".k-lod:not([data-ready]):not(:has(> .k-lod-tile))::after"), "background")).toBe("var(--k-last, var(--white))");
     expect(noPref).toContain("animation: k-lod-fade 120ms linear 300ms backwards;");
+    expect(noPref).toContain(".k-lod:not([data-ready]):not(:has(> .k-lod-tile)) > .k-lod-skel { animation: k-lod-fade");
+    // The frame's own ground is its last colour (over frame.css's --white), clear while it waits: never white.
+    expect(decl(rule(".k-lod"), "background")).toBe("var(--k-last, var(--white))");
+    expect(decl(rule(".k-lod:not([data-ready]):not(:has(> .k-lod-tile))"), "background")).toBe("transparent");
+    // The skeleton slot (canvas.css .k-skel bars) shows only while a frame with no tile waits.
+    expect(decl(rule(".k-lod-skel"), "display")).toBe("none");
+    expect(decl(rule(".k-lod:not([data-ready]):not(:has(> .k-lod-tile)) > .k-lod-skel"), "display")).toBe("block");
+    // Zooming from the tile band into live crossfades too.
+    expect(block(css, "@starting-style {")).toContain(".k-lod[data-ready] > .k-lod-live { opacity: 0; }");
   });
 
   it("SH-6: screens fly in one by one, rise 8 px and fade, 220 ms each, 40 ms apart; still under reduced motion", () => {

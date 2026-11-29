@@ -109,19 +109,67 @@ for (const theme of ["light", "dark"] as const) {
       expect(await style(page, live, "transition")).toBe("opacity 0.12s linear");
       // The tile is under it the whole time.
       expect(await style(page, ".k-lod .k-lod-tile", "display")).toBe("block");
-      // The screen that never loaded: its last colour, faded in after 300 ms.
-      const never = ".k-lod:nth-of-type(5)";
-      expect(await style(page, never, "animation-delay", "::after")).toBe("0.3s");
-      expect(await style(page, never, "animation-duration", "::after")).toBe("0.12s");
-      expect(await style(page, never, "background-color", "::after")).toBe("rgb(255, 255, 255)");
+      // The screen that never loaded (frame 5, a dark app's last colour): clear for 300 ms, never white; then its
+      // last colour and the .k-skel bars fade in; when it is ready the app crossfades in over that same colour.
+      const never = await page.evaluate(() => {
+        const f = document.querySelectorAll(".k-lod")[4] as HTMLElement;
+        f.style.setProperty("--k-last", "rgb(20, 20, 20)");
+        const skel = f.querySelector(".k-lod-skel") as HTMLElement;
+        const waits = document.getAnimations().filter((a) => {
+          const e = a.effect as KeyframeEffect;
+          return (e.target === f && e.pseudoElement === "::after") || e.target === skel;
+        });
+        const at = (ms: number) => {
+          for (const a of waits) {
+            a.pause();
+            a.currentTime = ms;
+          }
+          return {
+            ground: getComputedStyle(f).backgroundColor,
+            after: getComputedStyle(f, "::after").backgroundColor,
+            afterOpacity: getComputedStyle(f, "::after").opacity,
+            skelOpacity: getComputedStyle(skel).opacity,
+            bars: skel.querySelectorAll(".k-skel").length,
+          };
+        };
+        const timing = waits.map((a) => a.effect!.getTiming());
+        const early = at(100);
+        const late = at(450);
+        f.dataset.ready = "";
+        const ready = {
+          ground: getComputedStyle(f).backgroundColor,
+          live: Number(getComputedStyle(f.querySelector(".k-lod-live")!).opacity),
+          skel: getComputedStyle(skel).display,
+        };
+        return { timing, early, late, ready };
+      });
+      expect(never.timing).toHaveLength(2);
+      for (const t of never.timing) expect([t.delay, t.duration]).toEqual([300, 120]);
+      expect(never.early).toMatchObject({ ground: "rgba(0, 0, 0, 0)", afterOpacity: "0", skelOpacity: "0", bars: 5 });
+      expect(never.late).toMatchObject({ ground: "rgba(0, 0, 0, 0)", after: "rgb(20, 20, 20)", afterOpacity: "1", skelOpacity: "1" });
+      expect(never.ready.ground).toBe("rgb(20, 20, 20)");
+      expect(never.ready.live).toBeLessThan(1);
+      expect(never.ready.skel).toBe("none");
       await page.evaluate(() => document.querySelectorAll(".k-lod").forEach((f) => ((f as HTMLElement).dataset.ready = "")));
       await expect.poll(() => style(page, live, "opacity")).toBe("1");
-      expect(await style(page, never, "content", "::after")).toBe("none");
+      expect(await style(page, ".k-lod:nth-of-type(5)", "content", "::after")).toBe("none");
+    });
+
+    test("zooming from the tile band into live crossfades the ready app in, never pops", async ({ page }) => {
+      await open(page, `?zoom=0.25${dark}`);
+      await page.waitForFunction(() => document.querySelector(".k-lod")!.hasAttribute("data-ready"));
+      const first = await page.evaluate(() => {
+        (window as unknown as { __surface: { zoomTo(z: number): void } }).__surface.zoomTo(0.5);
+        return Number(getComputedStyle(document.querySelector(".k-lod .k-lod-live")!).opacity);
+      });
+      expect(first).toBeLessThan(1);
+      await expect.poll(() => style(page, ".k-lod .k-lod-live", "opacity")).toBe("1");
     });
 
     test("app stopped: snapshots at 60%, never the live layer", async ({ page }) => {
       await open(page, `?zoom=1&stopped${dark}`);
-      expect(await style(page, "#surface", "opacity")).toBe("0.6");
+      expect(await style(page, "#cam", "opacity")).toBe("0.6");
+      expect(await style(page, "#surface", "opacity")).toBe("1");
       expect(await style(page, ".k-lod .k-lod-live", "display")).toBe("none");
       expect(await style(page, ".k-lod .k-lod-tile", "display")).toBe("block");
       await page.screenshot({ path: shot(`surface-${theme}-stopped.png`) });
