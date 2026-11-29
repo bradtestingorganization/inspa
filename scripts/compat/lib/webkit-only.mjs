@@ -2,7 +2,9 @@
 // (Designer panel, P0-5, decided 28 Nov: "Tauri (Rust) stays for speed and footprint; no Electron
 // ... the compat matrix tracks WebKit-only differences"). Gate test 10 of the ditch-Figma gate holds
 // while there is "no open WebKit-only bug older than a week". This lists those bugs with their age
-// so the nightly report can say whether gate 10 holds.
+// so the nightly report can say whether gate 10 holds. The section also says the macOS fidelity plan
+// (#231, master doc, Decisions, Desktop shell): Check in Chrome now, and Chromium frames through
+// Tauri's CEF runtime once it is stable (scripts/desktop/cef-watch.mjs watches for that).
 //
 // What counts as one open WebKit-only bug (the rules the count had before, #181):
 //   - an open issue labelled `webview-rendering` (WEBKIT_LABEL): a rendering bug seen in Tauri's
@@ -28,6 +30,9 @@ export const WEBKIT_BROWSERS = ["webkit"];
 export const STALE_DAYS = 7;
 export const STALE_TITLE = "WebKit-only bug older than a week";
 export const GATE_SOURCE = "master doc, Designer panel, the ditch-Figma gate, test 10";
+export const PLAN_SOURCE = "master doc, Decisions, Desktop shell";
+/** What the section says about the macOS fidelity plan: one sentence, no shell change. */
+export const PLAN_LINE = `The plan for macOS (${PLAN_SOURCE}): Tauri stays; Check in Chrome opens the selected frames in the user's Chrome beside the canvas today, and Chromium frames come later through Tauri's CEF runtime once it is stable.`;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -150,6 +155,7 @@ export function webkitOnly({ results = [], plan = null, budgets = {}, issues = n
   ];
   if (issues === null) lines.push(`The open \`${WEBKIT_LABEL}\` issues are not in this list: ${unread}. Only the WebKit cells are counted.`);
   if (partial) lines.push("A part of the matrix ran: WebKit cells outside it are not counted.");
+  lines.push("", PLAN_LINE);
   if (bugs.length) {
     lines.push("", "| Bug | Cell or issue | Age |", "| --- | --- | --- |");
     for (const bug of bugs) {
