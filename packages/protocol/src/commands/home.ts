@@ -18,7 +18,7 @@ import { defineCommand, NoRequestSchema } from "./command.js";
 
 export const HomeItemSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("design"), project: z.string().min(1).max(4096), design: z.string().min(1).max(4096) }).strict(),
-  z.object({ kind: z.literal("draft"), draft: z.string().min(1).max(4096) }).strict(),
+  z.object({ kind: z.literal("draft"), project: z.string().min(1).max(4096), draft: z.string().min(1).max(4096) }).strict(),
 ]);
 
 const FolderSchema = z.object({ id: z.string(), name: z.string(), createdAt: z.string(), count: z.number().int().min(0) });

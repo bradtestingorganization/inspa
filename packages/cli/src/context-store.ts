@@ -151,7 +151,8 @@ export function addContextIn(dir: string, input: ContextInput): ContextEntry {
   if (!title) throw new ContextError("Context needs a name.", "invalid");
   if (input.kind === "link") {
     const url = checkUrl(input.url);
-    if (hasSecret(url) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
+    // Only the query is scanned: a path segment such as a Google Docs id is long and mixed-case but not a secret.
+    if (hasSecret(new URL(url).search) || hasSecret(title)) throw new ContextError(SECRET_REFUSAL, "secret");
     const name = freeName(abs, contextSlug(title), ".link.md");
     const body = linkFile(title, url);
     writeInto(abs, name, body);

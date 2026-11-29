@@ -7,7 +7,7 @@
  * folder"): the record has no such field and {@link attachContextToFolder} always refuses.
  *
  * An item is a design (`{ kind: "design", project, design }`: the project folder and the design's session name) or a
- * draft (`{ kind: "draft", draft }`: the draft id). The file is written atomically (temp file, then rename) with mode
+ * draft (`{ kind: "draft", project, draft }`: the folder holding the draft and the draft's name). The file is written atomically (temp file, then rename) with mode
  * 0600 in a 0700 folder. A file that is not a folders file is moved aside to `home-folders.json.corrupt-<time>` and
  * the list starts empty.
  */
@@ -16,7 +16,8 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import path from "node:path";
 import { configDir, type Env } from "./cloud-auth.js";
 
-export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; draft: string };
+/** `project` is the folder that holds the design or the draft (draft names are per project: two projects can each have `sketch`). */
+export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };
 
 export interface HomeFolder {
   id: string;
@@ -70,13 +71,13 @@ export function homeItemOf(v: unknown): HomeItem | null {
   const i = v as Record<string, unknown> | null;
   if (!i || typeof i !== "object") return null;
   if (i.kind === "design" && text(i.project) && text(i.design)) return { kind: "design", project: i.project, design: i.design };
-  if (i.kind === "draft" && text(i.draft)) return { kind: "draft", draft: i.draft };
+  if (i.kind === "draft" && text(i.project) && text(i.draft)) return { kind: "draft", project: i.project, draft: i.draft };
   return null;
 }
 
 /** The identity of an item: two spellings of the same design or draft are one entry. */
 export function homeItemKey(item: HomeItem): string {
-  return item.kind === "design" ? `design:${path.resolve(item.project)}:${item.design}` : `draft:${item.draft}`;
+  return `${item.kind}:${path.resolve(item.project)}:${item.kind === "design" ? item.design : item.draft}`;
 }
 
 function folderOf(v: unknown): HomeFolder | null {

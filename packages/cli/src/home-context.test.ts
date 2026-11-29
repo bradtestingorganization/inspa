@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const design: HomeItem = { kind: "design", project: "/work/ledgerly", design: "invoices-polish" };
-const draft: HomeItem = { kind: "draft", draft: "welcome" };
+const draft: HomeItem = { kind: "draft", project: "/work/ledgerly", draft: "welcome" };
 
 describe("Home folders", () => {
   it("creates, renames and deletes a folder, files items, and survives a fresh read", () => {
@@ -42,13 +42,13 @@ describe("Home folders", () => {
     expect(renameFolder(file, a.id, "Launch").name).toBe("Launch");
 
     // A fresh read of the file (what a reload of Home does).
-    const fresh = listFolders(file, [design, draft, { kind: "draft", draft: "loose" }]);
+    const fresh = listFolders(file, [design, draft, { kind: "draft", project: "/work/ledgerly", draft: "loose" }]);
     expect(fresh.folders.map((f) => [f.name, f.count])).toEqual([
       ["Launch", 1],
       ["Ideas", 1],
     ]);
     expect(fresh.items[a.id]).toEqual([design]);
-    expect(fresh.unfiled).toEqual([{ kind: "draft", draft: "loose" }]);
+    expect(fresh.unfiled).toEqual([{ kind: "draft", project: "/work/ledgerly", draft: "loose" }]);
     if (process.platform !== "win32") expect((statSync(file).mode & 0o777).toString(8)).toBe("600");
 
     deleteFolder(file, a.id);
@@ -72,6 +72,17 @@ describe("Home folders", () => {
     const f = createFolder(file, "Research");
     expect(Object.keys(f).sort()).toEqual(["createdAt", "id", "name"]);
     expect(() => attachContextToFolder()).toThrow(/never to a folder/);
+  });
+
+  it("keeps two projects' same-named drafts apart", () => {
+    const file = path.join(dir, "home-folders.json");
+    const f = createFolder(file, "Sketches");
+    const a: HomeItem = { kind: "draft", project: "/work/a", draft: "sketch" };
+    const b: HomeItem = { kind: "draft", project: "/work/b", draft: "sketch" };
+    fileItem(file, a, f.id);
+    const l = listFolders(file, [a, b]);
+    expect(l.folders[0]!.count).toBe(1);
+    expect(l.unfiled).toEqual([b]);
   });
 
   it("refuses an empty name and an unknown folder", () => {
@@ -117,8 +128,18 @@ describe("Project context", () => {
     expect(() =>
       addContext(dir, { kind: "file", name: "env.txt", content: new TextEncoder().encode(`KEY=${fakeKey()}\n`) }),
     ).toThrow(/password, key or token/);
-    expect(() => addContext(dir, { kind: "link", name: "x", url: `https://u:${"p".repeat(3)}@example.test/` })).toThrow(/password, key or token/);
+    const withLogin = new URL("https://example.test/");
+    withLogin.username = "u";
+    withLogin.password = "p".repeat(3);
+    expect(() => addContext(dir, { kind: "link", name: "x", url: withLogin.toString() })).toThrow(/password, key or token/);
+    expect(() => addContext(dir, { kind: "link", name: "x", url: `https://example.test/a?access_token=${fakeKey()}` })).toThrow(/password, key or token/);
     expect(listContext(dir)).toEqual([]);
+  });
+
+  it("accepts a Google Docs-shaped link whose id is long and mixed-case", () => {
+    const id = ["1Bx", "Ab3".repeat(6), "Zq9".repeat(6), "x7Y".repeat(2)].join("");
+    const e = addContext(dir, { kind: "link", name: "Research doc", url: `https://docs.google.com/document/d/${id}/edit` });
+    expect(e).toMatchObject({ kind: "link", name: "research-doc.link.md" });
   });
 
   it("refuses an upload over the size cap with a plain sentence", () => {
@@ -188,10 +209,10 @@ describe("Home folder and context routes (handlers on a real server, free port)"
     expect(made.status).toBe(200);
     const id = (made.json.folder as { id: string }).id;
     expect((await call("PATCH", "/api/home/folders", { id, name: "Q4 launch" })).status).toBe(200);
-    const filed = await call("PATCH", "/api/home/folders", { item: { kind: "draft", draft: "welcome" }, folder: id });
+    const filed = await call("PATCH", "/api/home/folders", { item: { kind: "draft", project: root, draft: "welcome" }, folder: id });
     expect(filed.json.folders).toMatchObject([{ id, name: "Q4 launch", count: 1 }]);
     const listed = await call("GET", "/api/home/folders");
-    expect(listed.json.items).toEqual({ [id]: [{ kind: "draft", draft: "welcome" }] });
+    expect(listed.json.items).toEqual({ [id]: [{ kind: "draft", project: root, draft: "welcome" }] });
     expect((await call("POST", "/api/home/folders", { name: "x", context: [] })).json).toMatchObject({ error: "context-on-folder" });
     expect((await call("POST", "/api/home/folders", {})).status).toBe(400);
     expect((await call("DELETE", `/api/home/folders?id=${id}`)).json).toMatchObject({ ok: true, folders: [] });
