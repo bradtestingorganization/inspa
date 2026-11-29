@@ -21,7 +21,9 @@
 //! (`SweepReport::unproven`), which is better than killing something that is not ours. Never by name.
 //! Measured on macOS 26: node, npm, vite, esbuild and git expose their environment to the same user; Apple's own
 //! binaries (`/bin/sh`, `/bin/sleep`) expose none. Those are still stopped when they sit in the group of a proven
-//! leader (`npm run dev` leads the group that holds its `sh`), and otherwise reported, not killed.
+//! leader (`npm run dev` leads the group that holds its `sh`), and otherwise reported, not killed. Not every Mac
+//! hides them: CI's hosted macOS runner shows Apple binaries' environment too (#254), and there they prove
+//! themselves like node does.
 //!
 //! A run folder from an earlier boot of the machine, one older than `MAX_AGE`, or one whose `shell.json` is
 //! missing or malformed is deleted unread. Malformed records are deleted unread.
@@ -633,6 +635,53 @@ mod tests {
         move |pid| if list.contains(&pid) { Proof::Ours } else { Proof::NotOurs }
     }
 
+    /// Does the kernel hide this Apple binary's environment from us? It does on a Mac with System Integrity
+    /// Protection on (measured on macOS 26) but not on CI's hosted macOS runner (#254), so the tests that start
+    /// `/bin/sleep` check whichever rule applies where they run. The plan() tests above cover the unprovable
+    /// rules with a fake kernel on every machine.
+    fn apple_env_hidden(pid: i32) -> bool {
+        environment(pid).is_none_or(|env| env.is_empty())
+    }
+
+    /// Wait until `pid` runs `exe` (the kernel's path of its executable). `sh` prints a background job's pid (`$!`)
+    /// as soon as it has forked, before the child has exec'd its program.
+    #[cfg(target_os = "macos")]
+    fn wait_image(pid: i32, exe: &str) -> bool {
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        for _ in 0..200 {
+            let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
+            if n > 0 && buf[..n as usize] == *exe.as_bytes() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// Elsewhere `snapshot()` is empty: nothing to wait for.
+    #[cfg(not(target_os = "macos"))]
+    fn wait_image(_pid: i32, _exe: &str) -> bool {
+        true
+    }
+
+    /// `apple_env_hidden` once the kernel's answer has settled. While a child is still exec'ing, the kernel can
+    /// show no environment even where it does show Apple binaries' (#316: on CI's runner the test read "hidden",
+    /// then the sweep a moment later read the run id and signalled the sleep). So: wait for the exec, then call the
+    /// environment hidden only if it stays hidden; where it is shown, it shows within microseconds of the exec.
+    fn settled_env_hidden(pid: i32, exe: &str) -> bool {
+        assert!(wait_image(pid, exe), "process {pid} never ran {exe}");
+        let until = Instant::now() + Duration::from_millis(500);
+        loop {
+            if !apple_env_hidden(pid) {
+                return false;
+            }
+            if Instant::now() >= until {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn wait_gone(pid: i32) -> bool {
         for _ in 0..100 {
             if !alive(pid) {
@@ -761,7 +810,11 @@ mod tests {
         assert_eq!(proof(with.pid, RUN), Proof::Ours);
         assert_eq!(proof(with.pid, "ffffffffffffffffffffffffffffffff"), Proof::NotOurs);
         assert_eq!(proof(scrubbed.pid, RUN), Proof::NotOurs, "a child that drops the variable is not ours");
-        assert_eq!(proof(apple.pid, RUN), Proof::Unknown, "Apple binaries show no environment: unknown, not ours");
+        // An Apple binary that carries the id is never "not ours". Where the kernel hides its environment (a Mac
+        // with System Integrity Protection on, measured on macOS 26) that is "cannot tell"; where it shows it (CI's
+        // hosted macOS runner, #254) the id is read like node's.
+        let hidden = apple_env_hidden(apple.pid);
+        assert_eq!(proof(apple.pid, RUN), if hidden { Proof::Unknown } else { Proof::Ours }, "Apple sleep, environment hidden: {hidden}");
         assert_eq!(proof(git.pid, RUN), Proof::Ours);
         // Not a process, or not ours to read: never "ours".
         assert_eq!(proof(999_999, RUN), Proof::Unknown);
@@ -805,11 +858,22 @@ mod tests {
         let pgid = leader.id() as i32;
         let member: i32 = String::from_utf8_lossy(&leader.wait_with_output().unwrap().stdout).trim().parse().unwrap();
         write_record(&dir, &format!("{pgid}.json"), &rec(pgid, after, now_ms())).unwrap();
+        // Judged once the sleep has exec'd and the kernel's answer has settled, so the sweep below sees the same.
+        let hidden = settled_env_hidden(member, "/bin/sleep");
         let report = sweep(&dir, RUN, Duration::from_millis(200));
-        assert!(report.signalled.is_empty(), "{report:?}");
-        assert_eq!(report.unproven, vec![format!("process {member}")]);
-        assert!(alive(member));
-        unsafe { libc::kill(member, libc::SIGKILL) };
+        if hidden {
+            // The rule under test: unprovable, so left running and reported, never signalled.
+            assert!(report.signalled.is_empty(), "{report:?}");
+            assert_eq!(report.unproven, vec![format!("process {member}")]);
+            assert!(alive(member));
+            unsafe { libc::kill(member, libc::SIGKILL) };
+        } else {
+            // This kernel shows the sleep's environment (CI's hosted macOS runner, #254), so it proves itself and is
+            // stopped as a single process: still never the group, and nothing is left unproven.
+            assert_eq!(report.signalled, vec![format!("process {member}")], "{report:?}");
+            assert!(report.unproven.is_empty(), "{report:?}");
+            assert!(wait_gone(member));
+        }
     }
 
     #[test]

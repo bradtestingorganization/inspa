@@ -1,7 +1,7 @@
 /**
  * Integration tests for POST /api/undo (#107): the real Inspa server, the real
  * runEdit job and core's snapshot/restore (#54), the FakeAgent, on a temp git copy
- * of examples/invoices.
+ * of examples/ledgerly.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, firstJsxLine, type AgentAdapter, type RunOptions } from "@inspa/core";
 import { NDJSON, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -22,8 +22,8 @@ let line: number;
 
 const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "pipe" }).toString();
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-undo-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-undo-api-");
 
 beforeEach(() => {
   dir = invoicesRepo();

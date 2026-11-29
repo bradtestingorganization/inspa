@@ -1,43 +1,10 @@
 /** Overlay protocol: token usage, token preview and selection colours. */
 
 import { z } from "zod";
+import { TOKEN_USAGE_PROPERTIES } from "./constants.js";
 import { VersionSchema } from "./version.js";
 
-/**
- * Tokens tab "Where used" (#356): CSS properties the overlay may compare against a
- * token's resolved value. The UI picks the ones that fit the token's kind.
- */
-export const TOKEN_USAGE_PROPERTIES = [
-  "color",
-  "background-color",
-  "border-top-color",
-  "border-right-color",
-  "border-bottom-color",
-  "border-left-color",
-  "outline-color",
-  "fill",
-  "stroke",
-  "padding-top",
-  "padding-right",
-  "padding-bottom",
-  "padding-left",
-  "margin-top",
-  "margin-right",
-  "margin-bottom",
-  "margin-left",
-  "row-gap",
-  "column-gap",
-  "border-top-left-radius",
-  "border-top-right-radius",
-  "border-bottom-right-radius",
-  "border-bottom-left-radius",
-  "font-size",
-  "font-family",
-  "font-weight",
-  "line-height",
-  "letter-spacing",
-  "box-shadow",
-] as const;
+/** Tokens tab "Where used" (#356): one of `TOKEN_USAGE_PROPERTIES`, the properties compared against a token. */
 export const TokenUsagePropertySchema = z.enum(TOKEN_USAGE_PROPERTIES);
 export type TokenUsageProperty = z.infer<typeof TokenUsagePropertySchema>;
 

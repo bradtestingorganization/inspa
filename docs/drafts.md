@@ -57,6 +57,7 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
+  - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
 
 ### Where prototypes and proposals go (#28)
@@ -70,12 +71,17 @@ From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-den
 | `.inspa/proposals/<Name>.json` (where it came from) | `inspa/drafts/<kebab>/<Name>.json`, beside the component |
 
 - A proposal name whose kebab folder is not a draft name (over 64 characters) has no draft folder and is refused. `HtmlBox` and `HTMLBox` share `html-box`; the sidecar names the component, so the second one is refused while the first exists.
-- A screen draft and a proposal cannot share a folder: a proposal whose folder a screen has is refused, and + New screen skips a slug a proposal's folder has (`invoice-list` → `invoice-list-2`).
+- A screen draft and a proposal cannot share a folder: a proposal whose folder any other draft has is refused, and + New screen skips a slug whose folder exists (`invoice-list` → `invoice-list-2`).
+- A one-letter proposal name (`A`, `B`, …) is refused: it is a take's file name, so `A` would be `inspa/drafts/a/A.tsx`, screen draft `a`'s first take.
+- A draft folder is a screen when it has an `A.tsx` and no `<Name>.json` sidecar (`screenDraftSlugs` in `packages/core/src/prototypes.ts`, `listPrototypes` in the Vite plugin), and a proposal's when it has its `<Name>.json`.
+- Discard, rename and Promote remove a proposal's folder once it is empty; a folder that still holds other files (an `intent.md`, `shots/`) stays.
+- A hand-off leaves every file under `inspa/drafts/` out of the branch; a ticked screen goes in as its page file. A promoted page can't be put in `inspa/drafts/`.
+- The app's component list and Promote's "other spots" search don't count drafts as the app's components or markup.
 - Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`.
 - Sketches sent with + New screen stay in git-ignored `.inspa/sketches/` for now: they are references, not drafts (`intent.md` `references:` takes them over in #29).
 - The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data (decided in #29): `intent.md` is for people and the agent that builds the real thing, and Promote needs exact source positions that a hand-edited file could break. The proposal's draft gets an `intent.md` like any other draft.
 
-Where this stands: the name and folder rules above hold today (`checkFreeName` in `packages/core/src/proposals.ts`, `freePrototypeSlug` in `packages/cli/src/prototypes.ts`), so nothing made now is stuck when the files move. The files themselves are still written to `.inspa/prototypes/` and `.inspa/proposals/`: the move needs the engine half (#45: the dev routes, session tracking and hand-off) in the same landing.
+Where this stands: prototypes and proposals are written to, listed from and served from `inspa/drafts/` (#28 with the engine half, #45, in one landing). Nothing reads `.inspa/prototypes/` or `.inspa/proposals/` any more; files a project still has there from inplace are not moved for it.
 
 ### `intent.md`
 
@@ -179,7 +185,25 @@ inspa/drafts/onboarding/
 
 ### `shots/`
 
-A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files yet; whoever first writes them (#28, #29) records the naming here.
+A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files; #305 does (`packages/core/src/draft-shots.ts`):
+
+- Take `A` (`A.tsx`) is shot to `shots/A.png`, take `B` to `shots/B.png`, and so on, at desktop width (1280 by 800, the whole page). A phone frame, when a draft has one, goes to `shots/A@phone.png`. `draftShotPath(name, letter, size?)` gives the root-relative path (named so beside the session's `shotPath`).
+- A shot is stale when it is missing or older than its take's file (`staleShots(root, name)`). Only stale takes are shot.
+- Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`). Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
+- `shots/` is part of the draft, so a hand-off leaves it out with the rest of an unpromoted draft.
+
+### Blank drafts (#217)
+
+From the master doc's PANEL-Actions board (P0-7, gate test 5: six library components dragged into an empty draft become on-system flex/grid code with 0 off-token values). A designer drops components anywhere in an empty draft; `inferDraftLayout(placements, spacingTokens)` (`packages/core/src/draft-layout.ts`, public from `@inspa/core`) turns that free arrangement into a layout tree. It is pure; writing the draft's code from the tree is part 2.
+
+- A `DraftPlacement` is `{ id, component, importPath, props?, x, y, width, height }`, in px from the draft's top-left corner. The tree's nodes are `flex` (`direction` row or column, `gap`, `padding?`, `align`, `justify`, `children`), `grid` (`columns`, `gap`, `padding?`, `children` row-major) and `item` (`placement`).
+- Placements split recursively: into bands stacked top to bottom (a column) where their vertical extents don't overlap, else into bands side by side (a row) where their horizontal extents don't overlap.
+- Equal-sized items (within 2px or 5%) in 2+ rows and 2+ columns become a `grid`, at any depth: a heading above 2×3 tiles is a column of [heading, grid], and a sidebar beside 2×2 tiles is a row of [sidebar, grid].
+- Boxes that overlap so that neither split separates them are stacked in reading order (top-left first, ties by id) in a column with no gap. Nothing is dropped.
+- A gap is the median space between neighbours; the root's padding is the content's inset from the draft's corner (the smaller of left and top). Each snaps to the nearest spacing token through `nearestSpaceToken` (`--space-*`, `--spacing-*`, …; the same reader Wrap uses), so the tree holds token names (`--space-4`), never px. For a Tailwind project, pass its scale as tokens (`tailwindTokens(theme)`, `--spacing-4: 16px`).
+- A space with no token to snap to is left out of the tree and listed in `offToken` (`{ path, property, px }`, `path` being child indexes from the root). It is empty whenever the project has any spacing scale. Spaces of 0.5px or less are no gap at all.
+- `align` is the cross-axis edge the children share (start, then centre, then end; start otherwise). `justify` is always `start`: the gaps carry the spacing.
+- Deterministic: the same placements, in any order, give the same tree.
 
 ## The ladder
 

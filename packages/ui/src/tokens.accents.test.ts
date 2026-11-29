@@ -6,12 +6,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { guardedCss } from "./test/css.js";
+import { guardedCss, readCss, rootTokens } from "./test/css.js";
 
 // Not `new URL(...)`: in jsdom that is jsdom's URL class, which node's fileURLToPath rejects.
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (file: string) => readFileSync(join(here, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const css = read("tokens.css");
+const css = readCss("tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The body of the first `{...}` block after `from`, with nested braces balanced. */
 function blockAfter(src: string, from: number): string {
@@ -30,9 +30,8 @@ function declarations(body: string): Map<string, string> {
   return out;
 }
 
-const light = declarations(blockAfter(css, css.search(/^:root\s*\{/m)));
-const darkMedia = blockAfter(css, css.indexOf("@media (prefers-color-scheme: dark)"));
-const darkOnly = declarations(blockAfter(darkMedia, darkMedia.indexOf(":root")));
+const light = rootTokens("light");
+const darkOnly = rootTokens("dark");
 const dark = new Map([...light, ...darkOnly]);
 const themes = { light, dark } as const;
 

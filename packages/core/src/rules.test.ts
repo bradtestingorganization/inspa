@@ -18,6 +18,7 @@ import {
   parseHouseRules,
   readHouseRules,
   runEdit,
+  VISUAL_ONLY_RULE,
   WORKSPACE_RULES_FILE,
   writeHouseRules,
   type AgentAdapter,
@@ -135,10 +136,29 @@ describe("applyHouseRules", () => {
 describe("house rules in the edit prompt", () => {
   const task: EditTask = { prompt: "make it pop", context: { target: { file: "src/App.tsx", line: 7 } } };
 
-  it("adds nothing when there are no rules", () => {
-    expect(describeHouseRules(undefined)).toEqual([]);
-    expect(describeHouseRules("  ")).toEqual([]);
+  it("adds only the Visual only rule when the team has no rules, and nothing with it off", () => {
+    expect(describeHouseRules(undefined)).toEqual(["", ...VISUAL_ONLY_RULE]);
+    expect(describeHouseRules("  ", false)).toEqual([]);
+    expect(describeHouseRules(undefined, false)).toEqual([]);
     expect(buildEditPrompt(task)).not.toContain("House rules");
+  });
+
+  it("an edit prompt carries the Visual only rule by default, and not when visualOnly is false (#239)", () => {
+    const on = buildEditPrompt(task);
+    expect(on).toContain("Visual only (inspa's built-in house rule for this project)");
+    expect(on).toContain("classNames and the class strings in cn() / clsx(), inline styles");
+    expect(on).toContain("Do not change behaviour: no new or changed hooks");
+    expect(on).toContain('"Behaviour change"');
+    expect(buildEditPrompt({ ...task, visualOnly: true })).toBe(on);
+    const off = buildEditPrompt({ ...task, visualOnly: false });
+    expect(off).not.toContain("Visual only");
+    expect(off).not.toContain("Behaviour change");
+    // The team's own rules still follow it, and stay when it is off.
+    const both = buildEditPrompt({ ...task, rules: "- Buttons are always <Button>." });
+    expect(both.indexOf("Visual only")).toBeLessThan(both.indexOf("House rules for this project"));
+    expect(buildEditPrompt({ ...task, rules: "- Buttons are always <Button>.", visualOnly: false })).toContain("- Buttons are always <Button>.");
+    // A follow-up in a warm session carries it too.
+    expect(buildEditPrompt(task, { followUp: { tokensChanged: false } })).toContain("Visual only");
   });
 
   it("puts the rules before the reply shape", () => {
@@ -190,6 +210,19 @@ describe("house rules in an edit (runEdit)", () => {
     writeRules(`${values.map((v) => `- Allow \`${v}\` (the fake agent's colour)`).join("\n")}\n`);
     const allowed = await runEdit({ root: dir, selection, prompt: "make it pop", agent: new FakeAgent() }).result;
     expect(allowed).toMatchObject({ type: "done", findings: [] });
+  });
+
+  it("flags a fake edit that adds a sort as a behaviour change; its usual edit has no flag (#239)", async () => {
+    const plain = await runEdit({ root: dir, selection, prompt: "make it pop", agent: new FakeAgent() }).result;
+    expect(plain.type).toBe("done");
+    expect(plain.type === "done" && "behaviourChange" in plain).toBe(false);
+
+    git("checkout", "-q", "--", ".");
+    const sorted = await runEdit({ root: dir, selection, prompt: "overdue first fake:sort", agent: new FakeAgent() }).result;
+    expect(sorted).toMatchObject({ type: "done", files: ["src/App.tsx"] });
+    const flag = sorted.type === "done" ? sorted.behaviourChange : undefined;
+    expect(flag?.reasons).toEqual([expect.stringMatching(/^src\/App\.tsx: sorting\/logic: "const fakeOverdueFirst = /)]);
+    expect(readFileSync(path.join(dir, "src/App.tsx"), "utf8")).toContain("const fakeOverdueFirst = (rows: Array<{ overdue?: boolean }>) =>");
   });
 });
 

@@ -11,7 +11,7 @@
 // e2e/perf-fitness.ts): the median of three rounds against the budget as written, no retry, and
 // "perf not measured: machine busy" (a skip, not a pass) when a metric is over on a machine that is not fit to measure on.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

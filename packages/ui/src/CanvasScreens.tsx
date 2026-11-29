@@ -92,6 +92,10 @@ export interface CanvasScreensProps {
   setRenaming: Setter<string | null>;
   setLinkFrom: Setter<string | null>;
   setStates: (id: string, states: string[] | null) => void;
+  /** #234: "Pin this state": pin what is open in the screen's frame as a named frame in its state row. */
+  onPinState?: ((id: string) => void) | undefined;
+  /** P1-6: "Crit deck…": a review deck of this screen (of the selection, when the screen is in it). */
+  onCritDeck?: ((id: string) => void) | undefined;
   toggleSettings: (id: string) => void;
   deleteScreen: (id: string) => void;
   setFocusing: (id: string) => void;
@@ -103,7 +107,7 @@ export function CanvasScreens({
   doc, drag, zoom, chrome, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, started, loadedFrames, settled,
   reloadKey, shotUrl, dataStates, appTheme, fullBox, sel, dimmed, working, renaming, linkFrom, settingsFor, screenChecks,
   changed, beforeShots, options, screenExtra, space, hostBody, frameRef, frameSrcFor, forgetFrameSrc, frameLoaded, markShot,
-  finishLink, pickScreen, setSelected, onTitleDown, onOpen, onRename, setRenaming, setLinkFrom, setStates, toggleSettings,
+  finishLink, pickScreen, setSelected, onTitleDown, onOpen, onRename, setRenaming, setLinkFrom, setStates, onPinState, onCritDeck, toggleSettings,
   deleteScreen, setFocusing, openEditor, focusAt,
 }: CanvasScreensProps) {
   /** Esc in the rename field: the blur that follows must not save. */
@@ -263,6 +267,36 @@ export function CanvasScreens({
               <span className="ip-screen-menu">
               {/* #1375: this screen's states beside it. */}
               <StatesMenuItems screen={s0} dataStates={dataStates} onSetStates={(states) => setStates(s.id, states)} />
+              {/* #234: pin the open modal, drawer or wizard step as a named frame. */}
+              {onPinState && (
+                <button
+                  type="button"
+                  className="ip-link-btn"
+                  data-testid="canvas-pin-state"
+                  aria-label={`Pin this state of ${screenTitle(s)}`}
+                  title="Keep what is open in this screen (a modal, a drawer, a wizard step) as a named frame beside it"
+                  data-menu-close=""
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onPinState(s.id)}
+                >
+                  Pin this state…
+                </button>
+              )}
+              {/* P1-6: a review deck of this screen, or of the selection it is in. */}
+              {onCritDeck && (
+                <button
+                  type="button"
+                  className="ip-link-btn"
+                  data-testid="canvas-crit-deck"
+                  aria-label={sel.includes(s.id) && sel.length > 1 ? "Crit deck of the selected screens" : `Crit deck of ${screenTitle(s)}`}
+                  title="Make a review page of these screens and their options, with a comment box per slide"
+                  data-menu-close=""
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onCritDeck(s.id)}
+                >
+                  Crit deck…
+                </button>
+              )}
               <button
                 type="button"
                 className="ip-link-btn"

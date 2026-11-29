@@ -59,7 +59,7 @@ export default defineConfig({
       "packages/ui/vitest.config.ts",
       // Each example app owns its test config (e.g. jsdom for React rendering). `[!.]*` skips dot-dirs:
       // e2e copies the demo app to examples/.e2e-*, and vitest globs projects with `dot: true`, so a
-      // unit run started while e2e is running would otherwise fail on a duplicate "invoices" project (#370).
+      // unit run started while e2e is running would otherwise fail on a duplicate "ledgerly" project (#370).
       "examples/[!.]*/vitest.config.ts",
     ],
   },

@@ -1,11 +1,13 @@
 // Playwright project `make-it-real` (derived from this file, see e2e/projects.mjs): Simple's way out (#136): Simple shows "Make it real" and no "Hand off", clicking it opens the hand-off sheet in plain words (no files, no diff); Pro shows "Hand off" and no "Make it real"; the canvas bar follows the same choice; starts `inspa` itself
 //
-// E2E with the fake agent on a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under
-// examples/). One inspector edit gives the session a change, so both ways out are enabled; nothing is handed off.
+// E2E with the fake agent on a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under
+// examples/). One inspector edit gives the session a change, so both ways out are enabled. Every test stands alone:
+// playwright.config.ts is fullyParallel and CI runs --shard, so any one of them can run by itself, in any order.
+// The done-screen test hands its session off, so it starts its own inspa on its own copy and makes its own change.
 import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { expectInApp, killTree, makeDemoCopy, openPanel, removeDir, startInspa } from "./helpers";
 
 let app = "";
@@ -27,17 +29,34 @@ test.afterAll(async () => {
   if (app) await removeDir(app);
 });
 
-test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off sheet", async ({ page }, info) => {
-  test.setTimeout(180_000);
-  const rel = "src/billing/InvoicesPage.tsx";
+const rel = "src/billing/InvoicesPage.tsx";
+
+function newInvoice(page: Page) {
+  return page.frameLocator('iframe[title="Your app"]').getByRole("button", { name: "New invoice" }).first();
+}
+
+/** One inspector edit on the New invoice button of the copy at `dir`, so the session has a change to send. */
+async function makeOneChange(page: Page, dir: string): Promise<void> {
   const useLine =
-    readFileSync(join(app, rel), "utf8")
+    readFileSync(join(dir, rel), "utf8")
       .split(/\r?\n/)
       .findIndex((l) => l.includes(">New invoice</Button>")) + 1;
   expect(useLine).toBeGreaterThan(0);
-  const frame = page.frameLocator('iframe[title="Your app"]');
-  const target = frame.getByRole("button", { name: "New invoice" }).first();
+  const target = newInvoice(page);
   const panel = page.getByRole("complementary", { name: "Inspector" });
+  await openPanel(page, "inspector");
+  await expect(async () => {
+    await target.click();
+    await expect(panel).toContainText(`InvoicesPage.tsx:${useLine}`, { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  await panel.getByLabel("Padding", { exact: true }).fill("var(--space-3)");
+  await panel.getByRole("button", { name: "Apply styles" }).click();
+  await expect(page.getByRole("status").first()).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+}
+
+test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off sheet", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const target = newInvoice(page);
   const topbar = page.locator(".ip-topbar");
 
   await test.step("Pro (the default): Hand off, no Make it real", async () => {
@@ -50,14 +69,7 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
   });
 
   await test.step("make one change, so there is something to send", async () => {
-    await openPanel(page, "inspector");
-    await expect(async () => {
-      await target.click();
-      await expect(panel).toContainText(`InvoicesPage.tsx:${useLine}`, { timeout: 1000 });
-    }).toPass({ timeout: 30_000 });
-    await panel.getByLabel("Padding", { exact: true }).fill("var(--space-3)");
-    await panel.getByRole("button", { name: "Apply styles" }).click();
-    await expect(page.getByRole("status").first()).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await makeOneChange(page, app);
     await expect(page.getByTestId("topbar-handoff")).toBeEnabled({ timeout: 15_000 });
     await info.attach("topbar-pro", { body: await topbar.screenshot(), contentType: "image/png" });
   });
@@ -104,6 +116,61 @@ test("Pro leaves by Hand off, Simple by Make it real, which opens the hand-off s
     await info.attach("hand-off-sheet-pro", { body: await page.screenshot(), contentType: "image/png" });
     await page.keyboard.press("Escape");
   });
+});
+
+test("Simple's done screen says what happens next, with the machinery under Details", async ({ page }, info) => {
+  test.setTimeout(240_000);
+  // Its own inspa on its own copy: this test hands its session off, so it neither leans on nor changes the shared one.
+  const own = makeDemoCopy(".e2e-make-it-real-done-");
+  let child: ChildProcess | undefined;
+  try {
+    const started = await startInspa(own);
+    child = started.child;
+
+    await test.step("make one change, then Make it real in Simple", async () => {
+      await page.goto(new URL("/?view=editor", started.url).toString());
+      await expectInApp(page, () => expect(newInvoice(page)).toBeVisible({ timeout: 30_000 }));
+      await makeOneChange(page, own);
+      await page.getByTestId("depth-switch").getByRole("button", { name: "Simple" }).click();
+      const real = page.getByTestId("topbar-make-it-real");
+      await expect(real).toBeEnabled({ timeout: 30_000 });
+      await real.click();
+      // The copy has no remote, so the hand-off keeps the work here.
+      await page.getByTestId("session-handoff-submit").click();
+    });
+
+    await test.step("the done screen: plain words, the machinery collapsed under Details", async () => {
+      const result = page.getByTestId("session-handoff-result");
+      await expect(result).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId("made-real")).toBeVisible();
+      await expect(page.getByTestId("handoff-title")).not.toContainText(/branch|pull request|\bPR\b/i);
+      await expect(page.getByTestId("made-real-body")).not.toContainText(/branch|pull request|\bPR\b|git |\.tsx/i);
+      // The branch, the git steps and the PR body are one click away, collapsed.
+      const details = page.getByTestId("made-real-details");
+      await expect(details).toHaveJSProperty("open", false);
+      await expect(result.locator("details[data-testid=made-real-details] > :not(summary)").first()).toBeHidden();
+      await info.attach("made-real-done", { body: await page.screenshot(), contentType: "image/png" });
+      await details.locator("summary").click();
+      await expect(details).toHaveJSProperty("open", true);
+      await info.attach("made-real-details", { body: await page.screenshot(), contentType: "image/png" });
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("session-handoff")).toHaveCount(0);
+    });
+
+    await test.step("after the hand-off, the canvas bar still follows the depth (Simple, picked above)", async () => {
+      await page.goto(new URL("/?view=canvas", started.url).toString());
+      await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+      const bar = page.getByRole("toolbar", { name: "Canvas" });
+      await expect(bar.getByTestId("canvas-make-it-real")).toHaveCount(1);
+      await expect(bar.getByTestId("canvas-handoff")).toHaveCount(0);
+      await bar.getByTestId("depth-switch").getByRole("button", { name: "Pro" }).click();
+      await expect(bar.getByTestId("canvas-handoff")).toHaveCount(1);
+      await expect(bar.getByTestId("canvas-make-it-real")).toHaveCount(0);
+    });
+  } finally {
+    if (child) await killTree(child);
+    await removeDir(own);
+  }
 });
 
 test("the canvas bar follows the same choice", async ({ page }) => {

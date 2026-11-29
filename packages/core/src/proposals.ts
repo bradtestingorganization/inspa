@@ -2,14 +2,16 @@
  * Component proposals (Ink's Scratch rule, competitor audit gap 3): Make component on a selection
  * no longer writes into `src`. It writes a **proposal**, a component that does not exist yet:
  *
- *   .inspa/proposals/<Name>.tsx    the component, as the extraction would write it, plus a
- *                                  `proposalVariants` export (sample props per variant)
- *   .inspa/proposals/<Name>.json   where it came from: the source file, the element's position
- *                                  and its exact markup, and where Promote will put it
+ *   inspa/drafts/<kebab>/<Name>.tsx    the component, as the extraction would write it, plus a
+ *                                      `proposalVariants` export (sample props per variant)
+ *   inspa/drafts/<kebab>/<Name>.json   where it came from: the source file, the element's position
+ *                                      and its exact markup, and where Promote will put it
  *
- * `.inspa/` is git-ignored, so nothing in the repo changes. The Vite plugin renders a proposal's
- * variants at `/__inspa/proposal/<Name>` (a sheet in Scratch on the canvas); the session tracks the
- * folder like `.inspa/prototypes` (so steps, undo and diffs cover it) and the handoff leaves it out.
+ * A proposal is a draft (#28, docs/drafts.md) in the committed design workspace: `StatCardDense` is
+ * in `inspa/drafts/stat-card-dense/`. The app's source doesn't change and the app never imports it.
+ * The Vite plugin renders a proposal's variants at `/__inspa/proposal/<Name>` (a sheet in Scratch on
+ * the canvas); the session tracks it like any file (so steps, undo and diffs cover it) and the
+ * handoff leaves every draft out.
  *
  * - {@link createProposal}: core's deterministic extraction (`rewriteExtractComponent`), with the
  *   component written to the proposal file (relative imports re-pointed) and the source untouched.
@@ -21,7 +23,7 @@
  *   same markup ({@link proposalMatches}), and deletes the proposal.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -30,25 +32,25 @@ import { resolveInsideRoot } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
 import { buildFileDiff, type FileDiff } from "./edit/diff.js";
 import { componentNameProblem, componentsFolder, rewriteExtractComponent } from "./edit/extract-component.js";
-import { proposalDraftName } from "./design-workspace.js";
-import { PROPOSALS_DIR, PROTOTYPES_DIR } from "./edit/git.js";
+import { DESIGN_DIR, DRAFTS_PATH, isDraftName, proposalDraftFiles, proposalDraftName } from "./design-workspace.js";
 import { findJsxElement } from "./edit/text.js";
 import { commitSource, readResolved, resolveSource } from "./source-resolve.js";
 
-// A draft's intent record (#29), its recorder, its takes (#138) and flow-level options' rejected
-// takes (#232) are public through this drafts module until engine gives them their own lines in
-// index.ts (the barrel is engine's seam).
+// A draft's intent record (#29), its recorder, its takes (#138), flow-level options' rejected
+// takes (#232) and blank-draft layout (#217) are public through this drafts module until engine
+// gives them their own lines in index.ts (the barrel is engine's seam).
 export * from "./draft-intent.js";
 export * from "./draft-record.js";
 export * from "./draft-takes.js";
 export * from "./draft-options.js";
+export * from "./draft-layout.js";
 
 /** The hidden dev route the Vite plugin renders a proposal's sheet at: `/__inspa/proposal/<Name>`. */
 export const PROPOSAL_ROUTE = "/__inspa/proposal";
 /** The export of a proposal file that holds each variant's sample props. Promote drops it. */
 export const PROPOSAL_VARIANTS_EXPORT = "proposalVariants";
 
-const PROPOSAL_HEADER = "// Component proposal made with Inspa: scratch, not in the repo until it is promoted.";
+const PROPOSAL_HEADER = "// Component proposal made with Inspa: a draft, not part of the app until it is promoted.";
 
 export type ProposalRefusal = "invalid-name" | "exists" | "not-found" | "moved" | "unsafe" | "invalid";
 
@@ -62,7 +64,7 @@ export class ProposalError extends Error {
   }
 }
 
-/** The sidecar `.inspa/proposals/<Name>.json`. */
+/** The sidecar `inspa/drafts/<kebab>/<Name>.json`. */
 export interface ProposalMeta {
   name: string;
   /** The source file the selection is in (root-relative, POSIX). */
@@ -94,12 +96,17 @@ export interface ProposalInfo extends ProposalMeta {
   rootSrc?: string;
 }
 
-export const proposalFile = (name: string) => `${PROPOSALS_DIR}/${name}.tsx`;
-const metaFile = (name: string) => `${PROPOSALS_DIR}/${name}.json`;
+const PASCAL = /^[A-Z][A-Za-z0-9]{0,79}$/;
+/** A PascalCase name that has a draft folder (`proposalDraftName`: its kebab case is at most 64 characters). */
+export const isProposalName = (v: unknown): v is string => typeof v === "string" && PASCAL.test(v) && proposalDraftName(v) !== undefined;
+
+/** The proposal module, `inspa/drafts/<kebab>/<Name>.tsx` (root-relative). Throws when `name` isn't a {@link isProposalName}. */
+export const proposalFile = (name: string) => proposalDraftFiles(name).file;
+const metaFile = (name: string) => proposalDraftFiles(name).meta;
 export const proposalRoute = (name: string) => `${PROPOSAL_ROUTE}/${name}`;
 
-const PASCAL = /^[A-Z][A-Za-z0-9]{0,79}$/;
-export const isProposalName = (v: unknown): v is string => typeof v === "string" && PASCAL.test(v);
+/** A one-letter name is a draft's take (`A.tsx`, `B.tsx`, ...), so it can't name a proposal: `A` would be screen `a`'s first take. */
+const TAKE_NAME = /^[A-Z]$/;
 
 const kindOf = (file: string) => (/\.tsx$/i.test(file) ? ts.ScriptKind.TSX : /\.ts$/i.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JSX);
 const parse = (file: string, code: string) => ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, kindOf(file));
@@ -245,19 +252,41 @@ function info(root: string, meta: ProposalMeta): ProposalInfo | null {
   };
 }
 
-/** The proposals in `root`, by name. */
-export function listProposals(root: string): ProposalInfo[] {
-  let names: string[];
+/** The draft folders in `root` (`inspa/drafts/<name>/`), each with its file names, sorted. */
+function draftFolders(root: string): Array<{ folder: string; files: string[] }> {
+  let dirs: string[];
   try {
-    names = readdirSync(path.join(root, PROPOSALS_DIR));
+    dirs = readdirSync(path.join(root, DRAFTS_PATH));
   } catch {
     return [];
   }
-  return names
-    .filter((n) => n.endsWith(".json") && isProposalName(n.slice(0, -5)))
+  return dirs
+    .filter(isDraftName)
     .sort()
-    .flatMap((n) => {
-      const meta = readMeta(root, n.slice(0, -5));
+    .flatMap((folder) => {
+      try {
+        return [{ folder, files: readdirSync(path.join(root, DRAFTS_PATH, folder)) }];
+      } catch {
+        return []; // a file, not a folder
+      }
+    });
+}
+
+/** The proposal names with a `<Name><ext>` file in draft folder `folder`: `Name`'s own folder is `folder`, and it is never a take (`A.tsx`). */
+const namesIn = (folder: string, files: readonly string[], ext: string) =>
+  files.flatMap((f) => {
+    if (!f.endsWith(ext)) return [];
+    const name = f.slice(0, -ext.length);
+    return isProposalName(name) && !TAKE_NAME.test(name) && proposalDraftName(name) === folder ? [name] : [];
+  });
+
+/** The proposals in `root` (a `<Name>.json` sidecar in its draft folder, `inspa/drafts/<kebab>/<Name>.json`), by name. */
+export function listProposals(root: string): ProposalInfo[] {
+  return draftFolders(root)
+    .flatMap(({ folder, files }) => namesIn(folder, files, ".json"))
+    .sort()
+    .flatMap((name) => {
+      const meta = readMeta(root, name);
       const i = meta && info(root, meta);
       return i ? [i] : [];
     });
@@ -269,51 +298,44 @@ export function getProposal(root: string, name: string): ProposalInfo | null {
   return meta && info(root, meta);
 }
 
+/** The app's component names. Drafts (proposals and screens in `inspa/drafts/`) are not the app's components. */
 function takenNames(root: string): string[] {
   try {
-    return componentCatalog(root).map((c) => c.name);
+    return componentCatalog(root)
+      .filter((c) => !c.file.startsWith(`${DRAFTS_PATH}/`))
+      .map((c) => c.name);
   } catch {
     return [];
   }
-}
-
-/** The names of the proposals in `root` (a `.tsx` or `.json` file), whether or not they still read back. */
-function proposalNames(root: string): string[] {
-  let files: string[];
-  try {
-    files = readdirSync(path.join(root, PROPOSALS_DIR));
-  } catch {
-    return [];
-  }
-  const names = files.flatMap((f) => {
-    const m = /^(.+)\.(?:tsx|json)$/.exec(f);
-    return m && isProposalName(m[1]) ? [m[1]] : [];
-  });
-  return [...new Set(names)].sort();
 }
 
 /**
- * The draft folder each proposal in `root` gets in `inspa/drafts/` (#28, `proposalDraftName`:
- * `StatCardDense` → `stat-card-dense`), folder → proposal name. A proposal from before the rule
- * whose name has no folder (over 64 characters) is left out.
+ * The draft folders in `root` that hold a component proposal (#28, `proposalDraftName`:
+ * `StatCardDense` → `stat-card-dense`), folder → proposal name. A folder is a proposal's when it has
+ * the proposal's `<Name>.json` or `<Name>.tsx`, whether or not the proposal still reads back.
  */
 export function proposalDraftFolders(root: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const name of proposalNames(root)) {
-    const folder = proposalDraftName(name);
-    if (folder && !out.has(folder)) out.set(folder, name);
+  for (const { folder, files } of draftFolders(root)) {
+    const name = [...new Set([...namesIn(folder, files, ".json"), ...namesIn(folder, files, ".tsx")])].sort()[0];
+    if (name) out.set(folder, name);
   }
   return out;
+}
+
+/** Remove proposal `name`'s draft folder when nothing else (an intent.md, shots) is left in it. */
+async function removeEmptyFolder(root: string, name: string): Promise<void> {
+  await rmdir(path.join(root, proposalDraftFiles(name).dir)).catch(() => undefined);
 }
 
 /**
  * Throws {@link ProposalError} unless `name` is free for a new proposal. `except` is the proposal
  * being renamed: its own folder doesn't count as taken.
  *
- * The draft-folder rules (docs/drafts.md, #28) hold already, before proposals move into
- * `inspa/drafts/<kebab>/`, so no proposal made now is stuck when they do: the name needs a draft
- * folder, and that folder is not another proposal's (`HtmlBox` and `HTMLBox`, which also collide on
- * a case-insensitive disk today) or a screen draft's (+ New screen `status-cell` and `StatusCell`).
+ * The draft-folder rules (docs/drafts.md, #28): the name needs a draft folder, it is not one
+ * letter (a take's file name, `A.tsx`), and its folder is not another proposal's (`HtmlBox` and
+ * `HTMLBox`, which also collide on a case-insensitive disk) or another draft's (+ New screen
+ * `status-cell` and `StatusCell`).
  */
 function checkFreeName(root: string, name: string, except?: string): void {
   const problem = componentNameProblem(name);
@@ -322,6 +344,9 @@ function checkFreeName(root: string, name: string, except?: string): void {
   if (!folder) {
     throw new ProposalError("invalid-name", `${name} is too long. Pick a shorter name: its draft folder name (like stat-card-dense for StatCardDense) can be at most 64 characters.`);
   }
+  if (TAKE_NAME.test(name)) {
+    throw new ProposalError("invalid-name", `${name} is one letter, and one-letter names are kept for a draft's takes (A.tsx, B.tsx). Pick a longer name.`);
+  }
   if (existsSync(path.join(root, metaFile(name))) || existsSync(path.join(root, proposalFile(name)))) {
     throw new ProposalError("exists", `There is already a proposal named ${name}. Pick another name.`);
   }
@@ -329,15 +354,15 @@ function checkFreeName(root: string, name: string, except?: string): void {
   if (sharer && sharer !== except) {
     throw new ProposalError("exists", `${name} would share the draft folder ${folder} with the proposal ${sharer}. Pick another name.`);
   }
-  if (existsSync(path.join(root, PROTOTYPES_DIR, `${folder}.tsx`))) {
-    throw new ProposalError("exists", `The new screen ${folder} already uses the draft folder ${folder}. Pick another name.`);
+  if (!sharer && existsSync(path.join(root, DRAFTS_PATH, folder))) {
+    throw new ProposalError("exists", `The draft ${folder} (a new screen or another draft) already uses the folder ${folder}. Pick another name.`);
   }
   if (takenNames(root).includes(name)) throw new ProposalError("exists", `A component named ${name} already exists. Pick another name.`);
 }
 
 /**
- * Propose the element at `src` as component `name`: writes `.inspa/proposals/<name>.tsx` and its
- * sidecar. The source is read, never written. Throws {@link ProposalError} (nothing written).
+ * Propose the element at `src` as component `name`: writes `inspa/drafts/<kebab>/<name>.tsx` and
+ * its sidecar. The source is read, never written. Throws {@link ProposalError} (nothing written).
  */
 export async function createProposal(root: string, opts: { src: string; name: string }): Promise<ProposalInfo> {
   const name = opts.name.trim();
@@ -371,7 +396,7 @@ export async function createProposal(root: string, opts: { src: string; name: st
     target: out.component.file,
     createdAt: new Date().toISOString(),
   };
-  await mkdir(path.join(root, PROPOSALS_DIR), { recursive: true });
+  await mkdir(path.join(root, proposalDraftFiles(name).dir), { recursive: true });
   await writeFile(path.join(root, proposalFile(name)), proposalSource(out.component.code, out.component.file, name), { encoding: "utf8", flag: "wx" });
   await writeFile(path.join(root, metaFile(name)), JSON.stringify(meta, null, 2) + "\n", "utf8");
   return info(root, meta)!;
@@ -383,6 +408,7 @@ export async function discardProposal(root: string, name: string): Promise<Propo
   if (!meta) throw new ProposalError("not-found", `No proposal named ${name}.`);
   await unlink(path.join(root, proposalFile(name))).catch(() => undefined);
   await unlink(path.join(root, metaFile(name)));
+  await removeEmptyFolder(root, name);
   return meta;
 }
 
@@ -399,10 +425,12 @@ export async function renameProposal(root: string, name: string, to: string): Pr
   const word = new RegExp(`(?<![\\w$])${name}(?=Props(?![\\w$])|(?![\\w$]))`, "g");
   const renamed = code.replace(word, next).replace(`Promote writes it to ${meta.target}`, `Promote writes it to ${target}`);
   const nextMeta: ProposalMeta = { ...meta, name: next, target };
+  await mkdir(path.join(root, proposalDraftFiles(next).dir), { recursive: true });
   await writeFile(path.join(root, proposalFile(next)), renamed, { encoding: "utf8", flag: "wx" });
   await writeFile(path.join(root, metaFile(next)), JSON.stringify(nextMeta, null, 2) + "\n", "utf8");
   await unlink(path.join(root, proposalFile(name))).catch(() => undefined);
   await unlink(path.join(root, metaFile(name))).catch(() => undefined);
+  if (proposalDraftName(next) !== proposalDraftName(name)) await removeEmptyFolder(root, name);
   return info(root, nextMeta)!;
 }
 
@@ -462,7 +490,8 @@ function sourceFiles(root: string, max = 3000): string[] {
     for (const n of names.sort()) {
       if (out.length >= max) return;
       const r = rel ? `${rel}/${n}` : n;
-      if (SKIP_DIRS.has(n) || n.startsWith(".")) continue;
+      // The design workspace (`inspa/`, drafts included) is never the app's source. Only at the top: deeper down, an `inspa` folder is the app's own.
+      if (SKIP_DIRS.has(n) || n.startsWith(".") || (!rel && n === DESIGN_DIR)) continue;
       let st;
       try {
         st = statSync(path.join(root, r));
@@ -638,6 +667,7 @@ export async function promoteProposal(root: string, name: string, opts: { also?:
   }
   await unlink(path.join(root, proposalFile(name))).catch(() => undefined);
   await unlink(path.join(root, metaFile(name))).catch(() => undefined);
+  await removeEmptyFolder(root, name);
 
   const tmp = await mkdtemp(path.join(tmpdir(), "inspa-promote-proposal-"));
   const diffs: FileDiff[] = [];

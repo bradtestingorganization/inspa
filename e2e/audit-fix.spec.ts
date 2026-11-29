@@ -5,7 +5,7 @@
 // writes `var(--space-3)` into the source as one edit, the app hot-reloads and the re-run audit no longer
 // lists it; one Undo puts the file back and the finding returns.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

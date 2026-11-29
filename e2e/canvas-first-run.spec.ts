@@ -13,7 +13,7 @@
 //   - after a reload the saved canvas is used as it is: no bar, and a deleted screen is only
 //     offered ("Add 1 more"), never put back.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

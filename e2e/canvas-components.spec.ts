@@ -11,7 +11,7 @@
 //   - dragging Card from the list onto the canvas adds a second node where it is dropped;
 //   - double-click opens the component view in the editor; the nodes survive a reload.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

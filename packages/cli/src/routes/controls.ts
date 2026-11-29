@@ -19,7 +19,8 @@ const rulesBody = (root: string) => {
 /**
  * Designer controls (Ink v8, ui-revamp §12.7):
  *  - `GET`/`PUT /api/rules { text }`: the House rules in `.inspa/rules.md` (committed with the repo, read by every edit).
- *  - `GET`/`PUT /api/controls { scope?, askFirst?, locks?, lock?, unlock? }`: scope, locks and ask-first in
+ *  - `GET`/`PUT /api/controls { scope?, askFirst?, approval?, locks?, lock?, unlock? }`: scope, locks, ask-first and
+ *    the ask-first rules (`approval`, #142: which runs stop for approval) in
  *    `.inspa/controls.json`. An edit on a locked element is refused; the agent is told the scope and the locks.
  */
 export const createControlsRoutes: RouteFactory = (ctx) => (req, res, path) => {

@@ -3,12 +3,12 @@
  * Re-exported by `../protocol.ts`; see its header for the rules.
  *
  * The message shapes are zod schemas in `@inspa/protocol` (packages/protocol/src/overlay/core.ts) and their types
- * are re-exported here. This file keeps what the overlay runs: the constants and the helpers. A constant the
- * schemas also use is typed against `@inspa/protocol`'s, so the two cannot drift.
+ * are re-exported here, and the constants the schemas are built from come from the zod-free
+ * `@inspa/protocol/overlay/constants` (#51). This file keeps what the overlay runs: its own constants and the helpers.
  */
 
-import type * as Protocol from "@inspa/protocol";
-import type { InspaUsageOf, KeyPointer, OverlayMode } from "@inspa/protocol";
+import { HOT_UPDATE_MESSAGE, OVERLAY_MODES, PROTOCOL_VERSION } from "@inspa/protocol/overlay/constants";
+import type { InspaUsageOf, KeyPointer } from "@inspa/protocol";
 
 export type {
   AnnounceMessage,
@@ -31,7 +31,13 @@ export type {
   StampSource,
 } from "@inspa/protocol";
 
-export const PROTOCOL_VERSION: typeof Protocol.PROTOCOL_VERSION = 1;
+/**
+ * `HOT_UPDATE_MESSAGE` (#1372): the `type` of the message Vite's hot updates send from the app frame. Sent by the
+ * plugin's client module (not the overlay), so it only exists on a Vite dev server. The UI passes it to the server,
+ * which times "hot reload seen" for the edit that caused it. A full reload shows up as a new `inspa:ready`.
+ * `OVERLAY_MODES`: how a click in the app is interpreted.
+ */
+export { HOT_UPDATE_MESSAGE, OVERLAY_MODES, PROTOCOL_VERSION };
 
 /**
  * Computed styles the overlay reports (#188), in this order: size, spacing,
@@ -83,16 +89,6 @@ export function parseUsageOf(v: unknown): InspaUsageOf | undefined {
     ...(o.from === "unknown" && o.reason === "unread-stack" && (o.engine === "chromium" || o.engine === "firefox" || o.engine === "webkit" || o.engine === "unknown") ? { engine: o.engine } : {}),
   };
 }
-
-/**
- * App → UI (#1372): Vite applied a hot update in the app frame. Sent by the plugin's client module
- * (not the overlay), so it only exists on a Vite dev server. The UI passes it to the server, which
- * times "hot reload seen" for the edit that caused it. A full reload shows up as a new `inspa:ready`.
- */
-export const HOT_UPDATE_MESSAGE: typeof Protocol.HOT_UPDATE_MESSAGE = "inspa:hot-update";
-
-/** How a click in the app is interpreted. */
-export const OVERLAY_MODES: readonly OverlayMode[] = ["edit", "design", "comment", "off"] as const satisfies typeof Protocol.OVERLAY_MODES;
 
 /** Keep only a well-formed {@link KeyPointer} from an untrusted message. */
 export function parseKeyPointer(v: unknown): KeyPointer | undefined {

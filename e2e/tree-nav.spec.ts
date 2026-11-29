@@ -1,4 +1,4 @@
-// E2E for keyboard tree navigation (#504), on examples/invoices: select a table cell on the canvas,
+// E2E for keyboard tree navigation (#504), on examples/ledgerly: select a table cell on the canvas,
 // `\` selects its row, Enter returns to the row's first cell, Tab moves to the next cell, Shift+Tab
 // back. Typing in the prompt is unaffected. The keys reach the UI from inside the app frame (the
 // overlay forwards them), exactly as a designer presses them after clicking on the canvas.

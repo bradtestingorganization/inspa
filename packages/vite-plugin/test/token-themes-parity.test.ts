@@ -16,8 +16,8 @@ const load = (css: string) => {
 };
 
 describe("token themes match the Theme preview (#747, #289)", () => {
-  it("on examples/invoices", () => {
-    const css = readFileSync(path.resolve(import.meta.dirname, "../../../examples/invoices/src/tokens.css"), "utf8");
+  it("on examples/ledgerly", () => {
+    const css = readFileSync(path.resolve(import.meta.dirname, "../../../examples/ledgerly/src/tokens.css"), "utf8");
     const ids = tokenThemeIds(parseThemedCssTokens(css));
     expect(ids).toEqual(["dark"]);
     const offered = load(css).themes;

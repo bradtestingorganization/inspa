@@ -5,7 +5,7 @@
 // has pointer-events: none) → another page has no mock, and coming back shows it again. Nothing is
 // written to the repo.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { deflateSync } from "node:zlib";
