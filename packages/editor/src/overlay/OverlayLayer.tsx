@@ -168,7 +168,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const el = layer.current;
     const root = el?.parentElement;
     if (!el || !root) return;
-    const iframeOf = (id: string) => root.querySelector<HTMLIFrameElement>(`[data-frame="${CSS.escape(id)}"] iframe`);
+    // Matched on the dataset rather than a selector built from the id: no escaping to get right (jsdom has no CSS.escape).
+    const iframeOf = (id: string): HTMLIFrameElement | null => {
+      for (const f of root.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");
+      return null;
+    };
     const refresh = (id: string) => {
       const b = bridges.current.get(id);
       if (!b) return;
@@ -272,10 +276,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     };
     let last: { frameId: string; i: number } | null = null;
     let lastMove: PointerEvent | null = null;
+    /** Whether ⌘ (Ctrl) is down: from the last pointer move, and from the key itself when it changes with the pointer still. */
+    let deep = false;
     const onMove = (e: PointerEvent) => {
       if (store.getState().interact) return;
       lastMove = e;
-      const hit = at(e, e.metaKey || e.ctrlKey, true);
+      deep = e.metaKey || e.ctrlKey;
+      const hit = at(e, deep, true);
       const cur = store.getState().hover;
       if (!hit) {
         last = null;
@@ -288,9 +295,17 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     };
     rehover.current = () => {
       if (!lastMove || store.getState().interact) return;
-      const hit = at(lastMove, lastMove.metaKey || lastMove.ctrlKey);
+      const hit = at(lastMove, deep);
       last = null;
       store.getState().setHover(hit);
+    };
+    // Pressing or releasing ⌘ (Ctrl) with the pointer still hit-tests again: the outline goes deep, or back out.
+    const onModifier = (e: KeyboardEvent) => {
+      if (e.key !== "Meta" && e.key !== "Control") return;
+      const now = e.metaKey || e.ctrlKey;
+      if (now === deep) return;
+      deep = now;
+      rehover.current();
     };
     const onLeave = () => {
       last = null;
@@ -314,10 +329,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);
     root.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onModifier);
+    window.addEventListener("keyup", onModifier);
     return () => {
       root.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerleave", onLeave);
       root.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onModifier);
+      window.removeEventListener("keyup", onModifier);
     };
   }, [view, store]);
 

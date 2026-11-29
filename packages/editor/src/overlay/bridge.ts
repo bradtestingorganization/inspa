@@ -28,7 +28,7 @@ export interface BridgeTarget {
 export type FrameMessage = OverlayToUiMessage | HotUpdateMessage;
 
 export interface Bridge {
-  /** Posts `msg` to the frame. False when the frame has no window yet. */
+  /** Posts `msg` to the frame. False when the frame has no window yet, or finding it throws. */
   post(msg: UiToOverlayMessage): boolean;
   /** Posts `msg` with a new `requestId` and resolves with the frame's answer of type `reply`, or null. */
   request<T extends FrameMessage["type"]>(
@@ -47,8 +47,17 @@ export function createBridge(host: BridgeHost, target: () => BridgeTarget | null
   const listeners = new Set<(msg: FrameMessage) => void>();
   const pending = new Map<string, { type: string; done: (m: FrameMessage | null) => void; timer: ReturnType<typeof setTimeout> }>();
 
+  /** The frame's window, or null when it has none yet or finding it throws (a frame being torn down, a test DOM). */
+  const frameWindow = (): BridgeTarget | null => {
+    try {
+      return target() ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   const onMessage = (e: MessageEvent) => {
-    const win = target();
+    const win = frameWindow();
     if (!win || e.source !== (win as unknown) || e.origin !== origin) return;
     const data = e.data as { type?: unknown } | null;
     if (!data || typeof data.type !== "string" || !data.type.startsWith("inspa:")) return;
@@ -69,7 +78,7 @@ export function createBridge(host: BridgeHost, target: () => BridgeTarget | null
   host.addEventListener("message", onMessage);
 
   const post = (msg: UiToOverlayMessage): boolean => {
-    const win = target();
+    const win = frameWindow();
     if (!win) return false;
     try {
       win.postMessage(msg, origin);

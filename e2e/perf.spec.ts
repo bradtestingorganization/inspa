@@ -35,6 +35,8 @@ interface Budget {
   slack?: number;
   /** false: reported in the table, doesn't fail the run (a known gap with a follow-up ticket). */
   enforce?: boolean;
+  /** Not ms: what the numbers count (`hoverFrames`: animation frames). */
+  unit?: string;
 }
 const config = JSON.parse(readFileSync(join(product, "e2e", "perf-budgets.json"), "utf8")) as {
   warmup: number;
@@ -236,6 +238,55 @@ const longTasksStop = (doc: Doc) =>
     delete w.__lt;
     return state.max;
   });
+/**
+ * `hoverFrames` (#416, SY-6 "hover outline follows the pointer: 1 frame"): in the app frame, count animation frames
+ * from each pointer event to the frame whose callback places the hover outline. The overlay places it in a rAF
+ * callback and makes its `inspa:hover` measure there right after (packages/overlay/src/client.ts, render), so a
+ * wrapper on `performance.measure` (which calls through: `hover` still reads its measures) marks the frame. The
+ * counting loop registers its next callback a frame ahead, so in every frame it runs before the overlay's: 1 is the
+ * first frame after the event, 2 one frame late. Undone by `hoverFramesStop`, so the steps after see a plain page.
+ */
+const hoverFramesStart = (frame: Frame) =>
+  frame.evaluate(() => {
+    const w = window as unknown as { __hf?: { on: boolean; lags: number[]; onMove: () => void } };
+    if (w.__hf) throw new Error("hoverFrames is already counting in this document");
+    const original = performance.measure;
+    const s = { n: 0, on: true, at: undefined as number | undefined, lags: [] as number[], onMove: () => {} };
+    const tick = () => {
+      s.n++;
+      if (s.on) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    s.onMove = () => {
+      if (s.at === undefined) s.at = s.n;
+    };
+    window.addEventListener("pointermove", s.onMove, { capture: true });
+    performance.measure = function (this: Performance, ...args: Parameters<Performance["measure"]>) {
+      const entry = original.apply(this, args);
+      if (args[0] === "inspa:hover" && s.at !== undefined) {
+        s.lags.push(s.n - s.at);
+        s.at = undefined;
+      }
+      return entry;
+    } as Performance["measure"];
+    w.__hf = s;
+  });
+/** How many lags `hoverFramesStart` has counted so far. */
+const hoverLags = (frame: Frame) => frame.evaluate(() => (window as unknown as { __hf?: { lags: number[] } }).__hf?.lags.length ?? 0);
+/** Stop counting, put `performance.measure` back and return every lag, in frames. */
+const hoverFramesStop = (frame: Frame) =>
+  frame.evaluate(() => {
+    const w = window as unknown as { __hf?: { on: boolean; lags: number[]; onMove: () => void } };
+    const s = w.__hf;
+    if (!s) return [];
+    s.on = false;
+    window.removeEventListener("pointermove", s.onMove, { capture: true });
+    // The wrapper is an own property of this document's `performance`: deleting it uncovers Performance.prototype's.
+    delete (performance as { measure?: unknown }).measure;
+    delete w.__hf;
+    return s.lags;
+  });
+
 /** `longTask`'s statistic: the longest of all its gestures' longest tasks (0 for none). */
 const longestOf = (values: number[]) => Math.max(0, ...values);
 /** Let the last task of a gesture end (and its long-task entry be made): the next frame, then 50 ms. */
@@ -307,7 +358,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   const metric = async (key: string, sample: () => Promise<number[]>, stat: (values: number[]) => number = p95) => {
     const b = config.budgets[key]!;
     results.push(
-      await measureMetric({ key, label: b.label, budget: b.p95, slack: b.slack, enforce: b.enforce }, async () => {
+      await measureMetric({ key, label: b.label, budget: b.p95, slack: b.slack, enforce: b.enforce, unit: b.unit }, async () => {
         const values = await sample();
         return { value: stat(values), samples: values.length };
       }),
@@ -326,8 +377,9 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   await test.step("hover highlight", async () => {
     const a = await centre(newInvoice);
     const b = await centre(exportBtn);
-    // Counted across rounds (#4): WARMUP + SAMPLES is odd, so a per-round `i` would start round 2 on the
-    // target round 1 ended on. That move goes nowhere, no hover is measured, and the poll times out.
+    // Counted across rounds (#4) and across `hover` and `hoverFrames`: WARMUP + SAMPLES is odd, so a per-round `i`
+    // would start round 2 on the target round 1 ended on. That move goes nowhere, no hover is measured, and the poll
+    // times out.
     let moves = 0;
     await metric("hover", async () => {
       await clear(frame);
@@ -338,6 +390,23 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
         await expect.poll(async () => (await durations(frame, "inspa:hover")).length, { timeout: 5_000 }).toBeGreaterThan(before);
       }
       return (await durations(frame, "inspa:hover")).slice(-SAMPLES);
+    });
+    // The same moves, counted in animation frames (#416, SY-6 "1 frame"). Not enforced until main's perf runs give
+    // it a baseline.
+    await metric("hoverFrames", async () => {
+      await hoverFramesStart(frame);
+      try {
+        for (let i = 0; i < WARMUP + SAMPLES; i++) {
+          const before = await hoverLags(frame);
+          const to = moves++ % 2 ? b : a;
+          await page.mouse.move(to.x, to.y);
+          await expect.poll(() => hoverLags(frame), { timeout: 5_000 }).toBeGreaterThan(before);
+        }
+      } catch (e) {
+        await hoverFramesStop(frame);
+        throw e;
+      }
+      return (await hoverFramesStop(frame)).slice(-SAMPLES);
     });
   });
 

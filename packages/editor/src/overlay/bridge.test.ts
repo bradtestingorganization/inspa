@@ -84,6 +84,23 @@ describe("createBridge", () => {
       vi.useRealTimers();
     }
   });
+
+  it("treats a frame lookup that throws as no frame: post is false, request resolves null, messages are dropped", async () => {
+    const { host, send } = fakeHost();
+    const bridge = createBridge(
+      host,
+      () => {
+        throw new TypeError("no frame here");
+      },
+      ORIGIN,
+    );
+    const seen = vi.fn();
+    bridge.onMessage(seen);
+    expect(bridge.post({ type: "inspa:get-boxes", version: 1, requestId: "r" })).toBe(false);
+    await expect(bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes")).resolves.toBeNull();
+    expect(() => send({ type: "inspa:ready", version: 1, url: "x" }, fakeFrame())).not.toThrow();
+    expect(seen).not.toHaveBeenCalled();
+  });
 });
 
 describe("frameOrigin", () => {
