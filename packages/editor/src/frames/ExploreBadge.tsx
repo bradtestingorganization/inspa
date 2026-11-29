@@ -14,8 +14,8 @@ import { useFrameFacts, type FrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
 
 export const EXPLORE_LABEL = "Explore";
-/** The tooltip: no code or git words, so it reads the same at every depth (SY-3, Decisions › "Files, not modes"). */
-export const EXPLORE_TITLE = "An explore draft: it stays out of your project until you make it real";
+/** The tooltip, in the master doc Terms words for an explore draft, with no code or git words (Decisions › "No git words"). */
+export const EXPLORE_TITLE = "An explore draft: free to throw away, and not sent to dev until you make it real";
 
 /** Whether a frame is an explore draft. A frame the host has said nothing about is not. */
 export const isExplore = (facts: Pick<FrameFacts, "kind"> | null): boolean => facts?.kind === "explore";
