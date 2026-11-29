@@ -93,6 +93,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     motion.stop();
     touched.current = true;
   }, [motion]);
+  /** A navigator zoom landed: ease back inside the soft bounds, as after a key zoom (SH-2). */
+  const settle = useCallback(() => motion.settle(), [motion]);
   const personFit = useCallback(() => {
     personInput();
     fit();
@@ -149,7 +151,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       </div>
       <OverlayLayer />
       <EmptyCanvas />
-      <Navigator onFit={personFit} onInput={personInput} canvas={root} />
+      <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />
     </div>
   );
 }
