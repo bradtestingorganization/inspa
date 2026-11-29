@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { dur, ease, flipTo, prefersReducedMotion, sampleSpring, spring, stagger } from "../motion.js";
+import { agent, dur, ease, flipTo, prefersReducedMotion, sampleSpring, spring, stagger } from "../motion.js";
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tokensCss = readFileSync(join(kit, "tokens.css"), "utf8");
@@ -62,6 +62,26 @@ describe("@inspa/kit/motion (#139)", () => {
       expect(css.has(name), `${name} in tokens.css`).toBe(true);
       expect(bezier(ease[key as keyof typeof ease]), `ease.${key} vs ${name}`).toEqual(bezier(css.get(name)!));
     }
+  });
+
+  it("carries the agent at work: aura 3.2 s, aura-out 320 ms, breathe 1.8 s, wind 2.4 s, and no comet (#570)", () => {
+    const decl = (name: string) => new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(motionCss)?.[1]?.trim();
+    expect(decl("--agent-aura")).toBe("3.2s");
+    expect(decl("--agent-aura-out")).toBe("var(--dur-4)");
+    expect(decl("--agent-breathe")).toBe("1.8s");
+    expect(decl("--agent-wind")).toBe("2.4s");
+    expect(agent).toEqual({ aura: 3200, auraOut: dur[4], breathe: 1800, wind: 2400 });
+    expect(Object.isFrozen(agent)).toBe(true);
+    expect(tokensCss).not.toMatch(/--[\w-]*comet/);
+    // The kit's animations spell the same values (canvas.css: the aura, its landing, the skeleton; shell.css: the mark).
+    const canvasCss = readFileSync(join(kit, "canvas.css"), "utf8");
+    const shellCss = readFileSync(join(kit, "shell.css"), "utf8");
+    const s = (n: number) => `${n / 1000}s`;
+    expect(canvasCss).toContain(`k-aura ${s(agent.aura)} ease-in-out infinite alternate`);
+    expect(canvasCss).toContain(`k-aura-out ${agent.auraOut}ms`);
+    expect(canvasCss).toContain(`k-breathe ${s(agent.breathe)} ease-in-out infinite alternate`);
+    expect(shellCss).toContain(`v-wind ${s(agent.wind)} ease-in-out infinite`);
+    expect(canvasCss).not.toMatch(/k-comet|k-shimmer/);
   });
 
   it("leaves no motion token of tokens.css out of the JS export", () => {
