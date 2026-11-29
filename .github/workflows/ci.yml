@@ -1,6 +1,6 @@
 # Checks every pull request and merge-queue entry on GitHub's hosted runners (free for public repositories).
-# Pushes to main run only e2e, in main-e2e.yml: the queue lands the exact commit its merge group tested here, so
-# main's `check` and `perf` verdicts are the merge group's (one run less per merge on a plan with ~20 parallel jobs).
+# Nothing here runs on pushes to main: main's full e2e runs on a schedule (main-e2e.yml), and the Tauri shell's cargo
+# check and tests run in desktop.yml, only on PRs that change apps/desktop (#322).
 name: ci
 
 on:
@@ -18,7 +18,7 @@ env:
 
 # A new push to a PR replaces that PR's running check. A merge group keys on its own ref (one per queue entry) and is
 # never cancelled, so queue entries never cancel each other or a PR's run. Merge groups run only the required checks,
-# `check` and `perf`: the PR already ran e2e and desktop.
+# `check` and `perf`: the PR already ran e2e (and desktop.yml when it touched the shell).
 concurrency:
   group: ci-${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.ref) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -84,7 +84,7 @@ jobs:
   # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a .github/
   # change, or a source no project maps runs the whole suite on all 4 shards; a small change runs its projects plus
   # the always-run loop on 1 shard (one more per 10 projects); a PR with no product file (only tools/, .claude/, a
-  # root *.md) runs none. Any failure while planning runs everything. main runs every spec on every push
+  # root *.md) runs none. Any failure while planning runs everything. main runs every spec every 2 hours
   # (main-e2e.yml). A shard the plan doesn't need skips its steps and succeeds in seconds, so the required checks
   # `e2e (1)` .. `e2e (4)` (tools/board.py REQUIRED_CHECKS) exist and pass on every PR.
   # No job runs before the shards, on purpose: while the ~20 parallel jobs are saturated, a job's queue wait (often
@@ -148,8 +148,8 @@ jobs:
       - if: steps.plan.outputs.run == 'true'
         run: npm ci --no-audit --no-fund
       # The check job's Turborepo cache, read only (never saved here), restored after `npm ci` because it empties
-      # node_modules: a hit restores what a build of the same inputs emitted, so what this PR didn't change builds
-      # in seconds (about 40 s for a cold build).
+      # node_modules: a hit restores what a build of the same inputs emitted. Today it rarely hits (no `check-*`
+      # entry is saved in main's scope, #322), so the build is usually cold, about 40-50 s.
       - if: steps.plan.outputs.run == 'true'
         uses: actions/cache/restore@v4
         with:
@@ -163,7 +163,8 @@ jobs:
             check-${{ runner.os }}-
       - if: steps.plan.outputs.run == 'true'
         run: npm run build
-      # The browser download is cached per Playwright version; --with-deps still installs the system packages.
+      # The browser download is cached per Playwright version; --with-deps still installs the system packages. The
+      # scheduled main-e2e run saves the same key in main's scope, so a PR's first run gets a hit too.
       - if: steps.plan.outputs.run == 'true'
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -218,27 +219,3 @@ jobs:
           name: perf-results
           path: test-results/
           retention-days: 7
-
-  # cargo check of the Tauri shell. Not in tools/board.py REQUIRED_CHECKS (it is skipped on merge groups), but
-  # board.py's verdict (#265) counts every check run on a PR's head, so a red or still-running `desktop` holds a PR's
-  # merge like any other job. It used to name `macos-14`, an image GitHub's hosted runners no longer start ("The
-  # configuration 'macos-14-arm64-us-default' is not supported"): the job was cancelled before its first step and
-  # turned every run cancelled. `macos-latest` follows GitHub's current image.
-  # Not run on merge groups: nothing requires it there, and a queue entry should not wait on a macOS runner.
-  desktop:
-    if: github.event_name != 'merge_group'
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
-      - name: cargo check
-        working-directory: apps/desktop/src-tauri
-        run: cargo check --locked
-      # The shell's unit tests (lifecycle, records and sweep, deep links, Check in Chrome, ...); some start node.
-      - name: cargo test
-        working-directory: apps/desktop/src-tauri
-        run: cargo test --locked
