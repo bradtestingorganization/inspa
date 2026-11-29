@@ -301,6 +301,11 @@ test("OV-5: with nothing else hovered, the lines run to the parent's edges in px
   await expect.poll(() => page.getByTestId("editor-measure-line").count()).toBeGreaterThan(0);
   const labels = await page.getByTestId("editor-measure-label").allTextContents();
   for (const t of labels) expect(t).toMatch(/^\d+(\.\d+)?( · space-[\w-]+)?$/);
+  // The pill sits on the spacing scale in its row: at least one inset is named with its token, from /api/tokens.
+  expect(
+    labels.some((t) => t.includes(" · space-")),
+    `labels: ${labels.join(", ")}`,
+  ).toBe(true);
   await page.screenshot({ path: test.info().outputPath("measure-insets.png") });
   await page.keyboard.up("Alt");
   await expect(page.getByTestId("editor-measure")).toHaveCount(0);
