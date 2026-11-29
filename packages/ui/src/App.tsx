@@ -13,17 +13,7 @@ import {
 } from "react";
 import type { HostedFrame } from "./Canvas.js";
 import type { AddFontRequest } from "./FontLibrary.js";
-import {
-  ApiError,
-  STALE_SOURCE,
-  createApi,
-  describeEvent,
-  type InspaApi,
-  parseDiffs,
-  parseFindings,
-  resolveAppUrl,
-  type EditRequest,
-} from "./api.js";
+import { ApiError, STALE_SOURCE, createApi, describeEvent, type InspaApi, parseDiffs, parseFindings, resolveAppUrl, type EditRequest } from "./api.js";
 import { EditResult } from "./EditResult.js";
 import { AgentFailureBanner, describeAgentFailure, failureReportOf, NO_CHANGE_FAILURE, streamErrorKind, useAgentFailure } from "./AgentFailure.js";
 import { useRevertElement } from "./RevertElement.js";
