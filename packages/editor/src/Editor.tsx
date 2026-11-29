@@ -16,6 +16,7 @@ import "@inspa/kit/islands.css";
 import "@inspa/kit/surfaces.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
+import { Composer } from "./composer/Composer.js";
 import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
@@ -85,6 +86,7 @@ export function Editor({
           <PeopleIsland />
           <Rail />
           <Inspector breakpoints={breakpoints} />
+          <Composer />
           <Popovers />
           <Sheets settingsSections={settingsSections} />
           <Surfaces />

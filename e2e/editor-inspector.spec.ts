@@ -109,8 +109,10 @@ test("IN-1: a click on an element opens the inspector at 296 px on the right; Es
 
   await clickPill(page, "s1", 0);
   await expect(region).toBeVisible();
-  // The empty canvas, below the frames.
-  await page.mouse.move(700, 880);
+  // The empty canvas, below the frames and left of the composer (CM-1 sits bottom centre).
+  const composer = await page.getByTestId("composer").boundingBox();
+  if (!composer) throw new Error("no composer");
+  await page.mouse.move(composer.x - 40, composer.y + composer.height / 2);
   await page.mouse.down();
   await page.mouse.up();
   await expect(inspector(page)).toBeHidden();

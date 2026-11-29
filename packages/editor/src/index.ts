@@ -96,6 +96,7 @@ export {
   type OpenResult,
 } from "./frames/checkInChrome.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
+export { Composer, registerCommand, type ComposerCommand, type ComposerCommands, type ComposerPrompt, type PromptTarget } from "./composer/Composer.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
 export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
 export { AppliesTo, type AppliesToProps } from "./inspector/AppliesTo.js";
