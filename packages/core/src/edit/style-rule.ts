@@ -120,7 +120,8 @@ function scriptKind(file: string): ts.ScriptKind {
 export function staticClasses(code: string, file: string, line: number, column: number): { tag: string; classes: string[] } {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
   const el = findJsxElement(sf, line, column);
-  if (!el) throw new StyleRuleError("not-found", `No JSX element starts at ${file}:${line}:${column}; the file may have changed. Reload the app and try again.`);
+  if (!el)
+    throw new StyleRuleError("not-found", `No JSX element starts at ${file}:${line}:${column}; the file may have changed. Reload the app and try again.`);
   const open = ts.isJsxElement(el) ? el.openingElement : el;
   const tag = open.tagName.getText(sf);
   let attr: ts.JsxAttribute | undefined;
@@ -136,9 +137,14 @@ export function staticClasses(code: string, file: string, line: number, column: 
   const isLit = (n: ts.Node): n is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
   let text: string | null = null;
   if (expr && isLit(expr)) text = expr.text;
-  else if (expr && ts.isCallExpression(expr) && CLASS_FNS.test(expr.expression.getText(sf))) text = expr.arguments.filter(isLit).map((l) => l.text).join(" ");
+  else if (expr && ts.isCallExpression(expr) && CLASS_FNS.test(expr.expression.getText(sf)))
+    text = expr.arguments
+      .filter(isLit)
+      .map((l) => l.text)
+      .join(" ");
   const classes = [...new Set((text ?? "").split(/\s+/).filter(Boolean))];
-  if (text === null || !classes.length) throw new StyleRuleError("no-class", `The className of <${tag}> isn't a plain string, so its rule can't be found for certain.`);
+  if (text === null || !classes.length)
+    throw new StyleRuleError("no-class", `The className of <${tag}> isn't a plain string, so its rule can't be found for certain.`);
   return { tag, classes };
 }
 
@@ -184,7 +190,11 @@ export function topLevelRules(css: string): TopRule[] {
     if (c === ";" && depth === 0) start = i + 1;
     else if (c === "{") {
       if (depth === 0) {
-        const selector = css.slice(start, i).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+        const selector = css
+          .slice(start, i)
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/\s+/g, " ")
+          .trim();
         cur = selector.startsWith("@") ? null : { selector, bodyStart: i + 1, close: -1, nested: false };
       } else if (depth === 1 && cur) cur.nested = true;
       depth++;
@@ -229,7 +239,11 @@ export function declarationsOf(body: string): Declaration[] {
       }
     }
     if (colon > declStart) {
-      const prop = body.slice(declStart, colon).replace(/\/\*[\s\S]*?\*\//g, "").trim().toLowerCase();
+      const prop = body
+        .slice(declStart, colon)
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .trim()
+        .toLowerCase();
       let s = colon + 1;
       let e = i;
       while (s < e && /\s/.test(body[s]!)) s++;
@@ -379,7 +393,8 @@ function validate(req: StyleRuleEditRequest): void {
   const props = new Set<string>();
   for (const c of req.changes) {
     if (!/^[a-z][a-z-]{1,40}$/.test(c.prop)) throw new StyleRuleError("invalid", `Not a property this edit writes: ${c.prop}`);
-    if (!c.value.trim() || c.value.length > 300 || /[;{}<>\n\r\\]|\/\*|!important/i.test(c.value)) throw new StyleRuleError("invalid", `Not a value this edit writes: ${c.value}`);
+    if (!c.value.trim() || c.value.length > 300 || /[;{}<>\n\r\\]|\/\*|!important/i.test(c.value))
+      throw new StyleRuleError("invalid", `Not a value this edit writes: ${c.value}`);
     if (!c.from.trim()) throw new StyleRuleError("invalid", "Each change needs `from`, the element's current computed value.");
     if (props.has(c.prop)) throw new StyleRuleError("invalid", `Two changes to ${c.prop}.`);
     props.add(c.prop);
@@ -486,7 +501,11 @@ export function mediaBlocks(css: string): MediaBlock[] {
     if (c === ";" && depth === 0) start = i + 1;
     else if (c === "{") {
       if (depth === 0) {
-        const prelude = css.slice(start, i).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+        const prelude = css
+          .slice(start, i)
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/\s+/g, " ")
+          .trim();
         const m = /^@media\s+(.+)$/i.exec(prelude);
         cur = m ? { raw: m[1]!, bodyStart: i + 1 } : null;
       }
@@ -626,7 +645,14 @@ function newScopedTarget(base: Target, scope: { media: string } | { prefix: stri
   if (block) {
     const body = base.css.slice(block.bodyStart, block.close);
     const at = block.bodyStart + body.replace(/\s*$/, "").length;
-    return { ...common, key: `new:${base.file}:${at}`, selector: sel, media: block.raw, insertAt: at, build: (d) => `\n${ind}${sel} {\n${decl(d, ind + ind)}\n${ind}}` };
+    return {
+      ...common,
+      key: `new:${base.file}:${at}`,
+      selector: sel,
+      media: block.raw,
+      insertAt: at,
+      build: (d) => `\n${ind}${sel} {\n${decl(d, ind + ind)}\n${ind}}`,
+    };
   }
   const media = scope.media.replace(/\s+/g, " ").trim();
   return {
@@ -666,7 +692,8 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     const names = namesFor(change.prop);
     const setters = candidates.flatMap((c) => c.decls.filter((d) => names.includes(d.prop)).map((d) => ({ c, d })));
     if (!setters.length) {
-      if (candidates.length > 1 || lists) throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
+      if (candidates.length > 1 || lists)
+        throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
       if (!INHERITED.has(change.prop) && !isInitial(change.prop, change.from)) {
         throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does, so the agent will make this change.`);
       }
@@ -674,7 +701,10 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     }
     const matching = setters.filter((s) => fits(change.prop, s.d.value, change.from));
     if (!matching.length) {
-      throw new StyleRuleError("mismatch", `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what its rule sets (${setters[0]!.d.value}); something else styles it.`);
+      throw new StyleRuleError(
+        "mismatch",
+        `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what its rule sets (${setters[0]!.d.value}); something else styles it.`,
+      );
     }
     // One declaration, in a rule that sets the property once (a repeated one is a fallback pair).
     if (matching.length > 1 || setters.filter((s) => s.c === matching[0]!.c).length > 1) {
@@ -687,9 +717,13 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
   const scopedDecl = (t: Target, change: StyleRuleChange, check: boolean): Declaration | null => {
     const set = t.decls.filter((d) => namesFor(change.prop).includes(d.prop));
     if (!set.length) return null;
-    if (set.length > 1) throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} in ${t.selector}, so which one to change isn't certain.`);
+    if (set.length > 1)
+      throw new StyleRuleError("ambiguous", `More than one declaration sets ${change.prop} in ${t.selector}, so which one to change isn't certain.`);
     if (check && !fits(change.prop, set[0]!.value, change.from)) {
-      throw new StyleRuleError("mismatch", `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what ${t.selector} sets (${set[0]!.value}); something else styles it.`);
+      throw new StyleRuleError(
+        "mismatch",
+        `The ${change.prop} of <${tag}> on the page (${change.from}) isn't what ${t.selector} sets (${set[0]!.value}); something else styles it.`,
+      );
     }
     return set[0]!;
   };
@@ -713,7 +747,8 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     if (media) {
       // Another size's rule (or, for both themes, a dark rule) that sets the property makes the outcome depend on the cascade.
       const condition = normalizeMedia(media);
-      const sets = (s: Sheet, r: TopRule) => classes.some((c) => r.selector === `.${c}`) && declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop));
+      const sets = (s: Sheet, r: TopRule) =>
+        classes.some((c) => r.selector === `.${c}`) && declarationsOf(s.text.slice(r.bodyStart, r.close)).some((d) => names.includes(d.prop));
       const rival = sheets.some((s) => mediaBlocks(s.text).some((b) => b.condition !== condition && b.rules.some((r) => sets(s, r))));
       if (rival || darkRules.some((t) => t.decls.some((d) => names.includes(d.prop)))) {
         throw new StyleRuleError("ambiguous", `Another rule for a size or theme of <${tag}> sets ${change.prop}, so the agent will make this change.`);
@@ -735,17 +770,26 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
       } else if (existing) {
         // Same specificity as the element's own rule (`@media … { .card }`): it only wins when it comes after it.
         if (!existing.selector.includes(" ") && (existing.file !== b.target.file || existing.rule!.bodyStart < b.target.rule!.close)) {
-          throw new StyleRuleError("ambiguous", `The ${scopeName} rule for <${tag}> comes before its own rule, so a change there wouldn't show; the agent will make this change.`);
+          throw new StyleRuleError(
+            "ambiguous",
+            `The ${scopeName} rule for <${tag}> comes before its own rule, so a change there wouldn't show; the agent will make this change.`,
+          );
         }
         target = existing;
         decl = null;
       } else if (scope === "dark") {
         const forms = darkConventions(sheets);
         if (!forms.size) {
-          throw new StyleRuleError("no-dark", `This project has no dark theme rule (.dark, [data-theme=dark] or @media (prefers-color-scheme: dark)), so there is nowhere to write a dark-only change.`);
+          throw new StyleRuleError(
+            "no-dark",
+            `This project has no dark theme rule (.dark, [data-theme=dark] or @media (prefers-color-scheme: dark)), so there is nowhere to write a dark-only change.`,
+          );
         }
         if (forms.size > 1) {
-          throw new StyleRuleError("ambiguous", `This project writes its dark theme more than one way (${[...forms.values()].join(", ")}), so the agent will make this change.`);
+          throw new StyleRuleError(
+            "ambiguous",
+            `This project writes its dark theme more than one way (${[...forms.values()].join(", ")}), so the agent will make this change.`,
+          );
         }
         const [kind, prefix] = [...forms][0]!;
         target = newScopedTarget(b.target, kind === "media" ? { media: DARK_MEDIA } : { prefix });
@@ -797,7 +841,10 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     if (css !== entry.before) writes.push({ file, abs: entry.abs, before: entry.before, after: css });
   }
   if (!writes.length) throw new StyleRuleError("unchanged", "Nothing to change.");
-  assertInDesignerScope(root, writes.map((w) => w.abs));
+  assertInDesignerScope(
+    root,
+    writes.map((w) => w.abs),
+  );
   for (const w of writes) await writeFileAtomic(w.abs, w.after, "utf8");
 
   const diffs: FileDiff[] = [];
@@ -831,7 +878,10 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
 /** The History / step line: `.card-title padding: var(--space-2) → var(--space-3) (Card.css)`. */
 export function styleRuleEditSummary(result: StyleRuleEditResult): string {
   return result.changes
-    .map((c) => `${c.media ? `@media ${c.media} ` : ""}${c.selector} ${c.prop}: ${c.before === null ? "" : `${c.before} → `}${c.after} (${path.posix.basename(c.file)})`)
+    .map(
+      (c) =>
+        `${c.media ? `@media ${c.media} ` : ""}${c.selector} ${c.prop}: ${c.before === null ? "" : `${c.before} → `}${c.after} (${path.posix.basename(c.file)})`,
+    )
     .join("; ");
 }
 

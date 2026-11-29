@@ -77,7 +77,11 @@ export const styleEditCommand = defineCommand({
      * `@media (prefers-color-scheme: dark)`), 422 `no-dark` when it has none; both themes also update a dark rule that sets
      * the property; light alone (or none) is the element's own rule.
      */
-    themes: z.array(z.enum(["light", "dark"])).min(1).max(2).optional(),
+    themes: z
+      .array(z.enum(["light", "dark"]))
+      .min(1)
+      .max(2)
+      .optional(),
     direct: DirectTextSchema.optional(),
     route: PageRouteSchema.optional(),
   }),
@@ -346,7 +350,11 @@ export const selectionColoursCommand = defineCommand({
   summary: "Swap a colour (a token or a raw value) for a token in the style rules that colour the selection, as one `inspector` step. 422 `not-found`.",
   request: z
     .object({
-      from: z.string().trim().max(80).pipe(z.union([TokenNameSchema, RawColourSchema])),
+      from: z
+        .string()
+        .trim()
+        .max(80)
+        .pipe(z.union([TokenNameSchema, RawColourSchema])),
       to: z.string().trim().pipe(TokenNameSchema),
       /** The rules the overlay found colouring the selection: file root-relative (or absolute inside the root). */
       rules: z

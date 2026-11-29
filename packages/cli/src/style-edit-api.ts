@@ -80,7 +80,12 @@ export function createStyleEditApi(opts: EditApiOptions) {
       } catch (e) {
         if (e instanceof StyleRuleError) {
           const status = e.reason === "invalid" ? 400 : 422;
-          return sendJson(res, status, { ok: false, error: e.message, reason: e.reason, ...(e.reason !== "unchanged" && e.reason !== "invalid" ? { agent: true } : {}) });
+          return sendJson(res, status, {
+            ok: false,
+            error: e.message,
+            reason: e.reason,
+            ...(e.reason !== "unchanged" && e.reason !== "invalid" ? { agent: true } : {}),
+          });
         }
         throw e;
       }
@@ -91,13 +96,27 @@ export function createStyleEditApi(opts: EditApiOptions) {
       let step: number | undefined;
       if (session) {
         try {
-          await checkpoint(session, { kind: "inspector", prompt, summary: message, src, ...(route ? { route } : {}), ...(direct ? { direct: true as const } : {}) });
+          await checkpoint(session, {
+            kind: "inspector",
+            prompt,
+            summary: message,
+            src,
+            ...(route ? { route } : {}),
+            ...(direct ? { direct: true as const } : {}),
+          });
           step = session.cur;
         } catch {
           /* the files are changed; it just isn't a step */
         }
       }
-      return sendJson(res, 200, { ok: true, files: result.files, diffs: result.diffs, changes: result.changes, message, ...(step !== undefined ? { step } : {}) });
+      return sendJson(res, 200, {
+        ok: true,
+        files: result.files,
+        diffs: result.diffs,
+        changes: result.changes,
+        message,
+        ...(step !== undefined ? { step } : {}),
+      });
     } finally {
       busy = false;
     }
