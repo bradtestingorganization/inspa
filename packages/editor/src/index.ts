@@ -42,6 +42,7 @@ export {
   type RunState,
 } from "./runs/store.js";
 export { parseApproval, type Approval } from "./runs/approval.js";
+export { fixPrompt } from "./runs/failure.js";
 export { readDepth, writeDepth } from "./depth.js";
 export {
   appStateLabel,
