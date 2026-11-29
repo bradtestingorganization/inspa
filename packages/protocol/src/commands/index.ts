@@ -12,6 +12,7 @@ import { compareMainCommands } from "./compare-main.js";
 import { componentsCommands } from "./components.js";
 import { directEditCommands } from "./direct-edits.js";
 import { eventsCommands } from "./events.js";
+import { framesCommands } from "./frames.js";
 import { inspectorWriteCommands } from "./inspector-writes.js";
 import { inspectorAssetCommands } from "./inspector-assets.js";
 import { intentionalCommands } from "./intentional.js";
@@ -55,6 +56,7 @@ export * from "./run-queue.js";
 export * from "./proposals.js";
 export * from "./scratch-images.js";
 export * from "./events.js";
+export * from "./frames.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -79,6 +81,7 @@ export const COMMANDS: readonly Command[] = [
   ...proposalsCommands,
   ...scratchImageCommands,
   ...eventsCommands,
+  ...framesCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

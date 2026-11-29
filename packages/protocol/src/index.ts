@@ -14,4 +14,5 @@ export * from "./run-events.js";
 export * from "./mcp/index.js";
 export * from "./fixtures.js";
 export * from "./events.js";
+export * from "./frame-snapshots.js";
 export * from "./source.js";

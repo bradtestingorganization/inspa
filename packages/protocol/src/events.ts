@@ -14,6 +14,8 @@
  * - `hmr.applied`: the app frames picked up a change (the dev server's hot update reached the page).
  * - `presence.join` / `presence.update` / `presence.leave`: who else is in the editor (the members of `GET
  *   /api/presence`, Inspa Cloud's room).
+ * - `frames.snapshot.updated`: a frame has a newer snapshot tile (its first, or a re-shot after a hot reload; SH-3,
+ *   `./frame-snapshots.ts`).
  *
  * ## The socket ({@link EventSocketFrameSchema}): the daemon sends, the editor only listens
  * Every event gets a `seq` (1, 2, 3, … for one daemon process, `boot`) and the time it was sent. The daemon keeps the
@@ -30,6 +32,7 @@
 import { z } from "zod";
 import { PresenceMemberSchema } from "./commands/presence.js";
 import { SessionStepSchema } from "./commands/session.js";
+import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
 export const EVENT_SOCKET_PATH = "/api/events";
@@ -110,6 +113,7 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   PresenceJoinEventSchema,
   PresenceUpdateEventSchema,
   PresenceLeaveEventSchema,
+  FrameSnapshotUpdatedEventSchema,
 ]);
 
 /** One event the daemon sends on the event socket. */
