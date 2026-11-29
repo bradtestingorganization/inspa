@@ -21,4 +21,5 @@ export * from "./events.js";
 export * from "./frame-snapshots.js";
 export * from "./source.js";
 export * from "./explore.js";
+export * from "./decisions.js";
 export * from "./frame-status.js";
