@@ -41,13 +41,19 @@ import {
   DraftShotQueue,
   DRAFTS_PATH,
   draftBy,
+  DraftTakeError,
+  draftTakes,
   formatDraftImportFinding,
   gitUserName,
   handEditedFiles,
   historyStep,
   isDraftName,
   isEditRunning,
+  isTakeLetter,
+  MAX_TAKES,
+  nextTakeLetters,
   OutOfScopeError,
+  pickTake,
   playwrightScreenshotter,
   prototypeHref,
   readBlankArrangement,
@@ -56,8 +62,10 @@ import {
   screenDraftSlugs,
   sketchDraft,
   SketchDraftError,
+  takeFile,
   writeBlankDraft,
   type BlankDraftStyling,
+  type DraftPickReasons,
   type DraftImportFinding,
   type DraftLayout,
   type DraftLayoutNode,
@@ -123,19 +131,27 @@ const PROTOTYPE_TAKE = DRAFT_FIRST_TAKE.replace(/\.tsx$/, "");
 const prototypeShots = new DraftShotQueue();
 
 /**
- * After a prototype's take is written or picked: shoot it to `inspa/drafts/<slug>/shots/A.png`
- * (#305) from its hidden route on the running app, `appUrl` + `/__inspa/proto/<slug>`, in the
+ * After a prototype's takes (`letters`, default A) are written or picked: shoot each to
+ * `inspa/drafts/<slug>/shots/<L>.png` (#305) from its hidden route on the running app, `appUrl` +
+ * `/__inspa/proto/<slug>` for A, `?take=<L>` for the others (#138), in the
  * background. Returns at once; without a screenshot browser the shot is skipped quietly and
  * stays stale. Returns the queue so a caller (or a test) can wait for it.
  */
-export function queuePrototypeShot(root: string, slug: string, appUrl: string, screenshot: Screenshotter = playwrightScreenshotter): DraftShotQueue {
+export function queuePrototypeShot(
+  root: string,
+  slug: string,
+  appUrl: string,
+  screenshot: Screenshotter = playwrightScreenshotter,
+  letters: readonly string[] = [PROTOTYPE_TAKE],
+): DraftShotQueue {
   if (!isPrototypeSlug(slug)) return prototypeShots;
   const base = appUrl.replace(/\/+$/, "");
   prototypeShots.enqueue({
     root,
     name: slug,
-    letters: [PROTOTYPE_TAKE],
-    takeUrl: (letter) => (letter === PROTOTYPE_TAKE ? `${base}${prototypeRoute(slug)}` : undefined),
+    letters,
+    // Each take from its own page: A at the plain route, B on at `?take=B` (#138).
+    takeUrl: (letter) => (isTakeLetter(letter) ? `${base}${prototypeTakeRoute(slug, letter)}` : undefined),
     screenshot,
   });
   return prototypeShots;
@@ -150,6 +166,8 @@ export interface PrototypeAsk {
   sketch?: string;
   /** Who asked; default `git config user.name` in `root`. */
   by?: string;
+  /** The takes this ask wrote (#138): `["A"]` by default, `["B", "C"]` for ×3 on a one-take draft. */
+  takes?: readonly string[];
 }
 
 /**
@@ -166,7 +184,7 @@ export function recordPrototypeAsk(root: string, slug: string, ask: PrototypeAsk
       prompt: ask.prompt,
       ...(by ? { by } : {}),
       ...(ask.sketch ? { references: [ask.sketch] } : {}),
-      takes: [{ letter: PROTOTYPE_TAKE }],
+      takes: (ask.takes?.length ? ask.takes : [PROTOTYPE_TAKE]).map((letter) => ({ letter })),
     });
   } catch (e) {
     console.warn(`inspa: could not write ${DRAFTS_PATH}/${slug}/intent.md: ${(e as Error).message}`);
@@ -192,7 +210,7 @@ export function afterPrototypeRun(
   // A finished or stopped run whose take was written keeps its ask (#564); a failed one too, so the draft says what was asked.
   if (ask && isPrototypeSlug(slug) && existsSync(path.join(root, DRAFTS_PATH, slug))) recordPrototypeAsk(root, slug, ask);
   if (status !== "done" || !shots?.url) return undefined;
-  return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter);
+  return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter, ask?.takes?.length ? ask.takes : [PROTOTYPE_TAKE]);
 }
 
 /**
@@ -242,6 +260,136 @@ export function draftImportWarning(root: string, draft: string): DraftImportWarn
 export function prototypeImportWarning(root: string, slug: string, status: string | undefined): DraftImportWarning | undefined {
   if (status !== "done" || !isPrototypeSlug(slug)) return undefined;
   return draftImportWarning(root, slug);
+}
+
+/**
+ * More takes (#138, master doc › Decisions › "Defaults": one result by default, ×3 a tap away). A new
+ * screen's ask writes one take, `A.tsx`. Asking for ×3 (or "more takes") on a screen draft writes the
+ * next letters beside it in the same folder, from the same ask: on a one-take draft `B.tsx` and
+ * `C.tsx`, so the draft then holds three takes; asked again, `D.tsx` and `E.tsx`. The letters come
+ * from core's one take model (`nextTakeLetters`), so a flow take's `D/` folder or a take still named
+ * in `intent.md` keeps its letter.
+ */
+export const MORE_TAKES = 2;
+
+/** Why a more-takes ask or a pick is refused: no such screen draft, no such take, A to Z all taken, or a bad request. */
+export interface TakeRefusal {
+  ok: false;
+  reason: "not-found" | "no-take" | "full" | "invalid-request";
+  error: string;
+}
+
+/** The plain sentence for a draft whose 26 take letters are all used: no path, no letter list. */
+export const TAKES_FULL_MESSAGE = `This screen already has ${MAX_TAKES} takes, A to Z, the most one draft holds. Pick one, or make a new screen for more.`;
+
+const notAScreen = (slug: unknown): TakeRefusal => ({ ok: false, reason: "not-found", error: `There is no screen called "${String(slug)}".` });
+
+/**
+ * The letters a more-takes ask on screen draft `slug` writes, in order (`["B", "C"]` on a one-take
+ * draft), or the refusal: a slug that is no screen draft (`not-found`), or fewer than `count` letters
+ * free (`full`, {@link TAKES_FULL_MESSAGE}). Reads only: a refused ask writes nothing.
+ */
+export function moreTakeLetters(root: string, slug: string, count: number = MORE_TAKES): string[] | TakeRefusal {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_TAKES) {
+    return { ok: false, reason: "invalid-request", error: `takes must be a whole number from 1 to ${MAX_TAKES}` };
+  }
+  if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
+  try {
+    return nextTakeLetters(root, slug, count);
+  } catch (e) {
+    if (e instanceof DraftTakeError && e.code === "full") return { ok: false, reason: "full", error: TAKES_FULL_MESSAGE };
+    throw e;
+  }
+}
+
+/** `inspa/drafts/<slug>/<letter>.tsx`, root-relative (take `A` is {@link prototypeFile}). Throws on a bad slug or letter. */
+export function prototypeTakeFile(slug: string, letter: string): string {
+  return takeFile(slug, letter);
+}
+
+/** The hidden page take `letter` is served at: A at the plain `/__inspa/proto/<slug>`, any other at `?take=<letter>`. */
+export function prototypeTakeRoute(slug: string, letter: string): string {
+  return letter === PROTOTYPE_TAKE ? prototypeRoute(slug) : `${prototypeRoute(slug)}?take=${encodeURIComponent(letter)}`;
+}
+
+/** The takes of screen draft `slug` (`["A", "B", "C"]`), core's one take model (`draftTakes`); empty for a bad slug. */
+export function prototypeTakes(root: string, slug: string): string[] {
+  return isPrototypeSlug(slug) ? draftTakes(root, slug) : [];
+}
+
+/**
+ * The agent's instructions for another take of the same ask (#138): take A's description and rules
+ * ({@link prototypePrompt}) for this take's own file, told to differ from the takes already there.
+ */
+export function prototypeTakePrompt(file: string, description: string, letter: string, others: readonly string[], sketch?: PrototypeSketch): string {
+  const beside = others.filter((l) => l !== letter);
+  return [
+    prototypePrompt(file, description, sketch),
+    ``,
+    `This is take ${letter} of this screen: another answer to the same ask${beside.length ? `, beside take${beside.length === 1 ? "" : "s"} ${beside.join(", ")} in the same folder` : ""}.`,
+    `- Make it a real alternative (a different layout or emphasis), not a copy. Don't change the other takes' files.`,
+  ].join("\n");
+}
+
+/** Where one `POST /api/prototypes` run writes: the draft, the take's letter and file, its page, and the takes already there. */
+export interface PrototypeTarget {
+  slug: string;
+  take: string;
+  file: string;
+  route: string;
+  /** The draft's takes before this one (empty for a new screen). */
+  others: string[];
+}
+
+/**
+ * Where a `POST /api/prototypes` run writes (#138). With no `moreOf`, a new screen: a free slug for
+ * `name` and its take A (one take by default). With `moreOf` (a screen draft's slug), one more take of
+ * that draft: the next free letter in its folder ({@link moreTakeLetters}), or the refusal. ×3 on a
+ * one-take draft is two of these runs (B, then C). Reads only.
+ */
+export function prototypeTarget(root: string, name: string, moreOf?: string): PrototypeTarget | TakeRefusal {
+  if (moreOf === undefined) {
+    const slug = freePrototypeSlug(root, name);
+    return { slug, take: PROTOTYPE_TAKE, file: prototypeFile(slug), route: prototypeRoute(slug), others: [] };
+  }
+  const letters = moreTakeLetters(root, moreOf, 1);
+  if (!Array.isArray(letters)) return letters;
+  const take = letters[0]!;
+  return { slug: moreOf, take, file: prototypeTakeFile(moreOf, take), route: prototypeTakeRoute(moreOf, take), others: draftTakes(root, moreOf) };
+}
+
+/** Why take `letter` of screen draft `slug` can't be picked (no such screen, a bad letter, no such take on disk), or undefined. Reads only. */
+export function pickTakeRefusal(root: string, slug: unknown, letter: unknown): TakeRefusal | undefined {
+  if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
+  if (!isTakeLetter(letter)) return { ok: false, reason: "invalid-request", error: "take must be one capital letter, A to Z" };
+  const dir = draftDir(root, slug);
+  if (!existsSync(path.join(dir, `${letter}.tsx`)) && !existsSync(path.join(dir, letter))) {
+    return { ok: false, reason: "no-take", error: `This screen has no take ${letter}.` };
+  }
+  return undefined;
+}
+
+/**
+ * Pick take `letter` of screen draft `slug` (#138): core's `pickTake`, so `intent.md` says
+ * `status: picked B`, the other takes are marked `rejected` (with `reasons.rejected` where given),
+ * and every take's file stays in the folder. Returns the root-relative files written and the takes,
+ * or the refusal (no such screen, no such take on disk) with nothing written.
+ */
+export function pickPrototypeTake(
+  root: string,
+  slug: string,
+  letter: string,
+  reasons: DraftPickReasons = {},
+): { ok: true; slug: string; take: string; takes: string[]; files: string[] } | TakeRefusal {
+  const refused = pickTakeRefusal(root, slug, letter);
+  if (refused) return refused;
+  try {
+    pickTake(root, slug, letter, reasons);
+  } catch (e) {
+    if (e instanceof DraftTakeError && e.code === "no-take") return { ok: false, reason: "no-take", error: `This screen has no take ${letter}.` };
+    throw e;
+  }
+  return { ok: true, slug, take: letter, takes: draftTakes(root, slug), files: [`${DRAFTS_PATH}/${slug}/intent.md`] };
 }
 
 /** A short name from the description: its first few words. */

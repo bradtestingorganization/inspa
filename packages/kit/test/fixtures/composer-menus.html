@@ -1,0 +1,139 @@
+<!doctype html>
+<!--
+  #607 polish fixture: the composer's four input menus (CM-3a to CM-3d), a picked skill chip and the dictating state
+  (E10 state 7), drawn with @inspa/kit only. Open it from the file system or any static server:
+    composer-menus.html                 Neutral light
+    composer-menus.html?theme=dark      Dark (.e-dark)
+    composer-menus.html?motion          the + menu opens and closes every second; the level meter moves
+  The script only toggles Base UI's [data-starting-style] / [data-ending-style] and writes --level: the kit has no JS.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Composer menus</title>
+<link rel="stylesheet" href="../../../../node_modules/@fontsource/instrument-sans/400.css">
+<link rel="stylesheet" href="../../../../node_modules/@fontsource/instrument-sans/500.css">
+<link rel="stylesheet" href="../../../../node_modules/@fontsource/instrument-sans/600.css">
+<link rel="stylesheet" href="../../../../node_modules/@fontsource/ibm-plex-mono/400.css">
+<link rel="stylesheet" href="../../../../node_modules/@fontsource/ibm-plex-mono/500.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../tokens-neutral.css">
+<link rel="stylesheet" href="../../islands.css">
+<link rel="stylesheet" href="../../menu.css">
+<link rel="stylesheet" href="../../runs.css">
+<link rel="stylesheet" href="../../composer.css">
+<style>
+  body { margin: 0; }
+  .stage { position: relative; width: 1440px; height: 900px; background: var(--canvas); font-family: var(--sans); color: var(--ink); }
+  .col { position: absolute; bottom: 340px; display: flex; flex-direction: column; gap: 8px; }
+  .lbl { position: absolute; top: 24px; font: 600 13px/1 var(--sans); color: var(--ink); }
+  .row2 { position: absolute; left: 24px; bottom: 24px; display: flex; gap: 24px; align-items: flex-end; }
+  .caret { display: inline-block; width: 1.5px; height: 16px; background: var(--ink); vertical-align: -3px; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <span class="lbl" style="left: 24px">a · + menu</span>
+  <span class="lbl" style="left: 376px">b · / commands and skills</span>
+  <span class="lbl" style="left: 728px">c · @ list</span>
+  <span class="lbl" style="left: 1080px">d · Permission mode</span>
+
+  <!-- a: + menu -->
+  <div class="col" style="left: 24px">
+    <div class="v-menu v-cmenu" role="menu" aria-label="Add to the prompt" id="plus">
+      <div class="v-li v-li--on" role="menuitem"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 7.5l-5.3 5.3a3.2 3.2 0 01-4.5-4.5l5.6-5.6a2.1 2.1 0 013 3l-5.5 5.5a1 1 0 01-1.5-1.5L10 4.6"/></svg>Attach file or image<span class="k2">⌘U</span></div>
+      <div class="v-li" role="menuitem"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h4l1.5 1.5h5.5v6.5h-11zM8 8.2v3M6.5 9.7h3"/></svg>Add context from the project<span class="k2">@</span></div>
+      <div class="v-li" role="menuitem"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3H4a1 1 0 00-1 1v9a1 1 0 001 1h8a1 1 0 001-1V4a1 1 0 00-1-1h-1.5M6 2h4v2.2H6zM5.5 8h5M5.5 10.5h3"/></svg>Paste a reference<span class="k2">⌘⇧V</span></div>
+      <div class="v-li" role="menuitem"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5V3h2.5M11.5 3H14v2.5M14 10.5V13h-2.5M4.5 13H2v-2.5M5.5 6.5h5v3h-5z"/></svg>Take a screenshot of the selection</div>
+      <div class="v-sep" role="separator"></div>
+      <span class="v-gh">MCP tools</span>
+      <div class="v-li" role="menuitem"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h4.5v4.5H3zM8.5 8.5H13V13H8.5zM7.5 5.2h3.3v3.3"/></svg>Figma · Invoices v3<span class="r">connected</span></div>
+      <div class="v-li" role="menuitem"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v3M10 2v3M4.5 5h7v3a3.5 3.5 0 01-7 0zM8 11.5V14"/></svg>Connect an MCP tool…</div>
+    </div>
+  </div>
+
+  <!-- b: / commands and skills -->
+  <div class="col" style="left: 376px">
+    <div class="v-menu v-cmenu" role="listbox" aria-label="Commands and skills">
+      <span class="v-gh">Commands</span>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-cmd">/go-to</span><span class="v-desc">a screen, layer or token</span><span class="k2">⌘P</span></div>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-cmd">/compare</span><span class="v-desc">this screen with main</span></div>
+      <span class="v-gh">Skills · this project</span>
+      <div class="v-li" role="option" aria-selected="true"><span class="v-cmd">/make-component</span><span class="v-desc">from the selection</span><span class="k2">⌥⌘K</span></div>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-cmd">/check-a11y</span><span class="v-desc">contrast, labels, focus</span></div>
+      <span class="v-gh">Team skills<span class="r" style="font-family: var(--mono)">inspa/extensions/</span></span>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-cmd">/house-voice</span><span class="v-desc">rewrite copy in our tone</span></div>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-cmd">/empty-states</span><span class="v-desc">empty, loading, error</span></div>
+    </div>
+  </div>
+
+  <!-- c: @ list -->
+  <div class="col" style="left: 728px">
+    <div class="v-menu v-cmenu" role="listbox" aria-label="Mentions">
+      <span class="v-gh"><span class="v-cfilter">@file:</span><span class="r">narrows to files</span></span>
+      <div class="v-li v-li--sel" role="option" aria-selected="true"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5.5L12 4.5V14H4zM9.5 2v2.5H12"/></svg><span class="v-cmd">InvoiceTable.tsx</span><span class="v-kind">file</span></div>
+      <span class="v-gh">Best matches</span>
+      <div class="v-li v-li--on" role="option" aria-selected="false"><span class="v-mi" style="border-radius: 3px; background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--line-strong)"></span><span class="v-cmd">danger-soft</span><span class="v-kind">token</span></div>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-glyph" aria-hidden="true">◇</span><span class="v-cmd">StatusPill</span><span class="v-kind">component</span></div>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-mi" style="border-radius: 2px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong)"></span>Invoices · Overdue<span class="v-kind">screen</span></div>
+      <div class="v-li" role="option" aria-selected="false"><span class="v-ring v-ring--q"></span>Codex<span class="v-kind">agent</span></div>
+      <div class="v-li" role="option" aria-selected="false"><svg class="v-mi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h4.5v4.5H3zM8.5 8.5H13V13H8.5zM7.5 5.2h3.3v3.3"/></svg>Figma › Invoices v3<span class="v-kind">MCP</span></div>
+    </div>
+  </div>
+
+  <!-- d: permission mode -->
+  <div class="col" style="left: 1080px">
+    <div class="v-menu v-cmenu" role="menu" aria-label="Permission mode">
+      <span class="v-gh">This prompt may<span class="r">⇧Tab cycles</span></span>
+      <div class="v-li v-two" role="menuitemradio" aria-checked="false"><span class="v-ot"><b>Ask before edits</b><span class="v-desc">Plans first; each edit waits for your OK.</span></span></div>
+      <div class="v-li v-li--on v-two" role="menuitemradio" aria-checked="true"><span class="v-ot"><b>Visual only</b><span class="v-desc">Default. Visual edits land; a step that changes behaviour waits.</span></span><svg class="v-ck" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></div>
+      <div class="v-li v-two v-two--auto" role="menuitemradio" aria-checked="false"><span class="v-ot"><b>Auto</b><span class="v-desc">Lands every step without stopping. Asks once; this prompt only.</span></span></div>
+      <div class="v-sep" role="separator"></div>
+      <span class="v-mnote">In every mode a behaviour change is flagged on its step and in hand-off (CM-9).</span>
+    </div>
+  </div>
+
+  <!-- the composers the menus open from -->
+  <div class="v-cbox v-cbox--mini" style="position: absolute; left: 24px; bottom: 256px" role="group" aria-label="Composer"><div class="v-ctext"><span class="ph">Describe a change, or type / for commands</span></div><div class="v-cctl"><button class="v-cib v-cib--on" type="button" aria-label="Add files, context or tools" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="v-cib" type="button" aria-label="Dictate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.8a4.8 4.8 0 009.6 0M8 12.6v1.8"/></svg></button><button class="v-mod" type="button">Visual only ▾</button><span class="v-csp"></span><button class="v-send" type="button" aria-label="Send">↑</button></div></div>
+  <div class="v-cbox v-cbox--mini" style="position: absolute; left: 376px; bottom: 256px" role="group" aria-label="Composer"><div class="v-ctext">/<span class="caret"></span></div><div class="v-cctl"><button class="v-cib" type="button" aria-label="Add files, context or tools"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="v-cib" type="button" aria-label="Dictate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.8a4.8 4.8 0 009.6 0M8 12.6v1.8"/></svg></button><button class="v-mod" type="button">Visual only ▾</button><span class="v-csp"></span><button class="v-send" type="button" aria-label="Send">↑</button></div></div>
+  <div class="v-cbox v-cbox--mini" style="position: absolute; left: 728px; bottom: 256px" role="group" aria-label="Composer"><div class="v-ctext">Use @file:<span class="caret"></span></div><div class="v-cctl"><button class="v-cib" type="button" aria-label="Add files, context or tools"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="v-cib" type="button" aria-label="Dictate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.8a4.8 4.8 0 009.6 0M8 12.6v1.8"/></svg></button><button class="v-mod" type="button">Visual only ▾</button><span class="v-csp"></span><button class="v-send" type="button" aria-label="Send">↑</button></div></div>
+  <div class="v-cbox v-cbox--mini" style="position: absolute; left: 1080px; bottom: 256px" role="group" aria-label="Composer"><div class="v-ctext"><span class="ph">Describe a change, or type / for commands</span></div><div class="v-cctl"><button class="v-cib" type="button" aria-label="Add files, context or tools"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="v-cib" type="button" aria-label="Dictate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.8a4.8 4.8 0 009.6 0M8 12.6v1.8"/></svg></button><button class="v-mod v-mod--open" type="button" aria-expanded="true">Visual only ▾</button><span class="v-csp"></span><button class="v-send" type="button" aria-label="Send">↑</button></div></div>
+
+  <div class="row2">
+    <!-- a picked skill: the rest of the line is its input -->
+    <div class="v-cbox" style="width: 620px" role="group" aria-label="Composer with a skill">
+      <div class="v-ctext"><span class="v-skill">/make-component</span>from the selected invoice row, with a compact variant<span class="caret"></span></div>
+      <div class="v-cctl"><button class="v-cib" type="button" aria-label="Add files, context or tools"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="v-cib" type="button" aria-label="Dictate"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.8a4.8 4.8 0 009.6 0M8 12.6v1.8"/></svg></button><button class="v-mod" type="button">Visual only ▾</button><button class="v-mod v-mod--agent" type="button"><b>Claude Code</b>▾</button><span class="v-csp"></span><span class="v-mention">@InvoiceTable.tsx</span><button class="v-send" type="button" aria-label="Send">↑</button></div>
+    </div>
+    <!-- state 7: dictating mid-sentence -->
+    <div class="v-cbox" style="width: 720px" role="group" aria-label="Composer, dictating">
+      <div class="v-ctext"><span class="v-chip2 v-chip2--sel">◇ InvoiceTable</span>Make the overdue rows <span class="v-heard">impossible to miss</span><span class="caret"></span></div>
+      <div class="v-cctl"><button class="v-cib" type="button" aria-label="Add files, context or tools"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button><button class="v-cib v-cib--live" type="button" aria-label="Stop dictating"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.8a4.8 4.8 0 009.6 0M8 12.6v1.8"/></svg></button><button class="v-mod" type="button">Visual only ▾</button><button class="v-mod v-mod--agent" type="button"><b>Claude Code</b>▾</button><button class="v-mod" type="button" aria-pressed="false">×3</button><span class="v-level" id="level" style="--level: 0.8" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="v-chint">Listening · Esc drops it</span><span class="v-csp"></span><button class="v-send" type="button" aria-label="Send">↑</button></div>
+    </div>
+  </div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const stage = document.getElementById("stage");
+  stage.classList.add(q.get("theme") === "dark" ? "e-dark" : "e-neutral");
+  if (q.has("motion")) {
+    const plus = document.getElementById("plus");
+    const level = document.getElementById("level");
+    let open = true;
+    setInterval(() => {
+      // Base UI's lifecycle: mount with the start pose, drop it next frame; on close set the end pose.
+      if (open) plus.setAttribute("data-ending-style", "");
+      else {
+        plus.removeAttribute("data-ending-style");
+        plus.setAttribute("data-starting-style", "");
+        requestAnimationFrame(() => requestAnimationFrame(() => plus.removeAttribute("data-starting-style")));
+      }
+      open = !open;
+    }, 1000);
+    setInterval(() => level.style.setProperty("--level", (0.2 + Math.random() * 0.8).toFixed(2)), 120);
+  }
+</script>
+</body>
+</html>

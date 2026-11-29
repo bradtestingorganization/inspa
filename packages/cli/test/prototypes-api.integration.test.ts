@@ -3,7 +3,7 @@
  * server with a design session, on a temp git copy of examples/ledgerly, with the fake agent.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,8 +59,7 @@ afterEach(async () => {
 });
 
 const headers = () => ({ "content-type": "application/json", origin: new URL(server!.url).origin });
-const post = (path: string, body: unknown = {}) =>
-  fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
+const post = (path: string, body: unknown = {}) => fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
 const get = (path: string) => fetch(new URL(path, server!.url), { headers: headers() });
 
 describe("prototype screens API (#436)", () => {
@@ -143,7 +142,77 @@ describe("prototype screens API (#436)", () => {
     expect(((await res.json()) as { prototype: { slug: string } }).prototype.slug).toBe("invoice-list-2");
     expect(existsSync(join(dir, "inspa/drafts/invoice-list/A.tsx"))).toBe(false);
     // Nor is a proposal's folder listed as a screen.
-    expect(((await (await get("/api/prototypes")).json()) as { prototypes: Array<{ slug: string }> }).prototypes.map((p) => p.slug)).toEqual(["invoice-list-2"]);
+    expect(((await (await get("/api/prototypes")).json()) as { prototypes: Array<{ slug: string }> }).prototypes.map((p) => p.slug)).toEqual([
+      "invoice-list-2",
+    ]);
+  });
+});
+
+describe("more takes (#138)", () => {
+  it("one ask writes only A.tsx; x3 (two more-takes runs) writes B.tsx and C.tsx in the same folder from the same ask", async () => {
+    const res = await post("/api/prototypes", { prompt: "Welcome screen for new users", name: "Welcome" });
+    expect(res.status).toBe(200);
+    const folder = () =>
+      readdirSync(join(dir, "inspa/drafts/welcome"))
+        .filter((f) => f.endsWith(".tsx"))
+        .sort();
+    expect(folder()).toEqual(["A.tsx"]);
+    for (const letter of ["B", "C"]) {
+      const r = await post("/api/prototypes", { prompt: "Welcome screen for new users", name: "Welcome", slug: "welcome" });
+      const body = (await r.json()) as Record<string, unknown>;
+      expect(r.status, JSON.stringify(body)).toBe(200);
+      expect(body.prototype).toEqual({ slug: "welcome", file: `inspa/drafts/welcome/${letter}.tsx`, route: `/__inspa/proto/welcome?take=${letter}` });
+      expect(body.files).toEqual([`inspa/drafts/welcome/${letter}.tsx`]);
+      expect(read(`inspa/drafts/welcome/${letter}.tsx`)).toContain('data-inspa-edit="a"'); // the fake agent built it
+    }
+    expect(folder()).toEqual(["A.tsx", "B.tsx", "C.tsx"]);
+    expect(tasks).toHaveLength(3);
+    expect(tasks[1]!.prompt).toContain("Welcome screen for new users");
+    expect(tasks[1]!.prompt).toContain("inspa/drafts/welcome/B.tsx");
+    expect(tasks[1]!.prompt).toContain("This is take B of this screen");
+    expect(tasks[2]!.prompt).toContain("beside takes A, B in the same folder");
+    // Still one screen on the canvas list: the takes are one draft, not three screens.
+    expect(((await (await get("/api/prototypes")).json()) as { prototypes: Array<{ slug: string }> }).prototypes.map((p) => p.slug)).toEqual(["welcome"]);
+  });
+
+  it("refuses more takes of a screen that isn't there, and past Z, before any run", async () => {
+    const missing = await post("/api/prototypes", { prompt: "x", slug: "nope" });
+    expect(missing.status).toBe(422);
+    expect(await missing.json()).toMatchObject({ ok: false, reason: "not-found" });
+    mkdirSync(join(dir, "inspa/drafts/full"), { recursive: true });
+    for (const l of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") writeFileSync(join(dir, `inspa/drafts/full/${l}.tsx`), "export default () => null;\n");
+    const full = await post("/api/prototypes", { prompt: "x", slug: "full" });
+    expect(full.status).toBe(422);
+    expect(await full.json()).toMatchObject({ ok: false, reason: "full", error: expect.stringMatching(/A to Z/) });
+    expect((await post("/api/prototypes", { prompt: "x", slug: 3 })).status).toBe(400);
+    expect(tasks).toHaveLength(0);
+  });
+});
+
+describe("picking a take (#138)", () => {
+  it("POST /api/prototypes/pick writes status: picked B as one step, keeps every take, and refuses a missing take", async () => {
+    const res0 = await post("/api/prototypes", { prompt: "Welcome", name: "Welcome" });
+    expect(res0.status).toBe(200);
+    // Takes B and C beside A (what a x3 ask writes; the agent run for them is the engine's POST).
+    for (const l of ["B", "C"]) writeFileSync(join(dir, `inspa/drafts/welcome/${l}.tsx`), `export default function Take${l}() { return <main>${l}</main>; }\n`);
+    const res = await post("/api/prototypes/pick", { slug: "welcome", take: "B", rejected: { C: "weak on phone" } });
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body).toMatchObject({ ok: true, slug: "welcome", take: "B", takes: ["A", "B", "C"], files: ["inspa/drafts/welcome/intent.md"] });
+    expect(typeof body.step).toBe("number");
+    const text = read("inspa/drafts/welcome/intent.md");
+    expect(text).toMatch(/status: picked B/);
+    expect(text).toMatch(/^A\b.*# rejected$/m);
+    expect(text).toMatch(/^C\b.*# rejected: "?weak on phone"?$/m);
+    for (const l of ["A", "B", "C"]) expect(existsSync(join(dir, `inspa/drafts/welcome/${l}.tsx`))).toBe(true);
+
+    const missing = await post("/api/prototypes/pick", { slug: "welcome", take: "D" });
+    expect(missing.status).toBe(422);
+    expect(await missing.json()).toMatchObject({ ok: false, reason: "no-take" });
+    expect((await post("/api/prototypes/pick", { slug: "welcome", take: "b" })).status).toBe(400);
+    expect((await post("/api/prototypes/pick", { slug: "nope", take: "A" })).status).toBe(422);
+    expect((await get("/api/prototypes/pick")).status).toBe(405);
+    expect(read("inspa/drafts/welcome/intent.md")).toBe(text);
   });
 });
 
@@ -156,7 +225,11 @@ describe("Build from a sketch (change list H3)", () => {
   ];
 
   it("keeps the sketch with the job, gives it to the agent as an image with layout instructions, and shows it on the thread", async () => {
-    const res = await post("/api/prototypes", { prompt: "Invoices: a new screen", name: "Invoices", sketch: { mediaType: "image/png", data: PNG, name: "invoices.png", blocks } });
+    const res = await post("/api/prototypes", {
+      prompt: "Invoices: a new screen",
+      name: "Invoices",
+      sketch: { mediaType: "image/png", data: PNG, name: "invoices.png", blocks },
+    });
     const body = (await res.json()) as { ok: boolean; files: string[]; thread: string };
     expect(res.status, JSON.stringify(body)).toBe(200);
     // Kept, git-ignored, beside the job; not a changed file of the edit.
@@ -173,7 +246,9 @@ describe("Build from a sketch (change list H3)", () => {
     expect(prompt).toContain('1. "header": left 3%, top 5%, 92% wide, 13% tall');
     expect(prompt).toContain('2. "table of invoices": left 33%, top 39%, 50% wide, 39% tall');
     // The thread entry carries the image, served for the UI's thumbnail.
-    const thread = (await (await get("/api/session/thread")).json()) as { entries: Array<{ id: string; prompt: string; images?: Array<{ ref: string; url?: string }> }> };
+    const thread = (await (await get("/api/session/thread")).json()) as {
+      entries: Array<{ id: string; prompt: string; images?: Array<{ ref: string; url?: string }> }>;
+    };
     const entry = thread.entries.find((e) => e.id === body.thread)!;
     expect(entry.prompt).toBe("New screen: Invoices: a new screen");
     expect(entry.images).toHaveLength(1);
