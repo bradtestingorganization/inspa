@@ -23,6 +23,8 @@ inspa/
     <name>/              one draft: real code
       A.tsx  B.tsx ...   the takes; import the app's own tokens and components
       intent.md          how it came to be (below)
+      arrangement.json   a blank draft's free arrangement, readable JSON; its A.tsx is derived from it (below)
+      A.module.css       a blank draft's layout styles (A.css without CSS Modules); none with Tailwind
       shots/             a screenshot per take, for reviewers and agents
 ```
 
@@ -204,6 +206,14 @@ From the master doc's PANEL-Actions board (P0-7, gate test 5: six library compon
 - A space with no token to snap to is left out of the tree and listed in `offToken` (`{ path, property, px }`, `path` being child indexes from the root). It is empty whenever the project has any spacing scale. Spaces of 0.5px or less are no gap at all.
 - `align` is the cross-axis edge the children share (start, then centre, then end; start otherwise). `justify` is always `start`: the gaps carry the spacing.
 - Deterministic: the same placements, in any order, give the same tree.
+
+Part 2 (#222) writes the tree as the draft's code (`packages/core/src/draft-blank.ts`, public from `@inspa/core`):
+
+- `createBlankDraft(root, name)`: a new draft folder with `A.tsx` rendering an empty layout, an empty `arrangement.json`, and `intent.md` (`status: sketch`, `## Asked` "blank canvas"). Refuses a bad name and a folder that already has files.
+- `writeBlankDraft(root, name, placements)`: stores the placements as `arrangement.json` (`{ "placements": [...] }`, the `DraftPlacement`s as given) and rewrites `A.tsx` from them through `inferDraftLayout` and `blankDraftSource`. Everything is worked out first, so a component whose module can't be found writes nothing; then the stylesheet, `A.tsx` and `arrangement.json` are each written atomically. `readBlankArrangement(root, name)` reads the arrangement back, so a later edit re-derives the code from it.
+- `blankDraftSource(root, tree, { name?, styling? })` → `{ styling, code, cssFile?, css? }`: one default-exported component (`welcome` → `WelcomeDraft`), one import line per module sorted by path, each component imported from its real module relative to the draft file: the nearest components `index.*` that exports it, else its own file. `importPath` is resolved as the app would (a tsconfig alias, a path from the root); a package is kept as written. Props become JSX attributes (`children` text goes between the tags). Two components with one name get `Card as Card2`.
+- Styling (`blankDraftStyling(root)`): `tailwind` when the project uses Tailwind (`flex flex-col gap-6 p-6 items-start`, `grid grid-cols-3 gap-4`; the layout snaps to the Tailwind spacing scale, so every space is a class); else `css-modules` (Vite, Next.js, Create React App, or a `*.module.css` in the project) with a co-located `A.module.css`; else plain `A.css` with `inspa-draft-<name>__*` classes. Stylesheets use `var(--space-*)` only. No inline styles, no px, no colours.
+- The result passes `checkDraftImports` with no findings and the design check (`checkDiff`) with 0 off-token values (`draft-blank.test.ts`, a Tailwind and a CSS-variables fixture).
 
 ## The ladder
 
