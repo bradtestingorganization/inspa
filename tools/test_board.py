@@ -608,6 +608,8 @@ class FakeRepo:
             return {"workflow_runs": self.main_e2e}
         if method == "GET" and path.endswith("/commits/main"):
             return {"sha": self.main}
+        if method == "GET" and path.endswith("/pulls?state=open&per_page=100"):
+            return [{**fake_pr(), "head": {"sha": self.head, "ref": "agent/40-x"}}]  # only this PR: no batch-mates
         m = re.search(r"/commits/(\w+)/check-runs", path)
         if method == "GET" and m:
             return {"check_runs": self.runs[m.group(1)]}
@@ -952,8 +954,12 @@ class MergeCheckWorkflow(unittest.TestCase):
     def test_its_run_name_is_what_board_looks_for(self):
         mine = self.read("merge-check.yml")
         name = re.search(r'^run-name: "(.+)"$', mine, re.M).group(1)
+        # #655: a batch adds " batch <numbers>" (check_title with a batch); a run of one PR adds nothing.
+        BATCH = "${{ inputs.batch_prs != '' && format(' batch {0}', inputs.batch_prs) || '' }}"
+        self.assertEqual(board.check_title(41, "h1", "b1", [(41, "h1"), (42, "h2")]),
+                         board.check_title(41, "h1", "b1") + " batch 41,42")
         self.assertEqual(name.replace("${{ inputs.pr }}", "40").replace("${{ inputs.head }}", "h1")
-                         .replace("${{ inputs.base }}", "b1"), board.check_title(40, "h1", "b1"))
+                         .replace("${{ inputs.base }}", "b1"), board.check_title(40, "h1", "b1") + BATCH)
         self.assertIn("workflow_dispatch:", mine)
         self.assertNotIn("actions/cache@", mine)  # restore only: a PR's code never saves a cache main restores
 
@@ -968,6 +974,319 @@ class MergeCheckWorkflow(unittest.TestCase):
         mine = self.read("merge-check.yml")
         self.assertIn('[ "$GITHUB_REF" = refs/heads/main ]', mine)
         self.assertIn('git merge-base --is-ancestor "$BASE_SHA" origin/main', mine)
+
+    def merge_step(self):
+        """merge-check.yml's merge step's shell, as written."""
+        mine = self.read("merge-check.yml")
+        block = re.search(r"- name: merge the PR's head onto main\n\s+run: \|\n(.*?)\n\s+- run:", mine, re.S).group(1)
+        return "\n".join(line[10:] for line in block.splitlines())
+
+    def run_merge_step(self, heads):
+        """Run the merge step in a scratch repo: main has a.txt; each of `heads` ({pr: text for a.txt or b<pr>.txt})
+        is a branch off main. Returns (exit code, stderr, the files at HEAD)."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull}
+
+            def git(*args):
+                return subprocess.run(["git", "-C", d, *args], capture_output=True, text=True, env=env,
+                                      check=True).stdout.strip()
+            git("init", "-q", "-b", "main")
+            pathlib.Path(d, "a.txt").write_text("main\n")
+            git("add", "."), git("commit", "-qm", "main")
+            base = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", base)
+            pairs = []
+            for n, (name, text) in heads.items():
+                git("checkout", "-qb", f"pr{n}", base)
+                pathlib.Path(d, name).write_text(text)
+                git("add", "."), git("commit", "-qm", f"pr {n}")
+                pairs.append(f"{n}:{git('rev-parse', 'HEAD')}")
+            git("checkout", "-q", "--detach", base)
+            r = subprocess.run(["bash", "-e", "-c", self.merge_step()], cwd=d, capture_output=True, text=True,
+                               env={**env, "BASE_SHA": base, "PAIRS": " ".join(pairs)})
+            files = sorted(p.name for p in pathlib.Path(d).iterdir() if p.name != ".git")
+            return r.returncode, r.stderr, files
+
+    def test_a_batch_merges_every_head_in_order_onto_base(self):
+        code, err, files = self.run_merge_step({41: ("b41.txt", "x\n"), 42: ("b42.txt", "y\n"), 43: ("b43.txt", "z\n")})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(files, ["a.txt", "b41.txt", "b42.txt", "b43.txt"])
+
+    def test_a_conflict_in_a_batch_names_the_pr_that_conflicted(self):
+        code, err, _ = self.run_merge_step({41: ("a.txt", "pr41\n"), 42: ("a.txt", "pr42\n"), 43: ("b43.txt", "z\n")})
+        self.assertEqual(code, 1)
+        self.assertIn("#42 conflicts with main at", err)
+        self.assertIn("plus #41", err)
+        self.assertEqual(board.CONFLICT_LINE.findall(err), ["42"])  # what pr-merge reads from the failed job's log
+
+    def test_one_pr_is_a_batch_of_one(self):
+        code, err, files = self.run_merge_step({40: ("b40.txt", "x\n")})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(files, ["a.txt", "b40.txt"])
+
+
+class BatchRepo:
+    """#655: several open PRs (41, 42, 43; tickets 141..143) and main as a list of commits. Each PR was green in a
+    merge-check of its own on main00; then main01 landed, overlapping all three, so each waits on a check again."""
+
+    def __init__(self, test, members=(41, 42, 43), log="noise\n"):
+        self.test, self.log = test, log
+        self.main_hist = [("main00", []), ("main01", ["packages/core/src/agent/leases.ts"])]
+        self.prs = {n: {"head": f"head{n}", "files": [f"packages/core/src/edit/f{n}.ts"], "merged": None}
+                    for n in members}
+        self.comments = {n: [] for n in members}
+        self.notes, self.merged, self.dispatches = [], [], []
+        self.checks = []
+        for n in members:  # each PR's own earlier run: green on main00
+            self.comments[n].append((f"<!-- merge-check head=head{n} base=main00 -->\nRunning...", stamp(40)))
+            self.checks.append(self.run(board.check_title(n, f"head{n}", "main00"), "completed", "success"))
+
+    def run(self, title, status="queued", conclusion=None):
+        k = 500 + len(self.checks)
+        return {"id": k, "name": "merge-check", "status": status, "conclusion": conclusion, "head_branch": "main",
+                "html_url": f"https://example.test/run/{k}", "display_title": title}
+
+    def tip(self):
+        return self.main_hist[-1][0]
+
+    def compare(self, frm):
+        shas = [s for s, _ in self.main_hist]
+        i = shas.index(frm) if frm in shas else 0  # a PR head: based on main00
+        after = self.main_hist[i + 1:]
+        return {"ahead_by": len(after), "files": [{"filename": f} for _, fs in after for f in fs],
+                "commits": [{"sha": s} for s, _ in after]}
+
+    def pull(self, n):
+        p = self.prs[n]
+        out = {**fake_pr(n), "body": f"Ticket #{n + 100}", "head": {"sha": p["head"], "ref": f"agent/{n}-x"}}
+        if p["merged"]:
+            out.update(state="closed", merged_at=stamp(), merge_commit_sha=p["merged"])
+        return out
+
+    def gh(self, method, path, body=None, ok404=False):
+        if method == "GET" and path.endswith("/pulls?state=open&per_page=100"):
+            return [self.pull(n) for n in sorted(self.prs, reverse=True) if not self.prs[n]["merged"]]
+        m = re.search(r"/pulls/(\d+)$", path)
+        if method == "GET" and m:
+            return self.pull(int(m.group(1)))
+        if method == "GET" and "/rules/branches/" in path:
+            return []
+        if method == "GET" and path.endswith("/actions/variables/INSPA_MERGE_OVERLAP"):
+            return None
+        if method == "GET" and "/actions/workflows/main-e2e.yml/runs" in path:
+            return {"workflow_runs": [main_e2e_run("success", "main99")]}
+        if method == "GET" and path.endswith("/commits/main"):
+            return {"sha": self.tip()}
+        if method == "GET" and re.search(r"/commits/(\w+)/check-runs", path):
+            return {"check_runs": all_green_runs()}
+        m = re.search(r"/commits/(\w+)$", path)
+        if method == "GET" and m:
+            return {"files": [{"filename": f} for f in dict(self.main_hist)[m.group(1)]]}
+        m = re.search(r"/compare/(\w+)\.\.\.main", path)
+        if method == "GET" and m:
+            return self.compare(m.group(1))
+        m = re.search(r"/pulls/(\d+)/files\?", path)
+        if method == "GET" and m:
+            return [{"filename": f} for f in self.prs[int(m.group(1))]["files"]] if path.endswith("page=1") else []
+        if method == "POST" and path.endswith("/actions/workflows/merge-check.yml/dispatches"):
+            self.test.assertEqual(body["ref"], "main")
+            i = body["inputs"]
+            self.dispatches.append(dict(i))
+            batch = [(int(x.split(":")[0]), x.split(":")[1]) for x in i["batch"].split()] if i.get("batch") else None
+            self.checks.append(self.run(board.check_title(int(i["pr"]), i["head"], i["base"], batch)))
+            return None
+        if method == "GET" and "/actions/workflows/merge-check.yml/runs?event=workflow_dispatch" in path:
+            return {"workflow_runs": list(reversed(self.checks))}
+        m = re.search(r"/pulls/(\d+)/merge$", path)
+        if method == "PUT" and m:
+            n = int(m.group(1))
+            self.test.assertEqual(body["sha"], self.prs[n]["head"])  # pinned to the head the batch checked
+            sha = f"merge{n}"
+            self.prs[n]["merged"] = sha
+            self.main_hist.append((sha, self.prs[n]["files"]))
+            self.merged.append(n)
+            return {"sha": sha, "merged": True}
+        if method == "GET" and re.search(r"actions/runs/(\d+)/jobs", path):
+            return {"jobs": [{"id": 70, "name": "merge-check", "conclusion": "failure"}]}
+        if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
+            return None
+        m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
+        if method == "GET" and m:
+            return [{"body": b, "created_at": at} for b, at in self.comments.get(int(m.group(1)), [])]
+        raise AssertionError(f"unexpected gh {method} {path}")
+
+    def comment(self, n, text):
+        self.notes.append((n, text))
+        if n in self.comments:
+            self.comments[n].append((text, stamp()))
+
+    def finish(self, conclusion):
+        self.checks[-1].update(status="completed", conclusion=conclusion)
+
+    def pr_merge(self, n):
+        out = io.StringIO()
+        environ = {k: v for k, v in os.environ.items() if k != board.OVERLAP_SWITCH}
+        environ.update({"INSPA_REPO": "o/r"})
+        with mock.patch.dict(os.environ, environ, clear=True), mock.patch.object(board, "gh", self.gh), \
+                mock.patch.object(board, "workspace_graph", lambda root=None: GRAPH), \
+                mock.patch.object(board, "job_log", lambda job_id: self.log), \
+                mock.patch.object(board, "comment", self.comment), \
+                mock.patch.object(board.time, "sleep", lambda s: None), contextlib.redirect_stdout(out):
+            board.cmd_pr_merge(argparse.Namespace(number=n, minutes=30))
+        return out.getvalue()
+
+
+class PrMergeBatch(unittest.TestCase):
+    """#655: green PRs that wait on a check at the same time share one merge-check run, merge together when it is
+    green, and go back to their own checks when it is red."""
+
+    BATCH = {"pr": "41", "head": "head41", "base": "main01", "batch": "41:head41 42:head42 43:head43",
+             "batch_prs": "41,42,43"}
+
+    def batched(self, r):
+        out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [self.BATCH])
+        self.assertIn("PENDING: check runs on main main01 plus #41, #42, #43 in one batch", out)
+        for n in (41, 42, 43):
+            self.assertIn("<!-- merge-check head=head%d base=main01 batch=41:head41,42:head42,43:head43 -->" % n,
+                          r.comments[n][-1][0])
+        return out
+
+    def test_three_green_prs_make_one_batch_dispatch_and_the_others_join_it(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        self.assertIn("in a batch with #41, #43", r.comments[42][-1][0])
+        for n in (42, 43, 41):
+            out = r.pr_merge(n)
+            self.assertIn("PENDING: check on main main01 plus head", out)
+        self.assertEqual(len(r.dispatches), 1)  # one run for three PRs, however often pr-merge is called
+        self.assertEqual(r.merged, [])
+
+    def test_a_pr_with_no_check_of_its_own_yet_or_not_behind_is_not_a_mate(self):
+        r = BatchRepo(self)
+        r.comments[43] = []  # never through pr-merge's check path: its own pr-merge judges it first
+        r.comments[42][0] = ("<!-- merge-check head=head42 base=main01 -->\nRunning...", stamp(5))
+        r.checks.append(r.run(board.check_title(42, "head42", "main01")))  # already on the current main
+        out = r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        self.assertIn("PENDING: check runs on main main01 plus head41 (merge-check.yml)", out)
+
+    def test_a_green_batch_merges_all_three_in_order_with_no_second_dispatch(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        r.finish("success")
+        out = r.pr_merge(42)  # any member's pr-merge merges the whole batch, in order
+        self.assertEqual(r.merged, [41, 42, 43])
+        self.assertEqual(len(r.dispatches), 1)
+        for n in (41, 42, 43):
+            self.assertIn(f"MERGED #{n}", out)
+            path = [t for m, t in r.notes if m == n and "<!-- merge-path -->" in t]
+            others = ", ".join(f"#{o}" for o in (41, 42, 43) if o != n)
+            self.assertIn(f"Checked in batch with {others}", path[0])
+            self.assertIn("https://example.test/run/503", path[0])
+            self.assertIn((n + 100, f"PR #{n} merged."), r.notes)
+        self.assertIn("is closed", r.pr_merge(41))
+
+    def test_a_member_merged_by_its_own_pr_merge_first_counts_as_checked_for_the_rest(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        r.finish("success")
+        r.prs = {n: p for n, p in r.prs.items()}
+        out = r.pr_merge(41)
+        self.assertEqual(r.merged, [41, 42, 43])
+        self.assertNotIn("BATCH_STOPPED", out)
+
+    def test_something_else_overlapping_landing_meanwhile_stops_the_batch_there(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        r.finish("success")
+        r.prs[41]["merged"] = "merge41"  # 41 merged, then another PR touched what 42 and 43 touch
+        r.main_hist += [("merge41", r.prs[41]["files"]), ("other1", ["packages/core/src/edit/f42.ts"])]
+        with mock.patch.object(board, "MAX_CHECKS", 3):  # budget left: 42 and 43 are checked again, in one batch
+            out = r.pr_merge(42)
+        self.assertIn("BATCH_STOPPED: main moved 1 other commit since the batch's main, overlapping #42", out)
+        self.assertEqual(r.merged, [])
+        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "other1",
+                                            "batch": "42:head42 43:head43", "batch_prs": "42,43"})
+
+    def test_a_stopped_batch_with_the_budget_used_merges_on_todays_rule_and_says_so(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        r.finish("success")
+        r.prs[41]["merged"] = "merge41"
+        r.main_hist += [("merge41", r.prs[41]["files"]), ("other1", ["packages/core/src/edit/f42.ts"])]
+        out = r.pr_merge(42)
+        self.assertIn("BATCH_STOPPED", out)
+        self.assertIn("check budget used", out)
+        self.assertIn("besides its batch", [t for n, t in r.notes if n == 42 and "<!-- merge-path -->" in t][0])
+
+    def test_something_else_not_overlapping_landing_meanwhile_still_merges(self):
+        r = BatchRepo(self)
+        self.batched(r)
+        r.finish("success")
+        r.main_hist.append(("other1", ["packages/kit/src/button.css"]))
+        r.pr_merge(43)
+        self.assertEqual(r.merged, [41, 42, 43])
+
+    def test_a_red_batch_sends_back_only_the_pr_it_shows_and_the_others_go_back_to_their_own_check(self):
+        r = BatchRepo(self, log="noise\n#42 conflicts with main at main01 plus #41: merge origin/main into the branch\n")
+        self.batched(r)
+        r.finish("failure")
+        out = r.pr_merge(41)
+        self.assertIn("BATCH_RED: the batch with #42, #43 was red (#42 conflicted)", out)
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41", "base": "main01"})  # by itself, no batch
+        out = r.pr_merge(42)
+        self.assertIn("SENT_BACK: #42 conflicts in the batch with #41, #43", out)
+        sent = [t for n, t in r.notes if "<!-- sent-back -->" in t]
+        self.assertEqual(len(sent), 1)
+        self.assertIn("<!-- conflict -->", sent[0])  # a conflict never counts toward needs-human
+        self.assertTrue(any(n == 142 and "sent back" in t for n, t in r.notes))
+        out = r.pr_merge(43)
+        self.assertIn("BATCH_RED", out)
+        self.assertEqual(r.dispatches[-1], {"pr": "43", "head": "head43", "base": "main01"})
+        self.assertEqual(len(r.dispatches), 3)
+        self.assertEqual(r.merged, [])
+        self.assertFalse(any(n in (41, 43, 141, 143) and "<!-- sent-back -->" in t for n, t in r.notes))
+
+    def test_a_red_batch_that_shows_no_one_sends_back_no_one(self):
+        r = BatchRepo(self, log="noise\nFAIL packages/core/test/x.test.ts\n")
+        self.batched(r)
+        r.finish("failure")
+        for n in (41, 42, 43):
+            out = r.pr_merge(n)
+            self.assertIn("the log does not show which PR broke it", out)
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+        self.assertEqual([d.get("batch") for d in r.dispatches[1:]], [None, None, None])  # each alone now
+        # Each one's own run then decides: 42's is red, and that red is its own, so only 42 is sent back.
+        runs = {d["pr"]: c for d, c in zip(r.dispatches[1:], r.checks[-3:])}
+        runs["41"].update(status="completed", conclusion="success")
+        runs["42"].update(status="completed", conclusion="failure")
+        runs["43"].update(status="completed", conclusion="success")
+        r.pr_merge(42)
+        self.assertEqual(sum("<!-- sent-back -->" in t for _, t in r.notes), 1)
+        r.pr_merge(41)
+        r.pr_merge(43)
+        self.assertEqual(r.merged, [41, 43])
+
+    def test_after_a_red_batch_a_pr_never_merges_on_the_budget_without_a_run_of_its_own(self):
+        r = BatchRepo(self)
+        self.batched(r)  # the batch is each member's second run: MAX_CHECKS used
+        r.finish("failure")
+        out = r.pr_merge(41)
+        self.assertNotIn("budget used", out)
+        self.assertEqual(r.dispatches[-1], {"pr": "41", "head": "head41", "base": "main01"})
+        r.finish("success")
+        r.main_hist.append(("other1", ["packages/core/src/edit/f41.ts"]))
+        out = r.pr_merge(41)
+        self.assertIn("check budget used", out)  # now its own runs are spent, and today's rule applies
+        self.assertEqual(r.merged, [41])
+
+    def test_a_batch_has_at_most_max_batch_members(self):
+        r = BatchRepo(self, members=tuple(range(41, 41 + board.MAX_BATCH + 2)))
+        r.pr_merge(41)
+        self.assertEqual(r.dispatches[0]["batch_prs"], ",".join(str(n) for n in range(41, 41 + board.MAX_BATCH)))
 
 
 class CiLog(unittest.TestCase):
