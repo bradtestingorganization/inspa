@@ -315,6 +315,33 @@ export function prototypeTakePrompt(file: string, description: string, letter: s
   ].join("\n");
 }
 
+/** Where one `POST /api/prototypes` run writes: the draft, the take's letter and file, its page, and the takes already there. */
+export interface PrototypeTarget {
+  slug: string;
+  take: string;
+  file: string;
+  route: string;
+  /** The draft's takes before this one (empty for a new screen). */
+  others: string[];
+}
+
+/**
+ * Where a `POST /api/prototypes` run writes (#138). With no `moreOf`, a new screen: a free slug for
+ * `name` and its take A (one take by default). With `moreOf` (a screen draft's slug), one more take of
+ * that draft: the next free letter in its folder ({@link moreTakeLetters}), or the refusal. ×3 on a
+ * one-take draft is two of these runs (B, then C). Reads only.
+ */
+export function prototypeTarget(root: string, name: string, moreOf?: string): PrototypeTarget | TakeRefusal {
+  if (moreOf === undefined) {
+    const slug = freePrototypeSlug(root, name);
+    return { slug, take: PROTOTYPE_TAKE, file: prototypeFile(slug), route: prototypeRoute(slug), others: [] };
+  }
+  const letters = moreTakeLetters(root, moreOf, 1);
+  if (!Array.isArray(letters)) return letters;
+  const take = letters[0]!;
+  return { slug: moreOf, take, file: prototypeTakeFile(moreOf, take), route: prototypeTakeRoute(moreOf, take), others: draftTakes(root, moreOf) };
+}
+
 /** Why take `letter` of screen draft `slug` can't be picked (no such screen, a bad letter, no such take on disk), or undefined. Reads only. */
 export function pickTakeRefusal(root: string, slug: unknown, letter: unknown): TakeRefusal | undefined {
   if (!isPrototypeSlug(slug) || !screenDraftSlugs(root).includes(slug)) return notAScreen(slug);
