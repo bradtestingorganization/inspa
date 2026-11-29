@@ -91,7 +91,14 @@ interface Held {
 }
 
 /** A mark as protocol `DrawnMarkSchema` parses it (`n` optional). */
-type ProtocolMark = Omit<DrawnMark, "n"> & { n?: number | undefined; text?: string | undefined; src?: string | undefined; component?: string | undefined; tag?: string | undefined; rect?: DrawnMark["rect"] | undefined };
+type ProtocolMark = Omit<DrawnMark, "n"> & {
+  n?: number | undefined;
+  text?: string | undefined;
+  src?: string | undefined;
+  component?: string | undefined;
+  tag?: string | undefined;
+  rect?: DrawnMark["rect"] | undefined;
+};
 
 interface Planned {
   target: string;
@@ -143,7 +150,14 @@ export class GuestHost {
     const author = runAuthor(admitted.author, this.opts.defaultAgent);
     const held: Held = {
       envelope: env,
-      record: { id: randomUUID(), waitingFor: "host", author, prompt: input.data.prompt, targets: plan.map((p) => p.target), requestedAt: new Date().toISOString() },
+      record: {
+        id: randomUUID(),
+        waitingFor: "host",
+        author,
+        prompt: input.data.prompt,
+        targets: plan.map((p) => p.target),
+        requestedAt: new Date().toISOString(),
+      },
       plan,
       ...(input.data.budget ? { budget: input.data.budget } : {}),
       ...(input.data.marks ? { marks: input.data.marks.map((m, i) => drawnMark(m, i)) } : {}),

@@ -99,8 +99,30 @@ describe("GuestHost (#198)", () => {
 
   it("keeps the guest's marks on the run, numbered in the order sent", () => {
     const env = run("src/Card.tsx:3");
-    const got = host().receive({ ...env, command: { ...env.command, input: { ...env.command.input, marks: [{ kind: "note", text: "bigger" }, { kind: "box", n: 7 }] } } });
-    expect(got).toMatchObject({ ok: true, runs: [{ marks: [{ n: 1, kind: "note", text: "bigger" }, { n: 7, kind: "box" }] }] });
+    const got = host().receive({
+      ...env,
+      command: {
+        ...env.command,
+        input: {
+          ...env.command.input,
+          marks: [
+            { kind: "note", text: "bigger" },
+            { kind: "box", n: 7 },
+          ],
+        },
+      },
+    });
+    expect(got).toMatchObject({
+      ok: true,
+      runs: [
+        {
+          marks: [
+            { n: 1, kind: "note", text: "bigger" },
+            { n: 7, kind: "box" },
+          ],
+        },
+      ],
+    });
   });
 
   it("refuses a guest's run on a locked element, naming the lock, and starts nothing", () => {
@@ -160,7 +182,9 @@ describe("GuestHost (#198)", () => {
     controls = { ...controls, guests: { allowRuns: false, approveEachRun: false } };
     expect(h.receive(run("src/Card.tsx:3"))).toMatchObject({ ok: false, code: "runs-off" });
     controls = { ...controls, guests: { allowRuns: true, approveEachRun: false } };
-    expect(h.receive({ from: { person: "Guest Gina", role: "editor" }, command: { name: "edit.text", input: { src: "src/Card.tsx:3", text: "x" } } })).toMatchObject({
+    expect(
+      h.receive({ from: { person: "Guest Gina", role: "editor" }, command: { name: "edit.text", input: { src: "src/Card.tsx:3", text: "x" } } }),
+    ).toMatchObject({
       ok: false,
       code: "unknown-command",
     });
@@ -170,12 +194,20 @@ describe("GuestHost (#198)", () => {
   it("refuses a malformed envelope, a bad run input, a target outside the project and an input too deep to check, without throwing", () => {
     const h = host();
     expect(h.receive(null)).toMatchObject({ ok: false, code: "bad-envelope" });
-    expect(h.receive({ from: { person: "a\nb", role: "editor" }, command: { name: "runs.enqueue", input: {} } })).toMatchObject({ ok: false, code: "bad-envelope" });
-    expect(h.receive({ from: { person: "Gina", role: "editor" }, command: { name: "runs.enqueue", input: { prompt: "p" } } })).toMatchObject({ ok: false, code: "bad-envelope" });
+    expect(h.receive({ from: { person: "a\nb", role: "editor" }, command: { name: "runs.enqueue", input: {} } })).toMatchObject({
+      ok: false,
+      code: "bad-envelope",
+    });
+    expect(h.receive({ from: { person: "Gina", role: "editor" }, command: { name: "runs.enqueue", input: { prompt: "p" } } })).toMatchObject({
+      ok: false,
+      code: "bad-envelope",
+    });
     expect(h.receive(run("../outside.tsx:3"))).toMatchObject({ ok: false, code: "bad-location" });
     let deep: unknown = "src/Card.tsx:3";
     for (let i = 0; i < 20; i++) deep = { x: deep };
-    expect(h.receive({ from: { person: "Gina", role: "editor" }, command: { name: "runs.enqueue", input: { prompt: "p", targets: ["src/Card.tsx:3"], deep } } })).toMatchObject({
+    expect(
+      h.receive({ from: { person: "Gina", role: "editor" }, command: { name: "runs.enqueue", input: { prompt: "p", targets: ["src/Card.tsx:3"], deep } } }),
+    ).toMatchObject({
       ok: false,
       code: "bad-envelope",
     });
