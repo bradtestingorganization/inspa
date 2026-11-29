@@ -21,6 +21,7 @@
  *     </div>
  *     --k-t (0 to 1) is the playhead; the editor sets it each frame from the runtime and on scrub. [data-playing]
  *     while it plays. [data-reduced] under reduced motion: the editor shows a still frame and the note; play stays.
+ *     The bar hugs its content (the track is 120 px); the editor places it under the element with left and top.
  *     Every stroke is one device pixel (--k-px) at any zoom. The bar takes the pointer; nothing on it animates.
  *
  *   Motion marker: the glyph that says an element is motion, not an image (one 1.5 stroke set)
@@ -54,8 +55,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  width: max-content;
   height: 32px;
-  min-width: 220px;
   padding: 0 8px 0 4px;
   border-radius: var(--r-3);
   background: var(--float);
@@ -91,6 +92,7 @@
 .k-mtrack {
   position: relative;
   flex: 1 1 auto;
+  width: 120px;
   min-width: 72px;
   height: 20px;
   margin: 0 4px;

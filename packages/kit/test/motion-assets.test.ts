@@ -31,7 +31,23 @@ describe("@inspa/kit/motion-assets.css (#726)", () => {
   });
 
   it("documents and draws every part of the markup contract", () => {
-    for (const cls of ["k-motion", "k-mbtn", "k-mloop", "k-mtrack", "k-mfill", "k-mhead", "k-mtime", "k-minputs", "k-minput", "k-mnote", "k-mmark", "v-kind--motion", "v-sec--motion", "v-curve", "v-curve-sw"]) {
+    for (const cls of [
+      "k-motion",
+      "k-mbtn",
+      "k-mloop",
+      "k-mtrack",
+      "k-mfill",
+      "k-mhead",
+      "k-mtime",
+      "k-minputs",
+      "k-minput",
+      "k-mnote",
+      "k-mmark",
+      "v-kind--motion",
+      "v-sec--motion",
+      "v-curve",
+      "v-curve-sw",
+    ]) {
       expect(raw.slice(0, raw.indexOf("*/")), `${cls} in the header`).toMatch(new RegExp(`class="[^"]*\\b${cls}\\b`));
       expect(css, `${cls} has a rule`).toMatch(new RegExp(`\\.${cls}[\\s.:,>{\\[]`));
     }
