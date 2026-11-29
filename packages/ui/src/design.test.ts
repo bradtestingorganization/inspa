@@ -3,6 +3,7 @@ import {
   addReorderPreview,
   addStyle,
   addStylePreview,
+  designHeadline,
   designPrompt,
   designSelection,
   listMovePrompt,
@@ -19,6 +20,51 @@ const button = { src: "src/components/Button.tsx:9:10", usage: "src/billing/Invo
 function style(changes: StylePreviewMessage["changes"], t = button): StylePreviewMessage {
   return { type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes };
 }
+
+describe("designHeadline (#187)", () => {
+  const h1 = { src: "src/App.tsx:6:3", component: "", tag: "h1" };
+  const space3 = { prop: "padding", value: "var(--space-3)", token: "--space-3" };
+
+  it("reads one change as a short line with no file", () => {
+    const g = addStyle([], button, [space3]);
+    expect(designHeadline(designPrompt(g))).toEqual({ text: "Padding to space-3 on Button" });
+  });
+
+  it("names the props of several changes, and how many other elements", () => {
+    let g = addStyle([], button, [space3, { prop: "color", value: "#123456" }]);
+    expect(designHeadline(designPrompt(g))?.text).toBe("Padding and color on Button");
+    g = addStyle(g, h1, [{ prop: "width", value: "181px", offSystem: true }]);
+    expect(designHeadline(designPrompt(g))?.text).toBe("Padding, color and width on Button and 1 more");
+    g = addStyle(g, h1, [{ prop: "margin", value: "0" }]);
+    expect(designHeadline(designPrompt(g))?.text).toBe("Padding, color and 2 more on Button and 1 more");
+  });
+
+  it("keeps a state, skips the state's rule line, and reads the component scope and a move", () => {
+    const hover = addStyle([], button, [{ prop: "color", value: "var(--x)", state: "hover" }]);
+    const text = designPrompt(hover, { rules: { [hover[0]!.key]: { hover: [{ selector: ".btn:hover", file: "src/Button.css" }] } } });
+    expect(text).toContain("- :hover rule: .btn:hover in src/Button.css");
+    expect(designHeadline(text)?.text).toBe("Hover color to x on Button");
+    const g = addStyle([], button, [space3]);
+    expect(designHeadline(designPrompt(g, { component: { key: g[0]!.key, uses: 3 } }))?.text).toBe("Padding to space-3 on Button");
+    const moved = addReorderPreview([], {
+      type: "inspa:reorder-preview",
+      version: PROTOCOL_VERSION,
+      ...button,
+      beforeSrc: "src/billing/InvoicesPage.tsx:31:13",
+      siblingComponent: "Button",
+    });
+    expect(designHeadline(designPrompt(moved))?.text).toBe("Moved Button");
+  });
+
+  it("keeps the prompt's own first line as the lead, and is null for any other prompt", () => {
+    const g = addStyle([], button, [space3]);
+    expect(designHeadline(designPrompt(g, { lead: "Paste style from Card onto Button." }))).toEqual({
+      lead: "Paste style from Card onto Button.",
+      text: "Padding to space-3 on Button",
+    });
+    expect(designHeadline("Make the header calmer")).toBeNull();
+  });
+});
 
 describe("pending design changes (#190)", () => {
   it("collects changes per element; a later value for the same prop replaces the earlier one", () => {

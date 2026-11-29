@@ -45,7 +45,7 @@ describe("GET/PUT /api/rules and /api/controls", () => {
   it("reads empty rules and default controls, then saves both", async () => {
     expect(JSON.parse((await send("GET", "/api/rules", json())).body)).toMatchObject({ file: ".inspa/rules.md", text: "" });
     const approval = { maxFiles: 5, newDependencies: true, lockedElements: true };
-    expect(JSON.parse((await send("GET", "/api/controls", json())).body)).toEqual({ scope: "component", locks: [], askFirst: false, visualOnly: true, approval });
+    expect(JSON.parse((await send("GET", "/api/controls", json())).body)).toEqual({ scope: "component", locks: [], askFirst: false, visualOnly: true, approval, guests: { allowRuns: true, approveEachRun: true } });
 
     const put = await send("PUT", "/api/rules", json(), JSON.stringify({ text: "- Use tokens.\n- Allow `2px`" }));
     expect(put.status).toBe(200);
@@ -53,7 +53,7 @@ describe("GET/PUT /api/rules and /api/controls", () => {
     expect(readFileSync(join(dir, ".inspa", "rules.md"), "utf8")).toBe("- Use tokens.\n- Allow `2px`\n");
 
     const c = await send("PUT", "/api/controls", json(), JSON.stringify({ scope: "element", lock: "src/App.tsx:7:7", askFirst: true }));
-    expect(JSON.parse(c.body)).toEqual({ scope: "element", locks: ["src/App.tsx:7"], askFirst: true, visualOnly: true, approval });
+    expect(JSON.parse(c.body)).toEqual({ scope: "element", locks: ["src/App.tsx:7"], askFirst: true, visualOnly: true, approval, guests: { allowRuns: true, approveEachRun: true } });
     // #239: Visual only is on by default and can be turned off.
     expect(JSON.parse((await send("PUT", "/api/controls", json(), JSON.stringify({ visualOnly: false }))).body)).toMatchObject({ visualOnly: false });
     expect(JSON.parse((await send("GET", "/api/controls", json())).body).locks).toEqual(["src/App.tsx:7"]);
@@ -73,6 +73,7 @@ describe("GET/PUT /api/rules and /api/controls", () => {
       askFirst: true,
       visualOnly: true,
       approval: { maxFiles: 5, newDependencies: true, lockedElements: true },
+      guests: { allowRuns: true, approveEachRun: true },
     });
   });
 

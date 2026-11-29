@@ -36,11 +36,12 @@ import { DESIGN_DIR, DRAFTS_PATH, isDraftName, proposalDraftFiles, proposalDraft
 import { findJsxElement } from "./edit/text.js";
 import { commitSource, readResolved, resolveSource } from "./source-resolve.js";
 
-// A draft's intent record (#29) and its recorder, flow-level options' rejected takes (#232) and
-// blank-draft layout (#217) are public through this drafts module until engine gives them their
-// own lines in index.ts (the barrel is engine's seam).
+// A draft's intent record (#29), its recorder, its takes (#138), flow-level options' rejected
+// takes (#232) and blank-draft layout (#217) are public through this drafts module until engine
+// gives them their own lines in index.ts (the barrel is engine's seam).
 export * from "./draft-intent.js";
 export * from "./draft-record.js";
+export * from "./draft-takes.js";
 export * from "./draft-options.js";
 export * from "./draft-layout.js";
 

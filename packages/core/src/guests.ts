@@ -1,0 +1,220 @@
+/**
+ * Guest runs on host files (#198, master doc › AG-Features "Many people" › Guest runs on host files; AG-Runtime
+ * "Lease rules" › Locks win, "Multiplayer model" › Code; Decisions › Guest agents). An editor in a shared session
+ * prompts their own agent on the host's files: Cloud relays the command (protocol `GuestCommandEnvelopeSchema`), and
+ * the host's daemon applies it through the same path as a local one, inside the host's scope, locks and rules.
+ *
+ * This file is the admission decision only: given the project root, the host's controls and an envelope, may the
+ * command go ahead, does it wait for the host first, and who is it credited to. It writes nothing; it reads the file
+ * system only to resolve the paths a command names. The daemon (part 2 of #198) calls {@link admitGuestCommand}
+ * before it starts anything, and runs an admitted command the way it runs its own.
+ *
+ *  - An allow-list: a guest may send `runs.enqueue` or one of {@link GUEST_DIRECT_EDITS}. `runs.approve`,
+ *    `runs.reject` and `edit.undo` are the host's alone (`host-only`); any other name is refused (`unknown-command`).
+ *  - Only editors prompt: a reviewer's `runs.enqueue` is refused (reviewers ask through `@agent` proposals later).
+ *  - `guests.allowRuns: false` refuses every guest `runs.enqueue`.
+ *  - A locked element is never leased: a command with a locked location anywhere in its input is refused, naming it.
+ *    Every location is resolved the way the edit resolves it (`resolveInsideRoot`, then the real path) before it is
+ *    compared, so `./src/App.tsx:6`, `src/x/../App.tsx:6`, an absolute path inside the root, a symlink and
+ *    `SRC/App.tsx:6` (case-folded, for case-insensitive hosts) all meet the lock on `src/App.tsx:6`. Fail closed: a
+ *    location that does not resolve inside the root refuses the command (`bad-location`).
+ *  - `guests.approveEachRun` (default true) admits a run as waiting for the host (`needsApproval: "host"`): it does
+ *    not start until the host approves it.
+ *  - A guest run is sandboxed (`sandbox: "guest"` on the edit task, #240 `agent/guest-sandbox.ts`): edit tools only,
+ *    no shell, network or env. An adapter that can't sandbox it throws `SandboxUnavailable`; show that to the guest.
+ *  - Credit: `author.person` is the guest and `author.agent` the guest's chosen agent; the host's git identity is
+ *    never used for a guest step (the session fills `person` from the host only when it is missing).
+ */
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+import type { RunSandbox } from "./agent/guest-sandbox.js";
+import { resolveInsideRoot } from "./context.js";
+import type { AgentControls } from "./controls.js";
+
+export type GuestRole = "editor" | "reviewer";
+
+/** Who sent a guest command (protocol `GuestFromSchema`). */
+export interface GuestFrom {
+  person: string;
+  role: GuestRole;
+}
+
+/** What a guest sent (protocol `GuestCommandSchema`). */
+export interface GuestCommand {
+  /** `runs.enqueue` or one of {@link GUEST_DIRECT_EDITS}; anything else is refused. */
+  name: string;
+  input: Record<string, unknown>;
+  /** `runs.enqueue`: the agent the guest chose. */
+  agent?: string;
+}
+
+export interface GuestCommandEnvelope {
+  from: GuestFrom;
+  command: GuestCommand;
+}
+
+/** Why a guest command was refused (protocol `GuestRefusalCodeSchema`). */
+export type GuestRefusal = "reviewer" | "runs-off" | "host-only" | "locked" | "unknown-command" | "bad-location";
+
+/** The credit a guest's step carries (session `CheckpointAuthor`). */
+export interface GuestAuthor {
+  person: string;
+  agent?: string;
+}
+
+export type GuestAdmission =
+  | {
+      ok: true;
+      /** Credit for every step the command makes. */
+      author: GuestAuthor;
+      /** `"host"`: the run waits for the host's `runs.approve` before it starts. Absent: it may start now. */
+      needsApproval?: "host";
+      /** `runs.enqueue`: always `"guest"`, for the edit task's `sandbox`. Absent for a direct edit (no agent runs). */
+      sandbox?: RunSandbox;
+    }
+  | {
+      ok: false;
+      code: GuestRefusal;
+      /** A sentence for the guest. */
+      reason: string;
+      /** `locked`: the lock (`file:line`, as the host saved it) that refused it. */
+      lock?: string;
+      /** `bad-location`: the location, as the guest sent it, that does not resolve inside the project. */
+      location?: string;
+    };
+
+/** At most this many characters in a guest's name (protocol `GuestFromSchema`). */
+export const MAX_GUEST_PERSON = 120;
+
+/** Only the host approves or rejects a run, and only the host undoes a step (a guest's undo would take back the host's). */
+const HOST_ONLY = new Set(["runs.approve", "runs.reject", "edit.undo"]);
+
+/**
+ * The direct edits a guest may send: protocol `directEditCommands` without `edit.undo` (host-only). Core can't import
+ * `@inspa/protocol` yet, so this is a copy; protocol `GUEST_COMMAND_NAMES` and its test pin the same list.
+ */
+export const GUEST_DIRECT_EDITS: readonly string[] = ["edit.insert", "edit.move", "edit.structure", "edit.text", "edit.textEdit", "edit.wrap", "edit.unwrap", "edit.link"];
+const DIRECT_EDITS = new Set(GUEST_DIRECT_EDITS);
+
+/** How deep, and over how many values, {@link guestCommandTargets} looks into a command's input. */
+const MAX_TARGET_DEPTH = 8;
+const MAX_TARGET_NODES = 5000;
+
+/** A string shaped like a source location: `file:line` or `file:line:column` (as core `parseSourceLocation` reads it). */
+const LOCATION = /^(.+?):(\d+)(?::\d+)?$/;
+
+/**
+ * The file and line a location names, as one comparable key, resolved the way an edit resolves it:
+ * `resolveInsideRoot`, then the real path (a symlink meets its target) relative to the real root, `/`-separated, NFC
+ * and case-folded (macOS and Windows hosts open `SRC/App.tsx` as `src/App.tsx`; folding on every host only refuses
+ * more). `undefined`: not a location. `null`: a location that does not resolve to a file inside the root.
+ */
+export function guestLocationKey(root: string, src: string): string | null | undefined {
+  const m = LOCATION.exec(src.trim());
+  if (!m || !m[1]) return undefined;
+  const file = m[1].replace(/\\/g, "/");
+  let rel: string;
+  try {
+    const abs = resolveInsideRoot(root, file);
+    rel = existsSync(abs) ? path.relative(realpathSync(root), realpathSync(abs)) : path.relative(path.resolve(root), abs);
+  } catch {
+    return null;
+  }
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  return `${rel.split(path.sep).join("/").normalize("NFC").toLowerCase()}:${Number(m[2])}`;
+}
+
+/** What {@link guestCommandTargets} found in a command's input. */
+export interface GuestTargets {
+  /** The {@link guestLocationKey} of every location, once each. */
+  targets: string[];
+  /** Locations, as sent, that do not resolve inside the root: admission refuses the command. */
+  unresolved: string[];
+}
+
+/**
+ * Every source location anywhere in a command's input, resolved against `root` ({@link guestLocationKey}): `src`,
+ * `selection.also[].src`, `edit.structure`'s `srcs[]`, `edit.wrap`'s `items[].src`, a move's `from`, a run's
+ * targets and marks. Fail closed: the walk does not trust field names, so a lock can't be stepped around through a
+ * field this file does not know. Throws when the input is too deep or too big to check (the routes' own body limits
+ * keep real commands far below it).
+ */
+export function guestCommandTargets(root: string, command: Pick<GuestCommand, "input">): GuestTargets {
+  const targets = new Set<string>();
+  const unresolved = new Set<string>();
+  let nodes = 0;
+  const walk = (v: unknown, depth: number): void => {
+    if (++nodes > MAX_TARGET_NODES || depth > MAX_TARGET_DEPTH) throw new Error("A guest command too large to check against the host's locks");
+    if (typeof v === "string") {
+      const k = guestLocationKey(root, v);
+      if (k) targets.add(k);
+      else if (k === null) unresolved.add(v);
+    } else if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
+    else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, depth + 1);
+  };
+  walk(command.input ?? {}, 0);
+  return { targets: [...targets], unresolved: [...unresolved] };
+}
+
+/** The first host lock, as saved, that one of `targets` ({@link guestLocationKey} keys) meets, or null. */
+function lockMet(root: string, locks: readonly string[], targets: readonly string[]): string | null {
+  const byKey = new Map<string, string>();
+  for (const lock of locks) {
+    const k = guestLocationKey(root, lock);
+    if (k && !byKey.has(k)) byKey.set(k, lock);
+  }
+  for (const t of targets) {
+    const lock = byKey.get(t);
+    if (lock) return lock;
+  }
+  return null;
+}
+
+/** A guest's name as one bounded line, or null when there is nothing usable. */
+export function cleanGuestPerson(person: unknown): string | null {
+  if (typeof person !== "string") return null;
+  const one = [...person]
+    .map((c) => (c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f ? " " : c))
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+  return one ? one.slice(0, MAX_GUEST_PERSON) : null;
+}
+
+/** Credit for a guest's step: the guest, and the agent they chose. Never the host. */
+export function guestAuthor(from: Pick<GuestFrom, "person">, agent?: string): GuestAuthor {
+  const person = cleanGuestPerson(from.person);
+  if (!person) throw new Error("A guest command must name the person who sent it");
+  return { person, ...(agent ? { agent } : {}) };
+}
+
+/**
+ * Whether the host's daemon may apply `envelope` to the project at `root`, whether it waits for the host first, and
+ * its credit. Parse the envelope with protocol `GuestCommandEnvelopeSchema` first; this still refuses any command it
+ * does not know.
+ */
+export function admitGuestCommand(root: string, controls: Pick<AgentControls, "locks" | "guests">, envelope: GuestCommandEnvelope): GuestAdmission {
+  const { from, command } = envelope;
+  if (HOST_ONLY.has(command.name)) {
+    const what = command.name === "runs.approve" ? "approve a run" : command.name === "runs.reject" ? "reject a run" : "undo a step";
+    return { ok: false, code: "host-only", reason: `Only the host can ${what}.` };
+  }
+  const run = command.name === "runs.enqueue";
+  if (!run && !DIRECT_EDITS.has(command.name)) {
+    return { ok: false, code: "unknown-command", reason: "A guest can prompt an agent or make a direct edit; only the host can do anything else." };
+  }
+  if (from.role !== "editor") {
+    return { ok: false, code: "reviewer", reason: run ? "Reviewers can't prompt agents in a shared session. Ask an editor, or leave a comment." : "Reviewers can't edit in a shared session." };
+  }
+  if (run && !controls.guests.allowRuns) {
+    return { ok: false, code: "runs-off", reason: "The host has turned off guest runs for this project." };
+  }
+  const { targets, unresolved } = guestCommandTargets(root, command);
+  const location = unresolved[0];
+  if (location !== undefined) return { ok: false, code: "bad-location", location, reason: `${location} is not a file in the host's project.` };
+  const lock = lockMet(root, controls.locks, targets);
+  if (lock) return { ok: false, code: "locked", lock, reason: `${lock} is locked by the host. Ask the host to unlock it to change it.` };
+  const author = guestAuthor(from, run ? command.agent : undefined);
+  if (!run) return { ok: true, author };
+  return controls.guests.approveEachRun ? { ok: true, author, sandbox: "guest", needsApproval: "host" } : { ok: true, author, sandbox: "guest" };
+}

@@ -16,6 +16,8 @@ import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { DRAFT_SHOTS_DIR, DRAFTS_PATH, draftDir, isDraftName } from "./design-workspace.js";
 import { formatIntent, readIntent, withTakeShot, writeIntent } from "./draft-intent.js";
+// One take-letter rule for every drafts module (draft-takes.ts, #138), public from there.
+import { isTakeLetter } from "./draft-takes.js";
 import type { Screenshotter } from "./handoff.js";
 import { shortError } from "./screenshot-browser.js";
 
@@ -25,15 +27,8 @@ export const DRAFT_SHOT_VIEWPORT = { width: 1280, height: 800 } as const;
 /** Which frame a shot shows: desktop (no suffix) or phone (`@phone`). */
 export type DraftShotSize = "desktop" | "phone";
 
-/** A take's letter: one capital letter, `A` first. */
-const TAKE_LETTER = /^[A-Z]$/;
 /** A take's code file in the draft folder: `A.tsx`, `B.tsx`, … */
 const TAKE_FILE = /^([A-Z])\.tsx$/;
-
-/** True when `letter` names a take (`A` to `Z`). */
-export function isTakeLetter(letter: unknown): letter is string {
-  return typeof letter === "string" && TAKE_LETTER.test(letter);
-}
 
 /** A shot's file name in `shots/`: `A.png`, or `A@phone.png` for the phone frame. Throws on a bad letter. */
 export function shotFileName(letter: string, size: DraftShotSize = "desktop"): string {
@@ -122,11 +117,12 @@ export async function writeDraftShots(opts: WriteDraftShotsOptions): Promise<Dra
     return { written, skipped: shortError(e) };
   }
   for (const letter of letters) {
-    const url = opts.takeUrl(letter);
-    if (!url) continue;
-    const rel = draftShotPath(opts.name, letter);
-    const file = path.join(root, rel);
     try {
+      // Inside the try (#305 QA): a takeUrl that throws leaves the shots stale, like any failure.
+      const url = opts.takeUrl(letter);
+      if (!url) continue;
+      const rel = draftShotPath(opts.name, letter);
+      const file = path.join(root, rel);
       mkdirSync(path.dirname(file), { recursive: true });
       const out = await opts.screenshot([{ url, pageFile: file, viewport: { ...DRAFT_SHOT_VIEWPORT } }]);
       if (out.some((f) => path.resolve(f) === file)) written.push(rel);
@@ -160,16 +156,20 @@ export class DraftShotQueue {
       return;
     }
     this.waiting.set(key, opts);
-    this.tail = this.tail.then(async () => {
-      const job = this.waiting.get(key) ?? opts;
-      this.waiting.delete(key);
-      const result = await writeDraftShots(job);
-      try {
-        this.onResult?.(job.name, result);
-      } catch {
-        // a logging callback must never stop the queue
-      }
-    });
+    this.tail = this.tail
+      .then(async () => {
+        const job = this.waiting.get(key) ?? opts;
+        this.waiting.delete(key);
+        const result = await writeDraftShots(job);
+        try {
+          this.onResult?.(job.name, result);
+        } catch {
+          // a logging callback must never stop the queue
+        }
+      })
+      .catch(() => {
+        // a job that fails anyway must never stop the jobs after it (#305 QA)
+      });
   }
 
   /** Resolves once every queued job has run (tests, shutdown). */

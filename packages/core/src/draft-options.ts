@@ -12,10 +12,11 @@
  * The format is in `docs/drafts.md` ("Flow-level options").
  */
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DESIGN_DIR, DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
+import { DESIGN_DIR, DRAFTS_PATH, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
 import { PICKED_MIX, readIntent, withPick, withStatus, withTake, writeIntent, type IntentRecord, type IntentTake } from "./draft-intent.js";
+import { draftTakes, freeTakeLetters, isTakeLetter } from "./draft-takes.js";
 import { repointImports } from "./proposals.js";
 import { SCRATCH_DIR } from "./scratch.js";
 
@@ -72,8 +73,6 @@ export interface KeepRejectedOptionsResult {
   intent: IntentRecord;
 }
 
-const TAKE_LETTER = /^[A-Z]$/;
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 /** Files whose relative imports are re-pointed: what TypeScript's pre-processor reads. */
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 /** What a relative specifier may leave off, probed when deciding whether it names a file of the same take. */
@@ -122,15 +121,13 @@ export async function keepRejectedOptions(root: string, input: KeepRejectedOptio
 
   const top = path.resolve(root);
   const before = readIntent(top, name);
-  const draft = draftDir(top, name);
 
-  // Letters: an option keeps its own unless the draft has that take (in intent.md or on disk).
-  const taken = new Set<string>(before?.takes.map((t) => t.letter) ?? []);
-  if (existsSync(draft)) for (const e of readdirSync(draft)) if (TAKE_LETTER.test(e)) taken.add(e);
+  // Letters: an option keeps its own unless the draft has that take (draft-takes.ts: a `<L>.tsx`,
+  // a `<L>/` folder or an intent.md line); then it gets the first free letter.
+  const taken = new Set(draftTakes(top, name));
   const letterOf = new Map<string, string>();
   for (const l of given) {
-    const letter = !taken.has(l) ? l : [...LETTERS].find((c) => !taken.has(c));
-    if (!letter) throw new Error(`Draft ${JSON.stringify(name)} has no free take letter left`);
+    const letter = !taken.has(l) ? l : freeTakeLetters(taken, 1)[0]!;
     taken.add(letter);
     letterOf.set(l, letter);
   }
@@ -244,7 +241,7 @@ function summaryOf(option: FlowOption, letter: string): string {
 
 function normLetter(l: unknown): string {
   const up = typeof l === "string" ? l.trim().toUpperCase() : "";
-  if (!TAKE_LETTER.test(up)) throw new Error(`Not an option letter: ${JSON.stringify(l)} (use one letter, a to z)`);
+  if (!isTakeLetter(up)) throw new Error(`Not an option letter: ${JSON.stringify(l)} (use one letter, a to z)`);
   return up;
 }
 
