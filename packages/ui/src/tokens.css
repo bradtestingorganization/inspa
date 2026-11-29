@@ -88,7 +88,7 @@
      violet, cyan and pink, used only as a stroke around whatever the agent is making (spark.css) and as the lit
      handles of the live mark. The foil stops are the Sticker's fill, the same in both themes. */
   --ip-agent: var(--agent);
-  --ip-agent-soft: rgba(219, 39, 119, 0.1);
+  --ip-agent-soft: var(--agent-soft);
   --ip-spark-1: var(--spark-1);
   --ip-spark-2: var(--spark-2);
   --ip-spark-3: var(--spark-3);
@@ -110,7 +110,7 @@
   /* Roles with their own hue: designer notes, components in Layers, text-search highlights */
   --ip-note: var(--note);
   --ip-component: var(--component);
-  --ip-highlight: rgba(255, 200, 0, 0.35);
+  --ip-highlight: var(--highlight);
   /* Code syntax (diff viewer, #781): Y2K hues (lime-leaning green, violet, pink, cyan, blue), each at least
      4.5:1 on --ip-bg, --ip-bg-raised and both diff row tints (tokens.diff.test.ts checks it). */
   --ip-syntax-string: #3d6b0b;
@@ -236,7 +236,6 @@
        tab and switch thumb on --paper, the focus ring on --sel and the selected fill on --sel-soft, so --ip-raise,
        --ip-focus-outer and --ip-accent-soft keep their light aliases.) */
     --ip-primary-hover: #ffffff;
-    --ip-agent-soft: rgba(244, 114, 182, 0.14);
     --ip-scrim: rgba(0, 0, 0, 0.6);
     --ip-syntax-string: #a3e635;
     --ip-syntax-keyword: #c4b5fd;
