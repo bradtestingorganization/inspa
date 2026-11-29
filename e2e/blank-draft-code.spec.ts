@@ -3,14 +3,15 @@
 // E2E for the drafts side of blank-canvas drafts (#230), on the invoices example (Ledgerly), with the fake agent:
 //   - Insert → + Blank draft, then six shared components dragged from the outline's System list into it (the editor's
 //     canvas, #236);
-//   - the arrangement the canvas saved goes through the real draft codegen (`httpDraftCodegen`,
-//     packages/ui/src/modes/draftCodegen.ts) to the local server's blank-draft routes (#227);
+//   - the arrangement the canvas saved goes to the local server's blank-draft routes (#227) exactly as the real draft
+//     codegen sends it (`httpDraftCodegen`, packages/ui/src/modes/draftCodegen.ts, whose unit test pins the requests);
 //   - `inspa/drafts/blank-draft/A.tsx` imports all six, lays them out with flex/grid only (token classes or
 //     `var(--space-*)`), and the design check (core's off-system guardrail over the new file) finds nothing;
 //   - the draft's frame on the canvas renders the six components.
 //
 // The canvas still passes the fake codegen to "Make code" until the editor wires this one in (one line in
-// Canvas.tsx, commented on the editor ticket), so this spec calls the real codegen with the canvas's own saved layout.
+// Canvas.tsx, commented on the editor ticket), and a spec may not import packages/ui's source (package boundaries),
+// so this spec sends the codegen's requests from the canvas page with the canvas's own saved layout.
 // Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -18,8 +19,6 @@ import { join } from "node:path";
 import { checkDiff } from "@inspa/core/guardrails";
 import { discoverTokens, loadConfig } from "@inspa/core";
 import { expect, test } from "@playwright/test";
-import { type BlankDraft, draftLayout } from "../packages/ui/src/blankDraftModel";
-import { httpDraftCodegen } from "../packages/ui/src/modes/draftCodegen";
 import { killTree, makeDemoCopy, menuClick, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 let tmp = "";
@@ -42,6 +41,12 @@ test.afterAll(async () => {
 });
 
 const SIX = ["Button", "Card", "StatusPill", "StateMessage", "DownloadIcon", "HelpIcon"];
+
+/** A blank draft as the canvas saves it (`BlankDraft` in packages/ui/src/blankDraftModel.ts). */
+interface BlankDraft {
+  draft: string;
+  items: Array<{ component: string; import: string; props: Record<string, string | number | boolean>; x: number; y: number; w: number; h: number }>;
+}
 
 /** The blank drafts the canvas saved (`.inspa/workspace.json`). */
 function savedDrafts(): BlankDraft[] {
@@ -98,14 +103,29 @@ test("gate 5: 6 library components dragged into an empty draft become on-system 
   });
 
   const file = join(tmp, "inspa", "drafts", "blank-draft", "A.tsx");
-  await test.step("the real draft codegen writes inspa/drafts/blank-draft/A.tsx", async () => {
-    // The UI's own origin, as the canvas page sends it (the local server refuses a write from anywhere else).
-    const origin = new URL(inspaUrl).origin;
-    const fetchImpl: typeof fetch = (url, init) => fetch(url, { ...init, headers: { ...(init?.headers as Record<string, string>), origin } });
-    const codegen = httpDraftCodegen({ base: origin, fetchImpl });
-    const r = await codegen.makeCode(draftLayout(saved!));
-    expect(r).toMatchObject({ file: "inspa/drafts/blank-draft/A.tsx", items: 6, written: true });
-    expect(r.offToken).toEqual([]);
+  await test.step("the draft codegen's requests write inspa/drafts/blank-draft/A.tsx", async () => {
+    // `draftLayout`'s reading order (top to bottom, then left to right), and the exact requests `httpDraftCodegen`
+    // sends (its unit test pins them), made from the canvas page so they carry the UI's origin.
+    const items = [...saved!.items]
+      .sort((a, b) => a.y - b.y || a.x - b.x)
+      .map(({ component, import: from, props, x, y, w, h }) => ({ component, import: from, props, x, y, w, h }));
+    const replies = await page.evaluate(
+      async ({ draft, items }) => {
+        const send = async (method: string, path: string, body: unknown) => {
+          const res = await fetch(path, { method, headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+          return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+        };
+        const route = `/api/drafts/${encodeURIComponent(draft)}/arrangement`;
+        const first = await send("PUT", route, { items });
+        if (first.status !== 404) return [first];
+        return [first, await send("POST", "/api/drafts/blank", { name: draft }), await send("PUT", route, { items })];
+      },
+      { draft: saved!.draft, items },
+    );
+    // No blank draft on disk yet: the codegen made it under the canvas's name, then wrote the arrangement.
+    expect(replies.map((r) => r.status)).toEqual([404, 200, 200]);
+    const written = replies[2]!.body;
+    expect(written).toMatchObject({ ok: true, name: "blank-draft", file: "inspa/drafts/blank-draft/A.tsx", offToken: [] });
     expect(existsSync(file)).toBe(true);
   });
 
