@@ -2,15 +2,15 @@
  * The size and theme chips (FR-5, FR-6) and their menus: the kit's .v-chip and .v-menu (@inspa/kit/frames.css,
  * menu.css), placed at screen size in the editor's root. Tokens only.
  */
-.ed-cchip { cursor: default; }
-.ed-cchip:focus-visible { outline: 1.5px solid var(--sel); outline-offset: 1px; }
-.ed-cchip[data-open] { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.ed-cmenu { position: fixed; z-index: 30; }
-.ed-cmenu:focus { outline: none; }
-.ed-cmenu-body, .ed-cmenu-group { display: contents; }
-.ed-cmenu .v-li { cursor: default; gap: 8px; }
-.ed-cmenu .v-li:focus-visible { outline: 1.5px solid var(--sel); outline-offset: -1.5px; }
-.ed-cmenu-custom input {
+.ed-chipbtn { cursor: default; }
+.ed-chipbtn:focus-visible { outline: 1.5px solid var(--sel); outline-offset: 1px; }
+.ed-chipbtn[data-open] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.ed-chipmenu { position: fixed; z-index: 30; }
+.ed-chipmenu:focus { outline: none; }
+.ed-chipmenu-body, .ed-chipmenu-group { display: contents; }
+.ed-chipmenu .v-li { cursor: default; gap: 8px; }
+.ed-chipmenu .v-li:focus-visible { outline: 1.5px solid var(--sel); outline-offset: -1.5px; }
+.ed-chipmenu-custom input {
   width: 64px;
   margin-left: auto;
   padding: 2px 6px;
@@ -23,6 +23,6 @@
   font-family: var(--mono);
   text-align: right;
 }
-.ed-cmenu-custom input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--sel); }
-.ed-cmenu-custom input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); }
-.ed-cmenu-custom .r { margin-left: 0; }
+.ed-chipmenu-custom input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--sel); }
+.ed-chipmenu-custom input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.ed-chipmenu-custom .r { margin-left: 0; }

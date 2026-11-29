@@ -66,7 +66,7 @@ export function ThemeChip({ frame }: { frame: Frame }) {
       <button
         ref={chip}
         type="button"
-        className="v-chip ed-cchip"
+        className="v-chip ed-chipbtn"
         aria-label={`Theme: ${label}`}
         aria-haspopup="menu"
         aria-expanded={at ? true : undefined}

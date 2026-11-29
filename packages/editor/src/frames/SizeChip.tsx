@@ -118,7 +118,7 @@ export function ChipMenu({
   return createPortal(
     <div
       ref={menu}
-      className="v-menu ed-cmenu"
+      className="v-menu ed-chipmenu"
       role="menu"
       aria-label={label}
       data-testid={testId}
@@ -189,7 +189,7 @@ export function SizeChip({ frame }: { frame: Frame }) {
       <button
         ref={chip}
         type="button"
-        className="v-chip ed-cchip"
+        className="v-chip ed-chipbtn"
         aria-label={`Size: ${label}`}
         aria-haspopup="menu"
         aria-expanded={at ? true : undefined}
@@ -229,11 +229,11 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
   ];
   const customValue = custom === null ? null : parseCustomWidth(custom);
   return (
-    <div title={disabled ? COMING_SOON : undefined} aria-disabled={disabled ? true : undefined} className="ed-cmenu-body">
+    <div title={disabled ? COMING_SOON : undefined} aria-disabled={disabled ? true : undefined} className="ed-chipmenu-body">
       {groups
         .filter((g) => g.rows.length)
         .map((g) => (
-          <div key={g.key} role="group" aria-label={g.title ?? "Devices"} className="ed-cmenu-group">
+          <div key={g.key} role="group" aria-label={g.title ?? "Devices"} className="ed-chipmenu-group">
             {g.title && <span className="v-gh">{g.title}</span>}
             {g.rows.map((r) => (
               <ChipRow key={r.id} id={r.id} on={r.id === on} label={r.label} hint={r.hint} pick={(alt) => apply(r.width, alt)} />
@@ -246,7 +246,7 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
           {custom === null ? (
             <ChipRow id="custom" on={!on} label="Custom" hint={on ? null : String(width)} pick={() => setCustom(String(width))} />
           ) : (
-            <label className="v-li ed-cmenu-custom">
+            <label className="v-li ed-chipmenu-custom">
               <span>Width</span>
               <input
                 autoFocus
