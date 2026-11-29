@@ -8,6 +8,10 @@
  * definition is shared by every use); otherwise the one source line it edits (an instance's call site, or a plain
  * element), which is all that changes there. What an agent's plan writes to (`planTargets`, Plan first #736): every
  * file it names, whole, as the run may change any line of them.
+ *
+ * Used on (#233 part 3; master doc › E09 Inspector IN-11, C04): the inspector names every screen the selection's
+ * component is on (`usedOnTarget`, `usedOn`), at every Applies to, and outlines the ones this edit changes. Before a
+ * Component edit lands, that is the blast radius.
  */
 import type { EditSelection, MultiEditSelection } from "./protocol.js";
 
@@ -35,6 +39,52 @@ export function blastTarget(target: EditSelection | MultiEditSelection | null | 
   const loc = parseSrcLocation(target.src);
   if (!loc) return null;
   return target.scope === "component" && target.usage ? { file: loc.file } : loc;
+}
+
+/**
+ * The file the selection's component is written in, for Used on: its definition's file at either Applies to (an
+ * instance's `definition`, else `src`); a plain element's own file. Null for a multi-selection or a malformed src.
+ */
+export function usedOnTarget(target: EditSelection | MultiEditSelection | null | undefined): BlastTarget | null {
+  if (!target) return null;
+  if ("also" in target && target.also?.length) return null;
+  const loc = parseSrcLocation(target.definition ?? target.src);
+  return loc ? { file: loc.file } : null;
+}
+
+/** Used on: the screens the selection's component is on, and which of them this edit changes. */
+export interface UsedOn<S> {
+  /** Every screen that renders the component, the ones this edit changes first, each part in the canvas's order. */
+  screens: S[];
+  /** The ids of the screens this edit changes (outlined). */
+  changes: string[];
+}
+
+/**
+ * Used on (IN-11): the screens whose last reported page renders `used` (the component's file), and which of them render
+ * `edit` (what the edit writes to). `current`, the screen being edited, always counts as both: the selection is on it,
+ * and its own frame may not have reported (the focused screen's notes are the editor's). Empty when the component is on
+ * one screen or none, or nothing is selected: there is nothing to warn about.
+ *
+ * Page reports carry each element's `data-inspa-src`, not its call site (`data-inspa-usage`), so an instance edit whose
+ * call site sits in shared code (a layout) counts only the screens that render that line as a src.
+ */
+export function usedOn<S extends { id: string }>(
+  screens: readonly S[],
+  srcsByScreen: Readonly<Record<string, readonly string[] | undefined>>,
+  used: BlastTarget | null,
+  edit: BlastTarget | null,
+  current: string | null,
+): UsedOn<S> {
+  if (!used) return { screens: [], changes: [] };
+  const renders = (s: S, t: BlastTarget) => {
+    const srcs = srcsByScreen[s.id];
+    return !!srcs && rendersTarget(srcs, t);
+  };
+  const on = screens.filter((s) => s.id === current || renders(s, used));
+  if (on.length < 2) return { screens: [], changes: [] };
+  const changes = on.filter((s) => s.id === current || (!!edit && renders(s, edit)));
+  return { screens: [...changes, ...on.filter((s) => !changes.includes(s))], changes: changes.map((s) => s.id) };
 }
 
 /** Normalise a project path as the overlay stamps it: forward slashes, no leading `./`. */
