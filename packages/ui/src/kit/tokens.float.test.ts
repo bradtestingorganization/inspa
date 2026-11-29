@@ -79,7 +79,7 @@ function rule(file: string, selector: string): string {
 describe("--float, the floating ground (#297)", () => {
   it("is --paper in light, so light is unchanged, also when the editor pins light over an OS dark", () => {
     expect(light.get("--float")).toBe("var(--paper)");
-    expect(resolve(light, "--float")).toBe("#fbfaf6");
+    expect(resolve(light, "--float")).toBe("#fafafa");
     expect(resolve(pinnedLight, "--float")).toBe(resolve(light, "--paper"));
   });
 
