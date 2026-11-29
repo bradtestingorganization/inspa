@@ -364,7 +364,9 @@ describe("listDecisions (#657)", () => {
       expect(index.find((d) => d.name === "flow-17")?.links).toEqual({ step: 18, session: "s1" });
       const warm: Timed[] = [];
       for (let r = 0; r < 3; r++) warm.push(await timed(() => listDecisions(roots[0]!)));
-      console.log(`decisions, 200 flow picks: cold cpu ${best(cold, "cpu")} ms (wall ${best(cold, "wall")}), warm cpu ${best(warm, "cpu")} ms (wall ${best(warm, "wall")})`);
+      console.log(
+        `decisions, 200 flow picks: cold cpu ${best(cold, "cpu")} ms (wall ${best(cold, "wall")}), warm cpu ${best(warm, "cpu")} ms (wall ${best(warm, "wall")})`,
+      );
       expect(best(cold, "cpu")).toBeLessThan(100);
       expect(best(warm, "cpu")).toBeLessThan(best(cold, "cpu") + 5);
       const t = performance.now();
