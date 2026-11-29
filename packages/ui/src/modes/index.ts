@@ -9,6 +9,17 @@ export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
 export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";
 export { EXPLORE_API_PATH, exploreApi } from "./explore-api.js";
 export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
+export {
+  EXPORT_API_PATH,
+  EXPORT_CLOUD_LINE,
+  EXPORT_MENU_TARGETS,
+  EXPORT_NOTE,
+  exportFilename,
+  exportMenu,
+  exportPending,
+  runExport,
+} from "./exportMenu.js";
+export type { ExportMenu, ExportMenuInput, ExportMenuItem, ExportMenuTarget, ExportOutcome, RunExportOptions } from "./exportMenu.js";
 export { MAKE_IT_REAL_TITLE, MakeItReal } from "./MakeItReal.js";
 export type { MakeItRealProps } from "./MakeItReal.js";
 export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";
