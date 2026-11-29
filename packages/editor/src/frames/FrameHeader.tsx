@@ -5,13 +5,13 @@
  * changes, never per camera move.
  *
  * Drag the header to move the frame (FR-1): the canvas's own press selects the frame first (Canvas.tsx `onDown`),
- * then the header takes the pointer and writes the frame's place to the DOM until release, when it asks the host to
- * `move` it. Double-click the name to rename the canvas label (`rename`); the route never changes.
+ * then the header captures the pointer at the press and writes the frame's place to the DOM until release, when it
+ * asks the host to `move` it. Double-click the name to rename the canvas label (`rename`); the route never changes.
  *
  * Chips: the other frame tickets add theirs with `registerFrameChip` (state FR-3, size FR-5, theme FR-6, menu FR-11)
  * and never edit this file. Under 260 px of frame only the `state` chip shows; under 15% zoom none does.
  */
-import { useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
 import type { Frame } from "../doc.js";
 import { useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
@@ -64,12 +64,31 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const sub = headerSub(f, facts?.file, mode);
   const [editing, setEditing] = useState(false);
 
+  // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
+  const drag = useRef<((commit: boolean) => void) | null>(null);
+  // Whether the last press began on the name and did not move: only then is a double-click a rename.
+  const onName = useRef(false);
+  useEffect(() => () => drag.current?.(false), []);
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    const target = e.target as Element;
+    onName.current = !!target.closest(".v-fh > b");
     const move = commands.move;
-    if (!move || e.button !== 0 || editing || (e.target as Element).closest("button, input, [role=button]")) return;
+    if (!move || e.button !== 0 || editing || target.closest("button, input, [role=button]")) return;
     const head = e.currentTarget;
     const el = head.closest<HTMLElement>("[data-frame]");
-    if (!el) return;
+    // A Space or middle-button pan already holds this press (Canvas.tsx `onDown` runs first): leave it the pointer.
+    if (!el || head.closest("[data-panning]")) return;
+    drag.current?.(false);
+    const id = e.pointerId;
+    // Captured at the press, so a first move that leaves the 22 px header (over the canvas, or a live frame's
+    // iframe) still reaches it, and so does the release. The click and double-click then go to the header, which
+    // is why the rename listens there.
+    try {
+      head.setPointerCapture(id);
+    } catch {
+      // A synthetic pointer: the window listeners below still see its moves outside any iframe.
+    }
     const sx = e.clientX;
     const sy = e.clientY;
     const zoom = view.getState().camera.zoom;
@@ -77,19 +96,12 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     let x = f.x;
     let y = f.y;
     const onMove = (ev: globalThis.PointerEvent) => {
-      if (ev.pointerId !== e.pointerId) return;
+      if (ev.pointerId !== id) return;
       const dx = ev.clientX - sx;
       const dy = ev.clientY - sy;
       if (!moved && Math.hypot(dx, dy) < MOVE_SLOP) return;
-      if (!moved) {
-        // Captured only once it is a move: a captured press would send its click (and double-click) to the header.
-        try {
-          head.setPointerCapture(e.pointerId);
-        } catch {
-          // A synthetic pointer: moves still reach the header while over it.
-        }
-      }
       moved = true;
+      onName.current = false;
       el.dataset.moving = "";
       x = Math.round(f.x + dx / zoom);
       y = Math.round(f.y + dy / zoom);
@@ -97,20 +109,45 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       el.style.top = `${y}px`;
     };
     const onUp = (ev: globalThis.PointerEvent) => {
-      if (ev.pointerId !== e.pointerId) return;
-      head.removeEventListener("pointermove", onMove);
-      head.removeEventListener("pointerup", onUp);
-      head.removeEventListener("pointercancel", onUp);
-      delete el.dataset.moving;
-      if (moved && (x !== f.x || y !== f.y)) move(f.id, x, y);
+      if (ev.pointerId === id) end(true);
     };
-    head.addEventListener("pointermove", onMove);
-    head.addEventListener("pointerup", onUp);
-    head.addEventListener("pointercancel", onUp);
+    const onCancel = (ev: globalThis.PointerEvent) => {
+      if (ev.pointerId === id) end(false);
+    };
+    // Every way out ends here, once: a release saves the move; a cancel or a lost capture puts the frame back.
+    const end = (commit: boolean) => {
+      if (drag.current !== end) return;
+      drag.current = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      head.removeEventListener("lostpointercapture", onCancel);
+      try {
+        if (head.hasPointerCapture(id)) head.releasePointerCapture(id);
+      } catch {
+        // Not captured (a synthetic pointer, or jsdom).
+      }
+      delete el.dataset.moving;
+      if (commit && moved && (x !== f.x || y !== f.y)) move(f.id, x, y);
+      else if (moved) {
+        // React would not put back a style whose props did not change.
+        el.style.left = `${f.x}px`;
+        el.style.top = `${f.y}px`;
+      }
+    };
+    drag.current = end;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    head.addEventListener("lostpointercapture", onCancel);
+  };
+
+  const onDoubleClick = () => {
+    if (onName.current && !editing && commands.rename) setEditing(true);
   };
 
   return (
-    <div className="v-fh" data-testid="editor-frame-header" data-mode={modeKey(mode)} onPointerDown={onPointerDown}>
+    <div className="v-fh" data-testid="editor-frame-header" data-mode={modeKey(mode)} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
       {editing ? (
         <RenameField
           name={f.name}
@@ -120,14 +157,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           }}
         />
       ) : (
-        <b
-          title={commands.rename ? "Double-click to rename" : undefined}
-          onDoubleClick={() => {
-            if (commands.rename) setEditing(true);
-          }}
-        >
-          {f.name}
-        </b>
+        <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
       {f.draft && (
         <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">

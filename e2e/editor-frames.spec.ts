@@ -143,6 +143,50 @@ test("dragging a header moves the frame, and it is saved", async ({ page }) => {
   expect(style).toEqual({ left: `${saved.x}px`, top: `${saved.y}px` });
 });
 
+test("a one-step flick out of the header still moves the frame, and a later hover or click moves nothing", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  const el = frame(page, "s2");
+  const head = el.getByTestId("editor-frame-header");
+  const place = () => el.evaluate((n) => ({ left: n.style.left, top: n.style.top, moving: "moving" in n.dataset }));
+  const zoom = (await box(el.locator(".ed-frame"))).width / 1280;
+  const before = savedScreen("s2");
+  // The first move lands 60 px below, over the frame's body: the header has the pointer from the press on.
+  let h = await box(head);
+  await page.mouse.move(h.x + 20, h.y + 11);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 20, h.y + 71);
+  await page.mouse.up();
+  const dy = Math.round(60 / zoom);
+  await expect.poll(() => savedScreen("s2").y).not.toBe(before.y);
+  expect(Math.abs(savedScreen("s2").y - (before.y + dy))).toBeLessThan(2);
+  expect(savedScreen("s2").x).toBe(before.x);
+  const flicked = savedScreen("s2");
+  const moved = await place();
+  expect(moved).toEqual({ left: `${flicked.x}px`, top: `${flicked.y}px`, moving: false });
+
+  // No listener is left behind: a hover with no button held, then a click, move nothing and save nothing.
+  h = await box(head);
+  await page.mouse.move(h.x + 20, h.y + 11);
+  await page.mouse.move(h.x + h.width - 10, h.y + 14, { steps: 6 });
+  expect(await place()).toEqual(moved);
+  await page.mouse.click(h.x + h.width - 10, h.y + 11);
+  expect(await place()).toEqual(moved);
+  await page.waitForTimeout(300);
+  expect(savedScreen("s2")).toMatchObject({ x: flicked.x, y: flicked.y });
+
+  // A press near the header's top edge, then a drag up and out of it, moves the frame up.
+  const y0 = flicked.y;
+  h = await box(head);
+  await page.mouse.move(h.x + 20, h.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 20, h.y - 57, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => savedScreen("s2").y).not.toBe(y0);
+  expect(Math.abs(savedScreen("s2").y - (y0 - dy))).toBeLessThan(2);
+  expect(await place()).toEqual({ left: `${before.x}px`, top: `${savedScreen("s2").y}px`, moving: false });
+});
+
 test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
