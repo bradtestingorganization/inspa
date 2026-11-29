@@ -77,6 +77,14 @@ describe("exploreApi.listExploreDrafts (#315, FR-19)", () => {
     expect(drafts[0]?.rejected).toEqual({ pick: "onboarding", option: "A", won: "B", reasons: ["too busy"] });
   });
 
+  it("exploreDraftPage GETs the draft's render and gives its first take's page", async () => {
+    const fetchImpl = answer(200, { ok: true, takes: ["A", "B"], pages: { B: "/__inspa/component?name=B", A: "/__inspa/component?name=A" } });
+    expect(await exploreApi({ base: "http://h", fetchImpl }).exploreDraftPage("plans a")).toBe("/__inspa/component?name=A");
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe("http://h/api/explore-drafts/plans%20a/render");
+    expect(await exploreApi({ base: "", fetchImpl: answer(200, { ok: true, takes: ["A"], pages: {} }) }).exploreDraftPage("x")).toBeNull();
+    expect(await exploreApi({ base: "", fetchImpl: answer(200, { ok: true, pages: { A: "https://elsewhere/x" } }) }).exploreDraftPage("x")).toBeNull();
+  });
+
   it("rejects an answer with no drafts, or the server's error", async () => {
     await expect(exploreApi({ base: "", fetchImpl: answer(200, { nope: [] }) }).listExploreDrafts()).rejects.toBeInstanceOf(ApiError);
     const err = await exploreApi({ base: "", fetchImpl: answer(409, { ok: false, error: "no session" }) })

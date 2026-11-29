@@ -18,6 +18,11 @@ export interface ExploreApi {
   exploreDesignSystem(): Promise<ExploreDesignSystemInfo>;
   /** The design's explore drafts, oldest first, rejected options among them (`draftFrames.ts` makes them frames). */
   listExploreDrafts(): Promise<ExploreDraftRecord[]>;
+  /**
+   * The app page an explore draft's first take renders at (`pages` in `GET /api/explore-drafts/<id>/render`, a
+   * root-relative harness path), or null when it has none. Rendering copies the draft into a git-ignored folder only.
+   */
+  exploreDraftPage(id: string): Promise<string | null>;
 }
 
 const str = (v: unknown): v is string => typeof v === "string";
@@ -46,6 +51,16 @@ export function exploreApi({ base, fetchImpl }: Pick<Http, "base" | "fetchImpl">
       const answer = listExploreDraftsCommand.response.safeParse(await get(EXPLORE_DRAFTS_API_PATH));
       if (!answer.success) throw new ApiError("The explore drafts answer has no drafts", 500);
       return answer.data.drafts;
+    },
+    async exploreDraftPage(id) {
+      const body = await get(`${EXPLORE_DRAFTS_API_PATH}/${encodeURIComponent(id)}/render`);
+      const pages = body.pages && typeof body.pages === "object" ? (body.pages as Record<string, unknown>) : {};
+      const takes = Array.isArray(body.takes) ? body.takes.filter(str) : [];
+      for (const take of [...takes, ...Object.keys(pages)]) {
+        const page = pages[take];
+        if (str(page) && page.startsWith("/")) return page;
+      }
+      return null;
     },
   };
 }
