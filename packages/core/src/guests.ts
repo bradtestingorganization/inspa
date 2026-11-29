@@ -16,9 +16,9 @@
  *  - A locked element is never leased: a command with a locked location anywhere in its input is refused, naming it.
  *    A direct edit is refused too when it would change a locked element without naming it (QA on PR #341): deleting,
  *    moving, wrapping or unwrapping the locked element's parent, or inserting into it. {@link guestEditTouchedLock}
- *    reads that from the source before anything is written: the JSX element at each location the edit names spans
- *    some lines (`lockedSpan`, as core `touchedLocks` reads a step), and any overlap with a locked element's span in
- *    the same file refuses the edit, naming the lock.
+ *    reads that from the source before anything is written: every JSX element starting on a line the edit names spans
+ *    some lines (as guardrails `lockedSpan` reads a lock for `touchedLocks`), and any overlap with a locked element's
+ *    span in the same file refuses the edit, naming the lock. It over-refuses rather than under-refuses.
  *    Every location is resolved the way the edit resolves it (`resolveInsideRoot`, then the real path) before it is
  *    compared, so `./src/App.tsx:6`, `src/x/../App.tsx:6`, an absolute path inside the root, a symlink and
  *    `SRC/App.tsx:6` (case-folded, for case-insensitive hosts) all meet the lock on `src/App.tsx:6`. Fail closed: a
@@ -33,9 +33,9 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type { RunSandbox } from "@inspa/agents";
+import ts from "typescript";
 import { resolveInsideRoot } from "./context.js";
 import type { AgentControls } from "./controls.js";
-import { lockedSpan } from "./guardrails/ask-first.js";
 
 export type GuestRole = "editor" | "reviewer";
 
@@ -209,31 +209,59 @@ function locateTargets(root: string, command: Pick<GuestCommand, "input">): { lo
 export function guestEditTouchedLock(root: string, locks: readonly string[], command: Pick<GuestCommand, "input">): string | null {
   const named = locateTargets(root, command).located.filter((l) => l.abs);
   if (!named.length) return null;
-  const texts = new Map<string, string | null>();
-  const text = (abs: string): string | null => {
-    if (!texts.has(abs)) {
+  // One parse per file, however many locations name it.
+  const spans = new Map<string, ((line: number) => [number, number]) | null>();
+  const spansOf = (abs: string) => {
+    if (!spans.has(abs)) {
       try {
-        texts.set(abs, readFileSync(abs, "utf8"));
+        spans.set(abs, lineSpans(abs, readFileSync(abs, "utf8")));
       } catch {
-        texts.set(abs, null);
+        spans.set(abs, null);
       }
     }
-    return texts.get(abs) ?? null;
+    return spans.get(abs) ?? null;
   };
   for (const lock of locks) {
     const at = resolveGuestLocation(root, lock);
     if (!at?.abs) continue;
     const here = named.filter((l) => l.fileKey === at.fileKey);
     if (!here.length) continue;
-    const src = text(at.abs);
-    if (src === null) return lock;
-    const [ls, le] = lockedSpan(at.abs, src, at.line);
+    const span = spansOf(at.abs);
+    if (!span) return lock;
+    const [ls, le] = span(at.line);
     for (const l of here) {
-      const [s, e] = lockedSpan(at.abs, src, l.line);
+      const [s, e] = span(l.line);
       if (s <= le && ls <= e) return lock;
     }
   }
   return null;
+}
+
+const JSX_FILE = /\.(?:[jt]sx|[cm]?js)$/i;
+
+/**
+ * The lines covered by every JSX element that starts on a line, for one file parsed once; just that line when none
+ * does (or it isn't a JSX file). Every element on the line, not only the first (`lockedSpan`): a direct edit finds
+ * its element by `line:column` (edit/text.ts `findJsxElement`), so any element starting on the named line may be
+ * the one it changes.
+ */
+function lineSpans(file: string, text: string): (line: number) => [number, number] {
+  const byLine = new Map<number, [number, number]>();
+  if (JSX_FILE.test(file)) {
+    const kind = /\.tsx$/i.test(file) ? ts.ScriptKind.TSX : /\.ts$/i.test(file) ? ts.ScriptKind.TS : ts.ScriptKind.JSX;
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+    const visit = (node: ts.Node): void => {
+      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const start = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        const end = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+        const had = byLine.get(start);
+        byLine.set(start, [start, Math.max(end, had?.[1] ?? start)]);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return (line) => byLine.get(line) ?? [line, line];
 }
 
 /** The first host lock, as saved, that one of `targets` ({@link guestLocationKey} keys) meets, or null. */

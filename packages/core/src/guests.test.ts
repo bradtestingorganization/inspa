@@ -10,7 +10,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
 import { resolveInsideRoot } from "./context.js";
 import { CONTROLS_FILE, DEFAULT_CONTROLS, DEFAULT_GUEST_SETTINGS, readAgentControls, writeAgentControls, type AgentControls } from "./controls.js";
+import type { FileDiff } from "./edit/diff.js";
+import { editJsxStructure } from "./edit/duplicate.js";
+import { moveJsxElement } from "./edit/move.js";
 import { runEdit } from "./edit/run.js";
+import { touchedLocks } from "./guardrails/ask-first.js";
 import {
   admitGuestCommand,
   cleanGuestPerson,
@@ -266,6 +270,69 @@ describe("a guest's direct edit can't change a locked element it doesn't name (#
         lock: LOCK,
       });
     }
+  });
+
+  it("matches the real edits: what it admits leaves the lock untouched, QA's repro does touch it", async () => {
+    const touched = (r: { diffs: FileDiff[] }, text: string) => touchedLocks([LOCK], new Map(r.diffs.map((d) => [d.file, { before: text, hunks: d.diff }])));
+    const fresh = () => {
+      rmSync(root, { recursive: true, force: true });
+      cpSync(FIXTURE, root, { recursive: true });
+      return before();
+    };
+    const deletes = ["src/App.tsx:5:5", "src/App.tsx:6:7", "src/App.tsx:7:7", "src/App.tsx:12:9", "src/App.tsx:13:9"];
+    for (const src of deletes) {
+      const text = fresh();
+      const admitted = admitGuestCommand(root, locked(), env("edit.structure", { op: "delete", srcs: [src] })).ok;
+      const r = await editJsxStructure(root, { op: "delete", srcs: [src] }).catch(() => null);
+      if (admitted) expect(r && touched(r, text), src).toEqual([]);
+    }
+    {
+      const text = fresh();
+      const r = await editJsxStructure(root, { op: "delete", srcs: ["src/App.tsx:7:7"] });
+      expect(touched(r, text)).toEqual([LOCK]);
+    }
+    const moves = [
+      { src: "src/App.tsx:6:7", target: "src/App.tsx:7:7", where: "after" as const },
+      { src: "src/App.tsx:7:7", target: "src/App.tsx:6:7", where: "before" as const },
+      { src: "src/App.tsx:13:9", target: "src/App.tsx:12:9", where: "before" as const },
+    ];
+    for (const m of moves) {
+      const text = fresh();
+      const admitted = admitGuestCommand(root, locked(), env("edit.move", m)).ok;
+      const r = await moveJsxElement(root, m).catch(() => null);
+      if (admitted) expect(r && touched({ diffs: [r.diff] }, text), m.src).toEqual([]);
+      // QA's move of the parent is refused (above) although git's diff of it may show the sibling moving instead:
+      // the locked lines still shift, which is what refusing on the span catches.
+    }
+  });
+
+  it("reads every element starting on the named line, not just the first: a column picks the second", async () => {
+    mkdirSync(join(root, "src"), { recursive: true });
+    const lines = [
+      "export function Col() {",
+      "  return (",
+      "    <main>",
+      "      <span /><div>",
+      "        <p>locked</p>",
+      "      </div>",
+      "    </main>",
+      "  );",
+      "}",
+      "",
+    ];
+    const file = lines.join("\n");
+    writeFileSync(join(root, "src/Col.tsx"), file);
+    const div = `src/Col.tsx:4:${lines[3]!.indexOf("<div>") + 1}`;
+    const lock = controls({ locks: ["src/Col.tsx:5"] });
+    expect(admitGuestCommand(root, lock, env("edit.structure", { op: "delete", srcs: [div] }))).toMatchObject({
+      ok: false,
+      code: "locked",
+      lock: "src/Col.tsx:5",
+    });
+    // the real edit at that column does delete the locked <p>
+    const r = await editJsxStructure(root, { op: "delete", srcs: [div] });
+    expect(readFileSync(join(root, "src/Col.tsx"), "utf8")).not.toContain("locked");
+    expect(touchedLocks(["src/Col.tsx:5"], new Map(r.diffs.map((d) => [d.file, { before: file, hunks: d.diff }])))).toEqual(["src/Col.tsx:5"]);
   });
 
   it("a guest run on the parent is not refused here: Ask first holds a run's step that touches a lock", () => {

@@ -20,9 +20,9 @@
  *   POST /api/guest/host-left: the host left the shared session. Every guest run stops (a waiting one is dropped) and
  *        keeps its ref `refs/inspa/runs/guest-<id>` (see below).
  *
- * Direct edits from guests (`edit.*`) are refused here for now (`unknown-command`): admission sees the locations a
- * command names, not what its edit removes (deleting a locked element's parent), so they wait for the daemon's
- * `touchedLocks` check on the computed edit (#198, next part).
+ * Direct edits from guests (`edit.*`) are refused here for now (`unknown-command`). Admission already refuses one
+ * that would change a locked element it doesn't name (core `guestEditTouchedLock`: deleting or moving a locked
+ * element's parent); what is left is handing an admitted one to its edit route with the guest's credit on the step.
  *
  * Refs: every guest run that starts gets `refs/inspa/runs/guest-<id>` at the commit it started from (the session's
  * current step, else HEAD), so a stopped run's ref still exists. A stopped edit puts its files back (core `runEdit`),
@@ -86,7 +86,7 @@ export function createGuestRuns(opts: GuestRunsOptions) {
   const admit = (envelope: GuestCommandEnvelope): GuestAdmission => {
     try {
       const admitted = admitGuestCommand(opts.root, readAgentControls(opts.root), envelope);
-      // Direct edits wait for the touchedLocks check on the computed edit (see the header).
+      // Direct edits wait for their route to credit the guest on the step (see the header).
       if (admitted.ok && envelope.command.name !== "runs.enqueue") {
         return { ok: false, code: "unknown-command", reason: "Direct edits from guests aren't available yet. Prompt an agent instead." };
       }
