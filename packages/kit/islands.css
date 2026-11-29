@@ -6,6 +6,8 @@
  *   .e-mark .e-name .e-sep .e-live     the project island's mark, names, divider and Running pill
  *   .e-panel        a floating panel under the islands; .e-panel--l the Screens panel (240), .e-panel--r the inspector (288)
  *   .e-ph .e-sec .e-sec-t .e-kv        the panel's header, sections, section titles (.n a count) and key-value grid
+ *                   (the v2 inspector's sections are .v-sec and .v-sh in @inspa/kit/inspector.css, the same part: the new
+ *                   shell uses those; these stay for the E00 panel)
  *   .e-row          a 30 px list row (.r a mono value on the right); .e-row--on the current one, .e-row--sel the selected
  *   .e-thumb .e-search .e-pills .e-pill   a row's screen thumbnail, the panel search field, state filter pills
  *   .e-scrim        the scrim behind a sheet; .e-sheet the one modal surface (hand-off, connections, settings)
