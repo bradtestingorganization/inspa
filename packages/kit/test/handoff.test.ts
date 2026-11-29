@@ -42,7 +42,7 @@ describe("@inspa/kit handoff (#691)", () => {
     expect(decl(m, "color")).toBe("var(--muted)");
     expect(decl(m, "font")).toBe("var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans)");
     expect(decl(m, "font-variant-numeric")).toBe("tabular-nums");
-    expect(decl(rule(".v-sd-chg:is(.v-sd-chg--on, [aria-current=\"true\"])"), "background")).toBe("var(--fill)");
+    expect(decl(rule('.v-sd-chg:is(.v-sd-chg--on, [aria-current="true"])'), "background")).toBe("var(--fill)");
     expect(decl(rule(".v-sd-chg--off .tx"), "color")).toBe("var(--muted)");
   });
 
