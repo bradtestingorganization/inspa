@@ -84,6 +84,16 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     if (!el) return;
     view.getState().setCamera(fitCamera(frames, el.clientWidth, el.clientHeight));
   }, [frames, view]);
+  // The person moved the camera from an island (the navigator, its zoom menu, the minimap) or the canvas menu: that
+  // is input, so it stops a flight or an ease where it is (SH-2), and a saved camera is no longer restored over it.
+  const personInput = useCallback(() => {
+    motion.stop();
+    touched.current = true;
+  }, [motion]);
+  const personFit = useCallback(() => {
+    personInput();
+    fit();
+  }, [personInput, fit]);
 
   // The frames' first arrival fits them in the window, once: after that the camera is the person's.
   useEffect(() => {
@@ -98,7 +108,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   return (
     <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas">
       <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
-      {menu && <CanvasMenu x={menu.x} y={menu.y} onFit={fit} onClose={closeMenu} />}
+      {menu && <CanvasMenu x={menu.x} y={menu.y} onFit={personFit} onClose={closeMenu} />}
       <div ref={world} className="ed-world" data-testid="editor-world">
         {arrows.map((a) => {
           const from = byId.get(a.from);
@@ -132,7 +142,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         </LodProvider>
       </div>
       <EmptyCanvas />
-      <Navigator onFit={fit} canvas={root} />
+      <Navigator onFit={personFit} onInput={personInput} canvas={root} />
     </div>
   );
 }

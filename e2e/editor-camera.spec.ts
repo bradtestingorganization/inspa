@@ -6,7 +6,8 @@
 //   2. ⇧1 fits every frame, ⇧2 the selected one (nothing selected: nothing), ⌘0 goes to 100%. A WebKit pinch
 //      (gesture events, synthetic here) zooms about the pointer.
 //   3. F flies to the selected frame and lands on it; a wheel mid-flight stops it where it is; F does nothing while a
-//      text field has focus; with reduced motion F jumps.
+//      text field has focus; with reduced motion F jumps. The navigator's + and a press on the minimap mid-flight are
+//      input too: the flight stops at once and never overwrites the camera they set.
 //   4. The empty canvas: a click clears the selection, a drag marquee-selects the frames it touches, a double-click
 //      adds nothing, a right-click opens the canvas menu (only Fit all works yet).
 //   5. Past the soft bounds the camera eases back once the wheel is still.
@@ -233,7 +234,120 @@ test.describe("with motion", () => {
     await expect(pct(page)).toHaveText(stopped!);
     expect(stopped).not.toBe(target);
   });
+
+  test("the navigator's + mid-flight stops the flight there, and the flight never overwrites its zoom", async ({ page }) => {
+    await open(page);
+    const fitted = await pct(page).textContent();
+    const customers = frame(page, "Customers");
+    await customers.click();
+    await page.keyboard.press("Shift+@");
+    const target = await pct(page).textContent();
+    await page.keyboard.press("Shift+!");
+    await expect(pct(page)).toHaveText(fitted!);
+
+    // Around the click: whether the flight was under way just before the navigator's handler ran (capture phase,
+    // before React's), the readout it stepped from, and whether the flight was still on just after (bubble phase).
+    await armClickProbe(page, '[data-testid="editor-zoom-in"]');
+    await page.keyboard.press("f");
+    await expect(canvas(page)).toHaveAttribute("data-flying", "");
+    await waitFrames(page, 5);
+    await page.getByTestId("editor-zoom-in").click();
+    const probe = await readClickProbe(page);
+    expect(probe.flyingBefore, "the click landed mid-flight").toBe(true);
+    expect(probe.flyingAfter, "the click stopped the flight at once").toBe(false);
+
+    // The navigator's step from the mid-flight zoom: the next preset above the readout it stepped from.
+    const expected = `${Math.round(nextPreset(Number.parseInt(probe.pctBefore, 10) / 100) * 100)}%`;
+    expect(expected, "the navigator's step is not where F lands, so the test tells them apart").not.toBe(target);
+    await expect(pct(page)).toHaveText(expected);
+    await page.waitForTimeout(900);
+    await expect(canvas(page)).not.toHaveAttribute("data-flying", "");
+    await expect(pct(page)).toHaveText(expected);
+  });
+
+  test("a press on the minimap mid-flight stops the flight, and the camera stays where the map put it", async ({ page }) => {
+    await open(page);
+    // M first: a key is input, so pressed after F it would stop the flight itself.
+    await page.keyboard.press("m");
+    await expect(page.getByTestId("editor-minimap")).toBeVisible();
+    await frame(page, "Customers").click();
+    // Centre the map press on Dashboard's place on the map (the first frame): F flies to Customers, the far end.
+    const spot = await box(page.getByTestId("editor-minimap-frame").first());
+    await armClickProbe(page, '[data-testid="editor-minimap-map"]', "pointerdown");
+    await page.keyboard.press("f");
+    await expect(canvas(page)).toHaveAttribute("data-flying", "");
+    await waitFrames(page, 5);
+    // The view box draws over the map's frames and moves every frame: press the spot itself, not a locator.
+    await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    const probe = await readClickProbe(page);
+    expect(probe.flyingBefore, "the press landed mid-flight").toBe(true);
+    expect(probe.flyingAfter, "the press stopped the flight at once").toBe(false);
+
+    await page.waitForTimeout(900);
+    await expect(canvas(page)).not.toHaveAttribute("data-flying", "");
+    // The map keeps the zoom and centres the window on the spot pressed: Dashboard, not the flight's Customers.
+    await expect(pct(page)).toHaveText(probe.pctBefore);
+    await drawn(page);
+    const c = await box(canvas(page));
+    const d = await box(frame(page, "Dashboard"));
+    expect(Math.abs(d.x + d.width / 2 - (c.x + c.width / 2))).toBeLessThan(24);
+    expect(Math.abs(d.y + d.height / 2 - (c.y + c.height / 2))).toBeLessThan(24);
+  });
 });
+
+/** The presets ⌘+ and the navigator's + step through (camera.ts ZOOM_PRESETS): the next one above `zoom`. */
+function nextPreset(zoom: number): number {
+  return [0.04, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4].find((p) => p > zoom * (1 + 1e-3)) ?? 4;
+}
+
+/** Waits `n` animation frames in the page. */
+const waitFrames = (page: Page, n: number) =>
+  page.evaluate(
+    (count) =>
+      new Promise<void>((r) => {
+        let left = count;
+        const tick = () => (--left <= 0 ? r() : requestAnimationFrame(tick));
+        requestAnimationFrame(tick);
+      }),
+    n,
+  );
+
+interface ClickProbe {
+  flyingBefore: boolean | null;
+  flyingAfter: boolean | null;
+  pctBefore: string;
+}
+
+/**
+ * Records, on the first `type` event on `selector`, whether the canvas was flying and what the readout said before any
+ * handler ran (capture on window), and whether it was flying after they all ran (bubble on window).
+ */
+async function armClickProbe(page: Page, selector: string, type: "click" | "pointerdown" = "click") {
+  await page.evaluate(
+    ({ selector, type }) => {
+      const w = window as unknown as { __probe: ClickProbe };
+      w.__probe = { flyingBefore: null, flyingAfter: null, pctBefore: "" };
+      const flying = () => document.querySelector('[data-testid="editor-canvas"]')!.hasAttribute("data-flying");
+      const on = (e: Event) => e.target instanceof Element && !!e.target.closest(selector);
+      const before = (e: Event) => {
+        if (!on(e) || w.__probe.flyingBefore !== null) return;
+        w.__probe.flyingBefore = flying();
+        w.__probe.pctBefore = document.querySelector('[data-testid="editor-zoom-pct"]')!.textContent ?? "";
+      };
+      const after = (e: Event) => {
+        if (!on(e) || w.__probe.flyingAfter !== null) return;
+        w.__probe.flyingAfter = flying();
+      };
+      window.addEventListener(type, before, true);
+      window.addEventListener(type, after);
+    },
+    { selector, type },
+  );
+}
+
+async function readClickProbe(page: Page): Promise<ClickProbe> {
+  return page.evaluate(() => (window as unknown as { __probe: ClickProbe }).__probe);
+}
 
 test("F does nothing while a text field has focus, or with nothing selected", async ({ page }) => {
   await open(page);
