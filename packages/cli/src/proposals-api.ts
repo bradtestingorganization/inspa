@@ -73,8 +73,8 @@ export const PICK_TAKE_PATH = "/api/prototypes/pick";
 const MAX_REASON = 300;
 
 /** `why` and `rejected` from a pick request, checked: strings only, letters only, capped. */
-export function pickReasons(o: Record<string, unknown>): DraftPickReasons {
-  const out: { why?: string; rejected?: Record<string, string> } = {};
+export function pickReasons(o: Record<string, unknown>, now: () => Date = () => new Date()): DraftPickReasons {
+  const out: { why?: string; rejected?: Record<string, string>; criteria?: string[]; votes?: { letter: string; who?: string; reason?: string }[]; at?: string } = {};
   if (o.why !== undefined) {
     if (typeof o.why !== "string") throw new BadRequest("why must be a string");
     if (o.why.trim()) out.why = o.why.trim().slice(0, MAX_REASON);
@@ -88,8 +88,31 @@ export function pickReasons(o: Record<string, unknown>): DraftPickReasons {
     }
     out.rejected = rejected;
   }
+  // Decision memory (#657): what it was judged on (RN-13), the votes with their reasons, and when.
+  if (o.criteria !== undefined) {
+    if (!Array.isArray(o.criteria) || o.criteria.length > MAX_CRITERIA || o.criteria.some((c) => typeof c !== "string"))
+      throw new BadRequest(`criteria must be a list of at most ${MAX_CRITERIA} words or phrases`);
+    const criteria = (o.criteria as string[]).map((c) => c.replace(/\s+/g, " ").trim().slice(0, MAX_REASON)).filter(Boolean);
+    if (criteria.length) out.criteria = criteria;
+  }
+  if (o.votes !== undefined) {
+    if (!Array.isArray(o.votes) || o.votes.length > MAX_VOTES) throw new BadRequest(`votes must be a list of at most ${MAX_VOTES} votes`);
+    out.votes = o.votes.map((v: unknown) => {
+      const x = v as Record<string, unknown> | null;
+      if (!x || typeof x !== "object" || typeof x.letter !== "string" || !/^[A-Z]$/.test(x.letter)) throw new BadRequest("each vote needs the take letter it went to");
+      if ((x.who !== undefined && typeof x.who !== "string") || (x.reason !== undefined && typeof x.reason !== "string")) throw new BadRequest("a vote's who and reason must be text");
+      const who = typeof x.who === "string" ? x.who.replace(/\s+/g, " ").replace(/(^|\s)#(?=\s|$)/g, "").trim().slice(0, MAX_REASON) : "";
+      const reason = typeof x.reason === "string" ? x.reason.replace(/\s+/g, " ").trim().slice(0, MAX_REASON) : "";
+      return { letter: x.letter, ...(who ? { who } : {}), ...(reason ? { reason } : {}) };
+    });
+  }
+  if (out.criteria || out.votes) out.at = now().toISOString();
   return out;
 }
+
+/** Most criteria and votes one pick takes. */
+const MAX_CRITERIA = 12;
+const MAX_VOTES = 100;
 import { failure } from "./scope-refusal.js";
 
 const MAX_ALSO = 50;

@@ -438,6 +438,10 @@ export const pickPrototypeTakeCommand = defineCommand({
     why: z.string().optional(),
     /** Why each other take lost, by letter. Each trimmed, kept to 300 characters. */
     rejected: z.record(TakeLetterSchema, z.string()).optional(),
+    /** What the pick was judged on (RN-13, #657): written to intent.md's `criteria:`. At most 12. */
+    criteria: z.array(z.string()).max(12).optional(),
+    /** The votes, each with an optional reason (E15 › RN-13 "A vote", #657): written to `## Votes`. At most 100. */
+    votes: z.array(z.object({ letter: TakeLetterSchema, who: z.string().optional(), reason: z.string().optional() })).max(100).optional(),
   }),
   response: z.object({
     ok: z.literal(true),

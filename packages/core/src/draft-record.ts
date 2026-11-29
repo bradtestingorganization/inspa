@@ -163,7 +163,8 @@ export function recordDraftPick(root: string, name: string, letter: string, reas
       else if (t.note === undefined) next = withTake(next, { ...t, note: "rejected" });
     }
     if (reasons.criteria?.length) next = withCriteria(next, reasons.criteria);
-    for (const v of reasons.votes ?? []) next = withVote(next, v);
+    // A vote for a letter the draft has no take for counts for nothing, so it is left out rather than failing the pick.
+    for (const v of reasons.votes ?? []) if (next.takes.some((t) => t.letter === v.letter)) next = withVote(next, v);
     if (reasons.at) next = withPickedAt(next, reasons.at);
     return next;
   });
