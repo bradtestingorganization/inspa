@@ -62,3 +62,4 @@ export {
 export { createFakeSnapshotSource, fakeTile, NO_SNAPSHOTS, type FakeSnapshotSource, type SnapshotSource } from "./snapshots.js";
 export { createViewStore, type Popover, type ViewData, type ViewState, type ViewStore } from "./view.js";
 export { affectedScreens, parseSrcLocation, planTargets, rendersTarget, usedOn, type BlastTarget, type UsedOn } from "./usedOn.js";
+export { CHROME_FAILED, checkInChrome, chromeTarget, chromeTargets, DEFAULT_FAILED, openExternal, openFailureText, openInDefaultBrowser, POPUP_BLOCKED, THEME_QUERY, type ChromeFrame, type ChromeTarget, type OpenExternalOptions, type OpenResult } from "./frames/checkInChrome.js";
