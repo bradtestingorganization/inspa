@@ -5,3 +5,5 @@ export { MAKE_IT_REAL_TITLE, MakeItReal } from "./MakeItReal.js";
 export type { MakeItRealProps } from "./MakeItReal.js";
 export { leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
+export { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
+export type { OptionFrame, OptionFrameHeader, RunLine, ShellDepth } from "./shell.js";
