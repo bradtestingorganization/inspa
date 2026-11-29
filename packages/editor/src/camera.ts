@@ -66,9 +66,18 @@ export function zoomCameraAt(cam: Camera, factor: number, px: number, py: number
   return zoomCameraTo(cam, cam.zoom * factor, px, py);
 }
 
-/** ⌘+ / ⌘−: the next preset that way, about the screen point (px, py) (the window's centre for the keys). */
+/**
+ * The one step rule for ⌘+ / ⌘− and the navigator's − and + (SH-2, SH-4): the next preset from the zoom the readout
+ * shows (rounded to 1%), so every step changes the readout. A fit that lands at 99.6% reads 100%: + goes to 150%,
+ * never to exactly 100%.
+ */
+export function readoutStep(zoom: number, dir: 1 | -1): number {
+  return stepZoom(Math.round(zoom * 100) / 100, dir);
+}
+
+/** ⌘+ / ⌘−: the next preset that way (readoutStep), about the screen point (px, py) (the window's centre for the keys). */
 export function stepCamera(cam: Camera, dir: 1 | -1, px: number, py: number): Camera {
-  return zoomCameraTo(cam, stepZoom(cam.zoom, dir), px, py);
+  return zoomCameraTo(cam, readoutStep(cam.zoom, dir), px, py);
 }
 
 /** The canvas point drawn at screen (px, py). */
