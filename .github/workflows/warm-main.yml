@@ -1,0 +1,75 @@
+# Build once on main, for every pull request's jobs (#322). Each PR run builds up to 6 times (check, perf, e2e x4), and
+# each build restores the newest `check-*` Turborepo cache in reach: its PR's own entry from an earlier push, else
+# main's. Until this, only main-e2e.yml's `warm` job saved main's entry, every 2 hours, and main takes about 15 merges
+# an hour, so that entry was usually stale in a package everything depends on (@inspa/protocol) and nearly every task
+# missed. Measured on 29 Nov: PR run 46308171352 at 20:44 restored main's 19:03 entry and hit 1 of 10 build tasks
+# (35.6 s; 36 to 53 s in each of its jobs), and PR run 46308750267 at 20:50, a few minutes after the 20:41 `warm`
+# saved, built in 5 to 8 s in all 6 jobs. Across the 30 PR runs before it, every job's build took 30 to 64 s.
+#
+# This job is main-e2e.yml's `warm` on every push to main that changes what a build reads: it builds main cold
+# (starting from nothing, so the entry holds only this commit's outputs, not every older build's turbo artifacts), runs
+# lint and typecheck:built to fill ESLint's and tsc's caches (a PR is gated on them in ci.yml, so a failure here only
+# costs the cache), and saves them under ci.yml's `check-*` key. A push to main is in main's cache scope, so a PR's
+# jobs find the entry through their `check-<os>-<lockfile>-` restore-keys prefix and rebuild only what the PR changed.
+# A turbo hit restores what a build of the same inputs emitted, so a PR's build output is the same either way: this
+# changes how long a build takes, never what it builds or what any check runs.
+#
+# No job waits on this, so it adds nothing to any PR's critical path. A newer push cancels a running one: only the
+# newest main's entry is worth saving. When the key already exists (main-e2e's `warm` saved this commit, or nothing a
+# build reads changed), the save step only warns.
+name: warm-main
+
+on:
+  push:
+    branches: [main]
+    # What the `check-*` key hashes, the lockfile and the configs a build reads. Docs, tools/ and .claude/ pushes skip.
+    paths:
+      - "packages/**"
+      - "apps/**"
+      - "examples/**"
+      - "e2e/**"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
+      - "**/tsconfig*.json"
+      - "eslint.config.js"
+      - "turbo.json"
+      - ".github/workflows/warm-main.yml"
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+concurrency:
+  group: warm-main
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # ci.yml's `check` cache key, character for character (as main-e2e.yml's `warm` takes it), taken before the build.
+      - id: key
+        run: echo "key=check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}" >> "$GITHUB_OUTPUT"
+      - run: npm run build
+      - run: npm run lint
+        continue-on-error: true
+      - run: npm run typecheck:built
+        continue-on-error: true
+      # The same paths as ci.yml's `check` cache.
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: ${{ steps.key.outputs.key }}
