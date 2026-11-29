@@ -224,6 +224,24 @@ def cmd_list(a):
         print(f"#{i['number']} P{prio_of(i)} lane:{lane_of(i)} {i['title']}")
 
 
+def last_todo_label_time(n: int) -> dt.datetime | None:
+    """When the ticket was last labelled `todo` (issue events, every page), or None if unknown."""
+    latest = None
+    try:
+        for page in range(1, 51):
+            got = gh("GET", R(f"issues/{n}/events?per_page=100&page={page}")) or []
+            for e in got:
+                if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "todo":
+                    t = parse_time(e["created_at"])
+                    latest = t if latest is None or t > latest else latest
+            if len(got) < 100:
+                break
+    except RuntimeError as e:
+        print(f"claim: can't read #{n}'s label events, going by markers only: {str(e)[:200]}")
+        return None
+    return latest
+
+
 def try_claim(i) -> bool:
     me = agent_id()
     n = i["number"]
@@ -234,7 +252,11 @@ def try_claim(i) -> bool:
     for idx, c in enumerate(cs):
         if re.search(r"<!-- (release|pr-open)", c["body"]):
             last_reset = idx + 1
-    claims = [c for c in cs[last_reset:] if "<!-- claim agent=" in c["body"]]
+    # #464: a ticket put back in todo without a marker (a hand-edited label) keeps its stale claim first, so claims
+    # from before the latest `todo` label don't count either.
+    since = last_todo_label_time(n)
+    claims = [c for c in cs[last_reset:] if "<!-- claim agent=" in c["body"]
+              and (since is None or parse_time(c["created_at"]) >= since)]
     winner = re.search(r"agent=(\S+) -->", claims[0]["body"]).group(1) if claims else None
     if winner != me:
         return False
@@ -281,8 +303,12 @@ def cmd_comment(a):
 
 def cmd_move(a):
     status = a.status
+    # #464: moving back to todo posts a release marker (before the label, so no claim lands ahead of it); without it
+    # the old claim stays first and every later claim loses.
+    if status == "todo":
+        comment(a.number, f"<!-- release agent={agent_id()} -->\nMoved back to todo" + (f": {a.note}" if a.note else "."))
     set_labels(a.number, add=[status], remove=[s for s in ("todo", "in-progress", "in-review") if s != status])
-    if a.note:
+    if a.note and status != "todo":
         comment(a.number, a.note)
     print(f"#{a.number} -> {status}")
 

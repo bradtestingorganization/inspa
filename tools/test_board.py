@@ -392,5 +392,94 @@ class ClaimDependencies(unittest.TestCase):
         self.assertEqual(board.deps_of(None), [])
 
 
+class FakeTicket:
+    """One issue's comments, labels and label events, with a clock that ticks a second per write."""
+
+    def __init__(self, n=464, labels=("in-progress", "lane:platform")):
+        self.n, self.labels, self.comments, self.events, self.t = n, set(labels), [], [], 0
+        self.events_fail = False
+
+    def stamp(self):
+        self.t += 1
+        return f"2026-11-29T04:{self.t // 60:02d}:{self.t % 60:02d}Z"
+
+    def gh(self, method, path, body=None, ok404=False):
+        base = f"repos/o/r/issues/{self.n}"
+        if method == "POST" and path == f"{base}/comments":
+            self.comments.append({"body": body["body"], "created_at": self.stamp(), "user": {"login": "x"}})
+            return {}
+        if method == "GET" and path == f"{base}/comments?per_page=100":
+            return list(self.comments)
+        if method == "GET" and path.startswith(f"{base}/events?per_page=100&page="):
+            if self.events_fail:
+                raise RuntimeError("gh api GET events: HTTP 500")
+            page = int(path.rsplit("=", 1)[1])
+            return self.events[(page - 1) * 100:page * 100]
+        if method == "POST" and path == f"{base}/labels":
+            for l in body["labels"]:
+                self.labels.add(l)
+                self.events.append({"event": "labeled", "label": {"name": l}, "created_at": self.stamp()})
+            return {}
+        if method == "DELETE" and path.startswith(f"{base}/labels/"):
+            self.labels.discard(path.rsplit("/", 1)[1])
+            return None
+        raise AssertionError(f"unexpected gh {method} {path}")
+
+    def run(self, fn, agent):
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": agent}), \
+                mock.patch.object(board, "gh", self.gh), mock.patch.object(board.time, "sleep", lambda s: None), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return fn()
+
+    def claim(self, agent):
+        return self.run(lambda: board.try_claim({"number": self.n}), agent)
+
+    def move(self, status, agent="mover", note=None):
+        self.run(lambda: board.cmd_move(argparse.Namespace(number=self.n, status=status, note=note)), agent)
+
+
+class StaleClaims(unittest.TestCase):
+    """#464: a ticket back in todo with an old claim still first must be claimable again."""
+
+    def stuck(self):
+        # The #225 case: claimed by `old`, its PR closed, put back in todo some way other than release.
+        t = FakeTicket()
+        t.comments.append({"body": "<!-- claim agent=old -->\nClaimed by `old`.", "created_at": t.stamp(), "user": {}})
+        t.events.append({"event": "labeled", "label": {"name": "in-progress"}, "created_at": t.stamp()})
+        return t
+
+    def test_move_todo_posts_a_release_marker_and_the_next_claim_wins(self):
+        t = self.stuck()
+        t.events_fail = True  # the marker alone has to do it
+        t.move("todo", note="PR closed")
+        self.assertIn("todo", t.labels)
+        self.assertTrue(any(c["body"].startswith("<!-- release agent=mover -->") and "PR closed" in c["body"]
+                            for c in t.comments))
+        self.assertTrue(t.claim("new"))
+        self.assertEqual(t.labels & {"todo", "in-progress"}, {"in-progress"})
+
+    def test_move_to_another_status_posts_no_marker(self):
+        t = self.stuck()
+        t.move("in-review", note="PR open")
+        self.assertEqual([c["body"] for c in t.comments[1:]], ["PR open"])
+
+    def test_hand_relabelled_todo_ignores_the_claim_from_before_the_label(self):
+        t = self.stuck()
+        t.gh("POST", "repos/o/r/issues/464/labels", {"labels": ["todo"]})  # no marker comment, as a manual edit
+        self.assertTrue(t.claim("new"))
+
+    def test_without_the_label_event_or_a_marker_the_stale_claim_still_wins(self):
+        t = self.stuck()
+        t.labels.add("todo")
+        t.events_fail = True  # events unreadable: no crash, markers only, which is the old behaviour
+        self.assertFalse(t.claim("new"))
+
+    def test_two_claims_after_the_todo_label_the_first_still_wins(self):
+        t = self.stuck()
+        t.gh("POST", "repos/o/r/issues/464/labels", {"labels": ["todo"]})
+        t.comments.append({"body": "<!-- claim agent=first -->\nClaimed by `first`.", "created_at": t.stamp(), "user": {}})
+        self.assertFalse(t.claim("second"))
+
+
 if __name__ == "__main__":
     unittest.main()
