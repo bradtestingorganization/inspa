@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ExploreDraftError, exploreRef } from "@inspa/core";
+import { ExploreDraftError, exploreRef, getAgent } from "@inspa/core";
 import { findCommand } from "@inspa/protocol";
 import { createEditRoutes } from "./edit-routes.js";
 import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest } from "./explore-drafts-api.js";
@@ -80,7 +80,8 @@ beforeEach(async () => {
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "init");
   session = createSessionState(dir, { resume: false });
-  const api = createEditRoutes({ root: dir, session }, [createSketchDraftsApi, createExploreDraftsApi]);
+  // Never a real agent: a prompt in an explore project runs the fake one.
+  const api = createEditRoutes({ root: dir, session, agent: () => getAgent("fake") }, [createSketchDraftsApi, createExploreDraftsApi]);
   server = createServer((req, res) => {
     const p = new URL(req.url ?? "/", "http://x").pathname;
     if (session.handle(req, res)) return;
