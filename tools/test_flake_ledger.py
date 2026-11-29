@@ -280,6 +280,8 @@ class Part3(unittest.TestCase):
         (row,) = rows.values()
         self.assertEqual((row["file"], row["title"], row["lane"], row["count"]),
                          ("packages/ui/src/App.test.tsx", "t", "editor", 2))  # RUN1 in both counts once
+        spec = fl.normalize(fl.merge({}, [TONE], RUN1, tbl, {"canvas-tone": "editor"}), tbl, {})
+        self.assertEqual(spec[fl.key_of(TONE)]["lane"], "editor")  # a writer without spec lanes keeps the row's
         isfile = lambda p: p in ("packages/ui/src/App.test.tsx", "examples/ledgerly/src/App.test.tsx")  # noqa: E731
         with mock.patch.object(fl.os, "listdir", side_effect=lambda d: {"packages": ["ui"], "examples": ["ledgerly"]}
                                .get(os.path.basename(d), [])):

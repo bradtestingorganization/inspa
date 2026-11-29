@@ -155,7 +155,10 @@ def normalize(rows: dict, table: list[tuple[str, str]], specs: dict[str, str] | 
     out: dict = {}
     for row in rows.values():
         row = dict(row, file=resolve(row["file"]), title=clean_title(row["title"]))
-        row["lane"] = lane_for(row["file"], table, specs)
+        lane = lane_for(row["file"], table, specs)
+        # A writer that could not infer it (no node: spec_lanes is {}) keeps the lane a row already has.
+        row["lane"] = row.get("lane") if lane in ("?", "feature") and row.get("lane") not in (None, "?", "feature") \
+            else lane
         k = key_of(row)
         if k in out:
             a = out[k]
