@@ -203,7 +203,7 @@ test.describe("motion assets (#726)", () => {
     expect(current).toBeLessThan(LENGTH * 0.3);
     // The playhead sits where --k-t says, on the track
     const head = (await page.locator(".k-mhead").boundingBox())!;
-    expect(Math.abs(head.x + 1 - (box.x + box.width * 0.25))).toBeLessThan(4);
+    expect(Math.abs(head.x - (box.x + box.width * 0.25))).toBeLessThan(4);
     // Loop off: one pass ends at the end and stays there
     await expect(page.locator("#loop")).toHaveAttribute("aria-pressed", "true");
     await page.locator("#loop").click();

@@ -70,7 +70,8 @@ describe("@inspa/kit/motion-assets.css (#726)", () => {
     expect(decl(rule(".k-mtime"), "font-variant-numeric")).toBe("tabular-nums");
     expect(decl(rule(".k-mtime"), "font-family")).toBe("var(--mono)");
     expect(decl(rule(".k-mfill"), "transform")).toBe("scaleX(var(--k-t))");
-    expect(decl(rule(".k-mhead"), "left")).toContain("var(--k-t)");
+    expect(decl(rule(".k-mhead"), "transform")).toBe("translateX(calc(var(--k-t) * 100%))");
+    expect(decl(rule(".k-mhead"), "left")).toBeUndefined();
   });
 
   it("says Paused · reduced motion only with [data-reduced]", () => {

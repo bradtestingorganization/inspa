@@ -5,7 +5,8 @@
  * helpers in @inspa/kit/motion (motionTokens, motionCurvePath, motionTiming). The Rive and Lottie runtimes, loading the
  * files and writing values back to code are the editor's and the engine's.
  *
- * Load order: @inspa/kit/tokens.css (and tokens-dark.css for .e-dark), canvas.css, inspector.css, then this file.
+ * Load order: @inspa/kit/tokens.css (and tokens-dark.css for .e-dark), canvas.css, overlay.css, rail.css, inspector.css,
+ * then this file (it refines the rail's .v-kind and the canvas chip, .k-selchip).
  *
  * Markup, per part:
  *
@@ -120,10 +121,18 @@
   transform: scaleX(var(--k-t));
   transform-origin: 0 50%;
 }
+/* The playhead moves on transform only: a track-wide layer slid by --k-t, its 2 px bar drawn at the layer's left edge. */
 .k-mhead {
   position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--k-t) * 100%));
+}
+.k-mhead::after {
+  content: "";
+  position: absolute;
   top: calc(50% - 6px);
-  left: calc(var(--k-t) * 100% - 1px);
+  left: -1px;
   width: 2px;
   height: 12px;
   border-radius: var(--k-px);
@@ -155,7 +164,7 @@
 .k-motion[data-reduced] > .k-mnote { display: inline; margin-left: 4px; }
 
 /* Motion marker: a circle with a play wedge, 1.5 stroke, on a Layers row and on the chip */
-.v-kind--motion,
+.v-kind.v-kind--motion,
 .k-mmark {
   box-sizing: border-box;
   position: relative;
@@ -166,8 +175,8 @@
   border: 1.5px solid currentColor;
   border-radius: 50%;
 }
-.v-kind--motion { border-color: var(--ink-2); color: var(--ink-2); }
-.v-kind--motion::after,
+.v-kind.v-kind--motion { border-color: var(--ink-2); color: var(--ink-2); }
+.v-kind.v-kind--motion::after,
 .k-mmark::after {
   content: "";
   position: absolute;
