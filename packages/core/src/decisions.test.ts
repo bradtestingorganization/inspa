@@ -27,7 +27,18 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 /** A screen draft with takes A to C, picked, as `pickTake` leaves it. */
-function draftPick(name: string, opts: { asked: string; letter: string; why?: string; rejected?: Record<string, string>; at?: string; criteria?: string[]; votes?: { letter: string; who?: string; reason?: string }[] }) {
+function draftPick(
+  name: string,
+  opts: {
+    asked: string;
+    letter: string;
+    why?: string;
+    rejected?: Record<string, string>;
+    at?: string;
+    criteria?: string[];
+    votes?: { letter: string; who?: string; reason?: string }[];
+  },
+) {
   recordDraftAsked(root, name, {
     prompt: opts.asked,
     by: "Maya, with Claude Code",
@@ -55,7 +66,15 @@ async function flowPick(at: string) {
     fidelity: "real",
     intent: { asked: "Make overdue rows louder" },
     files: { "src/InvoiceTable.tsx": "export const A = 1;\n" },
-    rejected: { pick: "overdue", option: "A", won: "B", reasons: ["pill only is too quiet"], votes: 1, criteria: ["scannability"], metrics: { onSystem: 0.94, contrastIssues: 1 } },
+    rejected: {
+      pick: "overdue",
+      option: "A",
+      won: "B",
+      reasons: ["pill only is too quiet"],
+      votes: 1,
+      criteria: ["scannability"],
+      metrics: { onSystem: 0.94, contrastIssues: 1 },
+    },
   });
   const c = await createExploreDraft(root, "s1", {
     name: "overdue-c",
@@ -96,7 +115,14 @@ async function flowPick(at: string) {
 
 describe("the intent format carries criteria, votes and when (#657)", () => {
   it("reads and writes them, keeping the rest of the file", () => {
-    draftPick("welcome", { asked: "Calm first screen", letter: "B", why: "3 votes to 1", at: "2026-11-20T10:00:00.000Z", criteria: ["calm", "works on phone"], votes: [{ letter: "B", who: "Maya", reason: "one clear action" }, { letter: "A" }] });
+    draftPick("welcome", {
+      asked: "Calm first screen",
+      letter: "B",
+      why: "3 votes to 1",
+      at: "2026-11-20T10:00:00.000Z",
+      criteria: ["calm", "works on phone"],
+      votes: [{ letter: "B", who: "Maya", reason: "one clear action" }, { letter: "A" }],
+    });
     const r = readIntent(root, "welcome")!;
     expect(r.criteria).toEqual(["calm", "works on phone"]);
     expect(r.pickedAt).toBe("2026-11-20T10:00:00.000Z");
@@ -160,7 +186,13 @@ describe("listDecisions (#657)", () => {
       ],
     });
     expect(flow.losers).toEqual([
-      { letter: "A", summary: "pill only", reasons: ["pill only is too quiet"], lives: { kind: "explore-draft", id: "overdue-a", session: "s1" }, metrics: { onSystem: 0.94, contrastIssues: 1 } },
+      {
+        letter: "A",
+        summary: "pill only",
+        reasons: ["pill only is too quiet"],
+        lives: { kind: "explore-draft", id: "overdue-a", session: "s1" },
+        metrics: { onSystem: 0.94, contrastIssues: 1 },
+      },
       { letter: "C", summary: "grouped", reasons: ["grouping costs 2.8 KB"], lives: { kind: "explore-draft", id: "overdue-c", session: "s1" } },
     ]);
   });

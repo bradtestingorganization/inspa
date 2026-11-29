@@ -85,7 +85,10 @@ export function promptReferences(prompt: string): string[] {
   for (const m of String(prompt ?? "").matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)) {
     let url = m[0].replace(/[.,;:!?]+$/, "");
     // A closing bracket the address did not open is the sentence's: "(see https://x.dev/a)".
-    for (const [open, close] of [["(", ")"], ["[", "]"]] as const) {
+    for (const [open, close] of [
+      ["(", ")"],
+      ["[", "]"],
+    ] as const) {
       while (url.endsWith(close) && url.split(open).length < url.split(close).length) url = url.slice(0, -1);
     }
     if (!out.includes(url)) out.push(url);

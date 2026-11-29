@@ -74,7 +74,13 @@ const MAX_REASON = 300;
 
 /** `why` and `rejected` from a pick request, checked: strings only, letters only, capped. */
 export function pickReasons(o: Record<string, unknown>, now: () => Date = () => new Date()): DraftPickReasons {
-  const out: { why?: string; rejected?: Record<string, string>; criteria?: string[]; votes?: { letter: string; who?: string; reason?: string }[]; at?: string } = {};
+  const out: {
+    why?: string;
+    rejected?: Record<string, string>;
+    criteria?: string[];
+    votes?: { letter: string; who?: string; reason?: string }[];
+    at?: string;
+  } = {};
   if (o.why !== undefined) {
     if (typeof o.why !== "string") throw new BadRequest("why must be a string");
     if (o.why.trim()) out.why = o.why.trim().slice(0, MAX_REASON);
@@ -99,9 +105,18 @@ export function pickReasons(o: Record<string, unknown>, now: () => Date = () => 
     if (!Array.isArray(o.votes) || o.votes.length > MAX_VOTES) throw new BadRequest(`votes must be a list of at most ${MAX_VOTES} votes`);
     out.votes = o.votes.map((v: unknown) => {
       const x = v as Record<string, unknown> | null;
-      if (!x || typeof x !== "object" || typeof x.letter !== "string" || !/^[A-Z]$/.test(x.letter)) throw new BadRequest("each vote needs the take letter it went to");
-      if ((x.who !== undefined && typeof x.who !== "string") || (x.reason !== undefined && typeof x.reason !== "string")) throw new BadRequest("a vote's who and reason must be text");
-      const who = typeof x.who === "string" ? x.who.replace(/\s+/g, " ").replace(/(^|\s)#(?=\s|$)/g, "").trim().slice(0, MAX_REASON) : "";
+      if (!x || typeof x !== "object" || typeof x.letter !== "string" || !/^[A-Z]$/.test(x.letter))
+        throw new BadRequest("each vote needs the take letter it went to");
+      if ((x.who !== undefined && typeof x.who !== "string") || (x.reason !== undefined && typeof x.reason !== "string"))
+        throw new BadRequest("a vote's who and reason must be text");
+      const who =
+        typeof x.who === "string"
+          ? x.who
+              .replace(/\s+/g, " ")
+              .replace(/(^|\s)#(?=\s|$)/g, "")
+              .trim()
+              .slice(0, MAX_REASON)
+          : "";
       const reason = typeof x.reason === "string" ? x.reason.replace(/\s+/g, " ").trim().slice(0, MAX_REASON) : "";
       return { letter: x.letter, ...(who ? { who } : {}), ...(reason ? { reason } : {}) };
     });

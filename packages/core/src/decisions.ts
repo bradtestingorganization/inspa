@@ -85,7 +85,10 @@ function chosenOf(r: IntentRecord): { chosen: Decision["chosen"]; mixed?: Decisi
   if (r.status !== PICKED_MIX) return undefined;
   const used = r.takes.filter(isPickNote);
   const why = pickWhy(used[0]?.note);
-  return { chosen: { letter: "mix", summary: used.map((t) => t.summary).join(" + "), ...(why ? { why } : {}) }, mixed: used.map((t) => ({ letter: t.letter, summary: t.summary })) };
+  return {
+    chosen: { letter: "mix", summary: used.map((t) => t.summary).join(" + "), ...(why ? { why } : {}) },
+    mixed: used.map((t) => ({ letter: t.letter, summary: t.summary })),
+  };
 }
 
 const votesOf = (r: IntentRecord): DecisionVote[] =>
@@ -141,13 +144,22 @@ function flowDecision(session: string, name: string, r: IntentRecord, losersOf: 
     const rec = (id ? byId.get(id) : undefined) ?? byOption.get(t.letter);
     const reasons = rec?.rejected?.reasons?.length ? rec.rejected.reasons : noteReasons(t.note);
     // Made real since: it is a draft now (`inspa/drafts/<id>/`); not kept at all: no files to open.
-    const lives: DecisionLoser["lives"] | undefined = rec ? { kind: "explore-draft", id: rec.id, session } : id ? { kind: "draft", draft: id, letter: t.letter } : undefined;
+    const lives: DecisionLoser["lives"] | undefined = rec
+      ? { kind: "explore-draft", id: rec.id, session }
+      : id
+        ? { kind: "draft", draft: id, letter: t.letter }
+        : undefined;
     if (!lives) continue;
     losers.push({ letter: t.letter, summary: t.summary, reasons, lives, ...(rec?.rejected?.metrics ? { metrics: rec.rejected.metrics } : {}) });
   }
   const screen = losersOf.find((x) => x.parent?.route)?.parent?.route;
   const criteria = r.criteria?.length ? r.criteria : (losersOf.find((x) => x.rejected?.criteria?.length)?.rejected?.criteria ?? []);
-  const when = r.pickedAt ?? losersOf.map((x) => x.createdAt).sort().pop();
+  const when =
+    r.pickedAt ??
+    losersOf
+      .map((x) => x.createdAt)
+      .sort()
+      .pop();
   return {
     id: `pick:${session}:${name}`,
     kind: "flow",
@@ -168,12 +180,16 @@ function flowDecision(session: string, name: string, r: IntentRecord, losersOf: 
 
 function git(cwd: string, args: string[], input?: string): Promise<{ code: number; out: Buffer }> {
   return new Promise((resolve) => {
-    const p = spawn("git", args, { cwd, stdio: ["pipe", "pipe", "ignore"] });
+    const p = spawn("git", args, { cwd, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"] });
     const chunks: Buffer[] = [];
-    p.stdout.on("data", (c: Buffer) => chunks.push(c));
+    p.stdout!.on("data", (c: Buffer) => chunks.push(c));
     p.on("error", () => resolve({ code: -1, out: Buffer.alloc(0) }));
     p.on("close", (code) => resolve({ code: code ?? -1, out: Buffer.concat(chunks) }));
-    p.stdin.end(input ?? "");
+    if (input !== undefined) {
+      // A git that exits early (a bad object) closes its input: that is its answer, not an error.
+      p.stdin!.on("error", () => undefined);
+      p.stdin!.end(input);
+    }
   });
 }
 
@@ -340,10 +356,16 @@ export async function listDecisions(root: string, opts: ListDecisionsOptions = {
 
 /** Lower case, accents dropped (`Café` → `cafe`), so a search matches the way people type. */
 export function foldText(s: string): string {
-  return s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
+  return s
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase();
 }
 
-const words = (q: string): string[] => foldText(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const words = (q: string): string[] =>
+  foldText(q)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 
 /** Every text a search looks in: what was asked, the takes, the reasons, the votes' reasons and the criteria. */
 function haystack(d: Decision): string {

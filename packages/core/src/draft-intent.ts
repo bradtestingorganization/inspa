@@ -183,7 +183,8 @@ export function withReference(record: IntentRecord, ref: string): IntentRecord {
  * A run of spaces in the value becomes one space, because two spaces start the note.
  */
 export function withOffSystem(record: IntentRecord, item: IntentOffSystem): IntentRecord {
-  if (typeof item.token !== "string" || !OFF_TOKEN.test(item.token.trim())) throw new Error(`Not a token name: ${JSON.stringify(item.token)} (no spaces or ":")`);
+  if (typeof item.token !== "string" || !OFF_TOKEN.test(item.token.trim()))
+    throw new Error(`Not a token name: ${JSON.stringify(item.token)} (no spaces or ":")`);
   oneLine(item.value, "A proposed token's value");
   if (item.note !== undefined) oneLine(item.note, "A proposed token's note");
   const o = normOff(item);
@@ -221,7 +222,8 @@ export function withPickedAt(record: IntentRecord, at: string): IntentRecord {
 
 /** Set the status. Throws on a value that is not a stage or `picked <letter>`. */
 export function withStatus(record: IntentRecord, status: IntentStatus): IntentRecord {
-  if (!isIntentStatus(status)) throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")}, "picked <letter>" or "${PICKED_MIX}")`);
+  if (!isIntentStatus(status))
+    throw new Error(`Not a draft status: ${JSON.stringify(status)} (use ${DRAFT_STAGES.join(", ")}, "picked <letter>" or "${PICKED_MIX}")`);
   return { ...record, status };
 }
 
@@ -310,7 +312,11 @@ function cat(parts: readonly string[]): string {
   return out;
 }
 
-const sectionKey = (heading: string): string => heading.trim().toLowerCase().replace(/[\s_]+/g, "-");
+const sectionKey = (heading: string): string =>
+  heading
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
 const isFmKey = (k: string | undefined): k is FmKey => (FM_KEYS as readonly string[]).includes(k ?? "");
 const isSectionKey = (k: string | undefined): k is SectionKey => (SECTIONS as readonly string[]).includes(k ?? "");
 
@@ -610,7 +616,12 @@ type SectionValue = string | IntentTake[] | IntentOffSystem[] | IntentVote[] | u
 function readSection(key: SectionKey, text: string): SectionValue {
   const { content } = sectionParts(text, key);
   if (key === "asked") return parseAsked(content);
-  if (key === "takes") return readItems(content, (l) => parseTakeLine(l)?.take, (t) => t.letter);
+  if (key === "takes")
+    return readItems(
+      content,
+      (l) => parseTakeLine(l)?.take,
+      (t) => t.letter,
+    );
   if (key === "votes") return content.map((l) => parseVoteLine(bare(l))).filter((v): v is IntentVote => v !== undefined);
   return readItems(content, parseOffLine, (o) => o.token);
 }
@@ -692,7 +703,14 @@ function formatSection(key: SectionKey, text: string | undefined, r: IntentRecor
     const fit = Math.max(0, ...takes.filter((t) => drawn.has(t.letter) && t.note).map(width)) + 2;
     const there = kept[0] ?? any[0];
     const col = there !== undefined ? Math.max(there, fit) : Math.max(0, ...takes.map(width)) + 2;
-    return mergeList(text, key, takes, (l) => parseTakeLine(l)?.take, (t) => t.letter, (t) => takeLine(t, col));
+    return mergeList(
+      text,
+      key,
+      takes,
+      (l) => parseTakeLine(l)?.take,
+      (t) => t.letter,
+      (t) => takeLine(t, col),
+    );
   }
   if (key === "votes") return formatVotes(text, want as IntentVote[]);
   return mergeList(text, key, want as IntentOffSystem[], parseOffLine, (o) => o.token, offLine);

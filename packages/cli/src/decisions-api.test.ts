@@ -1,7 +1,7 @@
 /**
  * Decision memory's route (decisions-api.ts, #657): picks made through the real pick route (with criteria and votes)
  * and a flow-level pick kept on the explore ref come back from `GET /api/decisions`, valid against the protocol
- * command, searchable and with no git words in any string.
+ * command and searchable. The no-git-words check over every string is `decisions-words.test.ts`.
  */
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -11,9 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createExploreDraft, EditHistory, parseIntent, recordDraftAsked, writePickIntent } from "@inspa/core";
-import { findCommand } from "@inspa/protocol";
-// The shell's own git-word check (drafts' `modes/`), a pure function: tests are outside the build, so the relative import is safe.
-import { gitWordsIn } from "../../ui/src/modes/shell.js";
+import { findCommand, type Decision } from "@inspa/protocol";
 import { createDecisionsApi } from "./decisions-api.js";
 import { createEditRoutes } from "./edit-routes.js";
 import { createProposalsApi } from "./proposals-api.js";
@@ -45,8 +43,24 @@ beforeEach(async () => {
   git(dir, "config", "user.name", "Maya");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "init");
-  recordDraftAsked(dir, "welcome", { prompt: "Calm first screen, one action", by: "Maya, with Claude Code", takes: [{ letter: "A", summary: "stat-first" }, { letter: "B", summary: "big preview" }, { letter: "C", summary: "split" }] });
-  recordDraftAsked(dir, "invoices", { prompt: "Overdue invoices louder", by: "Maya, with Claude Code", takes: [{ letter: "A", summary: "pill only" }, { letter: "B", summary: "tinted row" }, { letter: "C", summary: "grouped" }] });
+  recordDraftAsked(dir, "welcome", {
+    prompt: "Calm first screen, one action",
+    by: "Maya, with Claude Code",
+    takes: [
+      { letter: "A", summary: "stat-first" },
+      { letter: "B", summary: "big preview" },
+      { letter: "C", summary: "split" },
+    ],
+  });
+  recordDraftAsked(dir, "invoices", {
+    prompt: "Overdue invoices louder",
+    by: "Maya, with Claude Code",
+    takes: [
+      { letter: "A", summary: "pill only" },
+      { letter: "B", summary: "tinted row" },
+      { letter: "C", summary: "grouped" },
+    ],
+  });
   session = createSessionState(dir);
   const routes = createEditRoutes({ root: dir, session, history: new EditHistory() }, [createProposalsApi, createDecisionsApi]);
   server = createServer((req, res) => {
@@ -72,16 +86,8 @@ const decisions = async (query = "") => {
   expect(res.status).toBe(200);
   const body = await res.json();
   // The answer is the protocol command's shape.
-  return findCommand("GET", "/api/decisions")!.response.parse(body) as { decisions: Array<Record<string, any>> };
+  return findCommand("GET", "/api/decisions")!.response.parse(body) as { decisions: Decision[] };
 };
-
-/** Every string in a value, deep. */
-function strings(v: unknown, out: string[] = []): string[] {
-  if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) for (const x of v) strings(x, out);
-  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) strings(x, strings(k, out));
-  return out;
-}
 
 /** A flow-level pick on session `s1` beside /invoices, kept the way `keepRejectedOptions` keeps one. */
 async function flowPick() {
@@ -105,9 +111,25 @@ async function flowPick() {
 }
 
 describe("GET /api/decisions (#657)", () => {
-  it("lists every pick with its losers and where they live, valid against the protocol, with no git words", async () => {
-    await pick({ slug: "welcome", take: "B", why: "one clear action", rejected: { A: "too busy" }, criteria: ["calm", "works on phone"], votes: [{ letter: "B", who: "Maya", reason: "calmest" }] });
-    await pick({ slug: "invoices", take: "B", why: "the tint reads from across the room", criteria: ["scannability"], votes: [{ letter: "B", who: "Sam", reason: "scans fastest" }, { letter: "A", who: "Priya" }] });
+  it("lists every pick with its losers and where they live, valid against the protocol", async () => {
+    await pick({
+      slug: "welcome",
+      take: "B",
+      why: "one clear action",
+      rejected: { A: "too busy" },
+      criteria: ["calm", "works on phone"],
+      votes: [{ letter: "B", who: "Maya", reason: "calmest" }],
+    });
+    await pick({
+      slug: "invoices",
+      take: "B",
+      why: "the tint reads from across the room",
+      criteria: ["scannability"],
+      votes: [
+        { letter: "B", who: "Sam", reason: "scans fastest" },
+        { letter: "A", who: "Priya" },
+      ],
+    });
     await flowPick();
     const before = git(dir, "status", "--porcelain");
 
@@ -117,16 +139,15 @@ describe("GET /api/decisions (#657)", () => {
     expect(welcome.criteria).toEqual(["calm", "works on phone"]);
     expect(welcome.votes).toEqual([{ letter: "B", who: "Maya", reason: "calmest" }]);
     expect(welcome.chosen).toEqual({ letter: "B", summary: "big preview", why: "one clear action" });
-    expect(welcome.losers.map((l: any) => [l.letter, l.reasons, l.lives])).toEqual([
+    expect(welcome.losers.map((l) => [l.letter, l.reasons, l.lives])).toEqual([
       ["A", ["too busy"], { kind: "draft", draft: "welcome", letter: "A" }],
       ["C", [], { kind: "draft", draft: "welcome", letter: "C" }],
     ]);
-    expect(Date.now() - Date.parse(welcome.when)).toBeLessThan(60_000);
+    expect(Date.now() - Date.parse(welcome.when!)).toBeLessThan(60_000);
     const flow = all.find((d) => d.id === "pick:s1:status")!;
-    expect(flow.losers).toEqual([{ letter: "A", summary: "icons only", reasons: ["icons alone confuse"], lives: { kind: "explore-draft", id: "status-a", session: "s1" } }]);
-
-    const words = strings(all).flatMap((s) => gitWordsIn(s));
-    expect(words).toEqual([]);
+    expect(flow.losers).toEqual([
+      { letter: "A", summary: "icons only", reasons: ["icons alone confuse"], lives: { kind: "explore-draft", id: "status-a", session: "s1" } },
+    ]);
     // Reading changed nothing git sees.
     expect(git(dir, "status", "--porcelain")).toBe(before);
   });
