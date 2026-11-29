@@ -1,18 +1,7 @@
-import {
-  createDocStore,
-  createRunsStore,
-  type ComposerPrompt,
-} from "@inspa/editor";
+import { createDocStore, createRunsStore, type ComposerPrompt } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { AppRoute } from "../api.js";
-import {
-  agentConnected,
-  composerAgentOf,
-  createPrompt,
-  hostMentionables,
-  promptText,
-  routeSrc,
-} from "./hostComposer.js";
+import { agentConnected, composerAgentOf, createPrompt, hostMentionables, promptText, routeSrc } from "./hostComposer.js";
 import type { PromptDetail } from "./hostRuns.js";
 
 const ROUTES: AppRoute[] = [
@@ -96,10 +85,7 @@ function setup() {
   return { prompt, sent, runs, getRoutes };
 }
 
-const p = (
-  frameId: string | null,
-  extra: Partial<ComposerPrompt> = {},
-): ComposerPrompt => ({
+const p = (frameId: string | null, extra: Partial<ComposerPrompt> = {}): ComposerPrompt => ({
   text: "Overdue rows louder",
   target: { frameId, name: "" },
   mode: "visual",
@@ -112,12 +98,8 @@ const p = (
 describe("hostComposer", () => {
   it("counts the fake agent and a signed-in agent as connected, not a signed-out one", () => {
     expect(agentConnected({ agent: "fake", signIn: null })).toBe(true);
-    expect(
-      agentConnected({ agent: "claude", signIn: { signedIn: true } }),
-    ).toBe(true);
-    expect(
-      agentConnected({ agent: "claude", signIn: { signedIn: false } }),
-    ).toBe(false);
+    expect(agentConnected({ agent: "claude", signIn: { signedIn: true } })).toBe(true);
+    expect(agentConnected({ agent: "claude", signIn: { signedIn: false } })).toBe(false);
     expect(agentConnected(null)).toBe(false);
     expect(composerAgentOf("openai")).toBe("codex");
     expect(composerAgentOf("fake")).toBeUndefined();
@@ -146,9 +128,7 @@ describe("hostComposer", () => {
       { kind: "agent" as const, id: "codex", label: "Codex" },
     ];
     await prompt(p("a", { mentions }));
-    expect(sent[0]!.prompt).toBe(
-      "Overdue rows louder\n\nContext: token color.danger",
-    );
+    expect(sent[0]!.prompt).toBe("Overdue rows louder\n\nContext: token color.danger");
     expect(promptText("x", [])).toBe("x");
   });
 
@@ -160,12 +140,7 @@ describe("hostComposer", () => {
     await prompt(p("a", { x3: true }));
     expect(sent).toEqual([]);
     const cards = runs.store.getState().runs;
-    expect(cards.map((r) => r.state)).toEqual([
-      "failed",
-      "failed",
-      "failed",
-      "failed",
-    ]);
+    expect(cards.map((r) => r.state)).toEqual(["failed", "failed", "failed", "failed"]);
     expect(cards.map((r) => r.error)).toEqual([
       "Select a screen to change first.",
       "New screen isn't in the app yet, so there's no code to change.",

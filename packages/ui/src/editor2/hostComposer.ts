@@ -16,22 +16,13 @@
  * ask / visual / auto, and is read when an edit starts, not when it is queued), so the server's own controls apply;
  * ×3 (the variants route), which fails as a card saying so rather than quietly sending one result.
  */
-import {
-  SOLO,
-  type ComposerCommands,
-  type ComposerPrompt,
-  type DocStore,
-  type Mention,
-  type RunsHost,
-} from "@inspa/editor";
+import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
 /** Whether the agent can take a prompt: the fake agent has no sign-in; a real one must be signed in. */
-export function agentConnected(
-  setup: { agent: string; signIn: { signedIn: boolean } | null } | null,
-): boolean {
+export function agentConnected(setup: { agent: string; signIn: { signedIn: boolean } | null } | null): boolean {
   if (!setup?.agent) return false;
   return setup.signIn === null || setup.signIn.signedIn;
 }
@@ -45,10 +36,7 @@ export function composerAgentOf(agent: string): string | undefined {
 }
 
 /** The source location `POST /api/edit` takes for a route: where the route is declared. Exact match only. */
-export function routeSrc(
-  routes: readonly AppRoute[],
-  route: string,
-): string | null {
+export function routeSrc(routes: readonly AppRoute[], route: string): string | null {
   const r = routes.find((x) => x.path === route && x.file);
   return r ? `${r.file}:${Math.max(1, r.line || 1)}` : null;
 }
@@ -71,17 +59,10 @@ export interface ComposerHostDeps {
 }
 
 /** The composer's `prompt` for a connected agent. */
-export function createPrompt({
-  api,
-  doc,
-  runs,
-  dispatch = sendEvent,
-}: ComposerHostDeps): NonNullable<ComposerCommands["prompt"]> {
+export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerHostDeps): NonNullable<ComposerCommands["prompt"]> {
   let routes: Promise<readonly AppRoute[]> | null = null;
   const routeList = () =>
-    (routes ??= (
-      api.getRoutes?.() ?? Promise.resolve({ routes: [] as AppRoute[] })
-    ).then(
+    (routes ??= (api.getRoutes?.() ?? Promise.resolve({ routes: [] as AppRoute[] })).then(
       (l) => l.routes,
       () => {
         routes = null;
@@ -89,39 +70,23 @@ export function createPrompt({
       },
     ));
   const fail = (prompt: string, error: string) =>
-    runs.store
-      .getState()
-      .add({
-        id: `run-fail-${Date.now().toString(36)}-${++failSeq}`,
-        prompt,
-        state: "failed",
-        by: SOLO,
-        at: Date.now(),
-        endedAt: Date.now(),
-        error,
-      });
+    runs.store.getState().add({
+      id: `run-fail-${Date.now().toString(36)}-${++failSeq}`,
+      prompt,
+      state: "failed",
+      by: SOLO,
+      at: Date.now(),
+      endedAt: Date.now(),
+      error,
+    });
 
   return async (p: ComposerPrompt) => {
-    if (p.x3)
-      return fail(
-        p.text,
-        "Three options aren't available from the composer yet. Turn ×3 off to send one.",
-      );
-    const frame = p.target.frameId
-      ? doc.getState().frames.find((f) => f.id === p.target.frameId)
-      : undefined;
+    if (p.x3) return fail(p.text, "Three options aren't available from the composer yet. Turn ×3 off to send one.");
+    const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
     if (!frame) return fail(p.text, "Select a screen to change first.");
-    if (frame.draft || !frame.route)
-      return fail(
-        p.text,
-        `${frame.name} isn't in the app yet, so there's no code to change.`,
-      );
+    if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`);
     const src = routeSrc(await routeList(), frame.route);
-    if (!src)
-      return fail(
-        p.text,
-        `Couldn't find where ${frame.name} (${frame.route}) is written in the project.`,
-      );
+    if (!src) return fail(p.text, `Couldn't find where ${frame.name} (${frame.route}) is written in the project.`);
     dispatch({ prompt: promptText(p.text, p.mentions), selection: { src } });
   };
 }
@@ -131,9 +96,7 @@ function sendEvent(detail: PromptDetail): void {
 }
 
 /** CM-3c: the project's tokens and components, for the @ list. */
-export async function hostMentionables(
-  api: ComposerHostDeps["api"],
-): Promise<Mention[]> {
+export async function hostMentionables(api: ComposerHostDeps["api"]): Promise<Mention[]> {
   const [tokens, components] = await Promise.all([
     api.getTokens
       ? api.getTokens().then(
@@ -141,26 +104,16 @@ export async function hostMentionables(
           () => [],
         )
       : Promise.resolve([]),
-    api.getComponents
-      ? api.getComponents().catch(() => [])
-      : Promise.resolve([]),
+    api.getComponents ? api.getComponents().catch(() => []) : Promise.resolve([]),
   ]);
   return [
-    ...tokens.map(
-      (t): Mention => ({ kind: "token", id: t.name, label: t.name }),
-    ),
-    ...components.map(
-      (c): Mention => ({ kind: "component", id: c.name, label: c.name }),
-    ),
+    ...tokens.map((t): Mention => ({ kind: "token", id: t.name, label: t.name })),
+    ...components.map((c): Mention => ({ kind: "component", id: c.name, label: c.name })),
   ];
 }
 
 /** The host's composer commands, spread into `<Editor commands>`. */
-export function useHostComposer(
-  api: InspaApi,
-  doc: DocStore,
-  runs: RunsHost,
-): ComposerCommands {
+export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost): ComposerCommands {
   const [setup, setSetup] = useState<{
     agent: string;
     signIn: { signedIn: boolean } | null;
@@ -179,10 +132,7 @@ export function useHostComposer(
   }, [api]);
   const connected = agentConnected(setup);
   const agent = setup ? composerAgentOf(setup.agent) : undefined;
-  const prompt = useMemo(
-    () => (connected ? createPrompt({ api, doc, runs }) : undefined),
-    [connected, api, doc, runs],
-  );
+  const prompt = useMemo(() => (connected ? createPrompt({ api, doc, runs }) : undefined), [connected, api, doc, runs]);
   return useMemo<ComposerCommands>(
     () => ({
       ...(prompt ? { prompt } : {}),
