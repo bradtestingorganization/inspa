@@ -66,7 +66,11 @@ export function usedOn<S extends { id: string }>(
 }
 
 /** Normalise a project path as the overlay stamps it: forward slashes, no leading `./`. */
-const normPath = (f: string) => f.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+const normPath = (f: string) =>
+  f
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "");
 
 /**
  * What a plan that touches `files` writes to: each file, whole (a `file:line[:col]` loses its line: the run may edit any

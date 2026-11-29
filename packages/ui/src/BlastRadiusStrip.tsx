@@ -123,7 +123,14 @@ export function BlastRadius({ target }: { target: EditSelection | MultiEditSelec
           const changes = on.changes.includes(s.id);
           const name = `${s.title}${here ? ` (this ${unit})` : ""}${changes ? ", changes" : ""}`;
           return (
-            <figure key={s.id} className="ip-shot" data-testid="blast-screen" data-screen={s.id} data-current={here ? "" : undefined} data-changes={changes ? "" : undefined}>
+            <figure
+              key={s.id}
+              className="ip-shot"
+              data-testid="blast-screen"
+              data-screen={s.id}
+              data-current={here ? "" : undefined}
+              data-changes={changes ? "" : undefined}
+            >
               <button
                 type="button"
                 // The kept-shot box of Changes' thumbnails (changes.css).
