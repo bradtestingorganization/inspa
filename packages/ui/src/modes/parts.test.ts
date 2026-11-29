@@ -164,12 +164,14 @@ describe("the git-word guard walks every word the shell shows", () => {
 
   it("every part's name is guarded at every depth: shown names never carry git words without I ship code", () => {
     for (const depth of ["draft", "repo"] as const) {
-      const s = shellDepth(depth);
       for (const p of shellParts(depth).filter((x) => x.visible)) {
-        // What the shell shows for a part is its words, or its name through shellLine.
-        expect(gitWordsIn(shellLine(s, p.name, "")), `${depth}: ${p.id} ${p.name}`).toEqual([]);
+        // A part the shell shows names no git word, so its label never needs swapping.
+        expect(gitWordsIn(p.name), `${depth}: ${p.id} ${p.name}`).toEqual([]);
       }
     }
+    // The walk can fail: "I ship code" shows parts that do name git ("Compare with main", "Push").
+    const named = shellParts("repo+code").filter((p) => p.visible && gitWordsIn(p.name).length > 0);
+    expect(named.map((p) => p.id)).toEqual(expect.arrayContaining(["SH-17.push", "FR-11.compare"]));
   });
 
   it("surfaces built from engine data (option frames, run cards, holds, errors) go through the guard", () => {

@@ -164,7 +164,8 @@ const PARTS = [
   { id: "RN-4", group: "runs", name: "Canvas hold", at: "draft" },
   { id: "RN-5", group: "runs", name: "Approval card", at: "draft" },
   { id: "RN-6", group: "runs", name: "Question card", at: "draft" },
-  { id: "RN-7", group: "runs", name: "Merge card", at: "draft" },
+  // E11 calls it the merge card; every file has it (two runs changed the same thing), so it is named without git.
+  { id: "RN-7", group: "runs", name: "Overlap card", at: "draft" },
   { id: "RN-8", group: "runs", name: "Options set", at: "draft" },
   { id: "RN-9", group: "runs", name: "Landed wash", at: "draft" },
   { id: "RN-10", group: "runs", name: "Failure card", at: "draft" },
