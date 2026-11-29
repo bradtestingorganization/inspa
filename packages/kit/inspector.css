@@ -235,6 +235,7 @@ button.v-sh:hover { background: var(--fill); }
   background: var(--fill);
   color: var(--ink);
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  font-variant-numeric: tabular-nums;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
