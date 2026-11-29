@@ -59,11 +59,40 @@ export interface SnapshotFrame {
   page?: string;
 }
 
+/**
+ * An option of the open option set (#633, C06 Options), shown in the snapshot as a picture: the PNG the option shot
+ * endpoint took of its own dev server (cli `GET /api/canvas/shot?option=<id>`).
+ */
+export interface SnapshotOptionShot {
+  /** The variant id: `dense-pill-a`. Also the picture's file name, `options/<id>.png`. */
+  id: string;
+  /** What the viewer labels it: `Option A · Dense pill`. */
+  name: string;
+  png: Buffer;
+  width: number;
+  height: number;
+}
+
+/** An option as `snapshot.json` lists it: its picture's path, not its bytes. */
+export interface SnapshotOptionEntry {
+  id: string;
+  name: string;
+  /** Relative to the snapshot's folder: `options/<id>.png`. */
+  image: string;
+  width: number;
+  height: number;
+}
+
+/** A variant id (core `slugify` plus a letter); anything else could leave the `options/` folder. */
+const OPTION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
 export interface SnapshotRecord {
   id: string;
   title: string;
   createdAt: string;
   frames: SnapshotFrame[];
+  /** The open option set's options, as pictures (#633). Omitted when none were shot. */
+  options?: SnapshotOptionEntry[];
   /**
    * `spa` (default): one app, every frame opens `app/index.html` on its route. `pages`: an HTML/CSS project, each
    * frame opens its own page file (`/pricing.html` → `app/pricing.html`). `next`: a Next static export, each frame
@@ -191,6 +220,13 @@ export function viewerHtml(record: SnapshotRecord): string {
       return `<figure><figcaption>${escapeHtml(f.name)}</figcaption><iframe src="${escapeHtml(frameSrc(f, record.kind))}" width="${w}" height="${h}" title="${escapeHtml(f.name)}" loading="lazy"></iframe></figure>`;
     })
     .join("\n");
+  const options = (record.options ?? [])
+    .map(
+      (o) =>
+        `<figure><figcaption>${escapeHtml(o.name)}</figcaption><img src="${escapeHtml(o.image)}" width="${o.width}" height="${o.height}" alt="${escapeHtml(o.name)}" loading="lazy"></figure>`,
+    )
+    .join("\n");
+  const optionsSection = options ? `\n<section aria-labelledby="options"><h2 id="options">Options</h2>\n${options}\n</section>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -207,13 +243,16 @@ p{margin:0;color:GrayText}
 main{display:flex;flex-direction:column;align-items:center;gap:32px}
 figure{margin:0;max-width:100%}
 figcaption{font-weight:600;margin:0 0 8px}
+section{display:flex;flex-direction:column;align-items:center;gap:32px;margin-top:16px;width:100%}
+h2{font-size:16px;margin:0;width:100%;max-width:1280px}
+img{display:block;max-width:100%;height:auto;border:1px solid GrayText;border-radius:6px}
 iframe{display:block;max-width:100%;border:1px solid GrayText;border-radius:6px;background:Canvas}
 </style>
 </head>
 <body>
 <header><h1>${escapeHtml(record.title)}</h1><p>A snapshot with sample data, made with inspa on ${escapeHtml(record.createdAt.slice(0, 10))}. View only.</p></header>
 <main>
-${frames}
+${frames}${optionsSection}
 </main>
 </body>
 </html>
@@ -226,6 +265,23 @@ export interface AssembleOptions {
   app: readonly PagesFile[];
   /** Fixtures to answer the app's requests with; every one must be synthetic. */
   fixtures?: readonly Fixture[];
+  /** The open option set's options as pictures (#633): written to `options/<id>.png` and listed in the record. */
+  options?: readonly SnapshotOptionShot[];
+}
+
+/** The option pictures' files and their record entries. Throws on an id that isn't a variant id. */
+function optionFiles(options: readonly SnapshotOptionShot[]): { files: PagesFile[]; entries: SnapshotOptionEntry[] } {
+  const files: PagesFile[] = [];
+  const entries: SnapshotOptionEntry[] = [];
+  const seen = new Set<string>();
+  for (const o of options) {
+    if (!OPTION_ID_RE.test(o.id) || seen.has(o.id)) throw new SnapshotRefusedError(`Not an option id: ${JSON.stringify(o.id)}`);
+    seen.add(o.id);
+    const image = `options/${o.id}.png`;
+    files.push({ path: image, data: o.png });
+    entries.push({ id: o.id, name: o.name, image, width: o.width, height: o.height });
+  }
+  return { files, entries };
 }
 
 /** The files of snapshot `record.id`, relative to its `s/<id>/` folder. Throws when a fixture isn't synthetic. */
@@ -245,24 +301,27 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
   }
   const index = opts.app.find((f) => f.path === "index.html");
   if (!index) throw new SnapshotBuildError("The build has no index.html.");
+  const shots = optionFiles(opts.options ?? []);
+  const withOptions = (r: SnapshotRecord): SnapshotRecord => (shots.entries.length ? { ...r, options: shots.entries } : r);
   if (opts.record.kind === "pages" || opts.record.kind === "next") {
     // Every page gets the boot script (any of them can be opened, and links move between them); partials don't.
     // A Next export's own URLs are absolute under its basePath, so it gets no `<base>` pin.
     const pinBase = opts.record.kind === "pages";
     const pages = opts.app.filter(isPage);
     const names = new Set(pages.map((f) => f.path));
-    const record: SnapshotRecord = { ...opts.record, frames: opts.record.frames.map((f) => ({ ...f, page: resolvePage(f.route, names) })) };
+    const record: SnapshotRecord = withOptions({ ...opts.record, frames: opts.record.frames.map((f) => ({ ...f, page: resolvePage(f.route, names) })) });
     const app = opts.app.map((f) =>
       names.has(f.path)
         ? { path: `app/${f.path}`, data: withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1, pinBase) }
         : { path: `app/${f.path}`, data: f.data },
     );
-    return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...app];
+    return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...app];
   }
   const app = opts.app.map((f) =>
     f === index ? { path: "app/index.html", data: withBootScript(f.data.toString(), fixtures) } : { path: `app/${f.path}`, data: f.data },
   );
-  return [{ path: "index.html", data: viewerHtml(opts.record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(opts.record, null, 2)}\n` }, ...app];
+  const record = withOptions(opts.record);
+  return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...app];
 }
 
 export interface PublishSnapshotOptions {
@@ -273,6 +332,8 @@ export interface PublishSnapshotOptions {
   title: string;
   frames: SnapshotFrame[];
   fixtures?: readonly Fixture[];
+  /** The open option set's options as pictures (#633); they pass the same scan as the build. */
+  options?: readonly SnapshotOptionShot[];
   /** The designer accepted that a Pages snapshot is public to anyone with the link (asked once per project). */
   publicAcknowledged: boolean;
   /** From {@link classifyPagesSupport}; when given and not ok, nothing is built, unless it says `canPublish` (Pages off). */
@@ -358,7 +419,7 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
       frames: opts.frames,
       ...(kind !== "spa" ? { kind } : {}),
     };
-    const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures });
+    const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures, options: opts.options });
     const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
     const findings = scanSnapshot(
       files,

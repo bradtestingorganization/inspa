@@ -45,6 +45,54 @@ const app = [
   { path: "assets/index.js", data: "console.log(1)" },
 ];
 
+const png = (n: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, n]);
+const optionShots = [
+  { id: "dense-pill-a", name: "Option A · Dense <pill>", png: png(1), width: 1280, height: 800 },
+  { id: "dense-pill-b", name: "Option B", png: png(2), width: 1280, height: 800 },
+];
+
+describe("assembleSnapshot: options (#633)", () => {
+  it("writes each option's picture to options/<id>.png, lists it in the record and shows it in the viewer", () => {
+    const files = assembleSnapshot({ record, app, options: optionShots });
+    expect(files.map((f) => f.path)).toEqual([
+      "index.html",
+      "snapshot.json",
+      "options/dense-pill-a.png",
+      "options/dense-pill-b.png",
+      "app/index.html",
+      "app/assets/index.js",
+    ]);
+    expect(files[2]!.data).toEqual(png(1));
+    const viewer = String(files[0]!.data);
+    expect(viewer).toContain('<h2 id="options">Options</h2>');
+    expect(viewer).toContain(
+      '<figcaption>Option A · Dense &lt;pill&gt;</figcaption><img src="options/dense-pill-a.png" width="1280" height="800" alt="Option A · Dense &lt;pill&gt;"',
+    );
+    expect(viewer).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(JSON.parse(String(files[1]!.data)).options).toEqual([
+      { id: "dense-pill-a", name: "Option A · Dense <pill>", image: "options/dense-pill-a.png", width: 1280, height: 800 },
+      { id: "dense-pill-b", name: "Option B", image: "options/dense-pill-b.png", width: 1280, height: 800 },
+    ]);
+  });
+
+  it("no options: no section and no options key", () => {
+    const files = assembleSnapshot({ record, app, options: [] });
+    expect(String(files[0]!.data)).not.toContain("Options</h2>");
+    expect(JSON.parse(String(files[1]!.data))).not.toHaveProperty("options");
+  });
+
+  it("an HTML/CSS project's snapshot carries them too", () => {
+    const files = assembleSnapshot({ record: { ...record, kind: "pages", frames: [{ name: "Home", route: "/" }] }, app, options: [optionShots[0]!] });
+    expect(files.map((f) => f.path)).toContain("options/dense-pill-a.png");
+    expect(String(files[0]!.data)).toContain('src="options/dense-pill-a.png"');
+  });
+
+  it("refuses an id that could leave the options folder, or the same id twice", () => {
+    expect(() => assembleSnapshot({ record, app, options: [{ ...optionShots[0]!, id: "../index" }] })).toThrow(SnapshotRefusedError);
+    expect(() => assembleSnapshot({ record, app, options: [optionShots[0]!, optionShots[0]!] })).toThrow(/option id/);
+  });
+});
+
 describe("assembleSnapshot", () => {
   it("lays out viewer, record and app, with the boot script first in the app's head", () => {
     const files = assembleSnapshot({ record, app, fixtures: [fixture("synthetic:ledgerly")] });
@@ -219,6 +267,43 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
       ["app/assets/index.js", 2, "built env value VITE_PAYMENTS_KEY"],
     ]);
     expect(r.message).toContain("app/assets/index.js:2:10: built env value VITE_PAYMENTS_KEY");
+    expect(r.message).not.toContain(key);
+    expect(git(remote, "branch", "--list")).toBe("");
+  });
+
+  it("pushes the option pictures with the snapshot (#633)", async () => {
+    const r = await publishSnapshot({
+      root: project,
+      remote,
+      title: "T",
+      frames: record.frames,
+      options: optionShots,
+      publicAcknowledged: true,
+      support,
+      build: fakeBuild("ok()"),
+      env: new Map(),
+    });
+    if (!r.ok) throw new Error(`expected a publish: ${r.message}`);
+    const tree = git(remote, "ls-tree", "-r", "--name-only", "inspa-pages");
+    expect(tree).toContain(`s/${r.id}/options/dense-pill-a.png`);
+    expect(tree).toContain(`s/${r.id}/options/dense-pill-b.png`);
+  });
+
+  it("an option passes the same credential scan: a key in its label blocks the publish (#633)", async () => {
+    const key = fakeSecret("stripe-live", "plantedOptionKey");
+    const r = await publishSnapshot({
+      root: project,
+      remote,
+      title: "T",
+      frames: record.frames,
+      options: [{ ...optionShots[0]!, name: `Option A ${key}` }],
+      publicAcknowledged: true,
+      support,
+      build: fakeBuild("ok()"),
+      env: new Map(),
+    });
+    if (r.ok || r.reason !== "scan") throw new Error("expected a scan block");
+    expect(r.findings.map((f) => f.file)).toContain("snapshot.json");
     expect(r.message).not.toContain(key);
     expect(git(remote, "branch", "--list")).toBe("");
   });
