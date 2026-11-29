@@ -5,6 +5,13 @@
  * it to every subscriber (the event socket, event-socket.ts). The last `capacity` events are kept so a client that
  * reconnects gets what it missed ({@link EventBus.replay}).
  *
+ * Presence is state, not history (docs/architecture.md › Where state lives: "Presence … Never stored"). Every cursor
+ * move is one `presence.update`, so kept as history they would push `run.*` and `step.*` out of the replay ring within
+ * seconds. Only the newest `presence.update` of each member is kept: a newer one, or that member's `presence.leave`,
+ * takes the older one out. Joins and leaves are always kept. Every subscriber still gets every frame live; only the
+ * replay is coalesced, and folding it (upsert on join or update, delete on leave) ends in the same room. A frame taken
+ * out because a newer one supersedes it never makes a replay a `gap`: only frames pushed out by `capacity` do.
+ *
  * An event the schema refuses is a daemon bug: `publish` throws, so tests catch it where it is made.
  */
 import { randomBytes } from "node:crypto";
@@ -26,7 +33,7 @@ export interface EventBus {
   /**
    * What a client that saw everything up to `after` of `boot` missed: `none` with no resume point, `reset` for
    * another boot (or an `after` this process never reached), `gap` when some of them are no longer kept, else
-   * `complete` with the frames.
+   * `complete` with the frames (presence coalesced to the newest `presence.update` of each member, see above).
    */
   replay(resume?: { boot: string; after: number }): EventReplayResult;
   /** Every frame published from now on, in order. Returns the unsubscribe. */
@@ -50,15 +57,36 @@ export function createEventBus(opts: EventBusOptions = {}): EventBus {
   const now = opts.now ?? (() => new Date());
   const kept: EventFrame[] = [];
   const listeners = new Set<(frame: EventFrame) => void>();
+  /** The kept `presence.update` of each member, by member id. */
+  const presence = new Map<string, EventFrame>();
+  /** The newest `seq` pushed out by `capacity`: a client that saw less than this missed something. */
+  let evictedThrough = 0;
   let seq = 0;
+
+  const drop = (frame: EventFrame | undefined) => {
+    if (!frame) return;
+    const at = kept.indexOf(frame);
+    if (at >= 0) kept.splice(at, 1);
+  };
 
   return {
     boot,
     publish(event) {
       const parsed = DaemonEventSchema.parse(event);
       const frame: EventFrame = { kind: "event", seq: ++seq, at: now().toISOString(), event: parsed };
+      if (parsed.type === "presence.update") {
+        drop(presence.get(parsed.member.id));
+        presence.set(parsed.member.id, frame);
+      } else if (parsed.type === "presence.leave") {
+        drop(presence.get(parsed.id));
+        presence.delete(parsed.id);
+      }
       kept.push(frame);
-      if (kept.length > capacity) kept.shift();
+      if (kept.length > capacity) {
+        const out = kept.shift()!;
+        evictedThrough = out.seq;
+        if (out.event.type === "presence.update" && presence.get(out.event.member.id) === out) presence.delete(out.event.member.id);
+      }
       for (const listener of [...listeners]) {
         try {
           listener(frame);
@@ -72,8 +100,7 @@ export function createEventBus(opts: EventBusOptions = {}): EventBus {
     replay(resume) {
       if (!resume) return { replay: "none", frames: [] };
       if (resume.boot !== boot || resume.after > seq) return { replay: "reset", frames: [] };
-      const oldest = kept[0]?.seq ?? seq + 1;
-      if (resume.after < oldest - 1) return { replay: "gap", frames: [] };
+      if (resume.after < evictedThrough) return { replay: "gap", frames: [] };
       return { replay: "complete", frames: kept.filter((f) => f.seq > resume.after) };
     },
     subscribe(listener) {
