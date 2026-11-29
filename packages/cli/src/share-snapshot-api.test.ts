@@ -115,9 +115,9 @@ describe("GET /api/share/snapshot", () => {
     await start({ remoteUrl: async () => GITHUB_REMOTE, get });
     let body = shareSnapshotSupportCommand.response.parse(await (await support()).json());
     expect(body.repo).toEqual({ owner: "acme", repo: "ledgerly" });
-    expect(body.support).toMatchObject({ ok: false, reason: "pages-off" });
+    expect(body.support).toMatchObject({ ok: false, reason: "pages-off", canPublish: true });
     if (body.support.ok) throw new Error("expected pages-off");
-    expect(body.support.steps?.[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
+    expect(body.support.steps?.[1]).toContain("https://github.com/acme/ledgerly/settings/pages");
     expect(calls).toContain("/repos/acme/ledgerly/pages");
 
     pages = { branch: "gh-pages", path: "/docs" };
@@ -156,7 +156,19 @@ describe("POST /api/share/snapshot", () => {
   it("asks for the public notice first and asks GitHub nothing; once accepted it is remembered", async () => {
     const calls: string[] = [];
     const published: PublishSnapshotOptions[] = [];
-    await start({ remoteUrl: async () => GITHUB_REMOTE, get: fakeGitHub(null, calls), publish: (o) => (published.push(o), publishSnapshot(o)) });
+    // Pages is off, so the accepted publish really pushes: a stand-in build, to a local bare remote.
+    const remote = path.join(tmp("inspa-share-remote-"), "r.git");
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+    const build = async (outDir: string) => {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(path.join(outDir, "index.html"), "<!doctype html><html><head></head><body>Ledgerly</body></html>");
+    };
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(null, calls),
+      publish: (o) => (published.push(o), publishSnapshot({ ...o, remote, build, env: new Map() })),
+    });
     let res = await share({ title: "Ledgerly", frames });
     expect(res.status).toBe(200);
     let body = shareSnapshotPublishCommand.response.parse(await res.json());
@@ -164,13 +176,18 @@ describe("POST /api/share/snapshot", () => {
     expect(calls).toEqual([]);
     expect(existsSync(path.join(root, SHARE_STATE_FILE))).toBe(false);
 
-    // Accepted now: remembered, then Pages being off blocks it with its message (nothing is built).
+    // Accepted now: remembered. Pages is off, which doesn't block: GitHub's branch picker lists only branches that
+    // exist, so this first snapshot creates inspa-pages and the reply says what the admin does next.
     res = await share({ title: "Ledgerly", frames, publicAcknowledged: true });
     body = shareSnapshotPublishCommand.response.parse(await res.json());
-    expect(body).toMatchObject({ ok: false, reason: "unsupported", support: { ok: false, reason: "pages-off" } });
-    if (body.ok) throw new Error("expected a block");
-    expect(body.message).toMatch(/GitHub Pages isn't turned on for acme\/ledgerly/);
-    expect(published).toHaveLength(1);
+    if (!body.ok) throw new Error(`expected a publish: ${body.message}`);
+    expect(body).toMatchObject({ ok: true, url: null, branch: "inspa-pages" });
+    expect(body.pagesSetup?.message).toMatch(/link works once a repo admin turns it on for "inspa-pages"/);
+    expect(body.pagesSetup?.steps[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
+    expect(body.pagesSetup?.steps.at(-1)).toContain('Set Branch to "inspa-pages"');
+    expect(execFileSync("git", ["ls-tree", "-r", "--name-only", "inspa-pages"], { cwd: remote, encoding: "utf8" })).toContain(`s/${body.id}/index.html`);
+    expect(published).toHaveLength(2);
+    expect(published[1]).toMatchObject({ support: { ok: false, reason: "pages-off", canPublish: true } });
     expect(JSON.parse(readFileSync(path.join(root, SHARE_STATE_FILE), "utf8"))).toEqual({ pagesPublicAcknowledged: true });
     expect(shareSnapshotSupportCommand.response.parse(await (await support()).json()).publicAcknowledged).toBe(true);
   });

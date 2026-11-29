@@ -40,6 +40,11 @@ export const SnapshotSupportSchema = z.discriminatedUnion("ok", [
     reason: z.string(),
     message: z.string(),
     steps: z.array(z.string()).optional(),
+    /**
+     * `pages-off` only: publishing still works (the first snapshot creates the `inspa-pages` branch an admin then
+     * selects) and the link goes live once Pages is on. The Share popover keeps Publish enabled when this is true.
+     */
+    canPublish: z.boolean().optional(),
     fallbacks: z.array(z.enum(["live", "private"])),
   }),
 ]);
@@ -87,7 +92,7 @@ export const shareSnapshotPublishCommand = defineCommand({
     z.object({
       ok: z.literal(true),
       id: z.string(),
-      /** The snapshot's address on Pages; null when the Pages site's address isn't known. */
+      /** The snapshot's address on Pages; null when the Pages site's address isn't known (Pages off). */
       url: z.string().nullable(),
       files: z.number().int(),
       bytes: z.number().int(),
@@ -99,6 +104,8 @@ export const shareSnapshotPublishCommand = defineCommand({
       siteBytes: z.number().int(),
       /** Recorded fixtures left out: snapshots answer the app's requests from synthetic ones only. */
       fixturesLeftOut: z.number().int(),
+      /** Pages was off: the snapshot is on `inspa-pages`; the link works once a repo admin follows these steps. */
+      pagesSetup: z.object({ message: z.string(), steps: z.array(z.string()) }).optional(),
     }),
     z.object({
       ok: z.literal(false),

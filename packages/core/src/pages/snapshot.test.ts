@@ -153,6 +153,35 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
     expect(git(remote, "ls-tree", "-r", "--name-only", "inspa-pages")).toContain(`s/${r.id}/app/assets/index.js`);
   });
 
+  it("Pages off: publishes anyway so the branch exists for the admin to select, and says what's left", async () => {
+    const off = classifyPagesSupport({ owner: "acme", repo: "ledgerly", private: false, plan: "free", pages: null });
+    expect(git(remote, "branch", "--list")).toBe("");
+    const r = await publishSnapshot({
+      root: project,
+      remote,
+      title: "T",
+      frames: record.frames,
+      publicAcknowledged: true,
+      support: off,
+      build: fakeBuild("ok()"),
+      env: new Map(),
+    });
+    if (!r.ok) throw new Error(`expected a publish: ${r.message}`);
+    expect(r.url).toBeNull();
+    expect(r.pagesSetup?.message).toBe(
+      'Published to "inspa-pages". GitHub Pages isn\'t on yet, so the link works once a repo admin turns it on for "inspa-pages".',
+    );
+    // The first step (publish once) is done; the admin's three are left.
+    expect(r.pagesSetup?.steps).toHaveLength(3);
+    expect(r.pagesSetup?.steps[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
+    expect(git(remote, "ls-tree", "-r", "--name-only", "inspa-pages")).toContain(`s/${r.id}/app/assets/index.js`);
+  });
+
+  it("Pages on: no setup steps", async () => {
+    const r = await publishSnapshot({ root: project, remote, title: "T", frames: record.frames, publicAcknowledged: true, support, build: fakeBuild("ok()"), env: new Map() });
+    expect(r.ok && r.pagesSetup).toBeUndefined();
+  });
+
   it("a planted VITE_ key blocks the publish with file and line; nothing is pushed", async () => {
     const key = fakeSecret("stripe-live", "plantedKey123");
     writeFileSync(path.join(project, ".env.local"), `VITE_PAYMENTS_KEY=${key}\n`);
