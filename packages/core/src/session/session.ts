@@ -420,6 +420,30 @@ function sessionsDir(root: string): string {
   return join(resolve(root), ".inspa", "sessions");
 }
 
+/**
+ * Step listeners (#12): told after a step is added to a session and saved (`checkpoint`, `checkpointAs`, `applyStep`,
+ * `revertSteps`, and the `manual` step those two record first), with the session and the new step's number. The
+ * daemon publishes `step.added` from here. Moves through History (`goTo`, `dropStep`, `switchSession`) are not
+ * reported: their caller knows which files they changed. A listener that throws never fails the step.
+ */
+const stepListeners = new Set<(s: Session, n: number) => void>();
+
+/** Listen for steps added to any session ({@link stepListeners}). Returns the unsubscribe. */
+export function onStepAdded(listener: (s: Session, n: number) => void): () => void {
+  stepListeners.add(listener);
+  return () => void stepListeners.delete(listener);
+}
+
+function stepAdded(s: Session, n: number): void {
+  for (const listener of [...stepListeners]) {
+    try {
+      listener(s, n);
+    } catch {
+      /* a listener's bug never fails the step */
+    }
+  }
+}
+
 /** Saves in flight per session file: a save waits for the one before it (they share one temp file). */
 const saving = new Map<string, Promise<void>>();
 
@@ -619,6 +643,7 @@ export async function checkpoint(s: Session, step: CheckpointInput): Promise<Che
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -656,6 +681,7 @@ export async function checkpointAs(s: Session, step: CheckpointInput, files: Rea
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -960,6 +986,7 @@ export async function applyStep(s: Session, patch: Buffer, step: CheckpointInput
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -1019,6 +1046,7 @@ export async function revertSteps(s: Session, steps: number[], step: CheckpointI
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
