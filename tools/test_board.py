@@ -53,11 +53,15 @@ class NoQaGate(unittest.TestCase):
         self.assertNotIn("NEEDS_QA", out.getvalue())
         self.assertIn("MERGED #40", out.getvalue())
 
-    def run_reject(self, reason, earlier):
+    def run_reject(self, reason, earlier, pr=None, unhold=None):
         posted, labels = [], []
-        with mock.patch.object(board, "gh", lambda *a, **k: fake_pr()), \
+        got = [{"body": b, "created_at": at, "html_url": f"https://example.test/c/{i}"}
+               for i, (b, at) in enumerate(e if isinstance(e, tuple) else (e, None) for e in earlier)]
+        with mock.patch.object(board, "gh", lambda *a, **k: pr or fake_pr()), \
                 mock.patch.object(board, "ticket_of_pr", lambda pr: 128), \
-                mock.patch.object(board, "comments", lambda n: [{"body": b} for b in earlier]), \
+                mock.patch.object(board, "last_unhold", lambda t, before=None: unhold), \
+                mock.patch.object(board.time, "sleep", lambda s: None), \
+                mock.patch.object(board, "comments", lambda n, since=None: got), \
                 mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
                 mock.patch.object(board, "set_labels", lambda n, add=(), remove=(): labels.append((n, tuple(add)))):
             board.reject(40, reason)
@@ -591,6 +595,7 @@ class FakeRepo:
         self.main_e2e = [main_e2e_run("success", "main99")]
         self.checks = []  # merge-check runs, oldest first
         self.pr_comments, self.notes, self.calls, self.merged, self.dispatches, self.sleeps = [], [], [], [], [], []
+        self.events, self.reruns, self.rerun_error = [], [], None  # ticket #128's events; reruns of failed jobs (#675)
 
     def gh(self, method, path, body=None, ok404=False):
         self.calls.append((method, path))
@@ -634,6 +639,14 @@ class FakeRepo:
         if method == "PUT" and path.endswith("/pulls/40/merge"):
             self.merged.append(body)
             return {"merged": True}
+        m = re.search(r"actions/runs/(\d+)/rerun-failed-jobs$", path)
+        if method == "POST" and m:
+            if self.rerun_error:
+                raise RuntimeError(self.rerun_error)
+            self.reruns.append(int(m.group(1)))
+            return None
+        if method == "GET" and "/issues/128/events?" in path:
+            return list(self.events)
         m = re.search(r"actions/runs/(\d+)/jobs", path)
         if method == "GET" and m:
             return {"jobs": [{"id": 70, "name": "merge-check", "conclusion": "failure"}]}
@@ -651,6 +664,19 @@ class FakeRepo:
     def finish(self, conclusion, status="completed"):
         """The newest merge-check run ends (or moves on) as given."""
         self.checks[-1].update(status=status, conclusion=conclusion if status == "completed" else None)
+
+    def rerun_ends(self, conclusion):
+        """The rerun pr-merge started on the newest merge-check run ends as given (its second attempt)."""
+        self.test.assertEqual(self.reruns[-1], self.checks[-1]["id"])
+        self.checks[-1].update(status="completed", conclusion=conclusion, run_attempt=2)
+
+    def fail_twice(self):
+        """The newest merge-check run fails, pr-merge reruns it once (no send-back), and the rerun fails too."""
+        self.finish("failure")
+        out = self.pr_merge()
+        self.test.assertIn("rerunning its failed jobs once", out)
+        self.test.assertNotIn("SENT_BACK", out)
+        self.rerun_ends("failure")
 
     def pr_merge(self, env=None):
         """One pr-merge call; its output. Notes, calls, merges and sleeps accumulate on the repo."""
@@ -689,7 +715,7 @@ class PrMergeOverlap(unittest.TestCase):
         r = self.repo()
         out = self.dispatched(r)
         self.assertIn("main moved 1 commit since this PR's base, overlapping it in packages/core, packages/protocol", out)
-        r.finish("failure")
+        r.fail_twice()
         out = r.pr_merge()
         self.assertEqual(r.merged, [])
         self.assertEqual(r.sleeps, [])
@@ -868,7 +894,7 @@ class PrMergeOverlap(unittest.TestCase):
         self.assertIn("MAIN_RED", r.pr_merge())
         r.main, r.main_e2e = "main02", [main_e2e_run("success", "main99")]
         r.pr_merge()
-        r.finish("failure")
+        r.fail_twice()
         out = r.pr_merge()
         self.assertIn("SENT_BACK", out)
         self.assertEqual(r.merged, [])
@@ -878,7 +904,7 @@ class PrMergeOverlap(unittest.TestCase):
                          RuntimeError("gh: Not Found (HTTP 404)")):
             r = self.repo()
             self.dispatched(r)
-            r.finish("failure")
+            r.fail_twice()
             r.main_e2e = main_e2e
             out = r.pr_merge()
             self.assertIn("SENT_BACK", out, main_e2e)
