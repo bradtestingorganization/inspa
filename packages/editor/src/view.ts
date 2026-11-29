@@ -123,7 +123,11 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
     setCamera: (c) => set((s) => (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom ? s : { camera: c, placed: true })),
     selectMany: (ids) =>
-      set((s) => (s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) ? s : { selection: [...ids], selected: ids[0] ?? null })),
+      set((s) =>
+        s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) && !s.selectedConnector
+          ? s
+          : { selection: [...ids], selected: ids[0] ?? null, selectedConnector: null },
+      ),
     select: (id) =>
       set((s) =>
         s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector

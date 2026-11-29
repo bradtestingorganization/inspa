@@ -31,6 +31,13 @@ describe("connector view state", () => {
     view.getState().selectConnector("a>b");
     view.getState().select(null);
     expect(view.getState().selectedConnector).toBeNull();
+    // A marquee is a selection too, even one that catches nothing.
+    view.getState().selectConnector("a>b");
+    view.getState().selectMany([]);
+    expect(view.getState().selectedConnector).toBeNull();
+    view.getState().selectConnector("a>b");
+    view.getState().selectMany(["a", "b"]);
+    expect(view.getState()).toMatchObject({ selectedConnector: null, selection: ["a", "b"] });
   });
 
   it("Hide takes a connector off the canvas and out of the selection; Show hidden connectors brings all back", () => {

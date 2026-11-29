@@ -61,7 +61,7 @@ test("connectors: routed round frames, strength follows the selection, ⇧C show
   await expect(page.locator(".ed-conn-dot")).toHaveCount(1);
 
   // Strength: 35% with nothing selected, full once its source frame is selected, back to 35% when cleared.
-  // The pointer rests on the empty canvas: Dashboard sat under it at (0, 0) before the camera fitted the frames.
+  // The pointer rests away from the frames (on the composer): Dashboard sat under (0, 0) before the camera fitted them.
   await page.mouse.move(700, 880);
   await expect(line).toHaveAttribute("data-strength", "0.35");
   const dash = (await page.locator('[data-frame="s1"]').boundingBox())!;
