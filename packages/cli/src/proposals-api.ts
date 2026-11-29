@@ -22,12 +22,22 @@
  * draft imports something the app couldn't, or an app file imports the draft, the reply also carries
  * `draftImports: { findings, lines, sentence }` (`DraftImportWarning`, prototypes.ts) and the step's
  * summary ends with the plain sentence. A clean proposal's reply and step are as before.
+ *
+ * Explore project (#448, master doc › PF-Explore, P0-12), served here so it needs no new line in the
+ * engine's route registry:
+ *
+ *   GET  /api/explore                                → { designSystem: ExploreDesignSystem }
+ *
+ * core's `exploreDesignSystem`: the repo's components and tokens when it has a component library, else
+ * `source: "starter"` with the inspa starter kit. Read-only and route-free: it writes nothing to the
+ * working tree, the index or any ref, and no session step is made. Any other method answers 405.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   checkpoint,
   createProposal,
   discardProposal,
+  exploreDesignSystem,
   handEditedFiles,
   historyStep,
   isEditRunning,
@@ -47,6 +57,23 @@ import { draftImportWarning, type DraftImportWarning } from "./prototypes.js";
 import { failure } from "./scope-refusal.js";
 
 const MAX_ALSO = 50;
+
+/** The explore project's design system (#448). */
+export const EXPLORE_PATH = "/api/explore";
+
+/** `GET /api/explore`: what an explore project starts from. Reads only; a failed read answers through `failure`. */
+function exploreRoute(root: string, req: IncomingMessage, res: ServerResponse): void {
+  if (req.method !== "GET") {
+    res.writeHead(405, { allow: "GET", "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: false, error: "Use GET" }));
+    return;
+  }
+  try {
+    sendJson(res, 200, { designSystem: exploreDesignSystem(root) });
+  } catch (e) {
+    sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "explore-failed" }));
+  }
+}
 
 /**
  * The draft import check after a proposal is written (#392): the proposal's draft folder and the app
@@ -221,6 +248,10 @@ export function createProposalsApi(opts: EditApiOptions) {
   }
 
   return function route(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (path === EXPLORE_PATH) {
+      exploreRoute(opts.root, req, res);
+      return true;
+    }
     if (path !== "/api/proposals" && !path.startsWith("/api/proposals/")) return false;
     const url = new URL(req.url ?? path, "http://localhost");
     handle(req, res, path, url).catch((e: unknown) => {
