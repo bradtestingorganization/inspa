@@ -1204,8 +1204,10 @@ SCRIPT_GROUPS = ("compat", "desktop")
 # The ones it never runs (pack:install, theme:shots, lint:drafts, e2e:record) don't make their scripts root.
 CHECK_SCRIPT_NAMES = re.compile(r"^((pre|post)?install|prepare|build|lint|typecheck(:.*)?|format(:check)?|"
                                 r"lockfile:.*|test(:unit|:root)?)$")
-# Workflows check itself runs or reads (ci.yml's steps, merge-check.yml, e2e/affected.mjs reads main-e2e.yml): root.
-CHECK_WORKFLOWS = {"ci", "merge-check", "main-e2e"}
+# The workflow check itself runs (ci.yml's steps): root. Every other workflow is its script's unit, or a unit of its
+# own that overlaps the units whose files name it (workflow_readers, #655): merge-check.yml and main-e2e.yml are read
+# by tools/ and e2e/ tests, not by the whole tree, and warm-main.yml only by tools/ (board.py and its tests name it).
+CHECK_WORKFLOWS = {"ci"}
 # Scripts whose tests run over the real tree in check's vitest ("finds none under product/", "passes on this repo"),
 # found by grepping scripts/*.test.mjs for tests on this repo: any PR can break them, so they stay root.
 TREE_SCRIPTS = {"scripts/credential-literals.mjs", "scripts/credential-literals.test.mjs",
@@ -1286,6 +1288,53 @@ def script_readers(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
     return out
 
 
+_WORKFLOW_READERS: dict[pathlib.Path, dict[str, set[str]]] = {}
+
+
+def _uncomment(text: str, py: bool) -> str:
+    """The text without its comments, so a workflow named only in a comment (e2e/affected.mjs's usage lines) doesn't
+    count as read. Strings stay, so a path in a test's input list still counts: that errs toward overlapping."""
+    if py:
+        return re.sub(r"(?m)^\s*#.*$", "", text)
+    return re.sub(r"(?m)(^|[^:\"'`\w])//.*$", r"\1", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
+
+
+def workflow_readers(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
+    """{.github/workflows/<name>.yml: the units of the files in tools/, scripts/, e2e/ and the workspaces that name
+    `<name>.yml` outside a comment} for the workflows unit_of gives a unit of their own (#655). main moving one of
+    them overlaps only those units, not every PR: merge-check.yml meets `tools` (the ci.yml step parity test),
+    main-e2e.yml meets `tools` and `e2e`, warm-main.yml only `tools` (named in tools/, read by nothing check
+    runs). Scanned from this checkout, cached."""
+    if root in _WORKFLOW_READERS:
+        return _WORKFLOW_READERS[root]
+    names = {p.name: f".github/workflows/{p.name}" for p in sorted((root / ".github" / "workflows").glob("*.y*ml"))}
+    out: dict[str, set[str]] = {}
+    roots = root_scripts(root)
+    tops = [root / "tools", root / "scripts", root / "e2e"] + [
+        d for g in ("packages", "apps", "examples") for d in sorted((root / g).glob("*")) if d.is_dir()]
+    for top in tops:
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d not in _PRUNE]
+            for name in filenames:
+                if not name.endswith((".py", ".ts", ".tsx", ".mts", ".mjs", ".js", ".cjs")):
+                    continue
+                f = pathlib.Path(dirpath) / name
+                try:
+                    text = f.read_text(errors="replace")
+                except OSError:
+                    continue
+                hit = [wf for n, wf in names.items() if n in text]
+                if not hit:
+                    continue
+                text = _uncomment(text, name.endswith(".py"))
+                reader = unit_of(f.relative_to(root).as_posix(), {}, roots)
+                for n, wf in names.items():
+                    if wf in hit and re.search(rf"(?<![\w-]){re.escape(n)}", text) and reader:
+                        out.setdefault(wf, set()).add(reader)
+    _WORKFLOW_READERS[root] = out
+    return out
+
+
 def script_unit(path: str, roots: frozenset[str]) -> str:
     """The unit of a path under scripts/ (#655). `root` for a script a package.json runs, and for everything in a
     top-level scripts/ dir one of those lives in (kit-types/, compat/). Else `scripts/<stem>`: a test shares its
@@ -1348,6 +1397,9 @@ def unit_of(path: str, dirs, roots: frozenset[str] | None = None) -> str | None:
         for g in SCRIPT_GROUPS:
             if (ROOT / "scripts" / g / f"{stem}.mjs").exists():
                 return script_unit(f"scripts/{g}/{stem}.mjs", root_scripts() if roots is None else roots)
+        # With no script: a unit by itself, which overlaps the units that name it (workflow_readers), or root when
+        # a root file names it.
+        return "root" if "root" in workflow_readers().get(path, ()) else path
     return "root"
 
 
@@ -1357,8 +1409,8 @@ def overlap(pr_files, main_files, dependents: dict[str, set[str]], roots: frozen
     the other side touched. Empty when check on the branch alone already covered main plus the PR. A lockfile change
     that comes with a workspace's package.json change is that workspace's dependency change, not a root one. `e2e`
     (the helpers) meets every e2e spec, scripts/fixtures every scripts/ unit, and a scripts/ unit the e2e files that
-    import from it (`readers`, script_readers by default) (#655)."""
-    readers = script_readers() if readers is None else readers
+    import from it (`readers`: script_readers and workflow_readers by default) (#655)."""
+    readers = {**script_readers(), **workflow_readers()} if readers is None else readers
     def units(paths):
         us = {u for u in (unit_of(p, dependents, roots) for p in paths if p not in LOCKFILES) if u}
         if any(p in LOCKFILES for p in paths) and not any(
