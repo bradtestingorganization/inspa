@@ -91,7 +91,7 @@
     Object.assign(hov.style, { left: `${b.x + 14}px`, top: `${b.y + 112}px`, width: `${W - 28}px`, height: "26px" });
   }
   place();
-  const zoom = Number(q.get("zoom") ?? 1);
+  let zoom = Number(q.get("zoom") ?? 1);
   function fit() {
     const w = 3 * W + 2 * GAP, h = 2 * H + GAP + 40;
     const x = (innerWidth - w * zoom) / 2, y = (innerHeight - h * zoom) / 2 + 20;
@@ -117,7 +117,8 @@
       place();
     });
   });
-  window.__surface = { frames };
+  // The polish pass sweeps the camera through every band.
+  window.__surface = { frames, zoomTo: (z) => { zoom = z; fit(); } };
 </script>
 </body>
 </html>
