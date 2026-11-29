@@ -7,8 +7,12 @@ ci.yml and main-e2e.yml). The same test seen again bumps its row's count; a run 
 often it is merged. A test whose count reaches FIX_NEXT is flagged "fix next". It only reports: nothing is skipped,
 quarantined or retried.
 
+Two more sources feed the same rows (part 2): the list reporter's "N flaky" block in a job log, for runs from before
+the reporter (the 24 h seed) or without its artifact; and the vitest tests that failed on a merge-check's first
+attempt when board.py's automatic rerun (#675) turned it green (vitest has no retry, so that rerun is its retry).
+
   python3 tools/flake_ledger.py post --run-url URL --run-id ID [--at ISO] flaky.json...   # merge one run's files
-  python3 tools/flake_ledger.py gather [--hours 24]                                       # merge the recent runs' artifacts
+  python3 tools/flake_ledger.py gather [--hours 24] [--logs]                              # merge the recent runs
 """
 from __future__ import annotations
 
@@ -31,6 +35,7 @@ FIX_NEXT = 3
 KEEP_RUNS = 5  # run links kept per row (the newest)
 KEEP_IDS = 30  # run ids kept per row to count a run once; few, so the comment stays under GitHub's 65,536 characters
 WORKFLOWS = ("ci.yml", "main-e2e.yml")
+EMPTY_ZIP = 160  # bytes: a flaky-* artifact holding `{"flaky": []}` zips to 154; one entry makes it 342
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -115,6 +120,65 @@ def parse(body: str) -> dict:
     return json.loads(m.group(1)) if m else {}
 
 
+STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ?")
+ANSI = re.compile(chr(27) + r"\[[0-9;]*m")
+PW_COUNT = re.compile(r"^\s+\d+ flaky\s*$")
+PW_TEST = re.compile(r"^\s+(\d+\) )?\[([^\]]*)\] › (.+?):(\d+):\d+ › (.+?)\s*$")
+VT_FAIL = re.compile(r"^\s*FAIL\s+(?:(\S+)\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)\s+>\s+(.+?)\s*$")
+ERROR = re.compile(r"^\s*(\w*Error\b.*|expect\(.*)$")
+
+
+def plain_lines(log: str) -> list[str]:
+    """A job log's lines without the Actions timestamp and the ANSI colours."""
+    return [ANSI.sub("", STAMP.sub("", line)) for line in (log or "").splitlines()]
+
+
+def first_error(lines: list[str], start: int) -> str:
+    for line in lines[start:start + 25]:
+        if ERROR.match(line):
+            return line.strip()[:200]
+    return ""
+
+
+def log_flaky(log: str) -> list[dict]:
+    """The flaky tests in a Playwright list reporter's log: the lines under its `N flaky` count, each with the first
+    error of its `N) [project] › file:line:col › title` failure block. The same shape as flaky.json's entries."""
+    lines = plain_lines(log)
+    errors = {}
+    for i, line in enumerate(lines):
+        m = PW_TEST.match(line)
+        if m and m.group(1):
+            errors.setdefault((m.group(3), m.group(5)), first_error(lines, i + 1))
+    out = []
+    for i, line in enumerate(lines):
+        if not PW_COUNT.match(line):
+            continue
+        for nxt in lines[i + 1:]:
+            m = PW_TEST.match(nxt)
+            if not m or m.group(1):
+                break
+            _, project, file, ln, title = m.groups()
+            err = errors.get((file, title), "")
+            out.append({"file": file, "line": int(ln), "title": title, "project": project, "errors": [err] if err else []})
+    return out
+
+
+def log_vitest_failed(log: str) -> list[dict]:
+    """The tests vitest reports as failed in a job log (` FAIL  project  file > describe > title`), each with the
+    error line under it. A file that failed to load (no ` > title`) is left out: it names no test."""
+    lines = plain_lines(log)
+    out, seen = [], set()
+    for i, line in enumerate(lines):
+        m = VT_FAIL.match(line)
+        if not m or (m.group(2), m.group(3)) in seen:
+            continue
+        seen.add((m.group(2), m.group(3)))
+        err = first_error(lines, i + 1)
+        out.append({"file": m.group(2), "line": None, "title": m.group(3), "project": m.group(1) or "",
+                    "errors": [err] if err else []})
+    return out
+
+
 def ledger_comment(n: int) -> dict | None:
     for c in board.comments(n):
         if MARK in (c.get("body") or ""):
@@ -151,13 +215,17 @@ def table() -> list[tuple[str, str]]:
         return ownership_table(f.read())
 
 
-def run_entries(run: dict) -> list[dict]:
-    """The flaky entries in one workflow run's `flaky-*` artifacts."""
+def run_entries(run: dict) -> list[dict] | None:
+    """The flaky entries in one workflow run's `flaky-*` artifacts, or None when the run has none (it ran before
+    the reporter, or no shard got as far as the upload)."""
     arts = board.gh("GET", board.R(f"actions/runs/{run['id']}/artifacts?per_page=100")) or {}
+    flaky = [a for a in arts.get("artifacts", []) if a["name"].startswith("flaky-") and not a.get("expired")]
+    if not flaky:
+        return None
     out = []
-    for a in arts.get("artifacts", []):
-        if not a["name"].startswith("flaky-") or a.get("expired"):
-            continue
+    for a in flaky:
+        if a.get("size_in_bytes", EMPTY_ZIP + 1) <= EMPTY_ZIP:
+            continue  # `{"flaky": []}`: nothing to download (most shards; it keeps a sweep inside the API budget)
         r = subprocess.run(["gh", "api", board.R(f"actions/artifacts/{a['id']}/zip")], capture_output=True)
         if r.returncode != 0:
             print(f"flake-ledger: artifact {a['name']} of run {run['id']}: {r.stderr.decode()[:200]}", file=sys.stderr)
@@ -169,21 +237,104 @@ def run_entries(run: dict) -> list[dict]:
     return out
 
 
-def gather(hours: int) -> str:
-    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
-    runs = []
-    for wf in WORKFLOWS:
-        got = board.gh("GET", board.R(f"actions/workflows/{wf}/runs?status=completed&per_page=100"
-                                      f"&created=>={since.strftime('%Y-%m-%dT%H:%M:%SZ')}")) or {}
-        runs += got.get("workflow_runs", [])
-    found = [(r, run_entries(r)) for r in runs]
+def is_test_job(job: dict) -> bool:
+    return job.get("name", "").startswith("e2e") or job.get("name") == "perf"
+
+
+def log_entries(run: dict) -> list[dict]:
+    """The flaky tests in the list reporter's output of one run's finished e2e and perf jobs (no artifact needed)."""
+    jobs = board.gh("GET", board.R(f"actions/runs/{run['id']}/jobs?per_page=100")) or {}
+    out = []
+    for j in jobs.get("jobs", []):
+        if is_test_job(j) and j.get("conclusion") in ("success", "failure"):
+            out += log_flaky(board.job_log(j["id"]))
+    return out
+
+
+def rerun_entries(run: dict, attempt: int) -> list[dict]:
+    """The vitest tests that failed on `attempt` of a run (its failed jobs' logs). Called for the attempts before a
+    green one: vitest has no retry, so a red attempt that a rerun turned green is its flaky outcome (#675)."""
+    jobs = board.gh("GET", board.R(f"actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100")) or {}
+    out = []
+    for j in jobs.get("jobs", []):
+        if j.get("conclusion") == "failure" and not is_test_job(j):
+            out += log_vitest_failed(board.job_log(j["id"]))
+    return out
+
+
+def attempt_run(run: dict, attempt: int) -> dict:
+    """The ledger's run record for one earlier attempt: counted once per (run, attempt), linked to that attempt."""
+    return {"id": f"{run['id']}.{attempt}", "url": f"{run['html_url']}/attempts/{attempt}", "at": run["created_at"]}
+
+
+def rerun_found(run: dict) -> list[tuple[dict, list[dict]]]:
+    """(attempt record, vitest entries) for every red attempt before a run's green last attempt."""
+    if run.get("conclusion") != "success" or int(run.get("run_attempt") or 1) < 2:
+        return []
+    return [(attempt_run(run, a), rerun_entries(run, a)) for a in range(1, int(run["run_attempt"]))]
+
+
+def record_rerun(run: dict) -> str:
+    """Merge the vitest tests from a green run's earlier red attempts into the ledger (board.note_flake calls it for
+    the merge-check rerun pr-merge started). Writes nothing when no test name could be read."""
+    found = [(r, e) for r, e in rerun_found(run) if e]
+    if not found:
+        return ""
     tbl = table()
 
     def apply(rows):
         for r, entries in found:
-            rows = merge(rows, entries, {"id": r["id"], "url": r["html_url"], "at": r["created_at"]}, tbl)
+            rows = merge(rows, entries, r, tbl)
         return rows
 
+    return upsert(apply)
+
+
+def recent_runs(wf: str, since: dt.datetime, pages: int = 10) -> list[dict]:
+    out = []
+    for page in range(1, pages + 1):
+        got = board.gh("GET", board.R(f"actions/workflows/{wf}/runs?status=completed&per_page=100&page={page}"
+                                      f"&created=>={since.strftime('%Y-%m-%dT%H:%M:%SZ')}")) or {}
+        runs = got.get("workflow_runs", [])
+        out += runs
+        if len(runs) < 100:
+            break
+    return out
+
+
+def collect(hours: int, logs: bool) -> list[tuple[dict, list[dict]]]:
+    """(run record, entries) for the completed runs of the last `hours`: each ci.yml and main-e2e run's flaky-*
+    artifacts (with `logs`, its job logs when it has none), and the vitest failures of any run's red attempts
+    before a green rerun (ci.yml, main-e2e and merge-check)."""
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+    found = []
+    for wf in WORKFLOWS + (board.MERGE_CHECK,):
+        for r in recent_runs(wf, since):
+            if wf in WORKFLOWS:
+                entries = run_entries(r)
+                if entries is None and logs:
+                    entries = log_entries(r)
+                if entries:
+                    found.append(({"id": r["id"], "url": r["html_url"], "at": r["created_at"]}, entries))
+            found += [(a, e) for a, e in rerun_found(r) if e]
+    return found
+
+
+def gather(hours: int, logs: bool = False, dry_run: bool = False) -> str:
+    found = collect(hours, logs)
+    tbl = table()
+
+    def apply(rows):
+        for r, entries in found:
+            rows = merge(rows, entries, r, tbl)
+        return rows
+
+    if dry_run:
+        c = ledger_comment(board.FLAKE_TICKET)
+        print(render(apply(parse(c["body"]) if c else {})))
+        return "(dry run, nothing posted)"
+    if not found and not ledger_comment(board.FLAKE_TICKET):
+        return "(no flaky test found; no ledger posted yet)"
     return upsert(apply)
 
 
@@ -195,15 +346,18 @@ def main(argv=None) -> int:
     p.add_argument("--run-id", required=True)
     p.add_argument("--at", default=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     p.add_argument("files", nargs="+")
-    g = sub.add_parser("gather", help="merge the flaky-* artifacts of the recent ci.yml and main-e2e runs")
+    g = sub.add_parser("gather", help="merge the flaky-* artifacts of the recent ci.yml and main-e2e runs, and the "
+                                      "vitest failures of red attempts a rerun turned green")
     g.add_argument("--hours", type=int, default=24)
+    g.add_argument("--logs", action="store_true", help="read the job logs of runs without a flaky-* artifact (the seed)")
+    g.add_argument("--dry-run", action="store_true", help="print the ledger instead of posting it")
     a = ap.parse_args(argv)
     if a.cmd == "post":
         entries = load_entries(a.files)
         tbl = table()
         url = upsert(lambda rows: merge(rows, entries, {"id": a.run_id, "url": a.run_url, "at": a.at}, tbl))
     else:
-        url = gather(a.hours)
+        url = gather(a.hours, a.logs, a.dry_run)
     print(f"flake ledger: {url}")
     return 0
 

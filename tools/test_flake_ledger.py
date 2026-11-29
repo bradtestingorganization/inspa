@@ -90,5 +90,136 @@ class Upsert(unittest.TestCase):
         self.assertEqual(calls[0][:2], ("POST", f"repos/o/r/issues/{fl.board.FLAKE_TICKET}/comments"))
 
 
+ESC = chr(27)
+STAMPED = "2026-11-29T13:00:31.1986350Z "
+# A list reporter's end of a green shard (one flaky test) as Actions logs it, cut from run 46263060815.
+PW_LOG = "\n".join(STAMPED + line for line in [
+    "  ✘  40 [e2e] › e2e/canvas-tone.spec.ts:94:1 › Settings > Theme: Dark holds (11.2s)",
+    "  ✓  43 [e2e] › e2e/canvas-tone.spec.ts:94:1 › Settings > Theme: Dark holds (retry #1) (2.4s)",
+    "  1) [e2e] › e2e/canvas-tone.spec.ts:94:1 › Settings > Theme: Dark holds ",
+    "",
+    f"    {ESC}[31mError: expect(locator).toHaveAttribute(expected) failed{ESC}[39m",
+    "",
+    "  1 flaky",
+    "    [e2e] › e2e/canvas-tone.spec.ts:94:1 › Settings > Theme: Dark holds ",
+    "  97 passed (5.1m)",
+])
+# vitest's summary of a red merge-check attempt, colours and project badge included (run 46295907809).
+VT_LOG = "\n".join(STAMPED + line for line in [
+    f"{ESC}[41m{ESC}[1m FAIL {ESC}[22m{ESC}[49m {ESC}[30m{ESC}[45m packages {ESC}[49m{ESC}[39m "
+    f"packages/core/src/decisions.test.ts{ESC}[2m > {ESC}[22mlistDecisions (#657){ESC}[2m > {ESC}[22mbuilds 200 picks",
+    "AssertionError: expected 111.86 to be less than 100",
+    " FAIL   packages  packages/core/src/broken.test.ts [ packages/core/src/broken.test.ts ]",
+    " Test Files  1 failed | 919 passed (920)",
+])
+RERUN = {"id": 46295907809, "html_url": "https://github.com/o/r/actions/runs/46295907809", "run_attempt": 2,
+         "conclusion": "success", "created_at": "2026-11-29T18:33:25Z"}
+
+
+class Logs(unittest.TestCase):
+    def test_the_list_reporters_flaky_block(self):
+        self.assertEqual(fl.log_flaky(PW_LOG), [{
+            "file": "e2e/canvas-tone.spec.ts", "line": 94, "title": "Settings > Theme: Dark holds", "project": "e2e",
+            "errors": ["Error: expect(locator).toHaveAttribute(expected) failed"]}])
+
+    def test_a_log_without_a_flaky_block_has_none(self):
+        self.assertEqual(fl.log_flaky(PW_LOG.replace("1 flaky", "1 failed")), [])
+
+    def test_vitest_failures_name_file_and_title_not_a_file_that_failed_to_load(self):
+        self.assertEqual(fl.log_vitest_failed(VT_LOG), [{
+            "file": "packages/core/src/decisions.test.ts", "line": None, "project": "packages",
+            "title": "listDecisions (#657) > builds 200 picks", "errors": ["AssertionError: expected 111.86 to be less than 100"]}])
+
+
+def fake_gh(routes):
+    """board.gh mocked by path suffix; an unknown path fails the test."""
+    def gh(method, path, body=None, ok404=False):
+        for suffix, reply in routes.items():
+            if path.split("?")[0].endswith(suffix):
+                return reply
+        raise AssertionError(f"unexpected {method} {path}")
+    return gh
+
+
+class Reruns(unittest.TestCase):
+    def test_a_green_rerun_records_the_first_attempts_vitest_names(self):
+        jobs = {"jobs": [{"id": 5, "name": "check", "conclusion": "failure"}]}
+        with mock.patch.object(fl.board, "gh", side_effect=fake_gh({"/attempts/1/jobs": jobs})), \
+             mock.patch.object(fl.board, "job_log", return_value=VT_LOG), \
+             mock.patch.object(fl.board, "repo", return_value="o/r"):
+            found = fl.rerun_found(RERUN)
+        (run, entries), = found
+        self.assertEqual(run, {"id": "46295907809.1", "url": RERUN["html_url"] + "/attempts/1", "at": RERUN["created_at"]})
+        self.assertEqual([e["file"] for e in entries], ["packages/core/src/decisions.test.ts"])
+        rows = fl.merge(fl.merge({}, entries, run, TABLE), entries, run, TABLE)
+        self.assertEqual(rows["packages/core/src/decisions.test.ts › listDecisions (#657) > builds 200 picks"]["count"], 1)
+
+    def test_a_first_attempt_green_or_a_red_last_attempt_reads_nothing(self):
+        with mock.patch.object(fl.board, "gh", side_effect=AssertionError("no call")):
+            self.assertEqual(fl.rerun_found(dict(RERUN, run_attempt=1)), [])
+            self.assertEqual(fl.rerun_found(dict(RERUN, conclusion="failure")), [])
+
+    def test_record_rerun_writes_nothing_without_a_name(self):
+        with mock.patch.object(fl, "rerun_found", return_value=[({"id": "1.1"}, [])]), \
+             mock.patch.object(fl, "upsert", side_effect=AssertionError("no write")):
+            self.assertEqual(fl.record_rerun(RERUN), "")
+
+    def test_board_note_flake_feeds_the_ledger_and_survives_its_failure(self):
+        b = fl.board
+        mark = f"<!-- merge-check-rerun run={RERUN['id']} attempt=1 head=abc base=def -->\nWhat failed:\n```\nx\n```"
+        for effect in (None, RuntimeError("api down")):
+            with mock.patch.object(b, "comments", return_value=[{"body": mark}]), \
+                 mock.patch.object(b, "comment"), \
+                 mock.patch.object(fl, "record_rerun", side_effect=effect) as rec:
+                b.note_flake(7, RERUN)
+            rec.assert_called_once_with(RERUN)
+
+
+class Collect(unittest.TestCase):
+    def test_runs_without_an_artifact_are_read_from_their_logs(self):
+        runs = {"workflow_runs": [{"id": 46263060815, "html_url": RUN1["url"], "created_at": RUN1["at"],
+                                   "run_attempt": 1, "conclusion": "success"}]}
+        jobs = {"jobs": [{"id": 1, "name": "e2e (4)", "conclusion": "success"},
+                         {"id": 2, "name": "gate", "conclusion": "success"}]}
+        routes = {"/runs": runs, "/artifacts": {"artifacts": []}, "/jobs": jobs}
+        logs = []
+        with mock.patch.object(fl.board, "gh", side_effect=fake_gh(routes)), \
+             mock.patch.object(fl.board, "job_log", side_effect=lambda j: logs.append(j) or PW_LOG), \
+             mock.patch.object(fl.board, "repo", return_value="o/r"):
+            self.assertEqual(fl.collect(24, logs=False), [])
+            found = fl.collect(24, logs=True)
+        self.assertEqual(set(logs), {1})  # only the test jobs' logs
+        self.assertEqual(len(found), 2)  # ci.yml and main-e2e both answered with the run (the mock has one list)
+        self.assertEqual(found[0][0], {"id": 46263060815, "url": RUN1["url"], "at": RUN1["at"]})
+        self.assertEqual(found[0][1][0]["file"], "e2e/canvas-tone.spec.ts")
+
+    def test_only_non_empty_flaky_artifacts_are_downloaded(self):
+        import io
+        import json
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("flaky.json", json.dumps({"flaky": [TONE]}))
+        arts = {"artifacts": [{"id": 1, "name": "flaky-e2e-1", "size_in_bytes": 154},
+                              {"id": 2, "name": "flaky-e2e-2", "size_in_bytes": 342},
+                              {"id": 3, "name": "e2e-results-2", "size_in_bytes": 9999}]}
+        got = []
+        with mock.patch.object(fl.board, "gh", side_effect=fake_gh({"/artifacts": arts})), \
+             mock.patch.object(fl.board, "repo", return_value="o/r"), \
+             mock.patch.object(fl.subprocess, "run", side_effect=lambda args, **k: got.append(args[-1]) or
+                               mock.Mock(returncode=0, stdout=buf.getvalue())):
+            self.assertEqual(fl.run_entries({"id": 9}), [TONE])
+        self.assertEqual(got, ["repos/o/r/actions/artifacts/2/zip"])  # not the empty one, not e2e-results
+        with mock.patch.object(fl.board, "gh", side_effect=fake_gh({"/artifacts": {"artifacts": arts["artifacts"][2:]}})), \
+             mock.patch.object(fl.board, "repo", return_value="o/r"):
+            self.assertIsNone(fl.run_entries({"id": 9}))
+
+    def test_gather_posts_no_empty_ledger(self):
+        with mock.patch.object(fl, "collect", return_value=[]), \
+             mock.patch.object(fl, "ledger_comment", return_value=None), \
+             mock.patch.object(fl, "upsert", side_effect=AssertionError("no write")):
+            self.assertIn("no ledger posted", fl.gather(24))
+
+
 if __name__ == "__main__":
     unittest.main()

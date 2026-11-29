@@ -245,6 +245,44 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  # The flake ledger (#749), on green runs and red ones: this run's flaky-* files (the tests that passed only on their
+  # retry) go into the one ledger comment on the flaky-tests ticket, then `gather` sweeps the runs that finished since
+  # the last schedule (pull requests' ci.yml shards and perf, and the vitest names of a red attempt a rerun turned
+  # green). It only reports, and never opens a ticket: a red run still reaches the board through `notify`, as before.
+  # A run is counted once per test, so the overlapping 3-hour window adds nothing twice.
+  ledger:
+    needs: [gate, e2e, perf]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INSPA_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.gate.outputs.run == 'true'
+        continue-on-error: true
+        with:
+          pattern: flaky-*
+          path: flaky
+      - name: this run's flaky tests
+        run: |
+          set -uo pipefail
+          files=$(find flaky -name flaky.json 2>/dev/null | sort)
+          if [ -n "$files" ]; then
+            python3 tools/flake_ledger.py post --run-id "$GITHUB_RUN_ID" \
+              --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" $files | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No flaky.json in this run (shards skipped or not run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: the runs since the last schedule
+        run: python3 tools/flake_ledger.py gather --hours 3 | tee -a "$GITHUB_STEP_SUMMARY"
+
   # The ticket for a red main. No checkout and no code from the repository: it reads the shards' logs through the API
   # and posts. A scheduled run reports when its shards end in any way but success, cancelled included (a shard that hits
   # its time limit ends as cancelled, and nothing cancels a scheduled run otherwise: the concurrency group never
