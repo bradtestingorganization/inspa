@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import { git, makeDemoCopy, product, removeDir } from "./helpers";
 
-type Core = typeof import("../packages/core/src/index.js");
+type Core = typeof import("@inspa/core");
 
 let app = "";
 let wt = "";
