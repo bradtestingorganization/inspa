@@ -214,7 +214,9 @@ describe("@inspa/kit surfaces (#462)", () => {
     expect(decl(rule(".v-confirm .a > button.p, .v-copy > button"), "background")).toBe("var(--ink)");
     expect(decl(rule(".v-confirm .a > button.p:hover, .v-copy > button:hover"), "background")).toBe("var(--ink-2)");
     expect(decl(rule(".v-confirm .a > button.p:active, .v-copy > button:active"), "background")).toBe("var(--muted)");
-    expect(decl(rule(".v-toast > button:focus-visible, .v-confirm .a > button:focus-visible, .v-copy > button:focus-visible"), "box-shadow")).toBe("var(--focus-ring)");
+    expect(decl(rule(".v-toast > button:focus-visible, .v-confirm .a > button:focus-visible, .v-copy > button:focus-visible"), "box-shadow")).toBe(
+      "var(--focus-ring)",
+    );
   });
 
   it("drop (SF-8): a 10 px card with a 2 px sel ring on sel-soft over paper, 12.5 px semibold sel-text, a 20 px icon", () => {
