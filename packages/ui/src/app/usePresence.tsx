@@ -96,7 +96,14 @@ export function createPresenceRoom(deps: PresenceRoomDeps = {}) {
       relay = d.relay;
       const moved = new Map<string, number>();
       for (const m of d.members) if (m.cursor) moved.set(m.id, Date.now());
-      set({ you: { id: d.you.id, name: d.you.name, color: d.you.color }, room: { project: d.project, workspace: d.workspace }, off: null, peers: d.members, moved, idleMs: d.idleMs ?? 10_000 });
+      set({
+        you: { id: d.you.id, name: d.you.name, color: d.you.color },
+        room: { project: d.project, workspace: d.workspace },
+        off: null,
+        peers: d.members,
+        moved,
+        idleMs: d.idleMs ?? 10_000,
+      });
       send({ view: here.view, focus: here.focus });
       if (beat) clearInterval(beat);
       beat = setInterval(() => send({}), Math.max(2000, d.heartbeatMs ?? 10_000));
@@ -219,10 +226,7 @@ export function usePresenceFrames({ route, focus, broadcast, sendTo, room = pres
   const watching = !!people.you;
   const selections = useMemo(() => peerSelections(people.peers, route), [people.peers, route]);
   const selectionKey = JSON.stringify(selections);
-  const selectionMsg = useMemo<UiToOverlayMessage>(
-    () => ({ type: "inspa:peer-selections", version: PROTOCOL_VERSION, selections }),
-    [selectionKey],
-  );
+  const selectionMsg = useMemo<UiToOverlayMessage>(() => ({ type: "inspa:peer-selections", version: PROTOCOL_VERSION, selections }), [selectionKey]);
   const selectionRef = useRef(selectionMsg);
   selectionRef.current = selectionMsg;
   useEffect(() => broadcast(cursorMsg), [cursorMsg, broadcast]);

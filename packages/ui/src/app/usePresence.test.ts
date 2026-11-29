@@ -42,7 +42,13 @@ describe("presence room", () => {
     expect(FakeES.last!.url).toBe("/api/presence");
     room.where("/pricing", { src: "a.tsx:1:1", label: "<Card>" });
     expect(posts).toEqual([]); // not in the room yet
-    FakeES.last!.emit("hello", { relay: "r1", you: { id: "me", name: "Sam", color: "#000" }, members: [{ id: "p1", name: "Maya", color: "#111", cursor: null, view: { url: "/" } }], project: "acme/shop", workspace: "acme" });
+    FakeES.last!.emit("hello", {
+      relay: "r1",
+      you: { id: "me", name: "Sam", color: "#000" },
+      members: [{ id: "p1", name: "Maya", color: "#111", cursor: null, view: { url: "/" } }],
+      project: "acme/shop",
+      workspace: "acme",
+    });
     expect(room.get().peers.map((p) => p.name)).toEqual(["Maya"]);
     expect(posts).toEqual([{ relay: "r1", view: { url: "/pricing", scrollX: 0, scrollY: 0 }, focus: { src: "a.tsx:1:1", label: "<Card>" } }]);
     room.where("/pricing", { src: "a.tsx:1:1", label: "<Card>" });
@@ -50,7 +56,11 @@ describe("presence room", () => {
     room.where("/", null);
     expect(posts[1]).toEqual({ relay: "r1", view: { url: "/", scrollX: 0, scrollY: 0 }, cursor: null, focus: null });
     FakeES.last!.emit("join", { member: { id: "p2", name: "Dev", color: "#222", cursor: { x: 1, y: 2 }, view: { url: "/" } } });
-    expect(byRoute(room.get().peers).get("/")!.map((p) => p.name)).toEqual(["Maya", "Dev"]);
+    expect(
+      byRoute(room.get().peers)
+        .get("/")!
+        .map((p) => p.name),
+    ).toEqual(["Maya", "Dev"]);
     FakeES.last!.emit("leave", { id: "p1" });
     expect(room.get().peers.map((p) => p.name)).toEqual(["Dev"]);
     const opened = FakeES.opened;
@@ -64,8 +74,22 @@ describe("presence room", () => {
   });
 });
 
-const maya: Peer = { id: "p1", name: "Maya", color: "#0e9f6e", cursor: null, view: { url: "/invoices", scrollX: 0, scrollY: 0 }, focus: { src: "src/Pill.tsx:4:7", label: "<StatusPill>" } };
-const dev: Peer = { id: "p2", name: "Dev", color: "#0e7490", cursor: null, view: { url: "/", scrollX: 0, scrollY: 0 }, focus: { src: "src/Nav.tsx:2:3", label: "<Nav>" } };
+const maya: Peer = {
+  id: "p1",
+  name: "Maya",
+  color: "#0e9f6e",
+  cursor: null,
+  view: { url: "/invoices", scrollX: 0, scrollY: 0 },
+  focus: { src: "src/Pill.tsx:4:7", label: "<StatusPill>" },
+};
+const dev: Peer = {
+  id: "p2",
+  name: "Dev",
+  color: "#0e7490",
+  cursor: null,
+  view: { url: "/", scrollX: 0, scrollY: 0 },
+  focus: { src: "src/Nav.tsx:2:3", label: "<Nav>" },
+};
 const mayaSelection = { id: "p1", name: "Maya", color: "#0e9f6e", src: "src/Pill.tsx:4:7", label: "<StatusPill>" };
 
 describe("teammates' selections (#175)", () => {
@@ -93,7 +117,9 @@ describe("teammates' selections (#175)", () => {
     const msg = (selections: unknown[]) => ({ type: "inspa:peer-selections", version: PROTOCOL_VERSION, selections });
     expect(selectionsSent()).toEqual([msg([])]);
 
-    act(() => FakeES.last!.emit("hello", { relay: "r1", you: { id: "me", name: "Sam", color: "#000" }, members: [maya, dev], project: "acme/shop", workspace: "acme" }));
+    act(() =>
+      FakeES.last!.emit("hello", { relay: "r1", you: { id: "me", name: "Sam", color: "#000" }, members: [maya, dev], project: "acme/shop", workspace: "acme" }),
+    );
     expect(selectionsSent().at(-1)).toEqual(msg([mayaSelection]));
     const count = selectionsSent().length;
     // Maya moving her pointer does not re-send the same selections.
