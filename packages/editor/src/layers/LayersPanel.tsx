@@ -201,12 +201,19 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
     // Without the element's box yet, the frame selects it itself (the overlay's own select).
     else bridge?.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id, toggle: add || undefined });
   };
+  // Set on the next frame: React's pointerenter comes with the native pointerover, before the canvas hears its own
+  // pointerleave (which clears the hover), so a hover set at once would be cleared straight after.
+  const hoverRaf = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(hoverRaf.current), []);
   const hover = (id: string | null) => {
     if (!link) return;
-    const el = id ? elementOf(id) : null;
-    const cur = link.store.getState().hover;
-    if (el && cur && sameElement(cur, el)) return;
-    link.store.getState().setHover(el);
+    cancelAnimationFrame(hoverRaf.current);
+    hoverRaf.current = requestAnimationFrame(() => {
+      const el = id ? elementOf(id) : null;
+      const cur = link.store.getState().hover;
+      if ((el && cur && sameElement(cur, el)) || (!el && !cur)) return;
+      link.store.getState().setHover(el);
+    });
   };
   const toggle = (id: string) =>
     setOpen((o) => {
