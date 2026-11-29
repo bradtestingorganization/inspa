@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RunQuestionSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listHeldRuns } from "../edit/held-runs.js";
 import { checkpoint, createSession, type Session } from "../session/session.js";
@@ -158,7 +159,11 @@ describe("RunScheduler (#13)", () => {
     const text = onSession("src/A.tsx");
     expect(text).toContain('data-inspa-edit="a"');
     expect(text).toContain(">A, again<");
-    expect(session.checkpoints.map((c) => c.summary ?? null).slice(1)).toEqual([expect.stringMatching(/FakeAgent/), expect.stringMatching(/FakeAgent/), "again"]);
+    expect(session.checkpoints.map((c) => c.summary ?? null).slice(1)).toEqual([
+      expect.stringMatching(/FakeAgent/),
+      expect.stringMatching(/FakeAgent/),
+      "again",
+    ]);
   });
 
   it("keeps runs that overlap in the order they were asked", async () => {
@@ -351,7 +356,12 @@ describe("RunScheduler queue and budgets (#14)", () => {
 
   it("asks none of the targets when one of them is bad", () => {
     const s = scheduler();
-    const t = (n: string, files = [`src/${n}.tsx`], id?: string) => ({ ...(id ? { id } : {}), target: `src/${n}.tsx:3`, scope: { files }, work: async () => undefined });
+    const t = (n: string, files = [`src/${n}.tsx`], id?: string) => ({
+      ...(id ? { id } : {}),
+      target: `src/${n}.tsx:3`,
+      scope: { files },
+      work: async () => undefined,
+    });
     expect(() => s.enqueue({ author: { agent: "fake" }, prompt: "p", targets: [t("A"), t("B", [])] })).toThrow(/at least one file/);
     expect(() => s.enqueue({ author: { agent: "fake" }, prompt: "p", targets: [t("A", undefined, "x"), t("B", undefined, "x")] })).toThrow(/already exists/);
     expect(() => s.enqueue({ author: { agent: "fake" }, prompt: "p", targets: [] })).toThrow(/at least one target/);
@@ -364,10 +374,12 @@ describe("RunScheduler queue and budgets (#14)", () => {
     s.subscribeQueue((q) => queues.push(q));
     const hold = gate();
     const started: string[] = [];
-    const work = (n: string, h?: Promise<void>): RunWork => async (ctx) => {
-      started.push(n);
-      return fakeWork(n, h)(ctx);
-    };
+    const work =
+      (n: string, h?: Promise<void>): RunWork =>
+      async (ctx) => {
+        started.push(n);
+        return fakeWork(n, h)(ctx);
+      };
     const first = s.submit({ ...ask("A", work("A", hold.promise)), id: "run-a" });
     s.submit({ ...ask("B", work("B")), id: "run-b" });
     s.submit({ ...ask("C", work("C")), id: "run-c" });
@@ -545,7 +557,13 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
       }),
     );
     await until(() => s.get(h.id)?.state === "waiting", "the run to wait");
-    expect(s.get(h.id)?.question).toEqual({ questionId: "q1", text: "Every tab, or only All?", quickAnswers: ["Every tab", "Only All"], target: "src/A.tsx:3" });
+    expect(s.get(h.id)?.question).toEqual({
+      questionId: "q1",
+      text: "Every tab, or only All?",
+      quickAnswers: ["Every tab", "Only All"],
+      target: "src/A.tsx:3",
+    });
+    expect(RunQuestionSchema.safeParse(s.get(h.id)?.question).success).toBe(true);
     // Several lease lifetimes go by: a run waiting on a person keeps its lease and never guesses past the question.
     await new Promise((r) => setTimeout(r, 400));
     expect(s.get(h.id)?.state).toBe("waiting");
@@ -569,7 +587,12 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
     const errors: string[] = [];
     const h = s.submit(
       ask("A", async (ctx) => {
-        for (const q of [{ text: "  " }, { questionId: "bad id", text: "Why?" }, { text: "Which?", quickAnswers: ["1", "2", "3", "4", "5", "6", "7"] }])
+        for (const q of [
+          { text: "  " },
+          { questionId: "bad id", text: "Why?" },
+          { text: "Which?", quickAnswers: ["1", "2", "3", "4", "5", "6", "7"] },
+          { text: "Which?", quickAnswers: ["", "a\nb"], target: "   " },
+        ])
           await ctx.ask(q).catch((e: Error) => errors.push(e.message));
         const first = ctx.ask({ text: "Which one?" });
         await ctx.ask({ text: "And this?" }).catch((e: Error) => errors.push(e.message));
@@ -577,8 +600,8 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
       }),
     );
     await until(() => s.get(h.id)?.state === "waiting", "the run to wait");
-    expect(errors).toHaveLength(4);
-    expect(errors[3]).toMatch(/already waits/);
+    expect(errors).toHaveLength(5);
+    expect(errors[4]).toMatch(/already waits/);
     const q = s.get(h.id)!.question!;
     expect(q.questionId).toMatch(/^q-/);
     expect(s.answer(h.id, q.questionId, "that one")).toBe("ok");

@@ -36,13 +36,14 @@
  * Not here yet (the rest of #13, #14 and their follow-ups): `runEdit` and the local API going through this scheduler
  * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, lanes, the
  * per-session ceiling.
- * Core can't import `@inspa/protocol` yet, so {@link RunRecord} mirrors its `RunRecordSchema` by hand.
+ * {@link RunRecord} mirrors `@inspa/protocol`'s `RunRecordSchema` by hand; a question is checked with its `RunQuestionSchema`.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { RunQuestionSchema } from "@inspa/protocol";
 import type { NeedsApproval } from "../edit/events.js";
 import { repoPaths } from "../edit/git.js";
 import { RUN_REF_PREFIX } from "../edit/held-runs.js";
@@ -57,10 +58,6 @@ export type { RunState } from "./follow-up.js";
 export const DEFAULT_MAX_RUNS = 3;
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
-/** `@inspa/protocol` `RunQuestionIdSchema`. */
-const QUESTION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-/** `@inspa/protocol` `MAX_QUICK_ANSWERS`. */
-export const MAX_QUICK_ANSWERS = 6;
 const IDENTITY = { GIT_AUTHOR_NAME: "Inspa", GIT_AUTHOR_EMAIL: "inspa@localhost", GIT_COMMITTER_NAME: "Inspa", GIT_COMMITTER_EMAIL: "inspa@localhost" };
 /** How many times landing builds again when the session moved while it merged. */
 const LAND_ATTEMPTS = 5;
@@ -119,7 +116,7 @@ export interface RunRecord {
 export interface RunQuestion {
   questionId: string;
   text: string;
-  /** Shown as buttons beside the answer field. At most {@link MAX_QUICK_ANSWERS}. */
+  /** Shown as buttons beside the answer field. At most `@inspa/protocol` `MAX_QUICK_ANSWERS`. */
   quickAnswers?: string[];
   /** The element it is about, `file:line[:col]`. */
   target?: string;
@@ -263,7 +260,11 @@ class RunEnded extends Error {
   }
 }
 
-function git(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: string; ok?: number[] } = {}): Promise<{ code: number; out: string; err: string }> {
+function git(
+  cwd: string,
+  args: string[],
+  opts: { env?: Record<string, string>; input?: string; ok?: number[] } = {},
+): Promise<{ code: number; out: string; err: string }> {
   return new Promise((done, fail) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", ...args], {
       cwd,
@@ -345,7 +346,16 @@ export class RunScheduler {
     };
     let resolveDone!: (r: RunRecord) => void;
     const done = new Promise<RunRecord>((r) => (resolveDone = r));
-    const entry: Entry = { run, req, scope: { write: files, read: reads }, controller: new AbortController(), over: false, steps: 0, resolve: resolveDone, done };
+    const entry: Entry = {
+      run,
+      req,
+      scope: { write: files, read: reads },
+      controller: new AbortController(),
+      over: false,
+      steps: 0,
+      resolve: resolveDone,
+      done,
+    };
     this.entries.set(id, entry);
     this.order.push(id);
     this.changed(entry);
@@ -774,7 +784,10 @@ async function threeWay(top: string, base: string, ours: string, theirs: string)
     await git(top, ["read-tree", "-i", "-m", "--aggressive", base, ours, theirs], { env });
     const unmerged = await git(top, ["ls-files", "-u", "-z"], { env });
     // `<mode> <sha> <stage>\t<path>`, one per stage of each unmerged path.
-    const conflict = unmerged.out.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1));
+    const conflict = unmerged.out
+      .split("\0")
+      .filter(Boolean)
+      .map((l) => l.slice(l.indexOf("\t") + 1));
     if (conflict.length) return { conflict };
     return { tree: await text(top, ["write-tree"], { env }) };
   } finally {
@@ -801,18 +814,13 @@ function failureOf(e: Entry, err: unknown): RunFailure {
 
 /** A question as the card can show it (`RunQuestionSchema`), or a throw saying why not. */
 function checkQuestion(q: RunQuestionInput): RunQuestion {
-  const questionId = q.questionId ?? `q-${randomUUID()}`;
-  if (!QUESTION_ID_RE.test(questionId)) throw new Error(`Not a question id: ${JSON.stringify(questionId)}`);
-  if (typeof q.text !== "string" || !q.text.trim()) throw new Error("A question needs its text.");
-  if (q.text.length > 1000) throw new Error("A question's text is at most 1000 characters.");
-  const quick = q.quickAnswers ?? [];
-  if (quick.length > MAX_QUICK_ANSWERS) throw new Error(`A question offers at most ${MAX_QUICK_ANSWERS} quick answers.`);
-  return {
-    questionId,
-    text: q.text,
-    ...(quick.length ? { quickAnswers: [...quick] } : {}),
-    ...(q.target ? { target: q.target } : {}),
-  };
+  const parsed = RunQuestionSchema.safeParse({ ...q, questionId: q.questionId ?? `q-${randomUUID()}` });
+  if (!parsed.success) {
+    const why = parsed.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
+    throw new Error(`Not a question the card can show (${why}).`);
+  }
+  const { questionId, text, quickAnswers, target } = parsed.data;
+  return { questionId, text, ...(quickAnswers?.length ? { quickAnswers } : {}), ...(target ? { target } : {}) };
 }
 
 /** `p`, or a rejection as soon as `signal` aborts (the work may never settle: a hung agent). */
