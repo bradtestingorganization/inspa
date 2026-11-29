@@ -34,6 +34,8 @@
   font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
 }
 .v-sd > * { min-width: 0; min-height: 0; overflow: auto; }
+/* As the sheet's body (.e-sheet-b.v-sd): the columns carry their own padding and scroll */
+.e-sheet-b.v-sd { padding: 0; overflow: hidden; }
 
 /* Changes list */
 .v-sd-list { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
@@ -203,7 +205,8 @@
 
 /* Under a 1280 px window (SY-5): changes list + detail, the right column below the detail */
 @media (max-width: 1279px) {
-  .v-sd { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: max-content max-content; overflow: auto; }
+  .v-sd,
+  .e-sheet-b.v-sd { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: max-content max-content; overflow: auto; }
   .v-sd > * { min-height: auto; overflow: visible; }
   .v-sd-detail { grid-column: 2; grid-row: 1; }
   .v-sd-list { grid-row: 1 / span 2; }

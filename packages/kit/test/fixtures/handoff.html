@@ -20,7 +20,6 @@
 <style>
   html, body { height: 100%; }
   body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
-  .e-sheet { display: flex; flex-direction: column; }
   [hidden] { display: none !important; }
   /* the frame thumbnails: a tiny drawing of the user's invoices app, on --white in both themes */
   .app { position: absolute; inset: 0; display: grid; grid-template-columns: 22% 1fr; color: var(--app-ink); font: 7px / 10px var(--sans); }
@@ -42,7 +41,7 @@
 <section class="e-sheet e-sheet--lg" role="dialog" aria-modal="true" aria-labelledby="sd-t">
   <div class="e-sheet-h"><span class="t"><h2 id="sd-t">Send <span id="count">3</span> changes to dev</h2><span class="sub">to acme/ledgerly</span></span>
     <button class="v-sb g" type="button" aria-label="Close">Esc</button></div>
-  <div class="v-sd" id="sd">
+  <div class="e-sheet-b v-sd" id="sd">
     <div class="v-sd-list" role="group" aria-label="Changes">
       <span class="v-sd-lh" id="lh">Changes</span>
       <button class="v-sd-chg v-sd-chg--on" type="button" role="checkbox" aria-checked="true" aria-current="true"><span class="v-sd-box"></span><span class="tx"><b>Overdue rows louder</b><span class="m">InvoiceTable.tsx · 3 steps · Claude Code</span></span></button>

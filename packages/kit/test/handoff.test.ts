@@ -21,11 +21,12 @@ describe("@inspa/kit handoff (#691)", () => {
     const body = rule(".v-sd");
     expect(decl(body, "display")).toBe("grid");
     expect(decl(body, "grid-template-columns")).toBe("280px minmax(0, 1fr) 300px");
+    expect(decl(rule(".e-sheet-b.v-sd"), "padding")).toBe("0");
     expect(decl(rule(".v-sd-list"), "border-right")).toBe("1px solid var(--line)");
     expect(decl(rule(".v-sd-side"), "border-left")).toBe("1px solid var(--line)");
     const narrow = block(css, "@media (max-width: 1279px) {");
     const n = ruleOf(narrow);
-    expect(decl(n(".v-sd"), "grid-template-columns")).toBe("280px minmax(0, 1fr)");
+    expect(decl(n(".v-sd, .e-sheet-b.v-sd"), "grid-template-columns")).toBe("280px minmax(0, 1fr)");
     expect(decl(n(".v-sd-side"), "grid-column")).toBe("2");
     expect(decl(n(".v-sd-side"), "border-top")).toBe("1px solid var(--line)");
   });
