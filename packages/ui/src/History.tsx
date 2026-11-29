@@ -19,6 +19,7 @@ import { groupChanges, type ChangeGroup } from "./changeScope.js";
 import { ChangeGroupHead, ChangeUndoToast, ScreenTitlesContext, undoableSteps, UndoChangeButton, useChangeUndo } from "./ChangeUndo.js";
 import { parseFindings, type Finding } from "./api.js";
 import { showScreenCheck, useLiveCheck } from "./designCheckBus.js";
+import { designHeadline } from "./design.js";
 import { findingText, isClientBoundary } from "./diff.js";
 import { Icon } from "./Icon.js";
 import { useDepthFlags } from "./modes/index.js";
@@ -186,12 +187,37 @@ const KIND_LABEL: Record<string, string> = {
   revert: "Reset",
 };
 
-/** The step's headline: the prompt, else its summary, else what kind of step it is. */
-export function stepTitle(step: SessionStep): string {
+/** A source or style file, with its `:line[:col]`: what Simple never shows (#31, #187). */
+const FILE_PATH = String.raw`(?:[\w@.-]+\/)*[\w@-][\w@.-]*\.(?:tsx|ts|jsx|js|mjs|cjs|css|scss|sass|less|html|vue|svelte|astro|mdx)(?::\d+){0,2}\b`;
+const PATHS_IN_PARENS = new RegExp(String.raw`\s*\(\s*${FILE_PATH}(?:\s*,\s*${FILE_PATH})*\s*\)`, "g");
+const PATH_WITH_PREPOSITION = new RegExp(String.raw`(?:\s+(?:at|in|from))?\s*${FILE_PATH}`, "g");
+
+/** The text with its file paths taken out, and the `at` / `in` / `(…)` that named them. */
+export function withoutFilePaths(text: string): string {
+  return text
+    .replace(PATHS_IN_PARENS, "")
+    .replace(PATH_WITH_PREPOSITION, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .trim();
+}
+
+/**
+ * The step's headline: the prompt, else its summary, else what kind of step it is.
+ * A design edit's prompt is the agent's whole instruction, so it reads as one short line instead (#187),
+ * and in Simple (`filePaths: false`) no headline names a file.
+ */
+export function stepTitle(step: SessionStep, opts: { filePaths?: boolean } = {}): string {
   if (step.n === 0) return "Session start";
-  if (step.prompt) return step.prompt;
-  if (step.summary) return headlineOf(step.summary);
-  return KIND_LABEL[step.kind] ?? "Step";
+  const kind = KIND_LABEL[step.kind] ?? "Step";
+  const design = step.prompt ? designHeadline(step.prompt) : null;
+  let title: string;
+  if (design) title = design.lead ? headlineOf(design.lead) : design.text;
+  else if (step.prompt) title = step.prompt;
+  else if (step.summary) title = headlineOf(step.summary);
+  else title = kind;
+  if (opts.filePaths !== false) return title;
+  return withoutFilePaths(title) || kind;
 }
 
 function time(at: string): string {
@@ -393,7 +419,7 @@ export function HistoryPanel({ session, busy, note, onGoto, onDrop, onViewDiff: 
                 >
                   <span className="ip-history-head">
                     <span className="ip-history-n">{step.n}</span>
-                    <span className="ip-history-title">{stepTitle(step)}</span>
+                    <span className="ip-history-title">{stepTitle(step, { filePaths })}</span>
                     <ChangeTotal step={step} />
                     {current && <span className="ip-history-current">current</span>}
                     {undone && <span className="ip-history-undone">undone</span>}

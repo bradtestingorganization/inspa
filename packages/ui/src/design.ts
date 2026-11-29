@@ -220,6 +220,61 @@ export function designPrompt(groups: PendingGroup[], opts: DesignPromptOptions =
   ].join("\n\n");
 }
 
+const DESIGN_OPENING = "Apply these visual changes";
+
+/** `padding` → `Padding`, `:hover color` → `Hover color`. */
+function propWords(prop: string): string {
+  const s = prop.replace(/^:/, "");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** `var(--space-3)` → `space-3`; other values as they are. */
+function valueWords(value: string): string {
+  return value.replace(/var\(--([\w-]+)\)/g, "$1").trim();
+}
+
+function andList(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/**
+ * A short headline for a step whose prompt is a `designPrompt` (or the page audit's `fixPrompt`), #187:
+ * History and the hand-off sheet show it instead of the agent's whole instruction, which names files.
+ * `lead` is the prompt's own first line when it has one (paste style, tidy up, page audit);
+ * else `text` is built from the blocks: "Padding to space-3 on Button". Null for any other prompt.
+ */
+export function designHeadline(prompt: string): { lead?: string; text: string } | null {
+  const parts = prompt.split(/\n\n/);
+  const at = parts.findIndex((p) => p.startsWith(DESIGN_OPENING));
+  if (at < 0) return null;
+  const lead = parts.slice(0, at).join(" ").trim();
+  const elements: string[] = [];
+  const changes: Array<{ prop: string; value: string }> = [];
+  for (const block of parts.slice(at + 1)) {
+    const [head, ...lines] = block.split("\n");
+    const el = /^<([^>]+)> at /.exec(head ?? "");
+    if (!el) continue;
+    if (!elements.includes(el[1]!)) elements.push(el[1]!);
+    for (const line of lines) {
+      if (/^- move </.test(line)) changes.push({ prop: "move", value: "" });
+      // `- :hover rule: …` names the stylesheet rule to edit: not a change.
+      const m = /^- ((?::[\w-]+ )?[\w-]+): (.+?)(?: \(token [^)]*\))?(?: \(off-system\))?$/.exec(line);
+      if (m && !/(^|\s)rule$/.test(m[1]!)) changes.push({ prop: m[1]!, value: m[2]! });
+    }
+  }
+  if (!elements.length || !changes.length) return lead ? { lead, text: lead } : null;
+  const who = `${elements[0]}${elements.length > 1 ? ` and ${elements.length - 1} more` : ""}`;
+  let text: string;
+  const one = changes.length === 1 ? changes[0]! : null;
+  if (one?.prop === "move") text = `Moved ${who}`;
+  else if (one) text = `${propWords(one.prop)} to ${valueWords(one.value)} on ${who}`;
+  else {
+    const props = [...new Set(changes.map((c) => (c.prop === "move" ? "position" : c.prop.replace(/^:/, ""))))];
+    text = `${propWords(props.length > 3 ? `${props.slice(0, 2).join(", ")} and ${props.length - 2} more` : andList(props))} on ${who}`;
+  }
+  return lead ? { lead, text } : { text };
+}
+
 /** The selection the edit job targets: the first element with changes, at its instance call site. */
 export function designSelection(groups: PendingGroup[], current: Selection | null): Selection | null {
   const g = groups.find((x) => x.changes.length || x.move);
