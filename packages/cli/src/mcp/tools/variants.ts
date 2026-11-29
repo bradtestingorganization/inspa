@@ -13,13 +13,14 @@
  *
  * Option metrics (#456, master doc › E15 › RN-13): each option carries the check pass's numbers (`metrics`: on-system,
  * contrast and accessibility findings, and the bundle size change where the app could be built, measured by
- * `viteBundleMeasurer` into a temp folder; never a server), in the JSON and one line per option in the text.
+ * `appBundleMeasurer` into a temp folder, Vite and Next apps; never a server), in the JSON and one line per option in the text.
  *
  * Guardrails: a locked element (`.inspa/controls.json`) is refused before any agent starts, with the edit runner's
  * sentence. House rules reach each option's run through core `createVariants`; the scope and locks lines of the
  * edit prompt (`describeControls`) do not yet (#143 follow-up).
  */
 import {
+  appBundleMeasurer,
   buildContext,
   createVariants,
   DEFAULT_EDIT_TIMEOUT_MS,
@@ -28,7 +29,6 @@ import {
   readAgentControls,
   slugify,
   toEditContext,
-  viteBundleMeasurer,
   type BundleMeasurer,
   type DevServerStarter,
   type EditContext,
@@ -97,13 +97,13 @@ export function lockedRefusal(locked: string): string {
 }
 
 export interface MakeOptionsDeps {
-  /** The bundle size change per option (#456). Default `viteBundleMeasurer()`; false: never build. */
+  /** The bundle size change per option (#456). Default `appBundleMeasurer()`; false: never build. */
   measureBundle?: BundleMeasurer | false;
 }
 
 /** `make_options` with its measurer (tests pass a stand-in build). */
 export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
-  const measureBundle = deps.measureBundle === false ? undefined : (deps.measureBundle ?? viteBundleMeasurer());
+  const measureBundle = deps.measureBundle === false ? undefined : (deps.measureBundle ?? appBundleMeasurer());
   return protocolTool({
     name: "make_options",
     description:
