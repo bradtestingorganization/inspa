@@ -1,0 +1,123 @@
+/**
+ * Hit-testing on a frame's cached box tree (master doc › E06 Overlay, OV-1: "hit-tested from a cached box tree, never
+ * a DOM walk per move"). The in-frame overlay answers `inspa:get-boxes` with every visible stamped element in
+ * document order, outer before inner; `buildTree` turns that pre-order list into a tree by containment, once per
+ * answer, and every pointer move after that is arithmetic on it. Pure, so it is unit tested directly.
+ */
+import type { MarkBox } from "@inspa/protocol";
+
+/** One element of a frame, with its place in the tree. Coordinates are the frame's viewport CSS px. */
+export interface BoxNode {
+  /** Its index in the tree's `nodes` (document order). */
+  i: number;
+  box: MarkBox;
+  parent: number | null;
+  children: number[];
+}
+
+export interface BoxTree {
+  nodes: BoxNode[];
+  roots: number[];
+}
+
+export const EMPTY_TREE: BoxTree = { nodes: [], roots: [] };
+
+function contains(o: MarkBox, b: MarkBox): boolean {
+  return b.x >= o.x - 0.5 && b.y >= o.y - 0.5 && b.x + b.width <= o.x + o.width + 0.5 && b.y + b.height <= o.y + o.height + 0.5;
+}
+
+/**
+ * The tree of a pre-order box list: a box's parent is the nearest open box before it that contains it. The DOM parent
+ * of an element that overflows its parent is not known from rects alone, so such an element hangs from the nearest box
+ * that does hold it.
+ */
+export function buildTree(boxes: readonly MarkBox[]): BoxTree {
+  const nodes: BoxNode[] = [];
+  const roots: number[] = [];
+  const open: number[] = [];
+  boxes.forEach((box, i) => {
+    while (open.length && !contains(nodes[open[open.length - 1]!]!.box, box)) open.pop();
+    const parent = open.length ? open[open.length - 1]! : null;
+    nodes.push({ i, box, parent, children: [] });
+    if (parent === null) roots.push(i);
+    else nodes[parent]!.children.push(i);
+    open.push(i);
+  });
+  return { nodes, roots };
+}
+
+function inside(b: MarkBox, x: number, y: number): boolean {
+  return x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height;
+}
+
+/** A component instance's root: the element carries the place it is used (`<StatusPill …>` in InvoiceTable.tsx). */
+export function isInstance(b: MarkBox): boolean {
+  return !!b.usage;
+}
+
+/**
+ * The element under (x, y). The deepest one with `deep` (⌘ held); else the innermost component instance around the
+ * deepest one, so a pointer over a StatusPill's text outlines the StatusPill; else the deepest.
+ */
+export function hitTest(tree: BoxTree, x: number, y: number, deep = false): BoxNode | null {
+  let at: BoxNode | null = null;
+  let level = tree.roots;
+  for (;;) {
+    let next: BoxNode | null = null;
+    // The last child under the point is the one drawn on top (later in document order).
+    for (let k = level.length - 1; k >= 0; k--) {
+      const n = tree.nodes[level[k]!]!;
+      if (inside(n.box, x, y)) {
+        next = n;
+        break;
+      }
+    }
+    if (!next) break;
+    at = next;
+    level = next.children;
+  }
+  if (!at || deep) return at;
+  for (let n: BoxNode | null = at; n; n = n.parent === null ? null : tree.nodes[n.parent]!) if (isInstance(n.box)) return n;
+  return at;
+}
+
+/** ⇧↵: the parent. */
+export function parentOf(tree: BoxTree, i: number): number | null {
+  return tree.nodes[i]?.parent ?? null;
+}
+
+/** ↵: the first child. */
+export function childOf(tree: BoxTree, i: number): number | null {
+  return tree.nodes[i]?.children[0] ?? null;
+}
+
+/** Tab and ⇧Tab: the next or previous sibling, wrapping round. */
+export function siblingOf(tree: BoxTree, i: number, dir: 1 | -1): number | null {
+  const n = tree.nodes[i];
+  if (!n) return null;
+  const level = n.parent === null ? tree.roots : tree.nodes[n.parent]!.children;
+  if (level.length < 2) return null;
+  const k = level.indexOf(i);
+  return level[(k + dir + level.length) % level.length]!;
+}
+
+/** Every element written at the same place as `i` (⌘⇧A, "Select all like this"), in document order. */
+export function sameSource(tree: BoxTree, i: number): number[] {
+  const src = tree.nodes[i]?.box.src;
+  return src ? tree.nodes.filter((n) => n.box.src === src).map((n) => n.i) : [];
+}
+
+/** The name the chip shows, as the code has it: the component for an instance, else the tag. */
+export function nameOf(b: MarkBox): string {
+  return isInstance(b) && b.component ? b.component : b.tag;
+}
+
+/**
+ * OV-3: where the chip goes. Above the box (its bottom `gap` px over the box's top); below the box when there is no
+ * room above inside the canvas (`top` is the canvas's top edge in the same coordinates).
+ */
+export function chipPlacement(box: { y: number; height: number }, chipHeight: number, top = 0, gap = 4): { y: number; below: boolean } {
+  const above = box.y - gap - chipHeight;
+  if (above >= top) return { y: above, below: false };
+  return { y: box.y + box.height + gap, below: true };
+}
