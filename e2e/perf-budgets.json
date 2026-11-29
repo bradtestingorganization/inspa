@@ -115,6 +115,12 @@
       "label": "Composer suggestions after a key, new editor (keydown of \"/\" in the empty composer → the frame that paints the suggestion rows)",
       "p95": 50,
       "enforce": false
+    },
+    "teammateCursor": {
+      "$comment": "#724, SY-6 'teammate cursor, end to end: 150 ms' (E13-People › PP-1): pointermove in editor A's frame → the first animation frame in editor B's frame where A's cursor has moved, through inspa's presence relay and e2e/fake-presence-room.ts, an in-repo stand-in for Cloud's editor-presence room (so it measures inspa's side, not Cloud's network). Reduced motion, so the spring's easing is not in it: the budget is arrival. Reported only until main's perf runs give it a baseline, as #180 did.",
+      "label": "Teammate cursor, end to end (pointer move in editor A → A's cursor moved in editor B's frame; presence relay and a fake Cloud room)",
+      "p95": 150,
+      "enforce": false
     }
   }
 }
