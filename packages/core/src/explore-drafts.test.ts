@@ -409,7 +409,13 @@ describe("losing options kept as explore drafts (#594)", () => {
     expect(sh(root, "diff", "--name-only", "main", res.branch)).toBe("src/Button.tsx");
     expect(sh(root, "show", `${res.branch}:src/pages/Welcome.tsx`)).toBe(welcome("Welcome").trim());
     expect(body).toContain("Get started");
-    expect(body).not.toMatch(/welcome-a|welcome-c|_picks|explore|Split layout|Stat first|rejected/i);
+    // The losers' code and places never are; the pick itself is, in the summary's Decisions section (#686, PN-10:
+    // "the PR description gets a Decisions section from the picks it contains"), which names each loser in words.
+    const decisions = body.slice(body.indexOf("## Decisions"), body.indexOf("## Design-system check"));
+    expect(decisions).toContain("Not picked: A, Stat first");
+    expect(decisions).toContain("(kept as an explore draft)");
+    expect(body.replace(decisions, "")).not.toMatch(/welcome-a|welcome-c|_picks|explore|Split layout|Stat first|rejected/i);
+    expect(body).not.toMatch(/welcome-a|welcome-c|_picks|refs\/inspa|rejected/i);
     expect(pushes.length).toBeGreaterThan(0);
     for (const args of pushes) expect(args.join(" ")).not.toContain("refs/inspa/explore");
     expect(sh(bare, "for-each-ref", "refs/inspa/explore/")).toBe("");

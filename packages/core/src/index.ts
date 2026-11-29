@@ -114,6 +114,7 @@ export * from "./rules.js";
 export * from "./scratch-images.js";
 export * from "./scratch.js";
 export * from "./screenshot-browser.js";
+export * from "./session/handoff-decisions.js";
 export * from "./session/handoff.js";
 export * from "./session/notes.js";
 export * from "./session/revert-element.js";

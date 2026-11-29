@@ -47,6 +47,9 @@ import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
 import { designerScope, designerScopeSection } from "../designer-scope.js";
 import { changedFiles, checkpointTree, stepAuthor, withoutSteps, type Checkpoint, type CheckpointInput, type CheckpointKind, type Session } from "./session.js";
+import type { Decision } from "@inspa/protocol";
+import { listDecisions } from "../decisions.js";
+import { decisionsSection, handoffDecisions } from "./handoff-decisions.js";
 
 /** One before/after screenshot pair in the PR. */
 export interface SessionShot {
@@ -102,6 +105,11 @@ export interface SessionHandoffOptions {
   run?: CommandRunner;
   screenshot?: Screenshotter;
   tokens?: TokenInput;
+  /**
+   * The picks for the Decisions section (#686). Default: read from decision memory (`listDecisions`), the picks of
+   * this design on the ticked steps and of the drafts promoted here ({@link handoffDecisions}).
+   */
+  decisions?: Decision[];
 }
 
 /** A step as listed in the PR body. */
@@ -169,6 +177,8 @@ export interface SessionHandoffResult extends HandoffResult {
   commits: string[];
   /** Prototype screens promoted to real pages (#437). */
   promoted: PromotedPrototype[];
+  /** The picks the hand-off contains, as its Decisions section lists them (#686). */
+  decisions: Decision[];
 }
 
 /** `InvoiceTable · src/InvoiceTable.tsx:42` (or just the location / component). */
@@ -280,10 +290,18 @@ const cellText = (s: string) => safeText(oneLine(s)).replace(/\|/g, "\\|");
 /** The "## Flow report" section of a session PR body (#1379); empty without reports. */
 export function flowReportSection(reports: readonly FlowReportInput[] | undefined): string[] {
   if (!reports?.length) return [];
-  const lines = ["## Flow report", "", "Read from the running app on the canvas. **missing** = the state renders the same as Live, so it has no design of its own.", ""];
+  const lines = [
+    "## Flow report",
+    "",
+    "Read from the running app on the canvas. **missing** = the state renders the same as Live, so it has no design of its own.",
+    "",
+  ];
   for (const r of reports.slice(0, MAX_FLOW_REPORTS)) {
     const s = r.summary;
-    lines.push(`**${cellText(clipText(r.name, 200))}** · ${plural(s.steps, "step")} · ${s.branches} ${s.branches === 1 ? "branch" : "branches"} · ${plural(s.deadEnds, "dead end")}`, "");
+    lines.push(
+      `**${cellText(clipText(r.name, 200))}** · ${plural(s.steps, "step")} · ${s.branches} ${s.branches === 1 ? "branch" : "branches"} · ${plural(s.deadEnds, "dead end")}`,
+      "",
+    );
     lines.push("| Step | Live | Loading | Empty | Error | Off-system | Changed |", "| --- | --- | --- | --- | --- | --- | --- |");
     r.rows.slice(0, MAX_FLOW_REPORT_ROWS).forEach((row, i) => {
       lines.push(
@@ -312,13 +330,12 @@ export interface SessionPrBodyInput extends PrBodyParts {
   designerScope?: DesignerScope;
   /** The issue the session was started from (#1359, ui-revamp §11.5): adds `Closes #n`, so merging the PR closes it. */
   closes?: number;
+  /** The picks the hand-off contains (#686, PN-10): adds a "## Decisions" section. */
+  decisions?: Decision[];
 }
 
 /** File-name stem of screenshot pair `i` (0-based): `shot-1-before`, `shot-1-before-element`, … */
-const shotName = (i: number, side: "before" | "after", element: boolean) =>
-  `shot-${i + 1}-${side}${element ? "-element" : ""}`;
-
-
+const shotName = (i: number, side: "before" | "after", element: boolean) => `shot-${i + 1}-${side}${element ? "-element" : ""}`;
 
 /** Longest step prompt or pinned note listed in a session PR body (#1294). */
 export const MAX_STEP_TEXT_CHARS = 1_000;
@@ -339,14 +356,16 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
   parts.push([
     "## Design handoff from Inspa",
     "",
-    `**Session:** ${safeText(clipText(oneLine(input.name), 200))} · ${plural(n, "step")}` +
-      (left ? ` (${plural(left, "step")} left out by the designer)` : ""),
+    `**Session:** ${safeText(clipText(oneLine(input.name), 200))} · ${plural(n, "step")}` + (left ? ` (${plural(left, "step")} left out by the designer)` : ""),
     "",
     // Tickets (#1359): a session started from an issue closes it when its PR merges.
     ...(input.closes !== undefined && Number.isInteger(input.closes) && input.closes > 0 ? [`Closes #${input.closes}`, ""] : []),
     // Visual only (#239): said first, so the reviewer reads those steps as code.
     ...(flagged
-      ? [`**Behaviour change** in ${flagged} of ${plural(n, "step")}: ${flagged === 1 ? "it changes" : "they change"} logic, not only how things look. Each is marked below; review it as code.`, ""]
+      ? [
+          `**Behaviour change** in ${flagged} of ${plural(n, "step")}: ${flagged === 1 ? "it changes" : "they change"} logic, not only how things look. Each is marked below; review it as code.`,
+          "",
+        ]
       : []),
     "## Steps",
     "",
@@ -361,7 +380,8 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
       const credit = stepCreditLine(s);
       if (credit) lines.push(`   - By: ${credit}`);
       if (s.vote) lines.push(`   - Vote: picked with ${s.vote.votes} of ${plural(s.vote.of, "vote")}`);
-      if (s.forced) lines.push(`   - Designed the ${s.forced} state (the page's requests were ${s.forced === "loading" ? "held" : "answered with an error"} by Inspa).`);
+      if (s.forced)
+        lines.push(`   - Designed the ${s.forced} state (the page's requests were ${s.forced === "loading" ? "held" : "answered with an error"} by Inspa).`);
       lines.push(`   - Files: ${s.files.length ? s.files.map((f) => `\`${f}\``).join(", ") : "_none_"}`);
       return lines;
     }),
@@ -378,7 +398,14 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     }
     lines.push("");
   }
-  if (input.designerScope) lines.push(...designerScopeSection(input.designerScope, input.steps.flatMap((s) => s.files)), "");
+  if (input.designerScope)
+    lines.push(
+      ...designerScopeSection(
+        input.designerScope,
+        input.steps.flatMap((s) => s.files),
+      ),
+      "",
+    );
   const pinned = designerNotesSection(
     (input.pinnedNotes ?? []).map((note) => ({ ...note, text: safeText(clipText(oneLine(note.text), MAX_STEP_TEXT_CHARS)) })),
   );
@@ -390,6 +417,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     lines.push("");
   }
   lines.push("**Designer's notes**", "", input.notes?.trim() ? safeText(clipText(input.notes.trim(), MAX_NOTES_CHARS)) : "_None._", "");
+  lines.push(...decisionsSection(input.decisions));
   lines.push(...designCheckSection(input.designCheck), "");
   lines.push(...flowReportSection(input.flowReports));
   lines.push("## Before / after", "");
@@ -404,9 +432,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
   }
   const byName = new Map(input.screenshots.map((p) => [path.posix.basename(p, ".png"), p]));
   const link = (p: string, alt: string) =>
-    input.repoUrl
-      ? `![${alt}](${input.repoUrl}/blob/${encodeURI(input.rev ?? input.branch)}/${encodeURI(p)}?raw=true)`
-      : `\`${p}\``;
+    input.repoUrl ? `![${alt}](${input.repoUrl}/blob/${encodeURI(input.rev ?? input.branch)}/${encodeURI(p)}?raw=true)` : `\`${p}\``;
   // The element close-ups first, then the screens (#1369); the file names keep each shot's own number.
   const ordered = input.shots.map((shot, i) => ({ shot, i })).sort((x, y) => Number(!!y.shot.selector) - Number(!!x.shot.selector));
   ordered.forEach(({ shot, i }) => {
@@ -415,7 +441,10 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     const a = byName.get(shotName(i, "after", el));
     if (!b && !a) return;
     lines.push(`### ${oneLine(shot.label)}`, "", "| Before (base) | After |", "| --- | --- |");
-    lines.push(`| ${b ? link(b, `before: ${shot.label}`) : shot.beforeUrl === undefined ? "_new screen_" : "—"} | ${a ? link(a, `after: ${shot.label}`) : "—"} |`, "");
+    lines.push(
+      `| ${b ? link(b, `before: ${shot.label}`) : shot.beforeUrl === undefined ? "_new screen_" : "—"} | ${a ? link(a, `after: ${shot.label}`) : "—"} |`,
+      "",
+    );
   });
   lines.push(input.storage ?? `Screenshots are committed on \`${input.branch}\`:`, "");
   for (const p of input.screenshots) lines.push(`- \`${p}\``);
@@ -490,8 +519,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   // A step's prototype files are listed as the page they become, or not at all when they stay local.
   // Every other draft file (unpromoted screens, proposals, intent.md, shots) stays out of the branch (#28).
   const promotedFile = new Map((opts.prototypes ?? []).map((p) => [screenDraftFile(p.slug), p.file]));
-  const mapProtoFiles = (files: string[]) =>
-    [...new Set(files.flatMap((f) => (!inDrafts(f) ? [f] : promotedFile.has(f) ? [promotedFile.get(f)!] : [])))];
+  const mapProtoFiles = (files: string[]) => [...new Set(files.flatMap((f) => (!inDrafts(f) ? [f] : promotedFile.has(f) ? [promotedFile.get(f)!] : [])))];
   const steps: SessionStep[] = [];
   for (let i = 1; i <= copy.cur; i++) {
     const cp = copy.checkpoints[i]!;
@@ -526,9 +554,11 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   const promoteList = opts.prototypes ?? [];
   let promoted: PromotedPrototype[] = [];
   const branchTree = async (n: number) => {
-    const r = await promotePrototypesInTree(root, await checkpointTree(copy, n), session.base, promoteList, { skipMissing: n !== copy.cur }).catch((e: unknown) => {
-      throw e instanceof PrototypePromotionError ? new HandoffError(e.message) : e;
-    });
+    const r = await promotePrototypesInTree(root, await checkpointTree(copy, n), session.base, promoteList, { skipMissing: n !== copy.cur }).catch(
+      (e: unknown) => {
+        throw e instanceof PrototypePromotionError ? new HandoffError(e.message) : e;
+      },
+    );
     if (n === copy.cur) promoted = r.promoted;
     return r.tree;
   };
@@ -574,9 +604,20 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   await git("update-ref", `refs/heads/${branch}`, parent);
 
   const designCheck = await checkBranch({ root, branch, baseRef: opts.baseRef, base, remote, run, tokens: opts.tokens });
-  const shots =
-    opts.shots ??
-    (opts.beforeUrl && opts.afterUrl ? sessionShots(copy.checkpoints.slice(1), opts.beforeUrl, opts.afterUrl) : []);
+  // Decision memory (#686): the picks this hand-off contains. The index only reads; it never fails a hand-off.
+  let decisions: Decision[] = opts.decisions ?? [];
+  if (!opts.decisions) {
+    try {
+      decisions = handoffDecisions(await listDecisions(root, { session: session.id }), {
+        session: session.id,
+        steps: kept,
+        drafts: promoteList.map((p) => p.slug),
+      });
+    } catch {
+      decisions = [];
+    }
+  }
+  const shots = opts.shots ?? (opts.beforeUrl && opts.afterUrl ? sessionShots(copy.checkpoints.slice(1), opts.beforeUrl, opts.afterUrl) : []);
 
   const result = await deliver({
     root,
@@ -609,7 +650,22 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       });
       return reqs;
     },
-    body: (parts) => sessionPrBody({ ...parts, name: session.name, steps, excluded, notes: opts.notes, pinnedNotes: opts.pinnedNotes, shots, branch, promoted, ...(scope ? { designerScope: scope } : {}), ...(opts.flowReports?.length ? { flowReports: opts.flowReports } : {}), ...(opts.closes !== undefined ? { closes: opts.closes } : {}) }),
+    body: (parts) =>
+      sessionPrBody({
+        ...parts,
+        name: session.name,
+        steps,
+        excluded,
+        notes: opts.notes,
+        pinnedNotes: opts.pinnedNotes,
+        shots,
+        branch,
+        promoted,
+        ...(scope ? { designerScope: scope } : {}),
+        ...(opts.flowReports?.length ? { flowReports: opts.flowReports } : {}),
+        ...(opts.closes !== undefined ? { closes: opts.closes } : {}),
+        ...(decisions.length ? { decisions } : {}),
+      }),
   });
-  return { ...result, steps, excluded, commits, promoted };
+  return { ...result, steps, excluded, commits, promoted, decisions };
 }
