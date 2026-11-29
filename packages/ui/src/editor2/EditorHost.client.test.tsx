@@ -83,8 +83,8 @@ describe("client in the new editor (#278)", () => {
 
   it("under a client: its name in front of the project, and its agent and rules in the popover", async () => {
     mount(fakeApi(async () => ACME));
-    await waitFor(() => expect(screen.getByTestId("editor-project").textContent).toBe("Acme · Ledgerly"));
-    expect(screen.getByTestId("editor-client").textContent).toBe("Acme · ");
+    await waitFor(() => expect(screen.getByTestId("editor-client").textContent).toBe("Acme"));
+    expect(screen.getByTestId("editor-project").textContent).toBe("Acme·Ledgerly");
     expect(screen.getByTestId("editor-project").getAttribute("title")).toBe("Acme · Ledgerly");
     fireEvent.click(screen.getByTestId("editor-project"));
     const client = within(screen.getByTestId("editor-project-pop")).getByTestId("editor-project-client");
@@ -103,9 +103,9 @@ describe("client in the new editor (#278)", () => {
 
   it("never shows a key, even if a server sent one", async () => {
     // The typed client drops unknown fields (parseWorkspaces); this checks the host shows only the named ones too.
-    const leaky = { current: "acme", workspaces: [{ ...ACME.workspaces[0]!, apiKey: "KEY-" + "x".repeat(8) }] } as WorkspacesInfo;
+    const leaky = { current: "acme", workspaces: [{ ...ACME.workspaces[0]!, apiKey: "KEY-" + "x".repeat(8) }] } as unknown as WorkspacesInfo;
     mount(fakeApi(async () => leaky));
-    await waitFor(() => expect(screen.getByTestId("editor-project").textContent).toBe("Acme · Ledgerly"));
+    await waitFor(() => expect(screen.getByTestId("editor-client").textContent).toBe("Acme"));
     fireEvent.click(screen.getByTestId("editor-project"));
     expect(document.body.textContent).not.toContain("KEY-");
   });

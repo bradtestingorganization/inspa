@@ -60,14 +60,17 @@ export function ProjectIsland() {
         data-testid="editor-project"
         {...name}
       >
-        <b>
-          {client ? (
-            <span className="ed-quiet" data-testid="editor-client">
-              {client} ·{" "}
+        {client ? (
+          <>
+            <span className="ed-client" data-testid="editor-client">
+              {client}
             </span>
-          ) : null}
-          {project ?? "This project"}
-        </b>
+            <span className="ed-quiet" aria-hidden="true">
+              ·
+            </span>
+          </>
+        ) : null}
+        <b>{project ?? "This project"}</b>
         <Chevron />
       </button>
       <AppStatus />
