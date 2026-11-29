@@ -6,12 +6,13 @@
  *   (RN-12), its contrast issues, and the accessibility critic's other findings.
  * - {@link BundleMeasurer}: the built size of an app folder in bytes, or undefined when it can't be built. A variant's
  *   `bundleDeltaBytes` is its worktree's size minus the base commit's, and is left out (never 0) when either side
- *   couldn't be measured. {@link viteBundleMeasurer} is the measurer for Vite apps; other apps are not measured yet.
+ *   couldn't be measured. {@link viteBundleMeasurer} measures Vite apps, {@link nextBundleMeasurer} Next apps, and
+ *   {@link appBundleMeasurer} (the daemon's default) picks between them per app; other apps are not measured yet.
  * - LCP is not measured yet (it needs a browser run per option), so `lcpDeltaMs` is always absent.
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { OptionMetrics } from "@inspa/protocol";
@@ -82,23 +83,50 @@ export async function dirBytes(dir: string): Promise<number> {
   return total;
 }
 
-/** Vite's CLI as `<dir>/node_modules/vite/bin/vite.js`, looked up from `appDir` to the filesystem root. */
-function findViteBin(appDir: string): string | undefined {
+/** The `node_modules` folder holding `rel` (a path inside it), looked up from `appDir` to the filesystem root. */
+function findNodeModules(appDir: string, rel: string): string | undefined {
   for (let dir = path.resolve(appDir); ; dir = path.dirname(dir)) {
-    const bin = path.join(dir, "node_modules", "vite", "bin", "vite.js");
-    if (existsSync(bin)) return bin;
+    const modules = path.join(dir, "node_modules");
+    if (existsSync(path.join(modules, rel))) return modules;
     if (path.dirname(dir) === dir) return undefined;
   }
 }
 
-async function usesVite(appDir: string): Promise<boolean> {
+const VITE_BIN = path.join("vite", "bin", "vite.js");
+const NEXT_BIN = path.join("next", "dist", "bin", "next");
+
+/** The app's dependencies and devDependencies; empty when there's no readable package.json. */
+async function appDeps(appDir: string): Promise<Record<string, string>> {
   try {
     const pkg = JSON.parse(await readFile(path.join(appDir, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>;
-    const deps = { ...pkg["dependencies"], ...pkg["devDependencies"] };
-    return "vite" in deps && !("next" in deps);
+    return { ...pkg["dependencies"], ...pkg["devDependencies"] };
   } catch {
-    return false;
+    return {};
   }
+}
+
+async function usesVite(appDir: string): Promise<boolean> {
+  const deps = await appDeps(appDir);
+  return "vite" in deps && !("next" in deps);
+}
+
+/** Runs `node <bin> ...args` in `cwd`; true when it exited 0 within `timeout`. */
+function runBuild(bin: string, args: readonly string[], cwd: string, timeout: number, signal?: AbortSignal): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    execFile(
+      process.execPath,
+      [bin, ...args],
+      {
+        cwd,
+        timeout,
+        windowsHide: true,
+        maxBuffer: 16 * 1024 * 1024,
+        env: { ...process.env, FORCE_COLOR: "0", NEXT_TELEMETRY_DISABLED: "1" },
+        ...(signal ? { signal } : {}),
+      },
+      (err) => resolve(!err),
+    );
+  });
 }
 
 export interface ViteBundleMeasurerOptions {
@@ -114,19 +142,12 @@ export function viteBundleMeasurer(options: ViteBundleMeasurerOptions = {}): Bun
   const timeout = options.timeoutMs ?? 90_000;
   return async (appDir, signal) => {
     if (!(await usesVite(appDir))) return undefined;
-    const bin = findViteBin(appDir);
-    if (!bin) return undefined;
+    const modules = findNodeModules(appDir, VITE_BIN);
+    if (!modules) return undefined;
     const out = await mkdtemp(path.join(tmpdir(), "inspa-bundle-"));
     try {
-      const ok = await new Promise<boolean>((resolve) => {
-        execFile(
-          process.execPath,
-          [bin, "build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"],
-          { cwd: appDir, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, FORCE_COLOR: "0" }, ...(signal ? { signal } : {}) },
-          (err) => resolve(!err),
-        );
-      });
-      if (!ok) return undefined;
+      const args = ["build", "--outDir", out, "--emptyOutDir", "--logLevel", "error"];
+      if (!(await runBuild(path.join(modules, VITE_BIN), args, appDir, timeout, signal))) return undefined;
       const bytes = await dirBytes(out);
       return bytes > 0 ? bytes : undefined;
     } catch {
@@ -135,4 +156,60 @@ export function viteBundleMeasurer(options: ViteBundleMeasurerOptions = {}): Bun
       await rm(out, { recursive: true, force: true }).catch(() => undefined);
     }
   };
+}
+
+/** Top-level folders never copied into the Next build's temp folder: installs, build output and version control. */
+const NEXT_COPY_SKIP = new Set(["node_modules", ".next", ".git", "out", ".turbo", ".vercel"]);
+
+export interface NextBundleMeasurerOptions {
+  /** Longest a build may take before the size is left out. Default 90 s. */
+  timeoutMs?: number;
+}
+
+/**
+ * Measures a Next app. `next build` writes `.next`, the folder the option's running `next dev` also uses, so the build
+ * never runs in the app: its source is copied to a temporary folder (without node_modules, `.next`, `.git` or build
+ * output), the `node_modules` that holds Next is linked in, and `next build` runs there. The size is the bytes of
+ * `.next/static`, what a browser downloads (the JS and CSS chunks), source maps left out. Next 16 and later build with
+ * `--webpack`: Turbopack refuses a `node_modules` link that points outside the project. Undefined for an app that
+ * isn't Next, has no Next installed, or fails to build in time.
+ */
+export function nextBundleMeasurer(options: NextBundleMeasurerOptions = {}): BundleMeasurer {
+  const timeout = options.timeoutMs ?? 90_000;
+  return async (appDir, signal) => {
+    if (!("next" in (await appDeps(appDir)))) return undefined;
+    const modules = findNodeModules(appDir, NEXT_BIN);
+    if (!modules) return undefined;
+    let major: number;
+    try {
+      const pkg = JSON.parse(await readFile(path.join(modules, "next", "package.json"), "utf8")) as { version?: string };
+      major = Number.parseInt(pkg.version ?? "", 10) || 0;
+    } catch {
+      return undefined;
+    }
+    const tmp = await mkdtemp(path.join(tmpdir(), "inspa-bundle-next-"));
+    try {
+      const src = path.resolve(appDir);
+      const app = path.join(tmp, "app");
+      await cp(src, app, { recursive: true, filter: (from) => path.dirname(from) !== src || !NEXT_COPY_SKIP.has(path.basename(from)) });
+      await symlink(modules, path.join(app, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+      const args = ["build", ...(major >= 16 ? ["--webpack"] : [])];
+      if (!(await runBuild(path.join(modules, NEXT_BIN), args, app, timeout, signal))) return undefined;
+      const statics = path.join(app, ".next", "static");
+      if (!existsSync(statics)) return undefined;
+      const bytes = await dirBytes(statics);
+      return bytes > 0 ? bytes : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+    }
+  };
+}
+
+/** The daemon's measurer: {@link nextBundleMeasurer} for a Next app, {@link viteBundleMeasurer} for a Vite app, else undefined. */
+export function appBundleMeasurer(options: { timeoutMs?: number } = {}): BundleMeasurer {
+  const next = nextBundleMeasurer(options);
+  const vite = viteBundleMeasurer(options);
+  return async (appDir, signal) => ("next" in (await appDeps(appDir)) ? next(appDir, signal) : vite(appDir, signal));
 }
