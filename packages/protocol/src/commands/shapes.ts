@@ -115,3 +115,25 @@ export const PngImageSchema = z.instanceof(Uint8Array);
 export function intParam(min: number, max: number) {
   return z.string().regex(/^\d+$/).refine((s) => Number(s) >= min && Number(s) <= max, `a whole number from ${min} to ${max}`);
 }
+
+/**
+ * A draft that crosses the import boundary (#392, cli `DraftImportWarning`): the draft imports something the app
+ * couldn't (`draft-imports-outside`), or an app file imports the draft (`app-imports-draft`). A clean draft's reply
+ * has no `draftImports`. `findings` are core `checkDraftImports` for that draft only; `lines` is one Pro line per
+ * finding (`file:line specifier (rule: why)`); `sentence` is Simple's one plain sentence, with no path or file name.
+ */
+export const DraftImportWarningSchema = z.object({
+  findings: z.array(
+    z.object({
+      /** The importing file, root-relative, POSIX. */
+      file: z.string(),
+      /** 1-based line of the import specifier. */
+      line: z.number().int().positive(),
+      /** The specifier as written. */
+      specifier: z.string(),
+      rule: z.enum(["app-imports-draft", "draft-imports-outside"]),
+    }),
+  ),
+  lines: z.array(z.string()),
+  sentence: z.string(),
+});

@@ -20,12 +20,18 @@ const proposal = {
   tag: "td",
   target: "src/components/StatusCell.tsx",
   createdAt: "2026-11-28T16:59:24.000Z",
-  proposalFile: ".inspa/proposals/StatusCell.tsx",
+  proposalFile: "inspa/drafts/status-cell/StatusCell.tsx",
   route: "/__inspa/proposal/StatusCell",
   from: `${TABLE}:41:13`,
   props: ["inv"],
   variants: ["Default"],
-  rootSrc: ".inspa/proposals/StatusCell.tsx:12:10",
+  rootSrc: "inspa/drafts/status-cell/StatusCell.tsx:12:10",
+};
+/** As cli `draftImportWarning` builds it for a proposal whose draft imports a package the app doesn't have (#392). */
+const draftImports = {
+  findings: [{ file: "inspa/drafts/status-cell/StatusCell.tsx", line: 2, specifier: "left-pad", rule: "draft-imports-outside" }],
+  lines: ["inspa/drafts/status-cell/StatusCell.tsx:2 left-pad (draft-imports-outside: the app has no such package)"],
+  sentence: "This draft uses something the app doesn't have.",
 };
 const diff = { file: TABLE, status: "modified", diff: "@@ -41,3 +41,1 @@\n-<td>\n+<StatusCell inv={inv} />", added: 1, removed: 3, line: 41 };
 
@@ -87,7 +93,7 @@ describe("proposal commands", () => {
     expect(rename.request.safeParse({ name: "StatusCell", to: "InvoiceStatus" }).success).toBe(true);
     expect(rename.request.safeParse({ name: "StatusCell" }).success, "to is required").toBe(false);
     expect(rename.request.safeParse({ name: "StatusCell", to: "invoice status" }).success).toBe(false);
-    const renamed = { ...proposal, name: "InvoiceStatus", target: "src/components/InvoiceStatus.tsx", proposalFile: ".inspa/proposals/InvoiceStatus.tsx", route: "/__inspa/proposal/InvoiceStatus" };
+    const renamed = { ...proposal, name: "InvoiceStatus", target: "src/components/InvoiceStatus.tsx", proposalFile: "inspa/drafts/invoice-status/InvoiceStatus.tsx", route: "/__inspa/proposal/InvoiceStatus" };
     expect(rename.response.safeParse({ ok: true, proposal: renamed, files: [renamed.proposalFile], message: "Renamed proposal <StatusCell> to <InvoiceStatus>", step: 2 }).success).toBe(true);
 
     const discard = cmd("POST", "/api/proposals/discard");
@@ -131,6 +137,26 @@ describe("proposal commands", () => {
     expect(promote.response.safeParse({ ...promoted, diffs: [] }).success, "diffs are a nicety").toBe(true);
     expect(promote.response.safeParse({ ...promoted, spots: 0 }).success).toBe(false);
     expect(promote.response.safeParse({ ...promoted, files: ["src/components/StatusCell.tsx"] }).success).toBe(false);
+  });
+
+  it("keep the draft import warning on Make component, rename and the list (#392)", () => {
+    const made = { ok: true, proposal, files: [proposal.proposalFile], message: "Proposed <StatusCell>. This draft uses something the app doesn't have.", step: 1 };
+    for (const [method, path] of [["POST", "/api/proposals"], ["POST", "/api/proposals/rename"]] as const) {
+      const c = cmd(method, path);
+      const parsed = c.response.safeParse({ ...made, draftImports });
+      expect(parsed.success, path).toBe(true);
+      expect((parsed.data as { draftImports?: unknown }).draftImports, `${path} keeps draftImports`).toEqual(draftImports);
+      expect(c.response.safeParse(made).success, `${path} clean: no draftImports`).toBe(true);
+      const badRule = { ...draftImports, findings: [{ ...draftImports.findings[0], rule: "other" }] };
+      expect(c.response.safeParse({ ...made, draftImports: badRule }).success, "core's two rules only").toBe(false);
+      expect(c.response.safeParse({ ...made, draftImports: { lines: [], sentence: "" } }).success, "findings are required").toBe(false);
+    }
+    const list = cmd("GET", "/api/proposals");
+    const parsed = list.response.safeParse({ proposals: [{ ...proposal, draftImports }, proposal] });
+    expect(parsed.success).toBe(true);
+    const [crossing, clean] = (parsed.data as { proposals: Array<{ draftImports?: unknown }> }).proposals;
+    expect(crossing?.draftImports, "the list keeps draftImports").toEqual(draftImports);
+    expect(clean?.draftImports).toBeUndefined();
   });
 
   it("refuse with an error reply and core's reasons", () => {
