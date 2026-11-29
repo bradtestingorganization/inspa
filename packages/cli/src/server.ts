@@ -5,12 +5,14 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { closeWarmAgents } from "@inspa/core";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
-import { sendJson } from "./http.js";
 import { createRoutes } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
+import { createDaemonListener } from "./router.js";
 import { createCanvasShotApi, type CanvasShooter } from "./canvas-shot-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
 import { createSelectionApi } from "./selection-api.js";
+import { createEventBus, type EventBus } from "./event-bus.js";
+import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 
 export { readTokens } from "./routes/index.js";
 
@@ -50,6 +52,8 @@ export interface InspaServerOptions {
   canvasShooter?: CanvasShooter;
   /** Export as PNG (#471) overrides, e.g. a fake shooter in tests. */
   exportImage?: Omit<ExportImageApiOptions, "appUrl">;
+  /** The event bus behind the event socket (#12); default a new one. */
+  events?: EventBus;
 }
 
 export interface InspaServer {
@@ -58,16 +62,23 @@ export interface InspaServer {
   url: string;
   /** Per-session token: send it as `X-Inspa-Token` from scripts/tests (see guard.ts). */
   token: string;
+  /** What the event socket (`/api/events`, #12) sends: publish the daemon's events here. */
+  events: EventBus;
   close: () => Promise<void>;
-}
-
-function json(res: ServerResponse, body: unknown, status = 200): void {
-  sendJson(res, status, body);
 }
 
 function notFound(res: ServerResponse): void {
   res.writeHead(404, { "content-type": "application/json" });
   res.end(JSON.stringify({ error: "not found" }));
+}
+
+/** An upgrade request's path, or undefined when its target is not one. */
+function upgradePath(req: IncomingMessage): string | undefined {
+  try {
+    return new URL(req.url ?? "/", "http://x").pathname;
+  } catch {
+    return undefined;
+  }
 }
 
 function listen(server: Server, port: number, host: string): Promise<number> {
@@ -90,7 +101,9 @@ function listen(server: Server, port: number, host: string): Promise<number> {
  * Start the local Inspa server: the built UI, the project/read routes registered in
  * routes/index.ts (#962), /api/canvas/shot (#415), /api/selection (#591), Export as PNG (#471)
  * and (with `edit`) the edit-tool routes in edit-routes.ts. Add new routes to one of those
- * registries, not here.
+ * registries, not here. All of them sit behind one Hono router (router.ts, #11) whose one
+ * middleware is the session guard (guard.ts). The one WebSocket is the event socket
+ * (`/api/events`, event-socket.ts, #12), which sends what is published on `events`.
  */
 export async function startInspaServer(opts: InspaServerOptions): Promise<InspaServer> {
   const root = resolve(opts.uiDir);
@@ -107,11 +120,18 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const editOpts = opts.edit;
   const selectionApi = createSelectionApi({ ...(editOpts ? { onSelect: () => prepareEditAgent(editOpts) } : {}), ...(projectRoot ? { root: projectRoot } : {}) });
   const token = newSessionToken();
+  const events = opts.events ?? createEventBus();
+  const eventSocket = createEventSocket(events);
   let boundPort = -1;
-  const server = createServer((req, res) => {
-    const denied = checkRequest(req, boundPort, token);
-    if (denied) return json(res, { error: denied.error }, denied.status);
+  // The existing handlers, in their order, mounted behind the router (router.ts, #11), whose one
+  // middleware is the session guard (guard.ts): a request reaches them only once the guard passed it.
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+    // The event socket (#12) is a WebSocket: a plain GET of its path is told to upgrade.
+    if (path === EVENTS_PATH) {
+      res.writeHead(426, { "content-type": "application/json", upgrade: "websocket", connection: "Upgrade" });
+      return res.end(JSON.stringify({ error: "the event socket is a WebSocket: send Upgrade: websocket" }));
+    }
     // Project/read routes live in routes/index.ts (#962); edit-tool routes in edit-routes.ts (#552).
     if (routes(req, res, path)) return;
     if (canvasShots.handle(req, res, path) || selectionApi(req, res, path)) return;
@@ -150,11 +170,14 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
     res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
     createReadStream(file).pipe(res);
-  });
+  };
+  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle }));
 
-  // No WebSocket routes yet; still apply the same Host/Origin checks so a future one can't skip them.
-  server.on("upgrade", (req, socket) => {
+  // WebSocket upgrades pass the same Host/Origin checks as every request (guard.ts); the event socket (#12) is the
+  // one WebSocket route.
+  server.on("upgrade", (req, socket, head) => {
     const denied = checkRequest(req, boundPort, token, true);
+    if (!denied && upgradePath(req) === EVENTS_PATH) return eventSocket.handleUpgrade(req, socket, head);
     const [status, text] = denied ? [denied.status, "Forbidden"] : [404, "Not Found"];
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   });
@@ -173,11 +196,16 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       port++;
     }
   }
-  const close = () =>
-    new Promise<void>((ok) => {
-      closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
+  const close = async () => {
+    closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
+    // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
+    // socket drops its clients first; server.close() would otherwise wait on them.
+    await eventSocket.close();
+    await new Promise<void>((ok) => {
       server.closeAllConnections();
       server.close(() => ok());
-    }).then(() => canvasShots.close());
-  return { server, port, url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`, token, close };
+    });
+    await canvasShots.close();
+  };
+  return { server, port, url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`, token, events, close };
 }

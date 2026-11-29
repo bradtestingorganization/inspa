@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { AddLabel } from "../AddLabel.js";
 import type { InspaApi, SessionInfo, SessionSummary } from "../api.js";
+import { BlastRadius } from "../BlastRadiusStrip.js";
 import { BreakpointScopeRow } from "../BreakpointScopeRow.js";
 import type { CatalogDetail, ComponentView } from "../components.js";
 import { groupKey } from "../design.js";
@@ -24,7 +25,7 @@ import type { Token } from "../tokens.js";
 import { Panel, Placeholder, type TabDef } from "../Workspace.js";
 import type { LandedEdit } from "./CanvasArea.js";
 
-export type RightTab = "prompt" | "inspector" | "run" | "history" | "review";
+export type RightTab = "prompt" | "inspector" | "options" | "run" | "history" | "review";
 /**
  * Three tabs (ui-revamp §10.3, Ink v8): Design (the selection's properties), Changes (everything this session has done,
  * which is what Hand off sends) and Review (the notes pinned to elements). "prompt" is kept as an id for callers that
@@ -36,12 +37,33 @@ export const RIGHT_TABS: Array<TabDef<RightTab>> = [
   { id: "review", label: "Review" },
 ];
 
+/**
+ * Options (#148, master doc › C06 Options): Design · Options · Changes, shown only while the screen in focus has an
+ * option set. Not in RIGHT_TABS, so the palette never offers an empty Options tab.
+ */
+export const OPTIONS_TAB: TabDef<RightTab> = { id: "options", label: "Options" };
+
 /** Run (#147): between Design and Changes, only while a run is going or has just finished. */
 export const RUN_TAB: TabDef<RightTab> = { id: "run", label: "Run" };
 
-/** The panel's tabs: Run joins them only while there is a run to show. */
-export function rightTabs(run: boolean): Array<TabDef<RightTab>> {
-  return run ? [RIGHT_TABS[0]!, RUN_TAB, ...RIGHT_TABS.slice(1)] : RIGHT_TABS;
+/**
+ * The panel's tabs: Options and Run join them only while there is an option set or a run to show, each between Design
+ * and Changes (C06, C05). The master doc never shows both at once; with both it is Design · Options · Run · Changes.
+ */
+export function rightTabs(run: boolean, options = false): Array<TabDef<RightTab>> {
+  if (!run && !options) return RIGHT_TABS;
+  return [RIGHT_TABS[0]!, ...(options ? [OPTIONS_TAB] : []), ...(run ? [RUN_TAB] : []), ...RIGHT_TABS.slice(1)];
+}
+
+/**
+ * The tab the panel shows for the stored one: the thread is Changes, and Options without an option set, or Run with
+ * no run to show, is Design.
+ */
+export function shownRightTab(stored: RightTab, hasOptions: boolean, hasRun = false): RightTab {
+  if (stored === "prompt") return "history";
+  if (stored === "options" && !hasOptions) return "inspector";
+  if (stored === "run" && !hasRun) return "inspector";
+  return stored;
 }
 
 type BpRow = ComponentProps<typeof BreakpointScopeRow>;
@@ -154,8 +176,13 @@ export interface RightPanelProps {
   onTidy: () => void;
   /** The last edit's files and diffs (#895: shared with the prompt tab). */
   editResult: ReactNode;
+  /** The Design tab's footer (#149, `<WriteFooter>`): where a direct edit on the selection is written. */
+  writeFooter?: ReactNode;
   /** Before and after (#1369): a change's thumbnails, by step number. */
   changeShots?: (n: number) => ReactNode;
+
+  /** Options tab (#148): the focused screen's option set (OptionsTab); null = it has none, and there is no tab. */
+  optionsTab?: ReactNode;
 
   /** History tab. */
   sessionApi: boolean;
@@ -186,9 +213,9 @@ export function RightPanel(p: RightPanelProps) {
   const width = useView((s) => s.rightWidth);
   const collapsed = useView((s) => s.rightCollapsed);
   const { setRightTab, setRightWidth, setRightCollapsed } = useViewApi().getState();
+  const hasOptions = !!p.optionsTab;
   const hasRun = p.run != null && p.run !== false;
-  // "prompt" asks for the thread (Changes); "run" with no run to show falls back to Design.
-  const tab: RightTab = storedTab === "prompt" ? "history" : storedTab === "run" && !hasRun ? "inspector" : storedTab;
+  const tab = shownRightTab(storedTab, hasOptions, hasRun);
   // Simple's selection is an outline and a plain name: Instance props and Slots are Pro only (master doc, What each
   // depth shows).
   const showProps = useSelectionProps();
@@ -214,7 +241,7 @@ export function RightPanel(p: RightPanelProps) {
     <Panel
       side="right"
       label="Panel"
-      tabs={rightTabs(hasRun)}
+      tabs={rightTabs(hasRun, hasOptions)}
       active={tab}
       onTab={setRightTab}
       width={width}
@@ -231,6 +258,8 @@ export function RightPanel(p: RightPanelProps) {
       </div>
       {tab === "inspector" ? (
         <>
+          {/* Blast radius (#233): the other screens this edit changes, before it lands. */}
+          {!multiOn && <BlastRadius target={p.target} />}
           {p.quickDesign}
           {p.protoSlug && selection?.src && !multiOn && api.linkElement && (
             <PrototypeLink current={p.protoSlug} loadPrototypes={p.loadPrototypes} onLink={p.onLink} busy={busy || p.historyBusy} />
@@ -365,8 +394,11 @@ export function RightPanel(p: RightPanelProps) {
               onApplied={(res) => p.onLanded(res)}
             />
           )}
+          {selection && !multiOn && p.writeFooter}
           <div className="ip-insp-result">{p.editResult}</div>
         </>
+      ) : tab === "options" ? (
+        p.optionsTab
       ) : tab === "run" ? (
         p.run
       ) : tab === "review" ? (

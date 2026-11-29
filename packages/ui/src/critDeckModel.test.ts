@@ -62,8 +62,11 @@ describe("buildCritDeck", () => {
 });
 
 describe("reviewPageHtml", () => {
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   afterEach(() => {
-    document.documentElement.innerHTML = "";
+    document.body.innerHTML = "";
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
   const deck = buildCritDeck({ screens, options, notes, title: "Overdue <polish>" });
@@ -95,7 +98,10 @@ describe("reviewPageHtml", () => {
   it("Copy comments on the page gives the Markdown that pastes back as notes on the right screens", async () => {
     const html = reviewPageHtml(deck);
     const doc = new DOMParser().parseFromString(html, "text/html");
-    document.documentElement.innerHTML = doc.documentElement.innerHTML;
+    // Fill the existing <body>, never replace it: the ui project shares one jsdom window per worker
+    // (isolate: false), and Testing Library's `screen` stays bound to the <body> it saw first, so a new
+    // <body> left every later file in the worker querying an empty, detached one (#317).
+    document.body.innerHTML = doc.body.innerHTML;
     let copied = "";
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (t: string) => ((copied = t), Promise.resolve()) } });
     // Run the page's own script, as a browser would.

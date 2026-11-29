@@ -98,7 +98,7 @@ jobs:
   # its runner so no other spec shares the CPU. It measures hover → outline (16 ms) and direct edit → visible
   # (Inspector change → preview, 100 ms) among the others in e2e/perf-budgets.json, writes the table to the job
   # summary, and fails when an enforced metric's median p95 is over its budget by more than `tolerance` (20%).
-  # A required check (tools/board.py REQUIRED_CHECKS, next to `check`) since #4: on main's first 29 runs whose build
+  # A required check (tools/board.py REQUIRED_CHECKS, next to `check` and the e2e shards) since #4: on main's first 29 runs whose build
   # passed it was green every time, every metric under 85% of its fail line. A lone red on a PR that changes nothing
   # on these paths can be the runner (it was once in its first 42 PR runs): read the table, then rerun the job
   # (`gh api -X POST repos/{owner}/{repo}/actions/jobs/<job id>/rerun`) before chasing it.
@@ -125,8 +125,9 @@ jobs:
           path: test-results/
           retention-days: 7
 
-  # cargo check of the Tauri shell. Not a required check (only `check` and `perf` are; tools/board.py
-  # REQUIRED_CHECKS), so it never blocks a merge. It used to name `macos-14`, an image GitHub's hosted runners no longer start ("The
+  # cargo check of the Tauri shell. Not in tools/board.py REQUIRED_CHECKS (it is skipped on merge groups), but
+  # board.py's verdict (#265) counts every check run on a PR's head, so a red or still-running `desktop` holds a PR's
+  # merge like any other job. It used to name `macos-14`, an image GitHub's hosted runners no longer start ("The
   # configuration 'macos-14-arm64-us-default' is not supported"): the job was cancelled before its first step and
   # turned every run cancelled. `macos-latest` follows GitHub's current image.
   # Not run on merge groups: nothing requires it there, and a queue entry should not wait on a macOS runner.

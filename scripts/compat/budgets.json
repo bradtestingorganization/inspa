@@ -8,6 +8,10 @@
     "slowdownFloorMs": 30000,
     "accuracy": 1
   },
+  "renderDiff": {
+    "$comment": "The render-diff check (#225, master doc P0-5: the matrix tracks WebKit-only differences): each WebKit fixture's screen through the proxy at 1280x800, shot in Chromium and in WebKit and compared with pixelmatch, anti-aliased pixels left out. Over `tolerance` (a share of all pixels) the screen is a WebKit-only difference. 0.5% to start: font hinting and sub-pixel text placement differ between the engines on every glyph even with anti-aliasing ignored, while a block that moved, a missing border or a different line wrap is well above it on a 1280x800 page. Tighten once the scheduled runs show what the fixtures differ by.",
+    "tolerance": 0.005
+  },
   "cells": {},
   "checks": [
     {

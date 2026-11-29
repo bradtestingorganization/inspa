@@ -1,5 +1,5 @@
 {
-  "$comment": "Real-world apps the compat harness runs beside the fixtures (#229). Never vendored: `node scripts/compat/matrix.mjs --real-world <name>` fetches `sha` into INSPA_COMPAT_CACHE. Licence, framework and lockfile were read from each repo at its sha on 2026-11-28. `verified` turns true only once the harness has run the app green at that sha. Bump the shas monthly, in a PR of their own.",
+  "$comment": "Real-world apps the compat harness runs beside the fixtures (#229). Never vendored: `node scripts/compat/matrix.mjs --real-world <name>` fetches `sha` into INSPA_COMPAT_CACHE. Licence, framework and lockfile were read from each repo at its sha on 2026-11-28. `verified` turns true only once the harness has run the app green at that sha. Bump the shas monthly, in a PR of their own. `dev` gets a free port as PORT, and as `{port}` in its arguments and `env` values; a dev server that picks its own port is followed to the local URL it prints.",
   "schemaVersion": 1,
   "apps": [
     {
@@ -12,6 +12,7 @@
       "lockfile": "yarn.lock",
       "install": ["npx", "--yes", "yarn@1.22.22", "install", "--frozen-lockfile", "--ignore-scripts"],
       "dev": ["npx", "--yes", "yarn@1.22.22", "start"],
+      "env": { "VITE_APP_PORT": "{port}" },
       "routes": ["/"],
       "verified": false
     },
@@ -45,7 +46,7 @@
       "packageManager": "npm",
       "lockfile": null,
       "install": ["npm", "install", "--no-audit", "--no-fund"],
-      "dev": ["npm", "run", "dev"],
+      "dev": ["npm", "run", "dev", "--", "--port", "{port}", "--strictPort"],
       "routes": ["/", "/posts"],
       "verified": false
     },
@@ -60,7 +61,7 @@
       "packageManager": "npm",
       "lockfile": null,
       "install": ["npm", "install", "--no-audit", "--no-fund"],
-      "dev": ["npm", "run", "dev"],
+      "dev": ["npm", "run", "dev", "--", "--port", "{port}"],
       "routes": ["/"],
       "verified": false
     },
@@ -80,7 +81,7 @@
     },
     {
       "name": "startbootstrap-agency",
-      "$comment": "A plain HTML/CSS/JS theme: `npm start` builds it to dist/ and serves it with browser-sync.",
+      "$comment": "A plain HTML/CSS/JS theme: `npm start` builds its Pug templates to dist/ and serves that with browser-sync, on its own port (3000, or the next free one). The pages are generated, so an edit to the served HTML is not an edit to the source: the canvas part of #229 has to edit src/pug or swap this app for a hand-written HTML site.",
       "repo": "https://github.com/StartBootstrap/startbootstrap-agency",
       "sha": "b2d5d5c6b1396bc5b0e8dd92c693b106cfb7cee1",
       "licence": "MIT",
