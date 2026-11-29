@@ -6,7 +6,12 @@
 //   2. dragging a frame's left edge near another's snaps the edges, with a vertical guide on that edge;
 //   3. with ⌘ (Ctrl here) held, the same drag does not snap and shows no guide;
 //   4. no main-thread task over 50 ms during the drag (SY-6).
-// OV-5 Measure's cases join this spec when it lands.
+// OV-5 Measure, hold ⌥ with a StatusPill selected:
+//   5. hovering the next row's pill shows a pink line and a label whose px is the real distance between the two
+//      boxes (within 1 px), placed across that gap on screen; releasing ⌥ clears it;
+//   6. with nothing else hovered, the lines run to the parent's edges (insets), labelled in px and token, and the
+//      labels are the same CSS px at a second zoom;
+//   7. in Simple, ⌥ shows nothing.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,10 +21,38 @@ import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./
 const WORKSPACE = {
   schemaVersion: 2,
   screens: [
-    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
-    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    {
+      id: "s1",
+      route: "/dashboard",
+      label: "Dashboard",
+      viewport: "desktop",
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+    },
+    {
+      id: "s2",
+      route: "/invoices",
+      label: "Invoices",
+      viewport: "desktop",
+      x: 1440,
+      y: 0,
+      w: 1280,
+      h: 800,
+    },
   ],
-  scratch: [{ id: "d1", kind: "draft", name: "Empty state idea", x: 60, y: 1000, w: 1280, h: 800 }],
+  scratch: [
+    {
+      id: "d1",
+      kind: "draft",
+      name: "Empty state idea",
+      x: 60,
+      y: 1000,
+      w: 1280,
+      h: 800,
+    },
+  ],
 };
 
 let app = "";
@@ -60,7 +93,9 @@ const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
+    timeout: 30_000,
+  });
   await page.keyboard.press("Shift+!");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   // Select the frame first (the press does), so a camera pan to clear the inspector (#545) happens before the drag.
@@ -110,7 +145,9 @@ test("a frame dragged to about 80 px beside another snaps to the house gap, with
   const [a, b] = [await box(frame(page, "s1").locator(".ed-frame")), await box(frame(page, "s2").locator(".ed-frame"))];
   expect(Math.abs(line.x - (a.x + a.width))).toBeLessThan(1.5);
   expect(Math.abs(line.x + line.width - b.x)).toBeLessThan(1.5);
-  await page.screenshot({ path: test.info().outputPath("guides-gap-mid-drag.png") });
+  await page.screenshot({
+    path: test.info().outputPath("guides-gap-mid-drag.png"),
+  });
   await page.mouse.up();
   await expect(page.getByTestId("editor-guides")).toHaveCount(0);
   await expect.poll(() => saved("s2").x).toBe(1360);
@@ -118,7 +155,9 @@ test("a frame dragged to about 80 px beside another snaps to the house gap, with
   const long = await page.evaluate(() => (window as unknown as { __long: string[] }).__long);
   expect(long, `long tasks (ms): ${long.join(", ")}`).toEqual([]);
   await page.reload();
-  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
+    timeout: 30_000,
+  });
   await expect(frame(page, "s2")).toHaveCSS("left", "1360px");
   await expect(frame(page, "s2")).toHaveCSS("top", "0px");
 });
@@ -135,7 +174,9 @@ test("a frame's left edge snaps to another's left edge, with a vertical guide on
   await page.mouse.move(at.x + (3 - start) * zoom, at.y, { steps: 10 });
   await expect(page.locator('[data-testid="editor-guide"][data-axis="x"][data-at="0"]')).toHaveCount(1);
   await expect(frame(page, "d1")).toHaveCSS("left", "0px");
-  await page.screenshot({ path: test.info().outputPath("guides-edge-mid-drag.png") });
+  await page.screenshot({
+    path: test.info().outputPath("guides-edge-mid-drag.png"),
+  });
   await page.mouse.up();
   await expect(page.getByTestId("editor-guides")).toHaveCount(0);
   await expect.poll(() => saved("d1").x).toBe(0);
@@ -170,4 +211,118 @@ test("with ⌘ (Ctrl) held, the same drag does not snap and shows no guide; lett
   await page.keyboard.up("Control");
   await expect.poll(() => saved("d1").x).not.toBe(start);
   expect(Math.abs(saved("d1").x - 3)).toBeLessThanOrEqual(1);
+});
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** The rect of `selector`'s `n`th match in frame `id`'s app: in the app's CSS px (`css`) and on the screen. */
+async function inApp(page: Page, id: string, selector: string, n = 0): Promise<{ css: Rect; screen: Rect }> {
+  const f = await frame(page, id)
+    .locator("iframe.ed-app")
+    .evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+  const css = await frame(page, id)
+    .frameLocator("iframe.ed-app")
+    .locator(selector)
+    .nth(n)
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return {
+    css,
+    screen: {
+      x: f.x + css.x * f.k,
+      y: f.y + css.y * f.k,
+      width: css.width * f.k,
+      height: css.height * f.k,
+    },
+  };
+}
+
+const mid = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** Opens the canvas (all frames fitted) with the Invoices app loaded and its boxes in. */
+async function openInvoices(page: Page) {
+  await open(page);
+  await expect(frame(page, "s2").locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(frame(page, "s2").frameLocator("iframe.ed-app").locator(".pill").nth(1)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+}
+
+async function selectPill(page: Page, n = 0) {
+  const p = mid((await inApp(page, "s2", ".pill", n)).screen);
+  await page.mouse.move(p.x, p.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toHaveText(/^(◇ )?StatusPill$/);
+  // The inspector opening may ease the camera (#545): wait for the pill to stop moving.
+  await expect
+    .poll(async () => {
+      const x = (await inApp(page, "s2", ".pill", n)).screen.x;
+      await page.waitForTimeout(150);
+      return Math.abs((await inApp(page, "s2", ".pill", n)).screen.x - x);
+    })
+    .toBeLessThan(0.5);
+}
+
+test("OV-5: hold ⌥ with a StatusPill selected and hover the next row's pill: a pink line at the real distance; releasing ⌥ clears it", async ({ page }) => {
+  await openInvoices(page);
+  await selectPill(page, 0);
+  await page.keyboard.down("Alt");
+  const next = await inApp(page, "s2", ".pill", 1);
+  await page.mouse.move(mid(next.screen).x, mid(next.screen).y, { steps: 4 });
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  const line = page.getByTestId("editor-measure-line");
+  await expect(line).toHaveCount(1);
+  await expect(line).toHaveAttribute("data-side", "bottom");
+  const first = await inApp(page, "s2", ".pill", 0);
+  const real = next.css.y - (first.css.y + first.css.height);
+  const text = (await page.getByTestId("editor-measure-label").textContent())!;
+  const px = Number(text.split(" · ")[0]);
+  expect(Math.abs(px - real), `label "${text}" vs real ${real}`).toBeLessThanOrEqual(1);
+  // On screen the line spans the gap between the two pills.
+  const l = await box(line);
+  expect(Math.abs(l.y - (first.screen.y + first.screen.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(l.y + l.height - next.screen.y)).toBeLessThanOrEqual(1);
+  expect(l.width).toBeLessThan(1.5);
+  await page.screenshot({ path: test.info().outputPath("measure-gap.png") });
+  await page.keyboard.up("Alt");
+  await expect(page.getByTestId("editor-measure")).toHaveCount(0);
+});
+
+test("OV-5: with nothing else hovered, the lines run to the parent's edges in px and token, the same at a second zoom", async ({ page }) => {
+  await openInvoices(page);
+  await selectPill(page, 0);
+  await page.keyboard.down("Alt");
+  await expect.poll(() => page.getByTestId("editor-measure-line").count()).toBeGreaterThan(0);
+  const labels = await page.getByTestId("editor-measure-label").allTextContents();
+  for (const t of labels) expect(t).toMatch(/^\d+(\.\d+)?( · space-[\w-]+)?$/);
+  await page.screenshot({ path: test.info().outputPath("measure-insets.png") });
+  await page.keyboard.up("Alt");
+  await expect(page.getByTestId("editor-measure")).toHaveCount(0);
+  // A second zoom (⌘- once): the same labels, as they are the app's CSS px.
+  await page.keyboard.press("Control+-");
+  await page.waitForTimeout(500);
+  await page.keyboard.down("Alt");
+  await expect.poll(async () => (await page.getByTestId("editor-measure-label").allTextContents()).join("|")).toBe(labels.join("|"));
+  await page.screenshot({
+    path: test.info().outputPath("measure-insets-zoom2.png"),
+  });
+  await page.keyboard.up("Alt");
+});
+
+test("OV-5: in Simple, ⌥ shows nothing", async ({ page }) => {
+  await openInvoices(page);
+  await page.getByTestId("editor-depth-simple").click();
+  await selectPill(page, 0);
+  await page.keyboard.down("Alt");
+  const next = await inApp(page, "s2", ".pill", 1);
+  await page.mouse.move(mid(next.screen).x, mid(next.screen).y, { steps: 4 });
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("editor-measure")).toHaveCount(0);
+  await page.keyboard.up("Alt");
 });

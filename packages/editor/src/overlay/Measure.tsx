@@ -94,7 +94,7 @@ export function Measure({ treeOf }: { treeOf: (frameId: string) => BoxTree | und
             data-side={l.side}
             data-px={l.px}
           />
-          <span className="k-measure ed-measure-label" data-testid="editor-measure-label" data-i={i}>
+          <span className="k-measure ed-measure-label" data-testid="editor-measure-label" data-i={i} data-across={across(l.side) ? "" : undefined}>
             {measureLabel(l)}
           </span>
         </Fragment>
