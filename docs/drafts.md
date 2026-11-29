@@ -60,7 +60,25 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
   - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
-- Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
+- Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice). Below.
+
+## Where drafts live (#393)
+
+`packages/core/src/draft-location.ts`, public from `@inspa/core`. Settings labels (`DRAFT_LOCATION_LABELS`): "With the project", "On a side branch", "On this computer only".
+
+| Choice | Saved in | What git sees |
+| --- | --- | --- |
+| `project` (default) | nothing (the default is never written) | `inspa/drafts/` committed with the project, as above |
+| `side-branch` | committed `inspa/settings.json`: `{ "drafts": "side-branch" }` (a team choice; other keys are kept) | drafts committed to `refs/heads/inspa/workspace`; `inspa/drafts/` kept out of the session branch through `.git/info/exclude` |
+| `local` | git-ignored `.inspa/drafts-location.json`: `{ "drafts": "local" }` (this machine only) | `inspa/drafts/` in `.git/info/exclude` (never the committed `.gitignore`): on disk, rendered, never in git status, steps or hand-offs |
+
+- `draftsLocation(root)` reads the choice; the local one wins on that machine. Unknown or broken files read as `project`.
+- `setDraftsLocation(root, where)` saves it and makes git match. `local` touches no committed file; `project` and `side-branch` clear this machine's `local`. `applyDraftsLocation(root)` makes git match the saved choice (call it on open): the exclude line, and for `side-branch` a restore.
+- The exclude line is `/<prefix>inspa/drafts/` (anchored at the repository's top, so a project below a monorepo's top works), under a marker comment; switching back removes only inspa's own lines. The file is found with `git rev-parse --git-path info/exclude`, so worktrees share it.
+- `syncDraftsToSideBranch(root)` commits the drafts on disk to `inspa/workspace` on a temporary index (`read-tree` of the branch tip, `add -f --ignore-removal`, `write-tree`, `commit-tree`, compare-and-swap `update-ref`): never checks the branch out, never moves HEAD or the real index. No commit when the tree is unchanged; the first commit has no parent. A sync only adds and updates: a draft missing on disk (a fresh clone that hasn't restored yet) stays on the branch.
+- `restoreDraftsFromSideBranch(root)` writes back every draft file on the branch that is missing on disk (binary-safe, keeps the executable bit) and never overwrites one.
+- Switching never deletes, converts or loses a draft: files on disk are left alone, switching to `side-branch` syncs at once, and leaving it restores the branch's drafts first.
+- Not done here: drafts the session branch already tracks stay tracked under `local` / `side-branch` (`info/exclude` only hides untracked files, and inspa doesn't `git rm --cached` on the session branch); deleting a draft from the side branch belongs to the delete-draft flow; calling `applyDraftsLocation` on open and `syncDraftsToSideBranch` after draft writes is the engine's session wiring; the Settings row is the editor's.
 
 ### Where prototypes and proposals go (#28)
 
@@ -111,14 +129,14 @@ Read and written only by `packages/core/src/draft-intent.ts` (public from `@insp
 
 - `parseIntent(text)` → `IntentRecord` (`draft`, `status`, `by`, `references`, `asked`, `takes`, `offSystem`, and `source`, the text it came from). Never throws; a missing key or section is empty.
 - `formatIntent(record)` → the text. For a parsed record it rewrites only what the record changed: keys and sections it does not know, comments, blank lines and the spacing of untouched lines come back byte for byte, so a hand-edited file survives.
-- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands; refuses a summary with a lone `#`, which would read back as the note), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withOffSystem(record, item)` (adds, or replaces the token where it stands; a run of spaces in the value becomes one, since two start the note), `withStatus(record, status)`.
+- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands; refuses a summary with a lone `#`, which would read back as the note), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withOffSystem(record, item)` (adds, or replaces the token where it stands; a run of spaces in the value becomes one, since two start the note), `withStatus(record, status)`, `withTakeShot(record, letter, shot)` (links a take's shot, `shots/A.png`, or drops the link when `shot` is undefined; never adds a take; `withTake` keeps a take's link unless given another).
 - `readIntent(root, name)` (undefined when the draft has none) and `writeIntent(root, name, record)` (calls `ensureDesignWorkspace`, creates the draft folder, refuses a bad name or a record for another draft, writes through a temp file, returns the record as written). `isIntentStatus` and `pickedTake` read the status.
 
 The rules the reader follows:
 
 - Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, `picked <A-Z>`, or `picked mix` when sections of several takes were mixed; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
 - `## Asked`: the prompt, in double quotes; lines after the first are set in one space.
-- `## Takes`: one line per take, `<letter>  <summary>`, then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
+- `## Takes`: one line per take, `<letter>  <summary>`, then `[shot](shots/<letter>.png)` when the take has a shot (#305), then `# <verdict note>` when there is one. New and changed notes share one column: the column of the notes already there when they fit it, else a wider one two spaces past the longest new or changed line (a shot link makes a line longer). Untouched lines keep their spacing, so after a link widens the column they keep the old one until they change too; a fresh section lines every note up past its longest line. The first line for a letter wins.
 - `## Off-system`: one line per proposed token, `<token>: <value>`, then two or more spaces and a note.
 - Headings match without case (`## off system` is Off-system). Anything else, other `##` sections and text before the first one included, is the team's and is kept where it is.
 
@@ -193,6 +211,7 @@ A screenshot per take, so reviewers and agents can see a draft without running i
 - A shot is stale when it is missing or older than its take's file (`staleShots(root, name)`). Only stale takes are shot.
 - Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`), and `POST /api/prototypes` is to call `afterPrototypeRun(root, slug, status, shots)` once its run is over, which queues it only for a run that finished (`done`) on a server that takes screenshots (the call in `edit-api.ts` is engine's, asked for on their ticket). A job that fails, even in its `takeUrl`, never stops the jobs queued after it. Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
 - `shots/` is part of the draft, so a hand-off leaves it out with the rest of an unpromoted draft.
+- `intent.md`'s `## Takes` lines link their shot: `A  stat-first, two cards  [shot](shots/A.png)  # rejected` (relative to the draft folder, so it opens from the file on GitHub). `linkDraftShots(root, name)` adds the link for each take line whose `shots/<letter>.png` exists and drops a link to one that is gone (a link pointed elsewhere by hand stays); `writeDraftShots` calls it after every run, quietly. A shot never adds a take line, and a draft with no `intent.md` gets none.
 
 ### Blank drafts (#217)
 

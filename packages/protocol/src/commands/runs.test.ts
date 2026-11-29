@@ -26,6 +26,8 @@ describe("runs commands (#142, Ask first)", () => {
     expect(NeedsApprovalSchema.safeParse(needsApproval).success).toBe(true);
     expect(NeedsApprovalSchema.safeParse({ ...needsApproval, reasons: [] }).success).toBe(false);
     expect(NeedsApprovalSchema.safeParse({ ...needsApproval, reasons: ["size"] }).success).toBe(false);
+    // Visual only (#239): a change to behaviour holds a run too.
+    expect(NeedsApprovalSchema.safeParse({ ...needsApproval, reasons: ["behaviour"] }).success).toBe(true);
     const done = { type: "done", jobId: id, files: ["a"], summary: "held", durationMs: 3, history: 0, needsApproval };
     expect(EditStreamLineSchema.safeParse(done).success).toBe(true);
   });

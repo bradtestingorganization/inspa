@@ -883,14 +883,16 @@ async function execute(
     // What each call landed, once nothing more is put back (the designer scope above included).
     const groupsDone: EditGroupResult[] | undefined = outcomes ? groupResults(outcomes, files) : undefined;
     const said = [agentResult.summary, ...(scopeRevert ? [scopeRevertNote(scopeRevert)] : []), ...(also.length ? [alsoChangedNote(also)] : [])];
-    // Ask first (#142): a step over the designer's limits is held off the session until it is approved.
+    // Ask first (#142): a step over the designer's limits is held off the session until it is approved. With Visual
+    // only on (#239), so is a step that changes behaviour.
     let needsApproval: NeedsApproval | undefined;
     if (opts.askFirst && files.length && before) {
-      const change = await stepChangeSet(root, files, baseline, controls.locks).catch(
+      const gathered = await stepChangeSet(root, files, baseline, controls.locks).catch(
         // Unreadable: the files rule still holds, and a lock in a changed file counts as changed.
         (): StepChangeSet => ({ files, locked: controls.locks.filter((l) => files.includes(l.replace(/:\d+$/, ""))) }),
       );
-      const verdict = askFirst(controls.approval, change);
+      const change: StepChangeSet = behaviourChange ? { ...gathered, behaviour: behaviourChange.reasons } : gathered;
+      const verdict = askFirst(controls.approval, change, { visualOnly: controls.visualOnly });
       if (verdict.needsApproval) {
         const note = askFirstNote(verdict, change, controls.approval);
         const summary = [...said, note].join("\n\n");

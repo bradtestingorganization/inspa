@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
-import { computeProjects, configProjects, describe, globToRegExp, kebab, loadMap, select, workspaceTests } from "./affected.mjs";
+import { CI_SHARDS, CI_SKIP, ciPlan, ciPlanOutput, computeProjects, configProjects, describe, globToRegExp, kebab, loadMap, select, workspaceTests } from "./affected.mjs";
 
 const product = fileURLToPath(new URL("..", import.meta.url));
 
@@ -133,6 +133,81 @@ group("e2e/affected.mjs", () => {
     const sel = select(["product/e2e/swap.spec.ts", "product/apps/other/src/NotAThing.tsx"]);
     expect(sel.projects).toContain("swap");
     expect(sel.unmapped).toEqual(["apps/other/src/NotAThing.tsx"]);
+  });
+
+  it("ci plan: a one-component PR runs its projects on one shard, without perf (it has its own job) (#322)", () => {
+    const plan = ciPlan(["packages/ui/src/BoxModel.tsx"]);
+    expect(plan.all).toBe(false);
+    expect(plan.shards).toBe(1);
+    expect(plan.projects).toEqual(["box-model", "edit-loop", "full-loop"]);
+    expect(CI_SKIP).toEqual(["perf"]);
+    expect(plan.summary).toMatch(/^e2e: 3 of \d+ projects \(affected by packages\/ui\/src\/BoxModel.tsx\) on 1 of 4 shards$/);
+    expect(ciPlanOutput(plan).split("\n")).toEqual([
+      "all=false",
+      "shards=1",
+      "projects=--project=box-model --project=edit-loop --project=full-loop", // in spec file order
+      `summary=${plan.summary}`,
+    ]);
+  });
+
+  it("ci plan: shared files, CI files and unmapped sources run all 4 shards (#322)", () => {
+    for (const f of ["packages/ui/src/App.tsx", "packages/core/src/index.ts", "e2e/helpers.ts", "e2e/affected.mjs", "e2e/projects.mjs",
+      "package-lock.json", ".github/workflows/ci.yml", ".github/workflows/main-e2e.yml",
+      "packages/overlay/src/index.ts", "packages/protocol/src/index.ts", "packages/kit/tokens.css"]) {
+      const plan = ciPlan([f]);
+      expect(plan.all, f).toBe(true);
+      expect(plan.shards, f).toBe(CI_SHARDS);
+      expect(plan.projects, f).toEqual([]);
+      expect(ciPlanOutput(plan), f).toContain("\nprojects=\n");
+    }
+    expect(ciPlan([".github/workflows/ci.yml"]).summary).toContain("CI changed: .github/workflows/ci.yml");
+    expect(ciPlan(["packages/overlay/src/index.ts"]).summary).toContain("no project maps packages/overlay/src/index.ts");
+    // ... even next to a small change
+    expect(ciPlan(["packages/ui/src/BoxModel.tsx", "packages/overlay/src/index.ts"]).all).toBe(true);
+  });
+
+  it("ci plan: a renamed or deleted spec selects through its old path; the plan never selects zero projects for a product change", () => {
+    // `git diff --no-renames` lists a rename as the old path (gone) and the new one.
+    const plan = ciPlan(["e2e/box-model.spec.ts", "e2e/box-model-gone.spec.ts", "docs/polish.md"]);
+    expect(plan.all).toBe(false);
+    expect(plan.projects).toContain("box-model");
+    expect(plan.shards).toBeGreaterThan(0);
+    const docs = ciPlan(["docs/polish.md"]);
+    expect(docs.projects.sort()).toEqual(["edit-loop", "full-loop"]);
+    expect(docs.shards).toBe(1);
+  });
+
+  it("ci plan: more projects take more shards; half the suite or more runs it all (#322)", () => {
+    const names = configProjects().map((p) => p.name).filter((p) => !CI_SKIP.includes(p) && !["full-loop", "edit-loop"].includes(p));
+    const specs = (n) => names.slice(0, n).map((p) => configProjects().find((c) => c.name === p).spec);
+    const map = loadMap();
+    const shardsFor = (n) => ciPlan(specs(n), map).shards;
+    expect(shardsFor(8)).toBe(1); // 10 with the always-run pair
+    expect(shardsFor(9)).toBe(2);
+    expect(shardsFor(28)).toBe(3);
+    expect(shardsFor(38)).toBe(4);
+    const total = configProjects().length;
+    const big = ciPlan(specs(Math.ceil(total / 2)), map);
+    expect(big.all).toBe(true);
+    expect(big.summary).toContain(`of ${total} projects affected`);
+    // Every shard that runs gets at least one project: never more shards than projects.
+    for (let n = 0; n < 40; n++) {
+      const p = ciPlan(specs(n), map);
+      if (!p.all) expect(p.projects.length, String(n)).toBeGreaterThanOrEqual(p.shards);
+    }
+  });
+
+  it("ci plan: no product file changed runs no shard (tools/, .claude/, a root *.md; select's own rule)", () => {
+    for (const files of [["tools/board.py"], [".claude/skills/engineer/SKILL.md"], ["CLAUDE.md", "tools/test_board.py"]]) {
+      const plan = ciPlan(files);
+      expect(plan, files.join()).toEqual({ all: false, shards: 0, projects: [], summary: "e2e: none (no product file changed)" });
+    }
+    expect(ciPlan([]).shards).toBe(0);
+  });
+
+  it("ci plan output: one line per key, project names checked", () => {
+    expect(() => ciPlanOutput({ all: false, shards: 1, projects: ["ok", "$(nope)"], summary: "x" })).toThrow(/unexpected project name/);
+    expect(ciPlanOutput({ all: false, shards: 1, projects: ["a"], summary: "two\nlines" }).split("\n")).toHaveLength(4);
   });
 
   it("globs and kebab-case", () => {

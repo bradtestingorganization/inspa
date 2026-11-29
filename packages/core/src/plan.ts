@@ -9,26 +9,14 @@
  * Everything here is pure (no fs, no git) apart from `planVariants`, which only
  * calls the agent.
  */
+import type { VariantDirection, VariantPlan } from "@inspa/protocol";
 import { formatSourceLabel } from "./source.js";
 import { describeMentions } from "./context.js";
 import { variantLetter } from "./agent/fake.js";
 import type { AgentAdapter, AgentEvent, EditContext, EditTask } from "./agent/types.js";
 
-/** One planned option: a short name plus the concrete changes it makes. */
-export interface VariantDirection {
-  /** Short name, e.g. `Compact`. */
-  name: string;
-  /** Concrete changes in design terms and tokens, e.g. `row height 48→36 (--space-2 padding)`. */
-  changes: string[];
-}
-
-export interface VariantPlan {
-  directions: VariantDirection[];
-  /** True when the agent planned the directions; false for the generic fallback. */
-  planned: boolean;
-  /** Shown to the designer when planning fell back (why, and what happens instead). */
-  note?: string;
-}
+/** Moved to `@inspa/protocol` (#200): the agent adapters read them without importing core. */
+export type { VariantDirection, VariantPlan };
 
 /** What the planner gets: the designer's request, the element context, and how many options. */
 export interface PlanRequest {
@@ -69,7 +57,10 @@ export function normalizeDirections(input: unknown, max = 26): VariantDirection[
     const rawChanges = r["changes"] ?? r["change"] ?? [];
     const list = typeof rawChanges === "string" ? [rawChanges] : rawChanges;
     if (!Array.isArray(list)) throw new PlanParseError(`direction "${name}" has no change list`);
-    const changes = list.map((c) => clean(c, MAX_CHANGE_LENGTH)).filter(Boolean).slice(0, MAX_CHANGES);
+    const changes = list
+      .map((c) => clean(c, MAX_CHANGE_LENGTH))
+      .filter(Boolean)
+      .slice(0, MAX_CHANGES);
     for (let k = 2; seen.has(name.toLowerCase()); k++) name = `${clean(r["name"] ?? r["title"], MAX_DIRECTION_NAME - 3)} ${k}`;
     seen.add(name.toLowerCase());
     out.push({ name, changes });
@@ -150,10 +141,7 @@ export function describeElementContext(context: EditContext): string[] {
   const parts: string[] = [`Selected element: ${formatSourceLabel(context.target)}`];
   if (context.props && Object.keys(context.props).length > 0) parts.push(`Props: ${JSON.stringify(context.props)}`);
   if (context.styles && Object.keys(context.styles).length > 0) {
-    parts.push(
-      "Current computed styles of the element:",
-      ...Object.entries(context.styles).map(([k, v]) => `- ${k}: ${v}`),
-    );
+    parts.push("Current computed styles of the element:", ...Object.entries(context.styles).map(([k, v]) => `- ${k}: ${v}`));
   }
   if (context.surroundingSource) {
     const start = context.surroundingStartLine ?? 1;

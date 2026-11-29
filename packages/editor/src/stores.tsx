@@ -18,9 +18,36 @@ export interface EditorCommands {
   home?: () => void;
   /** The mark's menu: back to the classic editor (Settings › New editor off). */
   classic?: () => void;
-  /** The people island: Share. */
+  /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Send feedback, Quit. */
+  connections?: () => void;
+  settings?: () => void;
+  shortcuts?: () => void;
+  whatsNew?: () => void;
+  feedback?: () => void;
+  quit?: () => void;
+  /** The project popover (SH-9): switch to a recent project, open a folder. */
+  switchProject?: (id: string) => void;
+  openFolder?: () => void;
+  /** The app status popover (SH-10): start a stopped app, restart the dev server, open it in a terminal. */
+  startApp?: () => void;
+  restartApp?: () => void;
+  openTerminal?: () => void;
+  /** The session popover (SH-11). Reset asks first. */
+  catchUp?: () => void;
+  forkSession?: () => void;
+  renameSession?: () => void;
+  switchSession?: () => void;
+  resetToMain?: () => void;
+  /** Presence (SH-14): follow someone (PP-4). */
+  follow?: (id: string) => void;
+  /** Share (SH-16). */
+  invite?: (email: string) => void;
+  reviewLink?: () => void;
+  sessionRules?: () => void;
+  copyPreviewUrl?: () => void;
+  /** The people island: Share, when the host has its own surface for it (else the Share popover opens). */
   share?: () => void;
-  /** The people island: Hand off. */
+  /** The people island: Hand off (⌘⇧↵). The sheet is slice 7. */
   handOff?: () => void;
 }
 
@@ -52,6 +79,11 @@ export function useDoc<U>(selector: (s: DocState) => U): U {
 /** A slice of the view state. */
 export function useView<U>(selector: (s: ViewState) => U): U {
   return useStore(useEditorContext().view, selector);
+}
+
+/** The session store itself, to read it from handlers without subscribing. */
+export function useSessionApi(): SessionStore {
+  return useEditorContext().session;
 }
 
 /** The view store itself, to set it from handlers without subscribing. */

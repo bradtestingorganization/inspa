@@ -10,9 +10,12 @@
  *
  * Credit (#141): the step names the agent, read from the MCP client that called (`agentOfClient`), and the model
  * when the agent passes it; the Inspa server adds the person.
+ *
+ * In the master doc's set (#143): its input schema comes from `@inspa/protocol`.
  */
 import { readServerInfo } from "../../selection-api.js";
 import { TOKEN_HEADER } from "../../guard.js";
+import { protocolTool } from "../protocol-tool.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
 export const NOT_RUNNING =
@@ -45,31 +48,18 @@ interface CheckpointAnswer {
   session?: { id: string; name: string; cur: number; steps: Array<{ n: number; summary?: string }> };
 }
 
-export const tool: McpTool = {
+export const tool: McpTool = protocolTool({
   name: "record_step",
   description:
     "Record the UI code changes you just made as one named step in the designer's Inspa History (undo, compare and " +
     "hand off treat it like an Inspa edit). Call it after each coherent change, with a one-line `summary` " +
     "(e.g. \"Denser invoice table rows\"), the designer's request as `prompt`, and the element you changed as `src` " +
     "(file:line). Says so in plain text when Inspa isn't running (the changes stay on disk either way).",
-  inputSchema: {
-    type: "object",
-    properties: {
-      summary: { type: "string", description: "One line naming the change, e.g. \"Denser invoice table rows\"." },
-      prompt: { type: "string", description: "The request the change answers, e.g. the designer's words." },
-      src: { type: "string", description: "The element the change targeted, as file:line, e.g. src/InvoiceTable.tsx:42." },
-      model: { type: "string", description: "The model you are running on, e.g. claude-sonnet-4-5, credited on the step." },
-    },
-    required: ["summary"],
-    additionalProperties: false,
-  },
   async run(args, ctx) {
-    const a = args ?? {};
-    if (typeof a.summary !== "string" || !a.summary.trim()) return fail("`summary` is required: one line naming the change.");
+    const a = args;
+    if (!a.summary.trim()) return fail("`summary` is required: one line naming the change.");
     if (a.summary.includes("\n")) return fail("`summary` must be one line; put details in `prompt`.");
-    if (a.prompt !== undefined && typeof a.prompt !== "string") return fail("`prompt` must be a string.");
-    if (a.model !== undefined && typeof a.model !== "string") return fail("`model` must be a string.");
-    if (a.src !== undefined && (typeof a.src !== "string" || !/^[^\s:][^:]*:\d+(:\d+)?$/.test(a.src.trim()))) {
+    if (a.src !== undefined && !/^[^\s:][^:]*:\d+(:\d+)?$/.test(a.src.trim())) {
       return fail("`src` must be file:line, e.g. src/App.tsx:12.");
     }
     const agent = agentOfClient(ctx.client);
@@ -118,4 +108,4 @@ export const tool: McpTool = {
     }
     return fail(`Inspa couldn't record the step (${res.status}): ${answer.error ?? res.statusText}`);
   },
-};
+});

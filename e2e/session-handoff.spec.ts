@@ -32,7 +32,11 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-async function promptOn(page: Page, target: ReturnType<ReturnType<Page["frameLocator"]>["getByRole"]>, component: string, prompt: string) {
+/**
+ * Prompt on `target` and wait for its edit in the app. `held`: the run is held for approval (Visual only, #239: it
+ * changes behaviour) with the files left as they were; approve it through `/api/runs/approve` (#142) so it lands.
+ */
+async function promptOn(page: Page, target: ReturnType<ReturnType<Page["frameLocator"]>["getByRole"]>, component: string, prompt: string, opts: { held?: boolean } = {}) {
   const chip = page.getByTestId("selection-chip");
   await expect(async () => {
     await target.click();
@@ -41,6 +45,18 @@ async function promptOn(page: Page, target: ReturnType<ReturnType<Page["frameLoc
   await page.getByLabel("Describe the change").fill(prompt);
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.locator('.ip-status[role="status"]')).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  if (opts.held) {
+    const held = await page.evaluate(async () => ((await (await fetch("/api/runs/held")).json()) as { runs: Array<{ id: string; prompt: string; reasons: string[] }> }).runs);
+    expect(held).toEqual([expect.objectContaining({ prompt, reasons: ["behaviour"] })]);
+    const approved = await page.evaluate(async (id) => {
+      const res = await fetch("/api/runs/approve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+      return { status: res.status, body: (await res.json()) as { ok?: boolean } };
+    }, held[0]!.id);
+    expect(approved).toMatchObject({ status: 200, body: { ok: true } });
+    // The editor has no approve control yet, so it does not know a step landed: reload it to read the session again.
+    await page.reload();
+    await expectInApp(page, () => expect(target).toBeVisible({ timeout: 30_000 }));
+  }
   // The file is already edited (asserted on disk below); the preview picks it up via Vite HMR. Under
   // load on a shared CI machine that update was sometimes missed (#294: received null), so poll for
   // the attribute and, if it hasn't arrived, reload the app iframe so it renders the edited file.
@@ -66,7 +82,8 @@ test("2 prompts → Hand off → one branch with both edits; working tree unchan
 
   await promptOn(page, frame.getByRole("columnheader", { name: "Customer" }), "InvoiceTable", "Bolder header");
   // #239: `fake:sort` also adds a sort to the header's file, so this step is a behaviour change and the first is visual.
-  await promptOn(page, frame.getByRole("heading", { level: 1 }), "PageHeader", "Make the title pop fake:sort");
+  // Visual only is on by default, so it is held for approval first; approved, it lands as step 2.
+  await promptOn(page, frame.getByRole("heading", { level: 1 }), "PageHeader", "Make the title pop fake:sort", { held: true });
 
   const files = { table: readFileSync(join(app, tableRel), "utf8"), header: readFileSync(join(app, headerRel), "utf8") };
   expect(files.table).toContain('data-inspa-edit="a"');

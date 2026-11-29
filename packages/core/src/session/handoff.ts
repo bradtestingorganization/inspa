@@ -17,6 +17,7 @@
  */
 import path from "node:path";
 import {
+  behaviourChangeText,
   checkBranch,
   defaultRunner,
   deliver,
@@ -128,14 +129,9 @@ export interface SessionStep {
   behaviourChange?: CheckpointInput["behaviourChange"];
 }
 
-/** Longest reason line under a flagged step (#239). */
-const MAX_BEHAVIOUR_CHARS = 600;
-
 /** The "Behaviour change" line under a flagged step (#239), or undefined for a visual step. */
 export function behaviourChangeLine(step: Pick<SessionStep, "behaviourChange">): string | undefined {
-  const reasons = step.behaviourChange?.reasons.map((r) => oneLine(r)).filter(Boolean) ?? [];
-  if (!step.behaviourChange) return undefined;
-  return `**Behaviour change**: ${reasons.length ? safeText(clipText(reasons.join("; "), MAX_BEHAVIOUR_CHARS)) : "changes logic, not only how it looks"}`;
+  return step.behaviourChange ? behaviourChangeText(step.behaviourChange) : undefined;
 }
 
 /** How the hand-off PR names an adapter (#141). Another agent (an outside MCP client) keeps its own name. */

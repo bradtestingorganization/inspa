@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSourceLabel, parseSourceLocation } from "./index.js";
+import { formatSourceLabel, parseSourceLocation } from "./source.js";
 
 describe("formatSourceLabel", () => {
   it("formats component, file and line", () => {
