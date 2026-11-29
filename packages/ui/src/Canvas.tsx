@@ -1189,6 +1189,9 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !isTyping(e.target) && !(e.target as HTMLElement | null)?.closest?.("[role=dialog]");
       if (!slash && (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k")) return;
       if (document.querySelector("[data-testid=present]") || hostedRef.current) return;
+      // E12 SF-1, one sheet at a time: over another modal sheet (the crit deck, compare), ⌘K does nothing, so the
+      // next Esc closes that sheet and not a palette above it. The palette itself still closes on ⌘K.
+      if (otherModalOpen()) return;
       e.preventDefault();
       setPalette((p) => !p);
     };
@@ -1656,7 +1659,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     } else if (sel && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
       e.preventDefault();
       duplicate(sel.id);
-    } else if (sel && e.key === "Enter") {
+    } else if (sel && e.key === "Enter" && !isControl(e.target, e.currentTarget)) {
       e.preventDefault();
       onOpen(sel);
     } else if (selIds.length > 1 && (e.key === "Delete" || e.key === "Backspace")) {
@@ -2847,4 +2850,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+}
+
+/**
+ * A button, link or menu item inside the canvas (a screen's ⋯ › Crit deck, the Focus float) has the key: Enter
+ * activates it, it does not also open the selected screen (which would cancel the button's own click).
+ */
+function isControl(t: EventTarget | null, canvas: EventTarget | null): boolean {
+  const el = t instanceof Element ? t : null;
+  if (!el || el === canvas) return false;
+  return !!el.closest("button, a[href], summary, [role=button], [role=menuitem], [role=option], [role=checkbox], [role=tab]");
+}
+
+/** A modal sheet other than the command palette is open (E12 SF-1: one at a time, Esc closes the top one). */
+function otherModalOpen(): boolean {
+  return Array.from(document.querySelectorAll('[aria-modal="true"]')).some((el) => el.getAttribute("data-testid") !== "command-palette");
 }
