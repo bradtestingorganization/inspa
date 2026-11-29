@@ -129,6 +129,18 @@ describe("fixtures routes (#242)", () => {
     expect((await send(apiUrl, "/api/fixtures?name=Bad Name")).status).toBe(400);
   });
 
+  it("uses the file this run opened (--fixtures-name) when a command names none", async () => {
+    upstream = http.createServer((_req, res) => res.end("{}"));
+    const target = await listen(upstream);
+    proxy = await startProxy({ target, root, fixtures: { file: fixturesFilePath(root, "staging"), mode: "off" }, onRequestError: () => {} });
+    const handle = createFixturesApi({ root, control: () => proxy?.fixtures ?? null });
+    api = http.createServer((req, res) => void handle(req, res));
+    const apiUrl = await listen(api);
+    expect((await send(apiUrl, "/api/fixtures/record/start", {})).json).toEqual({ mode: "record", name: "staging", count: 0 });
+    expect((await send(apiUrl, "/api/fixtures")).json).toEqual({ name: "staging", fixtures: [] });
+    expect((await send(apiUrl, "/api/fixtures/record/start", { name: "default" })).json.reason).toBe("other-file");
+  });
+
   it("answers 409 no-proxy to writes when the app is opened directly", async () => {
     const { apiUrl } = await setUp(false);
     const res = await send(apiUrl, "/api/fixtures/record/start", {});

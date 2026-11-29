@@ -93,9 +93,13 @@ export function createFixturesApi(options: FixturesApiOptions) {
         return refuse(res, bodyErrorStatus(e), "invalid-request", (e as Error).message);
       }
     }
+    const control = options.control();
+    // No name given: the file this run opened (`--fixtures-name`), not the schema's `default`.
+    if (control && (command === listFixturesCommand || command === startFixturesRecordCommand) && input && typeof input === "object" && !("name" in input)) {
+      input = { ...input, name: nameOf(control) };
+    }
     const parsed = command.request.safeParse(input ?? {});
     if (!parsed.success) return refuse(res, 400, "invalid-request", `${command.name}: ${describeIssues(parsed.error)}`);
-    const control = options.control();
 
     if (command === listFixturesCommand) {
       const { name } = parsed.data as { name: string };
