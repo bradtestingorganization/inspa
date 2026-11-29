@@ -122,11 +122,15 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
     change: (v, s) => ({ prop, value: cssOf(v), from: s[read] ?? "", preview: previewOf(v) }),
   });
 
-  // IN-3 in a CSS project: the media query, and the themes unless it's light alone (the element's own rule).
-  const cssFields = {
-    ...(scope.css.media ? { media: scope.css.media } : {}),
-    ...(scope.css.themes.length === 1 && scope.css.themes[0] === "light" ? {} : { themes: scope.css.themes }),
-  };
+  // IN-3 in a CSS project: the media query, and the themes unless it's light alone (the element's own rule). Only when
+  // the chip reads the project as CSS: an unknown Styling fact reads as Tailwind here, and its chip's default size must
+  // not turn into a media query on the host's CSS write.
+  const cssFields = scope.tailwind
+    ? {}
+    : {
+        ...(scope.css.media ? { media: scope.css.media } : {}),
+        ...(scope.css.themes.length === 1 && scope.css.themes[0] === "light" ? {} : { themes: scope.css.themes }),
+      };
   const write = async (spec: FieldSpec, v: FieldValue) => {
     if (!commands.writeStyle) return false;
     const bySrc = new Map<string, { change: DesignChange }>();
