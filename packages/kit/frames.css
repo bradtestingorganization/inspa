@@ -1,0 +1,108 @@
+/*
+ * inspa frames (#313): a screen's header with its per-frame state switcher, the other states stacked behind it, and
+ * the flow arrows that join frames, from the master doc's project/editor.css (Canvas screens › E00 Editor overhaul;
+ * C03 Canvas draws them). "Each screen is a live frame with a header: name, route, and the state switcher. Its other
+ * states stack behind it. Flow arrows join frames; there are no screen groups."
+ *
+ *   .e-fh           a frame's header, 24 px above the frame's top-left corner: <b> the screen's name, .m its route
+ *                   (mono), then .e-states when the frame has more than one state
+ *   .e-states       the state switcher: a short row of state buttons; .on, [aria-pressed="true"] (Base UI Toggle sets
+ *                   it) or [aria-checked="true"] the state the frame shows
+ *   .e-behind       one of the frame's other states, stacked behind it. Give it the frame's own box (left, top, width,
+ *                   height) and its depth in --e-i (1, 2 ...): it sits --e-i x 6 px right of and below the frame. Put it
+ *                   before the frame in the DOM so the frame covers it.
+ *   .e-flow         a flow arrow from one frame to the next: left and top where it starts, width its length; it points
+ *                   right; .e-flow--down points down (the same box, turned about its start)
+ *
+ * Markup for the switcher, e.g. with Base UI's ToggleGroup:
+ *   <span class="e-fh"><b>Invoices</b><span class="m">/invoices</span>
+ *     <span class="e-states" role="group" aria-label="Invoices state">
+ *       <button type="button" aria-pressed="true">Data</button><button type="button" aria-pressed="false">Empty</button>
+ *     </span></span>
+ * A static drawing can use <span>s with .on, as the master doc does.
+ *
+ * States: hover and press change the fill in the same frame (never animated); keyboard focus is the master doc's field
+ * ring (i-field--focus: a 1 px paper band, then 2 px of --sel). Switching state is instant here: the frame's content
+ * crossfade is the canvas kit's (.k-frame-ready). Nothing in this file moves, so there is no reduced-motion variant.
+ *
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
+ * Stacked states are app frames, so they keep --white in both themes (the user's app is never recoloured); the
+ * switcher is inspa chrome over the canvas, so its capsule is paper at 70% (the master doc's white at 70% in light).
+ * The arrow's stroke is a canvas stroke: set --k-zoom to the camera's scale, as for the canvas kit, to keep it 1.5 px
+ * on screen at any zoom.
+ */
+
+/* The frame header */
+.e-fh {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  white-space: nowrap;
+}
+.e-fh b { color: var(--ink); font-weight: var(--fw-semibold); }
+.e-fh .m { font-family: var(--mono); font-size: var(--fs-label); color: var(--muted); }
+
+/* The state switcher */
+.e-states {
+  display: inline-flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.e-states > * {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: var(--fw-regular) 10.5px / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+.e-states > :hover { background: var(--fill-hover); color: var(--ink); }
+.e-states > :active { background: var(--fill-on); color: var(--ink); }
+.e-states > :is(.on, [aria-pressed="true"], [aria-checked="true"]),
+.e-states > :is(.on, [aria-pressed="true"], [aria-checked="true"]):is(:hover, :active) { background: var(--ink); color: var(--on-ink); }
+.e-states > :focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+.e-states > :is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+
+/* Stacked states: the frame's other states, offset behind it */
+.e-behind {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  background: var(--white);
+  box-shadow: var(--sh-1);
+  translate: calc(var(--e-i, 1) * 6px) calc(var(--e-i, 1) * 6px);
+}
+
+/* Flow arrows */
+.e-flow {
+  --e-px: calc(1px / var(--k-zoom, 1));
+  position: absolute;
+  box-sizing: content-box;
+  height: 0;
+  border-top: calc(1.5 * var(--e-px)) solid var(--muted);
+  pointer-events: none;
+}
+.e-flow::after {
+  content: "";
+  position: absolute;
+  right: calc(-1 * var(--e-px));
+  top: calc(-4.5 * var(--e-px));
+  border: calc(4 * var(--e-px)) solid transparent;
+  border-left: calc(6 * var(--e-px)) solid var(--muted);
+  border-right: 0;
+}
+.e-flow--down { transform: rotate(90deg); transform-origin: 0 0; }

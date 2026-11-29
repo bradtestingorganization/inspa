@@ -13,6 +13,7 @@
     "./bar.css": "./bar.css",
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
+    "./frames.css": "./frames.css",
     "./canvas.css": "./canvas.css",
     "./islands.css": "./islands.css",
     "./motion": {
@@ -24,6 +25,7 @@
     "bar.css",
     "tokens.css",
     "fonts.css",
+    "frames.css",
     "canvas.css",
     "islands.css",
     "motion.js",
