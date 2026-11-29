@@ -65,6 +65,8 @@ export type PagesSupport =
        * one creates that branch, which the admin then selects (the picker lists only branches that exist).
        */
       canPublish?: boolean;
+      /** For `pages-off`: the site's address once Pages is on, so a snapshot published now already has its link. */
+      siteUrl?: string;
       fallbacks: readonly PagesFallback[];
     };
 
@@ -76,7 +78,7 @@ const OFFER = "Share a Live link (while inspa is open) or a Private link (inspa 
  */
 export function enablePagesSteps(ref: GitHubRepoRef): string[] {
   return [
-    `Publish a snapshot from inspa's Share once. It creates "${PAGES_BRANCH}", the branch GitHub serves snapshots from.`,
+    `Publish a snapshot from inspa's Share once. It creates "${PAGES_BRANCH}", which GitHub serves snapshots from.`,
     `Open https://github.com/${ref.owner}/${ref.repo}/settings/pages (you need admin access to the repo).`,
     'Under "Build and deployment", set Source to "Deploy from a branch".',
     `Set Branch to "${PAGES_BRANCH}" and the folder to "/ (root)", then Save. Snapshots already published go live at their links within a few minutes.`,
@@ -124,6 +126,7 @@ export function classifyPagesSupport(info: PagesRepoInfo): PagesSupport {
       message: `GitHub Pages isn't turned on for ${name}. You can publish a snapshot now; it goes live once a repo admin turns Pages on for "${PAGES_BRANCH}".${paid} Until then, share a Live link (while inspa is open) or a Private link (inspa Cloud).`,
       steps: enablePagesSteps(info),
       canPublish: true,
+      siteUrl: pagesSiteUrl(info),
       fallbacks: PAGES_FALLBACKS,
     };
   }

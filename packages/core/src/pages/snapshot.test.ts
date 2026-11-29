@@ -179,6 +179,7 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
     );
     // The first step (publish once) is done; the admin's three are left.
     expect(r.pagesSetup?.steps).toHaveLength(3);
+    expect(r.pagesSetup?.url).toBe(`https://acme.github.io/ledgerly/s/${r.id}/`);
     expect(r.pagesSetup?.steps[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
     expect(git(remote, "ls-tree", "-r", "--name-only", "inspa-pages")).toContain(`s/${r.id}/app/assets/index.js`);
   });

@@ -182,6 +182,7 @@ describe("POST /api/share/snapshot", () => {
     body = shareSnapshotPublishCommand.response.parse(await res.json());
     if (!body.ok) throw new Error(`expected a publish: ${body.message}`);
     expect(body).toMatchObject({ ok: true, url: null, branch: "inspa-pages" });
+    expect(body.pagesSetup?.url).toBe(`https://acme.github.io/ledgerly/s/${body.id}/`);
     expect(body.pagesSetup?.message).toMatch(/link works once a repo admin turns it on for "inspa-pages"/);
     expect(body.pagesSetup?.steps[0]).toContain("https://github.com/acme/ledgerly/settings/pages");
     expect(body.pagesSetup?.steps.at(-1)).toContain('Set Branch to "inspa-pages"');

@@ -231,8 +231,8 @@ export type PublishSnapshotResult =
       files: number;
       bytes: number;
       ms: number;
-      /** Pages is off: the snapshot is on `inspa-pages` and goes live once a repo admin follows `steps`. */
-      pagesSetup?: { message: string; steps: string[] };
+      /** Pages is off: the snapshot is on `inspa-pages` and goes live at `url` once a repo admin follows `steps`. */
+      pagesSetup?: { message: string; steps: string[]; url: string | null };
     } & PushSnapshotResult)
   | { ok: false; reason: "public-unacknowledged"; message: string }
   | { ok: false; reason: "unsupported"; support: Exclude<PagesSupport, { ok: true }>; message: string }
@@ -284,6 +284,7 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
         ? {
             message: `Published to "${PAGES_BRANCH}". GitHub Pages isn't on yet, so the link works once a repo admin turns it on for "${PAGES_BRANCH}".`,
             steps: (opts.support.steps ?? []).slice(1),
+            url: opts.support.siteUrl ? snapshotUrl(opts.support.siteUrl, id) : null,
           }
         : undefined;
     return { ok: true, id, url, files: files.length, bytes, ms: Date.now() - started, ...pushed, ...(pagesSetup ? { pagesSetup } : {}) };

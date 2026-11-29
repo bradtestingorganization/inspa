@@ -47,7 +47,7 @@ describe("classifyPagesSupport", () => {
 
   it("Pages not turned on: says how, publishing first (the branch picker lists only branches that exist)", () => {
     const s = classifyPagesSupport(repo({ pages: null }));
-    expect(s).toMatchObject({ ok: false, reason: "pages-off", canPublish: true, fallbacks: ["live", "private"] });
+    expect(s).toMatchObject({ ok: false, reason: "pages-off", canPublish: true, siteUrl: "https://acme.github.io/ledgerly/", fallbacks: ["live", "private"] });
     if (!s.ok) {
       expect(s.message).toMatch(/isn't turned on for Acme\/ledgerly\. You can publish a snapshot now/);
       expect(s.steps).toHaveLength(4);
