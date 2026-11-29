@@ -20,19 +20,7 @@ import { join } from "node:path";
 import { createElement as h, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, type Frame, type Page } from "@playwright/test";
-import {
-  WFButton,
-  WFCard,
-  WFCheckbox,
-  WFImage,
-  WFInput,
-  WFNav,
-  WFTable,
-  WFTabs,
-  WFText,
-  WIREFRAME_COMPONENTS,
-  WireframeRoot,
-} from "@inspa/kit/wireframe";
+import { WFButton, WFCard, WFCheckbox, WFImage, WFInput, WFNav, WFTable, WFTabs, WFText, WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
 import { APP_FRAME, expectInApp, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const kit = join(product, "packages", "kit");
@@ -53,7 +41,14 @@ const screen = (dark = false): ReactElement =>
       h(
         "main",
         { style: { flex: 1, display: "flex", flexDirection: "column", gap: 16, padding: 24 } },
-        h("div", { style: { display: "flex", alignItems: "center", gap: 8 } }, h(WFText, { label: "Invoices", lines: 1, size: 320 }), h("span", { style: { flex: 1 } }), h(WFButton, { variant: "secondary", label: "Export" }), h(WFButton, { label: "New invoice" })),
+        h(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: 8 } },
+          h(WFText, { label: "Invoices", lines: 1, size: 320 }),
+          h("span", { style: { flex: 1 } }),
+          h(WFButton, { variant: "secondary", label: "Export" }),
+          h(WFButton, { label: "New invoice" }),
+        ),
         h(WFTabs, { items: 3, current: 0, label: "All" }),
         h(WFTable, { rows: 4, columns: 5, label: "Customer" }),
         h(
@@ -61,7 +56,13 @@ const screen = (dark = false): ReactElement =>
           { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 } },
           h(WFCard, { size: "100%" }, h(WFImage, { ratio: "16 / 9" }), h(WFText, { lines: 2 })),
           h(WFCard, { size: "100%" }, h(WFImage, { ratio: "16 / 9" }), h(WFText, { lines: 2 })),
-          h(WFCard, { size: "100%" }, h(WFInput, { label: "Email" }), h(WFInput, { kind: "select", label: "Plan" }), h(WFCheckbox, { checked: true, label: "Send a copy" })),
+          h(
+            WFCard,
+            { size: "100%" },
+            h(WFInput, { label: "Email" }),
+            h(WFInput, { kind: "select", label: "Plan" }),
+            h(WFCheckbox, { checked: true, label: "Send a copy" }),
+          ),
         ),
       ),
     ),
@@ -77,12 +78,17 @@ const sheet = (): ReactElement =>
         "section",
         { key: c.id, "data-wf": c.id, style: { display: "flex", flexDirection: "column", gap: 8, minWidth: 0 } },
         h("span", { className: "wf-label" }, c.id),
-        h("div", { style: { display: "flex", gap: 8, alignItems: "flex-start", overflow: "hidden" } }, h(c.component, { size: { width: Math.min(c.size.width, 330) }, label: c.id === "WF-Image" || c.id === "WF-Avatar" ? undefined : "Label" })),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, alignItems: "flex-start", overflow: "hidden" } },
+          h(c.component, { size: { width: Math.min(c.size.width, 330) }, label: c.id === "WF-Image" || c.id === "WF-Avatar" ? undefined : "Label" }),
+        ),
       ),
     ),
   );
 
-const doc = (body: string, css = WF_CSS) => `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}${css}</style></head><body>${body}</body></html>`;
+const doc = (body: string, css = WF_CSS) =>
+  `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}${css}</style></head><body>${body}</body></html>`;
 
 /** A host page with one draft frame (an iframe) holding `el`; resolves to the frame. */
 async function frameWith(page: Page, el: ReactElement, host = ""): Promise<Frame> {
@@ -147,7 +153,11 @@ test("a draft made only of the wireframe kit renders in a frame, grey, with 32 p
     for (const hgt of boxes) expect(hgt, sel).toBe(32);
   }
   // Images keep their aspect ratio, at two widths.
-  const ratio = () => f.locator(".wf-image").first().evaluate((el) => el.getBoundingClientRect().width / el.getBoundingClientRect().height);
+  const ratio = () =>
+    f
+      .locator(".wf-image")
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().width / el.getBoundingClientRect().height);
   expect(await ratio()).toBeCloseTo(16 / 9, 2);
   await page.locator("#draft").evaluate((el) => ((el as HTMLIFrameElement).width = "800"));
   await frame.evaluate(() => ((document.querySelector(".wf-root") as HTMLElement).style.width = "780px"));
@@ -175,7 +185,11 @@ test("every component in a sheet, and the screen on the dark ground", async ({ p
 
 test("the editor's themes never reach it: light OS, dark OS and .e-dark draw the same frame", async ({ page }) => {
   const shots: Buffer[] = [];
-  for (const [scheme, host] of [["light", ""], ["dark", ""], ["light", ' class="e-dark"']] as const) {
+  for (const [scheme, host] of [
+    ["light", ""],
+    ["dark", ""],
+    ["light", ' class="e-dark"'],
+  ] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await frameWith(page, screen(), host);
     shots.push(await page.frameLocator("#draft").locator(".wf-root").screenshot());

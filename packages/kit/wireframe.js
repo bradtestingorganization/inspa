@@ -84,7 +84,13 @@ const navItems = (items, current, widths) =>
 /** WF-Nav: a top bar (default) or a side nav (`side`), with `items` items (default 4) and item `current` marked. */
 export function WFNav(props) {
   const { side = false, items = 4, current = 0, ...rest } = props;
-  if (side) return h("nav", root(rest, "wf-sidenav"), rest.label ? h("span", { className: "wf-label" }, rest.label) : null, ...navItems(items, current, [96, 72, 112, 84]));
+  if (side)
+    return h(
+      "nav",
+      root(rest, "wf-sidenav"),
+      rest.label ? h("span", { className: "wf-label" }, rest.label) : null,
+      ...navItems(items, current, [96, 72, 112, 84]),
+    );
   return h(
     "nav",
     root(rest, "wf-topbar"),
@@ -102,7 +108,11 @@ export function WFTabs(props) {
     "div",
     { role: "tablist", ...root(rest, "wf-tabs") },
     ...Array.from({ length: items }, (_, i) =>
-      h("span", { key: i, role: "tab", "aria-selected": i === current, className: "wf-tab", "aria-current": i === current ? "true" : undefined }, i === current ? labelOr(rest.label, 56) : bar([56, 48, 64][i % 3])),
+      h(
+        "span",
+        { key: i, role: "tab", "aria-selected": i === current, className: "wf-tab", "aria-current": i === current ? "true" : undefined },
+        i === current ? labelOr(rest.label, 56) : bar([56, 48, 64][i % 3]),
+      ),
     ),
   );
 }
@@ -116,7 +126,11 @@ export function WFTable(props) {
       "div",
       { key, role: "row", className: cx("wf-row", head && "wf-head") },
       ...Array.from({ length: cols }, (_, c) =>
-        h("span", { key: c, role: head ? "columnheader" : "cell" }, !head && c === cols - 1 ? h("span", { className: "wf-pill" }) : head && c === 0 ? labelOr(rest.label) : bar()),
+        h(
+          "span",
+          { key: c, role: head ? "columnheader" : "cell" },
+          !head && c === cols - 1 ? h("span", { className: "wf-pill" }) : head && c === 0 ? labelOr(rest.label) : bar(),
+        ),
       ),
     );
   return h(
@@ -149,15 +163,92 @@ export function WFAvatar(props) {
  * `size` is the component's default size in px (a height of null follows its content).
  */
 export const WIREFRAME_COMPONENTS = Object.freeze([
-  { id: "WF-Box", name: "WFBox", component: WFBox, description: "A grey block, with an optional label.", example: '<WFBox size={{ width: 240, height: 120 }} label="Chart" />', size: { width: 240, height: 120 } },
-  { id: "WF-Text", name: "WFText", component: WFText, description: "A heading bar and text lines; the last line stops short.", example: "<WFText lines={3} size={320} />", size: { width: 320, height: null } },
-  { id: "WF-Button", name: "WFButton", component: WFButton, description: "A 32 px button, primary (dark grey) or secondary (outlined).", example: '<WFButton label="Save" /> <WFButton variant="secondary" label="Cancel" />', size: { width: 96, height: 32 } },
-  { id: "WF-Input", name: "WFInput", component: WFInput, description: "A field: a label line over a 32 px input with a placeholder bar; kind=\"select\" adds a chevron.", example: '<WFInput label="Email" size={280} />', size: { width: 280, height: 56 } },
-  { id: "WF-Checkbox", name: "WFCheckbox", component: WFCheckbox, description: "A checkbox and its label.", example: '<WFCheckbox checked label="Remember me" />', size: { width: 160, height: 16 } },
-  { id: "WF-Nav", name: "WFNav", component: WFNav, description: "A top bar, or a side nav with side; one item is current.", example: "<WFNav items={4} current={1} />  <WFNav side items={5} />", size: { width: 1280, height: 48 } },
-  { id: "WF-Tabs", name: "WFTabs", component: WFTabs, description: "A row of tabs; the current one is underlined.", example: "<WFTabs items={3} current={0} />", size: { width: 320, height: 34 } },
-  { id: "WF-Table", name: "WFTable", component: WFTable, description: "A header row and rows of bars, with a status pill column.", example: "<WFTable rows={6} columns={5} />", size: { width: 720, height: 280 } },
-  { id: "WF-Image", name: "WFImage", component: WFImage, description: "An image as a crossed box that keeps its aspect ratio.", example: '<WFImage ratio="16 / 9" size={320} />', size: { width: 320, height: 240 } },
-  { id: "WF-Card", name: "WFCard", component: WFCard, description: "A hairline box around a heading and text lines, or its children.", example: '<WFCard size={280}><WFImage /><WFText lines={2} /></WFCard>', size: { width: 280, height: null } },
-  { id: "WF-Avatar", name: "WFAvatar", component: WFAvatar, description: "A grey circle for a person.", example: "<WFAvatar />", size: { width: 32, height: 32 } },
+  {
+    id: "WF-Box",
+    name: "WFBox",
+    component: WFBox,
+    description: "A grey block, with an optional label.",
+    example: '<WFBox size={{ width: 240, height: 120 }} label="Chart" />',
+    size: { width: 240, height: 120 },
+  },
+  {
+    id: "WF-Text",
+    name: "WFText",
+    component: WFText,
+    description: "A heading bar and text lines; the last line stops short.",
+    example: "<WFText lines={3} size={320} />",
+    size: { width: 320, height: null },
+  },
+  {
+    id: "WF-Button",
+    name: "WFButton",
+    component: WFButton,
+    description: "A 32 px button, primary (dark grey) or secondary (outlined).",
+    example: '<WFButton label="Save" /> <WFButton variant="secondary" label="Cancel" />',
+    size: { width: 96, height: 32 },
+  },
+  {
+    id: "WF-Input",
+    name: "WFInput",
+    component: WFInput,
+    description: 'A field: a label line over a 32 px input with a placeholder bar; kind="select" adds a chevron.',
+    example: '<WFInput label="Email" size={280} />',
+    size: { width: 280, height: 56 },
+  },
+  {
+    id: "WF-Checkbox",
+    name: "WFCheckbox",
+    component: WFCheckbox,
+    description: "A checkbox and its label.",
+    example: '<WFCheckbox checked label="Remember me" />',
+    size: { width: 160, height: 16 },
+  },
+  {
+    id: "WF-Nav",
+    name: "WFNav",
+    component: WFNav,
+    description: "A top bar, or a side nav with side; one item is current.",
+    example: "<WFNav items={4} current={1} />  <WFNav side items={5} />",
+    size: { width: 1280, height: 48 },
+  },
+  {
+    id: "WF-Tabs",
+    name: "WFTabs",
+    component: WFTabs,
+    description: "A row of tabs; the current one is underlined.",
+    example: "<WFTabs items={3} current={0} />",
+    size: { width: 320, height: 34 },
+  },
+  {
+    id: "WF-Table",
+    name: "WFTable",
+    component: WFTable,
+    description: "A header row and rows of bars, with a status pill column.",
+    example: "<WFTable rows={6} columns={5} />",
+    size: { width: 720, height: 280 },
+  },
+  {
+    id: "WF-Image",
+    name: "WFImage",
+    component: WFImage,
+    description: "An image as a crossed box that keeps its aspect ratio.",
+    example: '<WFImage ratio="16 / 9" size={320} />',
+    size: { width: 320, height: 240 },
+  },
+  {
+    id: "WF-Card",
+    name: "WFCard",
+    component: WFCard,
+    description: "A hairline box around a heading and text lines, or its children.",
+    example: "<WFCard size={280}><WFImage /><WFText lines={2} /></WFCard>",
+    size: { width: 280, height: null },
+  },
+  {
+    id: "WF-Avatar",
+    name: "WFAvatar",
+    component: WFAvatar,
+    description: "A grey circle for a person.",
+    example: "<WFAvatar />",
+    size: { width: 32, height: 32 },
+  },
 ]);

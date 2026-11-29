@@ -149,14 +149,21 @@ describe("@inspa/kit wireframe (#569)", () => {
     expect(render(createElement(WFImage, {})).getAttribute("role")).toBe("img");
     // The same diagonals, fill and ring as Lo-fi (fidelity.css), minus its !important.
     const lofi = rules(read("fidelity.css")).get(':root[data-inspa-fidelity="lo-fi"] body :is(img, video):not([data-inspa-overlay] *)')!;
-    const norm = (s: string | undefined) => s?.replace(/\s*!important$/, "").replace(/\s+/g, " ").trim();
+    const norm = (s: string | undefined) =>
+      s
+        ?.replace(/\s*!important$/, "")
+        .replace(/\s+/g, " ")
+        .trim();
     expect(norm(decl(img, "background"))).toBe(norm(decl(lofi, "background")));
     expect(norm(decl(img, "box-shadow"))).toBe(norm(decl(lofi, "box-shadow")));
   });
 
   it("labels read at 4.5:1 or more on the light (white) and the dark ground, on the fill and on the primary button", () => {
     expect(grey(LIGHT, "--wf-ground")).toEqual([255, 255, 255, 1]);
-    for (const [name, body] of [["light", LIGHT], ["dark", DARK]] as const) {
+    for (const [name, body] of [
+      ["light", LIGHT],
+      ["dark", DARK],
+    ] as const) {
       const ink = grey(body, "--wf-ink");
       const ground = grey(body, "--wf-ground");
       const fill = grey(body, "--wf-fill");
