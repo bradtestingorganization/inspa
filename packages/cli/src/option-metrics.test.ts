@@ -12,14 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import * as core from "@inspa/core";
 import type { DevServerStarter } from "@inspa/core";
-import {
-  createOptionsCommand,
-  DaemonEventSchema,
-  listOptionsCommand,
-  OptionMetricsSchema,
-  type EventFrame,
-  type OptionsMeasuredEvent,
-} from "@inspa/protocol";
+import { createOptionsCommand, DaemonEventSchema, listOptionsCommand, OptionMetricsSchema, type EventFrame, type OptionsMeasuredEvent } from "@inspa/protocol";
 import { createVariantsApi, type VariantsApi } from "./api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
 
@@ -167,4 +160,3 @@ it("the event socket: options.measured carries every option's metrics after ×3 
   // Every frame went through the bus's schema check (publish throws on a refused event).
   expect(frames.every((f) => DaemonEventSchema.safeParse(f.event).success)).toBe(true);
 });
-
