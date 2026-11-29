@@ -189,9 +189,7 @@ export function spawnDevServer(opts: SpawnOptions): Promise<DevServer> {
     child.stdout!.on("data", onData);
     child.stderr!.on("data", onData);
     child.once("error", (e) => finish(new Error(`Could not start \`npm run ${script}\`: ${e.message}`)));
-    child.once("exit", (code) =>
-      finish(new Error(`\`npm run ${script}\` exited (code ${code}) before printing a "Local:" URL.\n${output.trim()}`)),
-    );
+    child.once("exit", (code) => finish(new Error(`\`npm run ${script}\` exited (code ${code}) before printing a "Local:" URL.\n${output.trim()}`)));
     const timer = setTimeout(
       () => finish(new Error(`Timed out after ${timeoutMs / 1000}s waiting for \`npm run ${script}\` to print a "Local:" URL.`)),
       timeoutMs,

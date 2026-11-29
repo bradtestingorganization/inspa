@@ -53,7 +53,10 @@ test.beforeAll(() => {
   );
   writeFileSync(join(app, "index.html"), `<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`);
   mkdirSync(join(app, "src"));
-  writeFileSync(join(app, "src", "main.tsx"), `import { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")!).render(<p>app</p>);\n`);
+  writeFileSync(
+    join(app, "src", "main.tsx"),
+    `import { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")!).render(<p>app</p>);\n`,
+  );
   mkdirSync(join(app, "inspa", "drafts", "signup"), { recursive: true });
   writeFileSync(
     join(app, "inspa", "drafts", "signup", "A.tsx"),
@@ -125,7 +128,12 @@ test("a dev server the user started themselves gets the plugin's sentence naming
   const port = await getFreePort();
   const env: NodeJS.ProcessEnv = { ...process.env, FORCE_COLOR: "0" };
   delete env.INSPA_KIT_DIR;
-  const child: ChildProcess = spawn(process.execPath, ["dev.mjs", "--port", String(port)], { cwd: app, env, stdio: "ignore", detached: process.platform !== "win32" });
+  const child: ChildProcess = spawn(process.execPath, ["dev.mjs", "--port", String(port)], {
+    cwd: app,
+    env,
+    stdio: "ignore",
+    detached: process.platform !== "win32",
+  });
   try {
     const base = `http://127.0.0.1:${port}`;
     await waitForHttp(`${base}/`, 30_000);

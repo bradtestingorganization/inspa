@@ -111,7 +111,9 @@ export function classifyCrash(lines: string[], ctx: { port?: number; pm?: Packag
   }
 
   const mod = text.match(/Cannot find (?:module|package) '([^']+)'/);
-  const bin = text.match(/(?:sh: (?:\d+: )?|command not found: )([\w@/.-]+)(?:: (?:command )?not found)?|'([^']+)' is not recognized as an internal or external command/);
+  const bin = text.match(
+    /(?:sh: (?:\d+: )?|command not found: )([\w@/.-]+)(?:: (?:command )?not found)?|'([^']+)' is not recognized as an internal or external command/,
+  );
   const isLocalFile = (spec: string) => /^(?:\.|\/|[A-Za-z]:|file:)/.test(spec);
   if (mod?.[1] && !isLocalFile(mod[1])) {
     return { kind: "install-needed", reason: `The package "${mod[1]}" is missing, so the project's packages need to be installed (${pm} install).` };
@@ -340,9 +342,11 @@ export function createDevServerManager(options: DevServerManagerOptions): DevSer
     if (status.state === "running") return Promise.resolve(status);
     const g = ++gen;
     setStatus({ state: "starting" });
-    const p: Promise<DevServerStatus> = (stopping ?? Promise.resolve()).then(() => doStart(g)).finally(() => {
-      if (starting === p) starting = undefined;
-    });
+    const p: Promise<DevServerStatus> = (stopping ?? Promise.resolve())
+      .then(() => doStart(g))
+      .finally(() => {
+        if (starting === p) starting = undefined;
+      });
     starting = p;
     return p;
   };

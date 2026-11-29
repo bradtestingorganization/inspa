@@ -106,7 +106,11 @@ async function waitFor(check: () => boolean, what: string, ms = 10_000): Promise
   }
 }
 
-const pidsOf = (m: DevServerManager) => m.logs().flatMap((l) => l.match(/^pid (\d+)$/)?.[1] ?? []).map(Number);
+const pidsOf = (m: DevServerManager) =>
+  m
+    .logs()
+    .flatMap((l) => l.match(/^pid (\d+)$/)?.[1] ?? [])
+    .map(Number);
 const text = async (url: string) => (await fetch(url)).text();
 
 function canListen(port: number): Promise<boolean> {
@@ -176,7 +180,11 @@ describe("createDevServerManager", () => {
       if (saved === undefined) delete process.env.INSPA_KIT_DIR;
       else process.env.INSPA_KIT_DIR = saved;
     });
-    const kitOf = (m: DevServerManager) => m.logs().find((l) => l.startsWith("kit "))?.slice(4);
+    const kitOf = (m: DevServerManager) =>
+      m
+        .logs()
+        .find((l) => l.startsWith("kit "))
+        ?.slice(4);
 
     it("gives the dev server INSPA_KIT_DIR, a folder with inspa's wireframe.js and wireframe.css", async () => {
       delete process.env.INSPA_KIT_DIR;
@@ -407,7 +415,7 @@ describe("classifyCrash", () => {
   });
 
   it("syntax error with file:line", () => {
-    expect(reason("✘ [ERROR] Unexpected \"}\"\n\n    src/App.tsx:14:2:\n      14 │   }\n")).toEqual({
+    expect(reason('✘ [ERROR] Unexpected "}"\n\n    src/App.tsx:14:2:\n      14 │   }\n')).toEqual({
       kind: "syntax-error",
       reason: "There is a syntax error in src/App.tsx on line 14.",
     });
