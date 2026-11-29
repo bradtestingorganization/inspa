@@ -220,20 +220,24 @@
 /* Hover and press, whichever of menu.css and this file loads last (QA on #426): menu.css's row hover and press are
    (0,3,0), the same as the two rules above, so these two are (0,4,0). Press comes last: a pressed row is fill-on. */
 .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-hover); }
-/* QA on #426: a selected (blue) row stays blue under the pointer; (0,3,0) and (0,4,0), after the hover rules. */
+/* QA on #426: a selected (blue) row stays blue at rest, hovered and pressed: (0,3,0) after the highlight here, and
+   (0,4,0) after press below. Each dark scope repeats it after its own highlight rules, which outrank these. */
 .v-sugg .v-li.v-li--sel { background: var(--sel-soft); }
-.v-sugg .v-li.v-li--sel:hover { background: var(--sel-soft); }
 .v-sugg .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background: var(--fill-on); }
+.v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
 /* Dark (#297, as packages/ui/src/kit.css's menu highlight): --fill is only half a step above --float (1.05:1), so
    the highlighted row takes --fill-hover (1.18:1) and, hovered, --fill-on. OS dark, [data-theme=dark] and .e-dark. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
   :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+  :root:not([data-theme="light"]) .v-sugg .v-li.v-li--sel, :root:not([data-theme="light"]) .v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
 }
 :root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
 :root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+:root[data-theme="dark"] .v-sugg .v-li.v-li--sel, :root[data-theme="dark"] .v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
 .e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
 .e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+.e-dark .v-sugg .v-li.v-li--sel, .e-dark .v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
 .v-sugg .v-li .k2 { margin-left: auto; display: inline-flex; gap: 3px; }
 .v-sugg .v-li .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }
 

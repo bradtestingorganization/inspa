@@ -506,9 +506,10 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
 
   it("QA on #426: a selected (blue) suggestion row stays blue under the pointer", () => {
     expect(decl(rule(".v-sugg .v-li.v-li--sel"), "background")).toBe("var(--sel-soft)");
-    expect(decl(rule(".v-sugg .v-li.v-li--sel:hover"), "background")).toBe("var(--sel-soft)");
+    expect(decl(rule(".v-sugg .v-li.v-li--sel:is(:hover, :active)"), "background")).toBe("var(--sel-soft)");
     expect(specificity(".v-sugg .v-li.v-li--sel")).toEqual(specificity(".v-sugg .v-li:hover"));
     expect(css.indexOf(".v-sugg .v-li.v-li--sel {")).toBeGreaterThan(css.indexOf(".v-sugg .v-li:hover"));
+    // Every theme and load order is run through the cascade below ("selected" rows).
   });
 
   it("the new status colours are defined in light, OS dark and .e-dark", () => {
@@ -692,8 +693,12 @@ describe("@inspa/kit composer suggestions with menu.css (#420, QA on #426)", () 
     "highlighted button": '<button class="v-li v-li--on" role="option" type="button">Make overdue rows impossible to miss</button>',
     "highlighted div[role=option]": '<div class="v-li v-li--on" role="option">Make overdue rows impossible to miss</div>',
     "aria-selected div[role=option]": '<div class="v-li" role="option" aria-selected="true">Make overdue rows impossible to miss</div>',
+    // #521: the @ list's picked row is .v-li--sel and aria-selected, and stays blue in every state and theme.
+    "selected div[role=option]": '<div class="v-li v-li--sel" role="option" aria-selected="true">danger-soft</div>',
+    "selected button": '<button class="v-li v-li--sel" role="option" type="button">danger-soft</button>',
   } as const;
-  const expected = (scene: keyof typeof scenes, highlighted: boolean, state: keyof typeof states) => {
+  const expected = (scene: keyof typeof scenes, highlighted: boolean, state: keyof typeof states, selected = false) => {
+    if (selected) return "var(--sel-soft)";
     if (state === "pressed") return "var(--fill-on)";
     if (!highlighted) return state === "hover" ? "var(--fill-hover)" : "transparent";
     if (scene === "light") return state === "hover" ? "var(--fill-hover)" : "var(--fill)";
@@ -703,11 +708,12 @@ describe("@inspa/kit composer suggestions with menu.css (#420, QA on #426)", () 
     it(`hover and press give the same fill whichever sheet loads last, in ${scene}`, () => {
       for (const [name, row] of Object.entries(rows)) {
         const highlighted = name.startsWith("highlighted") || name.startsWith("aria-selected");
+        const selected = name.startsWith("selected");
         for (const state of Object.keys(states) as (keyof typeof states)[]) {
           const menuFirst = rowBackground([menuCss, css], scene, row, state);
           const composerFirst = rowBackground([css, menuCss], scene, row, state);
-          expect.soft(menuFirst, `${name} ${state}, composer.css last`).toBe(expected(scene, highlighted, state));
-          expect.soft(composerFirst, `${name} ${state}, menu.css last`).toBe(expected(scene, highlighted, state));
+          expect.soft(menuFirst, `${name} ${state}, composer.css last`).toBe(expected(scene, highlighted, state, selected));
+          expect.soft(composerFirst, `${name} ${state}, menu.css last`).toBe(expected(scene, highlighted, state, selected));
         }
       }
     });
