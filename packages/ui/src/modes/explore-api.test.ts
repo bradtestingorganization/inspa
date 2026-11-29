@@ -25,17 +25,19 @@ describe("exploreApi (#448)", () => {
     });
   });
 
-  it("keeps the starter kit id and drops malformed entries", async () => {
-    const fetchImpl = answer(200, {
-      designSystem: {
-        source: "starter",
-        starterKit: "kit",
-        components: [{ name: 3 }, null],
-        tokens: [{ name: "--x" }, { name: "--y", value: "1px", file: "a.css" }],
-      },
-    });
-    const ds = await exploreApi({ base: "", fetchImpl }).exploreDesignSystem();
-    expect(ds).toEqual({ source: "starter", starterKit: "kit", components: [], tokens: [{ name: "--y", value: "1px", file: "a.css" }] });
+  it("keeps the starter kit id", async () => {
+    const designSystem = { source: "starter", starterKit: "kit", components: [], tokens: [{ name: "--y", value: "1px", file: "a.css" }] };
+    const ds = await exploreApi({ base: "", fetchImpl: answer(200, { designSystem }) }).exploreDesignSystem();
+    expect(ds).toEqual(designSystem);
+  });
+
+  it("rejects an answer that doesn't match the protocol's schema", async () => {
+    const malformed = { source: "starter", starterKit: "kit", components: [{ name: 3 }, null], tokens: [{ name: "--x" }] };
+    const err = await exploreApi({ base: "", fetchImpl: answer(200, { designSystem: malformed }) })
+      .exploreDesignSystem()
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(500);
   });
 
   it("rejects with the server's error and reason", async () => {
