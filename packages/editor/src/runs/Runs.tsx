@@ -14,6 +14,7 @@ import "@inspa/kit/runs.css";
 import "./runs.css";
 import { useSession, useView } from "../stores.js";
 import { pillCounts, pillParts, pillShown, runCost, runGroups, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
+import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 
 export interface RunsHost {
@@ -279,6 +280,7 @@ function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | n
         {queued && <span className="tag">#{position}</span>}
         {run.state === "waiting" && <span className="tag">Waiting</span>}
         {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
+        {run.check && <Score run={run} />}
       </div>
       <div className="s">
         <span className="ed-run-word">{run.needs ? "Needs you" : STATE_WORD[run.state]}</span>
@@ -287,8 +289,55 @@ function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | n
       {run.state === "stopped" && <div className="s">Its steps are kept.</div>}
       {run.state === "waiting" && <div className="s">Another run holds what it needs.</div>}
       {errorShown && run.error && <div className="s ed-run-error">{run.error}</div>}
+      {run.check && <CheckPass run={run} />}
       <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} />
     </div>
+  );
+}
+
+/** RN-12: the run's on-system score; "Needs a look" in the miss colours when it landed still failing. */
+function Score({ run }: { run: Run }) {
+  const check = run.check!;
+  const score = scoreText(check.result.score);
+  if (check.marked)
+    return (
+      <span className="v-score v-score--miss" data-testid="run-score">
+        {checkWord(check)}
+      </span>
+    );
+  if (!score) return null;
+  return (
+    <span className={`v-score${scoreMiss(check.result.score) ? " v-score--miss" : ""}`} data-testid="run-score" title={checkWord(check)}>
+      On-system <span className="n">{score.slice("On-system ".length)}</span>
+    </span>
+  );
+}
+
+/** RN-11: Edited → Check → Retry 1 → Check, folded under the card's line until asked for. */
+function CheckPass({ run }: { run: Run }) {
+  const [open, setOpen] = useState(false);
+  const check = run.check!;
+  const rows = checkRows(check, run.file);
+  return (
+    <>
+      <button type="button" className="v-act v-act--ghost ed-run-checks" aria-expanded={open} data-testid="run-checks-toggle" onClick={() => setOpen(!open)}>
+        {checkWord(check)}
+        {check.retried ? " after 1 retry" : ""} {open ? "▾" : "▸"}
+      </button>
+      {open && (
+        <ol className="v-steps ed-run-steps" data-testid="run-checks" aria-label="Check pass">
+          {rows.map((r) => (
+            <li key={r.n} className={r.retry ? "retry" : undefined}>
+              <span className="r">{r.n}</span>
+              <span>
+                <b>{r.verb}</b> {r.text}
+              </span>
+              {r.result ? <span className={r.result.ok ? "ok" : "no"}>{r.result.text}</span> : <span />}
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
   );
 }
 
