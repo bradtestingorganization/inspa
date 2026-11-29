@@ -33,7 +33,10 @@ describe("mixParts (#258)", () => {
     expect(
       mixParts({
         combinedFrom: ["a", "c"],
-        direction: { name: "Combined from A + C", changes: ["A: src/flow/Header.tsx: lines 3–5", "A: src/flow/Header.tsx: lines 9", "C: src/flow/Table.tsx: whole file"] },
+        direction: {
+          name: "Combined from A + C",
+          changes: ["A: src/flow/Header.tsx: lines 3–5", "A: src/flow/Header.tsx: lines 9", "C: src/flow/Table.tsx: whole file"],
+        },
       }),
     ).toEqual([
       { letter: "a", section: "Header" },
@@ -70,10 +73,18 @@ describe("rejectedOptionsInput (#258)", () => {
   });
 
   it("a combined option leaves itself out and picks the mix of sections it used", () => {
-    const d = opt("d", { combinedFrom: ["a", "c"], direction: { name: "Combined from A + C", changes: ["A: src/Header.tsx: lines 1", "C: src/Table.tsx: lines 2"] } });
+    const d = opt("d", {
+      combinedFrom: ["a", "c"],
+      direction: { name: "Combined from A + C", changes: ["A: src/Header.tsx: lines 1", "C: src/Table.tsx: lines 2"] },
+    });
     const keep = rejectedOptionsInput(d, [opt("a"), opt("b"), opt("c"), d], input)!;
     expect(keep.options.map((o) => o.letter)).toEqual(["a", "b", "c"]);
-    expect(keep.picked).toEqual({ mixed: [{ letter: "a", section: "Header" }, { letter: "c", section: "Table" }] });
+    expect(keep.picked).toEqual({
+      mixed: [
+        { letter: "a", section: "Header" },
+        { letter: "c", section: "Table" },
+      ],
+    });
   });
 
   it("nothing to keep: a lone option, or options without a branch's base commit", () => {
@@ -151,9 +162,21 @@ describe("continueWithVariant keepRejected (#258)", () => {
     const variants = await make();
     const [a, b, c] = variants as [Variant, Variant, Variant];
     // A combined option D, built from A and C (its code is A's here: only its record matters).
-    const d: Variant = { ...a, id: "summary-combined-d", letter: "d", combinedFrom: ["a", "c"], direction: { name: "Combined from A + C", changes: ["A: src/App.tsx: lines 1", "C: src/Summary.tsx: lines 2"] } };
+    const d: Variant = {
+      ...a,
+      id: "summary-combined-d",
+      letter: "d",
+      combinedFrom: ["a", "c"],
+      direction: { name: "Combined from A + C", changes: ["A: src/App.tsx: lines 1", "C: src/Summary.tsx: lines 2"] },
+    };
     let kept: KeepRejectedOptionsResult | undefined;
-    await continueWithVariant({ session: s, variant: d, variants: [a, b, c, d], prompt: task.prompt, keepRejected: { name: "summary", done: (k) => (kept = k) } });
+    await continueWithVariant({
+      session: s,
+      variant: d,
+      variants: [a, b, c, d],
+      prompt: task.prompt,
+      keepRejected: { name: "summary", done: (k) => (kept = k) },
+    });
     expect(kept!.takes.map((t) => [t.letter, t.verdict])).toEqual([
       ["A", "picked"],
       ["B", "rejected"],
@@ -170,7 +193,13 @@ describe("continueWithVariant keepRejected (#258)", () => {
   it("a keep that fails never fails the pick: the error goes to done and the options are still removed", async () => {
     const variants = await make();
     let error: unknown;
-    const cp = await continueWithVariant({ session: s, variant: variants[0]!, variants, prompt: task.prompt, keepRejected: { name: "Not A Name", done: (_k, e) => (error = e) } });
+    const cp = await continueWithVariant({
+      session: s,
+      variant: variants[0]!,
+      variants,
+      prompt: task.prompt,
+      keepRejected: { name: "Not A Name", done: (_k, e) => (error = e) },
+    });
     expect(cp.kind).toBe("variant");
     expect(String(error)).toMatch(/Not a draft name/);
     expect(existsSync(path.join(repo, "inspa/drafts"))).toBe(false);

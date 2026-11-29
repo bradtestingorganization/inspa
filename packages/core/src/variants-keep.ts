@@ -6,7 +6,14 @@
  * input, so it must run before `cleanupVariants` removes their branches.
  */
 import path from "node:path";
-import { keepRejectedOptions, type FlowMixPart, type FlowOption, type FlowPick, type KeepRejectedOptionsInput, type KeepRejectedOptionsResult } from "./draft-options.js";
+import {
+  keepRejectedOptions,
+  type FlowMixPart,
+  type FlowOption,
+  type FlowPick,
+  type KeepRejectedOptionsInput,
+  type KeepRejectedOptionsResult,
+} from "./draft-options.js";
 import type { VariantDirection } from "./plan.js";
 
 /** What of a live option keeping needs: its letter, branch and base commit, and how it was made. */
@@ -55,7 +62,10 @@ function flowOption(v: KeepableVariant): FlowOption | undefined {
   if (!v.letter || !v.baseCommit || !v.branch) return undefined;
   const summary = (v.headline || v.summary || "").split("\n")[0]!.trim();
   const direction = v.direction?.name
-    ? { name: v.direction.name.replace(/[\r\n]+/g, " "), ...(v.direction.changes?.length ? { changes: v.direction.changes.map((c) => c.replace(/[\r\n]+/g, " ")) } : {}) }
+    ? {
+        name: v.direction.name.replace(/[\r\n]+/g, " "),
+        ...(v.direction.changes?.length ? { changes: v.direction.changes.map((c) => c.replace(/[\r\n]+/g, " ")) } : {}),
+      }
     : summary || undefined;
   return { letter: v.letter, baseCommit: v.baseCommit, branch: v.branch, ...(direction ? { direction } : {}) };
 }
@@ -87,7 +97,9 @@ export function rejectedOptionsInput(
     if (!picked.letter || !options.some((o) => o.letter.toLowerCase() === picked.letter!.toLowerCase())) return undefined;
     pick = picked.letter;
   }
-  const lost = options.filter((o) => (typeof pick === "string" ? o.letter.toLowerCase() !== pick.toLowerCase() : !pick.mixed.some((p) => p.letter === o.letter.toLowerCase())));
+  const lost = options.filter((o) =>
+    typeof pick === "string" ? o.letter.toLowerCase() !== pick.toLowerCase() : !pick.mixed.some((p) => p.letter === o.letter.toLowerCase()),
+  );
   if (lost.length === 0) return undefined;
   return { name: input.name, prompt: input.prompt, options, picked: pick, ...(input.why?.trim() ? { why: input.why.trim() } : {}) };
 }

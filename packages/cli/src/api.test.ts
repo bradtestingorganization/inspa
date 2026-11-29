@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { EditHistory, FakeAgent, type DevServerStarter, type EditTask } from "@inspa/core";
+import { changedFiles, EditHistory, FakeAgent, handEditedFiles, undo, type DevServerStarter, type EditTask } from "@inspa/core";
 import { createVariantsApi, type HandoffRequest, type VariantsApi } from "./api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -68,8 +68,7 @@ async function start(withHandoff = true) {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-const post = (p: string, body: unknown) =>
-  fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = (p: string, body: unknown) => fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 // The fixture repo is committed once per file and copied for each test: the git processes are what cost
 // seconds on a loaded CI box (#401).
@@ -114,11 +113,7 @@ describe("POST /api/variants and /api/handoff", () => {
     const res = await post("/api/variants", { prompt: "Make the summary pop", context, n: 3 });
     expect(res.status).toBe(200);
     const { variants } = (await res.json()) as { variants: { id: string; branch: string; url: string }[] };
-    expect(variants.map((v) => v.branch)).toEqual([
-      "inspa/make-the-summary-pop-a",
-      "inspa/make-the-summary-pop-b",
-      "inspa/make-the-summary-pop-c",
-    ]);
+    expect(variants.map((v) => v.branch)).toEqual(["inspa/make-the-summary-pop-a", "inspa/make-the-summary-pop-b", "inspa/make-the-summary-pop-c"]);
     expect(variants.every((v) => /^http:\/\/localhost:\d+\/$/.test(v.url))).toBe(true);
 
     const listed = (await (await fetch(base + "/api/variants")).json()) as { variants: unknown[] };
@@ -385,6 +380,26 @@ describe("POST /api/variants/continue (#208)", () => {
     expect(existsSync(path.join(repo, "inspa/drafts/summary/A/src/App.tsx"))).toBe(true);
     expect(await readFile(path.join(repo, "inspa/drafts/summary/intent.md"), "utf8")).toContain("reads best");
     expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+    // The takes are recorded in the pick's own step, not left as hand edits.
+    const s = session.current()!;
+    expect(s.checkpoints.map((c) => c.kind)).toEqual(["manual", "variant"]);
+    expect(await handEditedFiles(s)).toEqual([]);
+    expect(await changedFiles(s, 0, 1)).toEqual(
+      expect.arrayContaining(["inspa/README.md", "inspa/drafts/summary/intent.md", "inspa/drafts/summary/A/src/App.tsx", "src/App.tsx"]),
+    );
+    // So the next x3 says nothing about hand edits.
+    const again = await create("Make the summary pop");
+    expect(again.uncommittedNote).toBeUndefined();
+  }, 30_000);
+
+  it("keepRejected (#258): undoing the pick removes its kept takes with it", async () => {
+    await start();
+    const { variants } = await create("Make the summary pop");
+    expect((await post("/api/variants/continue", { id: variants[1]!.id, keepRejected: "summary" })).status).toBe(200);
+    const s = session.current()!;
+    expect(await undo(s)).toBe(true);
+    expect(existsSync(path.join(repo, "inspa/drafts/summary"))).toBe(false);
+    expect(await handEditedFiles(s)).toEqual([]);
   }, 30_000);
 
   it("without keepRejected a pick keeps no draft (#258)", async () => {

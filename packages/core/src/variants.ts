@@ -18,8 +18,8 @@ import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { DEFAULT_MODEL } from "./settings.js";
 import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/diff.js";
 import { repoPaths, snapshotTree } from "./edit/git.js";
-import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
-import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
+import { DESIGN_DIR, DESIGN_README_FILE, DRAFTS_PATH, isDraftName } from "./design-workspace.js";
+import { amendStep, applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import type { BehaviourChange } from "./guardrails/visual-only.js";
@@ -652,7 +652,9 @@ export interface ContinueOptions {
   /**
    * Flow-level options (#258, P1-2): keep the options that lost as takes of the draft
    * `inspa/drafts/<name>/`, marked rejected in its intent.md (`keepRejectedOptions`), before their
-   * branches are removed. A combined option keeps every option none of whose sections it used.
+   * branches are removed, and record them in the pick's own step (`amendStep`), so they are never
+   * hand edits and undoing the pick removes them too. A combined option keeps every option none of
+   * whose sections it used.
    * Best effort: the pick has already happened, so a failure is handed to `done`, never thrown.
    */
   keepRejected?: { name: string; why?: string; done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void };
@@ -675,10 +677,26 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
   const patch = await variantPatch(session.root, variant);
   const stepRun = opts.stepShots ? startStepShots({ session, step: session.cur + 1, ...opts.stepShots }) : undefined;
   await stepRun?.before;
-  const cp = await applyStep(session, patch, optionStep(opts)).catch((e: unknown) => {
+  let cp = await applyStep(session, patch, optionStep(opts)).catch((e: unknown) => {
     void stepRun?.abandon(); // no step: its before shot goes too
     throw e;
   });
+  if (opts.keepRejected) {
+    const { name, why, done } = opts.keepRejected;
+    let kept: KeepRejectedOptionsResult | undefined;
+    let error: unknown;
+    try {
+      // Keeping writes `inspa/README.md` too when the workspace is new: that is inspa's write as well.
+      const readme = `${DESIGN_DIR}/${DESIGN_README_FILE}`;
+      const newReadme = !existsSync(path.join(session.root, readme));
+      kept = await keepRejectedVariants(session.root, variant, opts.variants, { name, prompt: opts.prompt, ...(why ? { why } : {}) });
+      // The takes are inspa's own write: they belong to the pick's step, not to hand edits (#258).
+      if (kept) cp = (await amendStep(session, newReadme ? [kept.dir, readme] : [kept.dir])) ?? cp;
+    } catch (e) {
+      error = e;
+    }
+    done?.(kept, ...(error === undefined ? [] : [error]));
+  }
   if (opts.shots) {
     try {
       // With step shots the manifest already holds this step's before side: keep it.
@@ -705,17 +723,6 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
   if (stepRun) {
     const after = stepRun.after(cp.sha);
     opts.onStepShots?.(after, session.cur);
-  }
-  if (opts.keepRejected) {
-    const { name, why, done } = opts.keepRejected;
-    let kept: KeepRejectedOptionsResult | undefined;
-    let error: unknown;
-    try {
-      kept = await keepRejectedVariants(session.root, variant, opts.variants, { name, prompt: opts.prompt, ...(why ? { why } : {}) });
-    } catch (e) {
-      error = e;
-    }
-    done?.(kept, ...(error === undefined ? [] : [error]));
   }
   await cleanupVariants({ root: session.root, variants: opts.variants });
   return cp;
