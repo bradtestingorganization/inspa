@@ -28,7 +28,36 @@
  * --sel and --dim modifiers still apply. They do own the row's hover, press and highlight, and set them so the result
  * is the same whichever of the two files loads last.
  *
- * ×3 (CM-7) and the rule chip (CM-9) are drawn with .v-mod on E10, not .v-chip2: they are not in this file.
+ * #521 adds the rest of E10 (its "Anatomy and states" 1 to 6, CM-3's controls, CM-5 to CM-9 and Simple):
+ *
+ *   .v-comp--open    CM-1 / CM-3 focused (state 3): the capsule's height follows its box, tools sit on the bottom.
+ *                    It grows upward only, as layout: nothing animates its width or height.
+ *   .v-cbox          the focused box: 720 px, 8 / 6 / 6 / 10 px padding, 10 px radius (inside the capsule's 14),
+ *                    paper with a line-strong inset. .v-cbox--mini is the 320 px box the CM-3 menus anchor to (sh-2).
+ *   .v-ctext         its text: 13/19, 28 px min, up to six lines (114 px) and then it scrolls. Holds a <textarea>
+ *                    (or .t typed text, .ph the placeholder and .v-heard dictated words in a static drawing), the
+ *                    target chips and .v-mention chips.
+ *   .v-cctl          the control row under the text (+ · mic · permission mode · agent · ×3 · Send): .v-cib 28 px
+ *                    tools (.v-cib--on while its menu is open), .v-csp the spacer, .v-chint the key hint (muted 11).
+ *   .v-comp--drop    dropping a file: a dashed --sel ring; .v-cdrop is the "Drop to attach" line in the input.
+ *   .v-cnote         offline: a muted note beside send ("Offline · prompts queue"); send stays ready.
+ *   .v-in .v-cact    no agent (state 5): the inline "Sign in to Claude" action, ink, 24 px. Reviewer (state 6) is a
+ *                    placeholder only, so it needs no class.
+ *   .v-mod           CM-7 ×3 and CM-8 / CM-3e the mode and agent chips: 26 px, 6 px radius, paper with a line-strong
+ *                    inset, mono 600 11 in ink-2. .v-mod--on is on (ink, on-ink); .v-mod--open while its menu is
+ *                    open (an ink inset); .v-mod--auto the Auto mode, amber (warn-text on warn-soft).
+ *   .v-mod--agent    CM-8 the agent chip: the name (b) in plain ink, sans 600 (29 Nov: the spark gradient is never
+ *                    on text, only on the agent's ring and working outline). The picker is a .v-menu with .v-ring /
+ *                    .v-ring--q marks (runs.css) and a .v-spend row (mono, tabular figures, muted).
+ *   .v-mention       CM-5 a grey chip in the text: 20 px, 4 px radius, fill with a line-strong inset, mono 500 11.5.
+ *   .v-atts / .v-att CM-6 attachments above the text: 30 px, 6 px radius, on the fill, with a 22 px .th thumbnail.
+ *                    .v-att--up uploading (put .k-skel, canvas.css, on the .th), .v-att--fail failed (danger, with
+ *                    the reason in .why), .v-att--marks the sketch marks as a count in --note-text.
+ *   .v-comp--simple  Simple (the vibe composer): a 56 px capsule with 8 px padding, a 40 px input, a 32 px .v-mod
+ *                    and .v-go, a 40 px ink Go button. A modifier of the one composer, not a second component.
+ *
+ * CM-9 is no longer a chip on E10: the behaviour-change rule shows on the run card (E11); its chip is the permission
+ * mode, so "Auto" is the amber state here.
  *
  * States: hover and press change the fill in the same frame (never animated); keyboard focus on send and on chips is
  * the kit focus ring (--focus-ring, #359); nothing here moves, so there is nothing for reduced motion to stop.
@@ -190,6 +219,9 @@
 /* Hover and press, whichever of menu.css and this file loads last (QA on #426): menu.css's row hover and press are
    (0,3,0), the same as the two rules above, so these two are (0,4,0). Press comes last: a pressed row is fill-on. */
 .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-hover); }
+/* QA on #426: a selected (blue) row stays blue under the pointer; (0,3,0) and (0,4,0), after the hover rules. */
+.v-sugg .v-li.v-li--sel { background: var(--sel-soft); }
+.v-sugg .v-li.v-li--sel:hover { background: var(--sel-soft); }
 .v-sugg .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background: var(--fill-on); }
 /* Dark (#297, as packages/ui/src/kit.css's menu highlight): --fill is only half a step above --float (1.05:1), so
    the highlighted row takes --fill-hover (1.18:1) and, hovered, --fill-on. OS dark, [data-theme=dark] and .e-dark. */
@@ -203,3 +235,194 @@
 .e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
 .v-sugg .v-li .k2 { margin-left: auto; display: inline-flex; gap: 3px; }
 .v-sugg .v-li .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }
+
+.v-sugg .v-gh .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }
+
+/* CM-1 / CM-3 Focused: the capsule grows upward around the box; tools and divider stay on its bottom row. */
+.v-comp--open { height: auto; align-items: flex-end; }
+.v-comp--open > :is(.v-ib, .v-div) { margin-bottom: 6px; }
+.v-cbox {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 720px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 6px 6px 10px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  white-space: normal;
+}
+.v-cbox--mini { width: 320px; box-shadow: var(--sh-2); }
+.v-ctext {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  max-height: 114px;
+  overflow-y: auto;
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / 19px var(--sans);
+}
+.v-ctext .ph { color: var(--muted); }
+.v-ctext .v-heard { color: var(--muted); }
+.v-ctext textarea {
+  flex: 1 1 100%;
+  min-width: 0;
+  min-height: 19px;
+  max-height: 114px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow-y: auto;
+  field-sizing: content;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.v-ctext textarea::placeholder { color: var(--muted); opacity: 1; }
+.v-cctl { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.v-csp { flex: 1; }
+.v-cib {
+  box-sizing: border-box;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: default;
+}
+.v-cib svg { width: 16px; height: 16px; }
+.v-cib:hover { background: var(--fill-hover); color: var(--ink); }
+.v-cib--on { background: var(--fill); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.v-cib:active { background: var(--fill-on); color: var(--ink); }
+.v-cib:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-chint { margin-right: 6px; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); white-space: nowrap; }
+
+/* CM-1 Dropping a file, offline */
+.v-comp--drop { outline: 1.5px dashed var(--sel); outline-offset: -1.5px; }
+.v-cdrop { flex: 1; min-width: 0; color: var(--sel-text); font-weight: var(--fw-semibold); }
+.v-cnote { flex: none; padding: 0 6px; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); white-space: nowrap; }
+
+/* State 5, no agent: the inline sign-in action */
+.v-in .v-cact {
+  box-sizing: border-box;
+  flex: none;
+  height: 24px;
+  margin: 0 2px 0 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+  cursor: default;
+}
+.v-in .v-cact:is(:hover, :active) { background: var(--ink-2); }
+.v-in .v-cact:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* CM-7 ×3, CM-3e permission mode and CM-8 agent: the modifier chips */
+.v-mod {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 26px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--mono);
+  white-space: nowrap;
+  cursor: default;
+}
+.v-mod:hover { background: var(--fill-hover); }
+.v-mod:active { background: var(--fill-on); }
+.v-mod--open { box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
+.v-mod--auto { background: var(--warn-soft); color: var(--warn-text); }
+.v-mod--on { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+.v-mod--on:is(:hover, :active) { background: var(--ink-2); }
+.v-mod:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+.v-mod--on:focus-visible { box-shadow: var(--focus-ring); }
+.v-mod--agent b { color: var(--ink); font: var(--fw-semibold) var(--fs-label) / 1 var(--sans); }
+.v-spend { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* CM-5 Mentions */
+.v-mention {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font: var(--fw-medium) 11.5px / 1 var(--mono);
+  white-space: nowrap;
+}
+
+/* CM-6 Attachments */
+.v-atts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.v-att {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 260px;
+  height: 30px;
+  padding: 0 8px 0 4px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-regular) 11.5px / 1 var(--sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v-att .th { flex: none; width: 22px; height: 22px; border-radius: 4px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); object-fit: cover; }
+.v-att--up { color: var(--muted); }
+.v-att--fail { color: var(--danger); }
+.v-att--fail .why { color: var(--muted); }
+.v-att--marks { color: var(--note-text); }
+.v-att--marks .th { background: var(--note-soft); box-shadow: none; }
+
+/* Simple: the vibe composer */
+.v-comp--simple { height: 56px; padding: 8px; }
+.v-comp--simple .v-in { width: 330px; height: 40px; }
+.v-comp--simple .v-mod { height: 32px; }
+.v-go {
+  box-sizing: border-box;
+  flex: none;
+  height: 40px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+}
+.v-go:is(:hover, :active) { background: var(--ink-2); }
+.v-go:focus-visible { outline: none; box-shadow: var(--focus-ring); }
