@@ -56,8 +56,7 @@ interface FieldSpec {
 }
 
 /** The tokens whose name matches `re`, with a size when `sized`. */
-const named = (tokens: readonly Token[], re: RegExp, sized: boolean) =>
-  tokens.filter((t) => re.test(t.name) && (!sized || parseLength(t.value) !== null));
+const named = (tokens: readonly Token[], re: RegExp, sized: boolean) => tokens.filter((t) => re.test(t.name) && (!sized || parseLength(t.value) !== null));
 
 const NOTE = "Couldn't save that. It's back as it was.";
 
@@ -198,25 +197,25 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
     const open = picking ? specs.get(picking) : undefined;
     if (!open) return null;
     return (
-          <TokenPicker
-            anchor={anchors.current.get(open.spec.id) ?? null}
-            name={open.spec.name}
-            value={sharedStyles(all, open.spec.read)}
-            tokens={open.spec.pick ?? open.list}
-            kind={open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")}
-            swatches={open.spec.kind === "colour"}
-            onPreview={(v) => {
-              const c = open.spec.change(v, all[0] ?? {});
-              target.preview([{ prop: c.prop, value: c.preview }]);
-            }}
-            onPick={(v) => picked(open.spec, v)}
-            onClose={() => {
-              const id = open.spec.id;
-              setPicking(null);
-              target.preview([]);
-              anchors.current.get(id)?.querySelector("input")?.focus();
-            }}
-          />
+      <TokenPicker
+        anchor={anchors.current.get(open.spec.id) ?? null}
+        name={open.spec.name}
+        value={sharedStyles(all, open.spec.read)}
+        tokens={open.spec.pick ?? open.list}
+        kind={open.spec.group ?? (open.spec.kind === "colour" ? "Colour" : "Space")}
+        swatches={open.spec.kind === "colour"}
+        onPreview={(v) => {
+          const c = open.spec.change(v, all[0] ?? {});
+          target.preview([{ prop: c.prop, value: c.preview }]);
+        }}
+        onPick={(v) => picked(open.spec, v)}
+        onClose={() => {
+          const id = open.spec.id;
+          setPicking(null);
+          target.preview([]);
+          anchors.current.get(id)?.querySelector("input")?.focus();
+        }}
+      />
     );
   };
 
@@ -263,13 +262,7 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
       </div>
       <div className="v-sec" data-testid="editor-design-border" data-open={borderOpen ? "" : undefined}>
         <span className="v-sh">
-          <button
-            type="button"
-            className="n"
-            aria-expanded={borderOpen}
-            onClick={() => setFold(!borderOpen)}
-            data-testid="editor-design-border-toggle"
-          >
+          <button type="button" className="n" aria-expanded={borderOpen} onClick={() => setFold(!borderOpen)} data-testid="editor-design-border-toggle">
             Border, radius, effects
           </button>
         </span>

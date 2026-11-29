@@ -17,7 +17,9 @@ function mount(value: FieldValue) {
   const onPick = vi.fn();
   const onPreview = vi.fn();
   const onClose = vi.fn();
-  render(<TokenPicker anchor={null} name="Fill" value={value} tokens={COLOUR} kind="Colour" swatches onPick={onPick} onPreview={onPreview} onClose={onClose} />);
+  render(
+    <TokenPicker anchor={null} name="Fill" value={value} tokens={COLOUR} kind="Colour" swatches onPick={onPick} onPreview={onPreview} onClose={onClose} />,
+  );
   const search = screen.getByRole("combobox", { name: "Search tokens" });
   return { onPick, onPreview, onClose, search };
 }
