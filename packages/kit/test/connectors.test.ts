@@ -139,8 +139,9 @@ describe("@inspa/kit connectors and flows (#313, E05)", () => {
 
   it("flows (FR-14): ink step numbers, 20 px, tabular; frames out of the flow at 30%, easing only with motion on", () => {
     const n = rule(".v-stepn");
-    expect(decl(n, "width")).toBe("20px");
-    expect(decl(n, "border-radius")).toBe("999px");
+    expect(decl(n, "min-width")).toBe("20px");
+    expect(decl(n, "padding")).toBe("0 5px");
+    expect(decl(n, "border-radius")).toBe("var(--r-pill)");
     expect(decl(n, "background")).toBe("var(--ink)");
     expect(decl(n, "color")).toBe("var(--on-ink)");
     expect(decl(n, "font-variant-numeric")).toBe("tabular-nums");

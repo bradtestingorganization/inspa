@@ -43,8 +43,11 @@
  *   .v-acts         the row of actions (Go to source, Play from here, Hide), 6 px apart, wrapping.
  *
  * FR-14 flows:
- *   .v-stepn        a step's number on its frame's top left corner: a 20 px ink disc, on-ink 11 px mono.
- *   .v-flow-out     a frame (or its header) that is not in the picked flow: dimmed to 30%, over 220 ms.
+ *   .v-stepn        a step's number on its frame's top left corner: a 20 px ink disc (wider for 10 and up), on-ink
+ *                   11 px mono. rail.css (#522) defines the same badge with the same values; this one adds the zoom
+ *                   counter-scale.
+ *   .v-flow-out     a frame (or its header) that is not in the picked flow: dimmed to 30%, over 220 ms. rail.css's
+ *                   .v-flow-dim (#522) is the instant version; the editor uses one of the two.
  *   .v-flow-in      one that is: full strength. While a flow is picked give every frame one of the two, so leaving
  *                   the flow (all .v-flow-in for 220 ms) eases back too.
  *   The Flows list is rail.css's .v-pan rows; the step's number in a row is .v-li .n (menu.css) or the editor's own.
@@ -176,9 +179,11 @@
 
 /* FR-14 flows */
 .v-stepn {
-  width: 20px;
+  z-index: 1;
+  min-width: 20px;
   height: 20px;
-  border-radius: 999px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
   background: var(--ink);
   color: var(--on-ink);
   font: var(--fw-semibold) var(--fs-label) / 20px var(--mono);
