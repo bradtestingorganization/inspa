@@ -414,10 +414,15 @@ pub struct SweepReport {
 /// SIGKILL. Records of groups that are gone (or were never ours) are removed. Blocks up to `grace` plus a moment:
 /// call it off the main thread.
 pub fn sweep(dir: &Path, run_id: &str, grace: Duration) -> SweepReport {
+    sweep_with(dir, grace, &|pid| proof(pid, run_id))
+}
+
+/// `sweep` with the proof passed in, so a test can see the very answer the kernel gave the sweep (#357).
+fn sweep_with(dir: &Path, grace: Duration, prove: &dyn Fn(i32) -> Proof) -> SweepReport {
     let records = read_records(dir);
     let recs: Vec<Record> = records.iter().map(|(_, r)| r.clone()).collect();
     let procs = snapshot();
-    let p = plan(&recs, &procs, &|pid| proof(pid, run_id));
+    let p = plan(&recs, &procs, prove);
     let what = |pgid: i32| recs.iter().find(|r| r.pid == pgid).map(|r| format!("{} (pid {pgid})", r.what)).unwrap_or_else(|| format!("process group {pgid}"));
     let any_alive = || p.groups.iter().any(|g| group_alive(*g)) || p.pids.iter().any(|x| alive(*x));
     let signal = |sig: i32| unsafe {
@@ -635,14 +640,6 @@ mod tests {
         move |pid| if list.contains(&pid) { Proof::Ours } else { Proof::NotOurs }
     }
 
-    /// Does the kernel hide this Apple binary's environment from us? It does on a Mac with System Integrity
-    /// Protection on (measured on macOS 26) but not on CI's hosted macOS runner (#254), so the tests that start
-    /// `/bin/sleep` check whichever rule applies where they run. The plan() tests above cover the unprovable
-    /// rules with a fake kernel on every machine.
-    fn apple_env_hidden(pid: i32) -> bool {
-        environment(pid).is_none_or(|env| env.is_empty())
-    }
-
     /// Wait until `pid` runs `exe` (the kernel's path of its executable). `sh` prints a background job's pid (`$!`)
     /// as soon as it has forked, before the child has exec'd its program.
     #[cfg(target_os = "macos")]
@@ -662,24 +659,6 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     fn wait_image(_pid: i32, _exe: &str) -> bool {
         true
-    }
-
-    /// `apple_env_hidden` once the kernel's answer has settled. While a child is still exec'ing, the kernel can
-    /// show no environment even where it does show Apple binaries' (#316: on CI's runner the test read "hidden",
-    /// then the sweep a moment later read the run id and signalled the sleep). So: wait for the exec, then call the
-    /// environment hidden only if it stays hidden; where it is shown, it shows within microseconds of the exec.
-    fn settled_env_hidden(pid: i32, exe: &str) -> bool {
-        assert!(wait_image(pid, exe), "process {pid} never ran {exe}");
-        let until = Instant::now() + Duration::from_millis(500);
-        loop {
-            if !apple_env_hidden(pid) {
-                return false;
-            }
-            if Instant::now() >= until {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
     }
 
     fn wait_gone(pid: i32) -> bool {
@@ -813,8 +792,9 @@ mod tests {
         // An Apple binary that carries the id is never "not ours". Where the kernel hides its environment (a Mac
         // with System Integrity Protection on, measured on macOS 26) that is "cannot tell"; where it shows it (CI's
         // hosted macOS runner, #254) the id is read like node's.
-        let hidden = apple_env_hidden(apple.pid);
-        assert_eq!(proof(apple.pid, RUN), if hidden { Proof::Unknown } else { Proof::Ours }, "Apple sleep, environment hidden: {hidden}");
+        // One reading only: the kernel's answer for it can change between two reads on CI's runner (#357).
+        let p = proof(apple.pid, RUN);
+        assert!(matches!(p, Proof::Unknown | Proof::Ours), "Apple sleep with the id read as {p:?}");
         assert_eq!(proof(git.pid, RUN), Proof::Ours);
         // Not a process, or not ours to read: never "ours".
         assert_eq!(proof(999_999, RUN), Proof::Unknown);
@@ -858,17 +838,27 @@ mod tests {
         let pgid = leader.id() as i32;
         let member: i32 = String::from_utf8_lossy(&leader.wait_with_output().unwrap().stdout).trim().parse().unwrap();
         write_record(&dir, &format!("{pgid}.json"), &rec(pgid, after, now_ms())).unwrap();
-        // Judged once the sleep has exec'd and the kernel's answer has settled, so the sweep below sees the same.
-        let hidden = settled_env_hidden(member, "/bin/sleep");
-        let report = sweep(&dir, RUN, Duration::from_millis(200));
-        if hidden {
+        assert!(wait_image(member, "/bin/sleep"), "process {member} never ran /bin/sleep");
+        // Which rule applies is the kernel's answer to the sweep itself, not a separate reading: on CI's runner that
+        // answer can differ from one read to the next, either way (#316, #357).
+        let seen = std::cell::RefCell::new(vec![]);
+        let report = sweep_with(&dir, Duration::from_millis(200), &|pid| {
+            let p = proof(pid, RUN);
+            seen.borrow_mut().push((pid, p));
+            p
+        });
+        let answers: Vec<Proof> = seen.borrow().iter().filter(|(pid, _)| *pid == member).map(|(_, p)| *p).collect();
+        assert!(!answers.is_empty(), "the sweep never asked about process {member}: {report:?}");
+        assert!(answers.iter().all(|p| *p == answers[0]), "the sweep read process {member} as {answers:?}: {report:?}");
+        assert_ne!(answers[0], Proof::NotOurs, "an Apple sleep that carries the id is never \"not ours\": {report:?}");
+        if answers[0] == Proof::Unknown {
             // The rule under test: unprovable, so left running and reported, never signalled.
             assert!(report.signalled.is_empty(), "{report:?}");
             assert_eq!(report.unproven, vec![format!("process {member}")]);
             assert!(alive(member));
             unsafe { libc::kill(member, libc::SIGKILL) };
         } else {
-            // This kernel shows the sleep's environment (CI's hosted macOS runner, #254), so it proves itself and is
+            // This kernel showed the sleep's environment (CI's hosted macOS runner, #254), so it proved itself and is
             // stopped as a single process: still never the group, and nothing is left unproven.
             assert_eq!(report.signalled, vec![format!("process {member}")], "{report:?}");
             assert!(report.unproven.is_empty(), "{report:?}");
