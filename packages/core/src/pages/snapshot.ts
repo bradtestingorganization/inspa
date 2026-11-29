@@ -328,7 +328,9 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
   const id = opts.id ?? newSnapshotId();
   const siteUrl = opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
   if (kind === "next" && !opts.build && !siteUrl)
-    throw new SnapshotRefusedError("A Next app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.");
+    throw new SnapshotRefusedError(
+      "A Next app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.",
+    );
   // What a Next config's `env` resolved to: inlined into the bundle whatever its names, so the scan looks for it.
   let nextEnv: Record<string, string> = {};
   const build =
@@ -358,7 +360,10 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
     };
     const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures });
     const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
-    const findings = scanSnapshot(files, withExtraBuiltEnv(builtEnv, nextEnv, (k) => `${k} (next.config env)`));
+    const findings = scanSnapshot(
+      files,
+      withExtraBuiltEnv(builtEnv, nextEnv, (k) => `${k} (next.config env)`),
+    );
     if (findings.length) {
       const lines = findings.slice(0, 20).map(describeScanFinding);
       const more = findings.length > lines.length ? `\n…and ${findings.length - lines.length} more` : "";
