@@ -41,7 +41,7 @@ describe("crit deck slide rows (.ip-crit, from QA on #332)", () => {
     expect(row).toMatch(/display:\s*grid/);
     expect(row).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto auto minmax\(0, 1\.4fr\)/);
     expect(row).toMatch(/align-items:\s*center/);
-    expect(rule(css, ".ip-crit .ip-sheet-step > label")).toMatch(/align-items:\s*center/);
+    expect(rule(css, ".ip-crit .ip-sheet-step > label")).toMatch(/display:\s*block/);
     expect(rule(css, '.ip-crit .ip-sheet-step > input:not([type="checkbox"])')).toMatch(/width:\s*100%/);
   });
 });

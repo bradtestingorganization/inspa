@@ -13,5 +13,7 @@
 /* The crit deck's slide rows (#563, from QA on #332): one grid for every row, so the label, the up and down buttons and
    the "What I want feedback on" field sit in the same columns on every slide and on one centre line. */
 .ip-crit .ip-sheet-step { display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1.4fr); align-items: center; }
-.ip-crit .ip-sheet-step > label { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+/* The label stays one run of text (an options slide's note flows after its name), centred in its row by the grid. */
+.ip-crit .ip-sheet-step > label { display: block; min-width: 0; overflow-wrap: anywhere; }
+.ip-crit .ip-sheet-step > label > input[type="checkbox"] { margin: 0 var(--space-4) 0 0; vertical-align: -2px; }
 .ip-crit .ip-sheet-step > input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; }
