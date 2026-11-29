@@ -20,6 +20,8 @@ export interface ElementRef {
   /** As the code names it: the component for an instance, else the tag. */
   name: string;
   isComponent: boolean;
+  /** Its `data-inspa-usage`, when the page stamps one: where the instance is used (IN-5 Props reads it). */
+  usage?: string;
 }
 
 export interface OverlayData {
