@@ -273,9 +273,10 @@ test("a screen the project only links to fails as a card that says why, and send
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+j");
   await page.getByTestId("runs-group-ended").click();
-  await expect(page.getByTestId("runs-tray").getByTestId("run-card")).toContainText("Calmer header");
-  await page.getByTestId("run-see-error").click();
-  await expect(page.getByTestId("runs-tray")).toContainText("Couldn't tell which file draws Dashboard (/dashboard), so nothing was changed.");
+  // RN-10's failure card (#824) shows the prompt and the reason without opening the error.
+  const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+  await expect(card).toContainText("Calmer header");
+  await expect(card.getByTestId("run-failure-error")).toContainText("Couldn't tell which file draws Dashboard (/dashboard), so nothing was changed.");
   expect(edits).toBe(0);
 });
 
