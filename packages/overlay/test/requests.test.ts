@@ -155,6 +155,8 @@ describe("overlay request states (#307)", () => {
   let sent: OverlayToUiMessage[];
   let reload: ReturnType<typeof vi.fn>;
   let original: typeof window.fetch;
+  /** The page's URL before this block: its tests leave `?__inspa_requests=` in it, and the next file's overlay would read it (`isolate: false`). */
+  let href: string;
   const fromParent = (data: object) =>
     window.dispatchEvent(new MessageEvent("message", { data: { version: 1, ...data }, source: window.parent }));
   const last = () => sent.filter((m): m is RequestsMessage => m.type === "inspa:requests").at(-1);
@@ -164,6 +166,7 @@ describe("overlay request states (#307)", () => {
 
   beforeEach(() => {
     original = window.fetch;
+    href = window.location.href;
     window.fetch = (async () => new Response("[]")) as typeof window.fetch;
     window.history.replaceState(null, "", "/invoices");
     document.body.innerHTML = `<div id="app"></div>`;
@@ -174,6 +177,7 @@ describe("overlay request states (#307)", () => {
     overlay?.destroy();
     overlay = undefined;
     window.fetch = original;
+    window.history.replaceState(null, "", href);
   });
 
   it("sends nothing and leaves fetch alone by default", () => {
