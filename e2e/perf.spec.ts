@@ -1215,9 +1215,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
               timeout: 60_000,
             });
             const f = await tab.evaluate(
-              () =>
-                (window as unknown as { __ff: { live: number; tick?: number; skeleton?: number; snapshot?: boolean; loaded: number; shown: number } })
-                  .__ff,
+              () => (window as unknown as { __ff: { live: number; tick?: number; skeleton?: number; snapshot?: boolean; loaded: number; shown: number } }).__ff,
             );
             // Applies only when the thread ran a 300 ms timer well before the load; a starved runner is not a skeleton
             // the editor failed to show (#322). Each open says whether it applied, so the check is never silently off.
