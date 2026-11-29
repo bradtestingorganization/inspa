@@ -95,7 +95,11 @@ function validDraftFile(file: string): boolean {
 
 // ---- git ----------------------------------------------------------------
 
-function run(cwd: string, args: string[], opts: { env?: NodeJS.ProcessEnv; input?: Uint8Array | string } = {}): Promise<{ code: number; out: Buffer; err: string }> {
+function run(
+  cwd: string,
+  args: string[],
+  opts: { env?: NodeJS.ProcessEnv; input?: Uint8Array | string } = {},
+): Promise<{ code: number; out: Buffer; err: string }> {
   return new Promise((done, fail) => {
     const piped = opts.input !== undefined;
     const child = spawn("git", args, { cwd, env: opts.env ?? process.env, windowsHide: true, stdio: [piped ? "pipe" : "ignore", "pipe", "pipe"] });
@@ -171,7 +175,12 @@ async function blob(top: string, sha: string): Promise<Buffer> {
  * index's env and the tip it starts from (undefined: no ref yet) and returns false to write nothing. A writer that
  * moved the ref meanwhile makes the swap fail, and the change is redone from the new tip.
  */
-async function commitChange(top: string, ref: string, message: string, change: (env: NodeJS.ProcessEnv, tip: string | undefined) => Promise<boolean>): Promise<string | undefined> {
+async function commitChange(
+  top: string,
+  ref: string,
+  message: string,
+  change: (env: NodeJS.ProcessEnv, tip: string | undefined) => Promise<boolean>,
+): Promise<string | undefined> {
   const tmp = await mkdtemp(path.join(os.tmpdir(), "inspa-explore-index-"));
   try {
     const identity = await identityEnv(top);
@@ -357,7 +366,7 @@ export async function restoreExploreDraft(root: string, sessionId: string, id: s
 
 /** Where Make it real puts an explore draft: a committed draft (the default), or its take as a page on a route. */
 export type MakeItRealTarget =
-  | { to: "draft"; /** The draft folder's name; the draft's id (or the next free name after it) when left out. */ name?: string }
+  | { to: "draft" /** The draft folder's name; the draft's id (or the next free name after it) when left out. */; name?: string }
   | {
       to: "route";
       /** Which take becomes the page (`A` when left out). */
@@ -413,7 +422,8 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     const takeFile = `${take}.tsx`;
     if (!TAKE_FILE.test(takeFile) || !files.has(takeFile)) throw new ExploreDraftError("not-found", `Explore draft "${id}" has no take ${take}`);
     const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f));
-    if (others.length) throw new ExploreDraftError("bad-input", `Explore draft "${id}" has more than its takes (${others.join(", ")}); make it real as a draft instead`);
+    if (others.length)
+      throw new ExploreDraftError("bad-input", `Explore draft "${id}" has more than its takes (${others.join(", ")}); make it real as a draft instead`);
     const auto = promotionTarget(root, id);
     const page = { file: target.file ?? auto.file, route: target.route ?? auto.route };
     if (!validPromotionFile(page.file)) throw new ExploreDraftError("bad-input", `A page can't go at ${JSON.stringify(page.file)}`);
@@ -426,7 +436,8 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
   } else {
     let name: string;
     if (target.name !== undefined) {
-      if (!isDraftName(target.name)) throw new ExploreDraftError("bad-input", `Not a draft name: ${JSON.stringify(target.name)} (use lower-case letters, digits and hyphens)`);
+      if (!isDraftName(target.name))
+        throw new ExploreDraftError("bad-input", `Not a draft name: ${JSON.stringify(target.name)} (use lower-case letters, digits and hyphens)`);
       if (folderHasFiles(draftDir(root, target.name))) throw new ExploreDraftError("taken", `There is already a draft called "${target.name}"`);
       name = target.name;
     } else {

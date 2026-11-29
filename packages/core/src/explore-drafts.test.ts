@@ -34,15 +34,26 @@ const write = (f: string, text: string) => {
   writeFileSync(path.join(root, f), text);
 };
 
-const welcome = (label: string) => `import { Button } from "../../../src/Button";\n\nexport default function Welcome() {\n  return <main><h1>${label}</h1><Button /></main>;\n}\n`;
+const welcome = (label: string) =>
+  `import { Button } from "../../../src/Button";\n\nexport default function Welcome() {\n  return <main><h1>${label}</h1><Button /></main>;\n}\n`;
 
 /** Three explore drafts beside the Welcome screen, as three takes on one ask would leave them. */
 async function threeBesideWelcome() {
   const parent = { route: "/welcome", file: "src/pages/Welcome.tsx" };
   const by = "Dee Signer, with Fake agent";
   return [
-    await createExploreDraft(root, s.id, { name: "Stat first", parent, intent: { asked: "Calmer welcome: stat first", by }, files: { "A.tsx": welcome("Stat first") } }),
-    await createExploreDraft(root, s.id, { name: "Big preview", parent, intent: { asked: "Calmer welcome: big preview", by }, files: { "A.tsx": welcome("Big preview") } }),
+    await createExploreDraft(root, s.id, {
+      name: "Stat first",
+      parent,
+      intent: { asked: "Calmer welcome: stat first", by },
+      files: { "A.tsx": welcome("Stat first") },
+    }),
+    await createExploreDraft(root, s.id, {
+      name: "Big preview",
+      parent,
+      intent: { asked: "Calmer welcome: big preview", by },
+      files: { "A.tsx": welcome("Big preview") },
+    }),
     await createExploreDraft(root, s.id, {
       name: "Split layout",
       parent,
@@ -78,12 +89,22 @@ afterEach(() => {
 
 describe("explore drafts (#446, FR-19)", () => {
   it("three made beside a screen leave git status, HEAD, the index and the session untouched", async () => {
-    const before = { status: sh(root, "status", "--porcelain"), head: sh(root, "rev-parse", "HEAD"), index: sh(root, "ls-files", "-s"), session: sh(root, "rev-parse", s.ref) };
+    const before = {
+      status: sh(root, "status", "--porcelain"),
+      head: sh(root, "rev-parse", "HEAD"),
+      index: sh(root, "ls-files", "-s"),
+      session: sh(root, "rev-parse", s.ref),
+    };
     const made = await threeBesideWelcome();
 
     expect(made.map((r) => r.id)).toEqual(["stat-first", "big-preview", "split-layout"]);
     expect(sh(root, "status", "--porcelain")).toBe("");
-    expect({ status: sh(root, "status", "--porcelain"), head: sh(root, "rev-parse", "HEAD"), index: sh(root, "ls-files", "-s"), session: sh(root, "rev-parse", s.ref) }).toEqual(before);
+    expect({
+      status: sh(root, "status", "--porcelain"),
+      head: sh(root, "rev-parse", "HEAD"),
+      index: sh(root, "ls-files", "-s"),
+      session: sh(root, "rev-parse", s.ref),
+    }).toEqual(before);
     expect(existsSync(path.join(root, "inspa"))).toBe(false);
     expect(s.checkpoints).toHaveLength(1);
 
@@ -165,14 +186,25 @@ describe("explore drafts (#446, FR-19)", () => {
 
     // One step, and it holds that draft (and the workspace README written on first use), nothing else.
     expect(s.checkpoints).toHaveLength(2);
-    expect(made.step).toMatchObject({ kind: "manual", direct: true, summary: "Make it real: split-layout", prompt: "Calmer welcome: split layout https://linear.app/welcome", route: "/welcome" });
+    expect(made.step).toMatchObject({
+      kind: "manual",
+      direct: true,
+      summary: "Make it real: split-layout",
+      prompt: "Calmer welcome: split layout https://linear.app/welcome",
+      route: "/welcome",
+    });
     const files = (await stepDiff(s, 1)).map((d) => d.file).sort();
     expect(files).toEqual(["inspa/README.md", "inspa/drafts/split-layout/A.tsx", "inspa/drafts/split-layout/intent.md", "inspa/drafts/split-layout/split.css"]);
     expect(made.files).toEqual(["inspa/drafts/split-layout/A.tsx", "inspa/drafts/split-layout/intent.md", "inspa/drafts/split-layout/split.css"]);
 
     // Its intent, in the draft's intent.md.
     const intent = readIntent(root, "split-layout")!;
-    expect(intent).toMatchObject({ draft: "split-layout", status: "draft", by: "Dee Signer, with Fake agent", asked: "Calmer welcome: split layout https://linear.app/welcome" });
+    expect(intent).toMatchObject({
+      draft: "split-layout",
+      status: "draft",
+      by: "Dee Signer, with Fake agent",
+      asked: "Calmer welcome: split layout https://linear.app/welcome",
+    });
     expect(intent.references).toEqual(["sketch.png", "https://linear.app/welcome"]);
     expect(intent.takes.map((t) => t.letter)).toEqual(["A"]);
 
@@ -199,7 +231,12 @@ describe("explore drafts (#446, FR-19)", () => {
     await threeBesideWelcome();
     const made = await makeExploreDraftReal(s, "big-preview", { to: "route" });
 
-    expect(made).toMatchObject({ to: "route", page: { file: "src/pages/BigPreview.tsx", route: "/big-preview" }, files: ["src/pages/BigPreview.tsx"], cleared: true });
+    expect(made).toMatchObject({
+      to: "route",
+      page: { file: "src/pages/BigPreview.tsx", route: "/big-preview" },
+      files: ["src/pages/BigPreview.tsx"],
+      cleared: true,
+    });
     expect(readFileSync(path.join(root, "src/pages/BigPreview.tsx"), "utf8")).toContain(`import { Button } from "../Button";`);
     expect(existsSync(path.join(root, "inspa"))).toBe(false);
     expect((await stepDiff(s, 1)).map((d) => d.file)).toEqual(["src/pages/BigPreview.tsx"]);
@@ -239,7 +276,9 @@ describe("explore drafts (#446, FR-19)", () => {
 
   it("is unlimited and cheap: many with one name each get their own id, and two writers at once lose nothing", async () => {
     const parallel = await Promise.all(
-      Array.from({ length: 8 }, (_, i) => createExploreDraft(root, s.id, { name: "Option", intent: { asked: `option ${i}` }, files: { "A.tsx": `export default () => ${i};\n` } })),
+      Array.from({ length: 8 }, (_, i) =>
+        createExploreDraft(root, s.id, { name: "Option", intent: { asked: `option ${i}` }, files: { "A.tsx": `export default () => ${i};\n` } }),
+      ),
     );
     expect(new Set(parallel.map((r) => r.id)).size).toBe(8);
     expect(parallel.map((r) => r.id).sort()).toEqual(["option", "option-2", "option-3", "option-4", "option-5", "option-6", "option-7", "option-8"]);
