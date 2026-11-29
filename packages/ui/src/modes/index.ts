@@ -5,6 +5,8 @@ export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
 export { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepth, useDepthFlags } from "./DepthSwitch.js";
 export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
 export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";
+export { EXPLORE_API_PATH, exploreApi } from "./explore-api.js";
+export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
 export { MAKE_IT_REAL_TITLE, MakeItReal } from "./MakeItReal.js";
 export type { MakeItRealProps } from "./MakeItReal.js";
 export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";

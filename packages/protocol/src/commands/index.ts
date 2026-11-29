@@ -20,6 +20,7 @@ import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
 import { runsCommands } from "./runs.js";
 import { proposalsCommands } from "./proposals.js";
+import { exploreCommands } from "./explore.js";
 import { scratchImageCommands } from "./scratch-images.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
@@ -57,6 +58,7 @@ export * from "./guests.js";
 export * from "./run-follow-up.js";
 export * from "./run-queue.js";
 export * from "./proposals.js";
+export * from "./explore.js";
 export * from "./scratch-images.js";
 export * from "./events.js";
 export * from "./app.js";
@@ -84,6 +86,7 @@ export const COMMANDS: readonly Command[] = [
   ...intentionalCommands,
   ...runsCommands,
   ...proposalsCommands,
+  ...exploreCommands,
   ...scratchImageCommands,
   ...eventsCommands,
   ...appViewportsCommands,
