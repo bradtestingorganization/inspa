@@ -1,0 +1,122 @@
+/**
+ * The frame menu's items (FR-11; master doc › E04 Frames, the "Every part, specified" row and anatomy callout 5), pure
+ * so they test without a DOM: which rows show for a frame, in which order, and which are live.
+ *
+ * Every row calls a `FrameCommands` slot. A slot the host leaves out still shows its row, with `aria-disabled` and
+ * the "Coming in the new editor" tooltip, so the menu's shape never jumps as the slices land. Focus is the
+ * editor's own (it calls the F flight, #405), so it is live without a host slot.
+ *
+ * The rows and their order are the board's FR-11 row. Simple (SY-3) has no Copy URL and no Compare with main. Make it
+ * real (FR-19) shows only on an explore draft.
+ */
+import type { FrameCommands } from "./commands.js";
+import { COMING_SOON } from "./commands.js";
+
+export type FrameMenuItemId =
+  | "focus"
+  | "interact"
+  | "openInChrome"
+  | "shareLink"
+  | "copyUrl"
+  | "compareWithMain"
+  | "duplicateAsDraft"
+  | "reload"
+  | "makeReal"
+  | "fidelity"
+  | "lockFromAgents"
+  | "remove";
+
+export interface FrameMenuItem {
+  id: FrameMenuItemId;
+  label: string;
+  /** The key shown on the right (kbd text), if the row has one. */
+  keys?: string;
+  /** Not live yet: drawn with aria-disabled and `title`. */
+  disabled: boolean;
+  /** The tooltip of a disabled row. */
+  title?: string;
+  /** A row that starts a new group: a .v-sep goes above it. */
+  sep?: boolean;
+  /** Danger text (Remove from canvas). */
+  danger?: boolean;
+}
+
+/** Which FrameCommands slot each row calls. Focus and Interact are the editor's own (Interact is #487's store). */
+const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
+  openInChrome: "openInChrome",
+  copyUrl: "copyUrl",
+  compareWithMain: "compareWithMain",
+  duplicateAsDraft: "duplicateAsDraft",
+  reload: "reload",
+  makeReal: "makeReal",
+  lockFromAgents: "lockFromAgents",
+  remove: "remove",
+};
+
+export interface MenuContext {
+  simple: boolean;
+  /** The frame is an explore draft (facts kind `explore`). */
+  explore: boolean;
+  /** The frame has a live page to copy, open or reload (a draft frame has none). */
+  live: boolean;
+  /** Interact mode (#487) is wired: the editor gives its toggle. */
+  interact?: boolean;
+}
+
+interface Row {
+  id: FrameMenuItemId;
+  label: string;
+  simpleLabel?: string;
+  keys?: string;
+  sep?: boolean;
+  danger?: boolean;
+  /** Not in Simple. */
+  pro?: boolean;
+  /** Needs a live page. */
+  page?: boolean;
+}
+
+const ROWS: readonly Row[] = [
+  { id: "focus", label: "Focus", keys: "F" },
+  { id: "interact", label: "Interact", keys: "I" },
+  { id: "openInChrome", label: "Check in Chrome", sep: true, page: true },
+  // FR-17 (slice 7) and FR-18 (the dial) have no FrameCommands slot yet: their rows hold their place, disabled.
+  { id: "shareLink", label: "Share link…" },
+  { id: "copyUrl", label: "Copy URL", pro: true, page: true },
+  { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
+  { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
+  { id: "makeReal", label: "Make it real" },
+  { id: "fidelity", label: "Fidelity", keys: "⇧F" },
+  // The board's ⌘R hint comes with its key binding (not bound yet: the browser's own ⌘R reloads the whole editor).
+  { id: "reload", label: "Reload", page: true },
+  { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true },
+  { id: "remove", label: "Remove from canvas", danger: true },
+];
+
+/** The rows of a frame's menu, in order, with what is live. */
+export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): FrameMenuItem[] {
+  const out: FrameMenuItem[] = [];
+  for (const r of ROWS) {
+    if (r.pro && ctx.simple) continue;
+    if (r.id === "makeReal" && !ctx.explore) continue;
+    let live: boolean;
+    if (r.id === "focus") live = true;
+    else if (r.id === "interact") live = !!ctx.interact;
+    else if (!SLOT[r.id]) live = false;
+    else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
+    const label = ctx.simple && r.simpleLabel ? r.simpleLabel : r.label;
+    out.push({
+      id: r.id,
+      label,
+      ...(r.keys ? { keys: r.keys } : {}),
+      disabled: !live,
+      ...(live ? {} : { title: r.page && !ctx.live && commands[SLOT[r.id]!] ? "This frame has no page yet" : COMING_SOON }),
+      ...(r.sep ? { sep: true } : {}),
+      ...(r.danger ? { danger: true } : {}),
+    });
+  }
+  return out;
+}
+
+/** The ⋯ chip's accessible name. */
+export const FRAME_MENU_LABEL = "Frame menu";

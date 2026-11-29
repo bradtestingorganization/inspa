@@ -129,6 +129,7 @@ export {
   type FramesStore,
 } from "./frames/facts.js";
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
+export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
   Composer,

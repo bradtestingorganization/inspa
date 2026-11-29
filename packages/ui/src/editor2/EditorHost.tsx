@@ -47,6 +47,7 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostFrames } from "./hostFrames.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostLocks } from "./hostLocks.js";
@@ -296,7 +297,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     [go, store, api],
   );
 
-  const frames = useHostFrames(api, doc);
+  const frames = useHostFrameMenu(useHostFrames(api, doc), doc);
   useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
