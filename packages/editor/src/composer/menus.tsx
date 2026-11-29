@@ -1,0 +1,136 @@
+/**
+ * The composer's menus (master doc › E10 Composer, "CM-3 Input menus"): each opens above the composer, anchored to
+ * what opened it; ↑ ↓ move, ↵ picks, Esc closes the top one only. The + menu (CM-3a), the @ list (CM-3c) and the agent
+ * picker (CM-8). Kit classes only (.v-menu.v-cmenu, .v-li, .v-gh, .v-sep, .v-kind, .v-mi); presentational: the
+ * composer owns which is open and what a pick does.
+ */
+import type { ReactNode } from "react";
+import { AGENTS, KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
+
+const noBlur = (e: React.MouseEvent) => e.preventDefault();
+
+/** One row of the + menu; a row whose host command hasn't landed is left out, never shown disabled. */
+export interface PlusItem {
+  id: string;
+  label: string;
+  key?: string;
+  run: () => void;
+}
+
+export function PlusMenu({ items, tools, onConnect }: { items: readonly PlusItem[]; tools: readonly { id: string; name: string }[]; onConnect?: () => void }) {
+  return (
+    <div className="v-menu v-cmenu ed-cmenu" role="menu" aria-label="Add" data-testid="composer-plus-menu">
+      {items.map((it) => (
+        <button key={it.id} type="button" role="menuitem" className="v-li" data-testid={`composer-plus-${it.id}`} onMouseDown={noBlur} onClick={it.run}>
+          <span>{it.label}</span>
+          {it.key && <span className="k2">{it.key}</span>}
+        </button>
+      ))}
+      {(tools.length > 0 || onConnect) && <div className="v-sep" role="separator" />}
+      {tools.length > 0 && <div className="v-gh">MCP tools</div>}
+      {tools.map((t) => (
+        <div key={t.id} role="menuitem" className="v-li" aria-disabled="true" data-testid={`composer-plus-mcp-${t.id}`}>
+          <span>{t.name}</span>
+          <span className="v-kind">connected</span>
+        </div>
+      ))}
+      {onConnect && (
+        <button type="button" role="menuitem" className="v-li" data-testid="composer-plus-connect-mcp" onMouseDown={noBlur} onClick={onConnect}>
+          <span>Connect an MCP tool…</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function MentionMenu({ rows, kind, active, onPick }: { rows: readonly Mention[]; kind: MentionKind | null; active: number; onPick: (m: Mention) => void }) {
+  return (
+    <div className="v-menu v-cmenu ed-cmenu" role="listbox" id="composer-mentions" aria-label="Mention" data-testid="composer-mention-menu">
+      {kind && (
+        <div className="v-gh">
+          <span className="v-cfilter">@{kind}:</span>
+        </div>
+      )}
+      {rows.length === 0 && <div className="v-mnote">Nothing by that name</div>}
+      {rows.map((m, i) => (
+        <div
+          key={`${m.kind}:${m.id}`}
+          id={`composer-mention-${i}`}
+          role="option"
+          aria-selected={i === active}
+          className={`v-li${i === active ? " v-li--on" : ""}`}
+          data-testid={`composer-mention-${m.kind}-${m.id}`}
+          onMouseDown={noBlur}
+          onClick={() => onPick(m)}
+        >
+          {m.kind === "component" ? <span className="v-glyph">◇</span> : null}
+          <span>{m.label}</span>
+          <span className="v-kind">{KIND_LABEL[m.kind]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AgentMenu({
+  agent,
+  connected,
+  spend,
+  onPick,
+  onConnect,
+}: {
+  agent: string;
+  connected: readonly string[] | null;
+  spend?: { today: number; cap: number };
+  onPick: (id: string) => void;
+  onConnect?: () => void;
+}) {
+  const usable = (id: string) => !connected || (id === "all" ? connected.length > 1 : connected.includes(id));
+  return (
+    <div className="v-menu v-cmenu ed-cmenu ed-cmenu--agent" role="menu" aria-label="Agent" data-testid="composer-agent-menu">
+      <div className="v-gh">Runs it</div>
+      {AGENTS.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={a.id === agent}
+          className={`v-li${a.id === agent ? " v-li--sel" : ""}`}
+          data-testid={`composer-agent-${a.id}`}
+          aria-disabled={!usable(a.id)}
+          onMouseDown={noBlur}
+          onClick={() => (usable(a.id) ? onPick(a.id) : onConnect?.())}
+        >
+          <span>{a.name}</span>
+          <span className="v-kind">{a.id === "all" ? "mixed options" : usable(a.id) ? "" : "not connected"}</span>
+        </button>
+      ))}
+      {spend && (
+        <div className="v-mnote v-spend" data-testid="composer-spend">
+          {money(spend.today)} of {money(spend.cap)} today
+        </div>
+      )}
+      {onConnect && (
+        <>
+          <div className="v-sep" role="separator" />
+          <button type="button" role="menuitem" className="v-li" data-testid="composer-agent-connect" onMouseDown={noBlur} onClick={onConnect}>
+            <span>Connect another agent</span>
+            <span className="v-kind">Connections…</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+const money = (n: number) => `$${n.toFixed(2)}`;
+
+/** A grey mention chip (CM-5) or the agent's own chip. */
+export function MentionChip({ m, children }: { m: Mention; children?: ReactNode }) {
+  return (
+    <span className="v-mention" data-testid={`composer-chip-${m.kind}-${m.id}`} title={`${KIND_LABEL[m.kind]} ${m.label}`}>
+      @{m.label}
+      {children}
+    </span>
+  );
+}

@@ -59,7 +59,14 @@ describe("the composer", () => {
     type("Make overdue rows louder");
     await act(async () => void fireEvent.keyDown(input(), { key: "Enter" }));
     expect(prompt).toHaveBeenCalledTimes(1);
-    expect(prompt).toHaveBeenCalledWith({ text: "Make overdue rows louder", target: { frameId: "s2", name: "Invoices" }, mode: "visual", x3: false });
+    expect(prompt).toHaveBeenCalledWith({
+      text: "Make overdue rows louder",
+      target: { frameId: "s2", name: "Invoices" },
+      mode: "visual",
+      x3: false,
+      agent: "claude",
+      mentions: [],
+    });
     expect(input().value).toBe("");
     type("Three takes");
     await act(async () => void fireEvent.keyDown(input(), { key: "Enter", metaKey: true }));
@@ -146,5 +153,151 @@ describe("the composer", () => {
     const text = screen.getByTestId("composer-wrap").textContent ?? "";
     expect(text).toContain("with the live version");
     expect(text).not.toMatch(/\b(PR|branch|commit|main|push|pull|merge|diff)\b/i);
+  });
+});
+
+describe("the composer, part 2: @, +, the agent picker and the frame", () => {
+  const TOKENS = [
+    { kind: "token" as const, id: "color.danger", label: "color.danger" },
+    { kind: "component" as const, id: "StatusPill", label: "StatusPill" },
+    { kind: "file" as const, id: "src/pages/invoices.tsx", label: "invoices.tsx" },
+  ];
+
+  it("@ lists tokens, components, screens and files; a pick is a grey chip sent with the prompt (AC4, CM-3c, CM-5)", async () => {
+    const prompt = vi.fn();
+    mount({ prompt, mentionables: () => TOKENS } as EditorCommands & { prompt: typeof prompt });
+    act(() => input().focus());
+    type("Use @");
+    const menu = screen.getByTestId("composer-mention-menu");
+    const kinds = Array.from(menu.querySelectorAll(".v-kind")).map((k) => k.textContent);
+    expect(kinds).toEqual(expect.arrayContaining(["token", "component", "screen", "file"]));
+    expect(screen.queryByTestId("composer-sugg")).toBeNull();
+    type("Use @color");
+    press("Enter");
+    expect(screen.getByTestId("composer-chip-token-color.danger").textContent).toBe("@color.danger");
+    expect(input().value).toBe("Use ");
+    type("Use for overdue");
+    await act(async () => void fireEvent.keyDown(input(), { key: "Enter" }));
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ text: "Use for overdue", mentions: [TOKENS[0]] }));
+    expect(screen.queryByTestId("composer-chip-token-color.danger")).toBeNull();
+  });
+
+  it("@file: narrows the list; Esc closes the list only; ⌫ at the start takes the last chip off", () => {
+    mount({ prompt: vi.fn(), mentionables: () => TOKENS } as EditorCommands);
+    act(() => input().focus());
+    type("@file:");
+    const rows = screen.getByTestId("composer-mention-menu").querySelectorAll('[role="option"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.getAttribute("data-testid")).toBe("composer-mention-file-src/pages/invoices.tsx");
+    press("Escape");
+    expect(screen.queryByTestId("composer-mention-menu")).toBeNull();
+    expect(document.activeElement).toBe(input());
+    type("x @Stat");
+    press("Enter");
+    expect(screen.getByTestId("composer-chip-component-StatusPill")).toBeTruthy();
+    input().setSelectionRange(0, 0);
+    press("Backspace");
+    expect(screen.queryByTestId("composer-chip-component-StatusPill")).toBeNull();
+  });
+
+  it("@Codex runs this prompt with Codex (CM-3c)", async () => {
+    const prompt = vi.fn();
+    mount({ prompt });
+    act(() => input().focus());
+    type("@Codex");
+    press("Enter");
+    expect(screen.getByTestId("composer-agent").textContent).toBe("Codex");
+    type("Try it");
+    await act(async () => void fireEvent.keyDown(input(), { key: "Enter" }));
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ agent: "codex" }));
+  });
+
+  it("the agent picker lists the agents and today's spend, and opens Connections (CM-8, Decisions 29 Nov)", async () => {
+    const prompt = vi.fn();
+    const connections = vi.fn();
+    mount({ prompt, connections, connectedAgents: ["claude", "codex"], agentSpend: { today: 1.2, cap: 5 } } as EditorCommands);
+    act(() => input().focus());
+    fireEvent.click(screen.getByTestId("composer-agent"));
+    const menu = screen.getByTestId("composer-agent-menu");
+    expect(Array.from(menu.querySelectorAll('[role="menuitemradio"] span:first-child')).map((s) => s.textContent)).toEqual([
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "All three",
+    ]);
+    expect(screen.getByTestId("composer-agent-cursor").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("composer-spend").textContent).toBe("$1.20 of $5.00 today");
+    fireEvent.click(screen.getByTestId("composer-agent-all"));
+    expect(screen.getByTestId("composer-agent").textContent).toBe("All three");
+    expect(screen.getByTestId("composer-agent").className).not.toMatch(/grad/);
+    type("Three ways");
+    await act(async () => void fireEvent.keyDown(input(), { key: "Enter" }));
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ agent: "all" }));
+    fireEvent.click(screen.getByTestId("composer-agent"));
+    expect(screen.getByTestId("composer-agent-connect").textContent).toContain("Connect another agent");
+    fireEvent.click(screen.getByTestId("composer-agent-connect"));
+    expect(connections).toHaveBeenCalledTimes(1);
+  });
+
+  it("the + menu: Attach (⌘U), Add context opens the @ list, Paste a reference, MCP tools and Connect an MCP tool… (CM-3a)", () => {
+    const attach = vi.fn();
+    const pasteReference = vi.fn();
+    const connections = vi.fn();
+    mount({ prompt: vi.fn(), attach, pasteReference, connections, mcpTools: [{ id: "linear", name: "Linear" }] } as EditorCommands);
+    act(() => input().focus());
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    expect(screen.getByTestId("composer-plus-menu").textContent).toContain("Linear");
+    expect(screen.queryByTestId("composer-plus-screenshot")).toBeNull();
+    fireEvent.click(screen.getByTestId("composer-plus-attach"));
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("composer-plus-menu")).toBeNull();
+    press("u", { metaKey: true, code: "KeyU" });
+    expect(attach).toHaveBeenCalledTimes(2);
+    press("v", { metaKey: true, shiftKey: true, code: "KeyV" });
+    expect(pasteReference).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    fireEvent.click(screen.getByTestId("composer-plus-connect-mcp"));
+    expect(connections).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    press("Escape");
+    expect(screen.queryByTestId("composer-plus-menu")).toBeNull();
+    expect(document.activeElement).toBe(input());
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    fireEvent.click(screen.getByTestId("composer-plus-context"));
+    expect(screen.getByTestId("composer-mention-menu")).toBeTruthy();
+  });
+
+  it("a + menu row whose host command hasn't landed is left out", () => {
+    mount({ prompt: vi.fn() });
+    act(() => input().focus());
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    const ids = Array.from(screen.getByTestId("composer-plus-menu").querySelectorAll("[data-testid]")).map((e) => e.getAttribute("data-testid"));
+    expect(ids).toEqual(["composer-plus-context"]);
+  });
+
+  it("Esc leaves with the draft kept; Esc again clears it (CM-1, Keys)", async () => {
+    mount({ prompt: vi.fn() });
+    act(() => input().focus());
+    type("A draft");
+    press("Escape");
+    expect(input().value).toBe("A draft");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+    press("Escape", {}, document.body);
+    expect(input().value).toBe("");
+  });
+
+  it("dropping a file shows Drop to attach and attaches it; offline says prompts queue (CM-1, CM-6)", () => {
+    const attach = vi.fn();
+    mount({ prompt: vi.fn(), attach, offline: true } as EditorCommands);
+    act(() => input().focus());
+    expect(screen.getByTestId("composer-offline").textContent).toBe("Offline · prompts queue");
+    const wrap = screen.getByTestId("composer-wrap");
+    const file = new File(["x"], "ref.png", { type: "image/png" });
+    fireEvent.dragOver(wrap, { dataTransfer: { types: ["Files"], files: [file] } });
+    expect(screen.getByTestId("composer").className).toContain("v-comp--drop");
+    expect(screen.getByTestId("composer-drop").textContent).toBe("Drop to attach");
+    fireEvent.drop(wrap, { dataTransfer: { types: ["Files"], files: [file] } });
+    expect(attach).toHaveBeenCalledWith([file]);
+    expect(screen.queryByTestId("composer-drop")).toBeNull();
   });
 });

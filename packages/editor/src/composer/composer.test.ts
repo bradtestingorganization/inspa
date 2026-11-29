@@ -6,6 +6,8 @@ import { BUILT_IN_COMMANDS, commandList, registerCommand } from "./commands.js";
 import { createComposerStore, nextMode, PERMISSION_LABEL } from "./store.js";
 import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
+import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
+import { composerRect, setComposerRect } from "./anchor.js";
 
 const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
@@ -128,5 +130,68 @@ describe("the input's keys", () => {
     expect(k("Backspace", {}, "x", true)).toBe("untarget");
     expect(k("Backspace")).toBe(null);
     expect(k("a")).toBe(null);
+  });
+});
+
+describe("the @ list (CM-3c, CM-5) and the agents (CM-8)", () => {
+  const all = mentionables(FRAMES, [
+    { kind: "token", id: "color.danger", label: "color.danger" },
+    { kind: "component", id: "StatusPill", label: "StatusPill" },
+    { kind: "file", id: "src/pages/invoices.tsx", label: "invoices.tsx" },
+  ]);
+
+  it("finds the @word at the caret, anywhere in the text", () => {
+    expect(mentionQuery("make @inv", 9)).toEqual({ query: "inv", start: 5 });
+    expect(mentionQuery("@", 1)).toEqual({ query: "", start: 0 });
+    expect(mentionQuery("mail@x", 6)).toBeNull();
+    expect(mentionQuery("make it", 7)).toBeNull();
+  });
+
+  it("offers tokens, components, screens, files and agents, best matches first", () => {
+    const { rows } = mentionRows(all, "inv");
+    expect(rows.map((m) => `${m.kind}:${m.label}`)).toEqual(["file:invoices.tsx", "screen:Invoices", "screen:Invoices · Overdue"]);
+    expect(mentionRows(all, "").rows.map((m) => m.kind)).toEqual(
+      ["token", "component", "file", "screen", "screen", "screen", "agent", "agent", "agent"].slice(0, MAX_MENTIONS),
+    );
+    expect(mentionRows(all, "codex").rows).toEqual([{ kind: "agent", id: "codex", label: "Codex" }]);
+  });
+
+  it("a kind prefix narrows it, and picked mentions are not offered again", () => {
+    const f = mentionRows(all, "file:");
+    expect(f.kind).toBe("file");
+    expect(f.rows.map((m) => m.kind)).toEqual(["file"]);
+    expect(mentionRows(all, "token:dan").rows.map((m) => m.id)).toEqual(["color.danger"]);
+    expect(mentionRows(all, "sett", [{ kind: "screen", id: "set", label: "Settings" }]).rows).toEqual([]);
+  });
+
+  it("the pick takes the @word out of the text", () => {
+    expect(dropQuery("make @inv louder", 5, 9)).toBe("make louder");
+  });
+
+  it("a picked agent mention routes the prompt to that agent; sending clears the chips", () => {
+    const st = createComposerStore();
+    expect(st.getState().agent).toBe("claude");
+    st.getState().addMention({ kind: "agent", id: "codex", label: "Codex" });
+    st.getState().addMention({ kind: "agent", id: "codex", label: "Codex" });
+    expect(st.getState().agent).toBe("codex");
+    expect(st.getState().mentions).toHaveLength(1);
+    st.getState().sent("x");
+    expect(st.getState().mentions).toEqual([]);
+    expect(AGENTS.map((a) => a.name)).toEqual(["Claude Code", "Codex", "Cursor", "All three"]);
+    expect(agentName("all")).toBe("All three");
+  });
+
+  it("no git words in the menus' text", () => {
+    const words = [...AGENTS.map((a) => a.name), "Attach file or image", "Add context from the project", "Paste a reference", "Connect an MCP tool…", "Connect another agent"];
+    for (const w of words) expect(w).not.toMatch(GIT_WORDS);
+  });
+});
+
+describe("the composer anchor (CM-1, for RN-1)", () => {
+  it("publishes the rect and reads it back", () => {
+    setComposerRect({ left: 10, top: 20, width: 440, height: 48 });
+    expect(composerRect()).toEqual({ left: 10, top: 20, width: 440, height: 48 });
+    setComposerRect(null);
+    expect(composerRect()).toBeNull();
   });
 });

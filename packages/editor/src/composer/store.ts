@@ -4,6 +4,10 @@
  * target chip was removed, the highlighted suggestion and the last prompt sent (↑ in an empty input recalls it).
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { Mention } from "./mentions.js";
+
+/** Which composer menu is open above it (CM-3a +, CM-3c @, CM-8 agent); one at a time. */
+export type ComposerMenu = "plus" | "mention" | "agent" | null;
 
 /** CM-3e: the run's leash. Visual only is the default (P0-3). */
 export type PermissionMode = "ask" | "visual" | "auto";
@@ -31,6 +35,13 @@ export interface ComposerData {
   lastPrompt: string;
   /** The draft put aside while Go to mode has the input; it comes back when Go to ends. */
   stash: string;
+  /** CM-5: picked mentions, grey chips that travel with the prompt. */
+  mentions: Mention[];
+  /** CM-8: the agent that runs the prompt ("claude", "codex", "cursor" or "all"). */
+  agent: string;
+  menu: ComposerMenu;
+  /** CM-1: the drag over the composer carries files ("Drop to attach"). */
+  dropping: boolean;
 }
 
 export interface ComposerState extends ComposerData {
@@ -49,6 +60,11 @@ export interface ComposerState extends ComposerData {
   afterRun: () => void;
   /** After a pick: the text goes, or in Go to mode the query goes and the draft comes back. */
   clear: () => void;
+  addMention: (m: Mention) => void;
+  removeMention: (m: Mention) => void;
+  setAgent: (agent: string) => void;
+  setMenu: (menu: ComposerMenu) => void;
+  setDropping: (on: boolean) => void;
 }
 
 export type ComposerStore = StoreApi<ComposerState>;
@@ -69,6 +85,10 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     active: -1,
     lastPrompt: "",
     stash: "",
+    mentions: [],
+    agent: "claude",
+    menu: null,
+    dropping: false,
     ...init,
     setText: (text) => set((s) => (s.text === text ? s : { text, active: -1 })),
     setOpen: (open) => set((s) => (s.open === open ? s : { open })),
@@ -79,8 +99,14 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     toggleX3: () => set((s) => ({ x3: !s.x3 })),
     setTargetCleared: (targetCleared) => set({ targetCleared }),
     setActive: (active) => set({ active }),
-    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false }),
+    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], menu: null }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
     clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
+    addMention: (m) =>
+      set((s) => (s.mentions.some((x) => x.kind === m.kind && x.id === m.id) ? s : { mentions: [...s.mentions, m], ...(m.kind === "agent" ? { agent: m.id } : {}) })),
+    removeMention: (m) => set((s) => ({ mentions: s.mentions.filter((x) => !(x.kind === m.kind && x.id === m.id)) })),
+    setAgent: (agent) => set({ agent }),
+    setMenu: (menu) => set((s) => (s.menu === menu ? s : { menu, active: -1 })),
+    setDropping: (dropping) => set((s) => (s.dropping === dropping ? s : { dropping })),
   }));
 }
