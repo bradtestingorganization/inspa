@@ -47,7 +47,11 @@ afterEach(async () => {
 
 const headers = () => ({ "content-type": "application/json", origin: new URL(server!.url).origin });
 const call = (method: string, path: string, body?: unknown) =>
-  fetch(new URL(path, server!.url), { method, headers: headers(), ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
+  fetch(new URL(path, server!.url), {
+    method,
+    headers: headers(),
+    ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+  });
 const json = async (r: Response) => (await r.json()) as Record<string, unknown>;
 
 /** Six placements, one per library component, laid out as two rows of three. */
@@ -55,7 +59,16 @@ const SIX: DraftPlacement[] = [
   { id: "a", component: "Button", importPath: "src/components/Button.tsx", x: 0, y: 0, width: 120, height: 40, props: { children: "Save" } },
   { id: "b", component: "Card", importPath: "src/components/Card.tsx", x: 136, y: 0, width: 120, height: 40, props: { children: "Summary" } },
   { id: "c", component: "StatusPill", importPath: "src/components/StatusPill.tsx", x: 272, y: 0, width: 120, height: 40, props: { status: "Paid" } },
-  { id: "d", component: "StateMessage", importPath: "src/components/StateMessage.tsx", x: 0, y: 56, width: 120, height: 40, props: { title: "No invoices yet" } },
+  {
+    id: "d",
+    component: "StateMessage",
+    importPath: "src/components/StateMessage.tsx",
+    x: 0,
+    y: 56,
+    width: 120,
+    height: 40,
+    props: { title: "No invoices yet" },
+  },
   { id: "e", component: "InfoIcon", importPath: "src/components/icons/InfoIcon.tsx", x: 136, y: 56, width: 120, height: 40 },
   { id: "f", component: "DownloadIcon", importPath: "src/components/icons/DownloadIcon.tsx", x: 272, y: 56, width: 120, height: 40 },
 ];
@@ -111,7 +124,15 @@ describe("blank drafts API (#227)", () => {
 
   it("takes the editor's layout shape (`{ draft, items: [{ component, import, props, x, y, w, h }] }`)", async () => {
     await call("POST", "/api/drafts/blank", { name: "welcome" });
-    const items = SIX.map(({ component, importPath, props, x, y, width, height }) => ({ component, import: importPath, props: props ?? {}, x, y, w: width, h: height }));
+    const items = SIX.map(({ component, importPath, props, x, y, width, height }) => ({
+      component,
+      import: importPath,
+      props: props ?? {},
+      x,
+      y,
+      w: width,
+      h: height,
+    }));
     const r = await call("PUT", "/api/drafts/welcome/arrangement", { draft: "welcome", items });
     expect(r.status, JSON.stringify(await r.clone().json())).toBe(200);
     const got = (await (await call("GET", "/api/drafts/welcome/arrangement")).json()) as { placements: DraftPlacement[] };
@@ -152,7 +173,9 @@ describe("blank drafts API (#227)", () => {
       for (let i = 0; i + 6 <= secret.length; i++) expect(text, `${method} ${path} quotes the body`).not.toContain(secret.slice(i, i + 6));
     }
     // A screen draft made by + New screen (no arrangement.json) is not a blank draft: its code is never overwritten.
-    execFileSync("sh", ["-c", "mkdir -p inspa/drafts/screen && printf 'export default function P() { return null; }\\n' > inspa/drafts/screen/A.tsx"], { cwd: dir });
+    execFileSync("sh", ["-c", "mkdir -p inspa/drafts/screen && printf 'export default function P() { return null; }\\n' > inspa/drafts/screen/A.tsx"], {
+      cwd: dir,
+    });
     expect((await call("PUT", "/api/drafts/screen/arrangement", { placements: [] })).status).toBe(404);
     // Nothing was written by the refusals.
     expect(await (await call("GET", "/api/drafts/welcome/arrangement")).json()).toEqual({ name: "welcome", placements: [] });
@@ -162,7 +185,10 @@ describe("blank drafts API (#227)", () => {
   it("answers malformed JSON with fixed words on the raw wire (#1572)", async () => {
     await call("POST", "/api/drafts/blank", { name: "welcome" });
     const marker = fakeSecret("stripe-live", "QAPASTED_227b");
-    for (const [method, path] of [["POST", "/api/drafts/blank"], ["PUT", "/api/drafts/welcome/arrangement"]] as const) {
+    for (const [method, path] of [
+      ["POST", "/api/drafts/blank"],
+      ["PUT", "/api/drafts/welcome/arrangement"],
+    ] as const) {
       const u = new URL(path, server!.url);
       const wire = await new Promise<string>((ok, fail) => {
         const req = request({ host: u.hostname, port: u.port, path: u.pathname, method, headers: headers() }, (res) => {

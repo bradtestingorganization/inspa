@@ -469,7 +469,11 @@ export function blankDraftLibrary(root: string): BlankLibraryEntry[] {
   }
 }
 
-const noExt = (f: string) => f.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\.[cm]?[jt]sx?$/, "");
+const noExt = (f: string) =>
+  f
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/\.[cm]?[jt]sx?$/, "");
 
 /** True when `component` from `importPath` is in the library: its file, with or without the extension. */
 export function isLibraryComponent(library: readonly BlankLibraryEntry[], component: string, importPath: string): boolean {
@@ -668,7 +672,15 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       }
       const warning = draftImportWarning(opts.root, name);
       if (warning) meta.summary = `${meta.summary}. ${warning.sentence}`;
-      return { ok: true, name, file: screenDraftFile(name), files: w.files, layout: w.layout, offToken: w.offToken, ...(warning ? { draftImports: warning } : {}) };
+      return {
+        ok: true,
+        name,
+        file: screenDraftFile(name),
+        files: w.files,
+        layout: w.layout,
+        offToken: w.offToken,
+        ...(warning ? { draftImports: warning } : {}),
+      };
     });
   }
 
