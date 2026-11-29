@@ -27,11 +27,12 @@
  *   .v-find         a context menu's type-to-filter field (E12 SF-3, #462): an <input> at the top of the menu, 28 px on
  *                   the fill with a muted placeholder; focused, it turns paper with the kit's inset ring (as the kit's
  *                   field). Typing filters the rows; <mark> in a row is the matched part (semibold, no highlight
- *                   fill: blue means selected), .v-none the 28 px muted "No matches" row.
+ *                   fill: blue means selected), inside the label's <span> so the row's 8 px gap does not split the
+ *                   word; .v-none the 28 px muted "No matches" row.
  *
  * Markup for a context menu (E12 SF-3: 248 px, 4 px padding, 28 px rows, keys in mono on the right):
  *   <div class="v-menu" role="menu"><input class="v-find" placeholder="Type to filter" aria-label="Filter">
- *     <div class="v-li" role="menuitem"><mark>Co</mark>mment<span class="k2">C</span></div> ...</div>
+ *     <div class="v-li" role="menuitem"><span><mark>Co</mark>mment</span><span class="k2">C</span></div> ...</div>
  *
  * Markup for the state menu, e.g. with Base UI's Menu (Popup, Group, GroupLabel, Item, Separator):
  *   <div class="v-menu v-menu--wide" role="menu">
