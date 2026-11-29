@@ -129,7 +129,8 @@ test("frames: one free frame per screen with its name and route, flow arrows bet
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   const frames = page.getByTestId("editor-frame");
   await expect(frames).toHaveCount(3, { timeout: 30_000 });
-  await expect(page.getByTestId("editor-frame-header")).toHaveText(["Dashboard/dashboard", "Invoices/invoices", "Customers/customers"]);
+  // The header starts with the name and route; the chips (size, theme, FR-5, FR-6) follow them.
+  await expect(page.getByTestId("editor-frame-header")).toContainText(["Dashboard/dashboard", "Invoices/invoices", "Customers/customers"]);
   await expect(page.getByTestId("editor-flow")).toHaveCount(2);
   // The layout's section is not drawn: no screen groups on the new canvas.
   await expect(page.getByText("Billing flow")).toHaveCount(0);

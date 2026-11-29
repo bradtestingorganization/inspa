@@ -1,0 +1,279 @@
+/**
+ * The size chip (FR-5; master doc › E04 Frames, anatomy callout 3 and the "Every part, specified" row): "md · 1280",
+ * or a device name for a preset. Its menu lists the app's breakpoints (`app.viewports`, #453), then Phone, Tablet,
+ * Desktop and Custom; Simple has the three devices only. Picking resizes this frame's viewport through
+ * `FrameCommands.resize` (the host saves it, FR-1's write); ⌥-pick adds a sibling frame at that size through
+ * `FrameCommands.addSized`. The inspector's scope chip (slice 3) reads the frame's size from the facts store.
+ *
+ * `ChipMenu` is the hand-built menu of popovers.tsx on the kit's .v-menu, shared with the theme chip: drawn in a portal
+ * into the editor's root at screen size under the chip, Escape closes it and gives focus back to the chip, a press
+ * anywhere else closes it. It joins every header through `registerFrameChip` at order 20; the theme chip is 30.
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import type { Frame } from "../doc.js";
+import { useView } from "../stores.js";
+import { COMING_SOON } from "./commands.js";
+import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
+import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
+import { currentRow, parseCustomWidth, sizeLabel, sizeRows, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import "@inspa/kit/menu.css";
+import "./frame-chips.css";
+
+export function Chevron() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="10"
+      height="10"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4.5 6.5L8 10l3.5-3.5" />
+    </svg>
+  );
+}
+
+/** A chip that opens a menu under itself. `children` draws the rows; it gets `close(refocus)`. */
+export function useChipMenu() {
+  const chip = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const toggle = () => {
+    if (at) return setAt(null);
+    const r = chip.current?.getBoundingClientRect();
+    if (r) setAt({ x: r.left, y: r.bottom + 4 });
+  };
+  const close = useCallback((refocus: boolean) => {
+    setAt(null);
+    if (refocus) chip.current?.focus();
+  }, []);
+  return { chip, at, toggle, close };
+}
+
+export function ChipMenu({
+  label,
+  at,
+  opener,
+  onClose,
+  testId,
+  children,
+}: {
+  label: string;
+  at: { x: number; y: number };
+  opener: HTMLElement | null;
+  onClose: (refocus: boolean) => void;
+  testId: string;
+  children: ReactNode;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState(at);
+  useLayoutEffect(() => {
+    const el = menu.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = at.x + r.width > window.innerWidth - 8 ? Math.max(8, window.innerWidth - 8 - r.width) : at.x;
+    const y = at.y + r.height > window.innerHeight - 8 ? Math.max(8, window.innerHeight - 8 - r.height) : at.y;
+    setPos({ x, y });
+    (el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>('[role^="menuitem"]'))?.focus();
+  }, [at]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose(true);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (menu.current?.contains(e.target as Node) || opener?.contains(e.target as Node)) return;
+      onClose(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [onClose, opener]);
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
+    if (!rows.length || (e.target as HTMLElement).tagName === "INPUT") return;
+    const i = rows.indexOf(document.activeElement as HTMLElement);
+    let next: HTMLElement | undefined;
+    if (e.key === "ArrowDown") next = rows[(i + 1) % rows.length];
+    else if (e.key === "ArrowUp") next = rows[(i - 1 + rows.length) % rows.length];
+    else if (e.key === "Home") next = rows[0];
+    else if (e.key === "End") next = rows[rows.length - 1];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+  };
+
+  const host = opener?.closest<HTMLElement>("[data-editor]") ?? document.body;
+  return createPortal(
+    <div
+      ref={menu}
+      className="v-menu ed-chipmenu"
+      role="menu"
+      aria-label={label}
+      data-testid={testId}
+      style={{ left: pos.x, top: pos.y }}
+      onKeyDown={onKeyDown}
+      // A portal still bubbles React events up its React tree (the header, the frame, the canvas): keep them here.
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      {children}
+    </div>,
+    host,
+  );
+}
+
+/** One radio row of a chip menu. `pick(alt)` gets whether ⌥ was held. */
+export function ChipRow({
+  on,
+  label,
+  hint,
+  pick,
+  id,
+  icon,
+}: {
+  on: boolean;
+  label: string;
+  hint?: string | null;
+  pick: (alt: boolean) => void;
+  id: string;
+  icon?: ReactNode;
+}) {
+  return (
+    <div
+      role="menuitemradio"
+      aria-checked={on}
+      tabIndex={-1}
+      className={`v-li${on ? " v-li--on" : ""}`}
+      data-item={id}
+      onClick={(e) => pick(e.altKey)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          pick(e.altKey);
+        }
+      }}
+    >
+      {icon}
+      <span>{label}</span>
+      {hint && <span className="r">{hint}</span>}
+    </div>
+  );
+}
+
+export function SizeChip({ frame }: { frame: Frame }) {
+  const facts = useFrameFacts(frame.id);
+  const viewports = useAppViewports();
+  const simple = useView((s) => s.depth === "simple");
+  const { chip, at, toggle, close } = useChipMenu();
+  const width = facts?.viewport ?? frame.w;
+  const label = sizeLabel(width, viewports, simple);
+  return (
+    <>
+      <button
+        ref={chip}
+        type="button"
+        className="v-chip ed-chipbtn"
+        aria-label={`Size: ${label}`}
+        aria-haspopup="menu"
+        aria-expanded={at ? true : undefined}
+        data-open={at ? "" : undefined}
+        data-testid="editor-frame-size"
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onClick={toggle}
+      >
+        {label}
+        <Chevron />
+      </button>
+      {at && (
+        <ChipMenu label={`${frame.name} size`} at={at} opener={chip.current} onClose={close} testId="editor-frame-size-menu">
+          <SizeRows frame={frame} width={width} simple={simple} close={close} />
+        </ChipMenu>
+      )}
+    </>
+  );
+}
+
+function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number; simple: boolean; close: (refocus: boolean) => void }) {
+  const viewports = useAppViewports();
+  const commands = useFrameCommands();
+  const rows = sizeRows(viewports, simple);
+  const on = currentRow(rows, width);
+  const [custom, setCustom] = useState<string | null>(null);
+  const apply = (w: number, alt: boolean) => {
+    close(true);
+    if (alt && commands.addSized) commands.addSized(frame.id, w, frame.h);
+    else commands.resize?.(frame.id, w, frame.h);
+  };
+  const disabled = !commands.resize;
+  const groups: { key: string; title: string | null; rows: typeof rows }[] = [
+    { key: "breakpoints", title: "Breakpoints", rows: rows.filter((r) => r.group === "breakpoints") },
+    { key: "presets", title: simple ? null : "Devices", rows: rows.filter((r) => r.group === "presets") },
+  ];
+  const customValue = custom === null ? null : parseCustomWidth(custom);
+  return (
+    <div title={disabled ? COMING_SOON : undefined} aria-disabled={disabled ? true : undefined} className="ed-chipmenu-body">
+      {groups
+        .filter((g) => g.rows.length)
+        .map((g) => (
+          <div key={g.key} role="group" aria-label={g.title ?? "Devices"} className="ed-chipmenu-group">
+            {g.title && <span className="v-gh">{g.title}</span>}
+            {g.rows.map((r) => (
+              <ChipRow key={r.id} id={r.id} on={r.id === on} label={r.label} hint={r.hint} pick={(alt) => apply(r.width, alt)} />
+            ))}
+          </div>
+        ))}
+      {!simple && (
+        <>
+          <div className="v-sep" role="separator" />
+          {custom === null ? (
+            <ChipRow id="custom" on={!on} label="Custom" hint={on ? null : String(width)} pick={() => setCustom(String(width))} />
+          ) : (
+            <label className="v-li ed-chipmenu-custom">
+              <span>Width</span>
+              <input
+                autoFocus
+                inputMode="numeric"
+                aria-label="Custom width in px"
+                aria-invalid={customValue === null ? true : undefined}
+                data-testid="editor-frame-size-custom"
+                value={custom}
+                min={CUSTOM_MIN}
+                max={CUSTOM_MAX}
+                onChange={(e) => setCustom(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && customValue !== null) {
+                    e.preventDefault();
+                    apply(customValue, e.altKey);
+                  }
+                }}
+              />
+              <span className="r">px</span>
+            </label>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export const SIZE_CHIP: FrameChip = { id: "size", order: 20, kind: "other", Chip: SizeChip };
+
+registerFrameChip(SIZE_CHIP);

@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
+import { currentRow, deviceName, forcedTheme, hasThemeChip, parseCustomWidth, sizeLabel, sizeRows, themeLabel } from "./sizes.js";
+
+const V: AppViewports = {
+  breakpoints: [
+    { name: "lg", width: 1024, source: "tailwind-theme", file: "src/index.css" },
+    { name: "sm", width: 640, source: "tailwind-theme", file: "src/index.css" },
+    { width: 900, source: "css-media", file: "src/app.css" },
+    { name: "md", width: 768, source: "tailwind-theme", file: "src/index.css" },
+  ],
+  presets: DEFAULT_VIEWPORTS.presets,
+  darkMode: { has: true, mechanism: "attribute", selector: "data-theme" },
+};
+
+describe("FR-5 size label", () => {
+  it("names a width by the breakpoint it is in, then the width", () => {
+    expect(sizeLabel(1280, V, false)).toBe("lg · 1280");
+    expect(sizeLabel(800, V, false)).toBe("md · 800");
+  });
+  it("labels a width under an unnamed breakpoint, or under every breakpoint, by the width alone", () => {
+    expect(sizeLabel(920, V, false)).toBe("920");
+    expect(sizeLabel(500, V, false)).toBe("500");
+  });
+  it("names a preset width by its device", () => {
+    expect(sizeLabel(390, V, false)).toBe("Phone");
+    expect(sizeLabel(1440, V, false)).toBe("Desktop");
+  });
+  it("uses device names only in Simple", () => {
+    expect(sizeLabel(1280, V, true)).toBe("Desktop");
+    expect(sizeLabel(768, V, true)).toBe("Tablet");
+    expect(deviceName(390)).toBe("Phone");
+  });
+  it("labels by the width when the app has no breakpoints", () => {
+    expect(sizeLabel(1280, DEFAULT_VIEWPORTS, false)).toBe("1280");
+  });
+});
+
+describe("FR-5 size menu rows", () => {
+  it("lists the breakpoints by width, an unnamed one by its width, then the presets", () => {
+    const rows = sizeRows(V, false);
+    expect(rows.map((r) => r.label)).toEqual(["sm", "md", "900", "lg", "Phone", "Tablet", "Desktop"]);
+    expect(rows.map((r) => r.hint)).toEqual(["640", "768", null, "1024", "390", "834", "1440"]);
+    expect(rows.slice(0, 4).every((r) => r.group === "breakpoints")).toBe(true);
+  });
+  it("has Phone, Tablet and Desktop only in Simple", () => {
+    expect(sizeRows(V, true).map((r) => r.label)).toEqual(["Phone", "Tablet", "Desktop"]);
+  });
+  it("marks the row the frame is on, or none for a custom width", () => {
+    const rows = sizeRows(V, false);
+    expect(currentRow(rows, 768)).toBe("bp:md");
+    expect(currentRow(rows, 900)).toBe("bp:900");
+    expect(currentRow(rows, 1280)).toBeNull();
+  });
+  it("takes a Custom width in range only", () => {
+    expect(parseCustomWidth("1180")).toBe(1180);
+    expect(parseCustomWidth(" 375px ")).toBe(375);
+    expect(parseCustomWidth("100")).toBeNull();
+    expect(parseCustomWidth("5000")).toBeNull();
+    expect(parseCustomWidth("12.5")).toBeNull();
+    expect(parseCustomWidth("")).toBeNull();
+  });
+});
+
+describe("FR-6 theme chip", () => {
+  it("shows only when the app has a dark mode", () => {
+    expect(hasThemeChip(V)).toBe(true);
+    expect(hasThemeChip(DEFAULT_VIEWPORTS)).toBe(false);
+  });
+  it("says the word, and forces a theme name or null for System", () => {
+    expect(themeLabel("dark")).toBe("Dark");
+    expect(themeLabel("system")).toBe("System");
+    expect(forcedTheme("light")).toBe("light");
+    expect(forcedTheme("system")).toBeNull();
+  });
+});
