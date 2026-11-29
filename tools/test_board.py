@@ -298,6 +298,11 @@ class OverlapRule(unittest.TestCase):
         self.assertEqual(g["packages/cli"], set())
 
 
+def main_e2e_run(conclusion, sha):
+    return {"id": 1, "head_sha": sha, "status": "completed", "conclusion": conclusion,
+            "html_url": f"https://example.test/main-e2e/{sha}"}
+
+
 class FakeRepo:
     """A PR (#40, ticket #128) and main, kept across pr-merge calls: heads, check runs, PR comments, update-branch."""
 
@@ -308,7 +313,7 @@ class FakeRepo:
         self.runs = {"abc123": all_green_runs(), "def456": all_green_runs(), "ghi789": all_green_runs()}
         self.compare = {"abc123": (behind, compare_files if compare_files is not None
                                    else [{"filename": f} for f in main_files])}
-        self.main_runs = all_green_runs()
+        self.main_e2e = [main_e2e_run("success", "main99")]
         self.pr_comments, self.notes, self.calls, self.merged, self.updates, self.sleeps = [], [], [], [], [], []
 
     def gh(self, method, path, body=None, ok404=False):
@@ -321,11 +326,13 @@ class FakeRepo:
             if isinstance(self.variable, Exception):
                 raise self.variable
             return {"name": "INSPA_MERGE_OVERLAP", "value": self.variable} if self.variable else None
-        if method == "GET" and path.endswith("/commits/main"):
-            return {"sha": "main99"}
+        if method == "GET" and "/actions/workflows/main-e2e.yml/runs?branch=main&status=completed" in path:
+            if isinstance(self.main_e2e, Exception):
+                raise self.main_e2e
+            return {"workflow_runs": self.main_e2e}
         m = re.search(r"/commits/(\w+)/check-runs", path)
         if method == "GET" and m:
-            return {"check_runs": self.main_runs if m.group(1) == "main99" else self.runs[m.group(1)]}
+            return {"check_runs": self.runs[m.group(1)]}
         m = re.search(r"/compare/(\w+)\.\.\.main", path)
         if method == "GET" and m:
             behind, files = self.compare.get(m.group(1), (0, []))
@@ -449,33 +456,52 @@ class PrMergeOverlap(unittest.TestCase):
         r.pr_comments += ["<!-- merge-update from=old111 to=old222 -->\nUpdated...", "<!-- sent-back -->\nSent back"]
         self.updated(r)
 
-    def test_main_red_in_the_same_job_is_not_sent_back_and_updates_again_once_main_is_green(self):
+    def test_main_red_is_not_sent_back_and_updates_again_once_main_is_green(self):
         r = self.repo()
         self.updated(r)
         r.runs["def456"] = with_run(all_green_runs(), "e2e (2)", "completed", "failure")
-        r.main_runs = with_run(all_green_runs(), "e2e (2)", "completed", "failure")
+        # main's newest runs were cancelled by newer pushes (its head is still running); the last finished one failed.
+        r.main_e2e = [main_e2e_run("cancelled", "main99"), main_e2e_run("failure", "main88")]
         for _ in range(2):
             out = r.pr_merge()
-            self.assertIn("MAIN_RED: main (`main99`) is red in e2e (2) too", out)
+            self.assertIn("MAIN_RED: main is red (main-e2e on `main88` (failure", out)
+            self.assertIn("#40 (red in e2e (2)) is not sent back", out)
         self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
         self.assertEqual(sum("<!-- merge-main-red sha=def456 -->" in t for t in r.pr_comments), 1)
         self.assertEqual(r.merged, [])
-        r.main_runs = all_green_runs()
+        r.main_e2e = [main_e2e_run("success", "main99"), main_e2e_run("failure", "main88")]
         out = r.pr_merge()
         self.assertEqual(r.updates, ["abc123", "def456"])  # updated again; that one does not use up the budget
         self.assertIn("PENDING: updated onto main, check re-runs on ghi789", out)
         out = r.pr_merge()
         self.assertEqual(r.merged, [{"merge_method": "squash", "sha": "ghi789"}])
 
-    def test_red_in_a_job_main_does_not_fail_is_sent_back(self):
+    def test_main_red_holds_a_check_failure_too_which_main_e2e_cannot_show(self):
         r = self.repo()
         self.updated(r)
-        r.runs["def456"] = with_run(with_run(all_green_runs(), "e2e (2)", "completed", "failure"),
-                                    "check", "completed", "failure")
-        r.main_runs = with_run(all_green_runs(), "e2e (2)", "completed", "failure")  # main has no check run
+        r.runs["def456"] = with_run(all_green_runs(), "check", "completed", "failure")
+        r.main_e2e = [main_e2e_run("failure", "main88")]
+        out = r.pr_merge()
+        self.assertIn("MAIN_RED", out)
+        self.assertFalse(any("<!-- sent-back -->" in t for _, t in r.notes))
+        # main goes green: updated again, and if this PR's own change is what is red, the next re-run sends it back.
+        r.main_e2e = [main_e2e_run("success", "main99")]
+        r.pr_merge()
+        r.runs["ghi789"] = with_run(all_green_runs(), "check", "completed", "failure")
         out = r.pr_merge()
         self.assertIn("SENT_BACK", out)
         self.assertEqual(r.merged, [])
+
+    def test_red_while_main_is_green_or_unreadable_is_sent_back(self):
+        for main_e2e in ([main_e2e_run("success", "main99"), main_e2e_run("failure", "main88")], [],
+                         RuntimeError("gh: Not Found (HTTP 404)")):
+            r = self.repo()
+            self.updated(r)
+            r.runs["def456"] = with_run(all_green_runs(), "check", "completed", "failure")
+            r.main_e2e = main_e2e
+            out = r.pr_merge()
+            self.assertIn("SENT_BACK", out, main_e2e)
+            self.assertEqual(r.merged, [])
 
     def test_main_moved_elsewhere_merges_as_is_without_another_run(self):
         r = self.repo(["packages/kit/src/button.css"], ["packages/next/src/index.ts"], behind=5)

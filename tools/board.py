@@ -511,20 +511,37 @@ def update_onto_base(n: int, sha: str, base: str, why: str) -> None:
     print(f"PENDING: updated onto {base}, check re-runs on {new[:7]}; run pr-merge again once it is done")
 
 
+def base_red(base: str) -> str | None:
+    """Which run says `base` itself is red, or None. Pushes to main run only main-e2e (ci.yml runs on PRs), and a
+    newer push cancels the older run, so this is main-e2e's latest run that finished without being cancelled: main's
+    head is nearly always still running. Unreadable counts as not red."""
+    try:
+        runs = gh("GET", R(f"actions/workflows/main-e2e.yml/runs?branch={base}&status=completed&per_page=20")) or {}
+    except RuntimeError:
+        return None
+    for r in runs.get("workflow_runs") or []:
+        if r.get("conclusion") in ("cancelled", "skipped"):
+            continue
+        if r.get("conclusion") in PASSED:
+            return None
+        return f"main-e2e on `{(r.get('head_sha') or '')[:7]}` ({r.get('conclusion')}, {r.get('html_url')})"
+    return None
+
+
 def red_after_update(n: int, sha: str, base: str, bad: dict, upd: dict, hist: dict) -> bool:
-    """The updated head `sha` is red. Send it back with the failing jobs and their log tail, unless every red job is
-    red on `base`'s head too: then main is broken, not this PR, so say so (once) and keep it. True when main was red
-    in those jobs earlier and is not now: the caller then updates the branch again, and that update is not counted."""
-    red = sorted(k for k, v in bad.items() if v not in WAITING)
-    main_sha = gh("GET", R(f"commits/{base}"))["sha"]
-    on_main = checks_of(main_sha)
-    if all(on_main.get(k) not in WAITING | PASSED for k in red):
-        print(f"MAIN_RED: {base} (`{main_sha[:7]}`) is red in {', '.join(red)} too, so #{n} is not sent back; "
+    """The updated head `sha` is red. Send it back with the failing jobs and their log tail, unless `base` itself is
+    red (base_red): then the red may be main's, so say so (once) and keep it. True when main was red for this head
+    earlier and is not now: the caller then updates the branch again (not counted against MAX_UPDATES), so a PR
+    whose own change is red is sent back after that re-run."""
+    red = ", ".join(sorted(k for k, v in bad.items() if v not in WAITING))
+    why = base_red(base)
+    if why:
+        print(f"MAIN_RED: {base} is red ({why}), so #{n} (red in {red}) is not sent back; "
               "run pr-merge again once main is green")
         if sha not in hist["main_red"]:
             comment(n, f"<!-- merge-main-red sha={sha} -->\ncheck on `{sha[:7]}` ({base} plus this PR) is red in "
-                       f"{', '.join(red)}, and so is {base} (`{main_sha[:7]}`), so this PR is not sent back. Once "
-                       f"{base} is green, pr-merge updates the branch again.")
+                       f"{red}, but {base} is red too ({why}), so this PR is not sent back. Once {base} is green, "
+                       "pr-merge updates the branch again.")
         return False
     if sha in hist["main_red"]:
         return True
