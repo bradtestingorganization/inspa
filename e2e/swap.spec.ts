@@ -87,13 +87,18 @@ test("swap the primary Button for a Card from the Inspector, no agent → Undo r
   });
 
   await test.step("History lists the swap; Undo restores the Button", async () => {
-    // Under load a late re-render can swallow the first click (the Inspector tab stays selected), so retry it.
+    // After a swap the editor selects the new <Card> once hot reload has rendered it (`selectInserted`, retried every
+    // 500 ms), and that selection opens Design. A Changes click before it lands is undone by it: the tab was selected,
+    // then Design came back and history-step-1 never showed (#322: swap.spec.ts:33 on 3 of the last 45 red runs).
+    // So wait for the <Card> selection first, and keep the click and the step check in one retried block, so a late
+    // re-selection (or a re-render that swallows the click) is clicked through again.
+    await expect(page.getByTestId("selection-chip")).toContainText("<Card>", { timeout: 30_000 });
     const historyTab = panelTab(page, "history");
     await expect(async () => {
       await historyTab.click();
       await expect(historyTab).toHaveAttribute("aria-selected", "true", { timeout: 1_000 });
-    }).toPass({ timeout: 15_000 });
-    await expect(page.getByTestId("history-step-1")).toContainText("Swapped <Button> → <Card>", { timeout: 30_000 });
+      await expect(page.getByTestId("history-step-1")).toContainText("Swapped <Button> → <Card>", { timeout: 2_000 });
+    }).toPass({ timeout: 45_000 });
     const undo = page.getByRole("button", { name: "Undo", exact: true });
     await expect(undo).toBeEnabled({ timeout: 30_000 });
     await undo.click();
