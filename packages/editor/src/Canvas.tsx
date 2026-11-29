@@ -25,7 +25,7 @@
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { arrowBetween, chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
+import { chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { Navigator } from "./Navigator.js";
@@ -41,6 +41,7 @@ import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } f
 import { isTextField } from "./keys.js";
 import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
+import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -111,41 +112,17 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu });
   useCanvasArrival(root);
 
-  const byId = new Map(frames.map((f) => [f.id, f]));
   return (
     <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas">
       <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
       <div ref={world} className="ed-world" data-testid="editor-world">
-        {arrows.map((a) => {
-          const from = byId.get(a.from);
-          const to = byId.get(a.to);
-          const path = from && to ? arrowBetween(from, to) : null;
-          if (!path) return null;
-          return (
-            <div
-              key={`${a.from}>${a.to}`}
-              className="ed-flow"
-              aria-hidden="true"
-              data-testid="editor-flow"
-              data-from={a.from}
-              data-to={a.to}
-              style={{
-                left: path.x,
-                top: path.y,
-                // Width and turn in editor.css, so an end at a header moves with --ed-chrome (arrowEnds): no render per zoom.
-                ["--ed-len" as string]: path.length,
-                ["--ed-t0" as string]: path.trimStart,
-                ["--ed-t1" as string]: path.trimEnd,
-                ["--ed-a" as string]: `${path.angle}rad`,
-              }}
-            />
-          );
-        })}
         <LodProvider value={lod}>
           {frames.map((f) => (
             <FrameView key={f.id} frame={f} />
           ))}
         </LodProvider>
+        {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
+        <ConnectorLayer frames={frames} arrows={arrows} />
       </div>
       <OverlayLayer />
       <EmptyCanvas />
