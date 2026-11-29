@@ -18,9 +18,16 @@
  * - The layout goes through `inferDraftLayout`, so every gap is a spacing token and the code has
  *   0 off-token values.
  *
- * Saving the takes as an explore draft on refs/inspa/explore (#446) and the "make this" action on
- * the canvas come next; see the ticket.
+ * {@link sketchLibrary} is the library "make this" builds from: the project's own components, as the
+ * daemon discovers them. {@link sketchTakeFiles} is a draft's files, draft-relative, as an explore
+ * draft (#446) stores them. Saving them on refs/inspa/explore and the "make this" action on the
+ * canvas come next; see the ticket.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { componentCatalog, type CatalogComponent, type ComponentProp } from "./components.js";
+import { type InspaConfig, loadConfig } from "./context.js";
+import { DESIGN_DIR } from "./design-workspace.js";
 import { blankDraftSource, blankDraftStyling, blankDraftTokens, type BlankDraftSource, type BlankDraftStyling } from "./draft-blank.js";
 import type { IntentRecord } from "./draft-intent.js";
 import { inferDraftLayout, type DraftLayout, type DraftPlacement } from "./draft-layout.js";
@@ -256,4 +263,90 @@ function countNames(names: readonly string[]): string {
   const counts = new Map<string, number>();
   for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
   return [...counts].map(([n, c]) => (c > 1 ? `${c} ${n}` : n)).join(", ");
+}
+
+// ---- the library ---------------------------------------------------------
+
+/** Most components one sketch library holds. */
+export const MAX_SKETCH_LIBRARY = 60;
+
+/** Props that take a box's label as text, most preferred first. */
+const TEXT_PROPS = ["children", "label", "title", "text", "heading", "placeholder", "name", "value"] as const;
+
+/** True when a prop's type takes a plain string: `string`, a node, or not written down (inherited). */
+function takesText(p: ComponentProp): boolean {
+  if (p.slot === "render" || p.values?.length) return false;
+  const type = p.type.replace(/\s+/g, "");
+  if (!type) return true;
+  if (/=>/.test(type)) return false;
+  return type.split("|").some((t) => t === "string" || /^(React\.)?ReactNode$/.test(t));
+}
+
+function textPropOf(c: CatalogComponent): string | undefined {
+  for (const name of TEXT_PROPS) {
+    const p = c.props.find((x) => x.name === name);
+    if (p && takesText(p)) return name;
+  }
+  return undefined;
+}
+
+/** `export default function Name` / `export default Name`: a draft imports by name, so a default-only export is left out. */
+function defaultOnly(root: string, c: CatalogComponent): boolean {
+  let text: string;
+  try {
+    text = readFileSync(path.join(root, c.file), "utf8");
+  } catch {
+    return true;
+  }
+  const n = c.name.replace(/[$]/g, "\\$");
+  return new RegExp(`export\\s+default\\s+(?:async\\s+)?(?:function|class)\\s+${n}\\b`).test(text);
+}
+
+/**
+ * The library "make this" builds a sketch from: the project's components, as the daemon discovers
+ * them (`componentCatalog`), each imported from its own file (`src/components/Button.tsx`; the draft
+ * imports it through the nearest components index that exports it).
+ *
+ * - The shared components (`inspa.config.json` `components`, default `src/components`) when there
+ *   are any; else every component the app declares.
+ * - Left out: drafts and anything else under `inspa/`, default-only exports (a draft imports by
+ *   name), and components with a required prop the draft can't fill (any but the label's), since a
+ *   lo-fi take renders each component with nothing but its label.
+ * - `textProp` is the first of `children`, `label`, `title`, `text`, `heading`, `placeholder`,
+ *   `name`, `value` that takes a plain string.
+ * - Most used first, then in the catalog's order; at most {@link MAX_SKETCH_LIBRARY}.
+ *
+ * Empty when the project has no component it could use: `sketchDraft` then says so.
+ */
+export function sketchLibrary(root: string, config: InspaConfig = loadConfig(root)): SketchLibraryComponent[] {
+  const top = path.resolve(root);
+  const all = componentCatalog(top, config).filter((c) => c.file !== DESIGN_DIR && !c.file.startsWith(`${DESIGN_DIR}/`));
+  const pool = all.some((c) => c.shared) ? all.filter((c) => c.shared) : all;
+  const seen = new Set<string>();
+  const out: Array<SketchLibraryComponent & { uses: number; at: number }> = [];
+  pool.forEach((c, at) => {
+    if (seen.has(c.name)) return; // two components with one name: the first (shared, by folder) wins
+    const textProp = textPropOf(c);
+    if (c.props.some((p) => !p.optional && !p.inherited && p.name !== textProp)) return;
+    if (defaultOnly(top, c)) return;
+    seen.add(c.name);
+    out.push({ name: c.name, importPath: c.file, ...(textProp ? { textProp } : {}), uses: c.uses, at });
+  });
+  return out
+    .sort((a, b) => b.uses - a.uses || a.at - b.at)
+    .slice(0, MAX_SKETCH_LIBRARY)
+    .map(({ name, importPath, textProp }) => ({ name, importPath, ...(textProp ? { textProp } : {}) }));
+}
+
+/**
+ * A sketch draft's files, relative to its folder: each take's `A.tsx` and, when the project's
+ * styling has one, its `A.module.css` or `A.css`. What an explore draft (#446) keeps for it.
+ */
+export function sketchTakeFiles(draft: Pick<SketchDraft, "takes">): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const t of draft.takes) {
+    files[`${t.letter}.tsx`] = t.source.code;
+    if (t.source.cssFile && t.source.css !== undefined) files[t.source.cssFile] = t.source.css;
+  }
+  return files;
 }

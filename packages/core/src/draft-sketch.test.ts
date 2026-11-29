@@ -6,7 +6,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { blankDraftTokens } from "./draft-blank.js";
 import { checkDraftImports } from "./draft-imports.js";
 import { formatIntent, parseIntent } from "./draft-intent.js";
-import { describeSketch, MAX_SKETCH_TAKES, sketchDraft, SketchDraftError, type SketchLibraryComponent, type SketchMark } from "./draft-sketch.js";
+import {
+  describeSketch,
+  MAX_SKETCH_TAKES,
+  sketchDraft,
+  SketchDraftError,
+  sketchLibrary,
+  sketchTakeFiles,
+  type SketchLibraryComponent,
+  type SketchMark,
+} from "./draft-sketch.js";
 import { checkDiff } from "./guardrails/offSystem.js";
 
 const REPO_NODE_MODULES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../node_modules");
@@ -172,5 +181,71 @@ describe("sketchDraft", () => {
     expect(describeSketch({ boxes: 2, flows: ["Card → Button"], notes: ["a\nb"], strokes: 2 })).toBe(
       '2 boxes, 1 arrow (Card → Button), 2 strokes, notes: "a b"',
     );
+  });
+});
+
+describe("sketchLibrary: the components make this builds from", () => {
+  it("lists the shared components, each with the prop its label goes into", () => {
+    const root = fixture("css-vars");
+    expect(sketchLibrary(root)).toEqual([
+      { name: "Button", importPath: "src/components/Button.tsx", textProp: "label" },
+      { name: "Card", importPath: "src/components/Card.tsx", textProp: "title" },
+      { name: "Heading", importPath: "src/components/Heading.tsx", textProp: "children" },
+      { name: "Input", importPath: "src/components/Input.tsx", textProp: "placeholder" },
+    ]);
+  });
+
+  it("leaves out what a lo-fi take can't render: drafts, default-only exports and required props it can't fill", () => {
+    const root = fixture("css-vars");
+    write(root, "src/components/Table.tsx", "export function Table({ rows }: { rows: string[] }) {\n  return <table>{rows.length}</table>;\n}\n");
+    write(root, "src/components/Hero.tsx", "export default function Hero({ title }: { title?: string }) {\n  return <header>{title}</header>;\n}\n");
+    write(root, "src/components/Tag.tsx", 'export function Tag({ tone }: { tone?: "info" | "warn" }) {\n  return <i>{tone}</i>;\n}\n');
+    write(root, "inspa/drafts/old/A.tsx", "export function Old() {\n  return <div />;\n}\n");
+    const lib = sketchLibrary(root);
+    expect(lib.map((c) => c.name)).toEqual(["Button", "Card", "Heading", "Input", "Tag"]);
+    // A union of literals is not a label.
+    expect(lib.find((c) => c.name === "Tag")).toEqual({ name: "Tag", importPath: "src/components/Tag.tsx" });
+  });
+
+  it("puts the most used first, and takes the app's own components when there is no shared folder", () => {
+    const root = fixture("css-vars");
+    write(
+      root,
+      "src/App.tsx",
+      'import { Card, Input } from "./components";\nexport function App() {\n  return (\n    <>\n      <Input />\n      <Card title="a" />\n      <Card title="b" />\n    </>\n  );\n}\n',
+    );
+    expect(sketchLibrary(root).map((c) => c.name)).toEqual(["Card", "Input", "Button", "Heading"]);
+
+    const bare = mkdtempSync(path.join(tmpdir(), "inspa-sketch-bare-"));
+    dirs.push(bare);
+    write(bare, "package.json", JSON.stringify({ name: "bare", dependencies: { react: "^18.0.0" } }));
+    write(bare, "src/ui/Pill.tsx", "export function Pill({ children }: { children?: React.ReactNode }) {\n  return <span>{children}</span>;\n}\n");
+    expect(sketchLibrary(bare)).toEqual([{ name: "Pill", importPath: "src/ui/Pill.tsx", textProp: "children" }]);
+  });
+
+  it("is what sketchDraft builds a boxes-and-arrows sketch from, with 0 off-token values; the files are draft-relative", () => {
+    const root = fixture("css-vars");
+    const out = sketchDraft(root, boxesAndArrows(), sketchLibrary(root), { name: "plans", takes: 2 });
+    expect(out.takes[0].placements.map((p) => [p.component, p.props])).toEqual([
+      ["Heading", { children: "Pick a plan" }],
+      ["Card", { title: "Basic" }],
+      ["Card", { title: "Pro" }],
+      ["Button", { label: "Continue" }],
+    ]);
+    expect(out.takes[0].source.code).toContain('import { Button, Card, Heading } from "../../../src/components";');
+    const files = sketchTakeFiles(out);
+    expect(Object.keys(files).sort()).toEqual(["A.module.css", "A.tsx", "B.module.css", "B.tsx"]);
+    const inRepo = Object.fromEntries(Object.entries(files).map(([f, text]) => [`inspa/drafts/plans/${f}`, text]));
+    for (const [rel, text] of Object.entries(inRepo)) write(root, rel, text);
+    expect(checkDraftImports(root)).toEqual([]);
+    expect(designCheck(root, inRepo)).toEqual([]);
+  });
+
+  it("is empty for a project with no components, and sketchDraft says so plainly", () => {
+    const bare = mkdtempSync(path.join(tmpdir(), "inspa-sketch-empty-"));
+    dirs.push(bare);
+    write(bare, "package.json", JSON.stringify({ name: "bare" }));
+    expect(sketchLibrary(bare)).toEqual([]);
+    expect(() => sketchDraft(bare, boxesAndArrows(), sketchLibrary(bare))).toThrow("no components");
   });
 });

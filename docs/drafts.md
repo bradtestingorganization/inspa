@@ -246,6 +246,13 @@ Part 2 (#222) writes the tree as the draft's code (`packages/core/src/draft-blan
 - The layout goes through `inferDraftLayout` and `blankDraftSource`, so every gap is a spacing token: 0 off-token values and no findings from `checkDraftImports`.
 - The intent's status is `sketch`, `asked` is `make this: 4 boxes, 2 arrows (Card → Button, Card → Button), notes: "…"`, and each take line says what it's made of. The marks themselves stay in the canvas document next to the draft.
 
+The library is `sketchLibrary(root)`: the project's shared components (`inspa.config.json` `components`, default `src/components`), or every component the app declares when there are none. Each is imported from its own file (`src/components/Button.tsx`; the draft imports it through the nearest components index). Left out: anything under `inspa/`, default-only exports, and components with a required prop other than the label's. The label goes into the first of `children`, `label`, `title`, `text`, `heading`, `placeholder`, `name`, `value` that takes a plain string. Most used first. `sketchTakeFiles(draft)` gives the takes' files relative to the draft folder (`A.tsx`, `A.module.css`), what an explore draft stores.
+
+The daemon serves it (`packages/cli/src/sketch-drafts-api.ts`):
+
+- `GET /api/sketch-drafts/library` → `{ components }`.
+- `POST /api/sketch-drafts { marks, name?, takes? }` → `{ ok, name, takes: [{ letter, summary, components, code, cssFile?, css? }], files, intent, sketch }`. Nothing is written yet; storing it as an explore draft (#446) is the next part. A selection with no box, or a project with no component to build from, answers 422 `nothing-to-make` with a plain sentence.
+
 ## The ladder
 
 Sketch (marks and notes in the canvas document) → draft (`inspa/drafts/`) → proposal (promoted into the app on the session branch) → hand-off (a pull request; the intent record goes into its summary).
