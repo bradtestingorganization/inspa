@@ -405,6 +405,16 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
     expect(decl(rule(".v-comp--drop"), "outline")).toBe("1.5px dashed var(--sel)");
     expect(decl(rule(".v-cdrop"), "color")).toBe("var(--sel-text)");
     expect(decl(rule(".v-cnote"), "color")).toBe("var(--muted)");
+    // CM-10 queued offline: held, not ready (no ink), not off (still takes a click), the kit ring on focus.
+    const queued = rule(".v-send--queued");
+    expect(decl(queued, "background")).toBe("var(--fill)");
+    expect(decl(queued, "color")).toBe("var(--ink-2)");
+    expect(decl(queued, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
+    expect(decl(queued, "pointer-events")).toBeUndefined();
+    expect(decl(rule(".v-send.v-send--queued:is(:hover, :active)"), "background")).toBe("var(--fill-hover)");
+    expect(decl(rule(".v-send--queued:focus-visible"), "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong), var(--focus-ring)");
+    // (0,3,0) like the ready hover and after it in the file, so a hovered queued send never turns ink-2.
+    expect(css.indexOf(".v-send.v-send--queued:is(:hover")).toBeGreaterThan(css.indexOf(".v-send:not(.v-send--off"));
     const act = rule(".v-in .v-cact");
     expect(decl(act, "height")).toBe("24px");
     expect(decl(act, "background")).toBe("var(--ink)");
@@ -450,6 +460,9 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
     expect(decl(spend, "font-family")).toBe("var(--mono)");
     expect(decl(spend, "font-variant-numeric")).toBe("tabular-nums");
     expect(decl(spend, "color")).toBe("var(--muted)");
+    // On a .v-li row it stays muted whichever of menu.css and composer.css loads last.
+    expect(decl(rule(".v-spend.v-li"), "color")).toBe("var(--muted)");
+    expect(specificity(".v-spend.v-li")).toEqual([0, 2, 0]);
   });
 
   it("CM-5 mentions: 20 px grey chips at 4 px radius, fill with a line-strong inset, mono 500 11.5 in ink", () => {
@@ -536,6 +549,8 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
       // .v-mod at rest, hovered and pressed; on (and on hovered); the agent name; Auto in amber.
       aa("--ink-2", "--paper", "--fill-hover");
       aa("--ink-2", "--paper", "--fill-on");
+      // Send, queued offline, at rest and hovered.
+      aa("--ink-2", "--paper", "--fill");
       aa("--on-ink", "--ink");
       aa("--on-ink", "--ink-2");
       aa("--warn-text", "--paper", "--warn-soft");
