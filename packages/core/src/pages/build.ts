@@ -2,14 +2,15 @@
  * The static build behind a share-link snapshot (#445, FR-17 "Snapshot"): the project's own production build, made
  * with a relative base so it works from any sub-path (`owner.github.io/repo/s/<id>/app/`).
  *
- * Vite today (Next's static export follows in a later part). The build runs the project's own `vite` with a bare
+ * Vite apps, and HTML/CSS projects (Decisions › HTML/CSS projects: "published like any snapshot"), whose files are the
+ * site as they are and are copied, not built ({@link copyStaticSite}). Next's static export follows later. The build runs the project's own `vite` with a bare
  * environment (PATH, HOME, temp dirs and NODE_ENV only), so nothing from the designer's shell (tokens, cookies,
  * `INSPA_*`, cloud sessions) reaches it; the project's own `.env*` files are still read by Vite, which is why every
  * built env value is scanned for before publishing (scan.ts). Source maps are never shipped: with `sourcesContent`
  * they would publish the app's source to a public site.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -120,6 +121,63 @@ const VITE_CONFIGS = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vi
 /** True when the app at `root` builds with Vite. */
 export function isViteApp(root: string): boolean {
   return VITE_CONFIGS.some((f) => existsSync(path.join(root, f)));
+}
+
+const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts", "next.config.mts"];
+
+/**
+ * True for an HTML/CSS project: an `index.html` at `root` and no Vite or Next config. Its files are the site
+ * ({@link copyStaticSite}); its frames are pages (`/pricing.html`), not routes of one app.
+ */
+export function isStaticSite(root: string): boolean {
+  return existsSync(path.join(root, "index.html")) && !isViteApp(root) && !NEXT_CONFIGS.some((f) => existsSync(path.join(root, f)));
+}
+
+/** What a static site's snapshot copies: the web files the static server serves, nothing else. */
+const STATIC_SITE_EXTENSIONS = new Set([
+  ".html",
+  ".htm",
+  ".css",
+  ".js",
+  ".mjs",
+  ".json",
+  ".svg",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".avif",
+  ".ico",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".otf",
+  ".mp4",
+  ".webm",
+  ".txt",
+]);
+
+/**
+ * Copy an HTML/CSS project's site into `outDir`: every web file under `root` (by extension), never a dotted name
+ * (`.env`, `.git`, `.inspa`), `node_modules`, or the project's own top-level `inspa/` folder (fixtures, context and
+ * drafts: what the recorder captured lives there). The scan still reads every copied file before anything is pushed.
+ */
+export function copyStaticSite(root: string, outDir: string): void {
+  const walk = (rel: string) => {
+    for (const name of readdirSync(path.join(root, rel)).sort()) {
+      if (name.startsWith(".") || name === "node_modules" || (!rel && name === "inspa")) continue;
+      const r = rel ? path.join(rel, name) : name;
+      const st = statSync(path.join(root, r));
+      if (st.isDirectory()) walk(r);
+      else if (st.isFile() && STATIC_SITE_EXTENSIONS.has(path.extname(name).toLowerCase())) {
+        mkdirSync(path.join(outDir, rel), { recursive: true });
+        copyFileSync(path.join(root, r), path.join(outDir, r));
+      }
+    }
+  };
+  mkdirSync(outDir, { recursive: true });
+  walk("");
 }
 
 /** The Vite CLI the app at `root` depends on, resolved the way Node would from it. */
