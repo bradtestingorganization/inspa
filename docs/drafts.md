@@ -263,11 +263,19 @@ Part 2 (#222) writes the tree as the draft's code (`packages/core/src/draft-blan
 "Make this" on selected sketch marks and notes (`sketchDraft(root, marks, library, { name?, takes? })` in `draft-sketch.ts`) gives lo-fi takes built only from the library you pass, plus an intent record. Nothing is written; saving the takes as an explore draft (#446) is the caller's step.
 
 - Each box is one component. A note inside a box labels it (the smallest box wins); other notes are notes on the whole sketch.
-- The component is the library entry named by a word of the label (`Continue button` → `Button`), else the best fit for the box's shape: short and narrow → button, short and wide → input, a thin wide band → heading, else card. A label goes into the entry's `textProp` when it has one; otherwise no props are made up.
+- The component is the library entry named by a word of the label (`Continue button` → `Button`), else the best fit for the box's shape: short and narrow → button, short and wide → input, a thin wide band → heading, else card. A label goes into the entry's `textProp` when it has one; otherwise no props are made up, and the label is kept as a note on the sketch (`notes`, in reading order with the loose notes) so the designer's words are never dropped. Take A decides.
 - Arrows between two boxes are kept as a flow (`Card → Button`); freehand strokes as a count. Neither becomes code.
 - One take by default; ×3 when asked (at most 3). Take N uses each box's N-th best component.
 - The layout goes through `inferDraftLayout` and `blankDraftSource`, so every gap is a spacing token: 0 off-token values and no findings from `checkDraftImports`.
 - The intent's status is `sketch`, `asked` is `make this: 4 boxes, 2 arrows (Card → Button, Card → Button), notes: "…"`, and each take line says what it's made of. The marks themselves stay in the canvas document next to the draft.
+
+The library is `sketchLibrary(root)`: the project's shared components (`inspa.config.json` `components`, default `src/components`), or every component the app declares when there are none. Each is imported from its own file (`src/components/Button.tsx`; the draft imports it through the nearest components index). Left out: anything under `inspa/`, default-only exports, and components with a required prop other than the label's. The label goes into the first of `children`, `label`, `title`, `text`, `heading`, `placeholder`, `name`, `value` that takes a plain string. When none is listed, the element attributes the props extend decide (ledgerly's `Button extends ButtonHTMLAttributes` with `...rest`, `Card(props: HTMLAttributes<HTMLElement>)`): `children` for `*HTMLAttributes<...>`, `ComponentProps<"tag">` / `ComponentPropsWithoutRef<"tag">`, `PropsWithChildren<...>` and `DOMAttributes<...>`; `placeholder` for a text field (`InputHTMLAttributes`, `TextareaHTMLAttributes`, `"input"`, `"textarea"`); none for elements that can't hold text (`img`, `select` and the other void elements) and for a type it can't read (`ComponentProps<typeof X>`, `Omit<...>`, a project's own imported type). Most used first. `sketchTakeFiles(draft)` gives the takes' files relative to the draft folder (`A.tsx`, `A.module.css`), what an explore draft stores.
+
+The daemon serves it (`packages/cli/src/sketch-drafts-api.ts`):
+
+- `GET /api/sketch-drafts/library` → `{ components }`.
+- `POST /api/sketch-drafts { marks, name?, takes? }` → `{ ok, name, takes: [{ letter, summary, components, code, cssFile?, css? }], files, intent, sketch }`.
+- Both are described as commands in `@inspa/protocol` (`packages/protocol/src/commands/sketch-drafts.ts`: `canvas.sketchLibrary`, `canvas.makeSketchDraft`). Nothing is written yet; storing it as an explore draft (#446) is the next part. A selection with no box, or a project with no component to build from, answers 422 `nothing-to-make` with a plain sentence.
 
 ## Explore drafts (#446)
 

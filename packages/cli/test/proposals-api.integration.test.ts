@@ -76,7 +76,14 @@ describe("component proposals API", () => {
     const body = (await res.json()) as { ok: boolean; proposal: Record<string, unknown>; files: string[]; step?: number };
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body).toMatchObject({ ok: true, files: [PROPOSAL], step: 1 });
-    expect(body.proposal).toMatchObject({ name: "StatusCell", from: cell(), target: NEW, route: "/__inspa/proposal/StatusCell", props: ["inv"], variants: ["Default"] });
+    expect(body.proposal).toMatchObject({
+      name: "StatusCell",
+      from: cell(),
+      target: NEW,
+      route: "/__inspa/proposal/StatusCell",
+      props: ["inv"],
+      variants: ["Default"],
+    });
     // Nothing in the app changed: the proposal is a draft, the only new files (#28).
     expect(read(TABLE)).toBe(original);
     expect(existsSync(join(dir, NEW))).toBe(false);
@@ -139,7 +146,11 @@ describe("component proposals API", () => {
   it("rename, refusals and bad requests", async () => {
     await post("/api/proposals", { src: cell(), name: "StatusCell" });
     const r = await post("/api/proposals/rename", { name: "StatusCell", to: "PillCell" });
-    expect(((await r.json()) as { proposal: { name: string; target: string } }).proposal).toMatchObject({ name: "PillCell", target: "src/components/PillCell.tsx", proposalFile: "inspa/drafts/pill-cell/PillCell.tsx" });
+    expect(((await r.json()) as { proposal: { name: string; target: string } }).proposal).toMatchObject({
+      name: "PillCell",
+      target: "src/components/PillCell.tsx",
+      proposalFile: "inspa/drafts/pill-cell/PillCell.tsx",
+    });
     expect(existsSync(join(dir, "inspa/drafts/status-cell"))).toBe(false);
     expect(await (await post("/api/proposals", { src: cell(), name: "StatusPill" })).json()).toMatchObject({ ok: false, reason: "exists" });
     expect(await (await post("/api/proposals", { src: cell(), name: "cell" })).json()).toMatchObject({ ok: false, reason: "invalid-name" });

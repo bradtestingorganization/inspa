@@ -344,7 +344,10 @@ function checkFreeName(root: string, name: string, except?: string): void {
   if (problem) throw new ProposalError("invalid-name", problem);
   const folder = proposalDraftName(name);
   if (!folder) {
-    throw new ProposalError("invalid-name", `${name} is too long. Pick a shorter name: its draft folder name (like stat-card-dense for StatCardDense) can be at most 64 characters.`);
+    throw new ProposalError(
+      "invalid-name",
+      `${name} is too long. Pick a shorter name: its draft folder name (like stat-card-dense for StatCardDense) can be at most 64 characters.`,
+    );
   }
   if (TAKE_NAME.test(name)) {
     throw new ProposalError("invalid-name", `${name} is one letter, and one-letter names are kept for a draft's takes (A.tsx, B.tsx). Pick a longer name.`);
@@ -455,7 +458,10 @@ function moveIntent(root: string, from: string, to: string): void {
 
 /** The snippet as a regex that ignores how its whitespace is laid out (indentation changes when markup moves). */
 function snippetPattern(snippet: string): RegExp {
-  const parts = snippet.trim().split(/\s+/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const parts = snippet
+    .trim()
+    .split(/\s+/)
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return new RegExp(parts.join("\\s+"), "g");
 }
 
@@ -553,7 +559,16 @@ export function proposalMatches(root: string, name: string, max = 50): ProposalS
     occ.forEach((off, i) => {
       if (i === origin || out.length >= max) return;
       const { line, column } = lineCol(code, off);
-      out.push({ src: `${file}:${line}:${column}`, file, line, column, preview: code.slice(off, code.indexOf("\n", off) < 0 ? undefined : code.indexOf("\n", off)).trim().slice(0, 120) });
+      out.push({
+        src: `${file}:${line}:${column}`,
+        file,
+        line,
+        column,
+        preview: code
+          .slice(off, code.indexOf("\n", off) < 0 ? undefined : code.indexOf("\n", off))
+          .trim()
+          .slice(0, 120),
+      });
     });
   }
   return out;
@@ -600,10 +615,17 @@ export async function promoteProposal(root: string, name: string, opts: { also?:
   try {
     originCode = read(meta.file);
   } catch {
-    throw new ProposalError("moved", `${meta.file} is gone, so the <${meta.tag}> ${name} came from can't be replaced. Discard the proposal or propose it again.`);
+    throw new ProposalError(
+      "moved",
+      `${meta.file} is gone, so the <${meta.tag}> ${name} came from can't be replaced. Discard the proposal or propose it again.`,
+    );
   }
   const origin = originIndex(originCode, meta);
-  if (origin < 0) throw new ProposalError("moved", `The <${meta.tag}> ${name} came from has changed in ${meta.file} since it was proposed, so it can't be replaced. Propose it again from the screen.`);
+  if (origin < 0)
+    throw new ProposalError(
+      "moved",
+      `The <${meta.tag}> ${name} came from has changed in ${meta.file} since it was proposed, so it can't be replaced. Propose it again from the screen.`,
+    );
   add(meta.file, origin);
   for (const s of opts.also ?? []) {
     const m = /^(.+):(\d+):(\d+)$/.exec(s);

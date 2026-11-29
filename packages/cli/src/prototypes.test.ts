@@ -154,7 +154,11 @@ describe("+ New screen writes the draft's intent.md (#564)", () => {
   const intent = () => readFileSync(path.join(root, "inspa/drafts/pricing/intent.md"), "utf8");
 
   it("records the typed prompt as ## Asked, take A, by, and the sketch as a reference", () => {
-    const r = recordPrototypeAsk(root, "pricing", { prompt: "A pricing page with three tiers", by: "Maya, with Claude Code", sketch: ".inspa/sketches/pricing.png" });
+    const r = recordPrototypeAsk(root, "pricing", {
+      prompt: "A pricing page with three tiers",
+      by: "Maya, with Claude Code",
+      sketch: ".inspa/sketches/pricing.png",
+    });
     expect(r?.status).toBe("draft");
     const text = intent();
     expect(text).toMatch(/^status: draft$/m);

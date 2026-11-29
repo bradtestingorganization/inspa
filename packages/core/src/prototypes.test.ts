@@ -4,7 +4,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseIntent, writeIntent } from "./draft-intent.js";
-import { pascalCase, promotePrototypeSource, promotePrototypesInTree, promotionTarget, prototypePromotions, screenDraftSlugs, validPromotionFile, validPromotionRoute } from "./prototypes.js";
+import {
+  pascalCase,
+  promotePrototypeSource,
+  promotePrototypesInTree,
+  promotionTarget,
+  prototypePromotions,
+  screenDraftSlugs,
+  validPromotionFile,
+  validPromotionRoute,
+} from "./prototypes.js";
 
 let root: string;
 const touch = (f: string) => {
@@ -59,7 +68,8 @@ describe("promotePrototypeSource (#437)", () => {
 
   it("validates targets", () => {
     expect(validPromotionFile("src/pages/X.tsx")).toBe(true);
-    for (const bad of ["../x.tsx", "/abs.tsx", "src/x.ts", ".inspa/prototypes/x.tsx", "inspa/drafts/x/A.tsx", "src//x.tsx", "src/./x.tsx"]) expect(validPromotionFile(bad)).toBe(false);
+    for (const bad of ["../x.tsx", "/abs.tsx", "src/x.ts", ".inspa/prototypes/x.tsx", "inspa/drafts/x/A.tsx", "src//x.tsx", "src/./x.tsx"])
+      expect(validPromotionFile(bad)).toBe(false);
     expect(validPromotionRoute("/billing/:id")).toBe(true);
     for (const bad of ["billing", "/__inspa/proto/x", "//evil", "/a b"]) expect(validPromotionRoute(bad)).toBe(false);
   });
