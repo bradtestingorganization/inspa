@@ -1,11 +1,7 @@
 import { createContext, type DependencyList, type ReactNode, type SetStateAction, useContext, useEffect, useState } from "react";
-import type { Bounds, Camera } from "../canvasModel.js";
-import type { OutlineView } from "../CanvasOutline.js";
-import type { LeftTab } from "../shell/LeftPanel.js";
-import type { RightTab } from "../shell/RightPanel.js";
-import { PANEL_LEFT, PANEL_RIGHT } from "../Workspace.js";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { type Bounds, type Camera, type LeftTab, type OutlineView, PANEL_LEFT, PANEL_RIGHT, type RightTab } from "./viewTypes.js";
 
 /**
  * The editor's view store (`docs/architecture.md`, "The editor's three stores"): camera, panels, hover and menus.

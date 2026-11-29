@@ -18,6 +18,7 @@ inspa/
   README.md              what this folder is; written once on first use, never overwritten
   canvas.json            the canvas layout, readable JSON
   rules.md               house rules, plain Markdown
+  fixtures/<name>.json   recorded API fixtures (engine, #242): `{ version: 1, name, fixtures }`, credentials redacted
   drafts/
     <name>/              one draft: real code
       A.tsx  B.tsx ...   the takes; import the app's own tokens and components
@@ -78,7 +79,7 @@ From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-den
 - The app's component list and Promote's "other spots" search don't count drafts as the app's components or markup.
 - Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`.
 - Sketches sent with + New screen stay in git-ignored `.inspa/sketches/` for now: they are references, not drafts (`intent.md` `references:` takes them over in #29).
-- The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data; whether its fields move into `intent.md` front matter is decided with `intent.md` in #29.
+- The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data (decided in #29): `intent.md` is for people and the agent that builds the real thing, and Promote needs exact source positions that a hand-edited file could break. The proposal's draft gets an `intent.md` like any other draft.
 
 Where this stands: prototypes and proposals are written to, listed from and served from `inspa/drafts/` (#28 with the engine half, #45, in one landing). Nothing reads `.inspa/prototypes/` or `.inspa/proposals/` any more; files a project still has there from inplace are not moved for it.
 
@@ -108,7 +109,7 @@ Read and written only by `packages/core/src/draft-intent.ts` (public from `@insp
 
 - `parseIntent(text)` → `IntentRecord` (`draft`, `status`, `by`, `references`, `asked`, `takes`, `offSystem`, and `source`, the text it came from). Never throws; a missing key or section is empty.
 - `formatIntent(record)` → the text. For a parsed record it rewrites only what the record changed: keys and sections it does not know, comments, blank lines and the spacing of untouched lines come back byte for byte, so a hand-edited file survives.
-- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withStatus(record, status)`.
+- Updaters with no I/O, each returning a new record: `withTake(record, take)` (adds, or replaces the take with that letter where it stands; refuses a summary with a lone `#`, which would read back as the note), `withPick(record, letter, why)` (status `picked <letter>`, that take's note `picked, <why>`, an earlier pick's note removed), `withReference(record, ref)` (once), `withOffSystem(record, item)` (adds, or replaces the token where it stands; a run of spaces in the value becomes one, since two start the note), `withStatus(record, status)`.
 - `readIntent(root, name)` (undefined when the draft has none) and `writeIntent(root, name, record)` (calls `ensureDesignWorkspace`, creates the draft folder, refuses a bad name or a record for another draft, writes through a temp file, returns the record as written). `isIntentStatus` and `pickedTake` read the status.
 
 The rules the reader follows:
@@ -118,6 +119,36 @@ The rules the reader follows:
 - `## Takes`: one line per take, `<letter>  <summary>`, then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
 - `## Off-system`: one line per proposed token, `<token>: <value>`, then two or more spaces and a note.
 - Headings match without case (`## off system` is Off-system). Anything else, other `##` sections and text before the first one included, is the team's and is kept where it is.
+
+#### Kept up to date (#29)
+
+Nobody writes `intent.md` by hand to get one: inspa records what happens to a draft through `packages/core/src/draft-record.ts` (public from `@inspa/core`). Each call reads the record, changes it with the updaters above and writes it back, synchronously; a call that changes nothing leaves the file alone, and every part a call does not change (hand edits included) comes back byte for byte.
+
+| When | Call | What changes |
+| --- | --- | --- |
+| A prompt makes a draft, or more takes of it (+ New screen, Make component, ×3 on a draft) | `recordDraftAsked(root, name, { prompt, by?, references?, takes? })` | `## Asked` is the prompt (a later ask replaces it); `by` only when there is none; `references` gains the ones given and every `http(s)://` address in the prompt; each new take gets a line, its summary `takeSummary(prompt)` unless one is given, and a take already listed keeps its line; `status: draft` unless the draft is further along. |
+| Takes are added or re-described | `recordDraftTakes(root, name, takes)` | Each take's line is added or its summary replaced; its verdict note stays unless a new one is given. |
+| A take is picked | `recordDraftPick(root, name, letter, { why?, rejected? })` | `status: picked <letter>`, that take's note `picked, <why>`. The other takes stay (drafts are kept): one with a reason in `rejected` gets `rejected: <reason>`, one with no note gets `rejected`, a note written by hand is kept. |
+| Promote moves it into the app / a hand-off carries it | `recordDraftStage(root, name, "proposal" \| "handed-off")` | The status, never moved back down the ladder (sketch, draft, picked, proposal, handed-off). A draft with no `intent.md` gets one. |
+| Proposed tokens are found in the takes (#137) | `recordOffSystem(root, name, items, { replace? })` | `## Off-system` lines added or replaced; with `replace`, tokens no longer proposed are dropped. |
+
+Helpers the callers use: `draftBy({ person, agent })` (`Maya, with Claude Code`), `gitUserName(root)` (git's `user.name`), `takeSummary(text)` (one line, at most 48 characters, cut at a word, no lone `#`), `promptReferences(prompt)`.
+
+The calls throw on bad input (a bad draft name or take letter). A caller recording beside real work catches and logs, so a broken `intent.md` never fails + New screen or Promote.
+
+Where this stands: the recorder and its tests are in (#29 part 2). Wiring it into + New screen (`packages/cli/src/prototypes.ts`), Make component and Promote (`packages/core/src/proposals.ts`), takes and picks (#138) and the hand-off (engine) waits for the move to `inspa/drafts/` (#28, PR #118): until then a draft's code is still in `.inspa/`, and the hand-off on `main` does not yet leave `inspa/drafts/` out, so an `intent.md` written now would travel into hand-off branches.
+
+### Takes (#138)
+
+One take model for every drafts caller (screen takes, flow-level options, the canvas): `packages/core/src/draft-takes.ts`, public from `@inspa/core`. A take's letter is one capital letter, A to Z (`TAKE_LETTERS`, `isTakeLetter`). Draft `<name>` has take `L` when any of these holds:
+
+- `inspa/drafts/<name>/L.tsx` is a file: a screen take (+ New screen writes `A.tsx`; more takes, ×3 on a screen draft, write `B.tsx`, `C.tsx` beside it; `takeFile(name, L)`);
+- `inspa/drafts/<name>/L/` is a folder: a flow take, the files a ×3 option changed (below);
+- `intent.md` has a `## Takes` line for `L`, so a take whose files were deleted by hand keeps its letter while the record names it.
+
+`draftTakes(root, name)` lists them. A new take gets the **first free letter**, one no take has by any of the three rules (`nextTakeLetter`, `nextTakeLetters(root, name, n)`, and `freeTakeLetters(taken, n)` for a caller that already holds the set). A letter is reused only once nothing names it: A.tsx and C.tsx with no B anywhere give B; the same with `B` still in `intent.md` gives D. When fewer than `n` letters are free they throw `DraftTakeError` (`full`) before anything is written.
+
+`pickTake(root, name, L, { why?, rejected? })` picks a take that is on disk (`L.tsx` or `L/`; otherwise `DraftTakeError` `no-take`, nothing written): every take on disk with no `## Takes` line gets one, then `recordDraftPick` (above) writes the pick, so `status: picked L` and the others `rejected`, as on the MODE-Drafts board. No take's files are touched. `draftPick(root, name)` reads the picked letter back for the canvas.
 
 ### Flow-level options (#232)
 
@@ -148,7 +179,7 @@ inspa/drafts/onboarding/
 - A take is the files its option changed (`git diff --name-only --relative base..branch`, deletions and anything under `inspa/` or `.inspa/` left out), read from the branch with `git show`, so a 4-screen flow's rejected take is 4 files in one take folder. Paths are relative to `root`, which may sit below the repository's top. Branches and worktrees are left alone: cleanup stays engine's.
 - Relative imports are re-pointed (`repointImports`, `proposals.ts`) so they still resolve from the take folder, except an import of another file the same take holds, which keeps pointing at the take's copy (Welcome's `./Plan` is the rejected Plan, not the app's). The kept files pass `checkDraftImports`.
 - `intent.md`, through `draft-intent.ts`: `## Asked` is the prompt (the latest run's); one `## Takes` line per option, its direction as the summary and `rejected` (or `rejected: <option's why>`) or the pick: `picked, <why>` for a single pick, `picked: header from A, table from B` (then `, <why>`) on each take a mix used. `status:` is `picked <letter>` or `picked mix`; an earlier run's pick loses its note.
-- Running it again for the same draft adds takes and never drops earlier ones: an option whose letter the draft already has (in `intent.md` or as a folder) gets the next free letter, so a second ×3 lands as D, E, F.
+- Running it again for the same draft adds takes and never drops earlier ones: an option whose letter the draft already has (any take, as Takes above counts them: `L.tsx`, `L/` or an `intent.md` line) gets the first free letter, so a second ×3 lands as D, E, F, and a ×3 on a draft with screen takes A.tsx B.tsx C.tsx lands as D, E, F too.
 - Every git read happens before anything is written: a missing branch writes nothing.
 - Hand-offs must leave these takes out (they are unpromoted drafts). Today the session hand-off (`packages/core/src/session/handoff.ts`, engine) leaves out `.inspa/prototypes/` and `.inspa/proposals/` but not `inspa/drafts/`; that filter lands with the engine half of #28 (#45).
 
@@ -158,7 +189,7 @@ A screenshot per take, so reviewers and agents can see a draft without running i
 
 - Take `A` (`A.tsx`) is shot to `shots/A.png`, take `B` to `shots/B.png`, and so on, at desktop width (1280 by 800, the whole page). A phone frame, when a draft has one, goes to `shots/A@phone.png`. `draftShotPath(name, letter, size?)` gives the root-relative path (named so beside the session's `shotPath`).
 - A shot is stale when it is missing or older than its take's file (`staleShots(root, name)`). Only stale takes are shot.
-- Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`). Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
+- Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`), and `POST /api/prototypes` is to call `afterPrototypeRun(root, slug, status, shots)` once its run is over, which queues it only for a run that finished (`done`) on a server that takes screenshots (the call in `edit-api.ts` is engine's, asked for on their ticket). A job that fails, even in its `takeUrl`, never stops the jobs queued after it. Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
 - `shots/` is part of the draft, so a hand-off leaves it out with the rest of an unpromoted draft.
 
 ### Blank drafts (#217)

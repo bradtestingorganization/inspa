@@ -13,6 +13,7 @@
  *   put under a client runs with that client's agent and house rules: its provider, model and a line about its rules
  *   show read-only ("Set by Acme") and the Provider and Models rows are locked until "None" is picked. No keys here:
  *   they stay with the daemon (Connections). A server without `/api/workspaces` (404) shows no Client section.
+ * - **Editor** (#312): New editor, the E00 shell (@inspa/editor), kept in this browser (editor2/flag.ts).
  * - **Appearance** (#249): Canvas Warm / Neutral (appearance/CanvasToneControl.tsx, kit/appearance.ts). It needs no
  *   server, so it shows while the agent settings load; it is saved per viewer in the browser, not in settings.json.
  *
@@ -27,6 +28,7 @@ import type { AgentSettingsInfo, AgentSettingsPatch, InspaApi } from "./api.js";
 import { currentClient, useClientName, useClientWorkspaces, type WorkspacesClient } from "./clientWorkspaces.js";
 import type { Command } from "./commands.js";
 import { CanvasToneControl } from "./appearance/CanvasToneControl.js";
+import { NewEditorSetting } from "./editor2/NewEditorSetting.js";
 
 /** `48s`, `2m 05s`; under a second rounds up to `1s` (0 = `0s`). */
 export function formatElapsed(ms: number): string {
@@ -311,6 +313,7 @@ export function SettingsSheet({ api, onClose }: { api: SettingsClient; onClose: 
             </p>
           </>
         )}
+        <NewEditorSetting />
         {error && (
           <p className="ip-tile-error" role="alert" data-testid="settings-error">
             {error}

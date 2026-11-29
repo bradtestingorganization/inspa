@@ -1,9 +1,11 @@
 /**
  * Plan first (#736): the agent's plan for a broad prompt, before anything is edited.
  * Edit, remove or add steps, answer its questions, pick 1 edit or N options, then **Run**:
- * one edit (one step, one Undo), or the plan run N ways on the board.
+ * one edit (one step, one Undo), or the plan run N ways on the board. On the canvas, the screens the plan's files render
+ * on show above Run (blast radius, #233), so a shared component's change is seen before it lands.
  */
 import { useState, type KeyboardEvent } from "react";
+import { PlanBlastRadius } from "./BlastRadiusStrip.js";
 import { approvedPlan } from "./planFirst.js";
 import type { ApprovedPlan, EditPlanInfo } from "./variantsApi.js";
 
@@ -84,6 +86,7 @@ export function EditPlanSheet({ prompt, plan, n: initialN, maxOptions, busy, onR
             ))}
         </dl>
       )}
+      <PlanBlastRadius files={plan.files} />
       {plan.questions.length > 0 && (
         <div className="ip-edit-plan-questions" data-testid="edit-plan-questions">
           {plan.questions.map((q, i) => (
