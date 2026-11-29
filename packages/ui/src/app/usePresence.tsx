@@ -3,13 +3,13 @@
  * for this project (`GET /api/presence`, an event stream; `POST /api/presence`). One connection per tab
  * (`presenceRoom`), shared by the canvas home and the editor, keeps the people in the room and tells it where you are:
  * the screen's route (none on the canvas), the selected element, and your pointer over the page. In the editor,
- * `usePresenceFrames` draws the others' pointers on the frame when they are on the same screen (`inspa:peer-cursors`,
- * the overlay's presence layer) and forwards yours.
+ * `usePresenceFrames` draws the others' pointers and selections on the frame when they are on the same screen
+ * (`inspa:peer-cursors`, `inspa:peer-selections`: the overlay's presence layer) and forwards your pointer.
  *
  * Signed out of Cloud, or no workspace: nobody is shown and the room tries again later (one request that ends at once).
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { PROTOCOL_VERSION, type PeerCursor, type PointerCursor, type UiToOverlayMessage } from "../protocol.js";
+import { PROTOCOL_VERSION, type PeerCursor, type PeerSelection, type PointerCursor, type UiToOverlayMessage } from "../protocol.js";
 import type { FrameReadyHandler, MessageHandlers } from "./dispatch.js";
 
 export interface Peer {
@@ -177,7 +177,25 @@ export interface UsePresenceFramesArgs {
   room?: PresenceRoom;
 }
 
-/** The editor's part: where you are, the others' pointers on the frame, and yours forwarded (at most ~12 a second). */
+/**
+ * What the people on `route` have selected, for the frame (#175, the master doc's C08 / PP-3): one per peer whose focus
+ * is on this screen, in their colour, the chip naming their component. Nobody on the canvas (`route` null) is drawn.
+ */
+export function peerSelections(peers: readonly Peer[], route: string | null): PeerSelection[] {
+  if (!route) return [];
+  const out: PeerSelection[] = [];
+  for (const p of peers) {
+    const focus = p.focus;
+    if (p.view?.url !== route || !focus || typeof focus.src !== "string" || !focus.src) continue;
+    out.push({ id: p.id, name: p.name, color: p.color, src: focus.src, ...(typeof focus.label === "string" && focus.label ? { label: focus.label } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The editor's part: where you are, the others' pointers and selections on the frame, and your pointer forwarded (at
+ * most ~12 a second).
+ */
 export function usePresenceFrames({ route, focus, broadcast, sendTo, room = presenceRoom() }: UsePresenceFramesArgs) {
   const people = usePeople(room);
   useWhere(route, focus, room);
@@ -199,12 +217,22 @@ export function usePresenceFrames({ route, focus, broadcast, sendTo, room = pres
   const cursorRef = useRef(cursorMsg);
   cursorRef.current = cursorMsg;
   const watching = !!people.you;
+  const selections = useMemo(() => peerSelections(people.peers, route), [people.peers, route]);
+  const selectionKey = JSON.stringify(selections);
+  const selectionMsg = useMemo<UiToOverlayMessage>(
+    () => ({ type: "inspa:peer-selections", version: PROTOCOL_VERSION, selections }),
+    [selectionKey],
+  );
+  const selectionRef = useRef(selectionMsg);
+  selectionRef.current = selectionMsg;
   useEffect(() => broadcast(cursorMsg), [cursorMsg, broadcast]);
+  useEffect(() => broadcast(selectionMsg), [selectionMsg, broadcast]);
   useEffect(() => broadcast({ type: "inspa:watch-pointer", version: PROTOCOL_VERSION, on: watching }), [watching, broadcast]);
   const onFrameReady: FrameReadyHandler = ({ source }) => {
     if (!watching) return;
     sendTo(source, { type: "inspa:watch-pointer", version: PROTOCOL_VERSION, on: true });
     sendTo(source, cursorRef.current);
+    sendTo(source, selectionRef.current);
   };
   const last = useRef(0);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);

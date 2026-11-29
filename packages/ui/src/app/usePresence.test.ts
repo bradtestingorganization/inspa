@@ -1,6 +1,9 @@
 /** Ink v8 §12.14: the tab's presence room: people come and go, where you are is sent once per change, `off` retries. */
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { byRoute, createPresenceRoom } from "./usePresence.js";
+import { PROTOCOL_VERSION, type UiToOverlayMessage } from "../protocol.js";
+import type { MessageFrom } from "./dispatch.js";
+import { byRoute, createPresenceRoom, peerSelections, usePresenceFrames, type Peer } from "./usePresence.js";
 
 type Listener = (e: MessageEvent<string>) => void;
 class FakeES {
@@ -24,7 +27,10 @@ class FakeES {
   }
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("presence room", () => {
   it("tracks the people, sends where you are only when it changes, and retries after off", async () => {
@@ -55,5 +61,50 @@ describe("presence room", () => {
     expect(changed).toHaveBeenCalled();
     stop();
     expect(FakeES.last!.readyState).toBe(2);
+  });
+});
+
+const maya: Peer = { id: "p1", name: "Maya", color: "#0e9f6e", cursor: null, view: { url: "/invoices", scrollX: 0, scrollY: 0 }, focus: { src: "src/Pill.tsx:4:7", label: "<StatusPill>" } };
+const dev: Peer = { id: "p2", name: "Dev", color: "#0e7490", cursor: null, view: { url: "/", scrollX: 0, scrollY: 0 }, focus: { src: "src/Nav.tsx:2:3", label: "<Nav>" } };
+const mayaSelection = { id: "p1", name: "Maya", color: "#0e9f6e", src: "src/Pill.tsx:4:7", label: "<StatusPill>" };
+
+describe("teammates' selections (#175)", () => {
+  it("lists the selections of the people on this screen, and none on the canvas", () => {
+    const jo: Peer = { id: "p3", name: "Jo", color: "#7c3aed", cursor: null, view: { url: "/invoices", scrollX: 0, scrollY: 0 }, focus: null };
+    expect(peerSelections([maya, dev, jo], "/invoices")).toEqual([mayaSelection]);
+    expect(peerSelections([maya, dev], "/")).toEqual([{ id: "p2", name: "Dev", color: "#0e7490", src: "src/Nav.tsx:2:3", label: "<Nav>" }]);
+    expect(peerSelections([maya, dev], null)).toEqual([]);
+    // A focus from the room without a src is skipped; one without a label is sent without it.
+    const odd: Peer[] = [
+      { ...maya, focus: { src: "", label: "<X>" } },
+      { ...dev, view: maya.view, focus: { src: "src/A.tsx:1:1" } as Peer["focus"] },
+    ];
+    expect(peerSelections(odd, "/invoices")).toEqual([{ id: "p2", name: "Dev", color: "#0e7490", src: "src/A.tsx:1:1" }]);
+  });
+
+  it("broadcasts inspa:peer-selections as people select, [] when nobody has, and re-sends it to a frame that loads", () => {
+    const room = createPresenceRoom({ EventSource: FakeES as unknown as typeof EventSource, post: async () => 200 });
+    const sent: UiToOverlayMessage[] = [];
+    const toFrame: UiToOverlayMessage[] = [];
+    const broadcast = (m: UiToOverlayMessage) => void sent.push(m);
+    const sendTo = (_w: Window | null | undefined, m: UiToOverlayMessage) => void toFrame.push(m);
+    const { result } = renderHook(() => usePresenceFrames({ route: "/invoices", focus: null, broadcast, sendTo, room }));
+    const selectionsSent = () => sent.filter((m) => m.type === "inspa:peer-selections");
+    const msg = (selections: unknown[]) => ({ type: "inspa:peer-selections", version: PROTOCOL_VERSION, selections });
+    expect(selectionsSent()).toEqual([msg([])]);
+
+    act(() => FakeES.last!.emit("hello", { relay: "r1", you: { id: "me", name: "Sam", color: "#000" }, members: [maya, dev], project: "acme/shop", workspace: "acme" }));
+    expect(selectionsSent().at(-1)).toEqual(msg([mayaSelection]));
+    const count = selectionsSent().length;
+    // Maya moving her pointer does not re-send the same selections.
+    act(() => FakeES.last!.emit("update", { member: { ...maya, cursor: { x: 3, y: 4 } } }));
+    expect(selectionsSent()).toHaveLength(count);
+
+    act(() => result.current.onFrameReady({ source: null } as unknown as MessageFrom));
+    expect(toFrame.filter((m) => m.type === "inspa:peer-selections")).toEqual([msg([mayaSelection])]);
+
+    // Maya clears her selection: the frame's list is cleared.
+    act(() => FakeES.last!.emit("update", { member: { ...maya, focus: null } }));
+    expect(selectionsSent().at(-1)).toEqual(msg([]));
   });
 });
