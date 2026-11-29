@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BlastRadius } from "./BlastRadiusStrip.js";
+import { BlastRadius, PlanBlastRadius } from "./BlastRadiusStrip.js";
+import { EditPlanSheet } from "./EditPlanSheet.js";
 import type { Screen } from "./canvasModel.js";
 import { useCanvasScreenSrcs } from "./canvasScreenSrcs.js";
 import { PROTOCOL_VERSION, type EditSelection } from "./protocol.js";
@@ -87,6 +88,48 @@ describe("BlastRadius (#233)", () => {
     expect(screen.queryByTestId("blast-radius")).toBeNull();
     act(() => store.getState().setSrcs("s3", [`${HEADER}:12:5`, `${PILL}:16:10`]));
     expect(screen.getByTestId("blast-radius").getAttribute("data-count")).toBe("2");
+  });
+});
+
+describe("PlanBlastRadius (#233 part 2: the agent's plan)", () => {
+  const plan = (files: string[]) => ({ steps: ["Give it a new background"], files, components: [], tokens: [], questions: [] });
+
+  it("in the plan sheet: the screens any of its files render on, view only, with nothing to click", () => {
+    const store = seeded();
+    const focus = vi.fn();
+    store.getState().setFocus(focus);
+    inScope(
+      store,
+      <EditPlanSheet prompt="make it premium" plan={plan(["src/billing/InvoiceTable.tsx", HEADER])} n={1} maxOptions={3} onRun={() => {}} onCancel={() => {}} />,
+    );
+    const strip = within(screen.getByTestId("edit-plan")).getByTestId("plan-blast-radius");
+    expect(within(strip).getByRole("heading").textContent).toBe("Changes 4 screens");
+    const items = within(strip).getAllByTestId("blast-screen");
+    expect(items.map((i) => i.querySelector("figcaption")?.textContent)).toEqual(["Invoices", "Dashboard", "Customers", "Settings"]);
+    expect(items[0]!.hasAttribute("data-current")).toBe(true);
+    // Focusing another screen would open a new editor there and drop this plan: no buttons in the strip.
+    expect(within(strip).queryAllByRole("button")).toEqual([]);
+    expect(strip.textContent).not.toMatch(/\.tsx|src\//);
+    // The plan's own controls are still there.
+    expect(screen.getByTestId("edit-plan-run")).toBeTruthy();
+  });
+
+  it("hidden when the plan's files render only on the screen being edited, or outside the canvas", () => {
+    const store = seeded();
+    inScope(store, <PlanBlastRadius files={["src/billing/InvoiceTable.tsx", PILL]} />);
+    expect(screen.queryByTestId("plan-blast-radius")).toBeNull();
+    cleanup();
+    render(<EditPlanSheet prompt="x" plan={plan([HEADER])} n={1} maxOptions={1} onRun={() => {}} onCancel={() => {}} />);
+    expect(screen.getByTestId("edit-plan")).toBeTruthy();
+    expect(screen.queryByTestId("plan-blast-radius")).toBeNull();
+  });
+
+  it("follows the screens' pages while the plan is open", () => {
+    const store = seeded();
+    inScope(store, <PlanBlastRadius files={[PILL]} />);
+    expect(screen.queryByTestId("plan-blast-radius")).toBeNull();
+    act(() => store.getState().setSrcs("s2", [`${PILL}:16:10`]));
+    expect(screen.getByTestId("plan-blast-radius").getAttribute("data-count")).toBe("2");
   });
 });
 
