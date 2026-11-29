@@ -1,5 +1,5 @@
 /**
- * OV-5 Measure (master doc › E06 Overlay; the math and rules in measure.ts): hold ⌥ with one element selected and pink
+ * OV-5 Measure (master doc › E06 Overlay; the math and rules in measure-geometry.ts): hold ⌥ with one element selected and pink
  * one-pixel lines (the kit's `.k-guide`) run to the hovered element or the parent's edges, each with its label (the
  * kit's `.k-measure`, "12 · space-3"). Releasing ⌥ clears it at once; Measure never moves anything. Not in Simple.
  *
@@ -14,7 +14,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { useOverlayCommands } from "./commands.js";
 import type { BoxTree } from "./hit.js";
-import { lineOnScreen, measureLabel, measurePair, measuring } from "./measure.js";
+import { lineOnScreen, measureLabel, measurePair, measuring } from "./measure-geometry.js";
 import { useOverlay } from "./selection.js";
 import { useMeasureKeys } from "./useMeasureKeys.js";
 

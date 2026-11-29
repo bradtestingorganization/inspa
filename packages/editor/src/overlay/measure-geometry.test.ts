@@ -1,7 +1,7 @@
 import type { MarkBox } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
 import { buildTree } from "./hit.js";
-import { lineOnScreen, measureLabel, measurePair, measuring, nodeIndex, tokenName } from "./measure.js";
+import { lineOnScreen, measureLabel, measurePair, measuring, nodeIndex, tokenName } from "./measure-geometry.js";
 import type { ElementRef } from "./selection.js";
 
 const box = (src: string, x: number, y: number, width: number, height: number): MarkBox => ({ src, x, y, width, height }) as MarkBox;
