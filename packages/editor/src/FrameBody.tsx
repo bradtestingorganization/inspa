@@ -1,7 +1,8 @@
 /**
  * What a frame shows inside its edge (master doc › E03 Canvas, SH-3), at the detail lod.ts gives it:
  *
- * - block: the app's white with the screen's name in it, the same size on screen at any zoom (the header is hidden);
+ * - block: the app's white; below 15% with the screen's name in it, the same size on screen at any zoom, in place of
+ *   the header (from 15% a frame with nothing to show yet is plain white under its header);
  * - snapshot: the tile from the frame's last load (SnapshotSource), refreshed when the source says so; a draft keeps
  *   its own dashed sheet;
  * - live: the app in an iframe. The snapshot stays under it until the app has loaded, then the app crossfades in over
@@ -15,7 +16,7 @@ import "@inspa/kit/canvas.css";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createDetailStore, type DetailStore } from "./detail.js";
 import type { Frame } from "./doc.js";
-import { CROSSFADE_MS, showSkeleton, SKELETON_MS, type Detail } from "./lod.js";
+import { CROSSFADE_MS, showSkeleton, SKELETON_MS, zoomTier, type Detail } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { EditorContext } from "./stores.js";
 
@@ -45,11 +46,22 @@ export function useLevelOfDetail(root: React.RefObject<HTMLElement | null>, snap
     const stop = d.connect();
     const ro = typeof ResizeObserver === "undefined" || !el ? null : new ResizeObserver(() => d.resize(el.clientWidth, el.clientHeight));
     if (el) ro?.observe(el);
+    // The zoom's tier on the canvas element (`data-lod`), written outside React like the camera: below 15% the CSS
+    // hides the frame headers (the name is in the block); from 15% a frame with nothing to show is a plain white block
+    // under its header.
+    let tier = "";
+    const writeTier = () => {
+      const next = zoomTier(view.getState().camera.zoom);
+      if (el && next !== tier) el.dataset.lod = tier = next;
+    };
+    writeTier();
+    const offTier = view.subscribe(writeTier);
     return () => {
       ro?.disconnect();
+      offTier();
       stop();
     };
-  }, [value, root]);
+  }, [value, root, view]);
   return value;
 }
 

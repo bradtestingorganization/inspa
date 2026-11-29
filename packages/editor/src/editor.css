@@ -120,7 +120,7 @@
 /*
  * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
  * and the wheel are the canvas's, never the app's.
- *   block     the app's white with the screen's name, 13 px on screen at any zoom; the header above is hidden
+ *   block     the app's white; below 15% with the screen's name, 13 px on screen at any zoom, and no headers
  *   snapshot  the tile from the frame's last load, edge to edge
  *   live      the app, hidden until it has loaded, then a 120 ms linear crossfade over the snapshot (or, with no
  *             snapshot, over the skeleton that shows only after 300 ms): never a white flash. Opacity only, so the
@@ -149,7 +149,10 @@
   color: var(--ink-2);
   font: var(--fw-semibold) calc(13 * var(--ed-px, 1px)) / 1.3 var(--sans);
 }
-.ed-fr:has(> .ed-frame[data-detail="block"]) > .ed-fh { visibility: hidden; }
+/* Below 15% (data-lod, the zoom's tier) the block carries the name and the headers go; from 15% a block with nothing to
+   show yet (no snapshot, off the live budget) is plain white under its header. */
+.ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
+.ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
 /* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on white. */
 .ed-skel { position: absolute; inset: 0; background: var(--white); animation: ed-fade 120ms linear both; }
 .ed-skel > .k-skel { position: absolute; }

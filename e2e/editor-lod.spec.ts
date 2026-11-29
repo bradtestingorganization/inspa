@@ -3,11 +3,14 @@
 //   1. Below 15% every frame is a white block with its screen's name (the header is hidden), and nothing is live.
 //   2. From 15 to 40% every frame is its snapshot tile, and nothing is live.
 //   3. From 40% the frames in the camera plus one screen of margin are live iframes, never more than 8.
-//   4. Snapshot to live is a 120 ms opacity crossfade over the snapshot, never a white flash: the snapshot stays under
-//      the iframe until the app has loaded and faded in (checked every animation frame), and the frame's pixels are
-//      never white while it changes (checked on screenshots).
+//   4. Snapshot to live is a 120 ms opacity crossfade over the snapshot, never a white flash. The guard is a watcher
+//      in the page that checks every animation frame that no live frame shows its iframe below full opacity without a
+//      snapshot under it. Screenshots of the frame while it changes are a second, weaker check (a fast load can fall
+//      between two of them): no sample may be mostly #fff.
 //   5. With reduced motion the crossfade stays (opacity only; master doc › E14, SY-2: "crossfades only"), still with
 //      no white.
+//   6. Without a snapshot source (the host's default until the engine's, #314): from 15% a frame off the live budget
+//      is plain white under its header, which stays; only below 15% does the name move into the block.
 // The zoom is read from the world layer's transform and reached by ⌘/Ctrl + wheel about the window's centre, so the
 // spec does not depend on the zoom readout or the zoom steps.
 import type { ChildProcess } from "node:child_process";
@@ -55,9 +58,9 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-async function open(page: Page) {
+async function open(page: Page, search = "?editor=2&snapshots=fake") {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(new URL("/?editor=2&snapshots=fake", baseUrl).toString());
+  await page.goto(new URL(`/${search}`, baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(COLS * ROWS, { timeout: 30_000 });
 }
 
@@ -241,4 +244,21 @@ test("reduced motion keeps the crossfade (opacity only), still with no white", a
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await checkCrossfade(page);
+});
+
+test("with no snapshot source: from 15% a frame off the budget is plain white under its header", async ({ page }) => {
+  await open(page, "?editor=2");
+  await zoomInto(page, 0.2, 0.3);
+  await expect.poll(async () => (await details(page)).every((d) => d === "block")).toBe(true);
+  await expect(page.getByTestId("editor-frame-header").first()).toBeVisible();
+  await expect(page.getByTestId("editor-frame-block").first()).toBeHidden();
+  await zoomInto(page, 0.45, 0.6);
+  await expect.poll(() => page.locator("iframe").count()).toBe(8);
+  // The frames off the budget keep their headers too.
+  const hidden = await page.getByTestId("editor-frame-header").evaluateAll((els) => els.filter((el) => getComputedStyle(el).visibility !== "visible").length);
+  expect(hidden).toBe(0);
+  // Below 15% the name moves into the block.
+  await zoomInto(page, 0.08, 0.13);
+  await expect(page.getByTestId("editor-frame-block").first()).toBeVisible();
+  await expect(page.getByTestId("editor-frame-header").first()).toBeHidden();
 });

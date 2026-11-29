@@ -68,6 +68,8 @@ describe("level of detail (SH-3)", () => {
     expect(document.querySelectorAll("iframe")).toHaveLength(0);
     expect(screen.getAllByTestId("editor-frame-block").map((b) => b.textContent)).toEqual([...FRAMES.map((f) => f.name)]);
     expect(screen.queryAllByTestId("editor-snapshot")).toHaveLength(0);
+    // The zoom's tier is on the canvas, for the CSS that hides the headers below 15%.
+    expect(screen.getByTestId("editor-canvas").dataset.lod).toBe("block");
   });
 
   it("15 to 40%: every screen shows its snapshot tile, the draft its own sheet; nothing is live", () => {
@@ -76,6 +78,7 @@ describe("level of detail (SH-3)", () => {
     expect(screen.getAllByTestId("editor-snapshot")).toHaveLength(12);
     expect(body("d1").dataset.detail).toBe("snapshot");
     expect(body("d1").classList.contains("ed-draft")).toBe(true);
+    expect(screen.getByTestId("editor-canvas").dataset.lod).toBe("snapshot");
   });
 
   it("with no snapshot source, a screen off the live budget is a block (the draft keeps its sheet)", () => {
@@ -130,6 +133,7 @@ describe("level of detail (SH-3)", () => {
     act(() => view.getState().setCamera(at(0.5, 1500, 700)));
     await nextFrame();
     expect(onRender).toHaveBeenCalled();
+    expect(screen.getByTestId("editor-canvas").dataset.lod).toBe("live");
     expect(document.querySelectorAll("iframe").length).toBeGreaterThan(0);
   });
 
