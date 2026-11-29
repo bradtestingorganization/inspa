@@ -95,7 +95,8 @@ jobs:
   # No job runs before the shards, on purpose: while the ~20 parallel jobs are saturated, a job's queue wait (often
   # 10-30 min) dwarfs its run, so a planning or build job in front of the shards puts a second queue wait on every
   # PR's critical path (#345's first version: one shared build job saved about 40 s per shard and cost a whole queue
-  # wait). Planning takes a second, and the build restores check's Turborepo cache instead of a shared artifact.
+  # wait). Planning takes a second, and the build restores the `check-*` Turborepo cache (main's entry from
+  # main-e2e.yml's `warm` job, or this PR's own from an earlier `check`) instead of a shared artifact.
   e2e:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
@@ -153,8 +154,9 @@ jobs:
       - if: steps.plan.outputs.run == 'true'
         run: npm ci --no-audit --no-fund
       # The check job's Turborepo cache, read only (never saved here), restored after `npm ci` because it empties
-      # node_modules: a hit restores what a build of the same inputs emitted. Today it rarely hits (no `check-*`
-      # entry is saved in main's scope, #322), so the build is usually cold, about 40-50 s.
+      # node_modules: a hit restores what a build of the same inputs emitted. main-e2e.yml's `warm` job saves a
+      # `check-*` entry for main every 2 hours in main's scope, so a PR's first run finds it through the prefix and
+      # rebuilds only the packages that changed since (before #322's warm job every shard built cold, 33-40 s).
       - if: steps.plan.outputs.run == 'true'
         uses: actions/cache/restore@v4
         with:
@@ -215,7 +217,26 @@ jobs:
           cache: npm
       - run: git config --global user.name ci && git config --global user.email ci@localhost
       - run: npm ci --no-audit --no-fund
+      # The same read-only restores as the e2e shards (#322): the `check-*` Turborepo cache, so the build rebuilds only
+      # what changed since main's `warm` entry, and the Playwright browser main-e2e.yml saves in main's scope. A
+      # Turborepo hit restores a build's exact output, so the perf numbers measure the same code either way.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
       - run: npm run build
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --project perf --reporter=list
       - uses: actions/upload-artifact@v4

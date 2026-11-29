@@ -34,11 +34,30 @@ export function canHandOff(session: SessionStore, commands: EditorCommands): boo
   return !!commands.handOff && handoff.available && handoff.ready > 0;
 }
 
+/** The keys this editor registers, as the Keyboard shortcuts section lists them (⌘ is Ctrl on Windows and Linux). */
+export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
+  { keys: "⌘,", label: "Settings" },
+  { keys: "⌘K", label: "Composer" },
+  { keys: "⌘P", label: "Go to a screen" },
+  { keys: "⌘\\", label: "Hide or show all chrome" },
+  { keys: "⇧H", label: "History" },
+  { keys: "⌘⇧M", label: "Simple or Pro" },
+  { keys: "⌘⇧↵", label: "Send to dev" },
+  { keys: "M", label: "Minimap" },
+  { keys: "Esc", label: "Close a popover or sheet" },
+];
+
 export function useEditorKeys(view: ViewStore, session: SessionStore, commands: EditorCommands): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
       const cmd = e.metaKey || e.ctrlKey;
+      // ⌘, opens Settings (C10), from anywhere, a text field too: it changes nothing in the project.
+      if (cmd && !e.shiftKey && !e.altKey && e.code === "Comma") {
+        e.preventDefault();
+        view.getState().openSheet("settings");
+        return;
+      }
       if (cmd && !e.shiftKey && !e.altKey && e.code === "Backslash") {
         e.preventDefault();
         const hiding = !view.getState().chromeHidden;

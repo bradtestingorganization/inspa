@@ -253,6 +253,26 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   );
 
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
+  const breakpoints = useBreakpoints(api);
 
-  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} />;
+  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} />;
+}
+
+/**
+ * The widths the project's CSS declares (`GET /api/breakpoints`), once, for the inspector's scope chip (IN-3, #545).
+ * Undefined until they arrive or when the API can't say: the chip then uses Tailwind's default screens.
+ */
+function useBreakpoints(api: InspaApi): readonly number[] | undefined {
+  const [widths, setWidths] = useState<readonly number[] | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    api.getBreakpoints?.("").then(
+      (info) => live && setWidths(info.breakpoints.map((b) => b.width)),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  return widths;
 }

@@ -47,12 +47,17 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
-/** Sets the camera to `zoom` with the frame's top-left at (40, 60), through ⌘0 / ⌘= / ⌘− (the canvas's own keys). */
+/** ⌘= / ⌘− step through these (E03 SH-2; ZOOM_PRESETS in packages/editor/src/camera.ts). */
+const ZOOM_PRESETS = [0.04, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4];
+
+/** Sets the camera to the preset `zoom` with the frame's top-left at (40, 60), through ⌘0 / ⌘= / ⌘− (the canvas's own keys). */
 async function zoomTo(page: Page, zoom: number) {
+  const at = ZOOM_PRESETS.indexOf(zoom);
+  if (at < 0) throw new Error(`${zoom} is not a zoom preset`);
   await page.keyboard.press("Control+0");
-  const steps = Math.round(Math.log(zoom) / Math.log(1.25));
+  const steps = at - ZOOM_PRESETS.indexOf(1);
   for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "Control+=" : "Control+-");
-  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(`${Math.round(1.25 ** steps * 100)}%`);
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(`${Math.round(zoom * 100)}%`);
 }
 
 /** The on-screen rect of the `n`th `.pill` inside the frame: the iframe's client rect plus the element's, times the zoom. */
@@ -108,14 +113,23 @@ test("OV-1: hovering a StatusPill outlines it at its on-screen rect, at 50% and 
 
 test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds a second (2 · StatusPill)", async ({ page }) => {
   await open(page);
-  await zoomTo(page, 0.8);
+  await zoomTo(page, 0.75);
   const a = await pillRect(page, 0);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
-  near(await rectOf(page, "editor-sel"), a);
+  // The inspector opens with the selection, and the camera eases the pill clear of it when it was under it (#545, E02
+  // Geometry, 220 ms): once the camera has settled, the box is on the pill.
+  await expect
+    .poll(async () => {
+      const x = (await pillRect(page, 0)).x;
+      await page.waitForTimeout(100);
+      return Math.abs((await pillRect(page, 0)).x - x);
+    })
+    .toBeLessThan(0.5);
+  near(await rectOf(page, "editor-sel"), await pillRect(page, 0));
   // The element's frame is selected with it.
   await expect(page.getByTestId("editor-frame")).toHaveAttribute("data-selected", "");
   const b = await pillRect(page, 1);
@@ -136,7 +150,7 @@ test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds
 
 test("SY-6: hovering across 20 elements runs no main-thread task over 50 ms", async ({ page }) => {
   await open(page);
-  await zoomTo(page, 0.8);
+  await zoomTo(page, 0.75);
   await page.evaluate(() => {
     const w = window as unknown as { __long: number[] };
     w.__long = [];

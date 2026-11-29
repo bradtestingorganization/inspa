@@ -113,7 +113,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     store.getState().setOpen(true);
     inputRef.current?.focus();
   }, [store]);
-  const isHidden = useCallback(() => view.getState().chromeHidden, [view]);
+  // ⌘K and ⌘P leave a modal sheet (SF-1) alone: focus never goes to the composer under it.
+  const isHidden = useCallback(() => view.getState().chromeHidden || view.getState().sheet !== null, [view]);
   useComposerKeys(store, focus, isHidden);
   usePlacement(wrapRef, setLeft);
 
