@@ -6,7 +6,7 @@ import { stepZoom, ZOOM_PRESETS } from "./camera.js";
 import { HEADER_ROOM, type Camera } from "./doc.js";
 import { canvasState, emptyWords, riseDelay, riseTotal, RISE_MS } from "./EmptyCanvas.js";
 import { chromeKey } from "./keys.js";
-import { centreOn, fromMap, MAP_H, MAP_INNER, MAP_W, mapFit, panByMap, toMap, viewBoxOf } from "./minimap.js";
+import { centreOn, clipToMap, fromMap, MAP_H, MAP_INNER, MAP_W, mapFit, panByMap, toMap, viewBoxOf } from "./minimap.js";
 import { createViewStore } from "./view.js";
 
 describe("zoom presets (SH-2, SH-4)", () => {
@@ -108,6 +108,14 @@ describe("minimap geometry (SH-5)", () => {
     // At 50%, panned so canvas (100, 200) is at the window's top left.
     const cam: Camera = { zoom: 0.5, x: -50, y: -100 };
     expect(viewBoxOf(cam, 1440, 900)).toEqual({ x: 100, y: 200, w: 2880, h: 1800 });
+  });
+
+  it("cuts the view box to the map, so its whole border shows when the camera sees more than the content", () => {
+    expect(clipToMap({ x: -20, y: -10, w: 260, h: 200 }, 212, 124)).toEqual({ x: 0, y: 0, w: 212, h: 124 });
+    expect(clipToMap({ x: 10, y: 20, w: 30, h: 40 }, 212, 124)).toEqual({ x: 10, y: 20, w: 30, h: 40 });
+    expect(clipToMap({ x: 200, y: 100, w: 30, h: 40 }, 212, 124)).toEqual({ x: 200, y: 100, w: 12, h: 24 });
+    // Off the map altogether: nothing to draw.
+    expect(clipToMap({ x: 300, y: 0, w: 30, h: 40 }, 212, 124).w).toBe(0);
   });
 
   it("a click centres the camera there at the zoom it has", () => {

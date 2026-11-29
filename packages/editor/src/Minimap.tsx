@@ -9,7 +9,7 @@
  */
 import { memo, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { Box, Camera } from "./doc.js";
-import { centreOn, fromMap, MAP_INNER, mapFit, panByMap, toMap, viewBoxOf, type MapFit } from "./minimap.js";
+import { centreOn, clipToMap, fromMap, MAP_INNER, mapFit, panByMap, toMap, viewBoxOf, type MapFit } from "./minimap.js";
 import { useDoc, useSession, useView, useViewApi } from "./stores.js";
 
 /** A teammate's view on the map: their camera's box in canvas px, in their place in the kit's colours. */
@@ -41,7 +41,7 @@ export function Minimap({ canvas, views = NO_VIEWS }: { canvas: RefObject<HTMLDi
     let raf = 0;
     const write = () => {
       raf = 0;
-      const b = toMap(viewBoxOf(view.getState().camera, root.clientWidth, root.clientHeight), fit);
+      const b = clipToMap(toMap(viewBoxOf(view.getState().camera, root.clientWidth, root.clientHeight), fit));
       el.style.transform = `translate(${b.x}px, ${b.y}px)`;
       el.style.width = `${b.w}px`;
       el.style.height = `${b.h}px`;

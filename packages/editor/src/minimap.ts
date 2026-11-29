@@ -42,6 +42,18 @@ export function toMap(b: Box, m: MapFit): Box {
   return { x: (b.x - m.content.x) * m.s + m.ox, y: (b.y - m.content.y) * m.s + m.oy, w: b.w * m.s, h: b.h * m.s };
 }
 
+/**
+ * A map box cut to the map's `w` × `h`, so the view box's border is drawn on the map even when the camera shows more
+ * than the content box (after a fit, or zoomed out): never two stray edges with the rest clipped away.
+ */
+export function clipToMap(b: Box, w: number = MAP_INNER.w, h: number = MAP_INNER.h): Box {
+  const x0 = Math.min(w, Math.max(0, b.x));
+  const y0 = Math.min(h, Math.max(0, b.y));
+  const x1 = Math.max(x0, Math.min(w, b.x + b.w));
+  const y1 = Math.max(y0, Math.min(h, b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 /** The canvas point under map point (mx, my). */
 export function fromMap(mx: number, my: number, m: MapFit): { x: number; y: number } {
   return { x: (mx - m.ox) / m.s + m.content.x, y: (my - m.oy) / m.s + m.content.y };
