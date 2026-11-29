@@ -1,5 +1,5 @@
 // Unit tests of the compat harness (#1457): scripts/compat/. No browser and no dev server here;
-// the real run is `node scripts/compat/run.mjs examples/invoices` (https://inspa.app/docs/testing.html, "Compat harness").
+// the real run is `node scripts/compat/run.mjs examples/ledgerly` (https://inspa.app/docs/testing.html, "Compat harness").
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -172,12 +172,12 @@ describe("generated manifests", () => {
   });
 
   it("the demo app's generated manifest matches where its headings are", () => {
-    const m = generateManifest(join(PRODUCT, "examples", "invoices"));
+    const m = generateManifest(join(PRODUCT, "examples", "ledgerly"));
     expect(validateManifest(m)).toEqual([]);
     const customer = m.elements.find((el) => el.selector === 'th:text-is("Customer")');
     const { file, line, column } = parseSource(customer.source);
     expect(file).toBe("src/billing/InvoiceTable.tsx");
-    expect(readFileSync(join(PRODUCT, "examples", "invoices", file), "utf8").split("\n")[line - 1].slice(column - 1)).toMatch(/^<th scope="col">Customer<\/th>/);
+    expect(readFileSync(join(PRODUCT, "examples", "ledgerly", file), "utf8").split("\n")[line - 1].slice(column - 1)).toMatch(/^<th scope="col">Customer<\/th>/);
   });
 });
 
@@ -302,7 +302,7 @@ describe("scoring", () => {
 
 describe("run.mjs arguments", () => {
   it("defaults to plugin mode", () => {
-    expect(parseArgs(["examples/invoices"])).toEqual({ fixture: "examples/invoices", mode: "plugin", browser: "chromium", stacks: null, out: null, timeoutMs: 180_000, headed: false, keep: false, printManifest: false });
+    expect(parseArgs(["examples/ledgerly"])).toEqual({ fixture: "examples/ledgerly", mode: "plugin", browser: "chromium", stacks: null, out: null, timeoutMs: 180_000, headed: false, keep: false, printManifest: false });
     expect(parseArgs(["--mode", "zero-config", "next-app", "--out", "o", "--timeout", "30", "--headed", "--keep"])).toMatchObject({ fixture: "next-app", mode: "zero-config", out: "o", timeoutMs: 30_000, headed: true, keep: true });
   });
 
@@ -529,7 +529,7 @@ describe("working copies, the install cache and the lock", () => {
     writeFileSync(join(fixtures, "next-app", "package.json"), "{}");
     expect(resolveFixture("next-app", { cwd: tmp, product: tmp, fixtures })).toBe(join(fixtures, "next-app"));
     expect(resolveFixture(join(fixtures, "next-app"), { cwd: "/", product: tmp, fixtures })).toBe(join(fixtures, "next-app"));
-    expect(resolveFixture("examples/invoices")).toBe(join(PRODUCT, "examples", "invoices"));
+    expect(resolveFixture("examples/ledgerly")).toBe(join(PRODUCT, "examples", "ledgerly"));
     expect(() => resolveFixture("nope", { cwd: tmp, product: tmp, fixtures })).toThrow(/no fixture at "nope"/);
   });
 

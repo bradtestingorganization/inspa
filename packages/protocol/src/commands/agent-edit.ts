@@ -13,6 +13,8 @@
  * - `POST /api/edit-plan` runs the planner only (no file changes); it shares the variants routes' busy flag
  *   (409 `{ error }`) and answers 422 when the agent's plan can't be read.
  * - `GET /api/direct-support` runs in an edit-request context, so a stale `src` answers 409 `stale-source`.
+ * - `POST /api/prototypes { slug }` writes one more take of that screen draft (#138); `POST /api/prototypes/pick`
+ *   records which take won, and no agent runs for it.
  *
  * Deliberately stricter than the routes (as in `shapes.ts`): a `route` or `view` the route would drop, a `fresh` or
  * `replaces` of the wrong type, a mark of an unknown shape and a sketch box out of range are refused here; the routes
@@ -25,7 +27,10 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
+import { BehaviourChangeSchema } from "../history.js";
 import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema, SourceLocationSchema } from "./shapes.js";
+import { NeedsApprovalSchema } from "./runs.js";
+import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
 
@@ -39,7 +44,7 @@ const MAX_EDIT_IMAGE_BYTES = 4 * 1024 * 1024;
 /** A dropped asset's size, decoded (core `MAX_ASSET_BYTES`). */
 const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 /** Drawn marks per edit (cli `MAX_DRAWN_MARKS`) and numbered boxes per sketch (cli `MAX_SKETCH_BLOCKS`). */
-const MAX_DRAWN_MARKS = 20;
+export const MAX_DRAWN_MARKS = 20;
 const MAX_SKETCH_BLOCKS = 200;
 
 /** How many bytes a base64 string decodes to, as the routes count them. */
@@ -81,7 +86,11 @@ export const DrawnMarkSchema = z.object({
   /** A note's text; spaces are collapsed and it is cut to 300 characters. */
   text: z.string().optional(),
   /** The element under the mark: `file:line[:col]`. */
-  src: z.string().max(1000).regex(/^[^:]+:\d+(:\d+)?$/).optional(),
+  src: z
+    .string()
+    .max(1000)
+    .regex(/^[^:]+:\d+(:\d+)?$/)
+    .optional(),
   component: z.string().max(100).optional(),
   tag: z.string().max(40).optional(),
   /** The mark's box on the annotated screenshot, CSS px. */
@@ -92,7 +101,10 @@ export const DrawnMarkSchema = z.object({
 const EditViewSchema = z.object({
   width: z.number().min(100).max(4000),
   height: z.number().min(100).max(4000),
-  theme: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  theme: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
 });
 
 /**
@@ -101,7 +113,10 @@ const EditViewSchema = z.object({
  * `;`, braces, line break or comment.
  */
 const EditNewTokenSchema = NewTokenSchema.extend({
-  name: z.string().trim().regex(/^--[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/),
+  name: z
+    .string()
+    .trim()
+    .regex(/^--[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/),
   value: z
     .string()
     .trim()
@@ -167,6 +182,8 @@ const DoneEventShape = {
   diffs: z.array(FileDiffSchema).optional(),
   /** Off-system values the edit added: `[]` is on-system, absent when the check couldn't run. */
   findings: z.array(DesignFindingSchema).optional(),
+  /** Visual only (#239): the change touches logic; absent for a visual one. */
+  behaviourChange: BehaviourChangeSchema.optional(),
   summary: z.string(),
   /** Files an agent that can't announce its writes also changed outside the selected element. */
   alsoChanged: z.array(z.string()).optional(),
@@ -179,6 +196,10 @@ const DoneEventShape = {
   groups: z.array(EditGroupResultSchema).optional(),
   /** With `groups`: at least one call failed. */
   partial: z.boolean().optional(),
+  /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
+  needsApproval: NeedsApprovalSchema.optional(),
+  /** The check pass (#444): what the step lands with, when it ran. */
+  check: StepCheckSchema.optional(),
   durationMs: z.number(),
 };
 
@@ -250,6 +271,9 @@ export const EditStreamLineSchema = z.discriminatedUnion("type", [
   ErrorEventSchema,
 ]);
 
+/** One item of an edit's stream: an event as core `runEdit` yields it, or a line of the NDJSON answer. */
+export type EditStreamItem = z.infer<typeof EditEventSchema> | z.infer<typeof EditStreamLineSchema>;
+
 /** The JSON answer of an edit that ran to the end. */
 export const EditReplySchema = z.object({
   ok: z.literal(true),
@@ -263,6 +287,8 @@ export const EditReplySchema = z.object({
   outOfScope: OutOfScopeSchema.optional(),
   groups: z.array(EditGroupResultSchema).optional(),
   partial: z.literal(true).optional(),
+  /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
+  needsApproval: NeedsApprovalSchema.optional(),
   durationMs: z.number(),
   /** How many earlier steps the agent was given. */
   history: z.number(),
@@ -384,10 +410,54 @@ export const newPrototypeCommand = defineCommand({
     prompt: PromptSchema,
     /** The slug comes from it; default the prompt's first words. Kept to 80 characters. */
     name: z.string().optional(),
+    /**
+     * More takes (#138): an existing screen draft's slug. The run writes that draft's next take (`B.tsx`, then `C.tsx`...)
+     * from this prompt instead of a new screen; 422 `not-found` (no such screen) or `full` (past take Z).
+     */
+    slug: z.string().optional(),
     /** Build from a sketch: the drawing, checked as a reference image, and its numbered boxes. */
     sketch: EditImageBytesSchema.extend({ blocks: z.array(SketchBlockSchema).max(MAX_SKETCH_BLOCKS).optional() }).optional(),
   }),
   response: EditReplySchema.extend({ prototype: PrototypeInfoSchema }),
+});
+
+/** A take of a screen draft: one capital letter (core `isTakeLetter`). */
+const TakeLetterSchema = z.string().regex(/^[A-Z]$/, "one capital letter, A to Z");
+
+export const pickPrototypeTakeCommand = defineCommand({
+  name: "edit.pickPrototypeTake",
+  group: "edit",
+  method: "POST",
+  path: "/api/prototypes/pick",
+  summary:
+    "Pick take `take` of screen draft `slug` (#138), as one session step: its intent.md says `status: picked <take>` and the other takes are marked rejected (with `rejected`'s reasons where given); every take's file stays. 400 `invalid-request`, 422 `not-found` (no such screen) or `no-take`, 409 `busy`.",
+  request: z.object({
+    slug: z.string().min(1),
+    take: TakeLetterSchema,
+    /** Why this take won. Trimmed, kept to 300 characters. */
+    why: z.string().optional(),
+    /** Why each other take lost, by letter. Each trimmed, kept to 300 characters. */
+    rejected: z.record(TakeLetterSchema, z.string()).optional(),
+    /** What the pick was judged on (RN-13, #657): written to intent.md's `criteria:`. At most 12. */
+    criteria: z.array(z.string()).max(12).optional(),
+    /** The votes, each with an optional reason (E15 › RN-13 "A vote", #657): written to `## Votes`. At most 100. */
+    votes: z
+      .array(z.object({ letter: TakeLetterSchema, who: z.string().optional(), reason: z.string().optional() }))
+      .max(100)
+      .optional(),
+  }),
+  response: z.object({
+    ok: z.literal(true),
+    slug: z.string(),
+    take: TakeLetterSchema,
+    /** The draft's takes, all still on disk. */
+    takes: z.array(TakeLetterSchema),
+    /** `inspa/drafts/<slug>/intent.md`. */
+    files: z.array(z.string()),
+    /** The step's line in History. */
+    message: z.string(),
+    step: z.number().int().optional(),
+  }),
 });
 
 export const reloadSeenCommand = defineCommand({
@@ -395,8 +465,7 @@ export const reloadSeenCommand = defineCommand({
   group: "edit",
   method: "POST",
   path: "/api/timing/reloaded",
-  summary:
-    "The UI saw the app hot-reload: it counts for the last edit's timing (the server's own clock is the time). `recorded` once it is on the step.",
+  summary: "The UI saw the app hot-reload: it counts for the last edit's timing (the server's own clock is the time). `recorded` once it is on the step.",
   request: NoRequestSchema,
   response: z.object({ ok: z.literal(true), recorded: z.boolean() }),
 });
@@ -426,6 +495,7 @@ export const agentEditCommands = [
   cancelEditCommand,
   listPrototypesCommand,
   newPrototypeCommand,
+  pickPrototypeTakeCommand,
   reloadSeenCommand,
   directSupportCommand,
 ];

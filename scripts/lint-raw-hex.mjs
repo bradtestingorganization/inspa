@@ -9,7 +9,8 @@
 // Data, not style (a TS/TSX line only): a colour that is data and can never be a token, such as a palette table, says
 // so in its own file with an `allow-raw-hex: <reason>` comment, on the same line or alone on the line above:
 //     "slate-50": "#f8fafc", // allow-raw-hex: Tailwind palette data, not a style
-// Where: `packages/` and `apps/`, except the token files (TOKEN_FILES), tests, fixtures, and built or installed output.
+// Where: `packages/` and `apps/`, except the token files (TOKEN_FILES), files generated from scanned sources
+// (GENERATED_FILES), tests, fixtures, and built or installed output.
 //
 // The ratchet: `scripts/raw-hex.allow.json` holds today's offenders as `{ "file": count }`. Lint fails when a file
 // has more raw colours than its count, when a file not in the list has any, and when a file has fewer than its
@@ -32,6 +33,15 @@ export const ROOTS = ["packages", "apps"];
 export const TOKEN_FILES = ["packages/ui/src/tokens.css", "packages/ui/src/theme-force.css"];
 const KIT_TOKEN_FILE = /^packages\/kit\/(?:.*\/)?tokens[^/]*\.css$/;
 
+/** Checked-in files generated from other files, with their sources (#343). Their colours are copies of colours the
+ * check already reads (or allows) in those sources, so they are not scanned: counting them again would make every new
+ * token a generated file reads a lint failure. A file goes here only when each of its sources is a token file or a
+ * scanned file, so a raw colour still fails lint where it is written. */
+export const GENERATED_FILES = {
+  // node packages/overlay/scripts/kit-css.mjs: the canvas kit plus the light values of the tokens it reads.
+  "packages/overlay/src/kit-css.ts": ["packages/kit/canvas.css", "packages/kit/tokens.css"],
+};
+
 export const ALLOW_FILE = "scripts/raw-hex.allow.json";
 const HINT = `use a token (var(--...)) from ${TOKEN_FILES[0]}; raw colours belong only in the token files (a colour in TS that is data, not a style, can carry an \`allow-raw-hex: <reason>\` comment)`;
 
@@ -45,7 +55,7 @@ export const isTokenFile = (path) => TOKEN_FILES.includes(path) || KIT_TOKEN_FIL
 
 /** True for a file the check reads (`path` relative to the root, forward slashes). */
 export function isScanned(path) {
-  if (!/\.(?:css|tsx?)$/.test(path) || SKIP_FILE.test(path) || isTokenFile(path)) return false;
+  if (!/\.(?:css|tsx?)$/.test(path) || SKIP_FILE.test(path) || isTokenFile(path) || Object.hasOwn(GENERATED_FILES, path)) return false;
   const parts = path.split("/");
   if (!ROOTS.includes(parts[0])) return false;
   return !parts.slice(0, -1).some((d) => d.startsWith(".") || SKIP_DIRS.has(d));

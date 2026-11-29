@@ -1,7 +1,7 @@
 /**
  * Integration tests for the prompt thread (#256): `GET /api/session/thread` on the real
  * server, with real runEdit jobs, core sessions and the FakeAgent, on a temp git copy of
- * examples/invoices.
+ * examples/ledgerly.
  */
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EditHistory, FakeAgent, firstJsxLine, isEditRunning } from "@inspa/core";
 import { createSessionState, NDJSON, startInspaServer, type InspaServer, type SessionState } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -19,8 +19,8 @@ let server: InspaServer | undefined;
 let line: number;
 
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-thread-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-thread-api-");
 
 beforeEach(() => {
   dir = invoicesRepo();

@@ -12,7 +12,7 @@ playwright/.cache/
 # Temp demo copies made by e2e/edit-loop.spec.ts
 examples/.e2e-*/
 .build-lock/
-# examples/invoices/scripts/build-plugin.mjs: when the plugin was last built (#176)
+# examples/ledgerly/scripts/build-plugin.mjs: when the plugin was last built (#176)
 .build-stamp
 # Turborepo's run logs (its cache is in node_modules/.cache/turbo, turbo.json)
 .turbo/

@@ -1,0 +1,443 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import http, { type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Duplex } from "node:stream";
+import { type DaemonEvent, DaemonEventSchema, type FrameStatusChangedEvent } from "@inspa/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createEventBus } from "./event-bus.js";
+import { createFrameStatus, type FrameStatusTracker, isSignInRoute, probeTcp, routePath, workspaceFrames } from "./frame-status.js";
+import { type ProxyHandle, startProxy } from "./proxy/index.js";
+
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+/** One unmasked text frame (server → client). */
+function textFrame(text: string): Buffer {
+  const payload = Buffer.from(text);
+  const head = payload.length < 126 ? Buffer.from([0x81, payload.length]) : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 0xff]);
+  return Buffer.concat([head, payload]);
+}
+
+/**
+ * A stand-in dev server, no real app: `/settings` answers 302 to `/login` until `signedIn`, every other page is HTML,
+ * and a WebSocket upgrade is a hot-reload socket that sends what `broadcast` is given.
+ */
+class FakeApp {
+  server!: Server;
+  port = 0;
+  signedIn = false;
+  sockets = new Set<Duplex>();
+  hmr = new Set<Duplex>();
+
+  get origin(): string {
+    return `http://127.0.0.1:${this.port}`;
+  }
+
+  async start(): Promise<void> {
+    this.server = http.createServer((req, res) => {
+      if (req.url === "/settings" && !this.signedIn) {
+        res.writeHead(302, { Location: "/login" });
+        res.end();
+        return;
+      }
+      // The same redirect written as the dev server's own absolute address, with where to come back to.
+      if (req.url === "/settings?abs=1" && !this.signedIn) {
+        res.writeHead(302, { Location: `${this.origin}/login?next=%2Fsettings` });
+        res.end();
+        return;
+      }
+      if (req.url === "/elsewhere") {
+        res.writeHead(302, { Location: "https://id.example.com/login" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end("<!doctype html><html><head></head><body>page</body></html>");
+    });
+    this.server.on("connection", (socket) => {
+      this.sockets.add(socket);
+      socket.on("close", () => this.sockets.delete(socket));
+    });
+    this.server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
+      socket.on("error", () => socket.destroy());
+      const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}${WS_GUID}`).digest("base64");
+      const protocol = (req.headers["sec-websocket-protocol"] ?? "").split(",")[0]!.trim();
+      socket.write(
+        [
+          "HTTP/1.1 101 Switching Protocols",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Accept: ${accept}`,
+          ...(protocol ? [`Sec-WebSocket-Protocol: ${protocol}`] : []),
+          "",
+          "",
+        ].join("\r\n"),
+      );
+      socket.write(textFrame(JSON.stringify({ type: "connected" })));
+      // A page's close frame is answered with one and the socket is closed, as a WebSocket server does.
+      socket.on("data", (chunk: Buffer) => {
+        if ((chunk[0]! & 0x0f) === 8) socket.end(Buffer.from([0x88, 0x00]));
+      });
+      this.hmr.add(socket);
+      this.sockets.add(socket);
+      socket.on("close", () => {
+        this.hmr.delete(socket);
+        this.sockets.delete(socket);
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      this.server.once("error", reject);
+      this.server.listen(this.port, "127.0.0.1", () => resolve());
+    });
+    this.port = (this.server.address() as AddressInfo).port;
+  }
+
+  broadcast(message: unknown): void {
+    for (const s of this.hmr) s.write(textFrame(JSON.stringify(message)));
+  }
+
+  /** Stop like a killed dev server: the port is freed and every connection is dropped. */
+  async stop(): Promise<void> {
+    const closed = new Promise<void>((resolve) => this.server.close(() => resolve()));
+    for (const socket of this.sockets) socket.destroy();
+    await closed;
+  }
+}
+
+async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+/** A Vite client's hot-reload socket through the proxy; resolves once it is open. */
+async function viteSocket(proxy: ProxyHandle): Promise<WebSocket> {
+  const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}/?token=t`, "vite-hmr");
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener("open", () => resolve(), { once: true });
+    ws.addEventListener("error", () => reject(new Error("socket failed")), { once: true });
+  });
+  return ws;
+}
+
+/** A frame's navigation through the proxy (no redirect following, as the browser sees each hop). */
+const navigate = (proxy: ProxyHandle, route: string, dest = "iframe") =>
+  fetch(`${proxy.url}${route}`, { redirect: "manual", headers: { "sec-fetch-dest": dest } });
+
+let app: FakeApp;
+let proxy: ProxyHandle;
+let tracker: FrameStatusTracker;
+let events: DaemonEvent[];
+let root: string;
+let overlayDir: string;
+const TAKEN = "2026-11-29T02:00:00.000Z";
+
+const frameEvents = () => events.filter((e): e is FrameStatusChangedEvent => e.type === "frames.status.changed");
+const buildEvents = () => events.filter((e) => e.type === "project.build.changed");
+
+beforeEach(async () => {
+  root = mkdtempSync(path.join(tmpdir(), "inspa-frame-status-"));
+  mkdirSync(path.join(root, ".inspa"));
+  mkdirSync(path.join(root, "src"));
+  writeFileSync(path.join(root, "src", "InvoiceTable.tsx"), "export {};\n");
+  writeFileSync(
+    path.join(root, ".inspa", "workspace.json"),
+    JSON.stringify({
+      schemaVersion: 2,
+      screens: [
+        { id: "settings", route: "/settings", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+        { id: "invoices", route: "/invoices", viewport: "desktop", x: 1400, y: 0, w: 1280, h: 800 },
+        { id: "main-invoices", route: "/invoices", viewport: "desktop", x: 0, y: 900, w: 1280, h: 800, branch: "main" },
+      ],
+    }),
+  );
+  overlayDir = mkdtempSync(path.join(tmpdir(), "inspa-frame-status-overlay-"));
+  writeFileSync(path.join(overlayDir, "client.js"), "export function installOverlay() {}\n");
+  writeFileSync(path.join(overlayDir, "client.bundle.js"), "export function installOverlay() {}\n");
+  app = new FakeApp();
+  await app.start();
+  const bus = createEventBus();
+  events = [];
+  bus.subscribe((f) => events.push(f.event));
+  const target = app.origin;
+  tracker = createFrameStatus({
+    events: bus,
+    root,
+    takenAt: (route) => (routePath(route) === "/invoices" ? TAKEN : undefined),
+    probe: () => probeTcp(target),
+    probeDelayMs: 50,
+  });
+  proxy = await startProxy({ target, root, overlayDir, onAppSignal: tracker.signal });
+});
+
+afterEach(async () => {
+  tracker.close();
+  await proxy.close();
+  await app.stop().catch(() => undefined);
+  rmSync(root, { recursive: true, force: true });
+  rmSync(overlayDir, { recursive: true, force: true });
+});
+
+describe("sign-in (FR-8, #442)", () => {
+  it("/settings answering 302 to /login sets the /settings frame to sign-in { from, to }, and back to live once signed in", async () => {
+    const res = await navigate(proxy, "/settings");
+    expect(res.status).toBe(302);
+    await until(() => frameEvents().length > 0, "a frame status");
+    await tracker.idle();
+    expect(frameEvents()).toEqual([{ type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings", to: "/login" } }]);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+    // The login page itself is not the frame's route; signing in and loading /settings again is.
+    await navigate(proxy, "/login");
+    app.signedIn = true;
+    await navigate(proxy, "/settings");
+    await until(() => frameEvents().length > 1, "live again");
+    expect(frameEvents()[1]).toEqual({ type: "frames.status.changed", frameId: "settings", status: { kind: "live" } });
+  });
+
+  it("reads a redirect to the dev server's own absolute address as the proxy's route, query kept", async () => {
+    await navigate(proxy, "/settings?abs=1");
+    await until(() => frameEvents().length > 0, "a frame status");
+    expect(frameEvents()).toEqual([
+      { type: "frames.status.changed", frameId: "settings", status: { kind: "sign-in", from: "/settings?abs=1", to: "/login?next=%2Fsettings" } },
+    ]);
+  });
+
+  it("leaves out a script's fetch, a redirect to another origin, and a route no frame shows", async () => {
+    await navigate(proxy, "/settings", "empty");
+    await navigate(proxy, "/elsewhere");
+    await navigate(proxy, "/invoices");
+    await tracker.idle();
+    expect(frameEvents()).toEqual([]);
+  });
+});
+
+describe("snapshot (FR-8, #442)", () => {
+  it("stopping the fake app sets every frame to snapshot { reason: app-stopped } with its last picture's time, and live once it is back", async () => {
+    const ws = await viteSocket(proxy);
+    await app.stop();
+    await until(() => frameEvents().length >= 2, "snapshots");
+    await tracker.idle();
+    expect(frameEvents()).toEqual([
+      { type: "frames.status.changed", frameId: "settings", status: { kind: "snapshot", reason: "app-stopped" } },
+      { type: "frames.status.changed", frameId: "invoices", status: { kind: "snapshot", reason: "app-stopped", takenAt: TAKEN } },
+    ]);
+    ws.close();
+    await app.start();
+    await navigate(proxy, "/invoices");
+    await until(() => frameEvents().length >= 4, "live again");
+    expect(
+      frameEvents()
+        .slice(2)
+        .map((e) => [e.frameId, e.status.kind]),
+    ).toEqual([
+      ["settings", "live"],
+      ["invoices", "live"],
+    ]);
+  });
+
+  it("a request the stopped app refuses is app-stopped too, with no hot-reload socket open", async () => {
+    await app.stop();
+    const res = await navigate(proxy, "/invoices");
+    expect(res.status).toBe(502);
+    await until(() => frameEvents().length >= 2, "snapshots");
+    expect(frameEvents().every((e) => e.status.kind === "snapshot" && e.status.reason === "app-stopped")).toBe(true);
+  });
+
+  it("a hot-reload socket the dev server drops while it still answers is relay-lost", async () => {
+    const ws = await viteSocket(proxy);
+    for (const s of app.hmr) s.destroy();
+    await until(() => frameEvents().length >= 2, "snapshots");
+    expect(frameEvents()[1]).toEqual({
+      type: "frames.status.changed",
+      frameId: "invoices",
+      status: { kind: "snapshot", reason: "relay-lost", takenAt: TAKEN },
+    });
+    ws.close();
+  });
+
+  it("a page closing its own hot-reload socket is not a lost relay", async () => {
+    const ws = await viteSocket(proxy);
+    ws.close();
+    await until(() => app.hmr.size === 0, "the socket to close");
+    await new Promise((r) => setTimeout(r, 150));
+    await tracker.idle();
+    expect(frameEvents()).toEqual([]);
+  });
+});
+
+describe("build broken (FR-8, #442)", () => {
+  it("a Vite HMR error payload heard by two frames is one project.build.changed { ok: false } with file and line, and no frame status", async () => {
+    const a = await viteSocket(proxy);
+    const b = await viteSocket(proxy);
+    const got: string[] = [];
+    a.addEventListener("message", (e) => got.push(String(e.data)));
+    await until(() => app.hmr.size === 2, "two sockets");
+    const payload = {
+      type: "error",
+      err: {
+        message: 'Transform failed: Expected ";"',
+        stack: "",
+        id: path.join(root, "src/InvoiceTable.tsx"),
+        frame: "",
+        loc: { file: path.join(root, "src/InvoiceTable.tsx"), line: 42, column: 7 },
+      },
+    };
+    app.broadcast(payload);
+    await until(() => buildEvents().length > 0 && got.some((m) => m.includes('"error"')), "the build event");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(buildEvents()).toEqual([
+      { type: "project.build.changed", ok: false, message: 'Transform failed: Expected ";"', source: { file: "src/InvoiceTable.tsx", line: 42, column: 8 } },
+    ]);
+    expect(frameEvents()).toEqual([]);
+    // The page still got Vite's payload byte for byte.
+    expect(JSON.parse(got.find((m) => m.includes('"error"'))!)).toEqual(payload);
+    app.broadcast({ type: "update", updates: [] });
+    await until(() => buildEvents().length > 1, "fixed");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(buildEvents()).toEqual([buildEvents()[0], { type: "project.build.changed", ok: true }]);
+    expect(tracker.build()).toEqual({ ok: true });
+    a.close();
+    b.close();
+  });
+});
+
+describe("crashed (FR-8, #442)", () => {
+  const crash = (file = "src/InvoiceTable.tsx") =>
+    ({ kind: "crashed", message: "TypeError: items is undefined", source: { file, line: 42, column: 13 }, stack: "" }) as const;
+
+  it("sets the frame the editor reports crashed, keeping a source only when it is a file of the project", async () => {
+    expect(await tracker.report({ frameId: "invoices", status: crash() })).toEqual(crash());
+    expect(await tracker.report({ frameId: "settings", status: crash("../../etc/passwd") })).toEqual({
+      kind: "crashed",
+      message: "TypeError: items is undefined",
+      stack: "",
+    });
+    expect(await tracker.report({ frameId: "main-invoices", status: crash() })).toBeNull();
+    expect(frameEvents().map((e) => [e.frameId, e.status])).toEqual([
+      ["invoices", crash()],
+      ["settings", { kind: "crashed", message: "TypeError: items is undefined", stack: "" }],
+    ]);
+    for (const e of events) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+    expect(tracker.all().map((e) => e.frameId)).toEqual(["invoices", "settings"]);
+  });
+
+  it("a live report never clears a sign-in or a snapshot, and a frame on a snapshot keeps it when its page throws", async () => {
+    await navigate(proxy, "/settings");
+    await until(() => frameEvents().length > 0, "sign-in");
+    await tracker.idle();
+    expect(await tracker.report({ frameId: "settings", status: { kind: "live" } })).toMatchObject({ kind: "sign-in" });
+    await app.stop();
+    await navigate(proxy, "/invoices");
+    await until(() => tracker.status("invoices")?.kind === "snapshot", "snapshot");
+    await tracker.idle();
+    const before = frameEvents().length;
+    expect(await tracker.report({ frameId: "invoices", status: crash() })).toMatchObject({ kind: "snapshot", reason: "app-stopped" });
+    expect(await tracker.report({ frameId: "invoices", status: { kind: "live" } })).toMatchObject({ kind: "snapshot" });
+    expect(frameEvents()).toHaveLength(before);
+  });
+
+  it("Vite's full reload clears every crash; its fallback reload does not", async () => {
+    await tracker.report({ frameId: "invoices", status: crash() });
+    await tracker.report({ frameId: "settings", status: crash() });
+    const ws = await viteSocket(proxy);
+    await until(() => app.hmr.size === 1, "the socket");
+    app.broadcast({ type: "full-reload", path: "*", ifFallback: true });
+    app.broadcast({ type: "connected" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(tracker.all()).toHaveLength(2);
+    app.broadcast({ type: "full-reload", path: "*" });
+    await until(() => tracker.all().length === 0, "cleared");
+    expect(
+      frameEvents()
+        .slice(-2)
+        .map((e) => [e.frameId, e.status.kind]),
+    ).toEqual([
+      ["invoices", "live"],
+      ["settings", "live"],
+    ]);
+    ws.close();
+  });
+
+  it("a Vite hot update clears only the crashes thrown in a file it updated", async () => {
+    mkdirSync(path.join(root, "src", "other"), { recursive: true });
+    writeFileSync(path.join(root, "src", "other", "Chart.tsx"), "export {};\n");
+    await tracker.report({ frameId: "invoices", status: crash() });
+    await tracker.report({ frameId: "settings", status: crash("src/other/Chart.tsx") });
+    const hmr = (updates: unknown[]) => tracker.signal({ kind: "hmr", via: "vite", message: { type: "update", updates } });
+    // A stylesheet, or another module, says nothing about the crash: the overlay might not post it again.
+    hmr([{ type: "css-update", path: "/src/InvoiceTable.tsx", acceptedPath: "/src/InvoiceTable.tsx", timestamp: 1 }]);
+    hmr([{ type: "js-update", path: "/src/App.tsx", acceptedPath: "/src/App.tsx", timestamp: 1 }]);
+    expect(tracker.all()).toHaveLength(2);
+    hmr([{ type: "js-update", path: "/src/InvoiceTable.tsx", acceptedPath: "/src/InvoiceTable.tsx", timestamp: 2 }]);
+    expect(tracker.status("invoices")).toBeUndefined();
+    expect(tracker.status("settings")).toMatchObject({ kind: "crashed" });
+    // Next's and webpack-dev-server's messages never clear a crash (their `sync` and `ok` also come on connecting).
+    tracker.signal({ kind: "hmr", via: "next", message: { action: "built", errors: [] } });
+    tracker.signal({ kind: "hmr", via: "webpack", message: { type: "ok" } });
+    expect(tracker.status("settings")).toMatchObject({ kind: "crashed" });
+    expect(frameEvents().at(-1)).toEqual({ type: "frames.status.changed", frameId: "invoices", status: { kind: "live" } });
+  });
+});
+
+describe("an app's own sockets and resets (FR-8, #442)", () => {
+  it("an app's own /ws socket is not read for the build, and its server closing it is no lost relay", async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}/ws`);
+    await new Promise<void>((resolve) => ws.addEventListener("open", () => resolve(), { once: true }));
+    await until(() => app.hmr.size === 1, "the socket");
+    app.broadcast({ type: "errors", data: ["src/InvoiceTable.tsx:1:1 not a build"] });
+    await new Promise((r) => setTimeout(r, 50));
+    for (const s of app.hmr) s.destroy();
+    await new Promise((r) => setTimeout(r, 200));
+    await tracker.idle();
+    expect(events).toEqual([]);
+  });
+
+  it("a reset connection is app-stopped only when the probe finds nothing listening", async () => {
+    const seen: DaemonEvent[] = [];
+    let up = true;
+    const t = createFrameStatus({ events: { publish: (e) => (seen.push(e), { kind: "event", seq: 1, at: "", event: e }) }, root, probe: async () => up });
+    t.signal({ kind: "unreachable", code: "ECONNRESET" });
+    await t.idle();
+    expect(seen).toEqual([]);
+    up = false;
+    t.signal({ kind: "unreachable", code: "ECONNRESET" });
+    await t.idle();
+    expect(seen.map((e) => e.type === "frames.status.changed" && (e as FrameStatusChangedEvent).status)).toEqual([
+      { kind: "snapshot", reason: "app-stopped" },
+      { kind: "snapshot", reason: "app-stopped" },
+    ]);
+    t.close();
+  });
+});
+
+describe("routes and frames", () => {
+  it("knows sign-in routes by a path segment, and a configured one", () => {
+    for (const r of ["/login", "/log-in", "/signin", "/sign-in", "/users/sign_in", "/auth", "/auth/callback?code=1", "/oauth2/start", "/sso"])
+      expect(isSignInRoute(r), r).toBe(true);
+    for (const r of ["/", "/settings", "/author/5", "/blog/login-tips"]) expect(isSignInRoute(r), r).toBe(false);
+    expect(isSignInRoute("/account/enter", ["/account/enter/"])).toBe(true);
+  });
+
+  it("matches a route on its path", () => {
+    expect(routePath("/settings/?tab=1")).toBe("/settings");
+    expect(routePath("x")).toBe("/x");
+    expect(routePath("/")).toBe("/");
+  });
+
+  it("reads the canvas's screens without the base branch's, and the default layout with no workspace", async () => {
+    expect(await workspaceFrames(root)).toEqual([
+      { id: "settings", route: "/settings" },
+      { id: "invoices", route: "/invoices" },
+    ]);
+    const empty = mkdtempSync(path.join(tmpdir(), "inspa-frame-status-empty-"));
+    try {
+      expect(await workspaceFrames(empty)).toEqual([{ id: "s1", route: "/" }]);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});

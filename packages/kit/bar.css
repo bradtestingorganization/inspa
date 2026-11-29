@@ -1,0 +1,173 @@
+/*
+ * inspa command bar (#313): the E00 editor overhaul's tools and omnibar in one capsule, bottom centre, from the master
+ * doc's project/editor.css (Canvas screens › E00 Editor overhaul; C03 Canvas and C05 Ask the agent draw it).
+ * "Type, attach the selection, add ×3, send."
+ *
+ *   .e-bar          the capsule: 14 px radius, sh-2 on paper, 6 px padding, 4 px gap, 16 px above the window's bottom
+ *   .e-tool         a 34 px tool button (an svg icon, 16 px); .e-tool--on or [aria-pressed="true"] the current tool
+ *   .e-vsep         the hairline between the tools and the omnibar (the master doc's a-vsep)
+ *   .e-cmd          the omnibar field, 440 x 34 on the fill; holds an <input> or <textarea> (or .t typed text, .ph the
+ *                   placeholder in a static drawing), the attached selection (the kit chip), a kbd hint, .e-x3, .e-go
+ *   .e-x3           the ×3 chip: ask for three options; a 24 px mono chip on paper with a hairline
+ *   .e-go           the send button: 26 px, ink; disabled while the prompt is empty
+ *
+ * States: hover and press change the fill in the same frame (never animated). Keyboard focus is the master doc's field
+ * ring (i-field--focus: a 1 px paper band, then 2 px of --sel); the field shows it while its text control has focus,
+ * not when focus is on ×3 or send inside it. Disabled buttons dim to 0.45 and take no hover or press.
+ * [data-hidden] (Tab hid the islands), [data-starting-style] and [data-ending-style] (mount and unmount) put the bar
+ * in its hidden pose: 8 px down toward the bottom edge and faded; hidden, it takes no input.
+ *
+ * The bar is centred with `translate`, not `transform`, so the hidden pose's transform composes with the centring.
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
+ *
+ * Replaced by the v2 composer (@inspa/kit/composer.css, #420, master doc › E10). These stay, unchanged, until the
+ * editor drops them (no package uses them today); new code uses the v- class:
+ *   .e-bar  -> .v-comp (48 px, 2 px gap)        .e-tool -> .v-comp .v-ib (base .v-ib from #417)
+ *   .e-vsep -> .v-div (#417)                    .e-cmd  -> .v-in (36 px, neutral inset on focus, no blue ring)
+ *   .e-x3   -> .v-mod (CM-7, not yet in the kit) .e-go   -> .v-send (28 px; .v-send--off instead of a dimmed send)
+ * The attached selection (the kit chip) becomes .v-chip2--sel. There is no .e-send: send was always .e-go.
+ *
+ * Motion (docs/polish.md): the bar slides in 140 ms (--dur-2) ease-out and leaves 80 ms (--dur-1) ease-exit, as the
+ * islands do. Only transform and opacity move, inside prefers-reduced-motion: no-preference.
+ */
+
+/* The capsule */
+.e-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  white-space: nowrap;
+}
+
+/* Tools */
+.e-tool {
+  box-sizing: border-box;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: default;
+}
+.e-tool svg { width: 16px; height: 16px; }
+.e-tool:hover { background: var(--fill-hover); color: var(--ink); }
+.e-tool:active { background: var(--fill-on); color: var(--ink); }
+:is(.e-tool--on, .e-tool[aria-pressed="true"]),
+:is(.e-tool--on, .e-tool[aria-pressed="true"]):is(:hover, :active) { background: var(--ink); color: var(--on-ink); }
+.e-vsep { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
+
+/* The omnibar field */
+.e-cmd {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  width: 440px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: var(--fs-ui);
+}
+.e-cmd:hover { background: var(--fill-hover); }
+.e-cmd:has(:is(input, textarea):focus) { background: var(--paper); box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+.e-cmd .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.e-cmd .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.e-cmd :is(input, textarea) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: 34px;
+}
+.e-cmd :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
+/* ×3 and send */
+.e-x3 {
+  box-sizing: border-box;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--mono);
+  cursor: default;
+}
+.e-x3:hover { background: var(--fill-hover); color: var(--ink); }
+.e-x3:active { background: var(--fill-on); color: var(--ink); }
+.e-go {
+  box-sizing: border-box;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-bold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+}
+.e-go svg { width: 14px; height: 14px; }
+.e-go:hover, .e-go:active { background: var(--ink-2); }
+
+/* Keyboard focus: the master doc's field ring. ×3 keeps its hairline inside the ring. */
+:is(.e-tool, .e-go):focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+.e-x3:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+
+/* Disabled (send with an empty prompt): dimmed, no hover or press. */
+:is(.e-tool, .e-x3, .e-go):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+
+/* Hidden (Tab), mounting and unmounting: 8 px toward the bottom edge and faded. Hidden, it takes no input. */
+.e-bar:is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; transform: translateY(8px); }
+.e-bar[data-hidden] { pointer-events: none; visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .e-bar {
+    transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s;
+  }
+  /* Leaving is quicker than arriving, on the exit curve; visibility waits for the fade. */
+  .e-bar:is([data-hidden], [data-ending-style]) {
+    transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1);
+  }
+}

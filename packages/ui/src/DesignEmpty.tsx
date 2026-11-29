@@ -3,6 +3,9 @@
  * selected" and a hint, the **Project** rows (framework, styling, tokens, components, agent) and the **Design check**
  * card (the screen's off-token values by kind, and **Review**, which opens the screen's design check).
  *
+ * The same view is the canvas's Design tab with nothing selected (./CanvasPanel.tsx, `DesignEmptyProject`): there the
+ * card adds up every checked screen and Review opens the screen with the most.
+ *
  * `DesignEmpty` only draws; `DesignEmptyLive` feeds it from what the editor already loads and the live check
  * (`designCheckBus.ts`). The rows and the sentence are `designEmptyModel.ts`. Simple mode shows the same: the Tokens
  * row is a count and nothing here names a token.
@@ -24,9 +27,11 @@ export interface DesignEmptyProps {
   check: CheckFindings | null;
   /** Open the screen's design check. Omitted: no Review button. */
   onReview?: (() => void) | undefined;
+  /** What the card says with 0 findings; omitted: the one screen's all-clear. */
+  allClear?: string | undefined;
 }
 
-export function DesignEmpty({ project, check, onReview }: DesignEmptyProps) {
+export function DesignEmpty({ project, check, onReview, allClear }: DesignEmptyProps) {
   const rows = projectRows(project);
   return (
     <div className="ip-design-empty" data-testid="design-empty">
@@ -62,7 +67,7 @@ export function DesignEmpty({ project, check, onReview }: DesignEmptyProps) {
               </span>
             )}
           </div>
-          <span className="ip-cp-note">{checkSentence(check)}</span>
+          <span className="ip-cp-note">{checkSentence(check, allClear)}</span>
           {check.count > 0 && onReview && (
             <div className="ip-cp-btns">
               <button type="button" className="ip-toggle" data-testid="design-empty-review" onClick={onReview}>
@@ -132,6 +137,12 @@ export function useProjectFacts(api: DesignEmptyApi): ProjectFacts {
     components: loaded.components,
     agent: agentLabel(loaded.settings),
   };
+}
+
+/** The empty Design tab with the project read from the editor's API, and a check its caller tells (the canvas's). */
+export function DesignEmptyProject({ api, ...rest }: { api: DesignEmptyApi } & Omit<DesignEmptyProps, "project">) {
+  const project = useProjectFacts(api);
+  return <DesignEmpty project={project} {...rest} />;
 }
 
 /** The empty Design tab, fed from the editor's reads and the screen's live design check. */

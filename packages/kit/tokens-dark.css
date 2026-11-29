@@ -1,0 +1,86 @@
+/*
+ * The dark editor (#313): `.e-dark` turns the inspa tokens dark for one subtree, whatever the OS says. From the master
+ * doc's project/editor.css (Canvas screens › E00 Editor overhaul, "the dark editor (Design system › Dark theme)").
+ *
+ *   .e-dark         every token takes its Design system › Dark theme value (DS-Dark, the dark block of
+ *                   @inspa/kit/tokens.css), so the islands, bar, run cards and panels inside it are the dark editor
+ *
+ * The values are the tokens.css dark block, key for key (packages/kit/test/tokens-dark.test.ts fails when they drift,
+ * or when a dark token is added there and not here). That is a superset of the doc's list, which leaves out --on-sel,
+ * --on-note, --agent, the danger and note pairs, --component and the signal-text tokens.
+ *
+ * Where it goes: on an element (an editor root, a preview, one surface). It sets the tokens, `color-scheme` and the
+ * text colour, not a background: the surface under it chooses that. Pinning the whole window is theme-force's job
+ * (`<html data-theme="dark">`); on <html> itself `.e-dark` ties `:root` on specificity and wins only by load order.
+ * Load it after @inspa/kit/tokens.css.
+ *
+ * Aliases: a custom property written with var() is resolved where it is declared and inherited already resolved, so
+ * the :root aliases built on tokens that change (the focus rings) are declared again here; the motion aliases do not
+ * change in dark. The editor's --ip-* names (packages/ui/src/tokens.css) are aliases too and do not follow `.e-dark`:
+ * the new shell reads the inspa tokens only.
+ *
+ * Deviations from editor.css, deliberate: no dot-grid background-image (in the doc `.e-dark` sits on `.e-app`, the
+ * canvas; here it may sit on one panel, where dots would be wrong); the selection chip's text is --on-sel, not a literal,
+ * and only on your own (blue) chip: a teammate's person colours are the same in both themes, so their white text is
+ * unchanged.
+ */
+.e-dark {
+  --paper: #211f1c;
+  --raised: #292724;
+  --canvas: #141311;
+  --float: var(--raised);
+  --line: #36342f;
+  --line-strong: #4a4740;
+  --fill: #2d2b27;
+  --fill-hover: #35332f;
+  --fill-on: #403d37;
+  --ink: #f2f0ea;
+  --ink-2: #cdc9be;
+  --muted: #a29d90;
+  --on-ink: #1c1b18;
+  --sel: #5b7dff;
+  --sel-soft: rgba(91, 125, 255, 0.18);
+  --sel-text: #93a8ff;
+  --on-sel: #0c1238;
+  --spark-1: #a78bfa;
+  --spark-2: #22d3ee;
+  --spark-3: #f472b6;
+  --agent: #f472b6;
+  --live: #34d399;
+  --ok: #5fcf8f;
+  --ok-soft: rgba(95, 207, 143, 0.14);
+  --warn: #e8a93f;
+  --warn-soft: rgba(232, 169, 63, 0.14);
+  --danger: #ff8a80;
+  --danger-soft: rgba(255, 138, 128, 0.14);
+  --note: #fb923c;
+  --note-soft: rgba(251, 146, 60, 0.14);
+  --on-note: #1c1b18;
+  --on-danger: #1c1b18;
+  --component: #b69cff;
+  --ok-text: #5fcf8f;
+  --warn-text: #e8a93f;
+  --note-text: #fb923c;
+  --live-text: #34d399;
+  --code-bg: #141311;
+  --code-line: #36342f;
+  --code-ink: #e9e6dc;
+  --code-comment: #8f8a7c;
+  --code-hl: #9fb4ff;
+  --code-add: #7bd88f;
+  --code-del: #f0a6d4;
+  --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
+  --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
+  /* The :root aliases that read changed tokens, resolved again here against the dark --paper and --sel. */
+  --focus-ring: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel);
+  --focus-ring-inset: inset 0 0 0 2px var(--sel), inset 0 0 0 3px var(--paper);
+
+  color-scheme: dark;
+  color: var(--ink);
+}
+
+/* Your selection chip: white on the lifted blue is 3.6:1, so its name goes deep blue (DS-Dark, editor.css). */
+.e-dark .k-selchip:not([data-person]) {
+  color: var(--on-sel);
+}

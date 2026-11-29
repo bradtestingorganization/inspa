@@ -1,7 +1,7 @@
 /**
  * Integration tests for asset drop (#296): `GET/POST /api/assets` and `POST /api/edit` with an
  * `asset` on the real Inspa server with a design session and the FakeAgent, on a temp git
- * copy of examples/invoices.
+ * copy of examples/ledgerly.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, firstJsxLine } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
-import { useInvoicesRepo } from "./fixtures/invoices-repo.js";
+import { useLedgerlyRepo } from "./fixtures/ledgerly-repo.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const FILE = "src/billing/InvoiceTable.tsx";
@@ -24,8 +24,8 @@ let line: number;
 const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "pipe" }).toString();
 const read = (f: string) => readFileSync(join(dir, f), "utf8");
 
-// examples/invoices committed once per file, copied per test (#432).
-const invoicesRepo = useInvoicesRepo("inspa-assets-api-");
+// examples/ledgerly committed once per file, copied per test (#432).
+const invoicesRepo = useLedgerlyRepo("inspa-assets-api-");
 
 beforeEach(async () => {
   dir = invoicesRepo();

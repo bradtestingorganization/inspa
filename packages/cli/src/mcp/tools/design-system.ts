@@ -2,8 +2,12 @@
  * MCP tools `list_tokens` and `list_components` (#589): hand an agent the
  * project's design system in one read-only call, so it reuses tokens and
  * shared components instead of inventing values. Discovery is `@inspa/core`.
+ *
+ * `list_tokens` is in the master doc's set (#143): its input schema comes from `@inspa/protocol`.
+ * `list_components` is outside the set and keeps its own schema.
  */
 import { countUsages, discoverComponents, discoverTokens, loadConfig } from "@inspa/core";
+import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
@@ -44,12 +48,11 @@ function capNote(total: number, shown: number): string[] {
   return total > shown ? [`… ${total - shown} more, narrow with query.`] : [];
 }
 
-export const listTokens: McpTool = {
+export const listTokens: McpTool = protocolTool({
   name: "list_tokens",
   description:
     "List the project's design tokens (CSS custom properties / tokens.json): name, value and file. " +
     "Use these instead of hard-coded colors, spacing or fonts. Optional `query` filters by name or value.",
-  inputSchema: QUERY_SCHEMA,
   async run(args, ctx) {
     const q = readQuery(args);
     if ("error" in q) return errorResult(q.error);
@@ -72,7 +75,7 @@ export const listTokens: McpTool = {
       return errorResult(`Could not read tokens: ${clip((err as Error).message)}`);
     }
   },
-};
+});
 
 export const listComponents: McpTool = {
   name: "list_components",

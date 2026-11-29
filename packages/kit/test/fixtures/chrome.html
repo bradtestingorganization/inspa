@@ -1,0 +1,156 @@
+<!doctype html>
+<!-- The kit's whole v2 chrome on one window (#658), to check E14 SY-5 (window sizes) and SY-2 (focus, targets, the
+     five landmarks) at every size the app supports. Open it from disk at any window size; ?dark adds .e-dark.
+     A polish fixture, not product code: the small script below stands in for the editor's SY-5 behaviour, which the
+     editor owns (#312): below 1280 the open inspector closes the rail panel and Share folds into the people island's
+     overflow menu (.v-menu--more); under 760 px of height the inspector's sections fold to their headers, one open.
+     The composer is centred on the canvas area between the open panels, not on the window (E02 Geometry): the
+     editor passes the area as --cm-l / --cm-r, the insets of the composer's row.
+
+     Landmarks (SY-2, in F6 order), the markup the editor copies:
+       islands     <header aria-label="Islands">        the two top islands
+       rail panel  <nav class="v-dock" aria-label="Panels">, its open panel a <section class="v-pan" aria-label="…">
+       canvas      <main aria-label="Canvas">, its frames a role="list" of screens, each named with its route and state
+       inspector   <aside class="v-insp" aria-label="Inspector">
+       composer    <section class="v-comp" aria-label="Composer"> -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit chrome fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../menu.css">
+<link rel="stylesheet" href="../../surfaces.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../rail.css">
+<link rel="stylesheet" href="../../inspector.css">
+<link rel="stylesheet" href="../../composer.css">
+<link rel="stylesheet" href="../../runs.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  main { position: absolute; inset: 0; }
+  .frames { position: absolute; left: 340px; top: 120px; display: flex; gap: 40px; margin: 0; padding: 0; list-style: none; }
+  .frames > li { width: 360px; height: 240px; border-radius: 4px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .dock { position: absolute; left: 12px; top: 64px; bottom: 64px; display: flex; align-items: flex-start; }
+  .dock .v-dock { height: 100%; }
+  .v-insp { position: absolute; right: 12px; top: 64px; bottom: 64px; }
+  .cm-row { position: absolute; left: var(--cm-l, 12px); right: var(--cm-r, 12px); bottom: 12px; display: flex; justify-content: center; align-items: flex-end; gap: 8px; pointer-events: none; }
+  .cm-row > * { pointer-events: auto; }
+  .v-comp { max-width: 100%; min-width: 0; }
+  .v-railcol svg, .v-comp .v-ib svg { width: 16px; height: 16px; }
+  /* DOM order is the F6 order; the canvas stays under the chrome (E02 layers 0 and 6). */
+  main { z-index: 0; }
+  .v-isl, .dock, .v-insp, .cm-row { z-index: 1; }
+  .v-menu--more { z-index: 2; }
+  [hidden] { display: none !important; }
+</style>
+<script>if (location.search.includes("dark")) document.documentElement.classList.add("e-dark");</script>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute"><defs>
+  <symbol id="g" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  <symbol id="share" viewBox="0 0 16 16"><path d="M8 2v8M5 5l3-3 3 3M3 9v4h10V9" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  <symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+</defs></svg>
+
+<header aria-label="Islands">
+  <div class="v-isl v-tl" role="group" aria-label="Project">
+    <button class="v-mark" type="button" aria-label="inspa menu"><svg viewBox="14.5 14.5 75 75" aria-hidden="true"><rect class="v-mark-back" x="22" y="22" width="56" height="56" rx="6" stroke-width="5"/></svg></button>
+    <button class="v-tb" type="button"><b>Ledgerly</b></button>
+    <span class="v-div"></span>
+    <button class="v-tb v-hist" type="button" aria-label="History, 12 steps"><svg><use href="#clock"/></svg><span class="n">12</span></button>
+  </div>
+  <div class="v-isl v-tr" role="group" aria-label="People" id="people">
+    <span class="v-avs"><span class="v-av" data-person="1">MC</span><span class="v-av" data-person="2">DP</span></span>
+    <button class="v-tb" type="button" id="share-btn">Share</button>
+    <button class="v-ib" type="button" id="more" aria-label="More" aria-haspopup="menu" aria-expanded="true" hidden><svg viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+    <button class="v-tb v-tb--primary" type="button"><span class="v-swap"><span class="on">Send to dev</span></span><span class="n">3</span></button>
+  </div>
+  <div class="v-menu v-menu--more" role="menu" aria-label="More" id="more-menu" hidden>
+    <button class="v-li" type="button" role="menuitem"><svg><use href="#share"/></svg>Share</button>
+    <button class="v-li" type="button" role="menuitem">Copy link to this screen</button>
+  </div>
+</header>
+
+<div class="dock">
+  <nav class="v-dock" aria-label="Panels">
+    <div class="v-railcol" role="toolbar" aria-orientation="vertical" aria-label="Rail">
+      <button class="v-ib" type="button" aria-expanded="true" aria-controls="pan" aria-label="Screens (⌘1)" id="screens-btn"><svg><use href="#g"/></svg></button>
+      <button class="v-ib" type="button" aria-label="Layers (⌘2)"><svg><use href="#g"/></svg></button>
+      <button class="v-ib" type="button" aria-label="Library (⌘3)"><svg><use href="#g"/></svg></button>
+      <button class="v-ib" type="button" aria-label="Checks, 4 issues"><svg><use href="#g"/></svg><span class="v-count v-count--ink">4</span></button>
+      <button class="v-ib" type="button" aria-label="Comments, 2 new"><svg><use href="#g"/></svg><span class="v-count">2</span></button>
+    </div>
+    <section class="v-pan" id="pan" aria-label="Screens">
+      <header class="v-ph"><b>Screens</b><span class="n">12</span></header>
+      <label class="v-search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><input placeholder="Find a screen" aria-label="Find a screen"><kbd>⌘P</kbd></label>
+      <div class="v-list" role="listbox" aria-label="Screens">
+        <span class="v-gh">Flows</span>
+        <div class="v-li v-li--on" role="option" aria-selected="true"><span class="v-thumb"></span>Invoices<span class="r">6 states</span></div>
+        <div class="v-li" role="option"><span class="v-thumb"></span>Invoice<span class="r">3 states</span></div>
+        <div class="v-li" role="option"><span class="v-thumb"></span>Customers<span class="r">2 states</span></div>
+      </div>
+      <div class="v-pan-edge" role="separator" aria-orientation="vertical" aria-label="Panel width" aria-valuenow="264" tabindex="0"></div>
+    </section>
+  </nav>
+</div>
+
+<main aria-label="Canvas">
+  <ul class="frames" role="list" aria-label="Screens">
+    <li aria-label="Invoices, /invoices, Data"></li>
+    <li aria-label="Invoice, /invoices/42, Data"></li>
+  </ul>
+</main>
+
+<aside class="v-insp" aria-label="Inspector" id="insp">
+  <div class="v-ih">
+    <div class="t"><span class="n">StatusPill</span><button class="v-scope" type="button">md · light</button></div>
+    <button class="src" type="button">src/components/StatusPill.tsx:12</button>
+  </div>
+  <div class="v-tabs" role="tablist"><button type="button" role="tab" aria-selected="true">Design</button><button type="button" role="tab" aria-selected="false">Code</button></div>
+  <section class="v-sec"><button class="v-sh" type="button" aria-expanded="true">Layout</button>
+    <div class="v-g2"><span class="v-f"><span class="k">W</span><span class="val">Hug</span></span><span class="v-f"><span class="k">H</span><span class="val">24</span><span class="u">px</span></span></div></section>
+  <section class="v-sec"><button class="v-sh" type="button" aria-expanded="true">Spacing</button>
+    <div class="v-g2"><span class="v-f"><span class="k">X</span><span class="tk">space-2</span></span><span class="v-f"><span class="k">Y</span><span class="tk">space-1</span></span></div></section>
+  <section class="v-sec"><button class="v-sh" type="button" aria-expanded="true">Type</button>
+    <span class="v-f"><span class="tk">label/sm</span><span class="u">12 / 16</span></span></section>
+  <section class="v-sec"><button class="v-sh" type="button" aria-expanded="true">Colour</button>
+    <span class="v-f"><span class="tk">status-overdue</span></span></section>
+</aside>
+
+<div class="cm-row" id="cm-row">
+  <section class="v-comp" aria-label="Composer">
+    <button class="v-ib v-ib--ink" type="button" aria-label="Select (V)"><svg><use href="#g"/></svg></button>
+    <button class="v-ib" type="button" aria-label="Sketch (P)"><svg><use href="#g"/></svg></button>
+    <button class="v-ib" type="button" aria-label="Comment (C)"><svg><use href="#g"/></svg></button>
+    <span class="v-div"></span>
+    <label class="v-in"><input placeholder="Ask, or type / for commands" aria-label="Composer"></label>
+  </section>
+</div>
+
+<script>
+  // Stands in for the editor's SY-5 behaviour (see the comment at the top).
+  const pan = document.getElementById("pan");
+  const insp = document.getElementById("insp");
+  function fit() {
+    const narrow = innerWidth < 1280;
+    pan.hidden = narrow;
+    document.getElementById("screens-btn").setAttribute("aria-expanded", String(!narrow));
+    document.getElementById("share-btn").hidden = narrow;
+    document.getElementById("more").hidden = !narrow;
+    document.getElementById("more-menu").hidden = !narrow;
+    const short = innerHeight < 760;
+    insp.querySelectorAll("button.v-sh").forEach((b, i) => b.setAttribute("aria-expanded", String(!short || i === 0)));
+    const dock = document.querySelector(".v-dock").getBoundingClientRect();
+    const row = document.getElementById("cm-row").style;
+    row.setProperty("--cm-l", `${dock.right + 12}px`);
+    row.setProperty("--cm-r", `${innerWidth - insp.getBoundingClientRect().left + 12}px`);
+  }
+  addEventListener("resize", fit);
+  fit();
+</script>
+</body>
+</html>

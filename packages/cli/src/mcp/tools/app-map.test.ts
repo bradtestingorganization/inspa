@@ -4,9 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { countUsages } from "@inspa/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { USAGE_CAP, callSites, closestNames, findUsages, listRoutes, tools } from "./app-map.js";
+import { USAGE_CAP, callSites, closestNames, findUsages, getCanvas, tools } from "./app-map.js";
 
-const INVOICES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../examples/invoices");
+const INVOICES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../examples/ledgerly");
 
 function text(r: { content: Array<{ type: string; text?: string }> }): string {
   return r.content.map((c) => c.text ?? "").join("\n");
@@ -24,13 +24,13 @@ function tmpProject(): string {
 
 describe("app-map MCP tools", () => {
   it("exports both tools with object schemas", () => {
-    expect(tools.map((t) => t.name)).toEqual(["list_routes", "find_usages"]);
+    expect(tools.map((t) => t.name)).toEqual(["get_canvas", "find_usages"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
   });
 
-  describe("list_routes", () => {
+  describe("get_canvas", () => {
     it("lists the invoices app's routes with label and declaring file:line", async () => {
-      const r = await listRoutes.run({}, { root: INVOICES });
+      const r = await getCanvas.run({}, { root: INVOICES });
       expect(r.isError).toBeFalsy();
       const t = text(r);
       expect(t).toMatch(/^4 routes \(from links\):/);
@@ -39,7 +39,7 @@ describe("app-map MCP tools", () => {
     });
 
     it("says so when an app has no routes", async () => {
-      const r = await listRoutes.run({}, { root: tmpProject() });
+      const r = await getCanvas.run({}, { root: tmpProject() });
       expect(r.isError).toBeFalsy();
       expect(text(r)).toContain("No routes found");
     });
@@ -48,7 +48,7 @@ describe("app-map MCP tools", () => {
       const root = tmpProject();
       mkdirSync(path.join(root, "src/pages/invoices"), { recursive: true });
       writeFileSync(path.join(root, "src/pages/invoices/[id].tsx"), "export default function P() { return null; }\n");
-      const t = text(await listRoutes.run({}, { root }));
+      const t = text(await getCanvas.run({}, { root }));
       expect(t).toContain("/invoices/:id");
       expect(t).toContain("[dynamic]");
     });
@@ -67,7 +67,7 @@ describe("app-map MCP tools", () => {
     });
 
     it("counts multi-line JSX tags (name alone on its line) at the tag's line", async () => {
-      // examples/invoices writes `<StateMessage` with props on the following lines.
+      // examples/ledgerly writes `<StateMessage` with props on the following lines.
       const n = countUsages(INVOICES, "StateMessage");
       expect(n).toBe(2);
       expect(callSites(INVOICES, "StateMessage")).toHaveLength(n);

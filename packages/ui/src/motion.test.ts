@@ -5,11 +5,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { cssFiles, INK_AREAS, INK_V8_AREAS } from "./test/css.js";
+import { cssFiles, INK_AREAS, INK_V8_AREAS, readCss } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(here, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const tokens = read("tokens.css");
+const tokens = readCss("tokens.css").replace(/\/\*[\s\S]*?\*\//g, "");
 const motion = read("motion.css");
 const styles = read("styles.css");
 
@@ -95,7 +95,16 @@ describe("micro-interactions (#744)", () => {
   });
 
   it("covers panels, popovers, dialogs, toasts and the Hand off success shimmer", () => {
-    for (const sel of [".ip-compare-backdrop", ".ip-compare", ".ip-palette", ".ip-audit", ".ip-flows-panel", ".ip-mention", ".ip-status[data-state=\"done\"]", ".ip-board-status"]) {
+    for (const sel of [
+      ".ip-compare-backdrop",
+      ".ip-compare",
+      ".ip-palette",
+      ".ip-audit",
+      ".ip-flows-panel",
+      ".ip-mention",
+      '.ip-status[data-state="done"]',
+      ".ip-board-status",
+    ]) {
       expect(animated).toContain(sel);
     }
     expect(animated).toMatch(/\.ip-sheet-result:has\(\[data-testid="pr-url"\]\)::after[\s\S]*animation:\s*ip-shimmer/);
@@ -158,7 +167,9 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
     expect(decl(rule(animated, ".ip-eye, .ip-replace, .ip-swap, .ip-cm"), "transform-origin")).toBe("top left");
     expect(animated).toMatch(/\}\s*\.ip-mention\s*\{\s*transform-origin:\s*bottom left;\s*\}/);
     expect(keyframes(motion, "ip-pop-in")).toBe("");
-    expect(decl(rule(mediaBlock(read("element-bar.css"), "(prefers-reduced-motion: no-preference)"), ".ip-ebar"), "animation")).toBe("ip-menu-popin var(--dur-1) var(--ease-out) both");
+    expect(decl(rule(mediaBlock(read("element-bar.css"), "(prefers-reduced-motion: no-preference)"), ".ip-ebar"), "animation")).toBe(
+      "ip-menu-popin var(--dur-1) var(--ease-out) both",
+    );
     // The kit's Base UI popups (Menu, Select, Popover): 80 ms in, 60 ms out, none when one of a group is already open.
     expect(decl(rule(animated, ".ip-kit-popup"), "transition")).toBe("opacity var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out)");
     expect(decl(rule(animated, ".ip-kit-popup[data-ending-style]"), "transition-duration")).toBe("calc(var(--dur-1) * 0.75)");
@@ -183,6 +194,18 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
     expect(decl(rule(read("change-undo.css"), ".ip-change-toast"), "animation")).toBe("ip-toast-in var(--dur-3) var(--ease-out) both");
   });
 
+  it("the kit Toast (#221) animates only transform and opacity, on the motion tokens, and is still under reduced motion", () => {
+    expect(decl(rule(animated, ".ip-kit-toast"), "animation")).toBe("ip-toast-in var(--dur-3) var(--ease-out) both");
+    const frames = keyframes(motion, "ip-toast-in");
+    expect([...frames.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1])).toEqual(["opacity", "transform", "opacity", "transform"]);
+    // Outside the no-preference block nothing animates or transitions the toast, so reduced motion keeps it still.
+    const kit = read("kit.css");
+    for (const m of kit.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (m[1]!.includes(".ip-kit-toast")) expect(m[2], m[1]!.trim()).not.toMatch(/(animation|transition)\s*:/);
+    }
+    expect(motion.replace(mediaBlock(motion, "(prefers-reduced-motion: no-preference)"), "")).not.toMatch(/\.ip-kit-toast/);
+  });
+
   it("each keyframes name is defined once across the editor's stylesheets", () => {
     const seen = new Map<string, string>();
     for (const { file, css } of everySheet()) {
@@ -194,9 +217,9 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
   });
 
   // Nothing animates layout. These are the transitions and keyframes that still move a layout property; the list only
-  // shrinks (the dock's fold and the agent-landed sweep are their own slices, written down on #25).
+  // shrinks (the dock's fold is its own slice, written down on #25; the agent-landed sweep went with #562).
   const LAYOUT = /^(width|height|min-width|min-height|max-width|max-height|top|left|right|bottom|inset|margin[\w-]*|padding[\w-]*|flex[\w-]*|gap)$/;
-  const KNOWN = ["dock-open.css transition max-width", "dock-open.css transition width", "dock-open.css transition min-height", "spark.css @keyframes ip-land-sweep left"];
+  const KNOWN = ["dock-open.css transition max-width", "dock-open.css transition width", "dock-open.css transition min-height"];
   it("no new transition or keyframes moves a layout property (width, height, top, left, margin, ...)", () => {
     const found = new Set<string>();
     for (const { file, css } of everySheet()) {
@@ -214,9 +237,10 @@ describe("motion pass: menus, dialogs, toasts (#25, docs/polish.md)", () => {
   });
 });
 
-// The omnibar's reveal and the agent-landed sweep (#25): motion-moments.css loads after the Ink sheets (the area files
-// ink.css and ink-v8.css were split into, #26) and replaces their clip-path reveal (380 ms, literal curve) and their `left` sweep (900 ms) with transform and opacity on tokens.
-describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
+// The omnibar's reveal (#25): motion-moments.css loads after the Ink sheets (the area files ink.css and ink-v8.css were
+// split into, #26) and replaces their clip-path reveal (380 ms, literal curve) with transform and opacity on tokens.
+// The agent-landed sweep (.ip-land-sweep) was deleted with #562: nothing rendered it after #509.
+describe("motion pass: omnibar (#25, docs/polish.md)", () => {
   const moments = read("motion-moments.css");
   const animated = mediaBlock(moments, "(prefers-reduced-motion: no-preference)");
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -233,8 +257,6 @@ describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
     // ink-v8.css's two moved to its area files, canvas-motion.css and dock-open.css (#26).
     expect(read("canvas-motion.css")).toMatch(/\.ip-palette\.ip-omni\s*\{\s*animation:/);
     expect(read("dock-open.css")).toMatch(/\.ip-dock-ask:not\(\[hidden\]\)\s*\{\s*animation:/);
-    // The land sweep moved from ink.css to its area file, spark.css (#26).
-    expect(read("spark.css")).toMatch(/\.ip-land-sweep::after\s*\{\s*animation:/);
   });
 
   it("only animates inside prefers-reduced-motion: no-preference, on the motion tokens", () => {
@@ -249,20 +271,6 @@ describe("motion pass: omnibar and agent lands (#25, docs/polish.md)", () => {
 
   it("the omnibar and the Ask tray rise 8 px and fade in 220 ms, ease-out, like every dialog", () => {
     expect(decl(rule(animated, ".ip-palette.ip-omni, .ip-dock-ask:not([hidden])"), "animation")).toBe("ip-dialog-in var(--dur-3) var(--ease-out) both");
-  });
-
-  it("the agent-landed sweep crosses the frame in 600 ms, ease-out, on transform", () => {
-    expect(decl(rule(animated, ".ip-land-sweep::after"), "animation")).toBe("ip-land-pass var(--dur-settle) var(--ease-out) forwards");
-    const frames = [...moments.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?\})\s*\}/g)];
-    expect(frames.map((m) => m[1])).toEqual(["ip-land-pass"]);
-    for (const [, , body] of frames) {
-      for (const [, prop] of body!.matchAll(/([a-z-]+)\s*:/g)) expect(["transform", "opacity"]).toContain(prop);
-    }
-    // The band is 40% of the frame wide and starts at left -40%: 375% of its own width lands it at left 110%.
-    expect(moments).toMatch(/to\s*\{\s*transform:\s*translateX\(375%\);\s*\}/);
-    const band = rule(read("spark.css"), ".ip-land-sweep::after");
-    expect(decl(band, "left")).toBe("-40%");
-    expect(decl(band, "width")).toBe("40%");
   });
 });
 

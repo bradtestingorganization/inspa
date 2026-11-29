@@ -46,18 +46,54 @@
  */
 import type { SessionStep } from "./api/session.js";
 import { CanvasScratch } from "./CanvasScratch.js";
-import { addDraft, addImage, addNote as addScratchNote, DRAFT_SIZE, draftPrompt, NOTE_SIZE, removeItem, type ScratchItem, scratchLabel, withScratch } from "./scratchModel.js";
+import { CanvasBlankDrafts } from "./CanvasBlankDraft.js"; // #236
+import { addBlankDraft, BLANK_DRAFT_SIZE, blankDraftsOf, withBlankDrafts } from "./blankDraftModel.js";
+import { type DraftCodegen, fakeDraftCodegen } from "./draftCodegen.js";
+import { initialProps } from "./library.js";
+import {
+  addDraft,
+  addImage,
+  addNote as addScratchNote,
+  DRAFT_SIZE,
+  draftPrompt,
+  NOTE_SIZE,
+  removeItem,
+  type ScratchItem,
+  scratchLabel,
+  withScratch,
+} from "./scratchModel.js";
 import { useCanvasSketch } from "./CanvasSketch.js"; // Ink v8 H3: drawing on the empty canvas
 import type { SketchAttachment } from "./sketchImage.js";
 import { CanvasSections } from "./CanvasSections.js"; // sections (the Canvas grouping docs page)
 import { addToScratch, groupByKind } from "./canvasGroupsModel.js"; // Ink v8 B2
 import { Icon } from "./Icon.js";
 import { type FullBox, fullBoxIn, fullScreenFit, sameBox } from "./focusFull.js"; // full screen in focus
-import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type WheelEvent as ReactWheelEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AppRoute } from "./api.js";
-import { addRoutesGrouped, examplesFromLinks, flowsFromLinks, missingPages, type PageLinks, removeSectionAndScreens, routePath, routesNeedingExample, tidyCanvas } from "./canvasAutoLayout.js";
+import {
+  addRoutesGrouped,
+  examplesFromLinks,
+  flowsFromLinks,
+  missingPages,
+  type PageLinks,
+  removeSectionAndScreens,
+  routePath,
+  routesNeedingExample,
+  tidyCanvas,
+} from "./canvasAutoLayout.js";
 import { type FirstRunInfo, FirstRunBar, LinkScan } from "./CanvasFirstRun.js";
 import { CanvasOutline } from "./CanvasOutline.js";
+import { CanvasDragged, type SectionResize } from "./CanvasDragged.js";
 import { CANVAS_TRANSIENT, useView, useViewApi, useViewEffect } from "./stores/viewStore.js";
 import { CanvasMarquee } from "./CanvasMarquee.js";
 import { CanvasSectionDraft } from "./CanvasSectionDraft.js";
@@ -65,19 +101,27 @@ import { CanvasComponentNodes, type CanvasLibrary, ComponentPicker, isComponentD
 import { newNodeSize } from "./canvasComponents.js"; // #1377
 import type { CatalogComponent } from "./components.js"; // #1377
 import { CanvasStates } from "./CanvasStates.js"; // #1375
+import { CanvasPinned } from "./CanvasPinned.js"; // #234
+import { PinStateDialog, type PinStateRequest } from "./PinStateDialog.js"; // #234
+import { routeOf } from "./stateRecipe.js"; // #234
 import { type BeforeShot, CanvasPeek } from "./CanvasChanged.js"; // #1369
 import { FlowReportSheet, type ReportChecks } from "./FlowReport.js"; // #1379
 import { CanvasFlows } from "./CanvasFlows.js";
 import { CanvasScreens, samePage } from "./CanvasScreens.js"; // #145: the screens layer
+import { useCanvasScreenSrcs } from "./canvasScreenSrcs.js"; // #233: the blast radius
+import { critCommandTitle, critScreensOf } from "./critDeckInputs.js"; // P1-6: crit deck
 import { SystemCanvas, type SystemRun, type SystemTokensApi } from "./SystemCanvas.js"; // the Design system page
 import { type CanvasPage, pageOf, type SystemTarget, targetDetail, targetLabel, withPage } from "./systemCanvasModel.js";
 import { type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
 import { readAppTheme, saveAppTheme, shotTheme } from "./appTheme.js";
 import { CanvasOptions, type OptionFrame, optionLayout } from "./CanvasOptions.js";
+import type { OptionsView } from "./OptionsTab.js";
 import { CanvasLoading, CanvasLoadingCard, LOADING_FADE_MS } from "./CanvasLoading.js";
 import { canvasUseful, loadConcurrency, nextFrames } from "./canvasLoad.js";
 import { CanvasPanel, type CanvasPanelProps } from "./CanvasPanel.js";
 import { useScreenChecks } from "./screenChecks.js";
+import { DesignEmptyProject, type DesignEmptyApi } from "./DesignEmpty.js";
+import { canvasAllClear, sumFindings } from "./designEmptyModel.js";
 import { ghost } from "./motion.js";
 import { CanvasScreenSettings } from "./CanvasScreenSettings.js";
 import type { DesignerNoteInfo } from "./api.js";
@@ -114,6 +158,9 @@ import {
   setScreenStates,
   stateRoute,
   statesFor,
+  pinState,
+  renamePinnedState,
+  removePinnedState,
   connectScreens,
   createFlow,
   flowScreens,
@@ -125,11 +172,9 @@ import {
   renameFlow,
   type AlignMode,
   alignScreens,
-  type Bounds,
   type Camera,
   createSection,
   drawSection,
-  dropTargets,
   EMPTY_SECTION,
   fitSection,
   layoutSections,
@@ -214,6 +259,11 @@ export interface CanvasProps {
   system?: SystemTokensApi;
   /** Flow report (#1379): the tokens and intentional marks its off-system count needs. */
   checks?: ReportChecks;
+  /**
+   * The Design tab with nothing selected (#146): the project's facts (framework, styling, tokens, components, agent)
+   * are read from these. Omitted = the panel shows the session there instead.
+   */
+  projectApi?: DesignEmptyApi;
   /** The System tab's token detail: the source lines that use a token (`GET /api/tokens/usage`); omitted = not listed. */
   loadTokenRefs?: (name: string) => Promise<{ refs: TokenRef[]; truncated: boolean }>;
   /** Flow report (#1379): the pages changed after the session's handoff, when it has one. */
@@ -236,6 +286,13 @@ export interface CanvasProps {
   onPickOption?: (s: Screen, letter: string) => void;
   /** Drop a screen's options (none kept). */
   onDiscardOptions?: (s: Screen) => void;
+  /**
+   * Crit deck (P1-6): make a review deck of these screens, in this order (the selection in canvas order, or a flow in
+   * flow order); `title` names the deck (a flow's name). Omitted = no Crit deck on the canvas.
+   */
+  onCritDeck?: (screenIds: string[], title?: string) => void;
+  /** The Options tab's View (#148): Phone draws the focused screen's option frames at the phone width. */
+  optionsView?: OptionsView;
   /** Select this screen and bring it into view; a new object = a new request. */
   focus?: { id: string } | null;
   /** The base branch's app (#386 → #303), once it serves; screens on `main` load it. */
@@ -288,6 +345,8 @@ export interface CanvasProps {
     blocked: (level: OmnibarLevel, options: number) => string | null;
     ticket?: (ticket: OmnibarTicket) => void;
   }) => ReactNode;
+  /** Blank drafts' Make code (#236): the drafts lane's codegen; omitted = the fake, which writes nothing and says so. */
+  draftCodegen?: DraftCodegen;
   /** Build a Scratch draft or sketch (Ink v8): the agent writes a new route from this prompt (a sketch also sends its image). Omitted = no Build. */
   onBuild?: (prompt: string, name?: string, sketch?: SketchAttachment) => void;
   /** Store a reference image for Scratch (Ink v8): base64 bytes in, its stored name out; omitted = no images. */
@@ -357,7 +416,70 @@ export interface HostedFrame {
  * (null = fit on first size), its outline tab, palette and screen settings. Home's scope keeps the camera, so it
  * survives a trip to the editor.
  */
-export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFocusStart, returnFrom, onReturned, hosting, onHost, steps, arrive, optionFrames, onPickOption, onDiscardOptions, warning, reloadKey = 0, options, focus, mainUrl, onNeedMain, mainNote, loadNotes, canNewScreen, shotUrl, sessionName, changeCount = 0, onHandOff, onSessions, changedRoutes, onAsk, askBlocked, onCreateTicket, firstRun, onFirstRun, library, system, checks, loadTokenRefs, sinceHandoff, beforeShots, restingBar, working, screenExtra, crumbExtra, people, project, share, issues, moreCommands, onBuild, onUploadImage, action, onChangeAct, proposals, proposalActions, arriveHeld = false, onUseful }: CanvasProps) {
+export function Canvas({
+  appUrl,
+  doc,
+  onChange,
+  routes,
+  onOpen: openEditor,
+  onFocusStart,
+  returnFrom,
+  onReturned,
+  hosting,
+  onHost,
+  steps,
+  arrive,
+  optionFrames,
+  onPickOption,
+  onDiscardOptions,
+  onCritDeck,
+  optionsView = "side",
+  warning,
+  reloadKey = 0,
+  options,
+  focus,
+  mainUrl,
+  onNeedMain,
+  mainNote,
+  loadNotes,
+  canNewScreen,
+  shotUrl,
+  sessionName,
+  changeCount = 0,
+  onHandOff,
+  onSessions,
+  changedRoutes,
+  onAsk,
+  askBlocked,
+  onCreateTicket,
+  projectApi,
+  firstRun,
+  onFirstRun,
+  library,
+  system,
+  checks,
+  loadTokenRefs,
+  sinceHandoff,
+  beforeShots,
+  restingBar,
+  working,
+  screenExtra,
+  crumbExtra,
+  people,
+  project,
+  share,
+  issues,
+  moreCommands,
+  onBuild,
+  onUploadImage,
+  action,
+  onChangeAct,
+  proposals,
+  proposalActions,
+  arriveHeld = false,
+  onUseful,
+  draftCodegen,
+}: CanvasProps) {
   // The Design system page (the Design system canvas docs page): which page is open is kept in the workspace. Once opened the
   // page stays mounted (hidden on Screens), so its live cells never reload; the screens stay mounted under it too.
   const page: CanvasPage = pageOf(doc);
@@ -383,11 +505,20 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     );
   };
   // The canvas's view store (#15): the camera, the screen settings popover, the left bar's tab, the ⌘K palette, and the
-  // canvas's transient view state (the marquee, the Section tool's draft, a rename, a Link, Present and a flow's Report).
+  // canvas's transient view state (the marquee, the Section tool's draft, a move, a rename, a Link, Present and a flow's Report).
   const viewApi = useViewApi();
   const {
-    setCamera: onCamera, setScreenSettings: setSettingsFor, setOutlineView, setPaletteOpen: setPalette,
-    setMarquee, setSectionDraft, setRenaming, setLinkFrom, setPresenting, setReportFor,
+    setCamera: onCamera,
+    setScreenSettings: setSettingsFor,
+    setOutlineView,
+    setPaletteOpen: setPalette,
+    setMarquee,
+    setSectionDraft,
+    setDrag,
+    setRenaming,
+    setLinkFrom,
+    setPresenting,
+    setReportFor,
   } = viewApi.getState();
   // That transient state lives only while the canvas does, as its `useState` did: a trip to the full editor or a
   // component view unmounts the canvas, and it comes back with nothing renaming, linking or presenting.
@@ -469,25 +600,15 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   /** Each screen's options, for the focus camera (it takes the focused screen's options in). */
   const optionsRef = useRef(optionFrames);
   optionsRef.current = optionFrames;
-  /** A drag in progress: these screens and Scratch items (or a section) shown moved by (dx, dy). */
-  const [drag, setDrag] = useState<{ ids: string[]; section?: string; scratch?: string[]; dx: number; dy: number } | null>(null);
+  // A move in progress (screens, Scratch items or a section) is the view store's `drag`, which only `CanvasDragged`
+  // reads: it draws the layout as shown (`shownLayout`), so dragging never renders the whole canvas (#15).
   /** A section being resized by its handles, shown at this box (the Canvas grouping docs page). */
-  const [resizing, setResizing] = useState<{ id: string; box: Bounds } | null>(null);
+  const [resizing, setResizing] = useState<SectionResize | null>(null);
   /**
    * The Section tool (Shift+S): a drag on the canvas draws a section. The box being drawn is the view store's
    * `sectionDraft`, which only `CanvasSectionDraft` reads: drawing one never renders the canvas (#15).
    */
   const [sectionTool, setSectionTool] = useState(false);
-  /**
-   * The layout as shown (the Canvas grouping docs page): a drag or resize applied through the same model function its drop
-   * runs, so the sections' boxes and what they hold move in the same frame and the preview is what the drop does.
-   */
-  const shown = useMemo(() => {
-    if (resizing) return resizeSection(doc, resizing.id, resizing.box);
-    if (!drag) return doc;
-    if (drag.section) return moveSection(doc, drag.section, drag.dx, drag.dy);
-    return moveItems(doc, { screens: drag.ids, scratch: drag.scratch ?? [] }, drag.dx, drag.dy);
-  }, [doc, drag, resizing]);
   const space = useRef(false);
   const gesture = useRef<{
     kind: "pan" | "move" | "marquee" | "section";
@@ -857,7 +978,10 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     const own = host.current?.getBoundingClientRect();
     const { w, h } = sizeRef.current;
     // Before the editor has laid itself out: the canvas less the prototype's bars and dock.
-    const box = area && own && area.width > 0 && area.height > 0 ? { left: area.left - own.left, top: area.top - own.top, w: area.width, h: area.height } : { left: 0, top: 28, w, h: h - 28 - 84 };
+    const box =
+      area && own && area.width > 0 && area.height > 0
+        ? { left: area.left - own.left, top: area.top - own.top, w: area.width, h: area.height }
+        : { left: 0, top: 28, w, h: h - 28 - 84 };
     const across = (box.w - 96) / s.w;
     // The screen's options (asked in its editor) sit in a row above it: the camera takes them in too.
     const n = optionsRef.current?.[s.id]?.length ?? 0;
@@ -873,6 +997,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (at) openEditor(s, at);
     else openEditor(s);
   };
+  // Blast radius (#233): what each screen's page renders, its name and thumbnail, for the focused editor's Design panel.
+  useCanvasScreenSrcs({
+    screens: doc.screens,
+    frames,
+    hostedId: hosting?.id ?? null,
+    title: screenTitle,
+    shot: (s) =>
+      shotUrl && appUrl && s.branch !== "main"
+        ? shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: null, v: `${SHOT_BOOT}-${reloadKey}` })
+        : null,
+    // Focused already (the strip is in the focused editor): switch the editor to that screen; the camera flies there.
+    focus: (s) => (hosting ? openEditor(s) : onOpen(s)),
+  });
   /** Focus starts: remember where the camera was (Esc flies back there) and quiet the rest of the canvas. */
   const beginFocus = (s: Screen) => {
     flewFrom.current = flying.current ?? camRef.current;
@@ -1158,6 +1295,9 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       const slash = e.key === "/" && !e.metaKey && !e.ctrlKey && !isTyping(e.target) && !(e.target as HTMLElement | null)?.closest?.("[role=dialog]");
       if (!slash && (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k")) return;
       if (document.querySelector("[data-testid=present]") || hostedRef.current) return;
+      // E12 SF-1, one sheet at a time: over another modal sheet (the crit deck, compare), ⌘K does nothing, so the
+      // next Esc closes that sheet and not a palette above it. The palette itself still closes on ⌘K.
+      if (otherModalOpen()) return;
       e.preventDefault();
       setPalette((p) => !p);
     };
@@ -1169,7 +1309,15 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   // and force the screen's theme; collect the app's themes and declared data states.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      const msg = e.data as { type?: unknown; version?: unknown; themes?: unknown; forced?: unknown; current?: unknown; dataStates?: unknown; url?: unknown } | null;
+      const msg = e.data as {
+        type?: unknown;
+        version?: unknown;
+        themes?: unknown;
+        forced?: unknown;
+        current?: unknown;
+        dataStates?: unknown;
+        url?: unknown;
+      } | null;
       if (!msg || typeof msg !== "object" || msg.version !== PROTOCOL_VERSION) return;
       const id = [...frames.current].find(([, f]) => f.contentWindow === e.source)?.[0];
       if (!id) return;
@@ -1318,6 +1466,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (action.kind === "draft") addScratch(addDraft(doc.scratch ?? [], besideContent(DRAFT_SIZE.w, DRAFT_SIZE.h)).items);
     else addScratch(addScratchNote(doc.scratch ?? [], besideContent(NOTE_SIZE.w, NOTE_SIZE.h)).items);
   }, [action?.n]);
+  /** #236: a new blank draft beside everything, shown with the rest of the canvas. */
+  const fakeCodegen = useMemo(() => fakeDraftCodegen(), []);
+  const addBlank = () => {
+    const r = addBlankDraft(blankDraftsOf(doc), besideContent(BLANK_DRAFT_SIZE.w, BLANK_DRAFT_SIZE.h));
+    const next = withBlankDrafts(doc, r.drafts);
+    change(next);
+    fitTo(next);
+  };
   /** Add a Scratch item and show the whole canvas with it. */
   const addScratch = (items: ScratchItem[]) => {
     const added = items.find((i) => !(doc.scratch ?? []).some((x) => x.id === i.id));
@@ -1485,8 +1641,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     panning: () => space.current,
     onBuild: onBuild && canNewScreen ? onBuild : undefined,
     blocked: palette || !!presenting || !!hostId,
-    // The sketches as shown, and their drags through the canvas, so a section's box follows them (the Canvas grouping docs page).
-    shown: shown.scratch ?? [],
+    // The sketches' drags through the canvas, so a section's box follows them (the Canvas grouping docs page); the layer
+    // is drawn with the Scratch items as shown (`sketch.layer(shown.scratch)` below).
     onItemDrag: (id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy }),
     onItemDragEnd: () => setDrag(null),
     onItemDrop: (id, dx, dy) => {
@@ -1512,7 +1668,15 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     e.stopPropagation();
     const next = pickScreen(e, s.id);
     if (!next.includes(s.id)) return;
-    gesture.current = { kind: "move", ids: next, sx: e.clientX, sy: e.clientY, ox: 0, oy: 0, ...(!e.shiftKey && next.length > 1 ? { clickSelects: s.id } : {}) };
+    gesture.current = {
+      kind: "move",
+      ids: next,
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: 0,
+      oy: 0,
+      ...(!e.shiftKey && next.length > 1 ? { clickSelects: s.id } : {}),
+    };
     host.current?.setPointerCapture?.(e.pointerId);
   };
   const onSectionDown = (e: ReactPointerEvent, id: string) => {
@@ -1565,6 +1729,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         setRenamingSection(made.id);
       }
     }
+    const drag = viewApi.getState().drag;
     const moved = !!drag && (Math.round(drag.dx) !== 0 || Math.round(drag.dy) !== 0);
     if (g?.kind === "move" && drag && moved) {
       change(g.section ? moveSection(doc, g.section, drag.dx, drag.dy) : moveScreens(doc, drag.ids, drag.dx, drag.dy));
@@ -1616,7 +1781,7 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     } else if (sel && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
       e.preventDefault();
       duplicate(sel.id);
-    } else if (sel && e.key === "Enter") {
+    } else if (sel && e.key === "Enter" && !isControl(e.target, e.currentTarget)) {
       e.preventDefault();
       onOpen(sel);
     } else if (selIds.length > 1 && (e.key === "Delete" || e.key === "Backspace")) {
@@ -1642,18 +1807,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   // The Link banner says "Esc cancels", wherever focus is (#15): Link is picked from an outline row's or a screen's
   // ⋯ menu, which keep focus outside the canvas space. An open menu takes its Esc first (it stops it in capture), and
   // a field being typed in keeps it; Esc on the canvas space is handled by `onKeyDown` above.
-  useViewEffect(
-    (s) => !!s.linkFrom,
-    () => {
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key !== "Escape" || e.defaultPrevented || isTyping(e.target) || hostedRef.current) return;
-        setLinkFrom(null);
-      };
-      window.addEventListener("keydown", onKey);
-      return () => window.removeEventListener("keydown", onKey);
-    },
-    [],
-  );
+  useViewEffect((s) => !!s.linkFrom, () => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || isTyping(e.target) || hostedRef.current) return;
+      setLinkFrom(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // ---- Flows and Present (#331) ----
   const finishLink = (to: string) => {
@@ -1666,7 +1827,11 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   };
   const newFlow = () => {
     // From the selected screens, in the order they were selected.
-    const r = createFlow(doc, nextFlowName(doc), sel.filter((id) => doc.screens.some((s) => s.id === id)));
+    const r = createFlow(
+      doc,
+      nextFlowName(doc),
+      sel.filter((id) => doc.screens.some((s) => s.id === id)),
+    );
     change(r.doc);
     setFlowsOpen(true);
   };
@@ -1678,7 +1843,43 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   };
   const linkScreen = linkFrom ? doc.screens.find((s) => s.id === linkFrom) : undefined;
   const presentFlow = presenting ? flowsOf(doc).find((f) => f.id === presenting.flow) : undefined;
+  const pinTarget = hostId ?? (sel.length === 1 && doc.screens.some((s) => s.id === sel[0]) ? sel[0]! : null);
+  // P1-6: a crit deck of the selected screens (canvas order); from a screen's ⋯ menu, the selection when it is in it.
+  const selScreens = critScreensOf(doc, sel);
+  const critDeck = (ids: string[], title?: string) => {
+    if (!onCritDeck || !ids.length) return;
+    setPalette(false);
+    onCritDeck(ids, title);
+  };
+  const critFromMenu = (id: string) => critDeck(sel.includes(id) && selScreens.length > 1 ? selScreens.map((s) => s.id) : [id]);
   const paletteCommands: Command[] = [
+    ...(onCritDeck && selScreens.length
+      ? [
+          {
+            id: "crit-deck",
+            title: critCommandTitle(selScreens.length),
+            group: "Canvas",
+            keywords: "crit review deck feedback comments share present slides",
+            run: () => critDeck(selScreens.map((s) => s.id)),
+          },
+        ]
+      : []),
+    // With nothing selected: one per flow, its screens in flow order.
+    ...(onCritDeck && !sel.length
+      ? flowsOf(doc)
+          .filter((f) => flowScreens(doc, f).length)
+          .map((f) => ({
+            id: `crit-deck-${f.id}`,
+            title: `Make a crit deck from ${f.name}`,
+            group: "Flows",
+            keywords: "crit review deck feedback comments share flow",
+            run: () =>
+              critDeck(
+                flowScreens(doc, f).map((s) => s.id),
+                f.name,
+              ),
+          }))
+      : []),
     ...flowsOf(doc).map((f) => ({
       id: `present-${f.id}`,
       title: `Present flow… ${f.name}`,
@@ -1687,22 +1888,72 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
       disabled: !flowScreens(doc, f).length,
       run: () => present(f.id),
     })),
-    { id: "flow-new", title: sel.length ? `New flow from ${sel.length} selected screen${sel.length === 1 ? "" : "s"}` : "New flow", group: "Flows", run: newFlow },
+    {
+      id: "flow-new",
+      title: sel.length ? `New flow from ${sel.length} selected screen${sel.length === 1 ? "" : "s"}` : "New flow",
+      group: "Flows",
+      run: newFlow,
+    },
     { id: "flows-panel", title: "Show flows", group: "Flows", run: () => setFlowsOpen(true) },
     // #1379: a flow's report.
-    ...flowsOf(doc).map((f) => ({ id: `report-${f.id}`, title: `Flow report… ${f.name}`, group: "Flows", keywords: "report states missing dead end branches off-system audit", run: () => openReport(f.id) })),
+    ...flowsOf(doc).map((f) => ({
+      id: `report-${f.id}`,
+      title: `Flow report… ${f.name}`,
+      group: "Flows",
+      keywords: "report states missing dead end branches off-system audit",
+      run: () => openReport(f.id),
+    })),
     // #1375: the selected screen's states beside it.
     ...(sel.length === 1 && doc.screens.some((s) => s.id === sel[0])
-      ? [{ id: "screen-states", title: doc.screens.find((s) => s.id === sel[0])?.states?.length ? "Hide this screen's states" : "Show this screen's states", group: "Canvas", keywords: "states empty loading error missing", run: () => toggleStates(sel[0]!) }]
+      ? [
+          {
+            id: "screen-states",
+            title: doc.screens.find((s) => s.id === sel[0])?.states?.length ? "Hide this screen's states" : "Show this screen's states",
+            group: "Canvas",
+            keywords: "states empty loading error missing",
+            run: () => toggleStates(sel[0]!),
+          },
+        ]
+      : []),
+    // #234: pin what is open in the selected (or focused) screen as a named frame.
+    ...(pinTarget
+      ? [
+          {
+            id: "pin-state",
+            title: "Pin this state",
+            group: "Canvas",
+            keywords: "pin modal drawer dialog wizard step open state frame",
+            run: () => startPin(pinTarget),
+          },
+        ]
       : []),
     // #1377: put a library component on the canvas.
     ...(library && library.harness
       ? library.list
           .filter((c) => c.shared || c.uses >= 2)
-          .map((c) => ({ id: `component-${c.file}#${c.name}`, title: `Add component to canvas… ${c.name}`, group: "Components", keywords: "component library system variants grid", run: () => addNode(c) }))
+          .map((c) => ({
+            id: `component-${c.file}#${c.name}`,
+            title: `Add component to canvas… ${c.name}`,
+            group: "Components",
+            keywords: "component library system variants grid",
+            run: () => addNode(c),
+          }))
       : []),
+    {
+      id: "blank-draft-new",
+      title: "New blank draft",
+      group: "Canvas",
+      keywords: "empty draft frame drag components library arrange layout make code",
+      run: addBlank,
+    },
     { id: "zoom-fit", title: "Zoom to fit", group: "Canvas", run: () => zoomToFit() },
-    { id: "group-by-kind", title: "Group by kind", group: "Canvas", keywords: "groups sections route areas system scratch arrange tidy", run: () => groupKinds() },
+    {
+      id: "group-by-kind",
+      title: "Group by kind",
+      group: "Canvas",
+      keywords: "groups sections route areas system scratch arrange tidy",
+      run: () => groupKinds(),
+    },
     // The wheel's Open, for the keyboard (#1360): into the selected screen, or up to every session.
     {
       id: "open-screen",
@@ -1737,7 +1988,12 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const omniChips = targetChips({ session: sessionName ?? "Canvas", ...(chipScreen ? { screen: screenTitle(chipScreen) } : {}) });
   // On the Design system page, a selected token or component is the omnibar's target: asking changes it at its definition.
   const systemChips: OmnibarChip[] | null =
-    page === "system" && sysTarget ? [{ level: "session", label: sessionName ?? "Canvas" }, { level: "element", label: targetLabel(sysTarget), detail: targetDetail(sysTarget) }] : null;
+    page === "system" && sysTarget
+      ? [
+          { level: "session", label: sessionName ?? "Canvas" },
+          { level: "element", label: targetLabel(sysTarget), detail: targetDetail(sysTarget) },
+        ]
+      : null;
 
   // T and the held Q (#1359, #1360, ./CanvasVerbs.tsx): the omnibar's verbs on the screen under the pointer, or the session.
   const verbsLayer = useCanvasVerbs({
@@ -1788,6 +2044,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     const s = doc.screens.find((x) => x.id === id);
     if (s) setStates(id, s.states?.length ? null : statesFor(s, dataStates));
   };
+  // #234: pin what is open in a screen's live frame (a modal, a drawer, a wizard step) as a named frame in its state row.
+  const [pinning, setPinning] = useState<PinStateRequest | null>(null);
+  const startPin = (id: string) => {
+    const s = doc.screens.find((x) => x.id === id);
+    if (!s) return;
+    setPalette(false);
+    setPinning({ kind: "pin", screen: s, frame: () => frames.current.get(id)?.contentWindow ?? null, route: routeOf(frameHref.current.get(id)) ?? s.route });
+  };
   /** Open the editor on a screen with a state forced (a state frame, or a cell of the flow report). */
   const openState = (s: Screen, state: string | null) => (state ? onOpen(s, { route: stateRoute(s, state, dataStates) }) : onOpen(s));
   const openReport = (flowId: string) => {
@@ -1815,7 +2079,10 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
   const loadSystemTokens = library?.loadTokens ?? checks?.loadTokens ?? null;
   const checkedScreens = doc.screens.filter((s) => screenChecks.counts[s.id] != null);
   const offTotal = checkedScreens.reduce((n, s) => n + (screenChecks.counts[s.id] ?? 0), 0);
-  const worstScreen = checkedScreens.reduce<Screen | null>((w, s) => ((screenChecks.counts[s.id] ?? 0) > (w ? (screenChecks.counts[w.id] ?? 0) : 0) ? s : w), null);
+  const worstScreen = checkedScreens.reduce<Screen | null>(
+    (w, s) => ((screenChecks.counts[s.id] ?? 0) > (w ? (screenChecks.counts[w.id] ?? 0) : 0) ? s : w),
+    null,
+  );
   // Opening the check: focus the screen with the most off-system values, then open its check once its editor is up.
   const liveCheck = useLiveCheck();
   const [checkWanted, setCheckWanted] = useState<{ from: LiveCheck | null } | null>(null);
@@ -1841,6 +2108,8 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           : {}),
       }
     : null;
+  // The Design tab with nothing selected (#146): every checked screen's findings, by kind; Review is the health's open.
+  const canvasFindings = sumFindings(checkedScreens.map((s) => screenChecks.findings[s.id]));
   // The System tab leads with what the selected (or focused) screen is made of.
   const contextScreen = doc.screens.find((x) => x.id === (hosting?.id ?? (sel.length === 1 ? sel[0] : undefined)));
   const contextRoute = contextScreen ? routes.find((r) => r.path === routePath(contextScreen.route)) : undefined;
@@ -1860,10 +2129,6 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         { id: "edit", label: "Edit component", run: (c) => library.onOpen({ name: c.name, file: c.file }) },
       ]
     : [];
-  /** The sections a drag would drop its screens or notes into: lit up while dragging. */
-  const dropOn = drag && !drag.section ? dropTargets(shown, { screens: drag.ids, scratch: drag.scratch ?? [] }) : [];
-  /** The screens as they are drawn: a drag's offset applied. */
-  const drawn = shown.screens;
 
   // ---- Shared by the title buttons on the canvas and the Screens sidebar (#1365) ----
   const fitTo = (next: WorkspaceDoc) => {
@@ -1943,7 +2208,13 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
     if (!firstRun || firstRun.scan !== "pending") return;
     const cur = docRef.current;
     const examples = examplesFromLinks(cur, routes, pages);
-    const withExamples = examples.length ? addRoutesGrouped(cur, examples.map((e) => e.path), routes) : cur;
+    const withExamples = examples.length
+      ? addRoutesGrouped(
+          cur,
+          examples.map((e) => e.path),
+          routes,
+        )
+      : cur;
     const linked = flowsFromLinks(withExamples, pages);
     if (linked.doc !== cur) {
       change(linked.doc);
@@ -1967,99 +2238,149 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
 
   return (
     // Focused, this is the canvas under the editor, not the canvas home view.
-    <div className="ip-home" data-testid={hostId ? "canvas-under-editor" : "canvas-home"} data-arrive={(arrive && !arriveHeld) || undefined} data-hosted={hostId ? "" : undefined} data-full={fullBox ? "" : undefined}>
+    <div
+      className="ip-home"
+      data-testid={hostId ? "canvas-under-editor" : "canvas-home"}
+      data-arrive={(arrive && !arriveHeld) || undefined}
+      data-hosted={hostId ? "" : undefined}
+      data-full={fullBox ? "" : undefined}
+    >
       {/* Focused, the editor's top bar is over this one: keep its height, none of its contents (no doubled names or ids). */}
       {hostId ? (
         <header className="ip-topbar ip-canvas-bar" aria-hidden="true" />
       ) : (
-      <header className="ip-topbar ip-canvas-bar" role="toolbar" aria-label="Canvas">
-        {/* The logo goes home, to the Inspa launcher (the projects home). */}
-        <InspaHome />
-        <nav className="ip-crumbs" aria-label="Where you are">
-          {project && (
-            <>
-              <span className="ip-crumb ip-crumb--static ip-crumb-project" data-testid="project-name">
-                {project}
-              </span>
-              <span className="ip-crumb-sep" aria-hidden="true">
-                /
-              </span>
-            </>
-          )}
-          {/* #1378: with the Sessions view available, the session name opens it. */}
-          {onSessions ? (
-            <button type="button" className="ip-crumb ip-crumb--current" data-testid="canvas-crumb" aria-haspopup="dialog" title="All sessions and their status" onClick={onSessions}>
-              {sessionName ?? "Canvas"}
-              {sessionName && <span className="ip-crumb-badge" aria-hidden="true">Draft</span>}
-              <Icon name="chevron-down" />
-            </button>
-          ) : (
-            <strong className="ip-crumb ip-crumb--static ip-crumb--current" data-testid="canvas-crumb">{sessionName ?? "Canvas"}</strong>
-          )}
-        </nav>
-        {crumbExtra}
-        {/* The canvas's pages, like Figma's: the screens, or the Design system (the Design system canvas docs page). */}
-        <span className="ip-seg ip-seg--sm ip-canvas-pages" role="group" aria-label="Canvas page" data-testid="canvas-pages">
-          <button type="button" aria-pressed={page === "screens"} data-testid="canvas-page-screens" onClick={() => showPage("screens")}>
-            Screens
-          </button>
-          <button type="button" aria-pressed={page === "system"} data-testid="canvas-page-system" onClick={() => showPage("system")}>
-            Design system
-          </button>
-        </span>
-        <span className="ip-topbar-spacer" />
-        <DepthSwitch />
-        {people}
-        {/* Ink v8: the zoom is "− 55% ▾ +": a step either way, and the menu (steps, fit, 50 / 100 / 200%, the gestures). */}
-        <span className="ip-zoom-control" data-testid="canvas-zoom-control" hidden={page === "system"}>
-        <button type="button" className="ip-hbtn ip-zoom-step" data-testid="canvas-zoom-out" aria-label="Zoom out one step" title="Zoom out (−)" onClick={() => zoomBy(0.8)}>
-          −
-        </button>
-        <ShellMenu label="Canvas zoom" testId="canvas-zoom-menu" triggerClass="ip-zoom-trigger" align="end" value={<span ref={zoomLabel} className="ip-zoom-label" data-testid="canvas-zoom">{zoomText(cam.zoom)}</span>}>
-          <span className="ip-zoom-menu">
-            <button type="button" className="ip-link-btn" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
-              Zoom in <kbd className="ip-kbd">+</kbd>
-            </button>
-            <button type="button" className="ip-link-btn" aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
-              Zoom out <kbd className="ip-kbd">−</kbd>
-            </button>
-            <button type="button" className="ip-link-btn" aria-label="Zoom to fit" onClick={zoomToFit}>
-              Zoom to fit <kbd className="ip-kbd">⇧1</kbd>
-            </button>
-            {[0.5, 1, 2].map((z) => (
-              <button key={z} type="button" className="ip-link-btn" aria-label={`Zoom to ${z * 100}%`} onClick={() => zoomTo(z)}>
-                {z * 100}%{z === 1 ? <kbd className="ip-kbd">0</kbd> : null}
+        <header className="ip-topbar ip-canvas-bar" role="toolbar" aria-label="Canvas">
+          {/* The logo goes home, to the Inspa launcher (the projects home). */}
+          <InspaHome />
+          <nav className="ip-crumbs" aria-label="Where you are">
+            {project && (
+              <>
+                <span className="ip-crumb ip-crumb--static ip-crumb-project" data-testid="project-name">
+                  {project}
+                </span>
+                <span className="ip-crumb-sep" aria-hidden="true">
+                  /
+                </span>
+              </>
+            )}
+            {/* #1378: with the Sessions view available, the session name opens it. */}
+            {onSessions ? (
+              <button
+                type="button"
+                className="ip-crumb ip-crumb--current"
+                data-testid="canvas-crumb"
+                aria-haspopup="dialog"
+                title="All sessions and their status"
+                onClick={onSessions}
+              >
+                {sessionName ?? "Canvas"}
+                {sessionName && (
+                  <span className="ip-crumb-badge" aria-hidden="true">
+                    Draft
+                  </span>
+                )}
+                <Icon name="chevron-down" />
               </button>
-            ))}
-            <span className="ip-zoom-help" data-testid="canvas-zoom-help">
-              Mouse wheel: zoom at the pointer
-              <br />
-              Trackpad: pinch to zoom, two fingers to pan
-              <br />
-              Space + drag, or middle-drag: pan
-              <br />
-              Ctrl / ⌘ + = − 0 zoom the canvas, not the page
-            </span>
+            ) : (
+              <strong className="ip-crumb ip-crumb--static ip-crumb--current" data-testid="canvas-crumb">
+                {sessionName ?? "Canvas"}
+              </strong>
+            )}
+          </nav>
+          {crumbExtra}
+          {/* The canvas's pages, like Figma's: the screens, or the Design system (the Design system canvas docs page). */}
+          <span className="ip-seg ip-seg--sm ip-canvas-pages" role="group" aria-label="Canvas page" data-testid="canvas-pages">
+            <button type="button" aria-pressed={page === "screens"} data-testid="canvas-page-screens" onClick={() => showPage("screens")}>
+              Screens
+            </button>
+            <button type="button" aria-pressed={page === "system"} data-testid="canvas-page-system" onClick={() => showPage("system")}>
+              Design system
+            </button>
           </span>
-        </ShellMenu>
-        <button type="button" className="ip-hbtn ip-zoom-step" data-testid="canvas-zoom-in" aria-label="Zoom in one step" title="Zoom in (+)" onClick={() => zoomBy(1.25)}>
-          +
-        </button>
-        </span>
-        {share}
-        {(
-          <MakeItReal testId="canvas-make-it-real" changeCount={changeCount} disabled={!changeCount} onHandoff={onHandOff}>
-          <button type="button" className="ip-handoff" data-testid="canvas-handoff" disabled={!changeCount || !onHandOff} onClick={onHandOff} title="Review this session's changes and hand them off as one branch and draft PR">
-            Hand off
-            {changeCount ? (
-              <span className="ip-handoff-count" aria-label={`${changeCount} ${changeCount === 1 ? "change" : "changes"}`}>
-                {changeCount}
+          <span className="ip-topbar-spacer" />
+          <DepthSwitch />
+          {people}
+          {/* Ink v8: the zoom is "− 55% ▾ +": a step either way, and the menu (steps, fit, 50 / 100 / 200%, the gestures). */}
+          <span className="ip-zoom-control" data-testid="canvas-zoom-control" hidden={page === "system"}>
+            <button
+              type="button"
+              className="ip-hbtn ip-zoom-step"
+              data-testid="canvas-zoom-out"
+              aria-label="Zoom out one step"
+              title="Zoom out (−)"
+              onClick={() => zoomBy(0.8)}
+            >
+              −
+            </button>
+            <ShellMenu
+              label="Canvas zoom"
+              testId="canvas-zoom-menu"
+              triggerClass="ip-zoom-trigger"
+              align="end"
+              value={
+                <span ref={zoomLabel} className="ip-zoom-label" data-testid="canvas-zoom">
+                  {zoomText(cam.zoom)}
+                </span>
+              }
+            >
+              <span className="ip-zoom-menu">
+                <button type="button" className="ip-link-btn" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+                  Zoom in <kbd className="ip-kbd">+</kbd>
+                </button>
+                <button type="button" className="ip-link-btn" aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
+                  Zoom out <kbd className="ip-kbd">−</kbd>
+                </button>
+                <button type="button" className="ip-link-btn" aria-label="Zoom to fit" onClick={zoomToFit}>
+                  Zoom to fit <kbd className="ip-kbd">⇧1</kbd>
+                </button>
+                {[0.5, 1, 2].map((z) => (
+                  <button key={z} type="button" className="ip-link-btn" aria-label={`Zoom to ${z * 100}%`} onClick={() => zoomTo(z)}>
+                    {z * 100}%{z === 1 ? <kbd className="ip-kbd">0</kbd> : null}
+                  </button>
+                ))}
+                <span className="ip-zoom-help" data-testid="canvas-zoom-help">
+                  Mouse wheel: zoom at the pointer
+                  <br />
+                  Trackpad: pinch to zoom, two fingers to pan
+                  <br />
+                  Space + drag, or middle-drag: pan
+                  <br />
+                  Ctrl / ⌘ + = − 0 zoom the canvas, not the page
+                </span>
               </span>
-            ) : null}
-          </button>
-          </MakeItReal>
-        )}
-      </header>
+            </ShellMenu>
+            <button
+              type="button"
+              className="ip-hbtn ip-zoom-step"
+              data-testid="canvas-zoom-in"
+              aria-label="Zoom in one step"
+              title="Zoom in (+)"
+              onClick={() => zoomBy(1.25)}
+            >
+              +
+            </button>
+          </span>
+          {share}
+          {
+            <MakeItReal testId="canvas-make-it-real" changeCount={changeCount} disabled={!changeCount} onHandoff={onHandOff}>
+              <button
+                type="button"
+                className="ip-handoff"
+                data-testid="canvas-handoff"
+                disabled={!changeCount || !onHandOff}
+                onClick={onHandOff}
+                title="Review this session's changes and hand them off as one branch and draft PR"
+              >
+                Hand off
+                {changeCount ? (
+                  <span className="ip-handoff-count" aria-label={`${changeCount} ${changeCount === 1 ? "change" : "changes"}`}>
+                    {changeCount}
+                  </span>
+                ) : null}
+              </button>
+            </MakeItReal>
+          }
+        </header>
       )}
       {warning && (
         <div className="ip-canvas-warning" role="alert">
@@ -2067,7 +2388,14 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         </div>
       )}
       {firstRun && <FirstRunBar info={firstRun} onUndo={undoFirstRun} onDismiss={() => onFirstRun?.(null)} />}
-      {scanning && <LinkScan appUrl={appUrl} paths={scanPaths} follow={(pages) => examplesFromLinks(docRef.current, routes, pages).map((e) => e.path)} onDone={onScanned} />}
+      {scanning && (
+        <LinkScan
+          appUrl={appUrl}
+          paths={scanPaths}
+          follow={(pages) => examplesFromLinks(docRef.current, routes, pages).map((e) => e.path)}
+          onDone={onScanned}
+        />
+      )}
       {linkFrom && (
         <div className="ip-canvas-linking" role="status" data-testid="canvas-linking">
           Click the screen that comes after <strong>{linkScreen ? screenTitle(linkScreen) : "this one"}</strong>. Esc cancels.
@@ -2077,409 +2405,514 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
         </div>
       )}
       <div className="ip-home-main" data-page={page}>
-      {/* The session's outline (ui-revamp §10.6, #1365): its screens under their sections, then its flows. */}
-      <CanvasOutline
-        inactive={!!hostId}
-        doc={doc}
-        scratch={(doc.scratch ?? []).map((x) => ({ id: x.id, kind: x.kind, label: scratchLabel(x) }))}
-        onFocusScratch={(id) => {
-          const x = (doc.scratch ?? []).find((i) => i.id === id);
-          if (x) onCamera(fitCamera([], size.w, size.h, 120, [{ x: x.x, y: x.y, w: x.w, h: x.h }]));
-        }}
-        onFocusComponent={(id) => {
-          const c = componentsOf(doc).find((n) => n.id === id);
-          if (c && size.w > 0 && size.h > 0) onCamera(fitCamera([], size.w, size.h, 120, [componentBox(c)]));
-        }}
-        {...(loadSystemComponents || loadSystemTokens
-          ? {
-              system: (
-                <SystemView
-                  loadComponents={loadSystemComponents}
-                  loadTokens={loadSystemTokens}
-                  appUrl={appUrl ?? null}
-                  thumbnails={!!library?.harness}
-                  health={systemHealth}
-                  {...(library ? { onOpenComponent: (c: CatalogComponent) => library.onOpen({ name: c.name, file: c.file }) } : {})}
-                  componentActions={systemActions}
-                  dragComponents={!!library}
-                  {...(loadTokenRefs ? { loadRefs: loadTokenRefs } : {})}
-                  loadAudit={system?.loadAudit ?? null}
-                  fixSystem={system?.fix}
-                  context={systemContext}
-                  {...(shotUrl ? { shotUrl } : {})}
-                />
-              ),
-            }
-          : {})}
-        selected={sel}
-        selectedSection={selSection}
-        {...(options ? { options } : {})}
-        changed={changed}
-        {...(changedRoutes
-          ? {
-              filter: (
-                // #1378: the session filter. It dims the screens the session didn't change; nothing is hidden.
-                <label className="ip-outline-filter" data-testid="canvas-only-changed">
-                  <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
-                  <span>Only screens this session changed</span>
-                </label>
-              ),
-              dimmed: (id: string) => {
-                const s = doc.screens.find((x) => x.id === id);
-                return !!s && dimmed(s);
-              },
-            }
-          : {})}
-        missing={missing}
-        needsExample={needsExample}
-        routeOptions={routeOptions}
-        addRoute={addRoute}
-        onAddRoute={setAddRoute}
-        addViewport={addViewport}
-        onAddViewport={setAddViewport}
-        onAddScreen={addOne}
-        onAddAll={addAll}
-        canAddAll={canAddAll}
-        {...(canNewScreen && onAsk ? { onNewScreen: askSession } : {})}
-        onAddSection={addSection}
-        onAddMissing={addMissing}
-        onAddExample={addExample}
-        onSelect={showScreen}
-        onSelectSection={showSection}
-        onOpen={onOpen}
-        onRename={(id, label) => change(renameScreen(doc, id, label))}
-        onSettings={(id) => {
-          setSelected(id);
-          setSettingsFor(id);
-        }}
-        onLink={(id) => {
-          setSelected(id);
-          setLinkFrom(id);
-        }}
-        onDuplicate={duplicate}
-        onDelete={deleteScreen}
-        onRenameSection={(id, name) => change(renameSection(doc, id, name))}
-        onUngroup={ungroup}
-        onDeleteSection={deleteSection}
-        onMoveToSection={(ids, sec) => change(putInSection(doc, ids, sec))}
-        view={outlineView}
-        onView={setOutlineView}
-        flows={
-          <CanvasFlows
-            doc={doc}
-            selectedCount={sel.length}
-            onNewFlow={newFlow}
-            onRename={(id, name) => change(renameFlow(doc, id, name))}
-            onPresent={present}
-            onReport={openReport}
-            onDelete={(id) => change(removeFlow(doc, id))}
-            onAdd={(id, screenId) => change(addToFlow(doc, id, screenId))}
-            onRemove={(id, screenId) => change(removeFromFlow(doc, id, screenId))}
-            onMove={(id, screenId, dir) => change(moveInFlow(doc, id, screenId, dir))}
-          />
-        }
-      />
-      <div
-        ref={host}
-        className="ip-canvas-space"
-        data-testid="canvas-space"
-        data-focusing={focusing ? "" : undefined}
-        tabIndex={0}
-        aria-label="Canvas. Drag to pan, Ctrl or Command + scroll to zoom, Shift + drag to select screens."
-        data-sketching={sketch.tool ?? undefined}
-        data-section-tool={sectionTool || undefined}
-        onPointerDownCapture={sketch.onPointerDownCapture}
-        onPointerDown={onBackgroundDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onWheel={onWheel}
-        // The canvas never scrolls (the camera moves it): a focused frame, or an element the app scrolls into view,
-        // must not shift the whole layer and leave empty canvas under the app (the prototype's rule).
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          if (el.scrollTop || el.scrollLeft) {
-            el.scrollTop = 0;
-            el.scrollLeft = 0;
-          }
-        }}
-        onKeyDown={onKeyDown}
-        // #1377: a component dragged from + Component lands where it is dropped.
-        onDragOver={(e) => {
-          if (library && isComponentDrag(e)) e.preventDefault();
-        }}
-        onDrop={(e) => {
-          const c = library ? readComponentDrag(e.dataTransfer) : null;
-          const entry = c && library?.list.find((x) => x.name === c.name && x.file === c.file);
-          if (!entry) return;
-          e.preventDefault();
-          addNode(entry, toCanvas(e.clientX, e.clientY));
-        }}
-      >
-        {!doc.screens.length && <p className="ip-canvas-empty">No screens yet. Add one with + Screen.</p>}
-        {wantLive.length > 0 && <CanvasLoadingCard shown={booting} loaded={bootLoaded} total={wantLive.length} />}
-        {/* Load perf: the canvas shows the app (kept screenshots) while frames still load under them: said in a corner. */}
-        {!booting && warming && !hostId && wantLive.length > 0 && bootLoaded < wantLive.length && <CanvasLoading loaded={bootLoaded} total={wantLive.length} quiet />}
-        {/* Focus for the selected screen, outside the zoomed layer: one readable size at any zoom (a title shrinks
-            with the canvas below 25%), just above the screen's top-right corner so it never covers the app. Hidden
-            while the camera moves (the layer then moves on its own), back in place when it settles. */}
-        {(() => {
-          const s = !hostId && sel.length === 1 ? drawn.find((x) => x.id === selected) : undefined;
-          if (!s) return null;
-          const right = cam.x + (s.x + s.w) * cam.zoom;
-          const top = cam.y + (s.y - TITLE_BAR) * cam.zoom;
-          return (
-            <button
-              type="button"
-              className="ip-focus-float"
-              data-testid="canvas-focus-float"
-              aria-label={`Focus ${screenTitle(s)}`}
-              title="Focus (double-click, or Enter)"
-              style={{ left: Math.round(right), top: Math.round(top) }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onOpen(s)}
-            >
-              <Icon name="open" />
-              Focus
-            </button>
-          );
-        })()}
-        <div ref={layer} className="ip-canvas-layer" data-testid="canvas-layer" data-focusing={focusing ? "" : undefined} style={{ transform: `translate(${Math.round(cam.x)}px, ${Math.round(cam.y)}px) scale(${cam.zoom})` }}>
-          {/* Sections (the Canvas grouping docs page): named boxes that hold screens, nodes and Scratch items. */}
-          <CanvasSections
-            doc={shown}
-            zoom={cam.zoom}
-            chrome={chrome}
-            selected={selSection}
-            renaming={renamingSection}
-            dropOn={dropOn}
-            onLabelDown={onSectionDown}
-            onStartRename={setRenamingSection}
-            onRename={(id, name) => change(renameSection(doc, id, name))}
-            onFit={(id) => change(fitSection(doc, id))}
-            onUngroup={ungroup}
-            onDelete={deleteSection}
-            onResizing={(id, box) => {
-              setSel([]);
-              setSelSection(id);
-              setResizing(box ? { id, box } : null);
-            }}
-            onResize={(id, box) => {
-              setResizing(null);
-              change(resizeSection(doc, id, box));
-            }}
-          />
-          <CanvasSectionDraft />
-          {/* The flow arrows and the screens (#145: ./CanvasScreens.tsx); their gestures, camera and drops stay here. */}
-          <CanvasScreens
-            doc={doc}
-            drag={drag}
-            zoom={cam.zoom}
-            chrome={chrome}
-            appUrl={appUrl}
-            mainUrl={mainUrl}
-            mainNote={mainNote}
-            onNeedMain={onNeedMain}
-            hostId={hostId}
-            hosting={hosting}
-            focusing={focusing}
-            started={started}
-            loadedFrames={loadedFrames}
-            settled={settled}
-            reloadKey={reloadKey}
-            shotUrl={shotUrl}
-            dataStates={dataStates}
-            appTheme={appTheme}
-            fullBox={fullBox}
-            sel={sel}
-            dimmed={dimmed}
-            working={working}
-            renaming={renaming}
-            linkFrom={linkFrom}
-            settingsFor={settingsFor}
-            screenChecks={screenChecks}
-            changed={changed}
-            beforeShots={beforeShots}
-            options={options}
-            screenExtra={screenExtra}
-            space={space}
-            hostBody={hostBody}
-            frameRef={frameRef}
-            frameSrcFor={frameSrcFor}
-            forgetFrameSrc={(key) => frameSrc.current.delete(key)}
-            frameLoaded={frameLoaded}
-            markShot={markShot}
-            finishLink={finishLink}
-            pickScreen={pickScreen}
-            setSelected={setSelected}
-            onTitleDown={onTitleDown}
-            onOpen={onOpen}
-            onRename={(id, name) => change(renameScreen(doc, id, name))}
-            setRenaming={setRenaming}
-            setLinkFrom={setLinkFrom}
-            setStates={setStates}
-            toggleSettings={toggleSettings}
-            deleteScreen={deleteScreen}
-            setFocusing={setFocusing}
-            openEditor={openEditor}
-            focusAt={focusAt}
-          />
-          {/* Ink v8 (B9): a screen's options, as frames above it. */}
-          {optionFrames && drawn.map((s0) => (optionFrames[s0.id]?.length ? <CanvasOptions key={`opts-${s0.id}`} screen={s0} route={screenRoute(s0, dataStates)} options={optionFrames[s0.id]!} live chrome={chrome} focused={s0.id === hostId} onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))} {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})} /> : null))}
-          {/* #1375: each screen's states, in a row beside it. */}
-          <CanvasStates screens={drawn} appUrl={appUrl} mainUrl={mainUrl} dataStates={dataStates} cam={cam} size={size} chrome={chrome} reloadKey={reloadKey} shotUrl={shotUrl} ready={(id) => !booting || isLoaded(id)} onOpen={openState} onSetStates={(x, states) => setStates(x.id, states)} onSelect={() => { setSel([]); setSelSection(null); }} />
-          {/* #1369: hold \ over a changed screen for its before shot. */}
-          {beforeShots && <CanvasPeek screens={drawn} changed={changed} before={beforeShots} selected={selected} chrome={chrome} />}
-          {/* #1377: component nodes, and the outlines of the selected one's instances on the live screens. */}
-          {library && (
-            <CanvasComponentNodes
-              nodes={componentsOf(doc)}
-              sections={sectionsOf(doc)}
-              sectionDrag={drag?.section ? { section: drag.section, dx: drag.dx, dy: drag.dy } : null}
-              screens={drawn}
-              frames={() => frames.current}
-              library={library}
-              appUrl={appUrl}
-              cam={cam}
-              chrome={chrome}
-              reloadKey={reloadKey}
-              focus={nodeFocus}
-              onSelect={() => {
-                setSel([]);
-                setSelSection(null);
-              }}
-              onMove={(id, dx, dy) => change(moveComponent(doc, id, dx, dy))}
-              onRemove={(id) => change(removeComponent(doc, id))}
-              onRows={(id, rows, s) => change(setComponentRows(doc, id, rows, s))}
-              onResize={(id, s) => {
-                const next = resizeComponent(docRef.current, id, s);
-                if (next !== docRef.current) onChange(next);
-              }}
+        {/* The session's outline (ui-revamp §10.6, #1365): its screens under their sections, then its flows. */}
+        <CanvasOutline
+          inactive={!!hostId}
+          doc={doc}
+          scratch={(doc.scratch ?? []).map((x) => ({ id: x.id, kind: x.kind, label: scratchLabel(x) }))}
+          onFocusScratch={(id) => {
+            const x = (doc.scratch ?? []).find((i) => i.id === id);
+            if (x) onCamera(fitCamera([], size.w, size.h, 120, [{ x: x.x, y: x.y, w: x.w, h: x.h }]));
+          }}
+          onFocusComponent={(id) => {
+            const c = componentsOf(doc).find((n) => n.id === id);
+            if (c && size.w > 0 && size.h > 0) onCamera(fitCamera([], size.w, size.h, 120, [componentBox(c)]));
+          }}
+          {...(loadSystemComponents || loadSystemTokens
+            ? {
+                system: (
+                  <SystemView
+                    loadComponents={loadSystemComponents}
+                    loadTokens={loadSystemTokens}
+                    appUrl={appUrl ?? null}
+                    thumbnails={!!library?.harness}
+                    health={systemHealth}
+                    {...(library ? { onOpenComponent: (c: CatalogComponent) => library.onOpen({ name: c.name, file: c.file }) } : {})}
+                    componentActions={systemActions}
+                    dragComponents={!!library}
+                    {...(loadTokenRefs ? { loadRefs: loadTokenRefs } : {})}
+                    loadAudit={system?.loadAudit ?? null}
+                    fixSystem={system?.fix}
+                    context={systemContext}
+                    {...(shotUrl ? { shotUrl } : {})}
+                  />
+                ),
+              }
+            : {})}
+          selected={sel}
+          selectedSection={selSection}
+          {...(options ? { options } : {})}
+          changed={changed}
+          {...(changedRoutes
+            ? {
+                filter: (
+                  // #1378: the session filter. It dims the screens the session didn't change; nothing is hidden.
+                  <label className="ip-outline-filter" data-testid="canvas-only-changed">
+                    <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
+                    <span>Only screens this session changed</span>
+                  </label>
+                ),
+                dimmed: (id: string) => {
+                  const s = doc.screens.find((x) => x.id === id);
+                  return !!s && dimmed(s);
+                },
+              }
+            : {})}
+          missing={missing}
+          needsExample={needsExample}
+          routeOptions={routeOptions}
+          addRoute={addRoute}
+          onAddRoute={setAddRoute}
+          addViewport={addViewport}
+          onAddViewport={setAddViewport}
+          onAddScreen={addOne}
+          onAddAll={addAll}
+          canAddAll={canAddAll}
+          {...(canNewScreen && onAsk ? { onNewScreen: askSession } : {})}
+          onAddSection={addSection}
+          onAddMissing={addMissing}
+          onAddExample={addExample}
+          onSelect={showScreen}
+          onSelectSection={showSection}
+          onOpen={onOpen}
+          onRename={(id, label) => change(renameScreen(doc, id, label))}
+          onSettings={(id) => {
+            setSelected(id);
+            setSettingsFor(id);
+          }}
+          onLink={(id) => {
+            setSelected(id);
+            setLinkFrom(id);
+          }}
+          onDuplicate={duplicate}
+          onDelete={deleteScreen}
+          onRenameSection={(id, name) => change(renameSection(doc, id, name))}
+          onUngroup={ungroup}
+          onDeleteSection={deleteSection}
+          onMoveToSection={(ids, sec) => change(putInSection(doc, ids, sec))}
+          view={outlineView}
+          onView={setOutlineView}
+          flows={
+            <CanvasFlows
+              doc={doc}
+              selectedCount={sel.length}
+              onNewFlow={newFlow}
+              onRename={(id, name) => change(renameFlow(doc, id, name))}
+              onPresent={present}
+              onReport={openReport}
+              onDelete={(id) => change(removeFlow(doc, id))}
+              onAdd={(id, screenId) => change(addToFlow(doc, id, screenId))}
+              onRemove={(id, screenId) => change(removeFromFlow(doc, id, screenId))}
+              onMove={(id, screenId, dir) => change(moveInFlow(doc, id, screenId, dir))}
             />
+          }
+        />
+        <div
+          ref={host}
+          className="ip-canvas-space"
+          data-testid="canvas-space"
+          data-focusing={focusing ? "" : undefined}
+          tabIndex={0}
+          aria-label="Canvas. Drag to pan, Ctrl or Command + scroll to zoom, Shift + drag to select screens."
+          data-sketching={sketch.tool ?? undefined}
+          data-section-tool={sectionTool || undefined}
+          onPointerDownCapture={sketch.onPointerDownCapture}
+          onPointerDown={onBackgroundDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onWheel={onWheel}
+          // The canvas never scrolls (the camera moves it): a focused frame, or an element the app scrolls into view,
+          // must not shift the whole layer and leave empty canvas under the app (the prototype's rule).
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (el.scrollTop || el.scrollLeft) {
+              el.scrollTop = 0;
+              el.scrollLeft = 0;
+            }
+          }}
+          onKeyDown={onKeyDown}
+          // #1377: a component dragged from + Component lands where it is dropped.
+          onDragOver={(e) => {
+            if (library && isComponentDrag(e)) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const c = library ? readComponentDrag(e.dataTransfer) : null;
+            const entry = c && library?.list.find((x) => x.name === c.name && x.file === c.file);
+            if (!entry) return;
+            e.preventDefault();
+            addNode(entry, toCanvas(e.clientX, e.clientY));
+          }}
+        >
+          {!doc.screens.length && <p className="ip-canvas-empty">No screens yet. Add one with + Screen.</p>}
+          {wantLive.length > 0 && <CanvasLoadingCard shown={booting} loaded={bootLoaded} total={wantLive.length} />}
+          {/* Load perf: the canvas shows the app (kept screenshots) while frames still load under them: said in a corner. */}
+          {!booting && warming && !hostId && wantLive.length > 0 && bootLoaded < wantLive.length && (
+            <CanvasLoading loaded={bootLoaded} total={wantLive.length} quiet />
           )}
-          {/* Ink v8: Scratch notes and drafts, never in the repo. */}
-          <CanvasScratch
-            items={shown.scratch ?? []}
-            zoom={cam.zoom}
-            onChange={(items) => change(withScratch(doc, items))}
-            onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
-            onDragEnd={() => setDrag(null)}
-            onDrop={(id, dx, dy) => {
-              setDrag(null);
-              change(moveItems(doc, { scratch: [id] }, dx, dy));
+          {/* Focus for the selected screen, outside the zoomed layer: one readable size at any zoom (a title shrinks
+            with the canvas below 25%), just above the screen's top-right corner so it never covers the app. Hidden
+            while the camera moves (the layer then moves on its own), back in place when it settles.
+            From here to the end of the layer, the layout is drawn as a move shows it (#15: only this re-renders mid-drag). */}
+          <CanvasDragged doc={doc} resizing={resizing}>
+            {({ shown, drag, dropOn }) => {
+              /** The screens as they are drawn: a drag's offset applied. */
+              const drawn = shown.screens;
+              return (
+                <>
+                  {(() => {
+                    const s = !hostId && sel.length === 1 ? drawn.find((x) => x.id === selected) : undefined;
+                    if (!s) return null;
+                    const right = cam.x + (s.x + s.w) * cam.zoom;
+                    const top = cam.y + (s.y - TITLE_BAR) * cam.zoom;
+                    return (
+                      <button
+                        type="button"
+                        className="ip-focus-float"
+                        data-testid="canvas-focus-float"
+                        aria-label={`Focus ${screenTitle(s)}`}
+                        title="Focus (double-click, or Enter)"
+                        style={{ left: Math.round(right), top: Math.round(top) }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => onOpen(s)}
+                      >
+                        <Icon name="open" />
+                        Focus
+                      </button>
+                    );
+                  })()}
+                  <div
+                    ref={layer}
+                    className="ip-canvas-layer"
+                    data-testid="canvas-layer"
+                    data-focusing={focusing ? "" : undefined}
+                    style={{ transform: `translate(${Math.round(cam.x)}px, ${Math.round(cam.y)}px) scale(${cam.zoom})` }}
+                  >
+                    {/* Sections (the Canvas grouping docs page): named boxes that hold screens, nodes and Scratch items. */}
+                    <CanvasSections
+                      doc={shown}
+                      zoom={cam.zoom}
+                      chrome={chrome}
+                      selected={selSection}
+                      renaming={renamingSection}
+                      dropOn={dropOn}
+                      onLabelDown={onSectionDown}
+                      onStartRename={setRenamingSection}
+                      onRename={(id, name) => change(renameSection(doc, id, name))}
+                      onFit={(id) => change(fitSection(doc, id))}
+                      onUngroup={ungroup}
+                      onDelete={deleteSection}
+                      onResizing={(id, box) => {
+                        setSel([]);
+                        setSelSection(id);
+                        setResizing(box ? { id, box } : null);
+                      }}
+                      onResize={(id, box) => {
+                        setResizing(null);
+                        change(resizeSection(doc, id, box));
+                      }}
+                    />
+                    <CanvasSectionDraft />
+                    {/* The flow arrows and the screens (#145: ./CanvasScreens.tsx); their gestures, camera and drops stay here. */}
+                    <CanvasScreens
+                      doc={doc}
+                      drag={drag}
+                      zoom={cam.zoom}
+                      chrome={chrome}
+                      appUrl={appUrl}
+                      mainUrl={mainUrl}
+                      mainNote={mainNote}
+                      onNeedMain={onNeedMain}
+                      hostId={hostId}
+                      hosting={hosting}
+                      focusing={focusing}
+                      started={started}
+                      loadedFrames={loadedFrames}
+                      settled={settled}
+                      reloadKey={reloadKey}
+                      shotUrl={shotUrl}
+                      dataStates={dataStates}
+                      appTheme={appTheme}
+                      fullBox={fullBox}
+                      sel={sel}
+                      dimmed={dimmed}
+                      working={working}
+                      renaming={renaming}
+                      linkFrom={linkFrom}
+                      settingsFor={settingsFor}
+                      screenChecks={screenChecks}
+                      changed={changed}
+                      beforeShots={beforeShots}
+                      options={options}
+                      screenExtra={screenExtra}
+                      space={space}
+                      hostBody={hostBody}
+                      frameRef={frameRef}
+                      frameSrcFor={frameSrcFor}
+                      forgetFrameSrc={(key) => frameSrc.current.delete(key)}
+                      frameLoaded={frameLoaded}
+                      markShot={markShot}
+                      finishLink={finishLink}
+                      pickScreen={pickScreen}
+                      setSelected={setSelected}
+                      onTitleDown={onTitleDown}
+                      onOpen={onOpen}
+                      onRename={(id, name) => change(renameScreen(doc, id, name))}
+                      setRenaming={setRenaming}
+                      setLinkFrom={setLinkFrom}
+                      setStates={setStates}
+                      onPinState={startPin}
+                      {...(onCritDeck ? { onCritDeck: critFromMenu } : {})}
+                      toggleSettings={toggleSettings}
+                      deleteScreen={deleteScreen}
+                      setFocusing={setFocusing}
+                      openEditor={openEditor}
+                      focusAt={focusAt}
+                    />
+                    {/* Ink v8 (B9): a screen's options, as frames above it. */}
+                    {optionFrames &&
+                      drawn.map((s0) =>
+                        optionFrames[s0.id]?.length ? (
+                          <CanvasOptions
+                            key={`opts-${s0.id}`}
+                            screen={s0}
+                            route={screenRoute(s0, dataStates)}
+                            options={optionFrames[s0.id]!}
+                            live
+                            chrome={chrome}
+                            focused={s0.id === hostId}
+                            phone={optionsView === "phone" && s0.id === hostId}
+                            onPick={(x, letter) => (x.id === hostId && onPickOption ? onPickOption(x, letter) : onOpen(x, { pick: letter }))}
+                            {...(onDiscardOptions ? { onDiscard: onDiscardOptions } : {})}
+                          />
+                        ) : null,
+                      )}
+                    {/* #1375: each screen's states, in a row beside it. */}
+                    <CanvasStates
+                      screens={drawn}
+                      appUrl={appUrl}
+                      mainUrl={mainUrl}
+                      dataStates={dataStates}
+                      cam={cam}
+                      size={size}
+                      chrome={chrome}
+                      reloadKey={reloadKey}
+                      shotUrl={shotUrl}
+                      ready={(id) => !booting || isLoaded(id)}
+                      onOpen={openState}
+                      onSetStates={(x, states) => setStates(x.id, states)}
+                      onSelect={() => {
+                        setSel([]);
+                        setSelSection(null);
+                      }}
+                    />
+                    {/* #234: each screen's pinned states, after its states in the row. */}
+                    <CanvasPinned
+                      screens={drawn}
+                      appUrl={appUrl}
+                      mainUrl={mainUrl}
+                      cam={cam}
+                      size={size}
+                      chrome={chrome}
+                      reloadKey={reloadKey}
+                      shotUrl={shotUrl}
+                      ready={(id) => !booting || isLoaded(id)}
+                      onOpen={(x, pin) => onOpen(x, { route: pin.route })}
+                      onRename={(x, pin) => setPinning({ kind: "rename", screen: x, pinId: pin.id, name: pin.name })}
+                      onRemove={(x, pin) => change(removePinnedState(doc, x.id, pin.id))}
+                      onSelect={() => {
+                        setSel([]);
+                        setSelSection(null);
+                      }}
+                    />
+                    {/* #1369: hold \ over a changed screen for its before shot. */}
+                    {beforeShots && <CanvasPeek screens={drawn} changed={changed} before={beforeShots} selected={selected} chrome={chrome} />}
+                    {/* #1377: component nodes, and the outlines of the selected one's instances on the live screens. */}
+                    {library && (
+                      <CanvasComponentNodes
+                        nodes={componentsOf(doc)}
+                        sections={sectionsOf(doc)}
+                        sectionDrag={drag?.section ? { section: drag.section, dx: drag.dx, dy: drag.dy } : null}
+                        screens={drawn}
+                        frames={() => frames.current}
+                        library={library}
+                        appUrl={appUrl}
+                        cam={cam}
+                        chrome={chrome}
+                        reloadKey={reloadKey}
+                        focus={nodeFocus}
+                        onSelect={() => {
+                          setSel([]);
+                          setSelSection(null);
+                        }}
+                        onMove={(id, dx, dy) => change(moveComponent(doc, id, dx, dy))}
+                        onRemove={(id) => change(removeComponent(doc, id))}
+                        onRows={(id, rows, s) => change(setComponentRows(doc, id, rows, s))}
+                        onResize={(id, s) => {
+                          const next = resizeComponent(docRef.current, id, s);
+                          if (next !== docRef.current) onChange(next);
+                        }}
+                      />
+                    )}
+                    {/* Ink v8: Scratch notes and drafts, never in the repo. */}
+                    <CanvasScratch
+                      items={shown.scratch ?? []}
+                      zoom={cam.zoom}
+                      onChange={(items) => change(withScratch(doc, items))}
+                      onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
+                      onDragEnd={() => setDrag(null)}
+                      onDrop={(id, dx, dy) => {
+                        setDrag(null);
+                        change(moveItems(doc, { scratch: [id] }, dx, dy));
+                      }}
+                      {...(onBuild && canNewScreen
+                        ? {
+                            onBuild: (d: ScratchItem) => {
+                              // Ink v8: a ghost of the draft lifts and drops away as it goes to the agent to become code.
+                              void ghost(document.querySelector(`[data-scratch="${d.id}"]`));
+                              onBuild(draftPrompt(d), d.name?.trim() || undefined);
+                              change(withScratch(doc, removeItem(doc.scratch ?? [], d.id)));
+                            },
+                          }
+                        : {})}
+                    />
+                    {/* #236: blank drafts, library components arranged freely, then Make code. Inside the zoomed layer, but drawn
+                      from `doc`: a canvas move never carries them, so they don't need `shown`/`drag`/`dropOn`. */}
+                    <CanvasBlankDrafts
+                      drafts={blankDraftsOf(doc)}
+                      zoom={cam.zoom}
+                      appUrl={appUrl}
+                      resolve={(c) => {
+                        const e = library?.harness ? library.list.find((x) => x.name === c.name && x.file === c.file) : undefined;
+                        return e ? { component: e.name, import: e.file, props: initialProps(e) } : null;
+                      }}
+                      onChange={(drafts) => change(withBlankDrafts(doc, drafts))}
+                      codegen={draftCodegen ?? fakeCodegen}
+                    />
+                    {/* Component proposals: a sheet of each one's variants, in Scratch (never in the repo until Promote). */}
+                    {proposals && (
+                      <CanvasProposals
+                        items={shown.scratch ?? []}
+                        proposals={proposals}
+                        appUrl={appUrl ?? null}
+                        zoom={cam.zoom}
+                        selected={selProposal}
+                        reloadKey={reloadKey}
+                        onSelect={(name) => {
+                          setSel([]);
+                          setSelSection(null);
+                          setSelProposal(name);
+                        }}
+                        onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
+                        onDragEnd={() => setDrag(null)}
+                        onDrop={(id, dx, dy) => {
+                          setDrag(null);
+                          change(moveItems(doc, { scratch: [id] }, dx, dy));
+                        }}
+                      />
+                    )}
+                    {sketch.layer(shown.scratch ?? [])}
+                    <CanvasMarquee zoom={cam.zoom} />
+                  </div>
+                </>
+              );
             }}
-            {...(onBuild && canNewScreen
+          </CanvasDragged>
+          {sketch.bar}
+        </div>
+        {systemSeen && !hostId && (
+          <SystemCanvas
+            appUrl={appUrl}
+            library={library}
+            api={system ?? {}}
+            routes={routes}
+            reloadKey={reloadKey}
+            selected={sysTarget}
+            onSelect={setSysTarget}
+            {...(system?.onAsk ? { onAsk: askSystem } : {})}
+            run={sysRun}
+            appTheme={appTheme}
+            hidden={page !== "system"}
+            {...(shotUrl ? { shotUrl } : {})}
+            routeShot={(route) => {
+              // The picture the Screens page keeps of this route (same size, theme and version: a cache hit once taken).
+              const s = doc.screens.find((x) => routePath(x.route) === routePath(route) || x.route === route);
+              if (!s || !shotUrl || !appUrl || s.branch === "main") return null;
+              return shotUrl({
+                route: screenRoute(s, dataStates),
+                w: s.w,
+                h: s.h,
+                theme: shotTheme(s.theme, appTheme),
+                branch: null,
+                v: `${SHOT_BOOT}-${reloadKey}`,
+              });
+            }}
+            onShowRoute={(route) => {
+              const s = doc.screens.find((x) => routePath(x.route) === routePath(route) || x.route === route);
+              showPage("screens");
+              if (s) {
+                setSelected(s.id);
+                if (size.w > 0 && size.h > 0) onCamera(fitCamera([s], size.w, size.h));
+              }
+            }}
+          />
+        )}
+        {/* Focused, the editor's right panel is the one shown (and the only one with its ids). */}
+        {!hostId && (
+          <CanvasPanel
+            doc={doc}
+            screen={sel.length === 1 ? (doc.screens.find((x) => x.id === sel[0]) ?? null) : null}
+            sessionName={sessionName}
+            steps={steps}
+            changedRoutes={changedRoutes}
+            themes={themes}
+            dataStates={dataStates?.values ?? []}
+            loadNotes={loadNotes}
+            onSettings={applySettings}
+            onFocus={(s) => onOpen(s)}
+            onSelect={(id) => {
+              setSelected(id);
+              const s = doc.screens.find((x) => x.id === id);
+              if (s && size.w > 0 && size.h > 0) flyTo(fitCamera([s], size.w, size.h), 420);
+            }}
+            onHandOff={onHandOff}
+            {...(onChangeAct ? { onAct: onChangeAct } : {})}
+            cur={changeCount}
+            {...(projectApi && !sel.length && !selSection
               ? {
-                  onBuild: (d: ScratchItem) => {
-                    // Ink v8: a ghost of the draft lifts and drops away as it goes to the agent to become code.
-                    void ghost(document.querySelector(`[data-scratch="${d.id}"]`));
-                    onBuild(draftPrompt(d), d.name?.trim() || undefined);
-                    change(withScratch(doc, removeItem(doc.scratch ?? [], d.id)));
-                  },
+                  empty: (
+                    <DesignEmptyProject
+                      api={projectApi}
+                      check={canvasFindings}
+                      allClear={canvasAllClear(checkedScreens.length)}
+                      {...(systemHealth?.onOpen ? { onReview: systemHealth.onOpen } : {})}
+                    />
+                  ),
                 }
               : {})}
+            selectedView={(() => {
+              const p = selProposal && proposalActions ? proposals?.find((x) => x.name === selProposal) : undefined;
+              if (!p || !proposalActions) return undefined;
+              // The selection follows a rename, and ends with a Promote or Discard.
+              const actions: ProposalActions = {
+                ...proposalActions,
+                rename: async (n, to) => {
+                  await proposalActions.rename(n, to);
+                  setSelProposal(to);
+                },
+                discard: async (n) => {
+                  await proposalActions.discard(n);
+                  setSelProposal(null);
+                },
+                promote: async (n, also) => {
+                  await proposalActions.promote(n, also);
+                  setSelProposal(null);
+                },
+              };
+              return <ProposalPanel proposal={p} actions={actions} onClose={() => setSelProposal(null)} />;
+            })()}
           />
-          {/* Component proposals: a sheet of each one's variants, in Scratch (never in the repo until Promote). */}
-          {proposals && (
-            <CanvasProposals
-              items={shown.scratch ?? []}
-              proposals={proposals}
-              appUrl={appUrl ?? null}
-              zoom={cam.zoom}
-              selected={selProposal}
-              reloadKey={reloadKey}
-              onSelect={(name) => {
-                setSel([]);
-                setSelSection(null);
-                setSelProposal(name);
-              }}
-              onDrag={(id, dx, dy) => setDrag({ ids: [], scratch: [id], dx, dy })}
-              onDragEnd={() => setDrag(null)}
-              onDrop={(id, dx, dy) => {
-                setDrag(null);
-                change(moveItems(doc, { scratch: [id] }, dx, dy));
-              }}
-            />
-          )}
-          {sketch.layer}
-          <CanvasMarquee zoom={cam.zoom} />
-        </div>
-        {sketch.bar}
-      </div>
-      {systemSeen && !hostId && (
-        <SystemCanvas
-          appUrl={appUrl}
-          library={library}
-          api={system ?? {}}
-          routes={routes}
-          reloadKey={reloadKey}
-          selected={sysTarget}
-          onSelect={setSysTarget}
-          {...(system?.onAsk ? { onAsk: askSystem } : {})}
-          run={sysRun}
-          appTheme={appTheme}
-          hidden={page !== "system"}
-          {...(shotUrl ? { shotUrl } : {})}
-          routeShot={(route) => {
-            // The picture the Screens page keeps of this route (same size, theme and version: a cache hit once taken).
-            const s = doc.screens.find((x) => routePath(x.route) === routePath(route) || x.route === route);
-            if (!s || !shotUrl || !appUrl || s.branch === "main") return null;
-            return shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: null, v: `${SHOT_BOOT}-${reloadKey}` });
-          }}
-          onShowRoute={(route) => {
-            const s = doc.screens.find((x) => routePath(x.route) === routePath(route) || x.route === route);
-            showPage("screens");
-            if (s) {
-              setSelected(s.id);
-              if (size.w > 0 && size.h > 0) onCamera(fitCamera([s], size.w, size.h));
-            }
-          }}
-        />
-      )}
-      {/* Focused, the editor's right panel is the one shown (and the only one with its ids). */}
-      {!hostId && (
-      <CanvasPanel
-        doc={doc}
-        screen={sel.length === 1 ? (doc.screens.find((x) => x.id === sel[0]) ?? null) : null}
-        sessionName={sessionName}
-        steps={steps}
-        changedRoutes={changedRoutes}
-        themes={themes}
-        dataStates={dataStates?.values ?? []}
-        loadNotes={loadNotes}
-        onSettings={applySettings}
-        onFocus={(s) => onOpen(s)}
-        onSelect={(id) => {
-          setSelected(id);
-          const s = doc.screens.find((x) => x.id === id);
-          if (s && size.w > 0 && size.h > 0) flyTo(fitCamera([s], size.w, size.h), 420);
-        }}
-        onHandOff={onHandOff}
-        {...(onChangeAct ? { onAct: onChangeAct } : {})}
-        cur={changeCount}
-        selectedView={(() => {
-          const p = selProposal && proposalActions ? proposals?.find((x) => x.name === selProposal) : undefined;
-          if (!p || !proposalActions) return undefined;
-          // The selection follows a rename, and ends with a Promote or Discard.
-          const actions: ProposalActions = {
-            ...proposalActions,
-            rename: async (n, to) => {
-              await proposalActions.rename(n, to);
-              setSelProposal(to);
-            },
-            discard: async (n) => {
-              await proposalActions.discard(n);
-              setSelProposal(null);
-            },
-            promote: async (n, also) => {
-              await proposalActions.promote(n, also);
-              setSelProposal(null);
-            },
-          };
-          return <ProposalPanel proposal={p} actions={actions} onClose={() => setSelProposal(null)} />;
-        })()}
-      />
-      )}
+        )}
       </div>
       {/* The dock (Ink v8): the canvas tools and the resting bar (#1358) in one bar at the bottom centre, then the wheel
           (#1360). Inspa's own surfaces, over the canvas. */}
@@ -2488,129 +2921,200 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           <div className="ip-dockbar">
             {/* Ink v8 (the canvas prototype): the same seven tools as in focus. Everything you add lives under Insert. */}
             <div className="ip-tools ip-tools--home" role="toolbar" aria-label="Tools" data-testid="canvas-tools">
-            <button type="button" className="ip-toggle ip-tool-btn" aria-pressed="true" title="Select: click a screen, or an element in it to focus that screen with the element selected (V)">
-              <Icon name="select" />
-              <span className="ip-sr-only">Select</span>
-            </button>
-            <button type="button" className="ip-toggle ip-tool-btn" data-testid="scratch-add-draft" title="Frame: a new screen to block out, then Build into a real route (F)" onClick={() => addScratch(addDraft(doc.scratch ?? [], besideContent(DRAFT_SIZE.w, DRAFT_SIZE.h)).items)}>
-              <Icon name="section" />
-              <span className="ip-sr-only">+ Draft</span>
-            </button>
-            <button type="button" className="ip-toggle ip-tool-btn" data-testid="scratch-add-note" title="Sticky note for the team (N)" onClick={() => addScratch(addScratchNote(doc.scratch ?? [], besideContent(NOTE_SIZE.w, NOTE_SIZE.h)).items)}>
-              <Icon name="sticky" />
-              <span className="ip-sr-only">+ Note</span>
-            </button>
-            <button type="button" className="ip-toggle ip-tool-btn" data-testid="canvas-sketch" aria-pressed={sketch.active} title="Pen: draw on empty canvas and a sketch starts there, in Scratch until you Build it (P; then 1–4: pen, box, arrow, note)" onClick={sketch.toggle}>
-              <Icon name="draw" />
-              <span className="ip-sr-only">Sketch</span>
-            </button>
-            <button type="button" className="ip-toggle ip-tool-btn" data-testid="canvas-section-tool" aria-pressed={sectionTool} title="Section: drag on the canvas to draw a section; what is inside joins it (Shift+S). With screens selected, Ctrl/⌘+Alt+G wraps them in one." onClick={toggleSectionTool}>
-              <Icon name="section" />
-              <span className="ip-sr-only">Section</span>
-            </button>
-            <ShellMenu label="Insert" testId="canvas-insert" triggerClass="ip-toggle ip-tool-btn" title="Insert: a screen from a page, every page, a new screen, a section, a component or an image" value={<Icon name="plus" />} plain>
-              <div className="ip-insert-pop" data-testid="canvas-insert-pop">
-                <p className="ip-menu-label">A screen from a page</p>
-                <span className="ip-canvas-add" role="group" aria-label="Add a screen">
-                  {/* Kit Select (#1051): themed listbox; same values and behaviour as the native selects it replaced. */}
-                  <Select<string>
-                    aria-label="Page to add"
-                    value={addRoute}
-                    onValueChange={setAddRoute}
-                    options={routeOptions.map((r) => ({ value: r, label: r }))}
-                  />
-                  <Select<ScreenSizeId>
-                    aria-label="Viewport for the new screen"
-                    value={addViewport}
-                    onValueChange={setAddViewport}
-                    options={SIZE_OPTIONS}
-                  />
-                  <button type="button" className="ip-toggle" data-menu-close="" onClick={addOne} title="Add the page to the canvas at this viewport">
-                    + Screen
+              <button
+                type="button"
+                className="ip-toggle ip-tool-btn"
+                aria-pressed="true"
+                title="Select: click a screen, or an element in it to focus that screen with the element selected (V)"
+              >
+                <Icon name="select" />
+                <span className="ip-sr-only">Select</span>
+              </button>
+              <button
+                type="button"
+                className="ip-toggle ip-tool-btn"
+                data-testid="scratch-add-draft"
+                title="Frame: a new screen to block out, then Build into a real route (F)"
+                onClick={() => addScratch(addDraft(doc.scratch ?? [], besideContent(DRAFT_SIZE.w, DRAFT_SIZE.h)).items)}
+              >
+                <Icon name="section" />
+                <span className="ip-sr-only">+ Draft</span>
+              </button>
+              <button
+                type="button"
+                className="ip-toggle ip-tool-btn"
+                data-testid="scratch-add-note"
+                title="Sticky note for the team (N)"
+                onClick={() => addScratch(addScratchNote(doc.scratch ?? [], besideContent(NOTE_SIZE.w, NOTE_SIZE.h)).items)}
+              >
+                <Icon name="sticky" />
+                <span className="ip-sr-only">+ Note</span>
+              </button>
+              <button
+                type="button"
+                className="ip-toggle ip-tool-btn"
+                data-testid="canvas-sketch"
+                aria-pressed={sketch.active}
+                title="Pen: draw on empty canvas and a sketch starts there, in Scratch until you Build it (P; then 1–4: pen, box, arrow, note)"
+                onClick={sketch.toggle}
+              >
+                <Icon name="draw" />
+                <span className="ip-sr-only">Sketch</span>
+              </button>
+              <button
+                type="button"
+                className="ip-toggle ip-tool-btn"
+                data-testid="canvas-section-tool"
+                aria-pressed={sectionTool}
+                title="Section: drag on the canvas to draw a section; what is inside joins it (Shift+S). With screens selected, Ctrl/⌘+Alt+G wraps them in one."
+                onClick={toggleSectionTool}
+              >
+                <Icon name="section" />
+                <span className="ip-sr-only">Section</span>
+              </button>
+              <ShellMenu
+                label="Insert"
+                testId="canvas-insert"
+                triggerClass="ip-toggle ip-tool-btn"
+                title="Insert: a screen from a page, every page, a new screen, a section, a component or an image"
+                value={<Icon name="plus" />}
+                plain
+              >
+                <div className="ip-insert-pop" data-testid="canvas-insert-pop">
+                  <p className="ip-menu-label">A screen from a page</p>
+                  <span className="ip-canvas-add" role="group" aria-label="Add a screen">
+                    {/* Kit Select (#1051): themed listbox; same values and behaviour as the native selects it replaced. */}
+                    <Select<string>
+                      aria-label="Page to add"
+                      value={addRoute}
+                      onValueChange={setAddRoute}
+                      options={routeOptions.map((r) => ({ value: r, label: r }))}
+                    />
+                    <Select<ScreenSizeId> aria-label="Viewport for the new screen" value={addViewport} onValueChange={setAddViewport} options={SIZE_OPTIONS} />
+                    <button type="button" className="ip-toggle" data-menu-close="" onClick={addOne} title="Add the page to the canvas at this viewport">
+                      + Screen
+                    </button>
+                  </span>
+                  <div className="ip-menu-sep" />
+                  <button
+                    type="button"
+                    className="ip-live-pop-item"
+                    data-menu-close=""
+                    onClick={addAll}
+                    disabled={!canAddAll}
+                    title="Add every page the app has"
+                  >
+                    <Icon name="frame" />
+                    <span>Add all pages</span>
+                  </button>
+                  {canNewScreen && onAsk && (
+                    // #1358: the omnibar on the session replaces the form this button opened (ui-revamp §11.4).
+                    <button
+                      type="button"
+                      className="ip-live-pop-item"
+                      data-menu-close=""
+                      aria-haspopup="dialog"
+                      title="Describe a page that doesn't exist yet in the omnibar; your agent builds it from the app's components"
+                      onClick={askSession}
+                    >
+                      <Icon name="new-screen" />
+                      <span>+ New screen</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ip-live-pop-item"
+                    data-menu-close=""
+                    onClick={addSection}
+                    title={selIds.length ? "Put the selected screens in a new section" : "Add an empty section in the middle of the view"}
+                  >
+                    <Icon name="section" />
+                    <span>+ Section</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ip-live-pop-item"
+                    data-menu-close=""
+                    data-testid="canvas-add-blank-draft"
+                    title="An empty draft: drag components into it, arrange them, then Make code"
+                    onClick={addBlank}
+                  >
+                    <Icon name="frame" />
+                    <span>+ Blank draft</span>
+                  </button>
+                  {onUploadImage && (
+                    <button
+                      type="button"
+                      className="ip-live-pop-item"
+                      data-menu-close=""
+                      data-testid="scratch-add-image"
+                      title="A reference picture beside the screens (or paste one)"
+                      onClick={() => imageInput.current?.click()}
+                    >
+                      <Icon name="image" />
+                      <span>+ Image</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ip-live-pop-item"
+                    data-menu-close=""
+                    data-testid="canvas-tidy"
+                    disabled={!doc.screens.length}
+                    onClick={(e) => tidy(e.shiftKey)}
+                    title="Put the sections in the order of your routes, without overlaps, and remove empty sections. Screens keep their places inside a section; hold Shift to line those up too."
+                  >
+                    <Icon name="grid" />
+                    <span>Tidy</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ip-live-pop-item"
+                    data-menu-close=""
+                    data-testid="canvas-group-by-kind"
+                    disabled={!doc.screens.length && !componentsOf(doc).length && !doc.scratch?.length}
+                    onClick={groupKinds}
+                    title="Put every screen in the group for its route area, components in System and Scratch under them, then lay the groups out in route order"
+                  >
+                    <Icon name="section" />
+                    <span>Group by kind</span>
+                  </button>
+                </div>
+              </ShellMenu>
+              {/* #1377: components on the canvas. */}
+              {library && (
+                <ComponentPicker
+                  library={library}
+                  has={(c) => componentsOf(doc).some((n) => n.name === c.name && n.file === c.file)}
+                  onAdd={(c) => addNode(c)}
+                />
+              )}
+              {selIds.length > 1 && (
+                <span className="ip-seg ip-canvas-arrange" role="group" aria-label="Arrange selected screens" data-testid="canvas-arrange">
+                  <span className="ip-canvas-count">{selIds.length} selected</span>
+                  <button type="button" className="ip-toggle" onClick={() => align("left")}>
+                    Align left
+                  </button>
+                  <button type="button" className="ip-toggle" onClick={() => align("top")}>
+                    Align top
+                  </button>
+                  <button type="button" className="ip-toggle" onClick={() => distribute("horizontal")} title="Even horizontal spacing">
+                    Distribute horizontally
+                  </button>
+                  <button type="button" className="ip-toggle" onClick={() => distribute("vertical")} title="Even vertical spacing">
+                    Distribute vertically
+                  </button>
+                  <button
+                    type="button"
+                    className="ip-toggle"
+                    data-testid="canvas-wrap-section"
+                    onClick={addSection}
+                    title="Put the selected screens in a new section (Ctrl/⌘+Alt+G)"
+                  >
+                    Wrap in section
                   </button>
                 </span>
-                <div className="ip-menu-sep" />
-                <button type="button" className="ip-live-pop-item" data-menu-close="" onClick={addAll} disabled={!canAddAll} title="Add every page the app has">
-                  <Icon name="frame" />
-                  <span>Add all pages</span>
-                </button>
-                {canNewScreen && onAsk && (
-                  // #1358: the omnibar on the session replaces the form this button opened (ui-revamp §11.4).
-                  <button type="button" className="ip-live-pop-item" data-menu-close="" aria-haspopup="dialog" title="Describe a page that doesn't exist yet in the omnibar; your agent builds it from the app's components" onClick={askSession}>
-                    <Icon name="new-screen" />
-                    <span>+ New screen</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="ip-live-pop-item"
-                  data-menu-close=""
-                  onClick={addSection}
-                  title={selIds.length ? "Put the selected screens in a new section" : "Add an empty section in the middle of the view"}
-                >
-                  <Icon name="section" />
-                  <span>+ Section</span>
-                </button>
-                {onUploadImage && (
-                  <button type="button" className="ip-live-pop-item" data-menu-close="" data-testid="scratch-add-image" title="A reference picture beside the screens (or paste one)" onClick={() => imageInput.current?.click()}>
-                    <Icon name="image" />
-                    <span>+ Image</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="ip-live-pop-item"
-                  data-menu-close=""
-                  data-testid="canvas-tidy"
-                  disabled={!doc.screens.length}
-                  onClick={(e) => tidy(e.shiftKey)}
-                  title="Put the sections in the order of your routes, without overlaps, and remove empty sections. Screens keep their places inside a section; hold Shift to line those up too."
-                >
-                  <Icon name="grid" />
-                  <span>Tidy</span>
-                </button>
-                <button
-                  type="button"
-                  className="ip-live-pop-item"
-                  data-menu-close=""
-                  data-testid="canvas-group-by-kind"
-                  disabled={!doc.screens.length && !componentsOf(doc).length && !doc.scratch?.length}
-                  onClick={groupKinds}
-                  title="Put every screen in the group for its route area, components in System and Scratch under them, then lay the groups out in route order"
-                >
-                  <Icon name="section" />
-                  <span>Group by kind</span>
-                </button>
-              </div>
-            </ShellMenu>
-            {/* #1377: components on the canvas. */}
-            {library && (
-              <ComponentPicker
-                library={library}
-                has={(c) => componentsOf(doc).some((n) => n.name === c.name && n.file === c.file)}
-                onAdd={(c) => addNode(c)}
-              />
-            )}
-            {selIds.length > 1 && (
-              <span className="ip-seg ip-canvas-arrange" role="group" aria-label="Arrange selected screens" data-testid="canvas-arrange">
-                <span className="ip-canvas-count">{selIds.length} selected</span>
-                <button type="button" className="ip-toggle" onClick={() => align("left")}>
-                  Align left
-                </button>
-                <button type="button" className="ip-toggle" onClick={() => align("top")}>
-                  Align top
-                </button>
-                <button type="button" className="ip-toggle" onClick={() => distribute("horizontal")} title="Even horizontal spacing">
-                  Distribute horizontally
-                </button>
-                <button type="button" className="ip-toggle" onClick={() => distribute("vertical")} title="Even vertical spacing">
-                  Distribute vertically
-                </button>
-                <button type="button" className="ip-toggle" data-testid="canvas-wrap-section" onClick={addSection} title="Put the selected screens in a new section (Ctrl/⌘+Alt+G)">
-                  Wrap in section
-                </button>
-              </span>
-            )}
+              )}
             </div>
             {onUploadImage && (
               <input
@@ -2657,7 +3161,20 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
           {...(issues ? { issues } : {})}
           {...(onAsk ? { onAsk: (ask: OmnibarAsk) => onAsk(ask, ask.level === "screen" ? (chipScreen ?? null) : null) } : {})}
           askBlocked={(level, options) => (askBlocked ? askBlocked(level, options) : onAsk ? null : "Open a screen to ask for a change")}
-          {...(onCreateTicket ? { onCreateTicket: (ticket: OmnibarTicket) => onCreateTicket(ticket, ticket.level === "screen" ? (chipScreen ?? null) : null) } : {})}
+          {...(onCreateTicket
+            ? { onCreateTicket: (ticket: OmnibarTicket) => onCreateTicket(ticket, ticket.level === "screen" ? (chipScreen ?? null) : null) }
+            : {})}
+        />
+      )}
+      {pinning && (
+        <PinStateDialog
+          request={pinning}
+          onPin={(x, pin) => {
+            const r = pinState(docRef.current, x.id, pin);
+            if (r) change(r.doc);
+          }}
+          onRename={(x, pinId, name) => change(renamePinnedState(docRef.current, x.id, pinId, name))}
+          onClose={() => setPinning(null)}
         />
       )}
       {/* #1379: a flow's report. */}
@@ -2708,4 +3225,19 @@ export function Canvas({ appUrl, doc, onChange, routes, onOpen: openEditor, onFo
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+}
+
+/**
+ * A button, link or menu item inside the canvas (a screen's ⋯ › Crit deck, the Focus float) has the key: Enter
+ * activates it, it does not also open the selected screen (which would cancel the button's own click).
+ */
+function isControl(t: EventTarget | null, canvas: EventTarget | null): boolean {
+  const el = t instanceof Element ? t : null;
+  if (!el || el === canvas) return false;
+  return !!el.closest("button, a[href], summary, [role=button], [role=menuitem], [role=option], [role=checkbox], [role=tab]");
+}
+
+/** A modal sheet other than the command palette is open (E12 SF-1: one at a time, Esc closes the top one). */
+function otherModalOpen(): boolean {
+  return Array.from(document.querySelectorAll('[aria-modal="true"]')).some((el) => el.getAttribute("data-testid") !== "command-palette");
 }

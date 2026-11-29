@@ -11,13 +11,17 @@ import { canvasCommands } from "./canvas.js";
 import { compareMainCommands } from "./compare-main.js";
 import { componentsCommands } from "./components.js";
 import { directEditCommands } from "./direct-edits.js";
+import { eventsCommands } from "./events.js";
+import { framesCommands, frameStatusCommands } from "./frames.js";
 import { inspectorWriteCommands } from "./inspector-writes.js";
 import { inspectorAssetCommands } from "./inspector-assets.js";
 import { intentionalCommands } from "./intentional.js";
 import { launcherCommands } from "./launcher.js";
 import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
+import { runsCommands } from "./runs.js";
 import { proposalsCommands } from "./proposals.js";
+import { exploreCommands } from "./explore.js";
 import { scratchImageCommands } from "./scratch-images.js";
 import { sessionCommands } from "./session.js";
 import { setupCommands } from "./setup.js";
@@ -25,6 +29,13 @@ import { systemCommands } from "./system.js";
 import { ticketsCommands } from "./tickets.js";
 import { tokensCommands } from "./tokens.js";
 import { variantsCommands } from "./variants.js";
+import { appViewportsCommands } from "./app.js";
+import { shareCommands } from "./share.js";
+import { sketchDraftsCommands } from "./sketch-drafts.js";
+import { decisionsCommands } from "./decisions.js";
+import { homeCommands } from "./home.js";
+import { blankDraftsCommands } from "./blank-drafts.js";
+import { exploreDraftsCommands } from "./explore-drafts.js";
 
 export * from "./command.js";
 export * from "./setup.js";
@@ -36,6 +47,7 @@ export * from "./shapes.js";
 export * from "./components.js";
 export * from "./canvas.js";
 export * from "./variants.js";
+export * from "./plan-shapes.js";
 export * from "./direct-edits.js";
 export * from "./inspector-writes.js";
 export * from "./presence.js";
@@ -46,8 +58,22 @@ export * from "./system.js";
 export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
 export * from "./intentional.js";
+export * from "./runs.js";
+export * from "./guests.js";
+export * from "./run-follow-up.js";
+export * from "./run-queue.js";
 export * from "./proposals.js";
+export * from "./explore.js";
 export * from "./scratch-images.js";
+export * from "./events.js";
+export * from "./frames.js";
+export * from "./app.js";
+export * from "./share.js";
+export * from "./sketch-drafts.js";
+export * from "./home.js";
+export * from "./blank-drafts.js";
+export * from "./explore-drafts.js";
+export * from "./decisions.js";
 
 export const COMMANDS: readonly Command[] = [
   ...setupCommands,
@@ -68,8 +94,20 @@ export const COMMANDS: readonly Command[] = [
   ...agentEditCommands,
   ...inspectorAssetCommands,
   ...intentionalCommands,
+  ...runsCommands,
   ...proposalsCommands,
+  ...exploreCommands,
   ...scratchImageCommands,
+  ...eventsCommands,
+  ...framesCommands,
+  ...appViewportsCommands,
+  ...frameStatusCommands,
+  ...shareCommands,
+  ...sketchDraftsCommands,
+  ...homeCommands,
+  ...blankDraftsCommands,
+  ...exploreDraftsCommands,
+  ...decisionsCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

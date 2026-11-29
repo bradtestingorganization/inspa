@@ -15,9 +15,14 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py comment 12 "took items 1-2"
   python3 tools/board.py pr-open 12 --title "..." --body "..." --part
   python3 tools/board.py pr-list --lane engine
-  python3 tools/board.py pr-wait 40                   # waits for CI on the PR's head
-  python3 tools/board.py pr-approve 40                # QA: label qa-approved, merge when green
-  python3 tools/board.py pr-merge 40                  # merge if every required check is green (enqueue when main needs a merge queue)
+  python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
+  python3 tools/board.py pr-approve 40                # optional: label qa-approved, then merge when green
+  python3 tools/board.py pr-merge 40                  # merge if every check run is green (enqueue when main needs a merge queue);
+                                                      # if main moved in a package the PR touches or depends on, dispatch
+                                                      # merge-check.yml (one `check` job on main plus the PR's head) and
+                                                      # return PENDING; a later pr-merge merges that head when the run is
+                                                      # green (#402). INSPA_MERGE_OVERLAP=off (env var or repo Actions
+                                                      # variable) turns that check off
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
@@ -35,6 +40,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -44,10 +50,23 @@ LANES = ["platform", "engine", "editor", "kit", "drafts"]
 HOLDS = {"blocked", "needs-human", "parked", "epic"}
 PRIO = {"P1": 1, "P2": 2, "P3": 3}
 WIP_LIMIT = 6  # open PRs per lane before claims stop (two slots can run in one lane)
+# The CI verdict (#265) covers every check run on the head, not only these: any run that concluded red makes it RED,
+# any still queued or running makes it PENDING. These must also be there and succeed, so a head whose ci workflow has
+# not started yet, or whose e2e shards are not created yet, is PENDING rather than GREEN. They are the ci jobs that
+# run on every PR and merge group; `desktop` (skipped on merge groups) and any other run count when present.
 # `perf` (#4): the speed budgets, required since its ubuntu-latest reference was recorded (e2e/perf-budgets.json).
-REQUIRED_CHECKS = ["check", "perf"]
-FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
+REQUIRED_CHECKS = ["check", "perf", "e2e (1)", "e2e (2)", "e2e (3)", "e2e (4)"]
+WAITING = {None, "missing", "queued", "in_progress", "pending", "requested", "waiting"}
+PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes when skipped or neutral too
+FAST = {"P3", "bug", "docs"}  # kept for older callers; since 29 Nov every PR merges on green CI, no QA review
 LOCK_MINUTES = 75
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+# pr-merge runs merge-check.yml on main plus a PR's head at most this many times per head since the PR's last send-back
+# (#402). Per head (#516): a push is a new head that no earlier run checked. Two, not one: a recheck is one job, and a
+# second run closes most of the window where two PRs green on the same main merge one after the other untested together.
+MAX_CHECKS = 2
+COMPARE_FILE_CAP = 300  # GitHub's compare reply lists at most this many files; a full list may be cut, so it overlaps
+LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
 
 
 def agent_id() -> str:
@@ -103,16 +122,34 @@ def prio_of(item) -> int:
 
 
 def issues(state="open", labels="") -> list:
+    # Every page (#308): the endpoint mixes in PRs, so stop on the raw page length, not the filtered one.
+    out = []
     q = f"issues?state={state}&per_page=100" + (f"&labels={labels}" if labels else "")
-    return [i for i in gh("GET", R(q)) if "pull_request" not in i]
+    for page in range(1, 51):
+        got = gh("GET", R(f"{q}&page={page}")) or []
+        out += [i for i in got if "pull_request" not in i]
+        if len(got) < 100:
+            break
+    return out
 
 
 def prs(state="open") -> list:
     return gh("GET", R(f"pulls?state={state}&per_page=100"))
 
 
-def comments(n: int) -> list:
-    return gh("GET", R(f"issues/{n}/comments?per_page=100"))
+def comments(n: int, since: dt.datetime | None = None) -> list:
+    """Every comment on issue or PR `n`, oldest first (#470: one page of 100 hid locks and claims past it).
+    `since` keeps it cheap on a long issue: only comments updated after then (GitHub's `since`), still oldest first."""
+    q = f"issues/{n}/comments?per_page=100"
+    if since is not None:
+        q += "&since=" + since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = []
+    for page in range(1, 201):
+        got = gh("GET", R(q if page == 1 else f"{q}&page={page}")) or []
+        out += got
+        if len(got) < 100:
+            break
+    return out
 
 
 def comment(n: int, text: str) -> None:
@@ -144,8 +181,21 @@ def now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
+def deps_of(body: str | None) -> list[int]:
+    """Numbers named by `Depends on #A`, `Depends on #A, #B and #C` (#308); a later `see PR #307` is not one."""
+    out = []
+    for run in re.findall(r"depends on\s+(#\d+(?:\s*(?:,|&|\band\b)\s*#\d+)*)", body or "", re.IGNORECASE):
+        out += [int(n) for n in re.findall(r"#(\d+)", run) if int(n) not in out]
+    return out
+
+
 def deps_open(i, open_numbers: set[int]) -> list[int]:
-    return [int(n) for n in re.findall(r"[Dd]epends on #(\d+)", i.get("body") or "") if int(n) in open_numbers]
+    return [n for n in deps_of(i.get("body")) if n in open_numbers]
+
+
+def is_open_issue(n: int) -> bool:
+    i = gh("GET", R(f"issues/{n}"), ok404=True)
+    return bool(i and i.get("state") == "open" and "pull_request" not in i)
 
 
 def claimable(lane: str | None) -> list:
@@ -187,6 +237,24 @@ def cmd_list(a):
         print(f"#{i['number']} P{prio_of(i)} lane:{lane_of(i)} {i['title']}")
 
 
+def last_todo_label_time(n: int) -> dt.datetime | None:
+    """When the ticket was last labelled `todo` (issue events, every page), or None if unknown."""
+    latest = None
+    try:
+        for page in range(1, 51):
+            got = gh("GET", R(f"issues/{n}/events?per_page=100&page={page}")) or []
+            for e in got:
+                if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "todo":
+                    t = parse_time(e["created_at"])
+                    latest = t if latest is None or t > latest else latest
+            if len(got) < 100:
+                break
+    except RuntimeError as e:
+        print(f"claim: can't read #{n}'s label events, going by markers only: {str(e)[:200]}")
+        return None
+    return latest
+
+
 def try_claim(i) -> bool:
     me = agent_id()
     n = i["number"]
@@ -197,7 +265,11 @@ def try_claim(i) -> bool:
     for idx, c in enumerate(cs):
         if re.search(r"<!-- (release|pr-open)", c["body"]):
             last_reset = idx + 1
-    claims = [c for c in cs[last_reset:] if "<!-- claim agent=" in c["body"]]
+    # #464: a ticket put back in todo without a marker (a hand-edited label) keeps its stale claim first, so claims
+    # from before the latest `todo` label don't count either.
+    since = last_todo_label_time(n)
+    claims = [c for c in cs[last_reset:] if "<!-- claim agent=" in c["body"]
+              and (since is None or parse_time(c["created_at"]) >= since)]
     winner = re.search(r"agent=(\S+) -->", claims[0]["body"]).group(1) if claims else None
     if winner != me:
         return False
@@ -213,6 +285,10 @@ def cmd_claim(a):
         i = gh("GET", R(f"issues/{a.number}"))
         if "todo" not in labels_of(i) or labels_of(i) & HOLDS:
             print("NOTHING_TO_CLAIM")
+            return
+        blocking = [n for n in deps_of(i.get("body")) if is_open_issue(n)]
+        if blocking:  # checked before try_claim, which posts a claim comment
+            print(f"BLOCKED: #{i['number']} depends on {', '.join(f'#{n}' for n in blocking)} (open)\nNOTHING_TO_CLAIM")
             return
         cands = [i]
     else:
@@ -240,8 +316,12 @@ def cmd_comment(a):
 
 def cmd_move(a):
     status = a.status
+    # #464: moving back to todo posts a release marker (before the label, so no claim lands ahead of it); without it
+    # the old claim stays first and every later claim loses.
+    if status == "todo":
+        comment(a.number, f"<!-- release agent={agent_id()} -->\nMoved back to todo" + (f": {a.note}" if a.note else "."))
     set_labels(a.number, add=[status], remove=[s for s in ("todo", "in-progress", "in-review") if s != status])
-    if a.note:
+    if a.note and status != "todo":
         comment(a.number, a.note)
     print(f"#{a.number} -> {status}")
 
@@ -285,11 +365,26 @@ def checks_of(sha: str) -> dict:
     return {k: v[0] for k, v in out.items()}
 
 
+def verdict(c: dict) -> tuple[str, dict]:
+    """GREEN, RED or PENDING for a head's check runs ({name: state}, from checks_of), with the runs that are not green.
+    RED as soon as any run concluded red (failure, cancelled, timed_out, ...), even while others are still queued:
+    that head cannot go green without a rerun or a new push. Else PENDING while any run is queued or running, or a
+    required one is missing. GREEN only when every run passed and every required one succeeded."""
+    bad = {}
+    for k in sorted(set(c) | set(REQUIRED_CHECKS)):
+        v = c.get(k) or "missing"
+        if v != "success" and (k in REQUIRED_CHECKS or v not in PASSED):
+            bad[k] = v
+    if any(v not in WAITING for v in bad.values()):
+        return "RED", bad
+    return ("PENDING" if bad else "GREEN"), bad
+
+
 def summarize(pr) -> str:
-    c = checks_of(pr["head"]["sha"])
+    state, bad = verdict(checks_of(pr["head"]["sha"]))
     tags = sorted(labels_of(pr))
-    req = ", ".join(f"{k}={c.get(k, 'missing')}" for k in REQUIRED_CHECKS)
-    return f"#{pr['number']} lane:{lane_of(pr)} [{', '.join(tags)}] {req} :: {pr['title']} ({pr['head']['ref']})"
+    why = f" ({', '.join(f'{k}={v}' for k, v in bad.items())})" if bad else ""
+    return f"#{pr['number']} lane:{lane_of(pr)} [{', '.join(tags)}] ci={state}{why} :: {pr['title']} ({pr['head']['ref']})"
 
 
 def cmd_pr_list(a):
@@ -297,24 +392,27 @@ def cmd_pr_list(a):
         print(summarize(p))
 
 
-def wait_checks(n: int, minutes: int) -> dict:
+def wait_head(n: int, minutes: int, sha: str | None = None) -> tuple[str, dict]:
+    """Wait until a head has a verdict (or the time is up); returns (that head's sha, its check runs). With `sha` it
+    judges that commit only, never whatever the PR's head is by then (#402: a branch just updated onto main)."""
     deadline = time.time() + minutes * 60
     while True:
-        pr = gh("GET", R(f"pulls/{n}"))
-        c = checks_of(pr["head"]["sha"])
-        pending = [k for k in REQUIRED_CHECKS if c.get(k) in (None, "queued", "in_progress", "pending")]
-        if not pending or time.time() > deadline:
-            return c
+        head = sha or gh("GET", R(f"pulls/{n}"))["head"]["sha"]
+        c = checks_of(head)
+        if verdict(c)[0] != "PENDING" or time.time() > deadline:
+            return head, c
         time.sleep(30)
+
+
+def wait_checks(n: int, minutes: int) -> dict:
+    return wait_head(n, minutes)[1]
 
 
 def cmd_pr_wait(a):
     c = wait_checks(a.number, a.minutes)
-    for k, v in sorted(c.items()):
-        print(f"{k}: {v}")
-    req = [c.get(k) for k in REQUIRED_CHECKS]
-    waiting = (None, "queued", "in_progress", "pending")
-    print("GREEN" if all(v == "success" for v in req) else ("RED" if any(v != "success" and v not in waiting for v in req) else "PENDING"))
+    for k in sorted(set(c) | set(REQUIRED_CHECKS)):
+        print(f"{k}: {c.get(k) or 'missing'}")
+    print(verdict(c)[0])
 
 
 def cmd_pr_approve(a):
@@ -331,19 +429,15 @@ def cmd_pr_merge(a):
         print(f"#{a.number} is {pr['state']}")
         return
     if pr.get("mergeable") is False:
-        reject(a.number, "The PR conflicts with main. Merge origin/main into the branch, keep both sides' intent, rerun the tests.")
+        reject(a.number, CONFLICT)
         print("CONFLICT")
         return
-    if "qa-approved" not in labels_of(pr) and not labels_of(pr) & FAST:
-        print("NEEDS_QA: P1/P2 PRs merge only after board.py pr-approve")
-        return
-    c = wait_checks(a.number, getattr(a, "minutes", 30))
-    bad = {k: c.get(k) for k in REQUIRED_CHECKS if c.get(k) != "success"}
-    if bad:
-        state = "RED" if any(v in ("failure", "cancelled", "timed_out") for v in bad.values()) else "PENDING"
+    base = pr["base"]["ref"]
+    sha, c = wait_head(a.number, getattr(a, "minutes", 30))
+    state, bad = verdict(c)
+    if state != "GREEN":
         print(f"{state}: {bad}")
         return
-    base = pr["base"]["ref"]
     if merge_queue_required(base):
         how = enqueue(pr)
         if how:
@@ -355,16 +449,715 @@ def cmd_pr_merge(a):
             return
         print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
               "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
-    print(f"path: direct merge on {base}")
+    # #402: with no queue, the PR's checks ran on the branch alone. If main moved since the PR's base in a package the
+    # PR touches or depends on (or the other way round), run `check` once more on main plus the PR: the one job of
+    # merge-check.yml, not the PR's whole CI, on the PR's head as it is (no update-branch, so no new push and no second
+    # 7-job run). pr-merge dispatches it and returns at once; a later pr-merge judges that run and merges the same head
+    # when it is green and nothing overlapping has landed on main since the main it ran on. At most MAX_CHECKS such
+    # runs per head since the PR's last send-back; once a head has used them, it merges green anyway and the comment
+    # says so. Runs of an earlier head never count for this one (#516): that head is not what merges.
+    off = overlap_check_off()
+    if off:
+        path, note = "merged as is", f"Merged as is: the overlap check (#402) is off ({off})."
+    else:
+        hist = check_history(a.number)
+        # A red batch is not this PR's verdict (#655): skip it, and judge the run before it, as today's per-PR path.
+        mine = latest_check(hist, sha)
+        run = merge_check_run(a.number, mine, base) if mine else None
+        if mine and mine.get("batch") and run and run.get("status") == "completed" \
+                and run.get("conclusion") not in PASSED and run.get("conclusion") != "cancelled":
+            if not red_batch(a.number, sha, mine, run, hist):
+                return
+            mine = latest_check(hist, sha)
+            run = merge_check_run(a.number, mine, base) if mine else None
+        if mine and judge_check_run(a.number, sha, base, mine, run, hist) != "GREEN":
+            return
+        stopped = merge_batch(a.number, base, mine, run) if mine and mine.get("batch") else None
+        if mine and mine.get("batch") and not stopped:
+            return  # merged with its batch
+        if stopped:  # the batch could not land in full up to this PR: judged afresh, like any other overlap
+            hits, why = stopped
+        else:
+            # After a green run, only what landed on main since the main it ran on can still overlap.
+            behind, hits = overlap_with_base(a.number, mine["base"] if mine else sha, base)
+            since = f"the {base} that check ran on" if mine else "this PR's base"
+            why = (f"{base} moved {behind} commit{'s' * (behind != 1)} since {since}, overlapping it in "
+                   f"{', '.join(sorted(hits))}")
+        used = [k for k in hist["checks"] if k["head"] == sha and (k["head"], k["base"]) not in hist["main_red"]]
+        # #655: a batch run counts once per member. A head whose newest run is a red batch never merges on the budget,
+        # though: that red may be its own, so it runs once more by itself first.
+        last = next((k for k in reversed(hist["checks"]) if k["head"] == sha), None)
+        red_last = bool(last and last.get("batch") and (last["head"], last["base"]) in hist["batch_red"])
+        if hits and (len(used) < MAX_CHECKS or red_last):
+            dispatch_check(a.number, sha, base, why, alone=sha in hist["batch_red_heads"])
+            return
+        if hits:
+            path = "check budget used, merged without another run"
+            note = (f"check ran on {base} plus `{sha[:7]}` {len(used)} time{'s' * (len(used) != 1)} already (at most "
+                    f"{MAX_CHECKS} per head), so merged without another run although {why}. Those commits were not "
+                    "checked with it.")
+        elif mine:
+            path = f"checked on {base} plus this PR"
+            note = (f"Checked on {base} plus this PR: check on `{mine['base'][:7]}` ({base}) merged with `{sha[:7]}` "
+                    f"was green ({run.get('html_url')}), and nothing on {base} since overlaps it, so it merged.")
+        else:
+            path = "merged as is"
+            note = (f"Merged as is: {base} had no commit since this PR's base in a package this PR touches or depends "
+                    "on, so check was not re-run.")
+    print(f"path: direct merge on {base} ({path})")
     try:
-        gh("PUT", R(f"pulls/{a.number}/merge"), {"merge_method": "squash"})
+        gh("PUT", R(f"pulls/{a.number}/merge"), {"merge_method": "squash", "sha": sha})
     except RuntimeError as e:
         print(f"MERGE_REFUSED: {e}")
         return
+    comment(a.number, f"<!-- merge-path -->\n{note}")
     t = ticket_of_pr(pr)
     if t:
         comment(t, f"PR #{a.number} merged.")
     print(f"MERGED #{a.number}")
+
+
+CONFLICT = "The PR conflicts with main. Merge origin/main into the branch, keep both sides' intent, rerun the tests."
+OVERLAP_SWITCH = "INSPA_MERGE_OVERLAP"  # env var, else repo variable: off / 0 / false / no turns the #402 check off
+SWITCH_OFF = {"off", "0", "false", "no"}
+MERGE_CHECK = "merge-check.yml"  # the one-job `check` of main plus a PR's head (#402)
+CHECK_MARK = re.compile(r"<!-- merge-check head=(\w+) base=(\w+)(?: batch=([\w:,]+))? -->")
+MAIN_RED_MARK = re.compile(r"<!-- merge-main-red head=(\w+) base=(\w+) -->")
+BATCH_RED_MARK = re.compile(r"<!-- merge-batch-red head=(\w+) base=(\w+) -->")
+CONFLICT_LINE = re.compile(r"#(\d+) conflicts with main at ")
+MAX_BATCH = 4  # PRs in one batch run (#655): more members, more PRs a red run sends back to the per-PR path
+LOST_MINUTES = 20  # a dispatched merge-check that has no run after this long is dispatched again
+
+
+def overlap_check_off() -> str | None:
+    """Why pr-merge's overlap check (#402) is off, or None when it is on. The env var wins; else the repo variable,
+    which the founder can set without a PR (Settings > Secrets and variables > Actions > Variables). A variable this
+    token cannot read counts as unset, so the check stays on."""
+    env = os.environ.get(OVERLAP_SWITCH, "").strip()
+    if env:
+        return f"{OVERLAP_SWITCH}={env}" if env.lower() in SWITCH_OFF else None
+    try:
+        var = gh("GET", R(f"actions/variables/{OVERLAP_SWITCH}"), ok404=True) or {}
+    except RuntimeError:
+        return None
+    v = str(var.get("value", "")).strip()
+    return f"repo variable {OVERLAP_SWITCH}={v}" if v.lower() in SWITCH_OFF else None
+
+
+def check_history(n: int) -> dict:
+    """The merge-check runs pr-merge dispatched for PR n since its last send-back ({head, base, at}, oldest first: the
+    PR's head, the main sha it was merged onto, when), and the (head, base) pairs whose red was main's own failure
+    (those do not use up the PR's runs)."""
+    def fresh():
+        return {"checks": [], "main_red": set(), "batch_red": set(), "batch_red_heads": set()}
+    out = fresh()
+    for c in comments(n) or []:
+        body = c.get("body") or ""
+        if "<!-- sent-back -->" in body:
+            out = fresh()
+        out["checks"] += [{"head": h, "base": b, "at": c.get("created_at"), "batch": parse_batch(m)}
+                          for h, b, m in CHECK_MARK.findall(body)]
+        out["main_red"] |= set(MAIN_RED_MARK.findall(body))
+        out["batch_red"] |= set(BATCH_RED_MARK.findall(body))
+    out["batch_red_heads"] = {h for h, _ in out["batch_red"]}
+    return out
+
+
+def parse_batch(text: str) -> list[tuple[int, str]] | None:
+    """A batch marker's members, [(pr, head), ...] in merge order (#655), or None for a run of one PR."""
+    pairs = [x.split(":", 1) for x in (text or "").split(",") if ":" in x]
+    return [(int(n), h) for n, h in pairs if n.isdigit()] or None
+
+
+def latest_check(hist: dict, sha: str) -> dict | None:
+    """The newest merge-check pr-merge dispatched for head `sha`, leaving out batches that went red (#655): a red
+    batch is not this PR's verdict, so the PR goes back to the run it had before, on today's per-PR path."""
+    return next((k for k in reversed(hist["checks"])
+                 if k["head"] == sha and not (k.get("batch") and (k["head"], k["base"]) in hist["batch_red"])), None)
+
+
+def check_title(n: int, head: str, base: str, batch: list[tuple[int, str]] | None = None) -> str:
+    """merge-check.yml's run-name for these inputs, which is how pr-merge finds the run it dispatched. A batch's
+    run-name is its first member's, plus every member's number (#655)."""
+    return f"merge-check #{n} {head} onto {base}" + (f" batch {','.join(str(m) for m, _ in batch)}" if batch else "")
+
+
+def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -> None:
+    """Start merge-check.yml on `base`'s tip merged with the PR's head `sha`, and return (#402): one job, no push to the
+    PR. A later pr-merge judges that run. A dispatch that fails (no permission, no such workflow on `base`) prints
+    DISPATCH_FAILED and stops: no send-back, no marker.
+
+    #655: when other green PRs are waiting on a check too (batch_mates), it is one run for all of them: `base`'s tip
+    plus every member's head, merged in PR order. Each member gets the batch's marker, so its own pr-merge joins that
+    run instead of dispatching one of its own. `alone` (a head whose batch went red) runs by itself."""
+    print(f"path: {why}; running check on {base} plus this PR")
+    try:
+        tip = gh("GET", R(f"commits/{base}"))["sha"]
+        mates = [] if alone else batch_mates(n, base, tip)
+        batch = sorted([(n, sha)] + mates) if mates else None
+        inputs = {"pr": str(n), "head": sha, "base": tip}
+        if batch:
+            inputs = {"pr": str(batch[0][0]), "head": batch[0][1], "base": tip,
+                      "batch": " ".join(f"{m}:{h}" for m, h in batch), "batch_prs": ",".join(str(m) for m, _ in batch)}
+        gh("POST", R(f"actions/workflows/{MERGE_CHECK}/dispatches"), {"ref": base, "inputs": inputs})
+    except (RuntimeError, KeyError, TypeError) as e:
+        print(f"DISPATCH_FAILED: #{n} was not checked or sent back: {str(e)[:300]}")
+        return
+    if not batch:
+        comment(n, f"<!-- merge-check head={sha} base={tip} -->\nRunning check on {base} plus this PR because {why}: "
+                   f"{MERGE_CHECK} merges `{sha[:7]}` onto {base} `{tip[:7]}` and runs ci.yml's `check` steps, one job "
+                   f"and no push to this branch. A later pr-merge merges `{sha[:7]}` when that run is green and nothing "
+                   f"overlapping has landed on {base} since (#402).")
+        print(f"PENDING: check runs on {base} {tip[:7]} plus {sha[:7]} ({MERGE_CHECK}); run pr-merge again once it is "
+              "done")
+        return
+    mark = ",".join(f"{m}:{h}" for m, h in batch)
+    names = ", ".join(f"#{m}" for m, _ in batch)
+    for m, h in batch:
+        others = ", ".join(f"#{o}" for o, _ in batch if o != m)
+        because = why if m == n else f"it waits on a check too, and #{n} needed one ({why})"
+        comment(m, f"<!-- merge-check head={h} base={tip} batch={mark} -->\nRunning check on {base} plus this PR in a "
+                   f"batch with {others} because {because}: {MERGE_CHECK} merges {names} onto {base} `{tip[:7]}` in "
+                   f"that order and runs ci.yml's `check` steps once (#655). When it is green, pr-merge merges them all "
+                   f"in order, each pinned to its head; when it is red, each goes back to its own check.")
+    print(f"PENDING: check runs on {base} {tip[:7]} plus {names} in one batch ({MERGE_CHECK}); run pr-merge again "
+          "once it is done")
+
+
+def batch_mates(n: int, base: str, tip: str) -> list[tuple[int, str]]:
+    """The other open PRs that wait on a check now (#655), [(pr, head)], at most MAX_BATCH - 1, lowest numbers first:
+    green on their own CI, their head's latest merge-check green but on an older main than `tip`, something
+    overlapping has landed since, budget left, and no red batch for that head. Those would each dispatch a run of
+    their own on their next pr-merge; one batch run covers them all. Anything unreadable leaves that PR out."""
+    out = []
+    try:
+        open_prs = sorted(prs(), key=lambda p: p["number"])
+        runs = (gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {})
+    except RuntimeError:
+        return []
+    for p in open_prs:
+        if len(out) >= MAX_BATCH - 1:
+            break
+        m, head = p["number"], (p.get("head") or {}).get("sha")
+        if m == n or not head or p.get("draft") or (p.get("base") or {}).get("ref") != base \
+                or "changes-requested" in labels_of(p) \
+                or ((p.get("head") or {}).get("repo") or {}).get("full_name", repo()) != repo():
+            continue
+        try:
+            hist = check_history(m)
+            k = latest_check(hist, head)
+            if not k or k["base"] == tip or head in hist["batch_red_heads"]:
+                continue
+            used = [c for c in hist["checks"] if c["head"] == head and (c["head"], c["base"]) not in hist["main_red"]]
+            if len(used) >= MAX_CHECKS:
+                continue
+            want = check_title(m, k["head"], k["base"], k.get("batch")) if not k.get("batch") else \
+                check_title(k["batch"][0][0], k["batch"][0][1], k["base"], k["batch"])
+            run = next((r for r in runs.get("workflow_runs") or []
+                        if r.get("display_title") == want and r.get("head_branch") == base), None)
+            if not run or run.get("status") != "completed" or run.get("conclusion") not in PASSED:
+                continue
+            note_flake(m, run)  # #675: a green rerun joining a batch before its own pr-merge judged it is still noted
+            if verdict(checks_of(head))[0] != "GREEN":
+                continue
+            if not overlap_with_base(m, k["base"], base)[1]:
+                continue  # its own pr-merge merges it as is: no run needed
+        except RuntimeError:
+            continue
+        out.append((m, head))
+    return out
+
+
+def merge_check_run(n: int, k: dict, base: str = "main") -> dict | None:
+    """The newest merge-check run for PR n's head and main sha in `k`, found by its run-name on `base` (the branch
+    pr-merge dispatched it on; a run of the same name dispatched on another branch is not it, #516), or None."""
+    b = k.get("batch")
+    want = check_title(b[0][0], b[0][1], k["base"], b) if b else check_title(n, k["head"], k["base"])
+    try:
+        runs = gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {}
+    except RuntimeError:
+        return None
+    return next((r for r in runs.get("workflow_runs") or []
+                 if r.get("display_title") == want and r.get("head_branch") == base), None)
+
+
+def judge_check_run(n: int, sha: str, base: str, k: dict, run: dict | None, hist: dict) -> str:
+    """GREEN when the merge-check run of `k` passed. Otherwise it says what happens next (PENDING, dispatched again,
+    held for a red main, sent back) and returns another word. Never waits for the run."""
+    label = f"check on {base} {k['base'][:7]} plus {sha[:7]}"
+    if run is None:
+        try:
+            age = (now() - parse_time(k["at"])).total_seconds() / 60 if k.get("at") else 0
+        except (TypeError, ValueError):
+            age = 0
+        if age > LOST_MINUTES:
+            dispatch_check(n, sha, base, f"the {MERGE_CHECK} run dispatched {int(age)} minutes ago never showed up")
+            return "LOST"
+        print(f"PENDING: {label} has not started yet; run pr-merge again once it is done")
+        return "PENDING"
+    if run.get("status") != "completed":
+        print(f"PENDING: {label} is {run.get('status')} ({run.get('html_url')}); run pr-merge again once it is done")
+        return "PENDING"
+    if run.get("conclusion") in PASSED:
+        note_flake(n, run)
+        return "GREEN"
+    if run.get("conclusion") == "cancelled":  # a person, or a runner gone: it says nothing about the PR
+        dispatch_check(n, sha, base, f"{label} was cancelled ({run.get('html_url')})")
+        return "CANCELLED"
+    if red_after_check(n, sha, base, k, run, hist):
+        dispatch_check(n, sha, base, f"{base} was red when {label} failed, and is not any more")
+    return "FAILED"
+
+
+def base_red(base: str) -> str | None:
+    """Which run says `base` itself is red, or None. Pushes to main run only main-e2e (ci.yml runs on PRs), and a
+    newer push cancels the older run, so this is main-e2e's latest run that finished without being cancelled: main's
+    head is nearly always still running. Unreadable counts as not red."""
+    try:
+        runs = gh("GET", R(f"actions/workflows/main-e2e.yml/runs?branch={base}&status=completed&per_page=20")) or {}
+    except RuntimeError:
+        return None
+    for r in runs.get("workflow_runs") or []:
+        if r.get("conclusion") in ("cancelled", "skipped"):
+            continue
+        if r.get("conclusion") in PASSED:
+            return None
+        return f"main-e2e on `{(r.get('head_sha') or '')[:7]}` ({r.get('conclusion')}, {r.get('html_url')})"
+    return None
+
+
+def red_after_check(n: int, sha: str, base: str, k: dict, run: dict, hist: dict) -> bool:
+    """The merge-check run of `k` failed. Send the PR back with the failing job and its log tail, unless `base` itself
+    is red (base_red): then the red may be main's, so say so (once) and keep it. True when main was red for this run
+    earlier and is not now: the caller then runs check again on the new main (not counted against MAX_CHECKS), so a PR
+    whose own change is what fails is sent back after that run."""
+    pair = (k["head"], k["base"])
+    why = base_red(base)
+    if why:
+        print(f"MAIN_RED: {base} is red ({why}), so #{n} ({MERGE_CHECK} {run.get('conclusion')}) is not sent back; "
+              "run pr-merge again once main is green")
+        if pair not in hist["main_red"]:
+            comment(n, f"<!-- merge-main-red head={k['head']} base={k['base']} -->\ncheck on {base} `{k['base'][:7]}` "
+                       f"plus `{sha[:7]}` failed ({run.get('html_url')}), but {base} is red too ({why}), so this PR "
+                       f"is not sent back. Once {base} is green, pr-merge runs check again.")
+        return False
+    if pair in hist["main_red"]:
+        return True
+    logs = run_failed_logs(run, 40)[-20000:]  # a comment holds 65536 characters
+    first = rerun_once(n, sha, base, k, run, logs)
+    if first is None:
+        return False
+    reject(n, f"check on {base} plus this PR failed: {MERGE_CHECK} merged `{sha[:7]}` onto {base} "
+              f"`{k['base'][:7]}` and ran check ({run.get('conclusion')}; {first}). The PR is green on its own and "
+              f"breaks together with {base}: merge origin/main into the branch, fix what {base} plus this PR breaks, push."
+              f"\n\n```\n{logs or 'no failed job log found'}\n```")
+    print(f"SENT_BACK: check on {base} plus this PR failed ({run.get('conclusion')})")
+    return False
+
+
+def red_batch(n: int, sha: str, k: dict, run: dict, hist: dict) -> bool:
+    """The batch run of `k` went red (#655). If its log shows this PR's own failure (the batch's merge of this PR's
+    head conflicted), send this PR back and return False. Otherwise the red is not shown to be this PR's: mark the
+    batch red for this head (the head then runs alone; the batch run still counted against MAX_CHECKS) and return
+    True, so pr-merge carries on with the run before it, on the per-PR path."""
+    logs = run_failed_logs(run, 40)
+    shown = {int(m) for m in CONFLICT_LINE.findall(logs)}
+    others = ", ".join(f"#{m}" for m, _ in k["batch"] if m != n)
+    if n in shown:
+        reject(n, f"check on main plus a batch ({others} and this PR) found that this PR conflicts with main "
+                  f"`{k['base'][:7]}` plus the batch's PRs before it ({run.get('html_url')}): merge origin/main into "
+                  f"the branch, keep both sides' intent, rerun the tests.\n\n```\n{logs[-4000:]}\n```")
+        print(f"SENT_BACK: #{n} conflicts in the batch with {others}")
+        return False
+    culprit = f"#{min(shown)} conflicted" if shown else "the log does not show which PR broke it"
+    comment(n, f"<!-- merge-batch-red head={sha} base={k['base']} -->\nThe batch run with {others} was red "
+               f"({run.get('conclusion')}, {run.get('html_url')}) and {culprit}, so this PR is not sent back: it goes "
+               f"back to its own check (#655). That batch run still counts as one of its {MAX_CHECKS} checks.")
+    hist["batch_red"].add((sha, k["base"]))
+    hist["batch_red_heads"].add(sha)
+    print(f"BATCH_RED: the batch with {others} was red ({culprit}); #{n} goes back to its own check")
+    return True
+
+
+def merged_shas(members: list[int]) -> dict[int, str]:
+    """{pr: its merge commit on main} for the members that have merged."""
+    out = {}
+    for m in members:
+        p = gh("GET", R(f"pulls/{m}"))
+        if p.get("merged_at") or p.get("merged"):
+            out[m] = p.get("merge_commit_sha") or ""
+    return out
+
+
+BATCH_COMMIT_CAP = 20  # other commits on main since a green batch looked at one by one; more counts as overlap
+
+
+def batch_overlap(m: int, k: dict, base: str, mates: dict[int, str]) -> tuple[int, set[str]]:
+    """(commits on `base` since the main a green batch ran on, other than batch-mates' merges, where those overlap
+    PR m) (#655). The batch-mates' merge commits were checked with m, so they never overlap it; anything else that
+    landed meanwhile is judged by the normal rule, from its own files."""
+    cmp = gh("GET", R(f"compare/{k['base']}...{base}")) or {}
+    shas = {s for s in mates.values() if s}
+    other = [c.get("sha") for c in cmp.get("commits") or [] if c.get("sha") not in shas]
+    if not other:
+        return 0, set()
+    if len(other) > BATCH_COMMIT_CAP or len(cmp.get("commits") or []) < cmp.get("ahead_by", 0):
+        return len(other), {f"{len(other)}+ commits (too many to look at one by one)"}
+    files = [f for c in other for f in (gh("GET", R(f"commits/{c}")) or {}).get("files") or []]
+    if len(files) >= COMPARE_FILE_CAP:
+        return len(other), {f"{len(files)}+ files (the commit list may be cut)"}
+    return len(other), overlap(pr_paths(m), changed_paths(files), workspace_graph())
+
+
+def merge_batch(n: int, base: str, k: dict, run: dict) -> tuple[set[str], str] | None:
+    """A green batch (#655): merge every member in its order, each pinned to the head the batch checked. Members that
+    merged already are skipped; the batch counts as their check for the rest. It stops at the first member that
+    cannot merge (closed, a new head, its own CI not green, a refused merge, or main since then overlaps it): that
+    one, and the ones after it, go through their own pr-merge. None when PR n merged (here or earlier); else (where
+    it overlaps, why) for pr-merge to judge PR n afresh, as any other overlap."""
+    members = [m for m, _ in k["batch"]]
+    done = merged_shas(members)
+    names = ", ".join(f"#{m}" for m in members)
+    for m, head in k["batch"]:
+        if m in done:
+            continue
+        pr = gh("GET", R(f"pulls/{m}"))
+        if pr.get("state") != "open" or pr["head"]["sha"] != head or verdict(checks_of(head))[0] != "GREEN":
+            print(f"BATCH_STOPPED: #{m} is not open on `{head[:7]}` with green CI any more; it and the PRs after it "
+                  "go through their own pr-merge")
+            return None if n in done else ({f"#{m}"}, f"#{m}, checked with it in a batch, can't land as checked")
+        behind, hits = batch_overlap(m, k, base, done)
+        if hits:
+            print(f"BATCH_STOPPED: {base} moved {behind} other commit{'s' * (behind != 1)} since the batch's main, "
+                  f"overlapping #{m} in {', '.join(sorted(hits))}; it and the PRs after it go through their own "
+                  "pr-merge")
+            if m == n:
+                return hits, (f"{base} moved {behind} commit{'s' * (behind != 1)} besides its batch since the {base} "
+                              f"its batch ran on, overlapping it in {', '.join(sorted(hits))}")
+            return None if n in done else ({f"#{m}"},
+                                           f"#{m}, checked with it in a batch, overlaps what landed on {base} since")
+        others = ", ".join(f"#{o}" for o in members if o != m)
+        try:
+            res = gh("PUT", R(f"pulls/{m}/merge"), {"merge_method": "squash", "sha": head}) or {}
+        except RuntimeError as e:
+            print(f"MERGE_REFUSED: #{m}: {e}")
+            return None if n in done else ({f"#{m}"},
+                                           f"#{m}, checked with it in a batch, was not merged ({str(e)[:200]})")
+        done[m] = res.get("sha") or ""
+        print(f"path: direct merge on {base} (checked in batch with {others})")
+        comment(m, f"<!-- merge-path -->\nChecked in batch with {others}: check on `{k['base'][:7]}` ({base}) plus "
+                   f"{names}, merged in that order, was green ({run.get('html_url')}), and nothing else on {base} "
+                   "since overlaps it, so it merged.")
+        t = ticket_of_pr(pr)
+        if t:
+            comment(t, f"PR #{m} merged.")
+        print(f"MERGED #{m}")
+    return None
+
+
+FLAKE_TICKET = 322  # the flaky-tests area: a merge-check red that a rerun turned green is noted there (#675)
+RERUN_MARK = re.compile(r"<!-- merge-check-rerun run=(\d+) attempt=(\d+) head=(\w+) base=(\w+) -->")
+FLAKE_NOTED = "<!-- flake-noted run={} -->"
+FAILED_LINE = re.compile(r"(FAIL|✗|×|\berror\b|AssertionError)", re.IGNORECASE)
+
+
+def attempt_url(run: dict, attempt: int) -> str:
+    return f"{run.get('html_url')}/attempts/{attempt}"
+
+
+def rerun_once(n: int, sha: str, base: str, k: dict, run: dict, logs: str) -> str | None:
+    """A red merge-check gets one automatic rerun of its failed jobs per (head, base) before a send-back (#675): a lone
+    flake must not cost a feature a send-back. It does not count against MAX_CHECKS (no new dispatch). Returns None
+    when the PR waits (rerun started, or the rerun has not registered yet: GitHub still shows the old attempt), else
+    the runs' links for the send-back. A rerun GitHub refuses falls through to the send-back."""
+    attempt = int(run.get("run_attempt") or 1)
+    done = [m for c in comments(n) for m in RERUN_MARK.findall(c.get("body") or "")
+            if (m[2], m[3]) == (k["head"], k["base"])]
+    if done:
+        if attempt <= int(done[-1][1]):
+            print(f"PENDING: the rerun of {MERGE_CHECK} ({run.get('html_url')}) has not started yet; run pr-merge again")
+            return None
+        return f"first run {attempt_url(run, int(done[-1][1]))}, rerun {run.get('html_url')}: red twice"
+    try:
+        gh("POST", R(f"actions/runs/{run['id']}/rerun-failed-jobs"))
+    except (RuntimeError, KeyError) as e:
+        print(f"RERUN_FAILED: {str(e)[:200]}; sending back")
+        return f"{attempt_url(run, attempt)}; the automatic rerun was refused: {str(e)[:200]}"
+    failed = [line.strip() for line in logs.splitlines() if FAILED_LINE.search(line)][-10:]
+    comment(n, f"<!-- merge-check-rerun run={run['id']} attempt={attempt} head={k['head']} base={k['base']} -->\n"
+               f"check on {base} `{k['base'][:7]}` plus `{sha[:7]}` failed ({attempt_url(run, attempt)}). Rerunning "
+               f"its failed jobs once before a send-back, in case it is a flake. What failed:\n\n```\n"
+               f"{chr(10).join(failed) or 'no failing line found in the log'}\n```")
+    print(f"PENDING: {MERGE_CHECK} failed ({run.get('html_url')}); rerunning its failed jobs once; run pr-merge again")
+    return None
+
+
+def note_flake(n: int, run: dict) -> None:
+    """A merge-check run that went green on the rerun pr-merge started: note the flake on #322's checklist, once per
+    run, naming what failed and both attempts. Only for runs past their first attempt, so a plain green costs nothing."""
+    if int(run.get("run_attempt") or 1) < 2:
+        return
+    cs = comments(n)
+    if any(FLAKE_NOTED.format(run.get("id")) in (c.get("body") or "") for c in cs):
+        return
+    mine = [c.get("body") or "" for c in cs if f"<!-- merge-check-rerun run={run.get('id')} " in (c.get("body") or "")]
+    if not mine:
+        return
+    m = RERUN_MARK.search(mine[-1])
+    what = mine[-1].split("```", 2)[1].strip() if mine[-1].count("```") >= 2 else "see the first run"
+    comment(FLAKE_TICKET, f"Flake on PR #{n}: {MERGE_CHECK} failed on attempt {m.group(2)} "
+                          f"({attempt_url(run, int(m.group(2)))}) and passed on the rerun ({run.get('html_url')}), so "
+                          f"the PR went on as green. What failed:\n\n```\n{what}\n```")
+    comment(n, f"{FLAKE_NOTED.format(run.get('id'))}\nThe rerun of {MERGE_CHECK} passed, so this PR goes on as green; "
+               f"the flake is noted on #{FLAKE_TICKET}.")
+
+
+def workspace_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
+    """{workspace dir: the workspace dirs that depend on it, transitively}, from the package.json files of `root`'s
+    workspaces: the turbo package graph (dependencies, devDependencies, peerDependencies, optionalDependencies). It is
+    read from this checkout, so a dependency added on main since then is missing until the checkout is fresh."""
+    try:
+        globs = json.loads((root / "package.json").read_text()).get("workspaces") or []
+    except (OSError, ValueError):
+        return {}
+    if isinstance(globs, dict):
+        globs = globs.get("packages") or []
+    names, deps = {}, {}
+    for g in globs:
+        for pj in sorted(root.glob(f"{g}/package.json")):
+            try:
+                meta = json.loads(pj.read_text())
+            except (OSError, ValueError):
+                continue
+            d = pj.parent.relative_to(root).as_posix()
+            names[meta.get("name") or d] = d
+            deps[d] = {k for f in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+                       for k in (meta.get(f) or {})}
+    direct = {d: {o for o, ds in deps.items() if any(names.get(k) == d for k in ds)} for d in deps}
+    out = {}
+    for d in direct:
+        seen, todo = set(), list(direct[d])
+        while todo:
+            x = todo.pop()
+            if x not in seen:
+                seen.add(x)
+                todo += direct.get(x, ())
+        out[d] = seen - {d}
+    return out
+
+
+# e2e files whose output decides which specs check runs (ci.yml's affected-only plan, #322): a change to them
+# changes what check covers for every PR, so they stay `root`.
+E2E_ROOT = {"e2e/affected.mjs", "e2e/affected.json", "e2e/projects.mjs", "e2e/projects.d.mts"}
+# Tests named `compat-*.test.mjs` and `desktop-*.test.mjs` test scripts/compat/ and scripts/desktop/.
+SCRIPT_GROUPS = ("compat", "desktop")
+# The root package.json scripts check runs (postinstall, lint, typecheck, build, format, the lockfile checks, vitest).
+# The ones it never runs (pack:install, theme:shots, lint:drafts, e2e:record) don't make their scripts root.
+CHECK_SCRIPT_NAMES = re.compile(r"^((pre|post)?install|prepare|build|lint|typecheck(:.*)?|format(:check)?|"
+                                r"lockfile:.*|test(:unit|:root)?)$")
+# Workflows check itself runs or reads (ci.yml's steps, merge-check.yml, e2e/affected.mjs reads main-e2e.yml): root.
+CHECK_WORKFLOWS = {"ci", "merge-check", "main-e2e"}
+# Scripts whose tests run over the real tree in check's vitest ("finds none under product/", "passes on this repo"),
+# found by grepping scripts/*.test.mjs for tests on this repo: any PR can break them, so they stay root.
+TREE_SCRIPTS = {"scripts/credential-literals.mjs", "scripts/credential-literals.test.mjs",
+                "scripts/lint-raw-hex.test.mjs", "scripts/draft-imports-all.mjs", "scripts/draft-imports-all.test.mjs"}
+# Root configs that import a script (eslint.config.js imports scripts/eslint-boundaries.mjs) make it root too.
+ROOT_CONFIGS = ("eslint.config.js", "vitest.config.ts", "playwright.config.ts")
+_PRUNE = {"node_modules", "dist", ".turbo", "target", ".next", "build", ".git", "coverage"}
+_ROOT_SCRIPTS: dict[pathlib.Path, frozenset[str]] = {}
+
+
+def root_scripts(root: pathlib.Path = ROOT) -> frozenset[str]:
+    """The scripts/ paths a package.json script runs in check (the root's CHECK_SCRIPT_NAMES, and any workspace script
+    through ../../scripts/): they run over the whole tree, so they stay `root` (#655). Read from
+    this checkout, like workspace_graph, and cached per checkout."""
+    if root in _ROOT_SCRIPTS:
+        return _ROOT_SCRIPTS[root]
+    out = set()
+    for pj in [root / "package.json"] + sorted(root.glob("*/*/package.json")):
+        try:
+            scripts = json.loads(pj.read_text()).get("scripts") or {}
+            cmds = [c for k, c in scripts.items() if pj.parent != root or CHECK_SCRIPT_NAMES.match(k)]
+        except (OSError, ValueError, AttributeError):
+            continue
+        pat = r"(?<![\w./-])scripts/([\w./-]+)" if pj.parent == root else r"\.\./\.\./scripts/([\w./-]+)"
+        out |= {"scripts/" + m.rstrip("./") for c in cmds for m in re.findall(pat, str(c))}
+    for cfg in ROOT_CONFIGS:
+        try:
+            text = (root / cfg).read_text()
+        except OSError:
+            continue
+        out |= {"scripts/" + m for m in re.findall(r"[\"']\./scripts/([\w./-]+)[\"']", text)}
+    try:  # turbo.json's globalDependencies (tsc-cached.mjs): every task's cache key
+        deps = re.search(r'"globalDependencies"\s*:\s*\[([^\]]*)\]', (root / "turbo.json").read_text())
+        out |= {m for m in re.findall(r'"(scripts/[\w./-]+)"', deps.group(1) if deps else "")}
+    except OSError:
+        pass
+    out |= TREE_SCRIPTS
+    _ROOT_SCRIPTS[root] = frozenset(out)
+    return _ROOT_SCRIPTS[root]
+
+
+_SCRIPT_READERS: dict[pathlib.Path, dict[str, set[str]]] = {}
+
+
+def script_readers(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
+    """{scripts/ unit: the units whose files import or read from it by a relative path}: five e2e specs and
+    packages/next's tests import scripts/compat/lib/, the CLI's tests read scripts/compat/test/fixtures/. A change
+    there overlaps them (#655). Scans e2e/ and the workspaces' sources (not node_modules or build output) of this
+    checkout, cached per checkout."""
+    if root in _SCRIPT_READERS:
+        return _SCRIPT_READERS[root]
+    out: dict[str, set[str]] = {}
+    roots = root_scripts(root)
+    tops = [root / "e2e"] + [d for g in ("packages", "apps", "examples") for d in sorted((root / g).glob("*"))
+                             if d.is_dir()]
+    for top in tops:
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d not in _PRUNE]
+            for name in filenames:
+                if not name.endswith((".ts", ".tsx", ".mts", ".mjs", ".js", ".cjs")):
+                    continue
+                f = pathlib.Path(dirpath) / name
+                try:
+                    text = f.read_text(errors="replace")
+                except OSError:
+                    continue
+                if "scripts/" not in text:
+                    continue
+                rel = f.relative_to(root).as_posix()
+                for m in set(re.findall(r"((?:\.\./)+scripts/[\w.-]+(?:/[\w.-]+)*)", text)):
+                    target = os.path.normpath(os.path.join(os.path.dirname(rel), m)).replace(os.sep, "/")
+                    if not target.startswith("scripts/"):
+                        continue  # a workspace's own scripts/ dir
+                    u, reader = script_unit(target, roots), unit_of(rel, {}, roots)
+                    if u != "root" and reader and reader != u:
+                        out.setdefault(u, set()).add(reader)
+    _SCRIPT_READERS[root] = out
+    return out
+
+
+def script_unit(path: str, roots: frozenset[str]) -> str:
+    """The unit of a path under scripts/ (#655). `root` for a script a package.json runs, and for everything in a
+    top-level scripts/ dir one of those lives in (kit-types/, compat/). Else `scripts/<stem>`: a test shares its
+    script's stem (lint-raw-hex.test.mjs is scripts/lint-raw-hex), `compat-*`/`desktop-*` files join scripts/compat and
+    scripts/desktop, and `<stem>-<more>` joins `<stem>` when that is a script too (edit-timings-ledger.mjs is
+    scripts/edit-timings). An allow-list (raw-hex.allow.json) is a unit by itself: it is lowered together with the
+    source file whose count fell, and that file's own unit carries the overlap; lint-raw-hex.mjs, which reads it, is
+    root anyway."""
+    if path in roots:
+        return "root"
+    rest = path[len("scripts/"):]
+    top = rest.split("/")[0]
+    if "/" in rest:
+        return "root" if any(r.startswith(f"scripts/{top}/") for r in roots) else f"scripts/{top}"
+    if top.endswith(".allow.json"):
+        return path
+    stem = top.split(".")[0]
+    for g in SCRIPT_GROUPS:
+        if stem.startswith(g + "-"):
+            return script_unit(f"scripts/{g}/", roots)
+    parts = stem.split("-")
+    for i in range(1, len(parts)):  # the shortest `<stem>` prefix that is a script of its own
+        head = "-".join(parts[:i])
+        if (ROOT / "scripts" / f"{head}.mjs").exists():
+            return f"scripts/{head}"
+    return f"scripts/{stem}"
+
+
+def unit_of(path: str, dirs, roots: frozenset[str] | None = None) -> str | None:
+    """What a changed path belongs to, for the overlap rule (#402, narrowed in #655): a workspace dir; `tools` (its
+    tests run in check); an e2e spec file by itself; `e2e` for the other e2e files (helpers, fixtures, their tests,
+    e2e/tsconfig.json), which overlap only e2e; a scripts/ unit (script_unit); None for paths no check reads (docs/,
+    .claude/, top-level *.md, LICENSE); a workflow check doesn't run, with the script it runs; else `root`
+    (lockfiles, root configs and package.json, scripts a package.json runs in check, e2e's affected-only planner, the
+    workflows check runs, brand/, templates/...), which overlaps with anything."""
+    if path.startswith(("docs/", ".claude/")) or ("/" not in path and (path.endswith(".md") or path == "LICENSE")):
+        return None
+    for d in dirs:
+        if path.startswith(d + "/"):
+            return d
+    m = re.match(r"(packages|apps|examples)/[^/]+/", path)
+    if m:  # a workspace the local graph does not know yet (added on main): itself, with no known dependents
+        return m.group(0).rstrip("/")
+    if path.startswith("tools/"):
+        return "tools"
+    if path.startswith("e2e/"):
+        if re.search(r"\.spec\.[cm]?[jt]sx?$", path):
+            return path
+        return "root" if path in E2E_ROOT else "e2e"
+    if path.startswith("scripts/"):
+        return script_unit(path, root_scripts() if roots is None else roots)
+    m = re.fullmatch(r"\.github/workflows/([\w-]+)\.ya?ml", path)
+    if m and m.group(1) not in CHECK_WORKFLOWS:
+        # A workflow check doesn't run is read only by the tests of the script it runs (#655): compat*.yml by the
+        # compat tests, branch-cleanup.yml by branch-cleanup.mjs, cef-watch.yml and desktop.yml by scripts/desktop.
+        stem = m.group(1)
+        if (ROOT / "scripts" / f"{stem}.mjs").exists() or any(stem == g or stem.startswith(g + "-") for g in
+                                                               SCRIPT_GROUPS):
+            return script_unit(f"scripts/{stem}.mjs", root_scripts() if roots is None else roots)
+        for g in SCRIPT_GROUPS:
+            if (ROOT / "scripts" / g / f"{stem}.mjs").exists():
+                return script_unit(f"scripts/{g}/{stem}.mjs", root_scripts() if roots is None else roots)
+    return "root"
+
+
+def overlap(pr_files, main_files, dependents: dict[str, set[str]], roots: frozenset[str] | None = None,
+            readers: dict[str, set[str]] | None = None) -> set[str]:
+    """Where main's changes and the PR's meet: a unit both touch, or a unit one side touches that depends on a unit
+    the other side touched. Empty when check on the branch alone already covered main plus the PR. A lockfile change
+    that comes with a workspace's package.json change is that workspace's dependency change, not a root one. `e2e`
+    (the helpers) meets every e2e spec, scripts/fixtures every scripts/ unit, and a scripts/ unit the e2e files that
+    import from it (`readers`, script_readers by default) (#655)."""
+    readers = script_readers() if readers is None else readers
+    def units(paths):
+        us = {u for u in (unit_of(p, dependents, roots) for p in paths if p not in LOCKFILES) if u}
+        if any(p in LOCKFILES for p in paths) and not any(
+                p.endswith("/package.json") and unit_of(p, dependents, roots) != "root" for p in paths):
+            us.add("root")
+        return us
+    pr_u, main_u = units(pr_files), units(main_files)
+    if not pr_u or not main_u:
+        return set()
+    if "root" in pr_u | main_u:
+        return {"root"}
+
+    def closure(us, other):
+        out = us | {d for u in us for d in dependents.get(u, ())} | {d for u in us for d in readers.get(u, ())}
+        if "e2e" in us:
+            out |= {u for u in other if u.startswith("e2e/")}
+        if "scripts/fixtures" in us:
+            out |= {u for u in other if u.startswith("scripts/")}
+        return out
+    return (pr_u & closure(main_u, pr_u)) | (main_u & closure(pr_u, main_u))
+
+
+def changed_paths(files) -> list[str]:
+    return [p for f in files for p in (f.get("filename"), f.get("previous_filename")) if p]
+
+
+def pr_paths(n: int) -> list[str]:
+    out = []
+    for page in range(1, 31):  # GitHub lists at most 3000 files
+        got = gh("GET", R(f"pulls/{n}/files?per_page=100&page={page}")) or []
+        out += changed_paths(got)
+        if len(got) < 100:
+            break
+    return out
+
+
+def overlap_with_base(n: int, sha: str, base: str) -> tuple[int, set[str]]:
+    """(commits on `base` that `sha` lacks, where they overlap the PR). Compare `sha...base` diffs `base` against its
+    merge base with `sha`, so with the PR's head its files are exactly what `base` changed since the PR's base, and
+    with a main sha that merge-check ran on, what landed on `base` since that run's main."""
+    cmp = gh("GET", R(f"compare/{sha}...{base}")) or {}
+    behind = cmp.get("ahead_by", 0)
+    if not behind:
+        return 0, set()
+    files = cmp.get("files") or []
+    if len(files) >= COMPARE_FILE_CAP:
+        return behind, {f"{len(files)}+ files (the compare list may be cut)"}
+    return behind, overlap(pr_paths(n), changed_paths(files), workspace_graph())
 
 
 def merge_queue_required(branch: str) -> bool:
@@ -408,17 +1201,106 @@ def enqueue(pr) -> str | None:
     return None
 
 
+SENT_BACK = "<!-- sent-back -->"
+CONFLICT_MARK = "<!-- conflict -->"
+HOLD_LIMIT = 3  # quality send-backs since the ticket's last cleared hold that put it on needs-human
+
+
+def names_conflict(text: str) -> bool:
+    """A send-back whose reason names a merge conflict (#675): "conflict" and "main", any case, in its first 400
+    characters. It catches the send-backs posted before the conflict mark existed and hand-written ones such as
+    "CONFLICT with main: merge origin/main in"."""
+    head = (text or "")[:400]
+    # "no conflicts with main" / "merges without conflict" report a clean merge, not a conflict.
+    named = [m for m in re.finditer(r"conflict", head, re.IGNORECASE)
+             if not re.search(r"\b(no|not|without|zero)\s+(merge\s+)?$", head[max(0, m.start() - 16):m.start()],
+                              re.IGNORECASE)]
+    return bool(named and re.search(r"\bmain\b", head, re.IGNORECASE))
+
+
+def is_conflict_back(body: str) -> bool:
+    """A send-back comment that is a conflict: marked, or its reason (after "Sent back by `x`:") names one."""
+    return CONFLICT_MARK in body or names_conflict(body.split("`:", 1)[-1])
+
+
+def count_backs(pr_comments: list, after: str | None = None, until: str | None = None) -> tuple[list, list]:
+    """The send-backs among a PR's comments that count toward the needs-human limit, and those that do not (each with
+    why). Counted: marked `sent-back`, posted after `after` (the ticket's last cleared hold) and not after `until`,
+    and not a conflict (marked, or a reason that names one)."""
+    counted, excluded = [], []
+    for c in pr_comments:
+        body = c.get("body") or ""
+        if SENT_BACK not in body:
+            continue
+        at = c.get("created_at")
+        if until and at and parse_time(at) > parse_time(until):
+            continue
+        if after and at and parse_time(at) <= parse_time(after):
+            excluded.append((c, "before the hold was cleared"))
+        elif is_conflict_back(body):
+            excluded.append((c, "conflict"))
+        else:
+            counted.append(c)
+    return counted, excluded
+
+
+def last_unhold(t: int, before: str | None = None) -> str | None:
+    """When ticket t's needs-human label was last removed (at or before `before`, when given), or None: a hold someone
+    cleared starts the count from zero (#675)."""
+    last = None
+    for page in range(1, 51):
+        got = gh("GET", R(f"issues/{t}/events?per_page=100&page={page}"))
+        got = got if isinstance(got, list) else []
+        for e in got:
+            if e.get("event") == "unlabeled" and (e.get("label") or {}).get("name") == "needs-human":
+                at = e.get("created_at")
+                if at and (not before or parse_time(at) <= parse_time(before)):
+                    if not last or parse_time(at) > parse_time(last):
+                        last = at
+        if len(got) < 100:
+            break
+    return last
+
+
+def pr_dirty(n: int, pr: dict | None = None, tries: int = 5) -> bool:
+    """GitHub's own answer to "does PR n conflict with main" (#675): mergeable_state `dirty`. GitHub computes it in
+    the background and answers null meanwhile, so ask again a few times. Only `dirty` is a conflict (blocked, behind
+    and unstable are not); still unknown counts as no conflict."""
+    for i in range(tries):
+        if pr is None:
+            try:
+                pr = gh("GET", R(f"pulls/{n}")) or {}
+            except RuntimeError:
+                return False
+        if pr.get("mergeable") is not None:
+            return pr.get("mergeable_state") == "dirty"
+        pr = None
+        if i < tries - 1:
+            time.sleep(2)
+    return False
+
+
+def link(c: dict) -> str:
+    return c.get("html_url") or f"comment at {c.get('created_at') or '?'}"
+
+
 def reject(n: int, reason: str) -> None:
     pr = gh("GET", R(f"pulls/{n}"))
     gh("DELETE", R(f"issues/{n}/labels/qa-approved"), ok404=True)
     gh("POST", R(f"issues/{n}/labels"), {"labels": ["changes-requested"]})
-    comment(n, f"<!-- sent-back -->\nSent back by `{agent_id()}`:\n\n{reason}")
+    conflict = reason == CONFLICT or names_conflict(reason) or pr_dirty(n, pr)
+    mark = SENT_BACK + (CONFLICT_MARK if conflict else "")
+    comment(n, f"{mark}\nSent back by `{agent_id()}`:\n\n{reason}")
     t = ticket_of_pr(pr)
     if t:
-        backs = sum("<!-- sent-back -->" in c["body"] for c in comments(n))
-        if backs >= 3:
+        # A merge conflict is not a quality problem: it never counts toward the needs-human limit. Neither does a
+        # send-back from before the ticket's hold was last cleared (#675).
+        counted, _ = count_backs(comments(n), after=last_unhold(t))
+        if len(counted) >= HOLD_LIMIT:
             set_labels(t, add=["needs-human"], remove=["in-review", "in-progress"])
-            comment(t, f"PR #{n} was sent back {backs} times; needs a human look.")
+            listed = "\n".join(f"- {link(c)}" for c in counted)
+            comment(t, f"<!-- hold pr={n} -->\nPR #{n} was sent back {len(counted)} times; needs a human look. The "
+                       f"send-backs counted (conflicts and those before the last cleared hold are not):\n{listed}")
         else:
             comment(t, f"<!-- release -->\nPR #{n} sent back: {reason}\nContinue on branch `{pr['head']['ref']}`.")
             set_labels(t, add=["todo"], remove=["in-review", "in-progress"])
@@ -439,7 +1321,9 @@ def cmd_lock(a):
         print("released")
         return
     last = None
-    for c in comments(s["number"]):
+    # Only a marker from the last LOCK_MINUTES can hold the lock, so read just those (the status issue has hundreds).
+    recent = comments(s["number"], since=now() - dt.timedelta(minutes=LOCK_MINUTES + 5))
+    for c in sorted(recent, key=lambda c: c["created_at"]):
         if f"<!-- lock {tag}" in c["body"] or f"<!-- unlock {tag}" in c["body"]:
             last = c
     if last and "<!-- lock " in last["body"] and (now() - parse_time(last["created_at"])).total_seconds() < LOCK_MINUTES * 60:
@@ -506,27 +1390,61 @@ def cmd_merged(a):
             print(f"#{p['number']} {p['merged_at']} {p['title']}")
 
 
+HOLD_TEXT = re.compile(r"PR #(\d+) was sent back (\d+) times; needs a human look")
+
+
+def recount_hold(t: int) -> str:
+    """Whether the #675 rule would have put ticket t on needs-human, with the send-backs it counts. Read-only: GETs
+    only. The hold judged is the counter's latest one ("PR #N was sent back K times"); the send-backs counted are that
+    PR's up to that moment, after the ticket's last cleared hold before it."""
+    holds = [(c, m) for c in comments(t) for m in [HOLD_TEXT.search(c.get("body") or "")] if m]
+    if not holds:
+        return f"#{t}: not placed by the send-back counter (no counter comment); left to whoever placed it"
+    c, m = holds[-1]
+    pr, at = int(m.group(1)), c.get("created_at")
+    counted, excluded = count_backs(comments(pr), after=last_unhold(t, before=at), until=at)
+    stands = len(counted) >= HOLD_LIMIT
+    lines = [f"#{t} (PR #{pr}, hold {at}, old count {m.group(2)}): new rule counts {len(counted)} -> "
+             f"{'STANDS' if stands else 'would NOT have been placed'}"]
+    lines += [f"  counted: {link(x)}" for x in counted]
+    lines += [f"  not counted ({why}): {link(x)}" for x, why in excluded]
+    return "\n".join(lines)
+
+
 def cmd_held(a):
     for i in issues(labels="needs-human"):
         if not a.lane or lane_of(i) == a.lane:
-            print(f"#{i['number']} {i['title']}")
+            print(recount_hold(i["number"]) if a.recount else f"#{i['number']} {i['title']}")
+
+
+def job_log(job_id: int) -> str:
+    return subprocess.run(["gh", "api", R(f"actions/jobs/{job_id}/logs")], capture_output=True, text=True).stdout
+
+
+def failed_logs(sha: str, lines: int) -> str:
+    """Every workflow run on `sha`, and the last `lines` log lines of each failed job. merge-check runs are left out:
+    they carry main's tip sha but check main plus a PR, so on main they are not main's own (#516)."""
+    runs = [r for r in gh("GET", R(f"actions/runs?head_sha={sha}&per_page=20")).get("workflow_runs", [])
+            if not (r.get("path") or "").endswith(MERGE_CHECK) and r.get("name") != "merge-check"]
+    if not runs:
+        return f"no runs for {sha}"
+    return "\n".join(run_failed_logs(run, lines) for run in runs)
+
+
+def run_failed_logs(run: dict, lines: int) -> str:
+    """One workflow run's line, and the last `lines` log lines of each of its failed jobs."""
+    out = [f"run {run['id']} {run['name']}: {run['status']} {run['conclusion']} {run['html_url']}"]
+    for j in gh("GET", R(f"actions/runs/{run['id']}/jobs?per_page=50")).get("jobs", []):
+        if j["conclusion"] in ("failure", "timed_out", "cancelled"):
+            out.append(f"--- job {j['name']}: {j['conclusion']}")
+            out += [line for line in job_log(j["id"]).splitlines() if line.strip()][-lines:]
+    return "\n".join(out)
 
 
 def cmd_ci_log(a):
     """Failed job logs for a PR's head (a number) or for main ("main")."""
     sha = gh("GET", R("commits/main"))["sha"] if a.target == "main" else gh("GET", R(f"pulls/{a.target}"))["head"]["sha"]
-    runs = gh("GET", R(f"actions/runs?head_sha={sha}&per_page=20")).get("workflow_runs", [])
-    if not runs:
-        print("no runs for", sha)
-        return
-    for run in runs:
-        print(f"run {run['id']} {run['name']}: {run['status']} {run['conclusion']} {run['html_url']}")
-        for j in gh("GET", R(f"actions/runs/{run['id']}/jobs?per_page=50")).get("jobs", []):
-            if j["conclusion"] in ("failure", "timed_out", "cancelled"):
-                print(f"--- job {j['name']}: {j['conclusion']}")
-                r = subprocess.run(["gh", "api", R(f"actions/jobs/{j['id']}/logs")], capture_output=True, text=True)
-                lines = [l for l in r.stdout.splitlines() if l.strip()]
-                print("\n".join(lines[-a.lines:]))
+    print(failed_logs(sha, a.lines))
 
 
 def main():
@@ -552,7 +1470,7 @@ def main():
     s = sub.add_parser("pr-diff"); s.add_argument("number", type=int); s.set_defaults(f=cmd_pr_diff)
     s = sub.add_parser("unlabel"); s.add_argument("number", type=int); s.add_argument("label"); s.set_defaults(f=cmd_unlabel)
     s = sub.add_parser("merged"); s.add_argument("--hours", type=float, default=24); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_merged)
-    s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.set_defaults(f=cmd_held)
+    s = sub.add_parser("held"); s.add_argument("--lane", choices=LANES); s.add_argument("--recount", action="store_true", help="read-only: would the #675 rule have placed each hold"); s.set_defaults(f=cmd_held)
     s = sub.add_parser("ci-log"); s.add_argument("target", help="a PR number, or main"); s.add_argument("--lines", type=int, default=80); s.set_defaults(f=cmd_ci_log)
     a = p.parse_args()
     a.f(a)

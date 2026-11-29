@@ -30,14 +30,20 @@
   },
   "scripts": {
     "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json && node scripts/copy-overlay.mjs",
-    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit"
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. packages/cli"
   },
   "dependencies": {
+    "@hono/node-server": "2.1.6",
     "@inspa/core": "0.2.0",
+    "@inspa/protocol": "0.2.0",
     "@inspa/ui": "0.2.0",
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "hono": "4.13.17",
+    "ws": "8.22.1"
   },
   "devDependencies": {
-    "@inspa/overlay": "0.2.0"
+    "@inspa/overlay": "0.2.0",
+    "@types/ws": "8.18.2"
   }
 }

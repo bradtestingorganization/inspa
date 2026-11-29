@@ -66,6 +66,16 @@
  * undo.ts (`/api/undo`) and detach.ts (`/api/detach`, #495). They share this API's busy flag,
  * undo point and history (edit-routes/shared.ts). This file also serves `POST /api/prototypes` (#436) and the thread.
  *
+ * Ask first (#142): an edit over the designer's ask-first rules (`approval` in `.inspa/controls.json`: more than
+ * `maxFiles` files, a new dependency, a locked element; with `visualOnly` on, a change to behaviour, #239) does not
+ * land. Its step is held on `refs/inspa/runs/<jobId>`,
+ * the files stay as they were, no session step is made, and `done` (and the JSON answer) carry `needsApproval`:
+ *
+ *   GET  /api/runs/held          → { runs: [{ id, at, prompt, reasons, files, locked?, dependencies?, summary? }] }
+ *   POST /api/runs/approve { id } → { ok: true, id, files, step? }: the files are written and the step is recorded
+ *        (409 `conflict` with `files` when one changed since, nothing written; 404 `not-found`; 409 `busy`)
+ *   POST /api/runs/reject  { id } → { ok: true, id }: dropped, the files are not touched (404 `not-found`)
+ *
  * Validation failures (bad JSON, missing `selection.src` or `prompt`) are always a
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
@@ -73,21 +83,29 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SessionState } from "./session-state.js";
 import { progressLine, Thread } from "./thread.js";
 import {
-  freePrototypeSlug,
+  afterPrototypeRun,
+  draftImportWarning,
   listPrototypes,
   MAX_PROTOTYPE_NAME,
   nameFromPrompt,
-  prototypeFile,
+  prototypeImportWarning,
   prototypePrompt,
-  prototypeRoute,
   prototypeSeed,
+  prototypeTakeFile,
+  prototypeTakePrompt,
+  prototypeTakes,
+  prototypeTarget,
+  queuePrototypeShot,
+  recordPrototypeAsk,
+  type DraftImportWarning,
+  type PrototypeAsk,
   type PrototypeInfo,
   type PrototypeSketch,
   parseSketchBlocks,
   sketchFile,
 } from "./prototypes.js";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join as joinPath } from "node:path";
+import { dirname, isAbsolute, join as joinPath, relative } from "node:path";
 import {
   startStepShots,
   sharedStepShooter,
@@ -96,6 +114,11 @@ import {
   checkpoint,
   checkpointAs,
   handEditedFiles,
+  dropHeldRun,
+  HeldRunError,
+  landHeldRun,
+  listHeldRuns,
+  type CheckpointInput,
   promotionTarget,
   EditHistory,
   AssetError,
@@ -105,6 +128,9 @@ import {
   checkNewToken,
   TokenWriteError,
   type EditImage,
+  DRAFTS_PATH,
+  isDraftName,
+  screenDraftSlugs,
   getAgentFor,
   DEFAULT_MODEL,
   historyStep,
@@ -126,13 +152,35 @@ import {
   resolveSelection,
   resolveSource,
 } from "@inspa/core";
-import { checkpointAlso, parseEditRequest, parseRequestImages, parseRoute, parseShotView, shotConditions, shotSelector, shotUrl } from "./edit-routes/request.js";
+import {
+  checkpointAlso,
+  parseEditRequest,
+  parseRequestImages,
+  parseRoute,
+  parseShotView,
+  shotConditions,
+  shotSelector,
+  shotUrl,
+} from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
 
 // Moved in #957; re-exported so existing imports keep working.
 export { BadRequest } from "./edit-routes/shared.js";
-export { checkpointAlso, MAX_DRAWN_MARKS, parseDrawnMarks, parseEditRequest, parseRequestImages, parseRoute, parseShotView, shotConditions, shotSelector, shotUrl, type RequestImage, type ShotView } from "./edit-routes/request.js";
+export {
+  checkpointAlso,
+  MAX_DRAWN_MARKS,
+  parseDrawnMarks,
+  parseEditRequest,
+  parseRequestImages,
+  parseRoute,
+  parseShotView,
+  shotConditions,
+  shotSelector,
+  shotUrl,
+  type RequestImage,
+  type ShotView,
+} from "./edit-routes/request.js";
 export { textStepPrompt } from "./edit-routes/text-edit.js";
 export { propStepPrompt } from "./edit-routes/prop-edit.js";
 export { insertStepPrompt, moveStepPrompt } from "./edit-routes/insert-move.js";
@@ -191,6 +239,33 @@ export function prepareEditAgent(opts: Pick<EditApiOptions, "root" | "agent">): 
   }
 }
 
+/** The file a selection points at (#361), root-relative, from its `file:line:column` (a selection token's `#…` dropped). */
+function selectionFile(root: string, src: string): string {
+  const file = src
+    .replace(/#.*$/s, "")
+    .replace(/(:\d+){1,2}$/, "")
+    .replace(/\\/g, "/");
+  return isAbsolute(file) ? relative(root, file).replace(/\\/g, "/") : file.replace(/^\.\//, "");
+}
+
+/** The draft folder (`inspa/drafts/<name>/`) a selection's file is in (#361), or undefined for an app file. */
+function selectionDraft(root: string, src: string): string | undefined {
+  const m = /^([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(selectionFile(root, src));
+  return m && m[1] === DRAFTS_PATH && isDraftName(m[2]) ? m[2] : undefined;
+}
+
+/**
+ * The screen take a selection's file is (#361, #138): `<slug>/<L>.tsx` of a screen draft (no proposal
+ * sidecar) whose take `L` is on disk, A or a more-takes letter. Undefined for any other file.
+ */
+function selectionScreenTake(root: string, src: string): { slug: string; take: string } | undefined {
+  const slug = selectionDraft(root, src);
+  const rel = selectionFile(root, src);
+  const m = /\/([A-Z])\.tsx$/.exec(rel);
+  if (!slug || !m || !screenDraftSlugs(root).includes(slug) || rel !== prototypeTakeFile(slug, m[1]!)) return undefined;
+  return prototypeTakes(root, slug).includes(m[1]!) ? { slug, take: m[1]! } : undefined;
+}
+
 /** Creates the request handler for `/api/edit`, its cancel, `/api/prototypes` and the thread. Returns true when it handled the request. */
 export function createEditApi(opts: EditApiOptions) {
   /** Busy flag, undo point and chain-editing history, shared with the routes in edit-routes/ (#957). */
@@ -201,9 +276,12 @@ export function createEditApi(opts: EditApiOptions) {
   let setup: AbortController | undefined;
   /** Prompt thread (#256): this server run's prompt edits. */
   const thread = new Thread();
+  /** #361 (#305, #138): queue the shot of take `take` of screen `slug`, for a run that finished (`done`) on a server that takes shots. */
+  const shootTake = (slug: string, take: string, status: string | undefined) => {
+    if (status === "done" && opts.shots?.url) queuePrototypeShot(opts.root, slug, opts.shots.url, opts.shots.screenshot, [take]);
+  };
 
-  const resolveAgent = (): AgentAdapter =>
-    typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit")); // #524: settings, read per edit
+  const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
 
   async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const queuedAt = Date.now(); // #1372: the edit's time is counted from here
@@ -276,7 +354,10 @@ export function createEditApi(opts: EditApiOptions) {
     });
     try {
       const { asset: _upload, ...rest } = input;
-      await runJob(req, res, { ...rest, images, ...(asset ? { asset } : {}) }, agent, controller, session, entry.id, queuedAt);
+      const landed = await runJob(req, res, { ...rest, images, ...(asset ? { asset } : {}) }, agent, controller, session, entry.id, queuedAt);
+      // #361 (#305): an edit to a screen's take (A, or a more-takes letter #138) refreshes that take's shot, once the run's files are on disk.
+      const screen = selectionScreenTake(opts.root, input.selection.src);
+      if (screen && landed) shootTake(screen.slug, screen.take, thread.get(entry.id)?.status);
     } finally {
       if (thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
@@ -291,9 +372,15 @@ export function createEditApi(opts: EditApiOptions) {
     let name: string;
     /** Build from a sketch (H3): its picture (checked as a reference image) and its numbered boxes. */
     let sketch: { image: EditImage; blocks: PrototypeSketch["blocks"] } | undefined;
+    /** More takes (#138): `slug` names the screen draft that gets one more take (the next letter) from this ask. */
+    let moreOf: string | undefined;
     try {
       const raw = JSON.parse(await readBody(req, MAX_EDIT_BODY)) as Record<string, unknown>;
       if (!raw || typeof raw !== "object") throw new BadRequest("Body must be a JSON object");
+      if (raw.slug !== undefined) {
+        if (typeof raw.slug !== "string") throw new BadRequest("slug must be the screen draft's name");
+        moreOf = raw.slug;
+      }
       if (typeof raw.prompt !== "string" || !raw.prompt.trim()) throw new BadRequest("Describe the screen (prompt is required)");
       description = raw.prompt;
       name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, MAX_PROTOTYPE_NAME) : nameFromPrompt(description);
@@ -321,8 +408,10 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
-    const slug = freePrototypeSlug(opts.root, name);
-    const file = prototypeFile(slug);
+    // One take by default (a new screen's A); with `slug`, the next take of that draft, or a plain refusal past Z (#138).
+    const target = prototypeTarget(opts.root, name, moreOf);
+    if (!("slug" in target)) return sendJson(res, target.reason === "invalid-request" ? 400 : 422, target);
+    const { slug, file, take } = target;
     const seed = prototypeSeed(name);
     const selection: Selection = { src: seed.src(file), component: "Prototype" };
     // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
@@ -337,26 +426,41 @@ export function createEditApi(opts: EditApiOptions) {
         kept = undefined; // not kept on disk: the agent still gets the picture itself
       }
     }
-    const prompt = prototypePrompt(file, description, sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined);
-    const route = prototypeRoute(slug);
+    const sketchInfo = sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined;
+    const prompt =
+      moreOf === undefined ? prototypePrompt(file, description, sketchInfo) : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
+    const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
     const controller = new AbortController();
     setup = controller;
     const session = await opts.session?.ensure().catch(() => undefined);
     const images = sketch ? [sketch.image] : [];
-    const entry = thread.start({ prompt: `New screen: ${description.trim()}`, selection, ...(session ? { session: session.id } : {}), ...(images.length ? { images } : {}) });
+    const entry = thread.start({
+      prompt: moreOf === undefined ? `New screen: ${description.trim()}` : `Take ${take} of ${slug}: ${description.trim()}`,
+      selection,
+      ...(session ? { session: session.id } : {}),
+      ...(images.length ? { images } : {}),
+    });
+    // #564: what was asked, for the draft's intent.md.
+    const ask: PrototypeAsk = { prompt: description, ...(agent.name ? { agent: agent.name } : {}), ...(kept ? { sketch: kept.file } : {}), takes: [take] };
     try {
-      await runJob(
+      const landed = await runJob(
         req,
         res,
-        { selection, prompt, route, images, seed: { path: file, content: seed.content }, prototype: { slug, file, route } },
+        { selection, prompt, route, images, seed: { path: file, content: seed.content }, prototype: { slug, file, route }, ask },
         agent,
         controller,
         session,
         entry.id,
         queuedAt,
       );
+      // #361 (#305): the take's shot (A, or this more-takes letter #138), for a finished run on a server that
+      // takes shots. Returns at once and never throws. A run whose files landed already wrote its intent.md
+      // into its step (see `remember`); any other run (failed, stopped, held for approval #142) records it
+      // here when its folder exists (#564), and queues no shot.
+      if (landed) shootTake(slug, take, thread.get(entry.id)?.status);
+      else afterPrototypeRun(opts.root, slug, "held", opts.shots, ask);
     } finally {
       if (thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
@@ -373,13 +477,15 @@ export function createEditApi(opts: EditApiOptions) {
       /** New screen (#436): the placeholder page to create, and what to tell the client about it. */
       seed?: { path: string; content: string };
       prototype?: PrototypeInfo;
+      /** #564: the new screen's ask, written to its intent.md before its step is recorded. */
+      ask?: PrototypeAsk;
     },
     agent: AgentAdapter,
     controller: AbortController,
     session: Awaited<ReturnType<SessionState["ensure"]>> | undefined,
     threadId: string,
     queuedAt: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const tracked = st.timings.begin(queuedAt); // #1372: wait for this edit's hot reload
     let snap: Snapshot | undefined;
     if (session) {
@@ -452,6 +558,19 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.seed ? { seed: input.seed } : {}),
       queuedAt,
       onSplit: (x) => (split = x),
+      // Ask first (#142): what the session step records if the run is held and then approved.
+      askFirst: {
+        step: {
+          kind: "prompt",
+          prompt: input.prompt,
+          src: input.selection.src,
+          ...(input.selection.component ? { component: input.selection.component } : {}),
+          ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
+          ...(input.selection.count ? { count: input.selection.count } : {}),
+          ...(input.route ? { route: input.route } : {}),
+          model: agent.model ?? DEFAULT_MODEL,
+        },
+      },
       signal: controller.signal, // a cancel during setup cancels the job at once
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
     });
@@ -463,8 +582,26 @@ export function createEditApi(opts: EditApiOptions) {
     const dropUnusedShots = () => {
       if (shotRun && !shotsKept) void shotRun.abandon();
     };
+    /**
+     * #361 (#392): the draft import check once the run's files are written, before `done` or the 200 goes
+     * out: a new screen's take, or the draft folder an edit's selection is in. Clean: no key, no extra text.
+     */
+    let draftImports: DraftImportWarning | undefined;
+    /** False for a run held for approval (#142), whose files are not in the tree yet. */
+    let landed = false;
     // Called before the client sees `done`, so Undo works as soon as it is shown.
     const remember = async (last: EditEvent) => {
+      if (last.type === "done" && !last.needsApproval) {
+        landed = true;
+        // #564: the intent record is part of the new screen's step, so Undo of the create takes it too.
+        if (input.prototype && input.ask) recordPrototypeAsk(opts.root, input.prototype.slug, input.ask);
+        const draft = input.prototype ? undefined : selectionDraft(opts.root, input.selection.src);
+        draftImports = input.prototype
+          ? prototypeImportWarning(opts.root, input.prototype.slug, "done")
+          : draft
+            ? draftImportWarning(opts.root, draft)
+            : undefined;
+      }
       const line = progressLine(last as Parameters<typeof progressLine>[0]);
       if (line) thread.progress(threadId, line);
       // #1372: a hot reload seen from the first write on belongs to this edit.
@@ -484,6 +621,11 @@ export function createEditApi(opts: EditApiOptions) {
         }).catch(() => undefined);
       }
       if (last.type !== "done" || last.files.length === 0) return;
+      // Ask first (#142): held for approval, so no step yet (approve records it). Someone else's save is still its own step.
+      if (last.needsApproval) {
+        if (session && split) await checkpointAs(session, { kind: "manual", summary: "Edits made outside Inspa" }, split.before).catch(() => undefined);
+        return;
+      }
       history.add(
         historyStep({
           prompt: input.prompt,
@@ -508,7 +650,11 @@ export function createEditApi(opts: EditApiOptions) {
           ...(input.selection.component ? { component: input.selection.component } : {}),
           ...(input.selection.also?.length ? { also: checkpointAlso(input.selection.also) } : {}),
           ...(input.selection.count ? { count: input.selection.count } : {}),
-          ...(last.summary ? { summary: last.summary } : {}),
+          ...(draftImports
+            ? { summary: last.summary ? `${last.summary}. ${draftImports.sentence}` : draftImports.sentence }
+            : last.summary
+              ? { summary: last.summary }
+              : {}),
           ...(input.route ? { route: input.route } : {}),
           model: agent.model ?? DEFAULT_MODEL,
           // #141: the adapter that ran; the session adds the person.
@@ -516,6 +662,8 @@ export function createEditApi(opts: EditApiOptions) {
           elapsedMs: Date.now() - started,
           ...(last.usage ? { usage: last.usage } : {}),
           ...(last.timing ? { timing: last.timing } : {}),
+          // #239: the change touches logic; the hand-off flags the step "Behaviour change".
+          ...(last.behaviourChange ? { behaviourChange: last.behaviourChange } : {}),
         }).then(
           async (cp) => {
             thread.setStep(threadId, cp.at);
@@ -554,11 +702,11 @@ export function createEditApi(opts: EditApiOptions) {
       if (input.prototype) send({ type: "prototype", ...input.prototype });
       for await (const event of job) {
         await remember(event);
-        send(event.type === "done" ? { ...event, history: steps.length } : event);
+        send(event.type === "done" ? { ...event, history: steps.length, ...(draftImports ? { draftImports } : {}) } : event);
       }
       dropUnusedShots();
       if (!gone && !res.destroyed) res.end();
-      return;
+      return landed;
     }
 
     // Read the events here too, so the thread (#256) gets the progress lines.
@@ -566,7 +714,7 @@ export function createEditApi(opts: EditApiOptions) {
     const last = await job.result;
     dropUnusedShots();
     if (last.type === "done") {
-      return sendJson(res, 200, {
+      sendJson(res, 200, {
         ok: true,
         jobId: last.jobId,
         message: last.summary,
@@ -577,13 +725,16 @@ export function createEditApi(opts: EditApiOptions) {
         ...(last.outOfScope ? { outOfScope: last.outOfScope } : {}),
         ...(last.groups ? { groups: last.groups } : {}),
         ...(last.partial ? { partial: true } : {}),
+        ...(last.needsApproval ? { needsApproval: last.needsApproval } : {}),
         durationMs: last.durationMs,
         history: steps.length,
         thread: threadId,
         ...(input.prototype ? { prototype: input.prototype } : {}),
+        ...(draftImports ? { draftImports } : {}),
       });
+      return landed;
     }
-    return sendJson(res, STATUS[last.reason], {
+    sendJson(res, STATUS[last.reason], {
       ok: false,
       jobId: last.jobId,
       error: last.message,
@@ -591,10 +742,94 @@ export function createEditApi(opts: EditApiOptions) {
       files: last.files,
       thread: threadId,
     });
+    return false;
   }
 
+  /** Ask first (#142): `POST /api/runs/approve|reject { id }`. */
+  async function handleHeld(req: IncomingMessage, res: ServerResponse, action: "approve" | "reject"): Promise<void> {
+    let id: string;
+    try {
+      const raw = JSON.parse((await readBody(req, MAX_EDIT_BODY)) || "{}") as { id?: unknown };
+      if (!raw || typeof raw.id !== "string" || !raw.id) throw new BadRequest("id is required");
+      id = raw.id;
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON: { id }", reason: "invalid-request" });
+    }
+    const refused = (e: unknown) => {
+      if (e instanceof HeldRunError) {
+        const status = e.reason === "not-found" ? 404 : e.reason === "conflict" ? 409 : 400;
+        return sendJson(res, status, { ok: false, error: e.message, reason: e.reason, ...(e.files.length ? { files: e.files } : {}) });
+      }
+      return sendJson(res, 500, { ok: false, error: (e as Error).message });
+    };
+    if (action === "reject") {
+      try {
+        await dropHeldRun(opts.root, id);
+        return sendJson(res, 200, { ok: true, id });
+      } catch (e) {
+        return refused(e);
+      }
+    }
+    if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish or cancel it.", reason: "busy" });
+    }
+    st.busy = true;
+    try {
+      const session = await opts.session?.ensure().catch(() => undefined);
+      // Hand edits since the last step are their own step, so the approved one holds only the run's change.
+      if (session && (await handEditedFiles(session).catch(() => [])).length) {
+        await checkpoint(session, { kind: "manual", summary: "Edits made outside Inspa" }).catch(() => undefined);
+      }
+      let landed: Awaited<ReturnType<typeof landHeldRun>>;
+      try {
+        landed = await landHeldRun(opts.root, id);
+      } catch (e) {
+        return refused(e);
+      }
+      // A held option pick (#239) lands as the `variant` step it would have been; every other held run as a prompt step.
+      const step = { ...landed.info.step, kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt" } as CheckpointInput;
+      history.add(
+        historyStep({
+          prompt: landed.info.prompt,
+          ...(typeof step.src === "string" ? { src: step.src } : {}),
+          ...(typeof step.component === "string" ? { component: step.component } : {}),
+          files: landed.files,
+          summary: landed.info.summary ?? "",
+        }),
+      );
+      st.lastEdit = undefined;
+      const cp = session ? await checkpoint(session, step).catch(() => undefined) : undefined;
+      return sendJson(res, 200, { ok: true, id, files: landed.files, ...(cp && session ? { step: session.cur } : {}) });
+    } finally {
+      st.busy = false;
+    }
+  }
 
   return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (path === "/api/runs/held") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { allow: "GET", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use GET" }));
+        return true;
+      }
+      listHeldRuns(opts.root).then(
+        (runs) => sendJson(res, 200, { runs: runs.map(({ step: _step, ...run }) => run) }),
+        (e: unknown) => sendJson(res, 500, { error: (e as Error).message }),
+      );
+      return true;
+    }
+    if (path === "/api/runs/approve" || path === "/api/runs/reject") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Use POST" }));
+        return true;
+      }
+      handleHeld(req, res, path === "/api/runs/approve" ? "approve" : "reject").catch((e: unknown) => {
+        if (!res.headersSent) sendJson(res, 500, { ok: false, error: (e as Error).message });
+        else res.end();
+      });
+      return true;
+    }
     if (path === "/api/prototypes") {
       if (req.method === "GET") {
         // `promote` (#437): where the handoff would put the page by default (the sheet shows it).

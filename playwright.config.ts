@@ -36,7 +36,7 @@ process.env.INSPA_E2E_ONE_PROJECT ??= oneProjectRun(process.argv) ? "1" : "0";
 const oneProject = process.env.INSPA_E2E_ONE_PROJECT === "1";
 
 const vite = "node ../../node_modules/vite/bin/vite.js";
-const demo = "./examples/invoices";
+const demo = "./examples/ledgerly";
 
 export default defineConfig({
   testDir: "./e2e",

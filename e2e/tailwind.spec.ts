@@ -4,7 +4,7 @@
 // Tailwind scale (--spacing-5) → Apply → TailwindCard.tsx has `p-5` in place of `p-4` (one line,
 // no agent call) → the preview's padding is 20px → History has the step → Undo restores the file.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -78,6 +78,7 @@ CSS files contribute their `--custom-properties`;
 | `contextLines` | `15` | Lines of source on each side of the selection |
 | `recipes` | none | Saved prompts (`{ "name", "prompt" }`, both non-empty strings) shown as chips under the Prompt panel's input and as "Recipe: <name>" in the command palette (#295). "Save as recipe" in the UI appends one here (same name = replaced), keeping the other keys, as 2-space JSON. Commit the file and the whole team gets them. A recipe may also carry `"scope"` (`"element"`, `"screen"` or `"session"`) and `"checks"` (`"design"`, `"accessibility"`) (#1381); `listRecipes()` adds the built-in recipes (`src/recipes.ts`) |
 | `designerScope` | none | `{ "allow": [globs], "deny": [globs] }` (#737): the files designer edits may change, relative to the root. Deterministic edits outside it throw `OutOfScopeError`; agent edits get `scopeInstructions()` and `revertOutOfScope()` puts back what they changed outside it; session handoffs add a "Designer scope" section. See `src/designer-scope.ts` |
+| `wireframeKit` | `false` | `true` lets a project with its own component library place the wireframe kit's WF-* parts (`@inspa/kit/wireframe`) in blank drafts too; a draft with no library of its own always has them (#639, #649) |
 
 The prompt text is snapshot-tested in `src/__snapshots__/context.test.ts.snap`;
 update it deliberately with `npx vitest run packages/core -u`.
@@ -86,7 +87,7 @@ update it deliberately with `npx vitest run packages/core -u`.
 
 `checkDiff({ before, after, tokens }) → Finding[]` checks what an agent wrote against the design system.
 Pure function (no fs/git): `before`/`after` map file path → contents (a file missing from `before` is new; missing from `after` is ignored).
-`tokens` is the context builder's `DesignToken[]` or a plain `{ name: value }` map like `examples/invoices/src/tokens.json`.
+`tokens` is the context builder's `DesignToken[]` or a plain `{ name: value }` map like `examples/ledgerly/src/tokens.json`.
 
 - Only **added lines** of `.ts`/`.tsx`/`.css` files are checked (LCS line diff; LF and CRLF both fine).
 - `kind: 'color'`: hex (`#abc`, `#aabbcc`, with alpha), `rgb()/rgba()`, `hsl()/hsla()`.
@@ -192,6 +193,12 @@ appended under a `/* <value>: added by Add variant, from <from> */` comment (`co
 No union → the edit fails with `FakeAgent: no string union for <prop> in <file>`.
 The summary reads `FakeAgent added variant="ghost" to <Button> in src/components/Button.tsx and copied the secondary styles in src/components/Button.css` and the headline `New ghost variant of Button`.
 
+**Check pass retry (#444).**
+When `runEdit` runs with `checkPass` and the step fails the check, the FakeAgent is called once more with `task.check` (the blocking findings; the prompt also gets them as numbered prose lines).
+That retry writes the same style entries (or the background colour) with every value a finding names replaced by `var(<suggestion>)`, the token the finding suggests (`fakeCheckFix`); a finding with no suggestion is left as it is.
+With `fake:stubborn` in the prompt it ignores the findings and writes the same values again, so the step lands marked.
+The summary adds ` (after the check, N findings)` (`, ignored` with `fake:stubborn`).
+
 Notes: apart from those style lines the prompt text is ignored.
 Attributes go right after the tag name, so a later `{...spread}` containing `style` wins over the fake style.
 `new FakeAgent({ delayMs })` adds an artificial delay for demos; with `getAgent()`, set `INSPA_FAKE_DELAY_MS=<ms>` (#256).
@@ -223,12 +230,28 @@ With `fake:wider` anywhere in the prompt (`FAKE_WIDER_HINT`), its scoped run cha
 the result has `mode: "open"`, `widened: true`, a summary ending in "Needed a wider search: …" and the usage of both runs added up;
 the status `Needs a wider search (…); running again on the whole project` is emitted between them.
 
+**A behaviour change (#239).**
+With `fake:sort` in the prompt (`FAKE_SORT_HINT`), the FakeAgent makes its usual edit and also appends `fakeSortLine(file)` to the selected element's file once:
+`const fakeOverdueFirst = (rows: Array<{ overdue?: boolean }>) => [...rows].sort(…);` (untyped in a `.js`/`.jsx` file), never called, so the app still renders.
+Its summary ends ` and sorted overdue rows first in <file>`.
+The Visual only check (`src/guardrails/visual-only.ts`) reads that line as `sorting/logic`, so the step carries `behaviourChange` and the session hand-off PR marks it "**Behaviour change**".
+With Visual only on (the default), such a step is held for approval (reason `behaviour`), and so is a `fake:sort` option picked with `POST /api/variants/continue` or a `fake:sort` component preview kept: their answer carries `needsApproval` and no step until `POST /api/runs/approve`.
+Its usual edit (`style` plus `data-inspa-edit`) is visual: `data-inspa-*` are Inspa's own markers.
+
 **Several files at once (#1367).**
 `runEdit` splits a multi-selection whose elements are in several files into one `agent.run` per file, at the same time (`src/edit/groups.ts`; each task carries `part: { index, of, otherFiles }`).
 The FakeAgent runs each part like any scoped edit, so with `INSPA_FAKE_DELAY_MS` three files take about one delay, not three.
 `fake:stuck:<file>` in the prompt (`FAKE_STUCK_HINT`) makes its scoped run on an element of that file answer `NEEDS_WIDER_SEARCH: …`:
 as a single edit that widens (like `fake:wider`);
 as one part of a parallel multi-select it fails only that file (`PartIncomplete`), and the others land.
+
+**Guest runs (#240).**
+A task with `sandbox: "guest"` is a guest's run: edit tools only, no shell, network or env, no secret files (`src/agent/guest-sandbox.ts`).
+`fake:try:<Tool>[:<path>]` in the prompt (`FAKE_TRY_HINT`) makes the FakeAgent try that tool call before it edits, decided by the same guard as a Claude run (`checkToolUse` with the task's `sandbox`):
+each try is a `tool` event (`Read .env: refused. A guest's run can't read or change .env: …` when refused), an allowed Read really reads the file,
+and the summary gains ` (tools: refused Read .env, …)`. In a guest's run its own writes pass the same check, so it never writes a secret file.
+Paths are checked as given and as the file they really open (symlinks, Windows short names, trailing dots and spaces, `:` streams).
+Codex and Cursor refuse a guest's run before it starts (`SandboxUnavailable`): they report a shell or file call only once it has run.
 
 **Multi-select (#257).**
 When the context carries `also` (more selected elements),
@@ -301,7 +324,7 @@ Model: `new OpenAIAgent({ model })`, else `INSPA_MODEL` via `getAgent`; `default
 `OPENAI_MODELS` is the static list for the Settings picker (#524), from the catalog bundled with Codex 0.167.0.
 Tests inject a `codex` stub (`new OpenAIAgent({ codex })`) and never call the real API.
 
-By hand (needs your Codex login): `cd examples/invoices && INSPA_AGENT=openai npx inspa`, then prompt an element.
+By hand (needs your Codex login): `cd examples/ledgerly && INSPA_AGENT=openai npx inspa`, then prompt an element.
 
 ## Snapshot + undo (`src/snapshot.ts`)
 
@@ -352,7 +375,7 @@ const again = await loadSession(root, s.id); // or listSessions(root)
 
 ## Try Claude by hand
 
-`try-agent` runs one agent edit on a **throwaway copy** of the demo (`examples/invoices`):
+`try-agent` runs one agent edit on a **throwaway copy** of the demo (`examples/ledgerly`):
 it copies the demo to a temp dir, commits it to a fresh git repo, runs the adapter on one element, prints the streamed events and the resulting `git diff`, and deletes the copy.
 The real demo is never edited.
 From `product/`:
@@ -375,7 +398,7 @@ Offline (no AI), as CI does: `INSPA_AGENT=fake npm run try-agent -w packages/cor
 Expected output (the fake agent's; with Claude the `[text]`/`[tool]` lines and the diff are Claude's own):
 
 ```text
-Copied …/product/examples/invoices → /tmp/inspa-try-BRpi96
+Copied …/product/examples/ledgerly → /tmp/inspa-try-BRpi96
 Agent: fake
 Target: <InvoiceTable> src/billing/InvoiceTable.tsx:11
 Prompt: make it denser
@@ -472,7 +495,7 @@ Try it by hand on the demo (from `product/`, after `npm run build`):
 ```sh
 node -e '
 import("@inspa/core").then(async ({ createVariants, cleanupVariants, FakeAgent }) => {
-  const root = "examples/invoices";
+  const root = "examples/ledgerly";
   const vs = await createVariants({ root, n: 2, slug: "try", agent: new FakeAgent(),
     task: { prompt: "try", context: { target: { file: "src/billing/InvoiceTable.tsx", line: 11 } } } });
   console.log(vs.map((v) => `${v.branch} ${v.url}`));

@@ -14,7 +14,7 @@ const e2eDir = dirname(fileURLToPath(import.meta.url));
  *   use   extra Playwright `use` options; a function gets { devPort, prodPort, env }
  */
 export const OVERRIDES = {
-  // `vite` dev server of examples/invoices (stamped by @inspa/vite-plugin), started by the config's webServer.
+  // `vite` dev server of examples/ledgerly (stamped by @inspa/vite-plugin), started by the config's webServer.
   dev: { use: ({ devPort }) => ({ baseURL: `http://127.0.0.1:${devPort}` }) },
   // `vite preview` of the production build (must be unstamped), started by the config's webServer.
   prod: { use: ({ prodPort }) => ({ baseURL: `http://127.0.0.1:${prodPort}` }) },

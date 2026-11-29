@@ -1,6 +1,6 @@
 // Dev server control in the desktop launcher (#1480). The launcher runs the project's dev server itself:
 //   - a dev script that crashes shows why in plain words on a red card, and what it printed only behind Details
-//   - opening a copy of examples/invoices starts its app, then its editor attached to that app (`--url`)
+//   - opening a copy of examples/ledgerly starts its app, then its editor attached to that app (`--url`)
 //   - the launcher home shows "Your app is running" with the URL; Details is closed until asked for
 //   - the app exiting while the editor is open turns the card red and leaves the editor up; Restart brings the same URL back
 //   - Stop leaves nothing listening

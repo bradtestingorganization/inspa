@@ -11,21 +11,29 @@ import { appendFile, copyFile, mkdir, readdir, readFile, rm } from "node:fs/prom
 import path from "node:path";
 import { variantLetter } from "./agent/fake.js";
 import type { AgentAdapter, AgentEvent, AgentUsage, EditTask } from "./agent/types.js";
-import { sumUsage } from "./agent/usage.js";
+import { sumUsage } from "@inspa/agents";
 import { getFreePort, npmDevServer, type DevServerStarter, type RunningDevServer } from "./devserver.js";
 import { applyHouseRules, readHouseRules, type HouseRules } from "./rules.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { DEFAULT_MODEL } from "./settings.js";
 import { fileContents, fileDiffs, headBaseline, type FileDiff } from "./edit/diff.js";
-import { PROTOTYPES_DIR, repoPaths, snapshotTree } from "./edit/git.js";
+import { repoPaths, snapshotTree } from "./edit/git.js";
+import { DRAFTS_PATH, isDraftName } from "./design-workspace.js";
 import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { captureOptionShots, clearStepShots, startStepShots, type OptionShotsOptions, type StepShotRunOptions } from "./session/shots.js";
 import { checkDiff, type Finding } from "./guardrails/offSystem.js";
+import type { BehaviourChange } from "./guardrails/visual-only.js";
+import { behaviourChangeOf } from "./edit/behaviour.js";
+import type { NeedsApproval } from "./edit/events.js";
+import { holdBehaviourStep } from "./edit/hold-step.js";
+import type { AskFirstRules } from "./controls.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
 import { slugify, variantCommitMessage } from "./naming.js";
 import { outsideScope, type VariantDirection } from "./plan.js";
 import { type CombinePick, combineInstruction } from "./variants-combine.js";
 import { assertSourceAtCommit } from "./source-resolve.js";
+import type { KeepRejectedOptionsResult } from "./draft-options.js";
+import { keepRejectedVariants } from "./variants-keep.js";
 
 export interface Variant {
   /** Stable id, e.g. `blue-header-a`. */
@@ -83,6 +91,11 @@ export interface Variant {
   diffs: FileDiff[];
   /** Off-system values this variant added (#117); undefined when the check couldn't run. */
   findings?: Finding[];
+  /**
+   * Visual only (#239): the option's change touches logic, as `guardrails/visual-only.ts` read its diff. A pick
+   * carries it onto the session step, and a hand-off of the option flags it "Behaviour change". Absent: visual.
+   */
+  behaviourChange?: BehaviourChange;
 }
 
 export interface CreateVariantsOptions {
@@ -178,6 +191,7 @@ async function linkedWorktreeExclude(worktree: string): Promise<string | undefin
 /**
  * How many files in `root`'s repository have uncommitted changes (modified, staged, deleted or
  * untracked). Variants start from HEAD, so these changes are NOT in any variant or handoff (#192).
+ * Drafts (`inspa/drafts/`, #28) don't count: every option gets them as they are.
  * Returns 0 when git can't tell (not a repo).
  */
 export async function countUncommittedFiles(root: string): Promise<number> {
@@ -192,6 +206,8 @@ export async function countUncommittedFiles(root: string): Promise<number> {
     if (f[0] === "R" || f[0] === "C") i++;
     const file = f.slice(3);
     if (file === ".inspa/" || file.startsWith(".inspa/") || file.includes("/.inspa/")) continue;
+    // Drafts are copied into every option's worktree (seedDrafts), committed or not.
+    if (file.startsWith(`${DRAFTS_PATH}/`) || file.includes(`/${DRAFTS_PATH}/`)) continue;
     n++;
   }
   return n;
@@ -257,9 +273,7 @@ export async function createVariants(opts: CreateVariantsOptions): Promise<Varia
   });
   if (ok.length === 0 || opts.signal?.aborted) {
     await cleanupVariants({ root, variants: ok });
-    throw new VariantError(
-      opts.signal?.aborted ? "Variant run aborted" : `All variants failed:\n${failures.join("\n")}`,
-    );
+    throw new VariantError(opts.signal?.aborted ? "Variant run aborted" : `All variants failed:\n${failures.join("\n")}`);
   }
   return ok;
 }
@@ -305,9 +319,11 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
 
   // Ask git for root's path inside the repo (e.g. `apps/web`). Don't use path.relative against
   // --show-toplevel: on Windows git returns the long path while tmpdir/cwd may be 8.3 short names.
-  const relRoot = (await repoPaths(root).catch((e: unknown) => {
-    throw new VariantError(`git rev-parse --show-prefix failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
-  })).prefix.replace(/\/+$/, "");
+  const relRoot = (
+    await repoPaths(root).catch((e: unknown) => {
+      throw new VariantError(`git rev-parse --show-prefix failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    })
+  ).prefix.replace(/\/+$/, "");
   // `.inspa/.gitignore` (`*`) keeps worktrees out of `git status` without touching the user's files.
   await ensureScratchDir(root);
 
@@ -325,9 +341,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
 
   // Worktrees are created one at a time (git locks the repo while adding).
   const made: { id: string; letter: string; branch: string; worktree: string; appDir: string; slot: Slot; base: string }[] = [];
-  const identity = (await exec("git", ["config", "user.email"], root)).stdout.trim()
-    ? []
-    : ["-c", "user.name=Inspa", "-c", "user.email=inspa@localhost"];
+  const identity = (await exec("git", ["config", "user.email"], root)).stdout.trim() ? [] : ["-c", "user.name=Inspa", "-c", "user.email=inspa@localhost"];
   try {
     for (const slot of opts.slots) {
       const letter = variantLetter(slot.index);
@@ -339,7 +353,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       const appDir = relRoot ? path.join(worktree, relRoot) : worktree;
       made.push({ id, letter, branch, worktree, appDir, slot, base: head });
       await excludeDevServerDirs(worktree);
-      made[made.length - 1]!.base = await seedPrototypes(root, appDir, worktree, identity, head);
+      made[made.length - 1]!.base = await seedDrafts(root, appDir, worktree, identity, head);
       if (opts.seed?.length) await applyPatch(worktree, opts.seed);
     }
   } catch (e) {
@@ -367,8 +381,8 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       );
       const elapsedMs = Date.now() - started;
       const report = await describeChanges(m.appDir, result.changedFiles, opts.task, direction, houseRules);
+      // Drafts (#28) are committed files in `inspa/drafts/`, so this stages the agent's edits to them too.
       await git(m.worktree, "add", "-A");
-      await addPrototypes(m.appDir);
       const staged = (await exec("git", ["diff", "--cached", "--quiet"], m.worktree)).code !== 0;
       if (staged) {
         const message = variantCommitMessage(opts.commitPrompt ?? opts.task.prompt, m.letter);
@@ -400,6 +414,7 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
         outsideScope: report.outsideScope,
         diffs: report.diffs,
         ...(report.findings ? { findings: report.findings } : {}),
+        ...(report.behaviourChange ? { behaviourChange: report.behaviourChange } : {}),
         model: agent.model ?? DEFAULT_MODEL,
         agent: agent.name,
         elapsedMs,
@@ -425,46 +440,43 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
   return { ok, failures };
 }
 
-/** Prototype screen files (`*.tsx`) in `appDir`'s `.inspa/prototypes/`, sorted. */
-async function prototypeNames(appDir: string): Promise<string[]> {
-  return readdir(path.join(appDir, PROTOTYPES_DIR)).then(
-    (names) => names.filter((n) => n.endsWith(".tsx")).sort(),
-    () => [],
-  );
-}
-
 /**
- * Stage `appDir`'s prototype screens (git-ignored, so `add -A` skips them) in its worktree.
- * Callers run `add -A` first, which already stages edits to and deletions of tracked prototypes
- * (ignore rules only hide untracked files), so only new screens need the forced add, and with no
- * prototypes folder there is nothing to do: no `ls-files` spawn per variant (#657).
+ * The files of each draft in `appDir`'s `inspa/drafts/` (#28), root-relative and sorted: the
+ * takes, a proposal's component and sidecar, `intent.md`. Sub-folders (`shots/`) are left out.
  */
-async function addPrototypes(appDir: string): Promise<void> {
-  if (!existsSync(path.join(appDir, PROTOTYPES_DIR))) return;
-  if ((await prototypeNames(appDir)).length === 0) {
-    const tracked = (await git(appDir, "ls-files", "--", PROTOTYPES_DIR)).trim();
-    if (!tracked) return;
+async function draftFiles(appDir: string): Promise<string[]> {
+  const top = path.join(appDir, DRAFTS_PATH);
+  const out: string[] = [];
+  for (const d of await readdir(top, { withFileTypes: true }).catch(() => [])) {
+    if (!d.isDirectory() || !isDraftName(d.name)) continue;
+    for (const f of await readdir(path.join(top, d.name), { withFileTypes: true }).catch(() => [])) {
+      if (f.isFile()) out.push(`${DRAFTS_PATH}/${d.name}/${f.name}`);
+    }
   }
-  await git(appDir, "add", "-A", "-f", "--", PROTOTYPES_DIR);
+  return out.sort();
 }
 
 /**
- * Prototype screens (#436) live in the git-ignored `.inspa/prototypes/`, so a worktree made
- * from HEAD has none and `/__inspa/proto/<slug>` would have nothing to serve there. Copy the
- * main tree's prototypes into the option's worktree and commit them there (force-added), so the
- * option's own commit (and its patch from the returned base commit) holds only the agent's
- * change to them. Returns the worktree's HEAD after that: the option's `baseCommit` (`head`, the
- * commit the worktree was made at, when nothing was committed: no `rev-parse` spawn, #657).
+ * Drafts (#28) are committed, but a new or edited one is often not committed yet, and a worktree
+ * made from `head` would then have nothing (or the old take) to serve at `/__inspa/proto/<slug>`.
+ * Copy the main tree's drafts into the option's worktree and commit them there, so the option's
+ * own commit (and its patch from the returned base commit) holds only the agent's change to them.
+ * Returns the worktree's HEAD after that: the option's `baseCommit` (`head`, the commit the
+ * worktree was made at, when no draft differs from it: no `rev-parse` spawn, #657).
  */
-async function seedPrototypes(root: string, appDir: string, worktree: string, identity: string[], head: string): Promise<string> {
-  const names = await prototypeNames(root);
-  if (names.length === 0) return head;
-  await mkdir(path.join(appDir, PROTOTYPES_DIR), { recursive: true });
-  for (const n of names) await copyFile(path.join(root, PROTOTYPES_DIR, n), path.join(appDir, PROTOTYPES_DIR, n));
-  await addPrototypes(appDir);
+async function seedDrafts(root: string, appDir: string, worktree: string, identity: string[], head: string): Promise<string> {
+  const files = await draftFiles(root);
+  if (files.length === 0) return head;
+  for (const f of files) {
+    await mkdir(path.dirname(path.join(appDir, f)), { recursive: true });
+    await copyFile(path.join(root, f), path.join(appDir, f));
+  }
+  // A team that keeps drafts local only (#28) ignores `inspa/drafts`: then `add` refuses, and the copies are
+  // still there for the dev server to serve, just not in the option's commits.
+  await exec("git", ["add", "-A", "--", DRAFTS_PATH], appDir);
   const staged = (await exec("git", ["diff", "--cached", "--quiet"], worktree)).code !== 0;
   if (!staged) return head;
-  await git(worktree, ...identity, "commit", "--no-verify", "-q", "-m", "Inspa: prototype screens");
+  await git(worktree, ...identity, "commit", "--no-verify", "-q", "-m", "Inspa: drafts");
   return (await git(worktree, "rev-parse", "HEAD")).trim();
 }
 
@@ -475,8 +487,7 @@ function applyPatch(worktree: string, patch: Buffer): Promise<void> {
       "git",
       ["apply", "--binary", "--whitespace=nowarn", "-"],
       { cwd: worktree, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
-      (err, _stdout, stderr) =>
-        err ? fail(new VariantError(`Couldn't start from the option's changes: ${String(stderr).trim() || err.message}`)) : done(),
+      (err, _stdout, stderr) => (err ? fail(new VariantError(`Couldn't start from the option's changes: ${String(stderr).trim() || err.message}`)) : done()),
     );
     child.stdin?.end(patch);
   });
@@ -494,7 +505,7 @@ export async function describeChanges(
   direction?: VariantDirection,
   /** House rules (#1380): values they allow are not findings. */
   houseRules?: HouseRules,
-): Promise<{ files: string[]; diffs: FileDiff[]; findings?: Finding[]; outsideScope: string[] }> {
+): Promise<{ files: string[]; diffs: FileDiff[]; findings?: Finding[]; behaviourChange?: BehaviourChange; outsideScope: string[] }> {
   let files = [...reported];
   try {
     files = [...new Set([...(await snapshotTree(appDir)).keys(), ...reported])].sort();
@@ -503,17 +514,33 @@ export async function describeChanges(
   }
   let diffs: FileDiff[] = [];
   let findings: Finding[] | undefined;
+  let behaviourChange: BehaviourChange | undefined;
   try {
     // The worktree was clean before the run, so every file's pre-edit state is HEAD: read it once
     // for both the diffs and the guardrail check (#657), not once each.
     const base = await headBaseline(appDir, files);
     diffs = await fileDiffs(appDir, files, base);
     const { before, after } = await fileContents(appDir, files, base);
-    findings = applyRules(applyHouseRules(checkDiff({ before, after, ...(task.context.tokens ? { tokens: task.context.tokens } : {}) }), houseRules), { contents: after, rules: checkRulesFor(appDir) }).findings;
+    try {
+      // Visual only (#239), read as the edit runner reads a step (`edit/behaviour.ts`).
+      behaviourChange = behaviourChangeOf(appDir, files, { before, after });
+    } catch {
+      behaviourChange = undefined; // advice like the check below: never fail the variant over it
+    }
+    findings = applyRules(applyHouseRules(checkDiff({ before, after, ...(task.context.tokens ? { tokens: task.context.tokens } : {}) }), houseRules), {
+      contents: after,
+      rules: checkRulesFor(appDir),
+    }).findings;
   } catch {
     // a nicety: never fail the variant over it
   }
-  return { files, diffs, ...(findings ? { findings } : {}), outsideScope: outsideScope(files, task.context, direction) };
+  return {
+    files,
+    diffs,
+    ...(findings ? { findings } : {}),
+    ...(behaviourChange ? { behaviourChange } : {}),
+    outsideScope: outsideScope(files, task.context, direction),
+  };
 }
 
 export interface CleanupOptions {
@@ -566,10 +593,7 @@ interface SignalTarget {
  * On SIGINT / SIGTERM (Ctrl+C), clean up all live variants, then call `exit`
  * (default `process.exit(130)`). Returns a function that removes the handlers.
  */
-export function cleanupVariantsOnSignal(
-  target: SignalTarget = process,
-  exit: (code: number) => void = (code) => process.exit(code),
-): () => void {
+export function cleanupVariantsOnSignal(target: SignalTarget = process, exit: (code: number) => void = (code) => process.exit(code)): () => void {
   const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
   const handler = () => {
     remove();
@@ -590,8 +614,7 @@ export async function variantPatch(root: string, v: Pick<Variant, "baseCommit" |
       "git",
       ["diff", "--binary", "--no-renames", "--no-color", "--no-ext-diff", v.baseCommit, `refs/heads/${v.branch}`, "--", "."],
       { cwd: path.resolve(root), encoding: "buffer", maxBuffer: 64 * 1024 * 1024, windowsHide: true },
-      (err, stdout, stderr) =>
-        err ? fail(new VariantError(`git diff for ${v.branch} failed: ${String(stderr).trim() || err.message}`)) : done(stdout),
+      (err, stdout, stderr) => (err ? fail(new VariantError(`git diff for ${v.branch} failed: ${String(stderr).trim() || err.message}`)) : done(stdout)),
     );
   });
 }
@@ -602,7 +625,8 @@ export interface ContinueOptions {
   /** The option to continue with. */
   variant: Variant;
   /** Every live variant of the set (all are cleaned up on success, including the picked one). */
-  variants: (Pick<Variant, "id" | "branch" | "worktree"> & Partial<Pick<Variant, "letter" | "url" | "summary" | "headline" | "direction" | "usage">>)[];
+  variants: (Pick<Variant, "id" | "branch" | "worktree"> &
+    Partial<Pick<Variant, "letter" | "url" | "summary" | "headline" | "direction" | "usage" | "baseCommit" | "combinedFrom">>)[];
   /** The prompt that made the options. */
   prompt: string;
   /** Source location / component the options targeted. */
@@ -625,6 +649,16 @@ export interface ContinueOptions {
   onStepShots?: (after: Promise<unknown>, step: number) => void;
   /** #141: the vote that picked this option, when the Cloud vote attached one; kept on the step. */
   vote?: CheckpointInput["vote"];
+  /**
+   * Flow-level options (#258, P1-2; master doc › Decisions › "Losing options"): keep the options that lost
+   * as explore drafts on `refs/inspa/explore/<session>`, marked Rejected with the reasons given, and the
+   * pick's intent record (every take and why it lost) on the same ref (`keepRejectedOptions`). They are
+   * read from the option branches before those are removed. Nothing is written to the working tree, the
+   * pick's step or the session branch, so a hand-off never carries them. Which options a mix keeps is
+   * drafts' rule (`keepRejectedOptions`). Best effort: the pick has already happened, so a failure is
+   * handed to `done`, never thrown.
+   */
+  keepRejected?: { name: string; why?: string; done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void };
 }
 
 /** `Option B (Bold)`. */
@@ -642,25 +676,29 @@ export function optionLabel(v: Pick<Variant, "letter"> & Partial<Pick<Variant, "
 export async function continueWithVariant(opts: ContinueOptions): Promise<Checkpoint> {
   const { session, variant } = opts;
   const patch = await variantPatch(session.root, variant);
-  // #995: the step records what the whole set of options cost (every option's run, summed).
-  const usage = sumUsage(opts.variants.some((v) => v.usage) ? opts.variants.map((v) => v.usage) : [variant.usage]);
   const stepRun = opts.stepShots ? startStepShots({ session, step: session.cur + 1, ...opts.stepShots }) : undefined;
   await stepRun?.before;
-  const cp = await applyStep(session, patch, {
-    kind: "variant",
-    prompt: opts.prompt,
-    summary: `option ${variant.letter.toUpperCase()}${variant.direction?.name ? ` (${variant.direction.name})` : ""}`,
-    ...(opts.src ? { src: opts.src } : {}),
-    ...(opts.component ? { component: opts.component } : {}),
-    ...(variant.model ? { model: variant.model } : {}),
-    ...(variant.agent ? { author: { agent: variant.agent, ...(variant.usage?.model ? { model: variant.usage.model } : {}) } } : {}),
-    ...(opts.vote ? { vote: opts.vote } : {}),
-    ...(variant.elapsedMs !== undefined ? { elapsedMs: variant.elapsedMs } : {}),
-    ...(usage ? { usage } : {}),
-  }).catch((e: unknown) => {
+  const cp = await applyStep(session, patch, optionStep(opts)).catch((e: unknown) => {
     void stepRun?.abandon(); // no step: its before shot goes too
     throw e;
   });
+  if (opts.keepRejected) {
+    const { name, why, done } = opts.keepRejected;
+    let kept: KeepRejectedOptionsResult | undefined;
+    let error: unknown;
+    try {
+      // The losers go on the session's explore ref, never into the working tree or this step (#258).
+      kept = await keepRejectedVariants(session.root, variant, opts.variants, {
+        session: session.id,
+        name,
+        prompt: opts.prompt,
+        ...(why ? { why } : {}),
+      });
+    } catch (e) {
+      error = e;
+    }
+    done?.(kept, ...(error === undefined ? [] : [error]));
+  }
   if (opts.shots) {
     try {
       // With step shots the manifest already holds this step's before side: keep it.
@@ -690,6 +728,56 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
   }
   await cleanupVariants({ root: session.root, variants: opts.variants });
   return cp;
+}
+
+/** The `variant` step a picked option becomes (#208), for {@link continueWithVariant} and {@link holdOption}. */
+function optionStep(opts: Pick<ContinueOptions, "variant" | "variants" | "prompt" | "src" | "component" | "vote">): CheckpointInput & { kind: "variant" } {
+  const { variant } = opts;
+  // #995: the step records what the whole set of options cost (every option's run, summed).
+  const usage = sumUsage(opts.variants.some((v) => v.usage) ? opts.variants.map((v) => v.usage) : [variant.usage]);
+  return {
+    kind: "variant",
+    prompt: opts.prompt,
+    summary: `option ${variant.letter.toUpperCase()}${variant.direction?.name ? ` (${variant.direction.name})` : ""}`,
+    ...(opts.src ? { src: opts.src } : {}),
+    ...(opts.component ? { component: opts.component } : {}),
+    ...(variant.model ? { model: variant.model } : {}),
+    ...(variant.agent ? { author: { agent: variant.agent, ...(variant.usage?.model ? { model: variant.usage.model } : {}) } } : {}),
+    ...(opts.vote ? { vote: opts.vote } : {}),
+    ...(variant.elapsedMs !== undefined ? { elapsedMs: variant.elapsedMs } : {}),
+    ...(usage ? { usage } : {}),
+    // Visual only (#239): a picked option that changes logic keeps its flag on the step, so the session hand-off names it.
+    ...(variant.behaviourChange ? { behaviourChange: { reasons: [...variant.behaviourChange.reasons] } } : {}),
+  };
+}
+
+export interface HoldOptionOptions extends Pick<ContinueOptions, "session" | "variant" | "variants" | "prompt" | "src" | "component" | "vote"> {
+  /** The designer's ask-first rules (`readAgentControls(root).approval`). */
+  rules: AskFirstRules;
+}
+
+/**
+ * Visual only (#239): with it on, a picked option that changes behaviour is held for approval (reason
+ * `"behaviour"`, `edit/hold-step.ts`) instead of applied. The files and the session are not touched; approved
+ * (`POST /api/runs/approve`), it lands as the `variant` step {@link continueWithVariant} would have made, with its
+ * flag. Every option is then removed, as after a pick. On conflict it throws `SessionConflictError`, holds nothing
+ * and keeps the options live.
+ */
+export async function holdOption(opts: HoldOptionOptions): Promise<NeedsApproval> {
+  const { session, variant } = opts;
+  if (!variant.behaviourChange) throw new Error("Only an option that changes behaviour is held.");
+  const patch = await variantPatch(session.root, variant);
+  const held = await holdBehaviourStep({
+    root: session.root,
+    patch,
+    files: variant.changedFiles,
+    step: optionStep(opts),
+    behaviourChange: variant.behaviourChange,
+    rules: opts.rules,
+    idPrefix: "pick",
+  });
+  await cleanupVariants({ root: session.root, variants: opts.variants });
+  return held;
 }
 
 export interface RegenerateOptions {
@@ -752,11 +840,7 @@ export async function regenerateVariant(opts: RegenerateOptions): Promise<Regene
     head: old.baseCommit,
     baseRef: old.baseRef,
     // A "more like" option is retried from the same base option's code.
-    task: old.seed
-      ? { ...opts.task, basedOn: old.seed.basedOn }
-      : old.combinePrompt
-        ? { ...opts.task, prompt: old.combinePrompt }
-        : opts.task,
+    task: old.seed ? { ...opts.task, basedOn: old.seed.basedOn } : old.combinePrompt ? { ...opts.task, prompt: old.combinePrompt } : opts.task,
     ...(old.combinedFrom ? { combinedFrom: old.combinedFrom, commitPrompt: opts.task.prompt } : {}),
     agent: opts.agent,
     ...(old.seed ? { seed: old.seed.patch } : {}),

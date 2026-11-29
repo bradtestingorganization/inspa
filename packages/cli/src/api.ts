@@ -15,7 +15,10 @@
  * then runs each variant with its own direction. With `directions` (the designer
  * reviewed and edited the plan), it runs those as given and `n` is their count.
  *   POST /api/handoff   { id, notes?, prompt?, selector?, beforeUrl? } → { handoff, kept }
- *   POST /api/variants/continue { id, notes? } → { ok: true, step, session, note? }  (#208, #335)
+ *   POST /api/variants/continue { id, notes?, holdForApproval? } → { ok: true, step, session, note? }  (#208, #335)
+ *     With Visual only on and `holdForApproval: true`, an option that changes behaviour is held instead (#239):
+ *     { ok: true, needsApproval, session, note? }. Without the field it lands as a flagged step (#415), so a client
+ *     that only reads `step` keeps working; a client opts in once it can show the held answer.
  *   POST /api/variants/regenerate { id, mode: "retry" | "more" } → { variants, replaced, failures, plan }  (#444)
  *   POST /api/variants/combine { picks: [{ id, hunks }], note? } → { variants, combined, plan }  (#472)
  *
@@ -46,7 +49,7 @@
  *   POST /api/component-preview { prompt, selection | context, pagePath? } → { preview }
  *   GET  /api/component-preview                              → { preview | null }
  *   GET  /api/component-preview/shot/<i>/<before|after>      → image/png (usage close-up)
- *   POST /api/component-preview/keep                         → { ok: true, step, session }
+ *   POST /api/component-preview/keep { holdForApproval? }    → { ok: true, step, session } (held, with the field: { ok: true, needsApproval, session }, #239)
  *   POST /api/component-preview/discard                      → { ok: true }
  * Keep applies the preview as one session step (409 conflict like continue, preview stays);
  * Discard removes the worktree, branch and server and never touches the working tree.
@@ -113,7 +116,19 @@ export type BasePreviewFn = (root: string, commit: string) => Promise<BasePrevie
 /** What POST /api/handoff passes to `handoff()` from @inspa/core. */
 export type HandoffRequest = Pick<
   HandoffOptions,
-  "root" | "branch" | "baseRef" | "beforeUrl" | "afterUrl" | "prompt" | "notes" | "selector" | "source" | "sourceRoot" | "summary" | "option"
+  | "root"
+  | "branch"
+  | "baseRef"
+  | "beforeUrl"
+  | "afterUrl"
+  | "prompt"
+  | "notes"
+  | "selector"
+  | "source"
+  | "sourceRoot"
+  | "summary"
+  | "option"
+  | "behaviourChange"
 >;
 
 export type HandoffFn = (req: HandoffRequest) => Promise<unknown>;
@@ -204,6 +219,16 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
 }
 
+/**
+ * Visual only (#239): the client can show a held answer (`needsApproval`, no `step`) for a pick or a kept preview.
+ * A client that only reads `step` leaves it out, and a behaviour change then lands flagged instead of being held.
+ */
+function holdRequested(body: Record<string, unknown>): boolean {
+  const v = body["holdForApproval"];
+  if (v !== undefined && typeof v !== "boolean") throw new HttpError(400, `"holdForApproval" must be a boolean`);
+  return v === true;
+}
+
 function str(body: Record<string, unknown>, key: string, required = false): string | undefined {
   const v = body[key];
   if (v === undefined || v === null || v === "") {
@@ -236,6 +261,7 @@ function publicVariant(v: Variant) {
     outsideScope: v.outsideScope ?? [],
     diffs: v.diffs ?? [],
     ...(v.findings ? { findings: v.findings } : {}),
+    ...(v.behaviourChange ? { behaviourChange: v.behaviourChange } : {}),
     ...(v.model ? { model: v.model } : {}),
     ...(v.elapsedMs !== undefined ? { elapsedMs: v.elapsedMs } : {}),
   };
@@ -272,11 +298,7 @@ function contextFromSelection(root: string, raw: unknown): EditContext {
 }
 
 function gitOut(cwd: string, args: string[]): Promise<{ code: number; out: string }> {
-  return new Promise((ok) =>
-    execFile("git", args, { cwd, windowsHide: true }, (err, stdout) =>
-      ok({ code: err ? 1 : 0, out: String(stdout ?? "").trim() }),
-    ),
-  );
+  return new Promise((ok) => execFile("git", args, { cwd, windowsHide: true }, (err, stdout) => ok({ code: err ? 1 : 0, out: String(stdout ?? "").trim() })));
 }
 
 /**
@@ -286,7 +308,12 @@ function gitOut(cwd: string, args: string[]): Promise<{ code: number; out: strin
  */
 export function worktreePreview(start: DevServerStarter = frameworkDevServer()): BasePreviewFn {
   return async (root, commit) => {
-    const prefix = (await core.repoPaths(root).then((r) => r.prefix, () => "")).replace(/\/+$/, "");
+    const prefix = (
+      await core.repoPaths(root).then(
+        (r) => r.prefix,
+        () => "",
+      )
+    ).replace(/\/+$/, "");
     const dir = join(root, ".inspa", "worktrees", `session-base-${commit.slice(0, 10)}-${process.pid}`);
     await core.ensureScratchDir(root);
     await mkdir(join(root, ".inspa", "worktrees"), { recursive: true });
@@ -441,10 +468,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
 
   function readRequest(body: Record<string, unknown>) {
     const prompt = str(body, "prompt", true)!;
-    const context =
-      body["selection"] !== undefined
-        ? contextFromSelection(opts.root, body["selection"])
-        : (body["context"] as EditContext | undefined);
+    const context = body["selection"] !== undefined ? contextFromSelection(opts.root, body["selection"]) : (body["context"] as EditContext | undefined);
     if (!context || typeof context !== "object" || !context.target?.file || !context.target.line) {
       throw new HttpError(400, `"context.target" with file and line (or a "selection" with src) is required`);
     }
@@ -616,6 +640,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
 
   async function postContinue(body: Record<string, unknown>) {
     const id = str(body, "id", true)!;
+    const hold = holdRequested(body);
     const picked = variants.find((v) => v.id === id);
     if (!picked) throw new HttpError(404, `No live variant "${id}". Create variants first.`);
     if (!opts.session) throw new HttpError(501, "Design sessions aren't available on this server");
@@ -629,12 +654,48 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     // Before / after (#1369): where the designer is, when the request says (`route`, `view`).
     const pickRoute = parseRoute(body.route);
     const pickConditions = shotConditions(parseShotView(body.view), pickRoute);
+    // Flow-level options (#258): `keepRejected: true` (the session's name as the pick's name) or a name keeps
+    // the options that lost as Rejected explore drafts on `refs/inspa/explore/<session>`, never in the tree.
+    const keepName = keepRejectedName(body["keepRejected"], session.name);
+    const why = str(body, "why");
+    let kept: { ref: string; takes: core.KeptTake[] } | undefined;
+    let keptError: string | undefined;
     try {
+      // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
+      // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
+      const controls = core.readAgentControls(opts.root);
+      if (hold && core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange)) {
+        const needsApproval = await core.holdOption({
+          session,
+          variant: picked,
+          variants,
+          prompt: lastPrompt,
+          ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
+          ...(lastSource?.component ? { component: lastSource.component } : {}),
+          rules: controls.approval,
+        });
+        variants = [];
+        lastPlan = undefined;
+        const note = await keepPickNote(session, picked, str(body, "notes"));
+        return { ok: true, needsApproval, session: publicSession(session), ...(note ? { note } : {}) };
+      }
       const step = await core.continueWithVariant({
         session,
         variant: picked,
         variants,
         prompt: lastPrompt,
+        ...(keepName
+          ? {
+              keepRejected: {
+                name: keepName,
+                ...(why ? { why } : {}),
+                done: (k: core.KeepRejectedOptionsResult | undefined, e?: unknown) => {
+                  if (k) kept = { ref: k.ref, takes: k.takes };
+                  if (e !== undefined) keptError = e instanceof Error ? e.message : String(e);
+                },
+              },
+            }
+          : {}),
         ...(lastSource ? { src: `${lastSource.file}:${lastSource.line}` } : {}),
         ...(lastSource?.component ? { component: lastSource.component } : {}),
         ...(opts.optionShots ? { shots: opts.optionShots } : {}),
@@ -670,11 +731,20 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         step: { n: session.cur, kind: step.kind, prompt: step.prompt, summary: step.summary },
         session: publicSession(session),
         ...(note ? { note } : {}),
+        ...(kept ? { kept } : {}),
+        ...(keptError ? { keptError } : {}),
       };
     } catch (e) {
       if (e instanceof core.SessionConflictError) throw new ConflictError(e.message, e.files);
       throw e;
     }
+  }
+
+  /** #258: the pick's name its losing options are kept under: a name as given, or the session's name for `true`. */
+  function keepRejectedName(raw: unknown, sessionName: string): string | undefined {
+    if (typeof raw === "string" && raw.trim()) return raw.trim();
+    if (raw !== true) return undefined;
+    return core.slugify(sessionName).slice(0, 48).replace(/-+$/, "") || "options";
   }
 
   /** The picked tile's notes become a session note (#335), pinned to the selected element (else the first changed file). */
@@ -714,6 +784,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       sourceRoot: picked.appDir,
       summary: picked.summary,
       option: picked.letter,
+      // Visual only (#239): an option that changes logic is flagged "Behaviour change" in its PR.
+      ...(picked.behaviourChange ? { behaviourChange: picked.behaviourChange } : {}),
     });
     // Picked branch stays; everything else (servers, worktrees, other branches) goes.
     const all = variants;
@@ -844,7 +916,10 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     await state.ready();
     const session = state.current();
     if (!session || session.cur < 1) throw new HttpError(409, "This session has no steps yet; make an edit before handing off.");
-    const raw = (query.get("exclude") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    const raw = (query.get("exclude") ?? "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
     if (raw.some((x) => !/^\d+$/.test(x) || Number(x) < 1 || Number(x) > session.cur))
       throw new HttpError(400, `exclude lists steps 1..${session.cur} (comma-separated).`);
     let check: core.DesignCheck;
@@ -924,10 +999,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
 
   async function postPreview(body: Record<string, unknown>) {
     const prompt = str(body, "prompt", true)!;
-    const context =
-      body["selection"] !== undefined
-        ? contextFromSelection(opts.root, body["selection"])
-        : (body["context"] as EditContext | undefined);
+    const context = body["selection"] !== undefined ? contextFromSelection(opts.root, body["selection"]) : (body["context"] as EditContext | undefined);
     if (!context || typeof context !== "object" || !context.target?.file || !context.target.line) {
       throw new HttpError(400, `"context.target" with file and line (or a "selection" with src) is required`);
     }
@@ -980,7 +1052,8 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     return { preview: publicPreview(preview) };
   }
 
-  async function postPreviewKeep() {
+  async function postPreviewKeep(body: Record<string, unknown>) {
+    const hold = holdRequested(body);
     const p = preview;
     if (!p) throw new HttpError(404, "No component preview to keep. Preview an edit first.");
     if (!opts.session) throw new HttpError(501, "Design sessions aren't available on this server");
@@ -992,6 +1065,14 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       throw new HttpError(500, `Couldn't start a design session: ${e instanceof Error ? e.message : String(e)}`);
     }
     try {
+      // Visual only (#239): a preview whose edit changes behaviour is held for approval, not kept (approve lands it).
+      // Only when the client says it can show the held answer: otherwise it is kept flagged, as before.
+      const controls = core.readAgentControls(opts.root);
+      if (hold && core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange)) {
+        const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval });
+        preview = undefined;
+        return { ok: true, needsApproval, session: publicSession(session) };
+      }
       const step = await core.keepComponentPreview({ session, preview: p });
       preview = undefined;
       opts.history?.add(

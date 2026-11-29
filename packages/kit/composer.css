@@ -1,0 +1,568 @@
+/*
+ * inspa composer (#420, a slice of #313): the v2 editor's one input for commands, places and prompts, from the master
+ * doc's project/editor2.css (Canvas screens › E10 Composer, CM-1 to CM-11; E01 draws it at rest). It replaces E00's
+ * command bar (@inspa/kit/bar.css, #327), whose e- classes stay until the editor drops them.
+ *
+ *   .v-comp          CM-1 the composer frame: a 48 px capsule, 6 px padding, 2 px gap, 14 px radius, sh-2 on paper.
+ *                    It is not positioned: the editor centres it on the canvas area between the open panels, 12 px
+ *                    above the bottom (E02 Geometry). Its max-width lets that area squeeze the input (SY-5).
+ *   .v-comp .v-ib    CM-2 its tool buttons at 34 px, 9 px radius. Only the size: the base .v-ib (fills, --ink for the
+ *                    active tool, hover, focus) is the islands' (#417); .v-div between tools and input is #417's too.
+ *   .v-in            CM-3 the input: 440 x 36 on the fill, 9 px radius; shrinks to 280 px before the composer would
+ *                    go under a panel (SY-5). Holds an <input> (or .t typed text and .ph the placeholder in a static
+ *                    drawing), the target chips and send. .v-in--focus or :focus-within: paper with a line-strong
+ *                    inset (v2 drops E00's blue field ring: blue is the selection chip inside it).
+ *   .v-chip2         a 24 px mono chip, 5 px radius, fill with a line-strong inset, ink-2 (editor2.css; the "Go to"
+ *                    chip of CM-3's go-to mode).
+ *   .v-chip2--sel    CM-4 a target chip: the selection, blue (E10: "The chip is blue because it is the selection";
+ *                    E10 and E01 draw it with inspa.css's i-chip, sel-soft with a --sel inset and --sel-text).
+ *   .v-send          CM-10 send: 28 px, 7 px radius, on-ink on ink. .v-send--off, :disabled or aria-disabled: nothing
+ *                    to send, muted on fill-on, no hover or press.
+ *   .v-sugg          CM-11 suggestions above the composer: 720 px, 6 px padding, 12 px radius, sh-3 on the floating
+ *                    ground (--float: paper in light, one step up in dark, #297). .v-gh group heads and 32 px .v-li
+ *                    rows with a .k2 shortcut slot and a .r detail; .v-li--on or [aria-selected="true"] is the
+ *                    highlighted row (the prompt row, so Enter always sends).
+ *
+ * The .v-sugg rules are scoped and carry their own layout and type, so they work with or without the shared .v-li,
+ * .v-gh and .v-sep primitives (@inspa/kit/menu.css, #418). They set no colour or fill on .v-li itself, so menu.css's
+ * --sel and --dim modifiers still apply. They do own the row's hover, press and highlight, and set them so the result
+ * is the same whichever of the two files loads last.
+ *
+ * #521 adds the rest of E10 (its "Anatomy and states" 1 to 6, CM-3's controls, CM-5 to CM-9 and Simple):
+ *
+ *   .v-comp--open    CM-1 / CM-3 focused (state 3): the capsule's height follows its box, tools sit on the bottom.
+ *                    It grows upward only, as layout: nothing animates its width or height.
+ *   .v-cbox          the focused box: 720 px, 8 / 6 / 6 / 10 px padding, 10 px radius (inside the capsule's 14),
+ *                    paper with a line-strong inset. .v-cbox--mini is the 320 px box the CM-3 menus anchor to (sh-2).
+ *   .v-ctext         its text: 13/19, 28 px min, up to six lines (114 px, plus the field's 2 px padding) and then it
+ *                    scrolls; chips sit on the first line. Holds a <textarea>
+ *                    (or .t typed text, .ph the placeholder and .v-heard dictated words in a static drawing), the
+ *                    target chips and .v-mention chips.
+ *   .v-cctl          the control row under the text (+ · mic · permission mode · agent · ×3 · Send): .v-cib 28 px
+ *                    tools (.v-cib--on while its menu is open), .v-csp the spacer, .v-chint the key hint (muted 11).
+ *   .v-comp--drop    dropping a file: a dashed --sel ring; .v-cdrop is the "Drop to attach" line in the input.
+ *   .v-cnote         offline: a muted note beside send ("Offline · prompts queue"); .v-send--queued (CM-10) is send
+ *                    holding a queued prompt: ink-2 on the fill with a line-strong inset, still clickable.
+ *   .v-in .v-cact    no agent (state 5): the inline "Sign in to Claude" action, ink, 24 px. Reviewer (state 6) is a
+ *                    placeholder only, so it needs no class.
+ *   Roles (PP-10, #676): the composer by role needs no class. Host and Editor: everything. Contributor ("Prompt,
+ *                    comment and @agent; no edit tools"): the same composer, since E10 draws no Contributor variant and
+ *                    .v-cctl holds no edit tools (the edit tools are the inspector and the canvas, which the editor
+ *                    keeps read-only for them); their runs wait for the host's approval (PP-8), shown by the run, not
+ *                    the composer. Reviewer: state 6, the placeholder (E10). Viewer:
+ *                    no composer; the editor doesn't mount it.
+ *   .v-mod           CM-7 ×3 and CM-8 / CM-3e the mode and agent chips: 26 px, 6 px radius, paper with a line-strong
+ *                    inset, mono 600 11 in ink-2. .v-mod--on is on (ink, on-ink); .v-mod--open while its menu is
+ *                    open (an ink inset); .v-mod--auto the Auto mode, amber (warn-text on warn-soft).
+ *   .v-mod--agent    CM-8 the agent chip: the name (b) in plain ink, sans 600 (29 Nov: the spark gradient is never
+ *                    on text, only on the agent's ring and working outline). The picker is a .v-menu with .v-ring /
+ *                    .v-ring--q marks (runs.css) and a .v-spend row (mono, tabular figures, muted).
+ *   .v-mention       CM-5 a grey chip in the text: 20 px, 4 px radius, fill with a line-strong inset, mono 500 11.5.
+ *   .v-atts / .v-att CM-6 attachments above the text: 30 px, 6 px radius, on the fill, with a 22 px .th thumbnail.
+ *                    .v-att--up uploading (put .k-skel, canvas.css, on the .th), .v-att--fail failed (danger, with
+ *                    the reason in .why), .v-att--marks the sketch marks as a count in --note-text.
+ *   .v-comp--simple  Simple (the vibe composer): a 56 px capsule with 8 px padding, a 40 px input, a 32 px .v-mod
+ *                    and .v-go, a 40 px ink Go button. A modifier of the one composer, not a second component.
+ *
+ * CM-9 is no longer a chip on E10: the behaviour-change rule shows on the run card (E11); its chip is the permission
+ * mode, so "Auto" is the amber state here.
+ *
+ * States: hover and press change the fill in the same frame (never animated); keyboard focus on send and on chips is
+ * the kit focus ring (--focus-ring, #359); nothing here moves, so there is nothing for reduced motion to stop.
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light, dark (the OS or
+ * [data-theme=dark]) and .e-dark (@inspa/kit/tokens-dark.css) follow the tokens; the one dark rule is the highlighted
+ * suggestion row, which steps up to --fill-hover / --fill-on there because --fill barely shows on --float.
+ */
+
+/* CM-1 The composer frame */
+.v-comp {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  min-width: 0;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  white-space: nowrap;
+}
+
+/* CM-2 Its tools: the islands' .v-ib (#417), 34 px here. Size and radius only, so the base's states still apply. */
+.v-comp .v-ib {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+/* CM-3 The input */
+.v-in {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  width: 440px;
+  min-width: 280px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: var(--fs-ui);
+}
+.v-in:hover { background: var(--fill-hover); }
+.v-in:is(.v-in--focus, :focus-within) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.v-in .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-in .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.v-in :is(input, textarea) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: 36px;
+  text-overflow: ellipsis;
+}
+.v-in :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
+/* CM-4 Target chips */
+.v-chip2 {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 220px;
+  height: 24px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-medium) var(--fs-label) / 1 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+.v-chip2--sel { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); color: var(--sel-text); }
+.v-chip2:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+.v-chip2--sel:focus-visible { box-shadow: inset 0 0 0 1px var(--sel), var(--focus-ring); }
+
+/* CM-10 Send */
+.v-send {
+  box-sizing: border-box;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-bold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+}
+.v-send svg { width: 14px; height: 14px; }
+.v-send:not(.v-send--off, :disabled, [aria-disabled="true"]):is(:hover, :active) { background: var(--ink-2); }
+.v-send:is(.v-send--off, :disabled, [aria-disabled="true"]) { background: var(--fill-on); color: var(--muted); pointer-events: none; }
+.v-send:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* CM-10 queued offline (#521): the prompt waits on this machine; send reads as held, not ready, and still takes a click. */
+.v-send--queued { background: var(--fill); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.v-send.v-send--queued:is(:hover, :active) { background: var(--fill-hover); }
+.v-send--queued:focus-visible { box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+
+/* CM-11 Suggestions */
+.v-sugg {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 720px;
+  max-width: 100%;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-sugg .v-gh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  color: var(--muted);
+  font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans);
+}
+.v-sugg .v-li {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+}
+.v-sugg .v-li:hover { background: var(--fill-hover); }
+.v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill); font-weight: var(--fw-semibold); }
+/* Hover and press, whichever of menu.css and this file loads last (QA on #426): menu.css's row hover and press are
+   (0,3,0), the same as the two rules above, so these two are (0,4,0). Press comes last: a pressed row is fill-on. */
+.v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-hover); }
+/* QA on #426: a selected (blue) row stays blue at rest, hovered and pressed: (0,3,0) after the highlight here, and
+   (0,4,0) after press below. Each dark scope repeats it after its own highlight rules, which outrank these. */
+.v-sugg .v-li.v-li--sel { background: var(--sel-soft); }
+.v-sugg .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background: var(--fill-on); }
+.v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+/* Dark (#297, as packages/ui/src/kit.css's menu highlight): --fill is only half a step above --float (1.05:1), so
+   the highlighted row takes --fill-hover (1.18:1) and, hovered, --fill-on. OS dark, [data-theme=dark] and .e-dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+  :root:not([data-theme="light"]) .v-sugg .v-li.v-li--sel, :root:not([data-theme="light"]) .v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+}
+:root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+:root[data-theme="dark"] .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+:root[data-theme="dark"] .v-sugg .v-li.v-li--sel, :root[data-theme="dark"] .v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+.e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]) { background: var(--fill-hover); }
+.e-dark .v-sugg .v-li:is(.v-li--on, [aria-selected="true"]):hover { background: var(--fill-on); }
+.e-dark .v-sugg .v-li.v-li--sel, .e-dark .v-sugg .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+.v-sugg .v-li .k2 { margin-left: auto; display: inline-flex; gap: 3px; }
+.v-sugg .v-li .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }
+
+.v-sugg .v-gh .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }
+
+/* CM-1 / CM-3 Focused: the capsule grows upward around the box; tools and divider stay on its bottom row. */
+.v-comp--open { height: auto; align-items: flex-end; }
+.v-comp--open > :is(.v-ib, .v-div) { margin-bottom: 6px; }
+.v-cbox {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 720px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 6px 6px 10px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  white-space: normal;
+}
+.v-cbox--mini { width: 320px; box-shadow: var(--sh-2); }
+.v-ctext {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 28px;
+  max-height: 118px;
+  overflow-y: auto;
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / 19px var(--sans);
+}
+.v-ctext .ph { color: var(--muted); }
+.v-ctext .v-heard { color: var(--muted); }
+.v-ctext textarea {
+  flex: 1 1 160px;
+  min-width: 0;
+  box-sizing: content-box;
+  min-height: 19px;
+  max-height: 114px;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow-y: auto;
+  field-sizing: content;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.v-ctext textarea::placeholder { color: var(--muted); opacity: 1; }
+.v-cctl { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.v-csp { flex: 1; }
+.v-cib {
+  box-sizing: border-box;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: default;
+}
+.v-cib svg { width: 16px; height: 16px; }
+.v-cib:hover { background: var(--fill-hover); color: var(--ink); }
+.v-cib--on { background: var(--fill); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.v-cib:active { background: var(--fill-on); color: var(--ink); }
+.v-cib:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-chint { margin-right: 6px; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); white-space: nowrap; }
+
+/* CM-1 Dropping a file, offline */
+.v-comp--drop { outline: 1.5px dashed var(--sel); outline-offset: -1.5px; }
+.v-cdrop { flex: 1; min-width: 0; color: var(--sel-text); font-weight: var(--fw-semibold); }
+.v-cnote { flex: none; padding: 0 6px; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); white-space: nowrap; }
+
+/* State 5, no agent: the inline sign-in action */
+.v-in .v-cact {
+  box-sizing: border-box;
+  flex: none;
+  height: 24px;
+  margin: 0 2px 0 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+  cursor: default;
+}
+.v-in .v-cact:is(:hover, :active) { background: var(--ink-2); }
+.v-in .v-cact:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* CM-7 ×3, CM-3e permission mode and CM-8 agent: the modifier chips */
+.v-mod {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 26px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--mono);
+  white-space: nowrap;
+  cursor: default;
+}
+.v-mod:hover { background: var(--fill-hover); }
+.v-mod:active { background: var(--fill-on); }
+.v-mod--open { box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
+.v-mod--auto { background: var(--warn-soft); color: var(--warn-text); }
+.v-mod--on { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+.v-mod--on:is(:hover, :active) { background: var(--ink-2); }
+.v-mod:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+.v-mod--on:focus-visible { box-shadow: var(--focus-ring); }
+.v-mod--agent b { color: var(--ink); font: var(--fw-semibold) var(--fs-label) / 1 var(--sans); }
+.v-spend { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+/* On a menu row: menu.css sets .v-li's ink at (0,1,0), so the row form outranks it whichever sheet loads last. */
+.v-spend.v-li { color: var(--muted); }
+
+/* CM-5 Mentions */
+.v-mention {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font: var(--fw-medium) 11.5px / 1 var(--mono);
+  white-space: nowrap;
+}
+
+/* CM-6 Attachments */
+.v-atts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.v-att {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 260px;
+  height: 30px;
+  padding: 0 8px 0 4px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-regular) 11.5px / 1 var(--sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v-att .th { flex: none; width: 22px; height: 22px; border-radius: 4px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); object-fit: cover; }
+.v-att--up { color: var(--muted); }
+.v-att--fail { color: var(--danger); }
+.v-att--fail .why { color: var(--muted); }
+.v-att--marks { color: var(--note-text); }
+.v-att--marks .th { background: var(--note-soft); box-shadow: none; }
+
+/* Simple: the vibe composer */
+.v-comp--simple { height: 56px; padding: 8px; }
+.v-comp--simple .v-in { width: 330px; height: 40px; }
+.v-comp--simple .v-mod { height: 32px; }
+.v-go {
+  box-sizing: border-box;
+  flex: none;
+  height: 40px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+}
+.v-go:is(:hover, :active) { background: var(--ink-2); }
+.v-go:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/*
+ * #607 CM-3a to CM-3d, the input menus, and E10 state 7, dictating. Each menu is the shared .v-menu (menu.css) with
+ * .v-cmenu on it: 320 px, anchored above the 320 px .v-cbox--mini (or the 720 px box) and rising from it, so its origin
+ * is the bottom-left corner. Its rows are menu.css's 28 px .v-li, its heads .v-gh and its keys .k2; this file adds only
+ * what is the composer's:
+ *
+ *   .v-cmenu         on .v-menu: 320 px; opens with menu.css's popover motion (scale .97 and fade, --dur-1) plus a
+ *                    4 px rise from the composer; leaves on the exit curve in the same 80 ms, so Esc is never held.
+ *                    The keyboard highlight (.v-li--on, [aria-selected="true"], [data-highlighted]) is the fill, one
+ *                    step up in dark (as .v-sugg); a selected (blue) .v-li--sel row stays blue in every state, theme
+ *                    and load order.
+ *     .v-mi          a row's 14 px line icon in ink-2 (+ menu, the @ list's file and MCP rows).
+ *     .v-cmd         CM-3b a command or skill name, mono 500 11.5 in ink; .v-desc its one-line muted description
+ *                    (11.5, ellipsised), also the permission rows' second line.
+ *     .v-kind        CM-3c the @ list's type tag on the right (token, component, screen, file, agent, MCP): muted 11.
+ *     .v-glyph       CM-3c the ◇ component glyph, 14 px wide in --component.
+ *     .v-cfilter     CM-3c the kind prefix (@file:) narrowing the list, as a chip at the top of it: the .v-mention
+ *                    geometry (20 px, 4 px radius, mono 500 11.5) in --sel-text on --sel-soft with a --sel inset,
+ *                    because it is the active filter.
+ *     .v-two         CM-3d a two-line row: .v-ot stacks the name (b, semibold ink) over .v-desc; 6 / 8 px padding.
+ *                    .v-two--auto is Auto: its name in --warn-text, the amber of .v-mod--auto. .v-ck is the 14 px
+ *                    check on the selected mode (aria-checked="true"). The head's .r carries "⇧Tab cycles".
+ *     .v-mnote       CM-3d the footnote under a .v-sep: 11.5/16 muted ("a behaviour change is flagged in every mode").
+ *
+ *   .v-skill         CM-3b a picked skill in the text: the .v-mention geometry (20 px, 4 px radius, 5 px padding,
+ *                    mono 11.5) but distinct: semibold, on paper with an ink-2 hairline where a mention is fill with
+ *                    a line-strong one. A mention is context that travels; a skill is the verb the rest of the line feeds.
+ *   .v-cib--live     state 7 the mic while dictating: --on-danger on --danger (#607 adds --on-danger to the token
+ *                    sheets: white on the light red, ink on the dark theme's lighter red); hovered or pressed the same.
+ *   .v-level         state 7 the level meter: six 2 px bars in --danger, 16 px tall at most, each its own share of
+ *                    --level (0..1, written by the editor: no JS in the kit). Each bar is 16 px and scales (scaleY:
+ *                    transform only, never height) to 2 px + 14 px of its share; it follows --level in --dur-1, the
+ *                    only thing that moves while dictating. Under prefers-reduced-motion: reduce it holds a static
+ *                    half level. .v-heard (above) is the heard words, grey until settled; .v-chint carries
+ *                    "Listening · Esc drops it".
+ */
+.v-cmenu.v-menu { width: 320px; transform-origin: bottom left; }
+.v-cmenu.v-menu:is([data-starting-style], [data-ending-style]) { transform: translateY(4px) scale(0.97); }
+.v-cmenu.v-menu .v-gh { padding: 6px 8px 2px; }
+.v-cmenu.v-menu .v-gh:first-child { padding-top: 4px; }
+.v-cmenu .v-li:hover { background: var(--fill-hover); }
+.v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill); }
+.v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-hover); }
+.v-cmenu .v-li.v-li--sel { background: var(--sel-soft); }
+.v-cmenu .v-li:not(:disabled, [aria-disabled="true"], [data-disabled]):active { background: var(--fill-on); }
+.v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+/* A row's muted parts (description, kind, key, detail) step up to ink-2 while it is pressed or, in dark, hovered
+   while highlighted: muted on --fill-on is under 4.5:1 (4.0 dark, 4.3 Neutral light). Highlighted at rest stays muted. */
+.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-kind, .k2, .r) { color: var(--ink-2); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-on); }
+  :root:not([data-theme="light"]) .v-cmenu .v-li.v-li--sel, :root:not([data-theme="light"]) .v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+}
+:root[data-theme="dark"] .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill-hover); }
+:root[data-theme="dark"] .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-on); }
+:root[data-theme="dark"] .v-cmenu .v-li.v-li--sel, :root[data-theme="dark"] .v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+.e-dark .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]) { background: var(--fill-hover); }
+.e-dark .v-cmenu .v-li:is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover { background: var(--fill-on); }
+.e-dark .v-cmenu .v-li.v-li--sel, .e-dark .v-cmenu .v-li.v-li--sel:is(:hover, :active) { background: var(--sel-soft); }
+.v-mi { flex: none; width: 14px; height: 14px; color: var(--ink-2); }
+.v-cmd { flex: none; color: var(--ink); font: var(--fw-medium) 11.5px / 1 var(--mono); }
+.v-desc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
+.v-kind { flex: none; margin-left: auto; color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--sans); }
+.v-glyph { flex: none; width: 14px; color: var(--component); font-size: var(--fs-small); text-align: center; }
+.v-cfilter {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--sel-soft);
+  box-shadow: inset 0 0 0 1px var(--sel);
+  color: var(--sel-text);
+  font: var(--fw-medium) 11.5px / 1 var(--mono);
+  white-space: nowrap;
+}
+.v-cmenu .v-li.v-two { height: auto; padding: 6px 8px; align-items: flex-start; white-space: normal; }
+.v-two .v-ot { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.v-two .v-ot b { color: var(--ink); font-weight: var(--fw-semibold); }
+.v-two .v-desc { white-space: normal; }
+.v-two--auto .v-ot b { color: var(--warn-text); }
+.v-ck { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--ink); }
+.v-mnote { padding: 4px 8px 6px; color: var(--muted); font: var(--fw-regular) 11.5px / 16px var(--sans); }
+
+/* CM-3b A picked skill */
+.v-skill {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--ink-2);
+  color: var(--ink);
+  font: var(--fw-semibold) 11.5px / 1 var(--mono);
+  white-space: nowrap;
+}
+
+/* State 7 Dictating */
+.v-cib.v-cib--live,
+.v-cib.v-cib--live:is(:hover, :active) { background: var(--danger); color: var(--on-danger); box-shadow: none; }
+.v-cib.v-cib--live:focus-visible { box-shadow: var(--focus-ring); }
+.v-level { --v-level: var(--level, 0); display: inline-flex; align-items: center; gap: 2px; flex: none; height: 16px; margin: 0 4px; }
+.v-level i { --f: 1; display: block; width: 2px; height: 16px; transform: scaleY(calc((2 + 14 * var(--f) * var(--v-level)) / 16)); border-radius: 1px; background: var(--danger); }
+.v-level i:nth-child(6n + 1) { --f: 0.375; }
+.v-level i:nth-child(6n + 2) { --f: 0.75; }
+.v-level i:nth-child(6n + 4) { --f: 0.5625; }
+.v-level i:nth-child(6n + 5) { --f: 0.8125; }
+.v-level i:nth-child(6n) { --f: 0.3125; }
+@media (prefers-reduced-motion: no-preference) {
+  .v-level i { transition: transform var(--dur-1) var(--ease-out); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v-level { --v-level: 0.5; }
+}

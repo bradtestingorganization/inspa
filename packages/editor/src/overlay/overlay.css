@@ -1,0 +1,25 @@
+/*
+ * The overlay layer (#487, master doc › E06 Overlay): screen space over the canvas's world, under the islands. Its
+ * strokes are the kit's (@inspa/kit/canvas.css) at one CSS px: the layer is not under the camera's scale, so
+ * --k-zoom is 1 here whatever the canvas's is. Everything in it is placed with transform by OverlayLayer.tsx.
+ */
+.ed-ov {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  --k-zoom: 1;
+}
+.ed-ov-at { left: 0; top: 0; will-change: transform; }
+.ed-ov .k-selchip { z-index: 1; }
+.ed-ov-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* OV-10: the boundary's clip is the frame's rect, its edge the instance's box inside it (both placed by the layer). */
+.ed-ov .k-boundary-clip { position: absolute; }
+.ed-ov .k-boundary { position: absolute; left: 0; top: 0; }

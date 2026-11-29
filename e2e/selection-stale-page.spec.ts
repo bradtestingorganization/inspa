@@ -14,7 +14,7 @@
 //   - held: the title deleted right before Enter is refused (the subtitle now at 14:9 is untouched); a change
 //     below the title right before Enter lands on the title.
 //
-// Runs against a throwaway copy of examples/invoices (examples/.e2e-stale-page-<random>/, gitignored).
+// Runs against a throwaway copy of examples/ledgerly (examples/.e2e-stale-page-<random>/, gitignored).
 import type { ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

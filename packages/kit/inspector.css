@@ -1,0 +1,636 @@
+/*
+ * inspa inspector (#313): the E09 v2 inspector parts, and the E00 pieces they grew from. From the master doc's
+ * project/editor2.css ("inspector", Canvas screens › E09 Inspector, IN-1 to IN-15) on top of project/editor.css
+ * ("inspector pieces", E00). "The scope chip says what an edit writes to; 'Used on' is the blast radius."
+ *
+ * v2 (E09; #419), the parts the new shell uses:
+ *   .v-insp         IN-1 the frame: 296 px (280 to 420 by dragging), 12 px radius, paper, sh-2, a column, clipped.
+ *                   Its width is --v-insp-w (the editor sets it inline only after a drag), else --v-insp-base: 296 px
+ *                   at 1440 and up, 280 px below 1440 (E14 SY-5). The breakpoint is a width media query on the window,
+ *                   the same one rail.css uses for the panel: the kit sheets load in the editor's window, so the query
+ *                   reads the real window and the editor sets no class. Below 1280 the editor shows one side panel at
+ *                   a time (opening the inspector closes the rail panel); that is behaviour, not a width, so it is not
+ *                   here.
+ *   .v-ih           IN-2 the header: .t the title row (kind icon, .n the name, then the scope chip), .src the file and
+ *                   line in mono (an <a> or <button> opens it in the editor app)
+ *   .v-scope        IN-3 the scope chip: a 22 px mono pill on the selection tint ("md · light"); a <button> opens the
+ *                   scope menu
+ *   .v-tabs         IN-12 the Design and Code tab strip: 32 px tabs 16 px apart over a hairline; the current tab
+ *                   (.on, [aria-selected="true"], Base UI's [data-active]) gets a 2 px ink underline
+ *   .v-sec .v-sh    a section and its header (.n a count or an action on the right). The new shell uses these; the E00
+ *                   .e-sec and .e-sec-t (@inspa/kit/islands.css) are the same part and stay for the E00 panel.
+ *                   A <button class="v-sh" aria-expanded> folds its section to the header (aria-expanded="false"):
+ *                   the editor folds every section below 760 px of window height (E14 SY-5) and opens one on click.
+ *   .v-f            IN-13 a field: 28 px on the fill. .k the key on the left, .tk a token (mono), .val a plain value,
+ *                   .u the unit on the right; an <input> or <select> inside takes the value's place.
+ *                   .v-f--focus (or real keyboard focus inside) paper and the kit focus ring; .v-f--warn a 1 px --warn
+ *                   inset for an off-system value (its .u in --warn-text); .v-f--mixed muted, for "Mixed"
+ *   .v-g2 .v-g3 .v-g4   two, three and four fields to a row, 6 px apart
+ *   .v-sw           a 14 px swatch with a hairline (its colour inline: the token's value)
+ *   .v-iseg         IN-4 Applies to: a segmented control on a 2 px fill track, 24 px items; the current one
+ *                   (.on, [aria-pressed="true"], [aria-checked="true"], Base UI's [data-pressed] / [data-checked]) on
+ *                   paper with sh-1; .c a mono count
+ *   .v-blast        IN-11 Used on: 40 x 28 screen thumbnails; .hit (or [data-hit]) a screen this edit changes, .more
+ *                   the "+n" count
+ *   .v-tokpick      IN-14 the token picker: a floating surface with .q the search, .gh a group header, .o a token
+ *                   option (.v-sw, .n its name in mono, .r its value or uses on the right; .on / [aria-selected="true"]
+ *                   / Base UI's [data-selected] the current token, [data-highlighted] the keyboard's), .o.dim the raw
+ *                   value and Propose rows, .sep a hairline. Local to the inspector until E12's .v-pop/.v-menu land
+ *                   (#418); then it can sit on that surface.
+ *
+ * v2 sections, the Code tab and the ten contexts (E09 IN-5 to IN-10, IN-12, IN-15; #520): only what the parts above
+ * can't draw.
+ *   IN-5 Props      an enum is a .v-f with its value and a "▾" in .u (or a <select>); a string a .v-f with an <input>.
+ *                   .v-f--toggle a boolean: .k the prop, then a .v-tg (role="switch" aria-checked) or the kit Switch
+ *                   pushed right, in the same 28 px row. .v-f--ro (or aria-readonly="true") a value set in code or
+ *                   read from data: muted, no hover; .u says which ("set in code", "from data").
+ *                   "+ variant" is a <button class="n"> in a <span class="v-sh"> (a folding header is a button already)
+ *   IN-6 Layout     .v-iseg--icons the direction (Row, Column, Grid): 24 px icon items, a 14 px <svg> each and an
+ *                   aria-label; the current one as on .v-iseg. W, H, align and gap are .v-g2 fields
+ *   IN-7, IN-8      .v-g2 / .v-g3 fields with .tk tokens; the type token as one .v-f with its size in .u
+ *   IN-9 Colour     .v-f with .v-sw and .tk; .v-sw--mixed a two-value "Mixed" swatch, split on the diagonal from
+ *                   --v-sw-a and --v-sw-b set inline (the two values), in a .v-f--mixed
+ *   IN-10           folded until used: <button class="v-sh" aria-expanded="false"> (above), no new class
+ *   IN-12 Code      .v-code the code block (pre-wrap mono 11/18, 10 x 12 padding, 8 px radius, the panel's 14 px
+ *                   margin) on --code-bg, dark in both themes: .p a comment, .hl the component, .a an added line or a
+ *                   value, .r a removed line (each line keeps its "+" or "-", so colour is never the only sign).
+ *                   .v-codefoot the line under it ("1 change this session · open in Cursor ⌘O"): muted, a <button>
+ *                   or <a> in ink for the action, <kbd> its shortcut
+ *   IN-15 contexts  .v-note a muted line in a section (a fixture's "Recorded from staging, 3 days ago"); .v-empty the
+ *                   pinned-open "Select anything in your app"; .v-f--multi a field that wraps (the text context's
+ *                   string); .v-li rows (@inspa/kit/menu.css) sit in a .v-sec on its 14 px edge (Links out: "→ target"
+ *                   and .r the source kind); .v-acts a wrapping row of kit buttons (Check in Chrome, Compare with main)
+ *
+ * E00 pieces (#369), kept working:
+ *   .e-scope        the same part as .v-scope, so one rule draws both: use .v-scope
+ *   .e-blast        the same part as .v-blast, so one rule draws both, at the v2 size (40 x 28, was 38 x 26): use .v-blast
+ *   .e-token        the E00 token row (30 px; <i> the swatch, the name, .v a mono role on the right). v2 draws a token
+ *                   as a .v-f field with a .v-sw and a .tk, and its list as .v-tokpick options: use those
+ *   .e-flag         the Behaviour change flag: a 20 px warning tag ("Behaviour change"); no v2 part replaces it
+ *
+ * Markup rule: a value that can be long goes in an element (.n, .tk, .val, an <input>), never a bare text node. A bare
+ * text node is an anonymous flex item that can't shrink, so a long one pushes the unit, value or role off the row
+ * (#369's QA finding). Wrapped, it ellipsises and whatever is on the right stays.
+ *
+ * Interactive parts may be <button>s (tabs, segments, a field that opens the token picker, thumbnails that jump to a
+ * screen, token options): hover and press change the fill (a tab or segment: its label) in the same frame, never
+ * animated. Keyboard focus is the kit focus ring (--focus-ring, #359: 1 px paper, 2 px --sel); inside a tight track or
+ * list (segments, token options) its inset form (--focus-ring-inset). The tab strip leaves room above and below so the
+ * whole band shows (#360).
+ *
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light, OS dark, [data-theme=dark]
+ * and .e-dark (@inspa/kit/tokens-dark.css) all follow the tokens; there are no dark rules here. Thumbnails stay --white
+ * in every theme: they stand for the user's app, which inspa never recolours.
+ * Motion (docs/polish.md): only the frame moves (IN-1 "slides in over 220 ms"): 8 px from the right and a fade in 220 ms
+ * (--dur-3) ease-out, out in 140 ms ease-exit, from Base UI's [data-starting-style] / [data-ending-style] or
+ * [data-hidden]. Only transform and opacity, inside prefers-reduced-motion: no-preference.
+ */
+
+/* ---------------------------------------------------------------- v2 (E09) */
+
+/* IN-1 Inspector frame */
+.v-insp {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  --v-insp-base: 296px;
+  width: var(--v-insp-w, var(--v-insp-base));
+  min-width: 280px;
+  max-width: 420px;
+  min-height: 0;
+  border-radius: var(--r-4);
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+  overflow: hidden;
+}
+
+/* IN-2 Header: the name ellipsises before the scope chip moves; the path ellipsises too */
+.v-ih { display: flex; flex-direction: column; gap: 4px; flex: none; min-width: 0; padding: 12px 10px 10px 14px; }
+.v-ih .t {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-ui);
+  white-space: nowrap;
+}
+.v-ih .t > * { flex: none; }
+.v-ih .t > :is(.n, span:not([class])) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v-ih .src {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-label) / 15px var(--mono);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v-ih :is(a, button).src { cursor: default; border-radius: var(--r-1); }
+.v-ih :is(a, button).src:hover { color: var(--ink); }
+
+/* IN-3 Scope chip: what an edit writes to (.e-scope is the E00 name for the same chip) */
+.v-scope,
+.e-scope {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 22px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--sel-soft);
+  color: var(--sel-text);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--mono);
+  white-space: nowrap;
+}
+button.v-scope { cursor: default; }
+button.v-scope:is(:hover, [aria-expanded="true"], [data-popup-open]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel) 45%, transparent); }
+
+/* IN-12 Tabs: Design and Code */
+.v-tabs { display: flex; gap: 16px; flex: none; padding: 0 var(--pad-panel); border-bottom: 1px solid var(--line); }
+.v-tabs > * {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-small) / 1 var(--sans);
+  white-space: nowrap;
+  box-shadow: inset 0 -2px 0 transparent;
+  cursor: default;
+}
+.v-tabs > :hover { color: var(--ink); }
+.v-tabs > :is(.on, [aria-selected="true"], [data-active]) {
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+  box-shadow: inset 0 -2px 0 var(--ink);
+}
+
+/* Sections: the first one under the tabs or the header has no rule above it */
+.v-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px var(--pad-panel); border-top: 1px solid var(--line); }
+.v-tabs + .v-sec,
+.v-ih + .v-sec { border-top: 0; }
+.v-sh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-small);
+}
+.v-sh .n { margin-left: auto; color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+/* E14 SY-5: 1280 to 1439 (and the 1024 to 1279 band under it) draws the inspector at 280 px */
+@media (max-width: 1439px) {
+  .v-insp { --v-insp-base: 280px; }
+}
+/* A header that folds its section: the same line, a 29 px hit target drawn into the gaps around it (SY-2: 28 in panels) */
+button.v-sh {
+  box-sizing: border-box;
+  justify-content: flex-start;
+  max-width: none;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  font-family: var(--sans);
+  text-align: left;
+  cursor: default;
+}
+button.v-sh:hover { background: var(--fill); }
+.v-sec:has(> .v-sh[aria-expanded="false"]) > :not(.v-sh) { display: none; }
+
+/* IN-13 Field */
+.v-f {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.v-f > * { flex: none; }
+.v-f .k { min-width: 12px; color: var(--muted); font-size: var(--fs-label); }
+.v-f .tk { font-family: var(--mono); font-size: var(--fs-label); }
+.v-f .u { margin-left: auto; color: var(--muted); font-size: var(--fs-label); }
+.v-f > :is(.tk, .val) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v-f > :is(input, select) {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  text-overflow: ellipsis;
+}
+.v-f--mixed { color: var(--muted); }
+.v-f--warn { box-shadow: inset 0 0 0 1px var(--warn); }
+.v-f--warn .u { color: var(--warn-text); }
+:is(label, button).v-f { cursor: default; }
+:is(label, button).v-f:hover:not(:focus-within, .v-f--focus) { background: var(--fill-hover); }
+.v-g2,
+.v-g3,
+.v-g4 { display: grid; gap: 6px; min-width: 0; }
+.v-g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.v-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.v-g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.v-sw {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent);
+}
+
+/* IN-4 Applies to: This one · Like this · Component */
+.v-iseg { display: flex; gap: 2px; min-width: 0; padding: 2px; border-radius: 6px; background: var(--fill); }
+.v-iseg > * {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: var(--fw-regular) 11.5px / 1 var(--sans);
+  white-space: nowrap;
+  cursor: default;
+}
+/* Hover only inks the label: a hover fill would out-rank the current segment in dark, where paper is below the fill. */
+.v-iseg > :hover { color: var(--ink); }
+.v-iseg > :is(.on, [aria-pressed="true"], [aria-checked="true"], [data-pressed], [data-checked]) {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--sh-1);
+}
+.v-iseg .c { font: var(--fw-regular) 10px / 1 var(--mono); color: var(--muted); }
+
+/* IN-11 Used on: the blast radius (.e-blast is the E00 name for the same row) */
+.v-blast,
+.e-blast { display: flex; flex-wrap: wrap; gap: 4px; }
+.v-blast > *,
+.e-blast > * {
+  box-sizing: border-box;
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+:is(.v-blast, .e-blast) > :is(.hit, [data-hit]) { box-shadow: inset 0 0 0 1.5px var(--note); }
+:is(.v-blast, .e-blast) > .more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--fill);
+  box-shadow: none;
+  color: var(--muted);
+  font: var(--fw-semibold) 10px / 1 var(--mono);
+}
+:is(.v-blast, .e-blast) > :is(button, a) { cursor: default; text-decoration: none; }
+:is(.v-blast, .e-blast) > :is(button, a):hover { box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+:is(.v-blast, .e-blast) > :is(button, a):is(.hit, [data-hit]):hover { box-shadow: inset 0 0 0 2px var(--note); }
+:is(.v-blast, .e-blast) > :is(button, a).more:hover { background: var(--fill-hover); box-shadow: none; }
+
+/* IN-14 Token picker: search, matches, the current token marked */
+.v-tokpick {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 268px;
+  max-width: 100%;
+  padding: 8px;
+  border-radius: var(--r-4);
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-tokpick .q {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 30px;
+  margin: 0 0 6px;
+  padding: 0 8px;
+  border-radius: var(--r-3);
+  background: var(--fill);
+  color: var(--ink);
+}
+.v-tokpick .q > :is(input, span) {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v-tokpick .q > input::placeholder { color: var(--muted); opacity: 1; }
+.v-tokpick .q > svg { flex: none; width: 13px; height: 13px; color: var(--muted); }
+.v-tokpick .gh { display: flex; align-items: center; gap: 6px; padding: 4px 8px; color: var(--muted); font-size: var(--fs-label); font-weight: var(--fw-semibold); line-height: var(--lh-label); }
+.v-tokpick .o {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 1 var(--sans);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: default;
+}
+.v-tokpick .o > * { flex: none; }
+.v-tokpick .o > .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 11.5px; }
+.v-tokpick .o > .r { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); }
+.v-tokpick .o.dim { color: var(--muted); }
+.v-tokpick .o:is(.on, [aria-selected="true"], [data-selected]) { background: var(--fill); font-weight: var(--fw-semibold); }
+.v-tokpick .o:is(:hover, [data-highlighted]) { background: var(--fill-hover); }
+.v-tokpick .sep { flex: none; height: 1px; margin: 4px 6px; background: var(--line); }
+
+/* ---------------------------------------------------------------- v2 sections, Code tab, contexts (#520) */
+
+/* IN-6 Layout direction: Row, Column, Grid as 24 px icon items on the .v-iseg track (an aria-label on each) */
+.v-iseg--icons > * { min-width: 24px; height: 24px; }
+.v-iseg--icons > * > svg { display: block; flex: none; width: 14px; height: 14px; }
+
+/* IN-5 Props: a boolean as a toggle on the right of a 28 px field row: the kit Switch's 28 x 16 track and 12 px thumb,
+   drawn from the tokens. Its track at rest is --line-strong, not the Switch's --fill-on: it sits on the field's fill. */
+.v-f--toggle > :is(.v-tg, [role="switch"]) { margin-left: auto; }
+/* E14 SY-2, never under 24 px: the scope chip (22), a header's action (20) and the switch (16) keep their drawn size and
+   take a 24 px hit area around it. */
+button.v-scope,
+.v-sh button.n { position: relative; }
+:is(button.v-scope, .v-sh button.n)::before { content: ""; position: absolute; inset: -2px 0; }
+.v-tg::before { content: ""; position: absolute; inset: -4px; }
+.v-tg {
+  box-sizing: border-box;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--line-strong);
+  cursor: default;
+}
+.v-tg::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--sh-1);
+}
+.v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked]) { background: var(--ink); }
+.v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked])::after { left: auto; right: 2px; }
+.v-tg:hover,
+.v-f--toggle:hover > .v-tg { background: var(--muted); }
+.v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked]):hover,
+.v-f--toggle:hover > .v-tg:is([aria-checked="true"], [aria-pressed="true"], [data-checked]) { background: var(--ink-2); }
+
+/* IN-5 Props: a value computed in code or read from data ("set in code", "from data"): muted, no hover */
+.v-f:is(.v-f--ro, [aria-readonly="true"]) { color: var(--muted); }
+:is(label, button).v-f:is(.v-f--ro, [aria-readonly="true"]):hover { background: var(--fill); }
+
+/* IN-5 "+ variant" (or one other action) in a section header's .n slot: a <button class="n"> in a <span class="v-sh"> */
+.v-sh button.n {
+  box-sizing: border-box;
+  height: 20px;
+  margin: -2px -6px -2px auto;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--muted);
+  font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
+  cursor: default;
+}
+.v-sh button.n:hover { background: var(--fill); color: var(--ink); }
+.v-sh button.n:active { background: var(--fill-hover); color: var(--ink); }
+
+/* IN-9 / Several: a two-value Mixed swatch, split on the diagonal; the two colours inline as --v-sw-a and --v-sw-b */
+.v-sw--mixed { background: linear-gradient(135deg, var(--v-sw-a, var(--fill)) 50%, var(--v-sw-b, var(--fill-on)) 50%); }
+
+/* IN-12 Code tab: this use's JSX and the session's changes as an inline diff, on the dark code ground in both themes */
+.v-code {
+  box-sizing: border-box;
+  display: block;
+  flex: none;
+  min-width: 0;
+  margin: 0 var(--pad-panel) 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-3);
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 1px var(--code-line);
+  color: var(--code-ink);
+  font: var(--fw-regular) 11px / 18px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.v-tabs + .v-code { margin-top: 12px; }
+.v-code .p { color: var(--code-comment); }
+.v-code .hl { color: var(--code-hl); }
+.v-code .a { color: var(--code-add); }
+.v-code .r { color: var(--code-del); }
+.v-codefoot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--pad-panel) 12px;
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  white-space: nowrap;
+}
+.v-codefoot > :is(button, a) {
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: none;
+  cursor: default;
+}
+.v-codefoot > :is(button, a):hover { background: var(--fill); }
+.v-codefoot kbd { color: var(--muted); font: var(--fw-regular) var(--fs-label) / 1 var(--mono); }
+
+/* IN-15 contexts: a muted line in a section (a fixture's provenance, a note); the empty inspector's one line */
+.v-note { margin: 0; color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); white-space: normal; }
+.v-empty { margin: 0; padding: 24px var(--pad-panel); color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); text-align: center; }
+/* Text context: the string itself, wrapping in a field that grows from 28 px */
+.v-f--multi { align-items: flex-start; height: auto; min-height: 28px; padding: 6px 8px; white-space: normal; }
+.v-f--multi > :is(.val, .tk) { flex: 1 1 auto; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+/* Frame context: Links out as @inspa/kit/menu.css .v-li rows, their text on the section's 14 px edge and the hover
+   fill out in the panel margin (max-width: the editor's base button rule caps a <button> at 100%) */
+.v-sec > .v-li { max-width: none; margin: 0 -8px; }
+/* A section's buttons (Check in Chrome, Compare with main; Go to source, Play from here; Revert to here): kit buttons */
+.v-acts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+
+/* ---------------------------------------------------------------- E00 pieces (#369) */
+
+/* Token row: swatch, name, role. v2: a .v-f with .v-sw and .tk, or a .v-tokpick option. */
+.e-token {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: var(--control);
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-ui) var(--sans);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.e-token i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent);
+}
+/* The name, when it is wrapped (see the markup rule above): it ellipsises, the role stays on the row. */
+.e-token > :not(i, .v) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.e-token .v {
+  flex: none;
+  min-width: 0;
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+:is(button, a).e-token { cursor: default; text-decoration: none; }
+:is(button, a).e-token:hover { background: var(--fill-hover); }
+:is(button, a).e-token:active { background: var(--fill-on); }
+
+/* Behaviour change flag */
+.e-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- focus */
+
+/* Keyboard focus: the kit focus ring. A field takes paper and the ring (DS-Components: a fill or a line, never both);
+   an off-system field keeps its warn edge inside the ring; a thumbnail keeps its edge inside the ring. */
+.v-f--focus,
+.v-f:focus-visible,
+.v-f:has(> :focus-visible) { outline: none; background: var(--paper); box-shadow: var(--focus-ring); }
+.v-f--warn:is(.v-f--focus, :focus-visible, :has(> :focus-visible)) { box-shadow: inset 0 0 0 1px var(--warn), var(--focus-ring); }
+.v-tabs > :focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-tabs > :is(.on, [aria-selected="true"], [data-active]):focus-visible { box-shadow: inset 0 -2px 0 var(--ink), var(--focus-ring); }
+.v-iseg > :focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+.v-iseg > :is(.on, [aria-pressed="true"], [aria-checked="true"], [data-pressed], [data-checked]):focus-visible { box-shadow: var(--focus-ring-inset), var(--sh-1); }
+.v-tokpick .q:has(> :focus-visible) { background: var(--paper); box-shadow: var(--focus-ring); }
+.v-tokpick .o:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+:is(button.v-scope, button.v-sh, .v-ih :is(a, button).src):focus-visible { outline: none; box-shadow: var(--focus-ring); }
+:is(.v-tg, .v-sh button.n, .v-codefoot > :is(button, a)):focus-visible { outline: none; box-shadow: var(--focus-ring); }
+:is(button, a).e-token:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+:is(.v-blast, .e-blast) > :is(button, a):focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
+:is(.v-blast, .e-blast) > :is(button, a):is(.hit, [data-hit]):focus-visible { box-shadow: inset 0 0 0 1.5px var(--note), var(--focus-ring); }
+:is(.v-blast, .e-blast) > :is(button, a).more:focus-visible { box-shadow: var(--focus-ring); }
+
+/* ---------------------------------------------------------------- motion (IN-1) */
+
+/* Mounting, unmounting or hidden: the pose the frame slides from and back to. A hidden frame takes no input. */
+.v-insp:is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; transform: translateX(8px); }
+.v-insp[data-hidden] { pointer-events: none; visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .v-insp { transition: transform var(--dur-3) var(--ease-out), opacity var(--dur-3) var(--ease-out), visibility 0s; }
+  /* Leaving is quicker than arriving, on the exit curve; visibility waits for the fade. */
+  .v-insp:is([data-hidden], [data-ending-style]) {
+    transition: transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit), visibility 0s var(--dur-2);
+  }
+}

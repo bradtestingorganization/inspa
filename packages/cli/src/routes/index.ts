@@ -1,8 +1,11 @@
+import { createAgentProviderRoutes } from "./agent-provider.js";
 import { createAppRoutesRoutes } from "./app-routes.js";
+import { createAppViewportsRoutes } from "./app-viewports.js";
 import { createComponentsRoutes } from "./components.js";
 import { createCloudRoutes } from "./cloud.js";
 import { createControlsRoutes } from "./controls.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
+import { createDraftsLocationRoutes } from "./drafts-location.js";
 import { createLauncherRoutes } from "./launcher.js";
 import { createMetaRoutes } from "./meta.js";
 import { createPresenceRoutes } from "./presence.js";
@@ -45,6 +48,9 @@ export const ROUTES: readonly RouteFactory[] = [
   createScratchImageRoutes, // GET/POST /api/scratch/images (Ink v8: reference images on Scratch, in .inspa/)
   createLauncherRoutes(), // POST /api/launcher (Ink: the Inspa logo opens the launcher, the projects home)
   createStaticHandoffRoutes(), // GET/POST /api/static/handoff (HTML/CSS projects: Send to engineers)
+  createAgentProviderRoutes, // GET/PUT /api/agent-provider (#241: Bedrock, Vertex, Azure OpenAI; per user, not per project)
+  createAppViewportsRoutes, // GET /api/app/viewports (#441: breakpoints and dark mode for the size and theme chips)
+  createDraftsLocationRoutes, // GET/PUT /api/settings/drafts-location (#431: where drafts live, #393)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */

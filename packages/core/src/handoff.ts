@@ -39,6 +39,8 @@ import { checkNextClientBoundary, type ClientBoundaryFinding } from "./guardrail
 import { CHECKED_EXTENSIONS, checkDiff, type Finding, type TokenInput } from "./guardrails/offSystem.js";
 import { checkRebuilt, componentsWithSource, sortFindings } from "./guardrails/rebuilt.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
+import { classifyChanges, type BehaviourChange, type FileChange } from "./guardrails/visual-only.js";
+import { MAX_DIFF_FILE_BYTES } from "./edit/diff.js";
 import { handoffTitle } from "./naming.js";
 import { capPrBody, clipText, safeText } from "./pr-body.js";
 import { applyHouseRules, readHouseRules } from "./rules.js";
@@ -107,6 +109,11 @@ export interface HandoffOptions {
   summary?: string;
   /** Variant letter (`b`) when the handoff is one of several options: `… (Inspa handoff, option B)`. */
   option?: string;
+  /**
+   * Visual only (#239): the change touches logic, as `guardrails/visual-only.ts` read the option's diff. The PR body
+   * says "**Behaviour change**" with the reasons first, so the reviewer reads it as code.
+   */
+  behaviourChange?: BehaviourChange;
   /** `false` never uses `gh`; `true` / undefined uses it when it's on PATH. */
   gh?: boolean;
   /** Git remote to push to. Default `origin`. */
@@ -180,9 +187,7 @@ export interface HandoffResult {
  * Guardrail result for a handoff: off-system findings on the branch diff (plus, only when
  * there are any, text/background pairs that fail WCAG AA: #466), or why the check couldn't run.
  */
-export type DesignCheck =
-  | { findings: Finding[]; contrast?: ContrastFinding[]; clientBoundary?: ClientBoundaryFinding[] }
-  | { error: string };
+export type DesignCheck = { findings: Finding[]; contrast?: ContrastFinding[]; clientBoundary?: ClientBoundaryFinding[] } | { error: string };
 
 export class HandoffError extends Error {
   override name = "HandoffError";
@@ -383,6 +388,8 @@ export interface PrBodyInput {
   source?: SourceLocation;
   /** The agent's summary of the edit: a "What changed" section. */
   summary?: string;
+  /** Visual only (#239): the change touches logic; a "**Behaviour change**" line goes first. */
+  behaviourChange?: BehaviourChange;
   branch: string;
   /** Screenshot paths inside `rev` (default: the branch). */
   screenshots: string[];
@@ -429,10 +436,7 @@ export function designCheckSection(check: DesignCheck): string[] {
   if (findings.length === 0) {
     lines.push("No off-system values found.");
   } else {
-    lines.push(
-      `${findings.length} hard-coded value${findings.length === 1 ? "" : "s"} added instead of design tokens:`,
-      "",
-    );
+    lines.push(`${findings.length} hard-coded value${findings.length === 1 ? "" : "s"} added instead of design tokens:`, "");
     for (const f of findings.slice(0, MAX_LISTED_FINDINGS)) {
       const fix = f.suggestion ? ` → use \`${f.suggestion}\`` : " (no matching token)";
       lines.push(`- \`${f.file}:${f.line}\` ${f.kind} \`${f.value}\`${fix}`);
@@ -442,11 +446,7 @@ export function designCheckSection(check: DesignCheck): string[] {
     }
   }
   if (rebuilt.length) {
-    lines.push(
-      "",
-      `${rebuilt.length} raw element${rebuilt.length === 1 ? "" : "s"} added where a shared component exists:`,
-      "",
-    );
+    lines.push("", `${rebuilt.length} raw element${rebuilt.length === 1 ? "" : "s"} added where a shared component exists:`, "");
     for (const f of rebuilt.slice(0, MAX_LISTED_FINDINGS)) {
       lines.push(`- \`${f.file}:${f.line}\` rebuilt component \`${f.value}\` → use \`${f.suggestion ?? ""}\``);
     }
@@ -454,11 +454,7 @@ export function designCheckSection(check: DesignCheck): string[] {
   }
   const contrast = check.contrast ?? [];
   if (contrast.length) {
-    lines.push(
-      "",
-      `${contrast.length} text/background pair${contrast.length === 1 ? "" : "s"} below WCAG AA contrast:`,
-      "",
-    );
+    lines.push("", `${contrast.length} text/background pair${contrast.length === 1 ? "" : "s"} below WCAG AA contrast:`, "");
     for (const f of contrast.slice(0, MAX_LISTED_FINDINGS)) lines.push(`- \`${f.file}:${f.line}\` ${contrastFindingText(f)}`);
     if (contrast.length > MAX_LISTED_FINDINGS) lines.push(`- …and ${contrast.length - MAX_LISTED_FINDINGS} more`);
     lines.push(
@@ -468,15 +464,23 @@ export function designCheckSection(check: DesignCheck): string[] {
   }
   const client = check.clientBoundary ?? [];
   if (client.length) {
-    lines.push(
-      "",
-      `${client.length} Next.js Server Component${client.length === 1 ? "" : "s"} using client-only code:`,
-      "",
-    );
+    lines.push("", `${client.length} Next.js Server Component${client.length === 1 ? "" : "s"} using client-only code:`, "");
     for (const f of client.slice(0, MAX_LISTED_FINDINGS)) lines.push(`- \`${f.file}:${f.line}\` ${f.message}`);
     if (client.length > MAX_LISTED_FINDINGS) lines.push(`- …and ${client.length - MAX_LISTED_FINDINGS} more`);
   }
   return lines;
+}
+
+/** Longest reason text after "**Behaviour change**:" (#239). */
+const MAX_BEHAVIOUR_CHARS = 600;
+
+/**
+ * "**Behaviour change**: <reasons>" for a change that touches logic (#239), shared by the single-prompt body and the
+ * session body's step lines. The reasons go on one line, joined, clipped and made safe for markdown.
+ */
+export function behaviourChangeText(change: BehaviourChange): string {
+  const reasons = change.reasons.map((r) => r.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return `**Behaviour change**: ${reasons.length ? safeText(clipText(reasons.join("; "), MAX_BEHAVIOUR_CHARS)) : "changes logic, not only how it looks"}`;
 }
 
 /** Markdown PR body: prompt, notes, source location, before/after screenshots. */
@@ -489,7 +493,10 @@ export const MAX_PROMPT_CHARS = 20_000;
 export const MAX_NOTES_CHARS = 10_000;
 
 function prBodyLines(input: PrBodyInput): string[] {
-  const lines: string[] = ["## Design handoff from Inspa", "", "**Prompt**", "", quote(safeText(clipText(input.prompt.trim(), MAX_PROMPT_CHARS))), ""];
+  const lines: string[] = ["## Design handoff from Inspa", ""];
+  // Visual only (#239): said first, so the reviewer reads the change as code.
+  if (input.behaviourChange) lines.push(`${behaviourChangeText(input.behaviourChange)}. Review it as code, not only how it looks.`, "");
+  lines.push("**Prompt**", "", quote(safeText(clipText(input.prompt.trim(), MAX_PROMPT_CHARS))), "");
   lines.push("**Designer's notes**", "", input.notes?.trim() ? safeText(clipText(input.notes.trim(), MAX_NOTES_CHARS)) : "_None._", "");
   if (input.summary?.trim()) lines.push("## What changed", "", clipText(input.summary.trim(), MAX_NOTES_CHARS), "");
   if (input.source) lines.push(`**Source:** \`${formatSourceLabel(input.source)}\``, "");
@@ -512,9 +519,7 @@ function prBodyLines(input: PrBodyInput): string[] {
     ["Page", "before", "after"],
   ];
   const link = (p: string, alt: string) =>
-    input.repoUrl
-      ? `![${alt}](${input.repoUrl}/blob/${encodeURI(input.rev ?? input.branch)}/${encodeURI(p)}?raw=true)`
-      : `\`${p}\``;
+    input.repoUrl ? `![${alt}](${input.repoUrl}/blob/${encodeURI(input.rev ?? input.branch)}/${encodeURI(p)}?raw=true)` : `\`${p}\``;
   lines.push("| | Before | After |", "| --- | --- | --- |");
   for (const [label, b, a] of rows) {
     const bp = byName.get(b);
@@ -565,9 +570,7 @@ export async function handoff(opts: HandoffOptions): Promise<HandoffResult> {
   }
   const status = await git("status", "--porcelain", "--untracked-files=normal");
   if (status) {
-    throw new HandoffError(
-      `The working tree at ${root} has uncommitted changes; commit or stash them before handing off:\n${status}`,
-    );
+    throw new HandoffError(`The working tree at ${root} has uncommitted changes; commit or stash them before handing off:\n${status}`);
   }
 
   // The guardrail is advice: a failure is reported in the PR body, never fails the handoff.
@@ -607,7 +610,15 @@ export async function handoff(opts: HandoffOptions): Promise<HandoffResult> {
       return requests;
     },
     body: (parts) =>
-      prBody({ prompt: opts.prompt, notes: opts.notes, source, summary: opts.summary, branch, ...parts }),
+      prBody({
+        prompt: opts.prompt,
+        notes: opts.notes,
+        source,
+        summary: opts.summary,
+        ...(opts.behaviourChange ? { behaviourChange: opts.behaviourChange } : {}),
+        branch,
+        ...parts,
+      }),
   });
 }
 
@@ -732,7 +743,9 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     const remoteUrlRes = await run("git", ["remote", "get-url", remote], { cwd: root });
     const remoteUrl = remoteUrlRes.code === 0 ? remoteUrlRes.stdout.trim() : null;
     const repoUrl = remoteUrl ? githubRepoUrl(remoteUrl) : null;
-    const shotsFields = sideRef ? { screenshotsRef: ref } : hasShots
+    const shotsFields = sideRef
+      ? { screenshotsRef: ref }
+      : hasShots
         ? {}
         : {
             screenshotsSkipped: screenshotsSkipped!,
@@ -758,9 +771,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     const pushCmd = `git push -u ${remote} ${branch}`;
     const manual = (reason: string, pushed: boolean, details?: string, warning?: string): HandoffResult => {
       // The plain page, without the title and body: both are spelled out in the steps below.
-      const compare =
-        (remoteUrl ? compareUrl({ remoteUrl, base, branch }) : null) ??
-        `your Git host's "new pull request" page for ${branch} → ${base}`;
+      const compare = (remoteUrl ? compareUrl({ remoteUrl, base, branch }) : null) ?? `your Git host's "new pull request" page for ${branch} → ${base}`;
       const steps: string[] = [];
       let n = 1;
       if (!pushed) steps.push(`${n++}. Push the branch:  ${pushCmd}`);
@@ -839,7 +850,10 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
       const pushed = await run("git", ["push", "--porcelain", target.pushTo, `${branch}:refs/heads/${target.branch}`], { cwd: root });
       if (pushed.code !== 0) {
         const behind = /non-fast-forward|fetch first|rejected/i.test(out(pushed));
-        const steps = [`1. Push the changes onto the pull request's branch:  git push ${target.pushTo} ${branch}:${target.branch}`, `2. They then show on ${target.url}`].join("\n");
+        const steps = [
+          `1. Push the changes onto the pull request's branch:  git push ${target.pushTo} ${branch}:${target.branch}`,
+          `2. They then show on ${target.url}`,
+        ].join("\n");
         return {
           branch,
           prUrl: null,
@@ -862,11 +876,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     if (d.gh === false) return manual("Opening PRs with gh is turned off, so nothing was pushed.", false);
     const ghVersion = await run("gh", ["--version"], { cwd: root });
     if (ghVersion.code !== 0) {
-      return pushWithoutGh(
-        "The GitHub CLI (gh) isn't installed",
-        "Install it and run `gh auth login` to get PRs opened for you.",
-        out(ghVersion),
-      );
+      return pushWithoutGh("The GitHub CLI (gh) isn't installed", "Install it and run `gh auth login` to get PRs opened for you.", out(ghVersion));
     }
     const auth = await run("gh", ["auth", "status"], { cwd: root });
     if (auth.code !== 0) {
@@ -882,10 +892,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
         return manual(`Inspa couldn't check your access to ${nwo}, so nothing was pushed.`, false, out(perm));
       }
       if (!["ADMIN", "MAINTAIN", "WRITE"].includes(level)) {
-        return manual(
-          `Your GitHub account can't push to ${nwo} (access: ${level ? level.toLowerCase() : "none"}), so nothing was pushed.`,
-          false,
-        );
+        return manual(`Your GitHub account can't push to ${nwo} (access: ${level ? level.toLowerCase() : "none"}), so nothing was pushed.`, false);
       }
     }
 
@@ -896,11 +903,7 @@ export async function deliver(d: Delivery): Promise<HandoffResult> {
     // 4c. Open the draft PR.
     const bodyFile = path.join(tmp, "pr-body.md");
     await writeFile(bodyFile, makeBody(shotsPushed), "utf8");
-    const pr = await run(
-      "gh",
-      ["pr", "create", "--draft", "--base", base, "--head", branch, "--title", title, "--body-file", bodyFile],
-      { cwd: root },
-    );
+    const pr = await run("gh", ["pr", "create", "--draft", "--base", base, "--head", branch, "--title", title, "--body-file", bodyFile], { cwd: root });
     if (pr.code !== 0) {
       // Take back what we pushed, so a failed handoff leaves no stray branch on the team's remote.
       const failed = await deleteRemote([branch, ...(shotsPushed ? [ref] : [])]);
@@ -928,15 +931,7 @@ type Git = (...args: string[]) => Promise<string>;
  * (so the user's index and working tree are never touched) and fetched into `ref`.
  * Re-running with identical screenshots keeps the existing commit.
  */
-async function storeOnSideRef(
-  root: string,
-  ref: string,
-  tmp: string,
-  written: string[],
-  title: string,
-  git: Git,
-  run: CommandRunner,
-): Promise<string[]> {
+async function storeOnSideRef(root: string, ref: string, tmp: string, written: string[], title: string, git: Git, run: CommandRunner): Promise<string[]> {
   const repo = path.join(tmp, "screenshots");
   await mkdir(repo, { recursive: true });
   const names: string[] = [];
@@ -980,15 +975,7 @@ async function storeOnSideRef(
 }
 
 /** Legacy storage (`commitScreenshots: true`): commit under `.inspa/handoffs/<slug>/` on the branch. */
-async function commitOnBranch(
-  root: string,
-  branch: string,
-  slug: string,
-  written: string[],
-  title: string,
-  git: Git,
-  run: CommandRunner,
-): Promise<string[]> {
+async function commitOnBranch(root: string, branch: string, slug: string, written: string[], title: string, git: Git, run: CommandRunner): Promise<string[]> {
   const relDir = path.posix.join(".inspa", "handoffs", slug);
   const current = await git("rev-parse", "--abbrev-ref", "HEAD");
   const switched = current !== branch;
@@ -1092,6 +1079,62 @@ export async function checkBranch(input: CheckBranchInput): Promise<DesignCheck>
     };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export interface ClassifyBranchInput {
+  /** The repository's top directory: `git diff` names files from there, and `git show rev:path` reads them from there. */
+  root: string;
+  branch: string;
+  /** The commit (or ref) the branch started from. */
+  baseRef: string;
+  run: CommandRunner;
+}
+
+/**
+ * Visual only (#239): what `branch` changed since `baseRef`, classified as the edit runner classifies a step. Every
+ * changed file counts (`package.json`, lockfiles and unknown kinds are what make a change behaviour), not only the
+ * files the design check reads. A file too large to read, or one `git` cannot read, is judged by its path alone; a
+ * deleted file was removed. Undefined when the change is visual.
+ *
+ * For a hand-off made outside Inspa's runner (the MCP `handoff` tool), where the PR body is the only place the flag
+ * can show: when the check itself fails, the change is flagged "could not check" rather than passed as visual. It
+ * never throws.
+ */
+export async function classifyBranch(input: ClassifyBranchInput): Promise<BehaviourChange | undefined> {
+  const { root, branch, baseRef, run } = input;
+  const git = async (...args: string[]) => {
+    const r = await run("git", args, { cwd: root });
+    return r.code === 0 ? r.stdout : undefined;
+  };
+  /** A file's text at `rev`, or `undefined` when it is too large or cannot be read. */
+  const read = async (rev: string, file: string): Promise<string | undefined> => {
+    const size = Number((await git("cat-file", "-s", `${rev}:${file}`))?.trim());
+    if (!Number.isFinite(size) || size > MAX_DIFF_FILE_BYTES) return undefined;
+    return git("show", `${rev}:${file}`);
+  };
+  try {
+    const listed = await git("diff", "--name-status", "--no-renames", "-z", baseRef, branch, "--");
+    if (listed === undefined) throw new Error(`git diff ${baseRef} ${branch} failed`);
+    const fields = listed.split("\0");
+    const changes: FileChange[] = [];
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      const status = fields[i]!.trim().charAt(0);
+      const file = fields[i + 1]!;
+      if (!status || !file) continue;
+      if (status === "D") {
+        changes.push({ file, before: "", after: null });
+        continue;
+      }
+      const after = await read(branch, file);
+      const before = status === "A" ? null : await read(baseRef, file);
+      if (after === undefined || before === undefined) changes.push({ file, before: null, after: null, unread: true });
+      else changes.push({ file, before, after });
+    }
+    const verdict = classifyChanges(changes);
+    return verdict.kind === "behaviour" ? { reasons: verdict.reasons } : undefined;
+  } catch (err) {
+    return { reasons: [`could not check the change: ${err instanceof Error ? err.message : String(err)}`] };
   }
 }
 

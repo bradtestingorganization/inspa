@@ -1,0 +1,351 @@
+import { describe, expect, it } from "vitest";
+import {
+  boundCamera,
+  boxesInMarquee,
+  CAMERA_MAX_ZOOM,
+  CAMERA_MIN_ZOOM,
+  createFlight,
+  easeCamera,
+  fitBox,
+  FLIGHT_MAX_MS,
+  FLIGHT_MIN_MS,
+  gridSpacing,
+  loadCamera,
+  runFlight,
+  saveCamera,
+  springProgress,
+  stepCamera,
+  stepZoom,
+  toCanvas,
+  unionBox,
+  ZOOM_PRESETS,
+  zoomCameraAt,
+  type Camera,
+} from "./camera.js";
+
+const VW = 1440;
+const VH = 900;
+
+describe("zoom presets (SH-2: ⌘+ / ⌘−)", () => {
+  it("are 4, 10, 25, 50, 75, 100, 150, 200 and 400%", () => {
+    expect(ZOOM_PRESETS).toEqual([0.04, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4]);
+  });
+
+  it("step up through every preset from 4% and down through every one from 400%", () => {
+    const up = [CAMERA_MIN_ZOOM];
+    while (up.at(-1)! < CAMERA_MAX_ZOOM) up.push(stepZoom(up.at(-1)!, 1));
+    expect(up).toEqual([...ZOOM_PRESETS]);
+    const down = [CAMERA_MAX_ZOOM];
+    while (down.at(-1)! > CAMERA_MIN_ZOOM) down.push(stepZoom(down.at(-1)!, -1));
+    expect(down).toEqual([...ZOOM_PRESETS].reverse());
+  });
+
+  it("from between two presets go to the nearer one that way", () => {
+    expect(stepZoom(0.56, 1)).toBe(0.75);
+    expect(stepZoom(0.56, -1)).toBe(0.5);
+    expect(stepZoom(3, 1)).toBe(4);
+    expect(stepZoom(0.05, -1)).toBe(0.04);
+  });
+
+  it("treat a zoom a hair off a preset as on it", () => {
+    expect(stepZoom(1.0000001, -1)).toBe(0.75);
+    expect(stepZoom(0.9999999, 1)).toBe(1.5);
+    // The navigator's contract (#406): within 0.1% counts, so a fit at 99.999% steps to 150%.
+    expect(stepZoom(0.99999, 1)).toBe(1.5);
+    expect(stepZoom(1.00001, -1)).toBe(0.75);
+  });
+
+  it("from outside the range step to its nearer end", () => {
+    expect(stepZoom(0.01, 1)).toBe(0.04);
+    expect(stepZoom(9, -1)).toBe(4);
+  });
+
+  it("clamp at both ends of the range", () => {
+    expect(stepZoom(4, 1)).toBe(4);
+    expect(stepZoom(9, 1)).toBe(4);
+    expect(stepZoom(0.04, -1)).toBe(0.04);
+    expect(stepZoom(0.001, -1)).toBe(0.04);
+  });
+
+  it("stepCamera keeps the point it zooms about", () => {
+    const cam: Camera = { x: 120, y: -40, zoom: 0.56 };
+    const next = stepCamera(cam, 1, VW / 2, VH / 2);
+    expect(next.zoom).toBe(0.75);
+    const a = toCanvas(cam, VW / 2, VH / 2);
+    const b = toCanvas(next, VW / 2, VH / 2);
+    expect(b.x).toBeCloseTo(a.x, 9);
+    expect(b.y).toBeCloseTo(a.y, 9);
+  });
+});
+
+describe("zoom about the pointer (SH-2: pinch, ⌘-scroll)", () => {
+  it("a zoom from 4% to 400% in wheel-sized steps drifts under 1 px from the point under the pointer", () => {
+    const px = 913.5;
+    const py = 287.25;
+    let cam: Camera = { x: 431, y: -77, zoom: CAMERA_MIN_ZOOM };
+    const anchor = toCanvas(cam, px, py);
+    while (cam.zoom < CAMERA_MAX_ZOOM) cam = zoomCameraAt(cam, Math.exp(0.04), px, py);
+    expect(cam.zoom).toBe(CAMERA_MAX_ZOOM);
+    // Where the canvas point that started under the pointer is drawn now, in screen px.
+    const sx = anchor.x * cam.zoom + cam.x;
+    const sy = anchor.y * cam.zoom + cam.y;
+    expect(Math.hypot(sx - px, sy - py)).toBeLessThan(1);
+  });
+
+  it("clamps to 4% and 400%", () => {
+    expect(zoomCameraAt({ x: 0, y: 0, zoom: 1 }, 1000, 10, 10).zoom).toBe(CAMERA_MAX_ZOOM);
+    expect(zoomCameraAt({ x: 0, y: 0, zoom: 1 }, 1e-6, 10, 10).zoom).toBe(CAMERA_MIN_ZOOM);
+  });
+});
+
+describe("grid spacing (SH-1)", () => {
+  it("is 20 px at 50% and above, 40 px from 25% to 50%, none below 25%", () => {
+    expect(gridSpacing(4)).toBe(20);
+    expect(gridSpacing(1)).toBe(20);
+    expect(gridSpacing(0.5)).toBe(20);
+    expect(gridSpacing(0.4999)).toBe(40);
+    expect(gridSpacing(0.25)).toBe(40);
+    expect(gridSpacing(0.2499)).toBeNull();
+    expect(gridSpacing(0.04)).toBeNull();
+  });
+});
+
+describe("the marquee (SH-1: drag empty marquee-selects frames)", () => {
+  const boxes = [
+    { id: "a", x: 0, y: 0, w: 100, h: 100 },
+    { id: "b", x: 200, y: 0, w: 100, h: 100 },
+    { id: "c", x: 0, y: 200, w: 100, h: 100 },
+  ];
+
+  it("selects every box it touches, in their order, whichever way it is dragged", () => {
+    expect(boxesInMarquee(boxes, -10, -10, 50, 50)).toEqual(["a"]);
+    expect(boxesInMarquee(boxes, 250, 250, 50, 50)).toEqual(["a", "b", "c"]);
+    expect(boxesInMarquee(boxes, 90, 90, 210, 10)).toEqual(["a", "b"]);
+  });
+
+  it("selects nothing over the empty canvas, nor a box it only meets at an edge", () => {
+    expect(boxesInMarquee(boxes, 120, 120, 180, 180)).toEqual([]);
+    expect(boxesInMarquee(boxes, 100, 0, 200, 100)).toEqual([]);
+  });
+});
+
+describe("fit (⇧1, ⇧2)", () => {
+  it("fits a box centred, at most at the zoom it is given", () => {
+    const box = { x: 0, y: 0, w: 4160, h: 800 };
+    const cam = fitBox(box, VW, VH);
+    expect(cam.zoom).toBeCloseTo(VW / 4160, 9);
+    const c = toCanvas(cam, VW / 2, VH / 2);
+    expect(c.x).toBeCloseTo(2080, 6);
+    expect(c.y).toBeCloseTo(400, 6);
+    expect(fitBox({ x: 0, y: 0, w: 100, h: 100 }, VW, VH).zoom).toBe(1);
+    expect(fitBox({ x: 0, y: 0, w: 100, h: 100 }, VW, VH, undefined, 4).zoom).toBe(4);
+  });
+
+  it("unionBox is the box round every box", () => {
+    expect(unionBox([])).toBeNull();
+    expect(
+      unionBox([
+        { x: 0, y: 0, w: 10, h: 10 },
+        { x: 20, y: -5, w: 10, h: 10 },
+      ]),
+    ).toEqual({ x: 0, y: -5, w: 30, h: 15 });
+  });
+});
+
+describe("soft bounds (SH-2: the content box plus one window)", () => {
+  const content = { x: 0, y: 0, w: 4000, h: 800 };
+
+  it("leave a camera inside them alone", () => {
+    const cam = fitBox(content, VW, VH);
+    expect(boundCamera(cam, content, VW, VH)).toBe(cam);
+    expect(boundCamera(cam, null, VW, VH)).toBe(cam);
+  });
+
+  it("bring a camera panned past them back to where the content's edge meets the window's", () => {
+    // Panned far right of the content at 100%: the content is way off the left of the window.
+    const cam: Camera = { x: -20000, y: 0, zoom: 1 };
+    const b = boundCamera(cam, content, VW, VH);
+    expect(b.zoom).toBe(1);
+    // The content's right edge is drawn at the window's left edge.
+    expect(content.x + content.w + b.x / b.zoom).toBeCloseTo(0, 6);
+    expect(b.x).toBeCloseTo(-4000, 6);
+    expect(b.y).toBe(cam.y);
+  });
+
+  it("ease the camera back, converge on the bound, and jump with reduced motion", () => {
+    const cam: Camera = { x: -20000, y: 3000, zoom: 1 };
+    const target = boundCamera(cam, content, VW, VH);
+    let c = cam;
+    let gap = Infinity;
+    let frames = 0;
+    while (c !== target && frames < 200) {
+      const next = easeCamera(c, target, 16);
+      const g = Math.hypot(next.x - target.x, next.y - target.y);
+      expect(g).toBeLessThan(gap);
+      gap = g;
+      c = next;
+      frames++;
+    }
+    expect(c).toBe(target);
+    // About a second of frames, not a jump and not a crawl.
+    expect(frames).toBeGreaterThan(10);
+    expect(frames).toBeLessThan(120);
+    expect(easeCamera(cam, target, 16, true)).toBe(target);
+  });
+});
+
+describe("the F flight (SH-2: spring.camera, 280 to 520 ms)", () => {
+  const from: Camera = { x: 0, y: 0, zoom: 0.5 };
+  const near = fitBox({ x: 1500, y: 0, w: 1280, h: 800 }, VW, VH, undefined, 1);
+  const far = fitBox({ x: 60000, y: 30000, w: 1280, h: 800 }, VW, VH, undefined, 1);
+
+  it("spring.camera starts at rest and settles on 1", () => {
+    expect(springProgress(0)).toBe(0);
+    expect(springProgress(0.05)).toBeGreaterThan(0);
+    expect(springProgress(2)).toBeCloseTo(1, 6);
+  });
+
+  it("takes 280 to 520 ms, longer for farther", () => {
+    const a = createFlight(from, near, VW, VH);
+    const b = createFlight(from, far, VW, VH);
+    for (const f of [a, b]) {
+      expect(f.duration).toBeGreaterThanOrEqual(FLIGHT_MIN_MS);
+      expect(f.duration).toBeLessThanOrEqual(FLIGHT_MAX_MS);
+    }
+    expect(b.duration).toBeGreaterThan(a.duration);
+    expect(createFlight(from, from, VW, VH).duration).toBe(FLIGHT_MIN_MS);
+  });
+
+  it("starts where it is, ends on the target, and goes out a little on the way", () => {
+    const f = createFlight(from, near, VW, VH);
+    expect(f.at(0)).toEqual(from);
+    expect(f.at(f.duration)).toBe(near);
+    expect(f.at(f.duration + 100)).toBe(near);
+    let lowest = Infinity;
+    for (let t = 0; t <= f.duration; t += 4) lowest = Math.min(lowest, f.at(t).zoom);
+    expect(lowest).toBeLessThan(Math.min(from.zoom, near.zoom));
+    // The window's centre moves toward the target the whole way (no swinging back).
+    const goal = toCanvas(near, VW / 2, VH / 2);
+    let d = Infinity;
+    for (let t = 0; t <= f.duration; t += 8) {
+      const c = toCanvas(f.at(t), VW / 2, VH / 2);
+      const nd = Math.hypot(goal.x - c.x, goal.y - c.y);
+      expect(nd).toBeLessThanOrEqual(d + 1e-6);
+      d = nd;
+    }
+  });
+
+  it("lands without a jump: the last frames slow into the target, none of them a snap (#405)", () => {
+    // QA's probe on #408 (16 ms frames): the last frame jumped 1.5 -> 5 px on a 5000 px trip and 22 -> 75 px on a
+    // 60000 px one, because the spring was stopped 0.1% short of the target. Now each of the last frames moves no
+    // more than the one before it, and the last one under 0.1% of the trip.
+    const trips: Camera[] = [fitBox({ x: 5000, y: 0, w: 1280, h: 800 }, VW, VH, undefined, 1), far];
+    for (const to of trips) {
+      const f = createFlight(from, to, VW, VH);
+      const goal = toCanvas(to, VW / 2, VH / 2);
+      const start = toCanvas(from, VW / 2, VH / 2);
+      const trip = Math.hypot(goal.x - start.x, goal.y - start.y);
+      const ts = [80, 64, 48, 32, 16, 0].map((back) => f.duration - back);
+      const steps: number[] = [];
+      for (let i = 1; i < ts.length; i++) {
+        const a = toCanvas(f.at(ts[i - 1]!), VW / 2, VH / 2);
+        const b = toCanvas(f.at(ts[i]!), VW / 2, VH / 2);
+        steps.push(Math.hypot(b.x - a.x, b.y - a.y));
+      }
+      for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeLessThanOrEqual(steps[i - 1]! + 1e-6);
+      expect(steps.at(-1)! / trip).toBeLessThan(1e-3);
+      expect(Math.abs(f.at(f.duration - 16).zoom / to.zoom - 1)).toBeLessThan(0.005);
+    }
+  });
+
+  it("is a jump with reduced motion", () => {
+    const f = createFlight(from, far, VW, VH, true);
+    expect(f.duration).toBe(0);
+    expect(f.at(0)).toBe(far);
+  });
+
+  it("plays once per frame and stops where it is on any input", () => {
+    let now = 0;
+    const queue: Array<() => void> = [];
+    const clock = { now: () => now, frame: (cb: () => void) => queue.push(cb), cancel: () => queue.splice(0) };
+    const f = createFlight(from, far, VW, VH);
+    const seen: Camera[] = [];
+    let ended = 0;
+    const stop = runFlight(
+      f,
+      (c) => seen.push(c),
+      clock,
+      () => ended++,
+    );
+    for (let i = 0; i < 10; i++) {
+      now += 16;
+      queue.shift()!();
+    }
+    stop();
+    const at = seen.at(-1)!;
+    expect(at).toEqual(f.at(160));
+    expect(at).not.toEqual(far);
+    expect(queue).toHaveLength(0);
+    expect(ended).toBe(1);
+    stop();
+    expect(ended).toBe(1);
+  });
+
+  it("runs to the end and lands on the target", () => {
+    let now = 0;
+    const queue: Array<() => void> = [];
+    const clock = { now: () => now, frame: (cb: () => void) => queue.push(cb), cancel: () => queue.splice(0) };
+    const f = createFlight(from, near, VW, VH);
+    let last: Camera | null = null;
+    let ended = 0;
+    runFlight(
+      f,
+      (c) => (last = c),
+      clock,
+      () => ended++,
+    );
+    while (queue.length) {
+      now += 16;
+      queue.shift()!();
+    }
+    expect(last).toBe(near);
+    expect(ended).toBe(1);
+  });
+});
+
+describe("the saved camera (SH-2: per person, per project)", () => {
+  function memory() {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+  }
+
+  it("round-trips per project", () => {
+    const s = memory();
+    saveCamera("ledgerly", { x: 12, y: -30, zoom: 0.75 }, s);
+    saveCamera("other", { x: 1, y: 2, zoom: 2 }, s);
+    expect(loadCamera("ledgerly", s)).toEqual({ x: 12, y: -30, zoom: 0.75 });
+    expect(loadCamera("other", s)).toEqual({ x: 1, y: 2, zoom: 2 });
+    expect(loadCamera("never-opened", s)).toBeNull();
+  });
+
+  it("ignores a bad value and a blocked storage", () => {
+    const s = memory();
+    for (const bad of ["{", "null", "[]", '{"x":1,"y":2}', '{"x":1,"y":2,"zoom":9}', '{"x":"1","y":2,"zoom":1}']) {
+      s.m.set("inspa.editor.camera:p", bad);
+      expect(loadCamera("p", s)).toBeNull();
+    }
+    const blocked = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(loadCamera("p", blocked)).toBeNull();
+    expect(() => saveCamera("p", { x: 0, y: 0, zoom: 1 }, blocked)).not.toThrow();
+    saveCamera("p", { x: NaN, y: 0, zoom: 1 }, s);
+    // A camera that is not a number is never saved over the last one.
+    expect(s.m.get("inspa.editor.camera:p")).toBe('{"x":"1","y":2,"zoom":1}');
+  });
+});

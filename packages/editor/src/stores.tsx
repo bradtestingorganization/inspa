@@ -1,0 +1,203 @@
+/**
+ * The editor's stores in React: one context carries the session, doc and view stores and the host's commands; the
+ * hooks read each store in slices, so a component renders again only when what it reads changes. A selector returns
+ * a value from the state or a primitive, never a new object per call.
+ */
+import { createContext, useContext } from "react";
+import { useStore } from "zustand";
+import type { DocState, DocStore } from "./doc.js";
+import type { SessionState, SessionStore } from "./session.js";
+import type { ViewState, ViewStore } from "./view.js";
+
+/**
+ * What the editor asks the host to do. The editor holds no project state, so every change goes out as a command;
+ * a command the host leaves out is shown but disabled (the slice that wires it is named on #312).
+ */
+export interface EditorCommands {
+  /** The mark's menu: back to your projects (the launcher). */
+  home?: () => void;
+  /** The mark's menu: back to the classic editor (Settings › New editor off). */
+  classic?: () => void;
+  /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Send feedback, Quit. */
+  connections?: () => void;
+  settings?: () => void;
+  shortcuts?: () => void;
+  whatsNew?: () => void;
+  feedback?: () => void;
+  quit?: () => void;
+  /** The project popover (SH-9): switch to a recent project, open a folder. */
+  switchProject?: (id: string) => void;
+  openFolder?: () => void;
+  /** The app status popover (SH-10): start a stopped app, restart the dev server, open it in a terminal. */
+  startApp?: () => void;
+  restartApp?: () => void;
+  openTerminal?: () => void;
+  /** The session popover (SH-11). Reset asks first. */
+  catchUp?: () => void;
+  forkSession?: () => void;
+  renameSession?: () => void;
+  switchSession?: () => void;
+  resetToMain?: () => void;
+  /** Presence (SH-14): follow someone (PP-4). */
+  follow?: (id: string) => void;
+  /** Share (SH-16). */
+  invite?: (email: string) => void;
+  reviewLink?: () => void;
+  sessionRules?: () => void;
+  copyPreviewUrl?: () => void;
+  /** The people island: Share, when the host has its own surface for it (else the Share popover opens). */
+  share?: () => void;
+  /** The people island: Send to dev (⌘⇧↵). The sheet is slice 7. */
+  handOff?: () => void;
+  /** The empty canvas (SH-6): Add a preview URL, Start a draft, Point at a route. */
+  addPreviewUrl?: () => void;
+  startDraft?: () => void;
+  pointAtRoute?: () => void;
+  /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
+  loadConnections?: () => Promise<ConnectionsInfo>;
+  /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
+  saveSettings?: (patch: SettingsPatch) => Promise<void>;
+  /** Settings › Connections › Extensions: open inspa/extensions/ in the file browser. */
+  openExtensions?: () => void;
+  /**
+   * Home (C02), a Full sheet. The folder calls mirror #595's `/api/home/folders` (protocol `commands/home.ts`) one to
+   * one; the host wires them once engine registers the route (#314). Each resolves to the folder listing after it.
+   */
+  loadHome?: () => Promise<HomeInfo>;
+  createFolder?: (name: string) => Promise<HomeFolderListing>;
+  renameFolder?: (id: string, name: string) => Promise<HomeFolderListing>;
+  /** Files a design or draft into a folder, or back to Unfiled with null. Never changes code. */
+  fileItem?: (item: HomeItem, folder: string | null) => Promise<HomeFolderListing>;
+  /** Opens a design or draft from Home. */
+  openItem?: (item: HomeItem) => void;
+  /** Home › Start something new. */
+  startNew?: (kind: StartKind) => void;
+  /**
+   * Home › Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
+   * every agent run. Resolves to the new Context · N.
+   */
+  addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
+}
+
+/** A design or a draft on Home, as `/api/home/folders` names it: `project` is the folder that holds it. */
+export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };
+
+export interface HomeFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+  count: number;
+}
+
+/** `GET /api/home/folders`: folders, and what each holds. Unfiled is everything Home shows that is in no folder. */
+export interface HomeFolderListing {
+  folders: HomeFolder[];
+  items: Record<string, HomeItem[]>;
+}
+
+/** One project on Home: one per repo, with its designs. */
+export interface HomeProject {
+  /** The folder that holds it, the key HomeItem.project uses. */
+  id: string;
+  name: string;
+  /** "localhost:5173 · Vite + React". */
+  detail?: string;
+  /** Context · N: what is in its inspa/context/. */
+  context: number;
+  designs: Array<{ id: string; name: string; detail?: string; lastOpened?: string }>;
+}
+
+/** A draft: a canvas not linked to a repo. */
+export interface HomeDraft {
+  project: string;
+  id: string;
+  name: string;
+  detail?: string;
+  lastOpened?: string;
+  context?: number;
+}
+
+export interface HomeInfo extends HomeFolderListing {
+  projects: HomeProject[];
+  drafts: HomeDraft[];
+}
+
+export type StartKind = "blank" | "prompt" | "import" | "open";
+
+/** What Add context sends (protocol `addContextCommand`). */
+export type ContextInput =
+  | { kind: "link"; name: string; url: string; draft?: string }
+  | { kind: "transcript" | "doc"; name: string; content: string; draft?: string }
+  | { kind: "file"; name: string; contentBase64: string; draft?: string };
+
+/** One agent inspa can drive (C10): Claude Code, Codex, Cursor. */
+export interface AgentConnection {
+  id: string;
+  name: string;
+  connected: boolean;
+  /** What it does, one line ("Over MCP · runs your prompts by default"). */
+  detail?: string;
+  /** Today's spend in dollars, when known. */
+  spentToday?: number;
+}
+
+export interface ConnectionsInfo {
+  agents: AgentConnection[];
+  /** The agent that runs prompts by default. */
+  defaultAgent?: string;
+  /** The daily cost cap per agent, in dollars. */
+  costCaps: Record<string, number>;
+  /** inspa as an MCP server: running, or not known yet (the engine gap on #314). */
+  mcp: "running" | "stopped" | "unknown";
+  /** From inspa/extensions/: critics, checks, house rules. */
+  extensions: Array<{ name: string; kind: string }>;
+}
+
+export interface SettingsPatch {
+  costCap?: { agent: string; dollars: number };
+  defaultAgent?: string;
+}
+
+interface EditorContextValue {
+  session: SessionStore;
+  doc: DocStore;
+  view: ViewStore;
+  commands: EditorCommands;
+}
+
+export const EditorContext = createContext<EditorContextValue | null>(null);
+
+function useEditorContext(): EditorContextValue {
+  const ctx = useContext(EditorContext);
+  if (!ctx) throw new Error("@inspa/editor: no <Editor> above this component");
+  return ctx;
+}
+
+/** A slice of the session mirror. */
+export function useSession<U>(selector: (s: SessionState) => U): U {
+  return useStore(useEditorContext().session, selector);
+}
+
+/** A slice of the canvas document. */
+export function useDoc<U>(selector: (s: DocState) => U): U {
+  return useStore(useEditorContext().doc, selector);
+}
+
+/** A slice of the view state. */
+export function useView<U>(selector: (s: ViewState) => U): U {
+  return useStore(useEditorContext().view, selector);
+}
+
+/** The session store itself, to read it from handlers without subscribing. */
+export function useSessionApi(): SessionStore {
+  return useEditorContext().session;
+}
+
+/** The view store itself, to set it from handlers without subscribing. */
+export function useViewApi(): ViewStore {
+  return useEditorContext().view;
+}
+
+export function useCommands(): EditorCommands {
+  return useEditorContext().commands;
+}

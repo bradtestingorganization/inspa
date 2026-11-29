@@ -30,11 +30,11 @@ import { dirname, join, resolve } from "node:path";
 import { buildFileDiff, MAX_DIFF_FILE_BYTES, MAX_DIFF_FILES, type FileDiff } from "../edit/diff.js";
 import { writeFileAtomic } from "../atomic-write.js";
 import { ensureScratchDir } from "../scratch.js";
-import { PROPOSALS_DIR, PROTOTYPES_DIR, repoPaths } from "../edit/git.js";
+import { repoPaths } from "../edit/git.js";
 import { isEditRunning } from "../edit/run.js";
+import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AgentUsage } from "../agent/types.js";
 import type { EditTiming } from "../edit/timing.js";
-import { LEGACY_STATE } from "../legacy-names.js";
 
 export type CheckpointKind = "prompt" | "inspector" | "variant" | "manual" | "text" | "move" | "tokens" | "insert" | "swap" | "duplicate" | "delete" | "component" | "revert";
 
@@ -97,6 +97,11 @@ export interface CheckpointInput {
    * agent. History says "Direct write" where an agent step names its model.
    */
   direct?: true;
+  /**
+   * Visual only (#239): the step's change touches logic, not only classNames, styles, tokens and JSX structure,
+   * as `guardrails/visual-only.ts` read it when the step was made. The hand-off PR flags it "Behaviour change".
+   */
+  behaviourChange?: BehaviourChange;
   /**
    * Where the edit's time went (#1372): queued, agent started, first tool call, first write,
    * agent finished, step recorded, hot reload seen, and the model and mode. See ../edit/timing.ts.
@@ -296,9 +301,9 @@ async function worktreeTree(root: string, parent: string): Promise<string> {
       await writeFile(env.GIT_INDEX_FILE!, cached.bytes);
       await utimes(env.GIT_INDEX_FILE!, cached.mtime, cached.mtime);
     } else await git(root, ["read-tree", parent], { env });
+    // Drafts (prototype screens and component proposals, #28) are committed files in `inspa/drafts/`,
+    // so this covers them too; nothing under the git-ignored `.inspa/` is ever added.
     await git(root, ["add", "-A", "--", "."], { env });
-    await addPrototypes(root, env);
-    await addProposals(root, env);
     const after = await readFile(env.GIT_INDEX_FILE!).catch(() => undefined);
     // `git add` leaves an index it didn't change untouched: the bytes we wrote for `parentTree`
     // still describe exactly that tree, so no `write-tree` is needed (no hand edits, the common case).
@@ -311,37 +316,6 @@ async function worktreeTree(root: string, parent: string): Promise<string> {
     if (bytes && info) remember(indexByTree, `${top}\0${tree}`, { bytes, mtime: Math.floor(info.mtimeMs / 1000) }, INDEX_CACHE_MAX);
     return tree;
   });
-}
-
-/**
- * Prototype screens (#436) live in the git-ignored `.inspa/prototypes/`, so `add -A` skips
- * them; force-add them (and record deletions) so checkpoints, undo/redo and step diffs cover
- * them like any other file. Nothing else under `.inspa/` is ever added.
- */
-async function addPrototypes(root: string, env: Record<string, string>): Promise<void> {
-  const names = await readdir(join(root, PROTOTYPES_DIR)).catch(() => undefined);
-  // No folder: nothing to force-add, and `add -A -- .` already staged the deletion of any
-  // tracked prototype (ignore rules only hide untracked files). Saves two spawns per checkpoint (#657).
-  if (!names) return;
-  const onDisk = names.filter((n) => n.endsWith(".tsx"));
-  if (onDisk.length) {
-    await git(root, ["add", "-A", "-f", "--", PROTOTYPES_DIR], { env });
-    return;
-  }
-  const inIndex = (await git(root, ["ls-files", "-z", "--", PROTOTYPES_DIR], { env })).out.toString().split("\0").filter(Boolean);
-  if (onDisk.length === 0 && inIndex.length === 0) return;
-  await git(root, ["add", "-A", "-f", "--", PROTOTYPES_DIR], { env });
-}
-
-/** Component proposals (../proposals.ts) are scratch in `.inspa/proposals/`, tracked like prototypes (the handoff leaves them out). */
-async function addProposals(root: string, env: Record<string, string>): Promise<void> {
-  const names = await readdir(join(root, PROPOSALS_DIR)).catch(() => undefined);
-  if (!names) return;
-  if (!names.some((n) => /\.(?:tsx|json)$/.test(n))) {
-    const inIndex = (await git(root, ["ls-files", "-z", "--", PROPOSALS_DIR], { env })).out.toString().split("\0").filter(Boolean);
-    if (!inIndex.length) return;
-  }
-  await git(root, ["add", "-A", "-f", "--", PROPOSALS_DIR], { env });
 }
 
 async function commitTree(cwd: string, tree: string, parent: string, message: string): Promise<string> {
@@ -444,6 +418,30 @@ async function moveWorktree(s: Session, repo: Repo, from: string, to: string): P
 
 function sessionsDir(root: string): string {
   return join(resolve(root), ".inspa", "sessions");
+}
+
+/**
+ * Step listeners (#12): told after a step is added to a session and saved (`checkpoint`, `checkpointAs`, `applyStep`,
+ * `revertSteps`, and the `manual` step those two record first), with the session and the new step's number. The
+ * daemon publishes `step.added` from here. Moves through History (`goTo`, `dropStep`, `switchSession`) are not
+ * reported: their caller knows which files they changed. A listener that throws never fails the step.
+ */
+const stepListeners = new Set<(s: Session, n: number) => void>();
+
+/** Listen for steps added to any session ({@link stepListeners}). Returns the unsubscribe. */
+export function onStepAdded(listener: (s: Session, n: number) => void): () => void {
+  stepListeners.add(listener);
+  return () => void stepListeners.delete(listener);
+}
+
+function stepAdded(s: Session, n: number): void {
+  for (const listener of [...stepListeners]) {
+    try {
+      listener(s, n);
+    } catch {
+      /* a listener's bug never fails the step */
+    }
+  }
 }
 
 /** Saves in flight per session file: a save waits for the one before it (they share one temp file). */
@@ -551,21 +549,12 @@ export async function loadSession(root: string, id: string): Promise<Session> {
     throw new Error(`No session ${id} in ${resolve(root)}`);
   }
   s.root = resolve(root);
-  // A session saved under an earlier name (#1641, #1674) names its ref under the old prefix. The migration
-  // moves the refs and rewrites the file; if it was interrupted between the two, either name may be the
-  // one that exists, so try the new name first, then the saved one.
-  const old = LEGACY_STATE.find((g) => s.ref.startsWith(g.refPrefix));
-  const candidates = old ? [SESSION_REF_ROOT + s.ref.slice(old.refPrefix.length), s.ref] : [s.ref];
-  for (const ref of candidates) {
-    try {
-      await git(s.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-      s.ref = ref;
-      return s;
-    } catch {
-      /* try the next name */
-    }
+  try {
+    await git(s.root, ["rev-parse", "--verify", "--quiet", `${s.ref}^{commit}`]);
+  } catch {
+    throw new Error(`Session ${id}'s checkpoints (${s.ref}) are missing from the repo.`);
   }
-  throw new Error(`Session ${id}'s checkpoints (${s.ref}) are missing from the repo.`);
+  return s;
 }
 
 /** Rename a session (metadata only; checkpoints are untouched). */
@@ -654,6 +643,7 @@ export async function checkpoint(s: Session, step: CheckpointInput): Promise<Che
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -690,6 +680,40 @@ export async function checkpointAs(s: Session, step: CheckpointInput, files: Rea
   const cp: Checkpoint = { ...input, sha, at: new Date().toISOString() };
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
+  await save(s);
+  stepAdded(s, n);
+  return cp;
+}
+
+/** The session's current checkpoint is no longer the one a caller built on (#13): someone recorded a step meanwhile. */
+export class SessionMovedError extends Error {
+  constructor(
+    readonly expected: string,
+    readonly actual: string,
+  ) {
+    super(`The session moved from ${expected} to ${actual} meanwhile.`);
+    this.name = "SessionMovedError";
+  }
+}
+
+/**
+ * Record `sha`, a commit made elsewhere, as the next checkpoint after the current one (#13: a run landing on the
+ * session, fast-forwarded to its head or merged with `git merge-tree`). Nothing on disk changes: the run wrote its
+ * files in place. `parent` is the checkpoint the caller built `sha` on; when the current checkpoint is another one
+ * (a step was recorded meanwhile) it throws {@link SessionMovedError} and records nothing, so the caller can build
+ * again. Like {@link checkpoint}, after an undo this drops the redo tail.
+ */
+export async function recordCheckpoint(s: Session, step: CheckpointInput, sha: string, parent: string): Promise<Checkpoint> {
+  const input = await credited(s.root, step);
+  const cur = shaOf(s.checkpoints, s.cur);
+  if (cur !== parent) throw new SessionMovedError(parent, cur);
+  const full = await gitText(s.root, ["rev-parse", "--verify", `${sha}^{commit}`]);
+  if (shaOf(s.checkpoints, s.cur) !== parent) throw new SessionMovedError(parent, shaOf(s.checkpoints, s.cur));
+  const n = s.cur + 1;
+  const cp: Checkpoint = { ...input, sha: full, at: new Date().toISOString() };
+  s.checkpoints = [...s.checkpoints.slice(0, n), cp];
+  s.cur = n;
+  await git(s.root, ["update-ref", s.ref, full]);
   await save(s);
   return cp;
 }
@@ -962,6 +986,7 @@ export async function applyStep(s: Session, patch: Buffer, step: CheckpointInput
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 
@@ -1021,6 +1046,7 @@ export async function revertSteps(s: Session, steps: number[], step: CheckpointI
   s.checkpoints = [...s.checkpoints.slice(0, n), cp];
   s.cur = n;
   await save(s);
+  stepAdded(s, n);
   return cp;
 }
 

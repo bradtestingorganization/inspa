@@ -1,0 +1,112 @@
+/**
+ * The new editor's shell (master doc › E00 Editor overhaul, E07 Islands): the canvas is the whole window, and the
+ * chrome floats over it as islands that each appear only when they have a job. So far (#312, parts 1 and 2, and
+ * #404): the infinite canvas with its free frames and flow arrows (no screen groups), the zoom island, and the two top
+ * islands to E07 (SH-7 to SH-17), the project island and the people island, with their popovers (main menu, project,
+ * app status, session, History, Share), the depth (Simple or Pro) and ⌘\ to hide the chrome. The Screens panel, the
+ * inspector, the command bar and sheets are the next slices.
+ *
+ * The editor holds no project state. It reads the session and doc stores (mirrors the host feeds) and its own
+ * view store, and asks the host for every change through `commands`. Styles: the inspa tokens, the kit's islands
+ * (@inspa/kit/islands.css) and its controls, then this package's own layout (editor.css).
+ */
+import { useEffect, useMemo, useState } from "react";
+import "@inspa/kit/tokens.css";
+import "@inspa/kit/islands.css";
+import "@inspa/kit/surfaces.css";
+import "./editor.css";
+import { Canvas } from "./Canvas.js";
+import { Composer } from "./composer/Composer.js";
+import { readDepth } from "./depth.js";
+import { createDocStore, type DocStore } from "./doc.js";
+import { Inspector } from "./inspector/Inspector.js";
+import { InspectorProvider } from "./inspector/InspectorProvider.js";
+import { useEditorKeys } from "./keys.js";
+import { Rail } from "./panels/Rail.js";
+import { PeopleIsland } from "./PeopleIsland.js";
+import { Popovers } from "./popovers.js";
+import { ProjectIsland } from "./ProjectIsland.js";
+import { Runs, type RunsHost } from "./runs/Runs.js";
+import { Surfaces } from "./surfaces/Surfaces.js";
+import type { Depth, SessionStore } from "./session.js";
+import { readShipCode } from "./settings/shipCode.js";
+import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
+import { Sheets } from "./sheets/Sheets.js";
+import type { SnapshotSource } from "./snapshots.js";
+import { EditorContext, type EditorCommands } from "./stores.js";
+import { createViewStore, type ViewStore } from "./view.js";
+
+export interface EditorProps {
+  /** The session mirror the host feeds. */
+  session: SessionStore;
+  /** The canvas document the host feeds (frames and flow arrows); by default an empty one. */
+  doc?: DocStore;
+  /** The view store; by default a new one per mount (tests pass their own). */
+  view?: ViewStore;
+  commands?: EditorCommands;
+  /** The depth for a project with none remembered (SY-3: Simple for HTML/CSS and new projects, Pro for repos). */
+  depth?: Depth;
+  /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
+  snapshots?: SnapshotSource;
+  /** Sections the host adds to Settings after the editor's own (#278's Client). */
+  settingsSections?: ExtraSettingsSection[];
+  /** The widths the project's CSS declares (`/api/breakpoints`), for the inspector's scope chip (IN-3). */
+  breakpoints?: readonly number[];
+  /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); without it no pill or tray. */
+  runs?: RunsHost;
+}
+
+const NO_COMMANDS: EditorCommands = {};
+
+export function Editor({
+  session,
+  doc: docProp,
+  view: viewProp,
+  commands = NO_COMMANDS,
+  depth = "pro",
+  snapshots,
+  settingsSections,
+  breakpoints,
+  runs,
+}: EditorProps) {
+  const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
+  const [ownDoc] = useState(() => docProp ?? createDocStore());
+  const view = viewProp ?? ownView;
+  const doc = docProp ?? ownDoc;
+  const value = useMemo(() => ({ session, doc, view, commands }), [session, doc, view, commands]);
+  useEditorKeys(view, session, commands);
+  useDepthMemory(session, view, depth);
+  return (
+    <EditorContext.Provider value={value}>
+      <InspectorProvider>
+        <div className="ed" data-testid="editor" data-editor="2">
+          {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+          <Canvas snapshots={snapshots} />
+          <ProjectIsland />
+          <PeopleIsland />
+          <Rail />
+          <Inspector breakpoints={breakpoints} />
+          <Composer />
+          <Popovers />
+          <Sheets settingsSections={settingsSections} />
+          <Surfaces />
+          {runs && <Runs host={runs} />}
+        </div>
+      </InspectorProvider>
+    </EditorContext.Provider>
+  );
+}
+
+/** SH-15: the depth remembered for this project, once the host says which project it is. */
+function useDepthMemory(session: SessionStore, view: ViewStore, fallback: Depth) {
+  useEffect(() => {
+    let project = session.getState().project;
+    const apply = () => view.getState().setDepth(readDepth(project) ?? fallback);
+    if (project) apply();
+    return session.subscribe((s) => {
+      if (s.project === project) return;
+      project = s.project;
+      apply();
+    });
+  }, [session, view, fallback]);
+}

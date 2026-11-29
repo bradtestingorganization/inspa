@@ -3,11 +3,14 @@
  * HTTP/WebSocket API (#9) and the UI (#44) import, so the wire format lives here.
  * Every event is plain JSON-serialisable data.
  */
-import type { AgentErrorKind } from "../agent/errors.js";
+import type { AgentErrorKind } from "@inspa/agents";
 import type { AgentEvent, AgentUsage, EditContext } from "../agent/types.js";
 import type { FileDiff } from "./diff.js";
 import type { Finding } from "../guardrails/offSystem.js";
+import type { BehaviourChange } from "../guardrails/visual-only.js";
+import type { AskFirstReason } from "../guardrails/ask-first.js";
 import type { EditTiming } from "./timing.js";
+import type { StepCheck } from "@inspa/protocol";
 
 /**
  * The selected element, in the overlay's shape. It mirrors the Vite plugin's
@@ -160,6 +163,11 @@ export type EditEvent =
        * the project's tokens. `[]` means on-system; absent if the check couldn't run.
        */
       findings?: Finding[];
+      /**
+       * Visual only (#239): the change touches logic, not only classNames, styles, tokens and JSX structure
+       * (`guardrails/visual-only.ts`). Each reason names its file. Absent for a visual change, or when it couldn't be read.
+       */
+      behaviourChange?: BehaviourChange;
       /** The agent's summary. */
       summary: string;
       /**
@@ -195,6 +203,17 @@ export type EditEvent =
       groups?: EditGroupResult[];
       /** With `groups`: at least one call failed. The designer keeps what landed, or undoes the step. */
       partial?: boolean;
+      /**
+       * Ask first (#142): the step went over the designer's ask-first rules, so it did not land. It is held on
+       * `ref` and the files are as they were before it; `files` and `diffs` say what it would change. Approve
+       * or reject it by `id` (`landHeldRun` / `dropHeldRun`).
+       */
+      needsApproval?: NeedsApproval;
+      /**
+       * The check pass (#444, `RunEditOptions.checkPass`): what the step lands with: the last look, the failed first
+       * one when the agent was sent back once, and `marked` when it still fails. Absent when the check pass is off.
+       */
+      check?: StepCheck;
       durationMs: number;
     }
   | {
@@ -231,6 +250,21 @@ export interface EditGroupResult {
 export type EditEventType = EditEvent["type"];
 
 /** True for the last event of a job (`done` or `error`). */
+/** Ask first (#142): why a step was held for approval, and where. */
+export interface NeedsApproval {
+  /** The run (job) id to approve or reject. */
+  id: string;
+  /** `refs/inspa/runs/<id>`. */
+  ref: string;
+  reasons: AskFirstReason[];
+  /** The `maxFiles` the step was checked against. */
+  maxFiles: number;
+  /** Locked elements (`file:line`) the step changed. */
+  locked?: string[];
+  /** Packages the step added to a `package.json`. */
+  dependencies?: string[];
+}
+
 export function isTerminalEvent(e: EditEvent): e is Extract<EditEvent, { type: "done" | "error" }> {
   return e.type === "done" || e.type === "error";
 }

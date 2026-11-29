@@ -1,0 +1,135 @@
+/**
+ * Commands: share-link snapshots (#445, P0-10; master doc › Canvas screens › E15 › FR-17 Share link), cli
+ * `share-snapshot-api.ts` over core's `pages/` (build, scan, push to the repo's `inspa-pages` branch).
+ *
+ * - `GET /api/share/snapshot`: can this project publish a snapshot, and has the designer accepted the one-time
+ *   notice that a Pages snapshot is public. Asks GitHub about the repo and its Pages settings; what can't work comes
+ *   back as `support: { ok: false, reason, message, steps?, fallbacks }` (Live and Private links instead).
+ * - `POST /api/share/snapshot`: build, scan and push a snapshot of the chosen frames and states. A publish that is
+ *   blocked (the notice not accepted, Pages can't serve it, the scan found a key or a built env value) is a 200 with
+ *   `ok: false` and what the Share popover shows. Refusals are {@link ErrorReplySchema}: 400 a body the schema
+ *   refuses, 409 while another snapshot publishes, 413 too large, 422 a build or push that failed.
+ *
+ * Schemas only, no exported types.
+ */
+
+import { z } from "zod";
+import { defineCommand, NoRequestSchema } from "./command.js";
+
+/** One frame and state of the snapshot (core `SnapshotFrame`). */
+export const SnapshotFrameSchema = z.object({
+  /** What the viewer labels it: `Invoices · Empty`. */
+  name: z.string().trim().min(1).max(200),
+  /** The app route, root-absolute: `/invoices`. */
+  route: z
+    .string()
+    .max(2000)
+    .regex(/^\/(?!\/)/, "starts with one /"),
+  /** The state's query: `?state=empty`. */
+  search: z.string().max(2000).regex(/^\?/, "starts with ?").optional(),
+  width: z.number().int().min(1).max(10_000).optional(),
+  height: z.number().int().min(1).max(10_000).optional(),
+});
+
+/** Why a snapshot can't be published here (core `PagesSupport`, plus what the daemon finds before asking GitHub). */
+export const SnapshotSupportSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), siteUrl: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    /** core's `not-github` | `private-free` | `pages-off` | `other-source`, or `no-remote` | `lookup-failed`. */
+    reason: z.string(),
+    message: z.string(),
+    steps: z.array(z.string()).optional(),
+    /**
+     * `pages-off` only: publishing still works (the first snapshot creates the `inspa-pages` branch an admin then
+     * selects) and the link goes live once Pages is on. The Share popover keeps Publish enabled when this is true.
+     */
+    canPublish: z.boolean().optional(),
+    /** `pages-off` only: the site's address once Pages is on. */
+    siteUrl: z.string().optional(),
+    fallbacks: z.array(z.enum(["live", "private"])),
+  }),
+]);
+
+/** A finding of the publish scan (core `ScanFinding`): never the value itself, only its first four characters. */
+export const SnapshotScanFindingSchema = z.object({
+  file: z.string(),
+  line: z.number().int(),
+  column: z.number().int(),
+  what: z.string(),
+  masked: z.string(),
+});
+
+export const shareSnapshotSupportCommand = defineCommand({
+  name: "share.snapshot.support",
+  group: "share",
+  method: "GET",
+  path: "/api/share/snapshot",
+  summary: "Can this project publish a snapshot link to GitHub Pages, and was the one-time public notice accepted.",
+  request: NoRequestSchema,
+  response: z.object({
+    support: SnapshotSupportSchema,
+    publicAcknowledged: z.boolean(),
+    /** What the Share popover asks once per project before the first snapshot. */
+    publicNotice: z.string(),
+    /** The repo on GitHub, when the remote is there. */
+    repo: z.object({ owner: z.string(), repo: z.string() }).nullable(),
+    githubSignedIn: z.boolean(),
+  }),
+});
+
+export const shareSnapshotPublishCommand = defineCommand({
+  name: "share.snapshot.publish",
+  group: "share",
+  method: "POST",
+  path: "/api/share/snapshot",
+  summary: "Build, scan and push a static snapshot of the chosen frames and states to the repo's inspa-pages branch.",
+  request: z.object({
+    title: z.string().trim().min(1).max(200),
+    frames: z.array(SnapshotFrameSchema).min(1).max(40),
+    /** The designer accepted the public notice now; remembered for the project. Omitted: what was accepted before. */
+    publicAcknowledged: z.boolean().optional(),
+    /**
+     * Options (#633, C06): include a picture of each option of the open option set (the option shot endpoint's PNG).
+     * Omitted: included whenever a set is open; `false` leaves them out.
+     */
+    options: z.boolean().optional(),
+  }),
+  response: z.discriminatedUnion("ok", [
+    z.object({
+      ok: z.literal(true),
+      id: z.string(),
+      /** The snapshot's address on Pages; null when the Pages site's address isn't known (Pages off). */
+      url: z.string().nullable(),
+      files: z.number().int(),
+      bytes: z.number().int(),
+      ms: z.number(),
+      commit: z.string(),
+      branch: z.string(),
+      /** Older snapshots removed from the site to make room (they stay in git history). */
+      pruned: z.array(z.string()),
+      siteBytes: z.number().int(),
+      /** Recorded fixtures left out: snapshots answer the app's requests from synthetic ones only. */
+      fixturesLeftOut: z.number().int(),
+      /** Options of the open set shown as pictures (#633). */
+      options: z.number().int().optional(),
+      /** Options whose picture couldn't be taken, left out (the publish still goes ahead). */
+      optionsLeftOut: z.number().int().optional(),
+      /**
+       * Pages was off: the snapshot is on `inspa-pages`. `url` (the snapshot's address, top-level `url` stays null)
+       * works once a repo admin follows `steps`.
+       */
+      pagesSetup: z.object({ message: z.string(), steps: z.array(z.string()), url: z.string().nullable() }).optional(),
+    }),
+    z.object({
+      ok: z.literal(false),
+      reason: z.enum(["public-unacknowledged", "unsupported", "scan"]),
+      message: z.string(),
+      support: SnapshotSupportSchema.optional(),
+      findings: z.array(SnapshotScanFindingSchema).optional(),
+    }),
+  ]),
+});
+
+/** The share commands, for `COMMANDS`. */
+export const shareCommands = [shareSnapshotSupportCommand, shareSnapshotPublishCommand];

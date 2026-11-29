@@ -43,7 +43,16 @@ describe("e2e/perf-stats.mjs: a metric is the median of its rounds against the b
   });
 
   it("gives the same verdict as measuring every round", () => {
-    const sets = [[33, 34, 35], [51, 52, 53], [33, 80, 34], [51, 33, 52], [80, 33, 34], [33, 51, 52], [50, 50.1, 50], [50.1, 50, 50.1]];
+    const sets = [
+      [33, 34, 35],
+      [51, 52, 53],
+      [33, 80, 34],
+      [51, 33, 52],
+      [80, 33, 34],
+      [33, 51, 52],
+      [50, 50.1, 50],
+      [50.1, 50, 50.1],
+    ];
     for (const all of sets) {
       const taken = [];
       let v = "again";
@@ -127,9 +136,44 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(budgets.preview.enforce).not.toBe(false);
   });
 
-  it("the new architecture budgets are reported as written but not enforced until a baseline (#125): written 300 ms, agent sign 1 s", () => {
+  it("the four new architecture budgets are enforced as written since main's baseline (#180): written 300 ms, agent sign 1 s, 40 screens at 60 fps, dev server to canvas 5 s", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
-    expect(budgets.written).toMatchObject({ p95: 300, enforce: false });
-    expect(budgets.agentSign).toMatchObject({ p95: 1000, enforce: false });
+    expect(budgets.written).toMatchObject({ p95: 300 });
+    expect(budgets.agentSign).toMatchObject({ p95: 1000 });
+    expect(budgets.frame40).toMatchObject({ p95: 16, slack: 1 });
+    expect(budgets.devToCanvas).toMatchObject({ p95: 5000 });
+    for (const key of ["written", "agentSign", "frame40", "devToCanvas"]) expect(budgets[key].enforce, key).not.toBe(false);
+  });
+
+  it("SY-6's budgets (#416) are in perf-budgets.json as the master doc writes them: any click 100 ms, long tasks < 50 ms, daemon start < 1 s, 40 frames with 8 live at 60 fps", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(budgets.click).toMatchObject({ p95: 100 });
+    expect(budgets.longTask).toMatchObject({ p95: 50 });
+    expect(budgets.daemonStart).toMatchObject({ p95: 1000 });
+    // 60 fps as `frame` and `frame40` hold it: a 16 ms frame with 1 ms of vsync slack; and no task over 50 ms.
+    expect(budgets.frame40x8).toMatchObject({ p95: 16, slack: 1 });
+    expect(budgets.longTask40x8).toMatchObject({ p95: 50 });
+    // "First frame after opening Ledgerly: 1.5 s" (SY-6, SH-6).
+    expect(budgets.firstFrame).toMatchObject({ p95: 1500 });
+    // The same SY-6 rows on the new editor (`?editor=2`), as written: hover 16 ms and 1 frame, click 100, no task over 50.
+    expect(budgets.hoverV2).toMatchObject({ p95: 16 });
+    expect(budgets.hoverFramesV2).toMatchObject({ p95: 1, unit: "frames" });
+    expect(budgets.clickV2).toMatchObject({ p95: 100 });
+    expect(budgets.longTaskV2).toMatchObject({ p95: 50 });
+    // "Composer suggestions after a key: < 50 ms" (SY-6, E10 CM-11), on the new editor's composer.
+    expect(budgets.composerSuggest).toMatchObject({ p95: 50 });
+  });
+
+  // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
+  const REPORTED_ONLY = {
+    longTask40x8: 416,
+    hoverFramesV2: 416,
+    longTaskV2: 416,
+    composerSuggest: 416,
+  };
+
+  it("every budget in perf-budgets.json is enforced, except the ones reported only with a follow-up ticket (#180, #416)", () => {
+    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
+    expect(Object.keys(budgets).filter((key) => budgets[key].enforce === false)).toEqual(Object.keys(REPORTED_ONLY));
   });
 });

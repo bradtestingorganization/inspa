@@ -13,7 +13,9 @@ import {
   withPick,
   withReference,
   withStatus,
+  withOffSystem,
   withTake,
+  withTakeShot,
   writeIntent,
   type IntentRecord,
 } from "./draft-intent.js";
@@ -268,8 +270,82 @@ describe("updaters", () => {
     expect(withStatus(base, "handed-off").status).toBe("handed-off");
     expect(withStatus(base, "picked C").status).toBe("picked C");
     expect(() => withStatus(base, "done" as never)).toThrow(/Not a draft status/);
-    expect(["sketch", "draft", "proposal", "handed-off", "picked A"].every(isIntentStatus)).toBe(true);
-    expect(["picked", "picked a", "Draft", "", 3].some(isIntentStatus)).toBe(false);
+    expect(["sketch", "draft", "proposal", "handed-off", "picked A", "picked mix"].every(isIntentStatus)).toBe(true);
+    expect(["picked", "picked a", "picked Mix", "Draft", "", 3].some(isIntentStatus)).toBe(false);
+  });
+
+  it("withOffSystem adds or replaces a token where it stands, and refuses what would not read back", () => {
+    const r = withOffSystem(base, { token: "--shadow-3", value: "0 1px  2px", note: "new" });
+    expect(r.offSystem.at(-1)).toEqual({ token: "--shadow-3", value: "0 1px 2px", note: "new" });
+    expect(withOffSystem(base, { token: "--radius-xl", value: "24px" }).offSystem).toEqual([{ token: "--radius-xl", value: "24px" }]);
+    expect(() => withOffSystem(base, { token: "a b", value: "1px" })).toThrow(/token name/);
+    expect(() => withOffSystem(base, { token: "--a:b", value: "1px" })).toThrow(/token name/);
+    expect(() => withOffSystem(base, { token: "--a", value: "1px\n2px" })).toThrow(/one line/);
+    expect(() => withOffSystem(base, { token: "--a", value: "  " })).toThrow(/needs a value/);
+  });
+});
+
+// QA on PR #161: two records that formatIntent wrote and parseIntent read back differently.
+describe("lines that must read back", () => {
+  const round = (r: IntentRecord) => {
+    const { source: _s, ...back } = parseIntent(formatIntent(r));
+    return back;
+  };
+
+  it("a take's summary never holds a lone #: withTake refuses one, a hand-built record loses it", () => {
+    expect(() => withTake(EMPTY, { letter: "A", summary: "has # hash" })).toThrow(/lone "#"/);
+    expect(() => withTake(EMPTY, { letter: "A", summary: "ends with #" })).toThrow(/lone "#"/);
+    expect(withTake(EMPTY, { letter: "A", summary: "issue #12 in C#" }).takes[0]!.summary).toBe("issue #12 in C#");
+    const built: IntentRecord = { ...EMPTY, draft: "w", takes: [{ letter: "A", summary: "has # hash", note: "n" }] };
+    expect(round(built).takes).toEqual([{ letter: "A", summary: "has hash", note: "n" }]);
+  });
+
+  it("an off-system value with a run of spaces is written with one, so its note stays its note", () => {
+    const built: IntentRecord = { ...EMPTY, draft: "w", offSystem: [{ token: "--a", value: "1px  2px", note: "two values" }] };
+    expect(formatIntent(built)).toContain("--a: 1px 2px  two values\n");
+    expect(round(built).offSystem).toEqual([{ token: "--a", value: "1px 2px", note: "two values" }]);
+  });
+});
+
+// #305: a take line links its screenshot, `[shot](shots/A.png)`, between the summary and the note.
+describe("take shot links", () => {
+  it("reads a shot link off the end of a take's summary, with or without a note", () => {
+    const r = parseIntent("## Takes\nA  stat-first  [shot](shots/A.png)  # rejected\nB  big preview [shot](shots/B.png)\nC  no shot\n");
+    expect(r.takes).toEqual([
+      { letter: "A", summary: "stat-first", shot: "shots/A.png", note: "rejected" },
+      { letter: "B", summary: "big preview", shot: "shots/B.png" },
+      { letter: "C", summary: "no shot" },
+    ]);
+  });
+
+  it("withTakeShot links a take, lines the notes up past the link, and keeps the rest of the file", () => {
+    const linked = withTakeShot(parseIntent(EXAMPLE), "B", "shots/B.png");
+    const text = formatIntent(linked);
+    expect(text).toContain("B  big preview, one button  [shot](shots/B.png)  # picked, 3 votes to 1\n");
+    expect(text.replace("  [shot](shots/B.png)  # picked", "    # picked")).toBe(EXAMPLE);
+    expect(parseIntent(text).takes[1]).toEqual({ letter: "B", summary: "big preview, one button", shot: "shots/B.png", note: "picked, 3 votes to 1" });
+    // dropping the link redraws the line plainly; the other lines stay byte for byte
+    expect(formatIntent(withTakeShot(parseIntent(text), "B", undefined))).toContain("\nB  big preview, one button    # picked, 3 votes to 1\n");
+  });
+
+  it("a fresh record lines its notes up past the longest line, link included", () => {
+    let r = withTake(EMPTY, { letter: "A", summary: "one", note: "rejected" });
+    r = withTake(r, { letter: "B", summary: "two" });
+    r = withTakeShot(r, "A", "shots/A.png");
+    expect(formatIntent({ ...r, draft: "w" })).toContain("## Takes\nA  one  [shot](shots/A.png)  # rejected\nB  two\n");
+  });
+
+  it("withTake and withPick keep a take's link; withTakeShot never adds a take or a bad path", () => {
+    let r = withTakeShot(withTake(EMPTY, { letter: "A", summary: "one" }), "A", "shots/A.png");
+    r = withTake(r, { letter: "A", summary: "one, re-described", note: "n" });
+    expect(r.takes[0]!.shot).toBe("shots/A.png");
+    r = withPick(withTake(r, { letter: "B", summary: "two" }), "A");
+    r = withPick(r, "B");
+    expect(r.takes[0]).toEqual({ letter: "A", summary: "one, re-described", shot: "shots/A.png" });
+    expect(withTakeShot(r, "C", "shots/C.png")).toBe(r);
+    expect(withTakeShot(r, "A", "shots/A.png")).toBe(r);
+    expect(() => withTakeShot(r, "A", "shots/my shot.png")).toThrow(/shot path/);
+    expect(() => withTake(r, { letter: "A", summary: "x", shot: "a)b" })).toThrow(/shot path/);
   });
 });
 

@@ -1,19 +1,19 @@
-// Playwright project `new-screen` (derived from this file, see e2e/projects.mjs): + New screen (#436, through the omnibar since #1358): describe a page → the fake agent writes .inspa/prototypes/<slug>.tsx → it shows on the canvas → open it → prompt an edit; starts `inspa` itself
+// Playwright project `new-screen` (derived from this file, see e2e/projects.mjs): + New screen (#436, through the omnibar since #1358): describe a page → the fake agent writes inspa/drafts/<slug>/A.tsx → it shows on the canvas → open it → prompt an edit; starts `inspa` itself
 //
 // E2E for + New screen (#436). Since Omnibar 2 (#1358, ui-revamp §11.4) the description is typed in
 // the omnibar at session level ("Describe a new screen"), which replaced the + New screen form:
 // open the demo's canvas → + New screen (the omnibar) → describe it → Make a new screen → the fake
-// agent writes .inspa/prototypes/<slug>.tsx → it appears on the canvas as a screen at
+// agent writes inspa/drafts/<slug>/A.tsx (#28) → it appears on the canvas as a screen at
 // /__inspa/proto/<slug> and renders there → double-click it → select its heading in the editor
 // → prompt an edit with the fake agent → the prototype file changes and the app shows it.
 //
 // Then (#437): a second screen → link the first screen's heading to it → Hand off with both
 // screens ticked → the branch has them as real page files (src/pages/…), the link rewritten to
-// the other page's route, and no .inspa/prototypes file.
+// the other page's route, and no draft file (inspa/drafts/).
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { expectInApp, git, killTree, makeDemoCopy, menuClick, openPanel, readText, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -55,7 +55,7 @@ test("+ New screen → prototype on the canvas → open it → edit it with the 
   test.setTimeout(180_000);
   const slug = "billing-overview";
   const route = `/__inspa/proto/${slug}`;
-  const file = join(tmp, ".inspa", "prototypes", `${slug}.tsx`);
+  const file = join(tmp, "inspa", "drafts", slug, "A.tsx");
 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(inspaUrl);
@@ -71,8 +71,8 @@ test("+ New screen → prototype on the canvas → open it → edit it with the 
   expect(existsSync(file)).toBe(true);
   expect(readText(file)).toContain("export default function Prototype()");
   expect(readText(file)).toContain('data-inspa-edit="a"'); // the fake agent's edit
-  // It's git-ignored: the app's own tree is untouched.
-  expect(git(tmp, "status", "--porcelain")).toBe("");
+  // It's a draft (#28): the app's own tree is untouched, the only new files are in inspa/.
+  expect(git(tmp, "status", "--porcelain")).toBe("?? inspa/");
 
   // The screen renders the prototype page through the app's dev server.
   const shot = page.frameLocator(`iframe[title="Screen ${route}"]`);
@@ -86,13 +86,13 @@ test("+ New screen → prototype on the canvas → open it → edit it with the 
   await expect(page.getByTestId("current-route")).toHaveText(route, { timeout: 15_000 });
   await expect(async () => {
     await heading.click();
-    await expect(page.getByTestId("selection-chip")).toContainText(`${slug}.tsx`, { timeout: 1000 });
+    await expect(page.getByTestId("selection-chip")).toContainText(`${slug}/A.tsx`, { timeout: 1000 });
   }).toPass({ timeout: 30_000 });
 
   await page.getByLabel("Describe the change").fill("make the title stand out");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByRole("status")).toHaveAttribute("data-state", "done", { timeout: 60_000 });
-  await expect(page.getByTestId("edit-result")).toContainText(`.inspa/prototypes/${slug}.tsx`);
+  await expect(page.getByTestId("edit-result")).toContainText(`inspa/drafts/${slug}/A.tsx`);
   await expect.poll(() => readText(file), { timeout: 30_000 }).toMatch(/<h1 data-inspa-edit="[a-z]"/);
   // The app hot-reloads the prototype with the edit.
   await expect(heading).toHaveAttribute("data-inspa-edit", /[a-z]/, { timeout: 30_000 });
@@ -103,7 +103,7 @@ test("link a prototype to another screen → hand off → promoted page files in
   const first = "billing-overview";
   const second = "billing-settings";
   // The canvas layout is per browser, so this test opens the screen it makes and links it back to the first one.
-  const secondFile = join(tmp, ".inspa", "prototypes", `${second}.tsx`);
+  const secondFile = join(tmp, "inspa", "drafts", second, "A.tsx");
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(inspaUrl);
   await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
@@ -118,7 +118,7 @@ test("link a prototype to another screen → hand off → promoted page files in
   await expectInApp(page, () => expect(heading).toBeVisible({ timeout: 30_000 }), 60_000);
   await expect(async () => {
     await heading.click();
-    await expect(page.getByTestId("selection-chip")).toContainText(`${second}.tsx`, { timeout: 1000 });
+    await expect(page.getByTestId("selection-chip")).toContainText(`${second}/A.tsx`, { timeout: 1000 });
   }).toPass({ timeout: 30_000 });
   await openPanel(page, "inspector");
   const link = page.getByTestId("prototype-link");
@@ -140,7 +140,7 @@ test("link a prototype to another screen → hand off → promoted page files in
   await expect(row.getByLabel("Route")).toHaveValue(`/${first}`);
   await sheet.getByTestId(`handoff-proto-${second}`).getByRole("checkbox").check();
   await expect(sheet.getByTestId("handoff-files")).toContainText("src/pages/BillingOverview.tsx");
-  await expect(sheet.getByTestId("handoff-files")).not.toContainText(".inspa/prototypes");
+  await expect(sheet.getByTestId("handoff-files")).not.toContainText("inspa/drafts/");
   await sheet.getByTestId("session-handoff-submit").click();
   await expect(sheet.getByTestId("manual-steps")).toBeVisible({ timeout: 180_000 });
   await expect(sheet.getByTestId("manual-steps")).toContainText("## New pages");
@@ -151,10 +151,68 @@ test("link a prototype to another screen → hand off → promoted page files in
   expect(tree).toContain("src/pages/BillingOverview.tsx");
   expect(tree).toContain("src/pages/BillingSettings.tsx");
   expect(tree).not.toContain(".inspa/");
+  expect(tree).not.toContain("inspa/drafts/");
   const promoted = git(tmp, "show", `${branch}:src/pages/BillingSettings.tsx`);
   expect(promoted).toContain(`<a href="/${first}"><h1`);
   expect(promoted).toContain("export default function Prototype()");
-  // The prototype stays local and unchanged; the working tree is clean.
+  // The prototype stays in its draft folder, unchanged; the app's working tree is clean.
   expect(readText(secondFile)).toContain(`/__inspa/proto/${first}`);
-  expect(git(tmp, "status", "--porcelain")).toBe("");
+  expect(git(tmp, "status", "--porcelain")).toBe("?? inspa/");
+});
+
+test("one take by default, x3 adds B and C in the same draft folder, each renders at ?take=, and picking B writes status: picked B (#138)", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const slug = "welcome-screen";
+  const folder = join(tmp, "inspa", "drafts", slug);
+  const tsx = () =>
+    readdirSync(folder)
+      .filter((f) => f.endsWith(".tsx"))
+      .sort();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(inspaUrl);
+  await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+
+  // One ask: one take, A.tsx, and one screen on the canvas.
+  await newScreen(page, "Welcome screen");
+  const route = `/__inspa/proto/${slug}`;
+  await expect(page.locator(`[data-testid="canvas-screen"][data-route="${route}"]`)).toHaveCount(1, { timeout: 60_000 });
+  await expect.poll(() => existsSync(join(folder, "A.tsx")), { timeout: 30_000 }).toBe(true);
+  expect(tsx()).toEqual(["A.tsx"]);
+
+  // x3: two more-takes runs of the same ask on that draft write B.tsx and C.tsx beside A (the composer's chip is E10).
+  const api = inspaUrl.replace(/\/$/, "");
+  const headers = { "content-type": "application/json", accept: "application/json", origin: new URL(inspaUrl).origin };
+  for (const letter of ["B", "C"]) {
+    const res = await page.request.post(`${api}/api/prototypes`, { headers, data: { prompt: "Welcome screen", name: "Welcome screen", slug } });
+    const body = (await res.json()) as { prototype?: { file: string; route: string } };
+    expect(res.status(), JSON.stringify(body)).toBe(200);
+    expect(body.prototype).toMatchObject({ file: `inspa/drafts/${slug}/${letter}.tsx`, route: `${route}?take=${letter}` });
+  }
+  expect(tsx()).toEqual(["A.tsx", "B.tsx", "C.tsx"]);
+
+  // Each take renders from its own hidden page on the app's dev server.
+  const src = await page.locator(`iframe[title="Screen ${route}"]`).getAttribute("src");
+  const appPage = await page.context().newPage();
+  for (const letter of ["B", "C"]) {
+    await appPage.goto(new URL(`${route}?take=${letter}`, src!).toString());
+    await expect(appPage.getByRole("heading", { level: 1, name: "Welcome screen" })).toBeVisible({ timeout: 30_000 });
+    await expect(appPage.locator("h1")).toHaveAttribute("data-inspa-src", new RegExp(`inspa/drafts/${slug}/${letter}\\.tsx:`)); // served from this take's own file
+    expect(readText(join(folder, `${letter}.tsx`))).toContain('data-inspa-edit="a"'); // the fake agent built it
+  }
+  await appPage.close();
+
+  // Pick B: intent.md says status: picked B, the others are rejected, and every take is kept.
+  const picked = await page.request.post(`${api}/api/prototypes/pick`, { headers, data: { slug, take: "B" } });
+  expect(picked.status(), await picked.text()).toBe(200);
+  const intent = readText(join(folder, "intent.md"));
+  expect(intent).toMatch(/status: picked B/);
+  expect(intent).toMatch(/^A\b.*# rejected$/m);
+  expect(intent).toMatch(/^C\b.*# rejected$/m);
+  expect(
+    readdirSync(folder)
+      .filter((f) => /^[A-Z]\.tsx$/.test(f) || f === "intent.md")
+      .sort(),
+  ).toEqual(["A.tsx", "B.tsx", "C.tsx", "intent.md"]);
 });

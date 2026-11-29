@@ -1,0 +1,11 @@
+/* The Layers panel's own layout (PN-4); rows, twisties and kinds are the kit's (.v-tree, .v-tw, .v-kind). */
+.v-tree > .v-li { gap: 6px; }
+.v-tree > .v-li > .q { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name keeps its room; a row's text shrinks first. */
+.v-tree > .v-li > .ed-pan-name { flex: 0 1 auto; min-width: 2ch; }
+.v-tree > .v-li > .r { flex: 0 100 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The kit's twisty reset has no specificity: the host's global button fill would otherwise win. */
+.v-tree button.v-tw { background: none; box-shadow: none; }
+.v-tree > .v-li.ed-layer--hidden { opacity: 0.5; }
+.v-list[aria-busy="true"] > .v-li--skel { padding-left: calc(8px + var(--v-depth, 0) * 12px); }
+.v-tree > .v-li > .r.ed-layer-like { flex: none; }

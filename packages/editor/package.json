@@ -1,0 +1,35 @@
+{
+  "name": "@inspa/editor",
+  "version": "0.2.0",
+  "private": true,
+  "description": "The inspa editor, rebuilt (master doc › E00 Editor overhaul): the canvas is the whole window and the chrome floats over it as islands. On a session store (a read-only mirror of the daemon), a view store and @inspa/kit. Behind Settings › New editor while the old shell in @inspa/ui stays.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. packages/editor"
+  },
+  "dependencies": {
+    "@inspa/kit": "0.2.0",
+    "@inspa/protocol": "0.2.0",
+    "zustand": "5.0.16"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}

@@ -2,10 +2,11 @@
  * Inspa overlay protocol: forced interaction and ARIA states. Re-exported by `../protocol.ts`; see its header for the rules.
  *
  * The message shapes are zod schemas in `@inspa/protocol` (packages/protocol/src/overlay/states.ts) and their types
- * are re-exported here. This file keeps what the overlay runs: the constants and the helpers.
+ * are re-exported here, and the constants the schemas are built from come from the zod-free
+ * `@inspa/protocol/overlay/constants` (#51). This file keeps what the overlay runs: its own constants and the helpers.
  */
 
-import type * as Protocol from "@inspa/protocol";
+import { ARIA_STATES, FORCED_STATES, INTERACTION_STATES } from "@inspa/protocol/overlay/constants";
 import type { AriaState, ForcedState } from "@inspa/protocol";
 
 export type {
@@ -16,21 +17,7 @@ export type {
   StatesToOverlayMessage,
 } from "@inspa/protocol";
 
-/** Interaction states the overlay can force on the selection (#265). */
-export const INTERACTION_STATES = ["hover", "focus-visible", "active", "disabled"] as const satisfies typeof Protocol.INTERACTION_STATES;
-
-/**
- * ARIA/form states (#368): `:checked` / `[aria-checked="true"]`, `:invalid` /
- * `[aria-invalid="true"]`, `[aria-expanded="true"]`, `[aria-selected="true"]`.
- * Forced like the interaction states (overlay-side rule copies, never the app's
- * own attributes), and only offered for an element that can take the state and
- * whose styles (its own rules, or rules where it is the ancestor) use it: the
- * overlay lists them in `inspa:computed-style`'s `states`.
- */
-export const ARIA_STATES = ["checked", "invalid", "expanded", "selected"] as const satisfies typeof Protocol.ARIA_STATES;
-
-/** Every state the overlay can force on the selection (#265, #368). */
-export const FORCED_STATES = [...INTERACTION_STATES, ...ARIA_STATES] as const satisfies typeof Protocol.FORCED_STATES;
+export { ARIA_STATES, FORCED_STATES, INTERACTION_STATES };
 
 /** True for the ARIA/form states (#368), which the overlay offers per element. */
 export function isAriaState(state: unknown): state is AriaState {

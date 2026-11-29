@@ -24,10 +24,10 @@ Input is answered at once; animation explains the result. One easing family, tra
 | Panels | slide; camera shifts so the focused screen stays put | 220 ms | ease-in-out | animate the camera, not the canvas layout |
 | Focus a screen (F) | camera flies: out a little, travel, in | 280–520 ms | spring | longer for farther; any input cancels it |
 | Wheel/pinch zoom | camera about the pointer | direct | none | follow exactly; keep trackpad momentum |
-| Frame loads | skeleton in the frame's last colour, then crossfade | 120 ms | linear | never a white flash; skeleton only after 300 ms |
+| Frame loads | skeleton in the frame's last colour (its own ground, not the editor's chrome, in every editor theme), breathing, never a sweeping shimmer; then crossfade | 120 ms (breathe 1.8 s) | linear | never a white flash; skeleton only after 300 ms |
 | Direct edit | value applies in the frame at once; file follows | 0 ms | none | on HMR confirm nothing moves; failed write springs back with a note |
-| Agent working | spark comet on the held element; logo spiral turns; ring on the run card | 1.6 s loop | linear | only while a run holds it; reduced motion: still ring |
-| Agent lands | comet collapses; blue wash settles; step slides into History | 600 ms | ease-out | once per landing, on exactly what changed |
+| Agent working | an aura, never a comet or a stripe (DS-Canvas, 29 Nov): soft spark blooms (`--spark-1/2/3`) with a hairline edge drift through the three colours on the held element; the chip names the agent in plain ink; a generating frame's skeleton breathes (opacity 65→100%) inside the aura; the top-bar mark's spiral line winds from a fixed centre (stroke-dashoffset, in from the centre and back), spark-coloured, then settles to ink; the mark never spins as a whole. The run card's ring still turns 1.6 s a lap (`runs.css` `.e-ring`, not yet reviewed against the aura rule) | aura 3.2 s alternate / breathe 1.8 s alternate / wind 2.4 s (`--agent-*`, `agent` in `@inspa/kit/motion`) | ease-in-out | only while a run holds it; reduced motion: a still aura, still bars, a still spark spiral |
+| Agent lands | the aura fades out (320 ms, `--agent-aura-out`); the blue wash settles on exactly what changed; step slides into History | 320 ms / 600 ms | ease-out | once per landing; the fade and the wash compose |
 | Options arrive | each frame rises and fades | 220 ms, 40 ms apart | ease-out | as each finishes |
 | Pick an option | pick moves into the original's place; others fold and fade | 320 / 220 ms | spring | FLIP |
 | Undo, redo | reverse of what it undoes; neutral wash | 220 ms | ease-out | undo feels faster than doing |

@@ -4,7 +4,7 @@
  * A control is a fill with no outline. The primary action is ink (--ip-primary), never the accent:
  * blue means "selected" and nothing else. There are no bevels.
  */
-/* allow-accent: 2 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
 
 /* Text levels (#898): title 12/600, label 11/500, value 12/400. Panel tabs and section labels
    in styles.css follow the same sizes; new markup uses these classes. */
@@ -144,8 +144,9 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
 /* Inspector fields sit in dense rows: inline, 24px. */
 .ip-insp-input, .ip-insp-control select { min-height: var(--ip-control-sm); padding-block: 0; }
 .ip-insp-input, .ip-insp-control select, .ip-pages-go input, .ip-bp-width input { font-family: var(--ip-mono); }
-/* Field states: hover shows an edge; pressing a select (or clicking into a field) shows the accent edge;
-   disabled fields are dimmed and do not react. */
+/* Field states: hover shows an edge; pressing a select shows the accent edge; disabled fields are dimmed and do not
+   react. A focused field is paper and the ring only, no border (#360, DS-Components .i-field--focus: "a fill or a
+   line, never both"), so the pressed edge skips a field that already has keyboard-visible focus. */
 :is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
   .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
@@ -155,7 +156,7 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
   .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
   .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
-  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):not(:disabled, [aria-disabled="true"]):active { border-color: var(--ip-accent); }
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):not(:disabled, [aria-disabled="true"], :focus-visible):active { border-color: var(--ip-accent); }
 :is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
   .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
@@ -168,7 +169,7 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
   .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
   .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):focus-visible {
-  border-color: var(--ip-accent); background-color: var(--ip-bg); box-shadow: var(--ip-focus-ring);
+  border-color: transparent; background-color: var(--paper); box-shadow: var(--ip-focus-ring);
 }
 .ip-input::placeholder, textarea::placeholder, input::placeholder { color: var(--ip-muted); }
 /* More contrast asked for: controls gain an outline. */
@@ -274,9 +275,10 @@ kbd, .ip-kbd,
 .ip-kit-input[data-invalid]:focus { box-shadow: inset 0 0 0 1px var(--danger), var(--ip-focus-ring); }
 .ip-kit-input:is(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--muted); opacity: 0.6; cursor: not-allowed; }
 
-/* Shared floating surface: menus, select lists and popovers. 8 px radius, sh-2, on paper. */
+/* Shared floating surface: menus, select lists and popovers. 8 px radius, sh-2, on the floating ground (--float: paper
+   in light, one step above the panel in dark; #297). */
 .ip-kit-popup {
-  box-sizing: border-box; color: var(--ink); background: var(--paper);
+  box-sizing: border-box; color: var(--ink); background: var(--float);
   border: 0; border-radius: var(--r-3); box-shadow: var(--sh-2);
   font-family: var(--sans); font-size: var(--ip-fs-sm); outline: none; /* allow-focus: Base UI popup container (#899) focused by script on open (tabIndex -1), not a tab stop; its items carry the ring */
   transform-origin: var(--transform-origin);
@@ -296,6 +298,15 @@ kbd, .ip-kbd,
 .ip-kit-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ip-kit-menu-kbd { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: var(--ip-fs-xs); }
 .ip-kit-menu-sep { height: 0; margin: var(--space-4) calc(-1 * var(--pad-popover)); border: 0; border-top: 1px solid var(--line); }
+/* Dark (#297): --fill is only half a step above --float (1.05:1, where light's --fill on --paper is 1.11:1), so a
+   highlighted item, and a Row hovered or on inside a menu, take --fill-hover (1.18:1); on and hovered, --fill-on.
+   A selected Row keeps its soft blue. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.ip-kit-menu-item[data-highlighted], .ip-kit-menu .ip-kit-row--on:not(.ip-kit-row--sel), .ip-kit-menu .ip-kit-row:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover) { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .ip-kit-menu .ip-kit-row--on:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover { background: var(--fill-on); }
+}
+:root[data-theme="dark"] :is(.ip-kit-menu-item[data-highlighted], .ip-kit-menu .ip-kit-row--on:not(.ip-kit-row--sel), .ip-kit-menu .ip-kit-row:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover) { background: var(--fill-hover); }
+:root[data-theme="dark"] .ip-kit-menu .ip-kit-row--on:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover { background: var(--fill-on); }
 
 /* Select trigger: looks like a field; the list is a menu. */
 .ip-kit-select {
@@ -340,7 +351,7 @@ kbd, .ip-kbd,
   position: fixed; z-index: var(--ip-z-sheet); top: 12vh; left: 50%; transform: translateX(-50%);
   box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: 76vh; overflow: auto; /* allow-height: max-height: 76vh -- a sheet is bounded by the viewport, not a control */
   display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-24);
-  color: var(--ink); background: var(--paper); font-family: var(--sans); font-size: var(--ip-fs-md);
+  color: var(--ink); background: var(--float); font-family: var(--sans); font-size: var(--ip-fs-md);
   border: 0; border-radius: var(--r-4); box-shadow: var(--sh-3); outline: none; /* allow-focus: Base UI dialog container (#899) focused by script when it has no focusable child, not a tab stop */
 }
 .ip-kit-dialog-title { margin: 0; font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); font-weight: var(--fw-semibold); }
@@ -424,17 +435,21 @@ kbd, .ip-kbd,
   font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: var(--lh-ui); font-weight: var(--fw-semibold);
   color: var(--ink-2); background: var(--fill); border-radius: var(--r-1);
 }
-.ip-kit-badge--ok { color: var(--ok); background: var(--ok-soft); }
+.ip-kit-badge--ok { color: var(--ok-text); background: var(--ok-soft); }
 .ip-kit-badge--sel { color: var(--sel-text); background: var(--sel-soft); }
-.ip-kit-badge--warn { color: var(--warn); background: var(--warn-soft); }
+.ip-kit-badge--warn { color: var(--warn-text); background: var(--warn-soft); }
 .ip-kit-badge--danger { color: var(--danger); background: var(--danger-soft); }
-.ip-kit-badge--note { color: var(--note); background: var(--note-soft); }
+.ip-kit-badge--note { color: var(--note-text); background: var(--note-soft); }
 .ip-kit-badge--scratch {
   background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px);
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-/* The live dot: a pill in the current colour (a badge's, or --live on the "here now" label). */
+/* The live dot: a pill in the current colour (a badge's text colour), or --live on the "here now" label. Where the
+   word takes a darker --*-text (#219), the dot keeps the signal itself. */
 .ip-kit-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: currentColor; /* allow-height: height: 8px -- the live dot is a mark as tall as it is wide, not a control */ }
+.ip-kit-badge--ok > .ip-kit-dot { background: var(--ok); }
+.ip-kit-badge--warn > .ip-kit-dot { background: var(--warn); }
+.ip-kit-badge--note > .ip-kit-dot { background: var(--note); }
 
 /* Kbd (#132): the doc's i-kbd. Mono 11/500 on the fill, 3 px radius, a hairline under it; 18 px tall from its line. */
 .ip-kit-kbd {
@@ -444,28 +459,31 @@ kbd, .ip-kbd,
 }
 .ip-kit-tooltip .ip-kit-kbd { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) 14%, transparent); box-shadow: none; }
 
-/* Avatars (#132): initials on the person's colour (the fixed --person-1..4 set, the same in both themes, so the
-   initials are white like the canvas kit's chips), a pill, a 2 px paper ring so the stack overlaps cleanly. */
+/* Avatars (#132): initials on the person's colour (the fixed --person-1..4 set, the same in both themes) in that
+   person's --on-person-n (#219: ink on the green, white on the rest), a pill, a 2 px paper ring so the stack overlaps. */
 .ip-kit-people { display: inline-flex; align-items: center; gap: var(--space-8); }
 .ip-kit-avs { display: inline-flex; align-items: center; }
 .ip-kit-av {
   --ip-kit-person: var(--person-1);
+  --ip-kit-on-person: var(--on-person-1);
   box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: var(--control-sm); height: var(--control-sm); overflow: hidden;
-  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-semibold); color: var(--white);
+  font-family: var(--sans); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-semibold); color: var(--ip-kit-on-person);
   background: var(--ip-kit-person); border-radius: var(--r-pill); box-shadow: 0 0 0 2px var(--paper);
   user-select: none;
 }
-.ip-kit-av[data-person="2"] { --ip-kit-person: var(--person-2); }
-.ip-kit-av[data-person="3"] { --ip-kit-person: var(--person-3); }
-.ip-kit-av[data-person="4"] { --ip-kit-person: var(--person-4); }
+.ip-kit-av[data-person="2"] { --ip-kit-person: var(--person-2); --ip-kit-on-person: var(--on-person-2); }
+.ip-kit-av[data-person="3"] { --ip-kit-person: var(--person-3); --ip-kit-on-person: var(--on-person-3); }
+.ip-kit-av[data-person="4"] { --ip-kit-person: var(--person-4); --ip-kit-on-person: var(--on-person-4); }
 .ip-kit-av--more { color: var(--ink-2); background: var(--fill-on); }
 .ip-kit-avs > .ip-kit-av + .ip-kit-av { margin-left: calc(-1 * var(--space-4)); }
 .ip-kit-av-img { width: 100%; height: 100%; object-fit: cover; }
 .ip-kit-live {
   display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap;
-  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-semibold); color: var(--live);
+  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-semibold); color: var(--live-text);
 }
+/* The word is --live-text (#219); the dot stays the signal. */
+.ip-kit-live > .ip-kit-dot { background: var(--live); }
 
 /* Progress (#132): a 4 px ink bar on the pressed fill; the caption under it names the file. The bar is always full
    width and scaled from the start edge (motion.css eases the scale), so nothing is sized by width. Indeterminate is a
@@ -479,3 +497,67 @@ kbd, .ip-kbd,
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); color: var(--muted);
 }
+
+/* Chip (#221): the doc's i-chip. A name from the user's code in Mono 11/500, 24 px, 3 px radius. The component chip
+   is the selection's soft blue with a 1 px blue line; the token chip is the plain fill with no line. Not a control. */
+.ip-kit-chip {
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--ip-space-6); flex: none;
+  height: var(--control-sm); padding: 0 var(--space-8); white-space: nowrap;
+  font-family: var(--mono); font-size: var(--ip-fs-xs); line-height: 1; font-weight: var(--fw-medium);
+  border-radius: var(--r-1);
+}
+.ip-kit-chip--component { color: var(--sel-text); background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ip-kit-chip--token { color: var(--ink-2); background: var(--fill); box-shadow: none; }
+
+/* Row (#221): the doc's i-row. 28 px, 10 px side padding, 6 px side margin, 3 px radius, 12 px; the trailing value is
+   muted 11 px. on = the fill and semibold; sel = soft blue with a 1 px blue line, semibold; in/in2 indent to 26/42 px.
+   Hover changes the fill in the same frame (no transition). In a kit Menu it sits on the menu's 4 px padding. */
+.ip-kit-row {
+  --ip-kit-row-pad: calc(var(--space-8) + var(--ip-space-2));
+  box-sizing: border-box; display: flex; align-items: center; gap: var(--space-8); min-width: 0;
+  height: var(--row); padding: 0 var(--ip-kit-row-pad); margin: 0 var(--ip-space-6); overflow: hidden;
+  font-family: var(--sans); font-size: var(--ip-fs-sm); line-height: var(--lh-small); font-weight: var(--fw-regular);
+  color: var(--ink); white-space: nowrap; border-radius: var(--r-1); cursor: default; user-select: none;
+}
+.ip-kit-row:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill); }
+.ip-kit-row--on { background: var(--fill); font-weight: var(--fw-semibold); }
+.ip-kit-row--on:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill-hover); }
+.ip-kit-row--sel, .ip-kit-row--sel:not(:disabled, [aria-disabled="true"]):hover { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); font-weight: var(--fw-semibold); }
+.ip-kit-row--in { padding-left: calc(var(--ip-kit-row-pad) + var(--space-16)); }
+.ip-kit-row--in2 { padding-left: calc(var(--ip-kit-row-pad) + var(--space-32)); }
+.ip-kit-row:focus-visible { outline: none; box-shadow: var(--ip-focus-ring-inset); }
+.ip-kit-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-kit-row-value { margin-left: auto; flex: none; color: var(--muted); font-size: var(--ip-fs-xs); font-weight: var(--fw-regular); }
+.ip-kit-menu .ip-kit-row { margin: 0; }
+/* The icon: a 9 px square in --muted for a screen or element; an 8 px diamond in --component for a user component. */
+.ip-kit-row-icon { box-sizing: border-box; flex: none; border: 1.5px solid var(--muted); }
+.ip-kit-row-icon--square { width: 9px; height: 9px; border-radius: 2px; /* allow-height: height: 9px -- the row's screen and element mark is a 9 px square, not a control */ /* allow-off-grid: 2 */ /* allow-literal: 2px -- the doc's i-sq corner on a 9 px mark */ }
+.ip-kit-row-icon--component { width: 8px; height: 8px; border-color: var(--component); transform: rotate(45deg); /* allow-height: height: 8px -- the component diamond is an 8 px mark, not a control */ }
+
+/* Toast (#221): the doc's i-toast. 38 px, 8 px radius, 13 px, 14 px in front and 8 px behind the action, sh-2. Ink is
+   the default (its small button is on-ink at 12%, 10% in dark, as DS-Dark draws it); paper is the teammate toast with
+   the --live dot. The region sits bottom left, 8 px above the omnibar's line: ToastRegion measures that line in its
+   .ip-home (kit/omnibarLine.ts) and sets --ip-kit-toasts-line on itself, so it rises with the bar as the home tool
+   group wraps; without it, the bar's resting line (omnibar.css: lift + 24 px + its 40 px bar). So a toast never covers
+   the omnibar. motion.css raises it in; outside that block (reduced motion) it is still. */
+.ip-kit-toasts {
+  position: absolute; left: var(--space-24); z-index: var(--ip-z-toast);
+  bottom: calc(var(--ip-kit-toasts-line, calc(var(--ip-omnibar-lift, var(--ip-bar)) + var(--space-24) + var(--ip-bar))) + var(--space-8));
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8);
+  max-width: calc(100% - var(--space-48)); pointer-events: none;
+}
+.ip-kit-toast {
+  --ip-kit-toast-action: 12%;
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: calc(var(--space-8) + var(--ip-space-2)); max-width: 100%;
+  height: var(--control-lg); padding: 0 var(--space-8) 0 calc(var(--space-12) + var(--ip-space-2));
+  font-family: var(--sans); font-size: var(--ip-fs-md); line-height: var(--lh-ui); white-space: nowrap;
+  border-radius: var(--r-3); box-shadow: var(--sh-2); pointer-events: auto;
+}
+.ip-kit-toast--ink { color: var(--on-ink); background: var(--ink); }
+.ip-kit-toast--paper { color: var(--ink); background: var(--float); }
+.ip-kit-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ip-kit-toast-live { color: var(--live); }
+.ip-kit-toast--ink .ip-kit-btn { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) var(--ip-kit-toast-action), transparent); }
+.ip-kit-toast--ink .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background: color-mix(in srgb, var(--on-ink) calc(var(--ip-kit-toast-action) * 2), transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip-kit-toast { --ip-kit-toast-action: 10%; } }
+:root[data-theme="dark"] .ip-kit-toast { --ip-kit-toast-action: 10%; }

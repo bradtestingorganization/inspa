@@ -103,6 +103,20 @@ describe("continueWithVariant (#208)", () => {
     expect(await read(repo)).toBe(await readFile(path.join(FIXTURE, "src/App.tsx"), "utf8"));
   });
 
+  it("Visual only (#239): a fake:sort option is flagged and its step keeps the flag; a visual option has none", async () => {
+    const visual = await make();
+    expect(visual.map((v) => v.behaviourChange)).toEqual([undefined, undefined, undefined]);
+    const plain = await continueWithVariant({ session: s, variant: visual[0]!, variants: visual, prompt: task.prompt });
+    expect(plain.behaviourChange).toBeUndefined();
+
+    const sortTask = { ...task, prompt: "overdue first fake:sort" };
+    const sorted = await createVariants({ root: repo, n: 2, slug: "sorted", task: sortTask, agent: new FakeAgent(), startDevServer: starter, from: plain.sha });
+    for (const v of sorted) expect(v.behaviourChange!.reasons).toEqual([expect.stringMatching(/^src\/App\.tsx: sorting\/logic: "const fakeOverdueFirst = /)]);
+    const cp2 = await continueWithVariant({ session: s, variant: sorted[1]!, variants: sorted, prompt: sortTask.prompt });
+    expect(cp2).toMatchObject({ kind: "variant", behaviourChange: { reasons: sorted[1]!.behaviourChange!.reasons } });
+    expect(s.checkpoints[s.cur]!.behaviourChange).toEqual(sorted[1]!.behaviourChange);
+  });
+
   it("screenshots every option into the new step before removing them (#671)", async () => {
     const variants = await make();
     const b = variants[1]!;
@@ -196,10 +210,10 @@ describe("continueWithVariant (#208)", () => {
     expect(m!.options!.every((o) => !o.page && o.skipped?.includes("no browser"))).toBe(true);
   });
 
-  it("options on a prototype screen (#436): each worktree serves the git-ignored prototype, and Continue applies its edit", async () => {
-    const proto = ".inspa/prototypes/settings.tsx";
+  it("options on a prototype screen (#436): each worktree serves the uncommitted draft (#28), and Continue applies its edit", async () => {
+    const proto = "inspa/drafts/settings/A.tsx";
     const page = "export default function Prototype() {\n  return (\n    <main>\n      <h1>Settings</h1>\n    </main>\n  );\n}\n";
-    await mkdir(path.join(repo, ".inspa/prototypes"), { recursive: true });
+    await mkdir(path.join(repo, "inspa/drafts/settings"), { recursive: true });
     await writeFile(path.join(repo, proto), page);
     await checkpoint(s, { kind: "prompt", prompt: "New screen: Settings" });
     const protoTask: EditTask = { prompt: "make it pop", context: { target: { file: proto, line: 3, component: "Prototype" } } };
@@ -215,7 +229,8 @@ describe("continueWithVariant (#208)", () => {
     const b = variants[1]!;
     await continueWithVariant({ session: s, variant: b, variants, prompt: protoTask.prompt, src: `${proto}:3` });
     expect(await read(repo, proto)).toContain('data-inspa-edit="b"');
-    expect(git(repo, "status", "--porcelain")).toBe("");
+    // Only the draft itself, still uncommitted: nothing else is left behind.
+    expect(git(repo, "status", "--porcelain")).toBe("?? inspa/");
     await undo(s);
     expect(await read(repo, proto)).toBe(page);
   });

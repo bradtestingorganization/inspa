@@ -2,26 +2,97 @@
   "name": "@inspa/kit",
   "version": "0.2.0",
   "private": true,
-  "description": "inspa design-system kit: the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) today; the tokens and Base UI components follow (docs/architecture.md).",
+  "description": "inspa design-system kit: the inspa tokens (design system and motion, light and dark), the Studio fonts and the canvas kit (selection, chips, spark, cursors, pins) and the editor islands (island, panel, sheet, scrim), the fidelity layer drawn in app frames and the wireframe kit for drafts, today; the Base UI components follow (docs/architecture.md).",
   "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "test": "vitest run --root ../.. packages/kit"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.19.0"
   },
   "exports": {
     "./package.json": "./package.json",
+    "./bar.css": "./bar.css",
+    "./composer.css": "./composer.css",
+    "./connectors.css": "./connectors.css",
+    "./inspector.css": "./inspector.css",
+    "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
+    "./frames.css": "./frames.css",
+    "./menu.css": "./menu.css",
+    "./rail.css": "./rail.css",
     "./canvas.css": "./canvas.css",
+    "./overlay.css": "./overlay.css",
+    "./islands.css": "./islands.css",
+    "./shell.css": "./shell.css",
+    "./runs.css": "./runs.css",
+    "./surfaces.css": "./surfaces.css",
+    "./sheets.css": "./sheets.css",
+    "./tokens-dark.css": "./tokens-dark.css",
+    "./tokens-neutral.css": "./tokens-neutral.css",
     "./motion": {
       "types": "./motion.d.ts",
       "default": "./motion.js"
-    }
+    },
+    "./reorder.css": "./reorder.css",
+    "./reorder": {
+      "types": "./reorder.d.ts",
+      "default": "./reorder.js"
+    },
+    "./fidelity.css": "./fidelity.css",
+    "./options.css": "./options.css",
+    "./fidelity": {
+      "types": "./fidelity.d.ts",
+      "default": "./fidelity.js"
+    },
+    "./follow": {
+      "types": "./follow.d.ts",
+      "default": "./follow.js"
+    },
+    "./wireframe.css": "./wireframe.css",
+    "./wireframe": {
+      "types": "./wireframe.d.ts",
+      "default": "./wireframe.js"
+    },
+    "./people.css": "./people.css",
+    "./import.css": "./import.css"
   },
   "files": [
+    "bar.css",
+    "composer.css",
+    "connectors.css",
+    "inspector.css",
+    "tokens.css",
     "fonts.css",
+    "frames.css",
+    "menu.css",
+    "rail.css",
     "canvas.css",
+    "overlay.css",
+    "islands.css",
+    "shell.css",
+    "runs.css",
+    "surfaces.css",
+    "sheets.css",
+    "tokens-dark.css",
+    "tokens-neutral.css",
     "motion.js",
-    "motion.d.ts"
+    "motion.d.ts",
+    "reorder.css",
+    "reorder.js",
+    "reorder.d.ts",
+    "fidelity.css",
+    "options.css",
+    "fidelity.js",
+    "fidelity.d.ts",
+    "follow.js",
+    "follow.d.ts",
+    "wireframe.css",
+    "wireframe.js",
+    "wireframe.d.ts",
+    "people.css",
+    "import.css"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

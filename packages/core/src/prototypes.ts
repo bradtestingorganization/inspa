@@ -1,7 +1,8 @@
 /**
  * Prototype screens at handoff (#437): links between prototypes, and promotion of a
- * prototype (`.inspa/prototypes/<slug>.tsx`, git-ignored, served at the hidden dev
- * route `/__inspa/proto/<slug>`) to a real page file in the handoff branch.
+ * prototype (a one-take screen draft, `inspa/drafts/<slug>/A.tsx` (#28), committed with the
+ * project and served at the hidden dev route `/__inspa/proto/<slug>`) to a real page file in
+ * the handoff branch.
  *
  * - {@link promotionTarget} picks where a promoted page goes, from the repo's conventions:
  *   the folder the app's pages already live in (`src/pages`, `src/routes`, `app/` /
@@ -11,21 +12,24 @@
  *   imports are re-pointed so they still reach the same app files, and links to other
  *   prototype screens (`/__inspa/proto/<other>`) become the other page's real route
  *   when that one is promoted too.
- * - {@link promotePrototypesInTree} builds the branch tree: every prototype file is taken
- *   out (unpromoted prototypes stay local in `.inspa/prototypes`), and each promoted one
- *   is written at its target. It uses a temporary index only: no checkout, no working-tree writes.
+ * - {@link promotePrototypesInTree} builds the branch tree: the drafts folder (`inspa/drafts/**`,
+ *   screens, proposals, intent and shots) is put back as the base has it, since hand-offs leave the
+ *   session's draft changes out unless promoted, and each promoted screen is written at its target.
+ *   Drafts are committed with the project, so the ones already in the base stay on the branch.
+ *   It uses a temporary index only: no checkout, no working-tree writes.
  */
 import { execFile } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync, type Dirent } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PROPOSALS_DIR, PROTOTYPES_DIR, repoPaths } from "./edit/git.js";
+import { discoverComponents, discoverTokens, loadConfig, type DesignSystemComponent, type InspaConfig } from "./context.js";
+import { DRAFT_FIRST_TAKE, DRAFTS_PATH, isDraftName, screenDraftFile } from "./design-workspace.js";
+import { recordDraftStage } from "./draft-record.js";
+import { repoPaths } from "./edit/git.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
 export const PROTO_ROUTE = "/__inspa/proto";
-
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
 export interface PrototypePromotion {
   slug: string;
@@ -96,12 +100,13 @@ export function promotionTarget(root: string, slug: string): PrototypePromotion 
   return { slug, file: `${base}/${pascalCase(slug)}.tsx`, route };
 }
 
-/** A root-relative page path a promotion may use: inside the root, a `.tsx`/`.jsx` file, never in `.inspa/`. */
+/** A root-relative page path a promotion may use: inside the root, a `.tsx`/`.jsx` file, never in `.inspa/` or `inspa/drafts/`. */
 export function validPromotionFile(file: string): boolean {
   if (typeof file !== "string" || !/\.(?:tsx|jsx)$/.test(file)) return false;
   if (file.startsWith("/") || file.includes("\\") || /^[a-zA-Z]:/.test(file)) return false;
   const norm = path.posix.normalize(file);
-  if (norm !== file || norm.startsWith("../") || norm === ".." || norm.startsWith(".inspa/") || norm.startsWith(".git/")) return false;
+  if (norm !== file || norm.startsWith("../") || norm === ".." || norm.startsWith(".inspa/") || norm.startsWith(`${DRAFTS_PATH}/`) || norm.startsWith(".git/"))
+    return false;
   return norm.split("/").every((seg) => seg && seg !== "." && seg !== "..");
 }
 
@@ -129,15 +134,17 @@ export function promotePrototypeSource(
 ): { code: string; unresolvedLinks: string[] } {
   const fromDir = path.posix.dirname(from);
   const toDir = path.posix.dirname(to);
-  const reImport = (spec: string) =>
-    spec.startsWith("./") || spec.startsWith("../") ? relativeSpecifier(toDir, path.posix.join(fromDir, spec)) : spec;
+  const reImport = (spec: string) => (spec.startsWith("./") || spec.startsWith("../") ? relativeSpecifier(toDir, path.posix.join(fromDir, spec)) : spec);
   let out = code
     // import x from "…" / export … from "…" / import "…"
     .replace(/(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`)
     // import("…")
     .replace(/(\bimport\(\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${reImport(spec)}${q}`);
   // The seed's header comment says it's a dev-only prototype; it isn't any more.
-  out = out.replace(/^\/\/ Prototype screen made with Inspa\.[^\n]*\n(?:\/\/ Build the page from[^\n]*\n)?/, "// Page made with Inspa (promoted from a prototype screen).\n");
+  out = out.replace(
+    /^\/\/ Prototype screen made with Inspa\.[^\n]*\n(?:\/\/ Build the page from[^\n]*\n)?/,
+    "// Page made with Inspa (promoted from a prototype screen).\n",
+  );
   const unresolved = new Set<string>();
   const link = new RegExp(`${PROTO_ROUTE.replace(/[/.]/g, "\\$&")}/([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)(?![a-z0-9-])`, "g");
   out = out.replace(link, (m, slug: string) => {
@@ -151,15 +158,10 @@ export function promotePrototypeSource(
 
 function git(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(
-      "git",
-      args,
-      { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env }, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
-        else resolve(stdout);
-      },
-    );
+    const child = execFile("git", args, { cwd, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env }, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) reject(new PrototypePromotionError(`git ${args.join(" ")} failed: ${(stderr || error.message).trim()}`));
+      else resolve(stdout);
+    });
     if (input !== undefined) {
       child.stdin?.end(input);
     }
@@ -167,75 +169,143 @@ function git(cwd: string, args: string[], env?: Record<string, string>, input?: 
 }
 
 /**
- * `tree` (a tree of the repo `root` is in) without the prototype files under `root`'s
- * `.inspa/prototypes/`, plus each `promote`d prototype written at its target with
- * {@link promotePrototypeSource}. Returns the new tree and what was promoted.
+ * `tree` (a tree of the repo `root` is in) with `root`'s drafts folder `inspa/drafts/` (#28) put
+ * back exactly as it is in `base` (the hand-off's base commit or tree), plus each `promote`d
+ * prototype written at its target with {@link promotePrototypeSource}. Drafts are committed with
+ * the project, so the base's drafts stay on the branch untouched; only the session's own draft
+ * changes (new, edited or deleted drafts) are left out. Returns the new tree and what was promoted.
  * Throws {@link PrototypePromotionError} when a promoted prototype isn't in `tree`
  * or its target is already a file there.
  */
 export async function promotePrototypesInTree(
   root: string,
   tree: string,
+  base: string,
   promote: readonly PrototypePromotion[],
   opts: { skipMissing?: boolean } = {},
 ): Promise<{ tree: string; promoted: PromotedPrototype[] }> {
-  const { prefix } = await repoPaths(root);
-  const protoDir = `${prefix}${PROTOTYPES_DIR}`;
-  const listed = (await git(root, ["ls-tree", "-r", "-z", "--name-only", tree, "--", protoDir])).split("\0").filter(Boolean);
-  // Component proposals (./proposals.ts) are scratch too: never in a branch (Promote already wrote the promoted ones into the app).
-  const proposalDir = `${prefix}${PROPOSALS_DIR}`;
-  const proposals = (await git(root, ["ls-tree", "-r", "-z", "--name-only", tree, "--", proposalDir])).split("\0").filter(Boolean);
-  if (listed.length === 0 && proposals.length === 0 && promote.length === 0) return { tree, promoted: [] };
+  // Every git call runs at the top level with full paths, so a project in a subfolder of its repo works too.
+  const { top, prefix } = await repoPaths(root);
+  // The session's draft changes are left out of a branch: screens unless promoted (below), and component
+  // proposals (./proposals.ts) always, since Promote already wrote the promoted ones into the app.
+  const draftsDir = `${prefix}${DRAFTS_PATH}`;
+  const subtree = async (t: string) => (await git(top, ["ls-tree", "--full-tree", t, "--", draftsDir])).trim();
+  if (promote.length === 0 && (await subtree(tree)) === (await subtree(base))) return { tree, promoted: [] };
+  const listed = (await git(top, ["ls-tree", "-r", "-z", "--full-tree", "--name-only", tree, "--", draftsDir])).split("\0").filter(Boolean);
+  const baseDrafts = await git(top, ["ls-tree", "-r", "-z", "--full-tree", base, "--", draftsDir]);
   const routes = new Map(promote.map((p) => [p.slug, p.route]));
   const dir = await mkdtemp(path.join(tmpdir(), "inspa-promote-"));
   const env = { GIT_INDEX_FILE: path.join(dir, "index") };
   try {
-    await git(root, ["read-tree", tree], env);
-    if (listed.length) await git(root, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", protoDir], env);
-    if (proposals.length) await git(root, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", proposalDir], env);
+    await git(top, ["read-tree", tree], env);
+    if (listed.length) await git(top, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", draftsDir], env);
+    if (baseDrafts) await git(top, ["update-index", "-z", "--index-info"], env, baseDrafts);
     const promoted: PromotedPrototype[] = [];
     for (const p of promote) {
-      if (!SLUG.test(p.slug)) throw new PrototypePromotionError(`"${p.slug}" isn't a prototype name.`);
+      if (!isDraftName(p.slug)) throw new PrototypePromotionError(`"${p.slug}" isn't a prototype name.`);
       if (!validPromotionFile(p.file)) throw new PrototypePromotionError(`"${p.file}" isn't a page file path in this project.`);
       if (!validPromotionRoute(p.route)) throw new PrototypePromotionError(`"${p.route}" isn't a route (like /billing).`);
-      const from = `${PROTOTYPES_DIR}/${p.slug}.tsx`;
+      const from = screenDraftFile(p.slug);
       if (!listed.includes(`${prefix}${from}`)) {
         if (opts.skipMissing) continue; // an earlier step, before the prototype was made
         throw new PrototypePromotionError(`Prototype "${p.slug}" isn't part of the handed-off steps.`);
       }
       const target = `${prefix}${p.file}`;
-      const exists = (await git(root, ["ls-files", "-z", "--", target], env)).split("\0").filter(Boolean);
+      const exists = (await git(top, ["ls-files", "-z", "--", target], env)).split("\0").filter(Boolean);
       if (exists.length) throw new PrototypePromotionError(`${p.file} already exists; pick another place for "${p.slug}".`);
-      const code = await git(root, ["cat-file", "blob", `${tree}:${prefix}${from}`]);
+      const code = await git(top, ["cat-file", "blob", `${tree}:${prefix}${from}`]);
       const next = promotePrototypeSource(code, from, p.file, routes);
-      const blob = (await git(root, ["hash-object", "-w", "--stdin"], undefined, next.code)).trim();
-      await git(root, ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`], env);
+      const blob = (await git(top, ["hash-object", "-w", "--stdin"], undefined, next.code)).trim();
+      await git(top, ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`], env);
       promoted.push({ ...p, from, unresolvedLinks: next.unresolvedLinks });
     }
-    return { tree: (await git(root, ["write-tree"], env)).trim(), promoted };
+    const written = (await git(top, ["write-tree"], env)).trim();
+    // Each promoted screen's intent record (#564) moves up to `proposal`; recording never fails the hand-off.
+    for (const p of promoted) {
+      try {
+        recordDraftStage(root, p.slug, "proposal");
+      } catch (e) {
+        console.warn(`inspa: could not update ${DRAFTS_PATH}/${p.slug}/intent.md: ${(e as Error).message}`);
+      }
+    }
+    return { tree: written, promoted };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
-/** Root-relative prototype files in the working tree (`.inspa/prototypes/*.tsx`), as `{ slug, target }`. */
-export function prototypePromotions(root: string): Array<{ slug: string; file: string; target: PrototypePromotion }> {
-  let names: string[];
+/** A component proposal's sidecar (./proposals.ts): a draft folder that has one is a proposal, not a screen. */
+const SIDECAR = /^[A-Z][A-Za-z0-9]*\.json$/;
+
+/**
+ * Slugs of the prototype screens in the working tree, sorted: draft folders `inspa/drafts/<slug>/`
+ * with an `A.tsx` and no component proposal sidecar (`<Name>.json`). The same rule as the Vite
+ * plugin's `listPrototypes`, which serves them.
+ */
+export function screenDraftSlugs(root: string): string[] {
+  let dirs: Dirent[];
   try {
-    names = readdirSync(path.join(root, PROTOTYPES_DIR));
+    dirs = readdirSync(path.join(root, DRAFTS_PATH), { withFileTypes: true });
   } catch {
     return [];
   }
-  return names
-    .filter((n) => n.endsWith(".tsx") && SLUG.test(n.slice(0, -4)))
-    .sort()
-    .map((n) => {
-      const slug = n.slice(0, -4);
-      return { slug, file: `${PROTOTYPES_DIR}/${n}`, target: promotionTarget(root, slug) };
-    });
+  return dirs
+    .filter((d) => d.isDirectory() && isDraftName(d.name))
+    .map((d) => d.name)
+    .filter((slug) => {
+      let names: string[];
+      try {
+        names = readdirSync(path.join(root, DRAFTS_PATH, slug));
+      } catch {
+        return false;
+      }
+      return names.includes(DRAFT_FIRST_TAKE) && !names.some((n) => SIDECAR.test(n));
+    })
+    .sort();
+}
+
+/** Root-relative prototype files in the working tree (`inspa/drafts/<slug>/A.tsx`), as `{ slug, file, target }`. */
+export function prototypePromotions(root: string): Array<{ slug: string; file: string; target: PrototypePromotion }> {
+  return screenDraftSlugs(root).map((slug) => ({ slug, file: screenDraftFile(slug), target: promotionTarget(root, slug) }));
 }
 
 /** A prototype link's href: `/__inspa/proto/<slug>`. */
 export function prototypeHref(slug: string): string {
   return `${PROTO_ROUTE}/${slug}`;
+}
+
+/**
+ * The inspa starter kit an explore project falls back to (#448): tokens, a Button and a Card. Its files are the
+ * launcher's `kit` starter (`packages/cli/src/launcher/starter.ts`); callers resolve the id there, core keeps no copy.
+ */
+export const EXPLORE_STARTER_KIT = "kit";
+
+/**
+ * What an explore project starts from (#448, master doc › PF-Explore, P0-12): the repo's design system, before any
+ * route exists for the new product area.
+ *
+ * - `source: "repo"`: the repo has a component library (at least one shared component, `discoverComponents`), so
+ *   `components` and `tokens` are the repo's.
+ * - `source: "starter"`: the repo has no components, so the explore project uses the inspa starter kit
+ *   ({@link EXPLORE_STARTER_KIT}); `tokens` still lists any tokens the repo has.
+ */
+export interface ExploreDesignSystem {
+  source: "repo" | "starter";
+  /** Set when `source` is `"starter"`. */
+  starterKit?: typeof EXPLORE_STARTER_KIT;
+  components: DesignSystemComponent[];
+  /** Token names and base values, as the repo declares them (relative POSIX `file`). */
+  tokens: Array<{ name: string; value: string; file: string }>;
+}
+
+/**
+ * Reads the design system an explore project starts from (#448). Read-only: it writes nothing to the working tree,
+ * the index or any ref, so starting an explore project never shows in `git status` (master doc › E15, FR-19). It
+ * needs no routes: it never looks at the app's pages.
+ */
+export function exploreDesignSystem(root: string, config: InspaConfig = loadConfig(root)): ExploreDesignSystem {
+  const components = discoverComponents(root, config);
+  const tokens = discoverTokens(root, config).tokens.map((t) => ({ name: t.name, value: t.value, file: t.file }));
+  if (components.length > 0) return { source: "repo", components, tokens };
+  return { source: "starter", starterKit: EXPLORE_STARTER_KIT, components, tokens };
 }

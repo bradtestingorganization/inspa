@@ -1,0 +1,612 @@
+/*
+ * The new editor's own layout (master doc › E07 Islands and E01 Editor; the visual spec is project/editor2.css, its
+ * v- classes, over project/editor.css). The surfaces themselves (island, floating panel, sheet) are the kit's
+ * (@inspa/kit/islands.css); this sheet sizes the islands to E07 and lays out their controls and popovers, then the
+ * infinite canvas under them: its frames, flow arrows and the zoom island (C03 Canvas, #312 part 2). Islands (z 3) and
+ * popovers (z 2) sit above the frames. Colours come only from the inspa tokens. Prefix ed-.
+ */
+
+/* The window: nothing but the canvas, with the islands over it. */
+.ed {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+}
+/*
+ * The ground (master doc › E03, SH-1): one flat colour and a dot grid, nothing else (no gradient, texture or logo).
+ * Warm --canvas by default; Neutral when Settings › Appearance › Canvas says so (<html data-canvas="neutral">, which
+ * re-points --canvas); the dark editor's ground in dark, with its dots at 6% white. The dots are 1 px, 9% ink; their
+ * spacing follows the zoom (Canvas.tsx writes data-grid and the size: 20 px from 50%, 40 px from 25%, none below).
+ */
+.ed-canvas {
+  --ed-dot: color-mix(in srgb, var(--ink) 9%, transparent);
+  position: absolute;
+  inset: 0;
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--ed-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
+}
+:root[data-theme="dark"] .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
+.ed-canvas[data-grid="none"] { background-image: none; }
+
+/* SH-7, SH-13: both islands are 40 px tall with a 4 px inset round 32 px buttons (v-isl). */
+.ed-isl { height: 40px; padding: 4px; gap: 2px; z-index: 3; font-size: 13px; }
+.ed :focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Island buttons (v-tb): no chrome of their own; hover and press fill in the same frame (never animated). */
+.ed-press {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ed-tb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-3);
+  font-size: 13px;
+  color: var(--ink);
+  flex: none;
+  white-space: nowrap;
+}
+.ed-press:not([aria-disabled]):hover { background: var(--fill-hover); }
+.ed-press:not([aria-disabled]):active, .ed-press[aria-expanded="true"] { background: var(--fill-on); }
+.ed-ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.ed-ic--sm { width: 11px; height: 11px; color: currentColor; }
+.ed-mono { font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ed-div { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
+
+/* SH-8: the mark, a 32 px button round the 22 px mark. */
+.ed-mark-btn { width: 32px; padding: 0; justify-content: center; }
+
+/* SH-9: the project name truncates at 180 px; the client in front of it (#278) at 120 px, so it never pushes the
+   project's name out. */
+.ed-name b { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
+.ed-client { display: block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+
+/* SH-10: the app status chip (v-status), in its tones. */
+.ed-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  margin: 0 2px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  flex: none;
+}
+.ed-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: currentColor; }
+.ed-status[data-tone="live"] { background: color-mix(in srgb, var(--live) 10%, transparent); color: var(--live-text, var(--live)); }
+.ed-status[data-tone="off"] { background: var(--fill); color: var(--muted); }
+.ed-status[data-tone="sel"] { background: var(--sel-soft); color: var(--sel-text); }
+.ed-status[data-tone="err"] { background: var(--danger-soft); color: var(--danger); }
+.ed-status[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
+.ed-status[data-state="starting"] .ed-dot { background: var(--warn); }
+.ed-status[data-state="preview"] { color: var(--ink-2); }
+.ed-press.ed-status:not([aria-disabled]):hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* SH-11: the session chip. Behind main shows a small count; a conflict turns it amber. */
+.ed-session .ed-mono { color: var(--muted); }
+.ed-behind { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-session[data-conflict] { background: var(--warn-soft); }
+.ed-session[data-conflict] :is(.ed-ic, .ed-mono, .ed-behind) { color: var(--warn); }
+
+/* SH-12: History, a clock and the count; the count crossfades when a step lands. */
+.ed-steps { padding: 0 8px; }
+.ed-steps .ed-count { color: var(--ink-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-count[data-tick] { animation: ed-fade var(--dur-2) linear; }
+}
+@keyframes ed-fade { from { opacity: 0; } }
+
+/* SH-14: presence, 26 px avatars overlapped 6 px; a working agent is the spark avatar; idle people at 60%. */
+.ed-avs { display: inline-flex; padding: 0 4px; flex: none; }
+.ed-av {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: var(--fw-semibold) 10px / 1 var(--sans);
+  color: var(--white);
+  background: var(--fill-on);
+  box-shadow: 0 0 0 2px var(--paper);
+  flex: none;
+  cursor: default;
+}
+.ed-avs .ed-av + .ed-av { margin-left: -6px; }
+.ed-av[data-person="1"] { background: var(--person-1); color: var(--on-person-1); }
+.ed-av[data-person="2"] { background: var(--person-2); color: var(--on-person-2); }
+.ed-av[data-person="3"] { background: var(--person-3); color: var(--on-person-3); }
+.ed-av[data-person="4"] { background: var(--person-4); color: var(--on-person-4); }
+.ed-av[data-agent] { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
+.ed-av[data-idle] { opacity: 0.6; }
+.ed-av--more { background: var(--fill-on); color: var(--ink-2); }
+.ed-av--sm { width: 22px; height: 22px; box-shadow: none; }
+
+/* SH-15: the depth switch (v-seg). */
+.ed-seg { display: inline-flex; gap: 2px; padding: 2px; margin: 0 2px; border-radius: var(--r-3); background: var(--fill); flex: none; }
+.ed-seg > button {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: transparent;
+  font: var(--fw-medium) 12px / 1 var(--sans);
+  color: var(--muted);
+  cursor: pointer;
+}
+.ed-seg > button:hover { color: var(--ink); }
+.ed-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: var(--sh-1); }
+
+/* SH-17: Hand off, ink, the one primary in the window; with nothing ready it is fill and disabled. */
+.ed-handoff { appearance: none; border: 0; margin: 0; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
+.ed-handoff[data-on]:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
+.ed-handoff[aria-disabled] { background: var(--fill); color: var(--muted); cursor: default; }
+.ed-handoff-n { opacity: 0.75; }
+.ed-amber { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
+
+/* Popovers under the islands (the kit panel's placement), over the canvas: v-menu and v-pop. */
+.ed-pop { z-index: 2; max-height: calc(100% - 64px - 12px); box-shadow: var(--sh-3); }
+.ed-pop:focus { outline: none; }
+.ed-menu { width: 248px; padding: 4px; border-radius: var(--r-3); font-size: 12.5px; }
+.ed-pop-w { width: 288px; padding: 14px; gap: 10px; font-size: 12.5px; line-height: 18px; color: var(--ink-2); }
+.ed-li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  justify-content: flex-start;
+  text-align: left;
+  flex: none;
+}
+.ed-li-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-li-r { margin-left: auto; font: 10.5px var(--mono); color: var(--muted); }
+.ed-li[aria-disabled] { color: var(--muted); cursor: default; }
+.ed-li[data-danger]:not([aria-disabled]) { color: var(--danger); }
+.ed-kbd { margin-left: auto; color: var(--muted); font: 11px var(--mono); }
+.ed-sep { height: 1px; background: var(--line); margin: 4px 6px; flex: none; }
+.ed-hr { height: 1px; background: var(--line); flex: none; }
+.ed-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
+.ed-label { font-size: var(--fs-label); font-weight: var(--fw-semibold); color: var(--muted); }
+.ed-quiet { color: var(--muted); }
+.ed-kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); row-gap: 6px; column-gap: 8px; font-size: 12px; }
+.ed-kv-row { display: contents; }
+.ed-kv .k { color: var(--muted); }
+.ed-nf { color: var(--muted); font-style: italic; }
+.ed-thumb { width: 26px; height: 18px; flex: none; border-radius: 3px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ed-col { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.ed-grow { flex: 1; min-width: 0; }
+.ed-self-start { align-self: flex-start; }
+.ed-log { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--fill); font: 11px / 16px var(--mono); color: var(--muted); white-space: pre-wrap; }
+.ed-confirm { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 6px; background: var(--danger-soft); color: var(--ink); }
+.ed-cloud { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-pill); background: var(--sel-soft); color: var(--sel-text); font: var(--fw-semibold) 10px / 1 var(--sans); }
+.ed-li--static { cursor: default; }
+
+.ed-history { width: 288px; }
+.ed-small { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-steps-list { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; min-height: 0; }
+.ed-step { min-width: 0; }
+.ed-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-step[data-undone] { color: var(--muted); }
+.ed-step[data-undone] .ed-step-label { text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.ed-empty { margin: 0; padding: 4px 14px 14px; font-size: var(--fs-small); color: var(--muted); white-space: normal; }
+
+/* The mark: the small cut of brand/inspa-mark-small.svg in the tokens. Ink at rest; while an agent works the spiral
+   takes the spark colours and winds, 2.4 s a turn; reduced motion keeps the spark colours still. */
+.ed-mark { width: 22px; height: 22px; display: block; }
+.ed-mark-back, .ed-mark-spiral { stroke: var(--ink); }
+.ed-mark-sel, .ed-mark-handle { stroke: var(--sel); }
+.ed-mark-handle { fill: var(--white); }
+.ed-mark-stop1 { stop-color: var(--spark-1); }
+.ed-mark-stop2 { stop-color: var(--spark-2); }
+.ed-mark-stop3 { stop-color: var(--spark-3); }
+.ed-mark[data-working] .ed-mark-spiral { stroke: url(#ed-mark-spark); transform-box: view-box; transform-origin: 47.5% 47.5%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-mark[data-working] .ed-mark-spiral { animation: ed-turn 2.4s linear infinite; }
+}
+@keyframes ed-turn { to { transform: rotate(360deg); } }
+
+/*
+ * The infinite canvas (#312, part 2; C03 Canvas). The camera is written by Canvas.tsx outside React: the world
+ * layer's transform, and --k-zoom, --ed-px (one screen pixel in canvas px) and --ed-chrome (the scale that keeps a
+ * header its size on screen, down to 25%). The dots pan and scale with the camera.
+ */
+.ed-canvas { overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
+.ed-canvas[data-space] { cursor: grab; }
+.ed-canvas[data-panning] { cursor: grabbing; }
+.ed-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+
+/* A frame: the header above it, the app (or the draft) in it. Free on the canvas: nothing groups frames. */
+.ed-fr { position: absolute; box-sizing: border-box; }
+.ed-frame {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--white);
+  box-shadow: var(--sh-1);
+}
+.ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+/*
+ * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
+ * and the wheel are the canvas's, never the app's.
+ *   block     the app's white; below 15% with the screen's name, 13 px on screen at any zoom, and no headers
+ *   snapshot  the tile from the frame's last load, edge to edge
+ *   live      the app, hidden until it has loaded, then a 120 ms linear crossfade over the snapshot (or, with no
+ *             snapshot, over the skeleton that shows only after 300 ms): never a white flash. Opacity only, so the
+ *             crossfade stays with reduced motion (master doc › E14, SY-2: "crossfades only").
+ */
+.ed-app { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; opacity: 0; transition: opacity 120ms linear; }
+.ed-app[data-loaded] { opacity: 1; }
+.ed-snap {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.ed-frame[data-detail="block"] { display: flex; align-items: center; justify-content: center; }
+.ed-block-name {
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font: var(--fw-semibold) calc(13 * var(--ed-px, 1px)) / 1.3 var(--sans);
+}
+/* Below 15% (data-lod, the zoom's tier) the block carries the name and the headers go; from 15% a block with nothing to
+   show yet (no snapshot, off the live budget) is plain white under its header. */
+.ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
+.ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
+/* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on white. */
+.ed-skel { position: absolute; inset: 0; background: var(--white); animation: ed-fade 120ms linear both; }
+.ed-skel > .k-skel { position: absolute; }
+.ed-skel-side { left: 0; top: 0; bottom: 0; width: 18%; border-radius: 0; }
+.ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
+.ed-skel-body { left: 22%; top: 19%; width: 74%; height: 74%; }
+@keyframes ed-fade { from { opacity: 0; } }
+/* A draft (the master doc's k-draft): the app's white with a dashed box inside, no app behind it yet. */
+.ed-draft::before {
+  content: "";
+  position: absolute;
+  inset: 20px;
+  border: calc(1.5 * var(--ed-px, 1px)) dashed var(--line-strong);
+  border-radius: 4px;
+}
+
+/* The frame header: name and route (or a Draft badge), the same size on screen at any zoom, as wide as the frame. */
+.ed-fh {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding-bottom: 6px;
+  max-width: calc(var(--ed-w, 240) * 1px / var(--ed-chrome, 1));
+  overflow: hidden;
+  transform: scale(var(--ed-chrome, 1));
+  transform-origin: 0 100%;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  white-space: nowrap;
+}
+.ed-fh b { color: var(--ink); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; }
+.ed-fh .m { font-family: var(--mono); font-size: var(--fs-label); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.ed-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-semibold);
+}
+.ed-badge--draft { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* A flow arrow: from where it starts, its length wide, turned to point at the next frame; 1.5 px on screen. An end at
+   a frame's header moves in along the arrow as the header grows (--ed-t0 / --ed-t1 per unit of --ed-chrome above 1,
+   doc.ts arrowEnds), so the arrowhead stops above the header at any zoom. */
+.ed-flow {
+  --ed-k: max(0, var(--ed-chrome, 1) - 1);
+  position: absolute;
+  width: max(0px, calc((var(--ed-len, 0) - (var(--ed-t0, 0) + var(--ed-t1, 0)) * var(--ed-k)) * 1px));
+  transform: rotate(var(--ed-a, 0rad)) translateX(calc(var(--ed-t0, 0) * var(--ed-k) * 1px));
+  height: 0;
+  border-top: calc(1.5 * var(--ed-px, 1px)) solid var(--muted);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.ed-flow::after {
+  content: "";
+  position: absolute;
+  right: calc(-1 * var(--ed-px, 1px));
+  top: calc(-4.5 * var(--ed-px, 1px));
+  border: calc(4 * var(--ed-px, 1px)) solid transparent;
+  border-left: calc(6 * var(--ed-px, 1px)) solid var(--muted);
+  border-right: 0;
+}
+
+/* The marquee (SH-1, a drag on the empty canvas): the selection blue, 1 px, over a soft fill; drawn outside React. */
+.ed-marquee {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 1px solid var(--sel);
+  background: var(--sel-soft);
+  pointer-events: none;
+}
+.ed-marquee[hidden] { display: none; }
+
+/*
+ * The navigator (SH-4, E03; project/editor2.css .v-isl / .v-ib / .v-tb): bottom right, 12 px from both edges, 40 px
+ * tall with a 4 px inset and 32 px buttons. Its --e-from (8 px down) is the kit's [data-hidden] pose for when ⌘\
+ * hides all chrome (keys.ts); the minimap slides the same way.
+ */
+.ed-br { right: 12px; bottom: 12px; }
+.ed-nav { height: 40px; padding: 4px; gap: 2px; --e-from: translateY(8px); }
+.ed-ib { position: relative; width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.ed-ib svg { width: 16px; height: 16px; }
+.ed-ib[aria-pressed="true"] { background: var(--fill-on); color: var(--ink); }
+.ed-zoom {
+  height: 32px;
+  min-width: calc(4ch + 12px);
+  padding: 0 6px;
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ed-div { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
+:is(.ed-nav .ed-press, .ed-li, .ed-empty-card button):focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+
+/* The zoom menu (.v-menu), above the navigator from its right edge; scale .97 → 1 and fade from that corner. */
+.ed-zoom-menu {
+  position: absolute;
+  right: 12px;
+  bottom: 60px;
+  box-sizing: border-box;
+  width: 220px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+  display: flex;
+  flex-direction: column;
+  transform-origin: 100% 100%;
+}
+/* With the minimap open, the menu opens above it rather than over it. */
+.ed-zoom-menu[data-over-map] { bottom: calc(60px + 168px + 8px); }
+.ed-li {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  justify-content: flex-start;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-li:not(:disabled):hover { background: var(--fill-hover); }
+.ed-li[aria-checked="true"] { background: var(--fill); font-weight: var(--fw-semibold); }
+.ed-li:disabled { color: var(--muted); cursor: default; }
+.ed-kbd { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
+.ed-sep { height: 1px; background: var(--line); margin: 4px 6px; flex: none; }
+
+/* The minimap (SH-5): 232 × 168 above the navigator, the map scaled to the whole content box; it never scrolls. */
+.ed-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 60px;
+  box-sizing: border-box;
+  width: 232px;
+  height: 168px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+  transform-origin: 100% 100%;
+  --e-from: translateY(8px);
+}
+/* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
+.ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
+.ed-map[data-dragging] { cursor: grabbing; }
+.ed-map > span { position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: 2px; pointer-events: none; }
+.ed-map-fr { background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-map-fr[data-draft] { background: repeating-linear-gradient(135deg, var(--fill) 0 3px, var(--white) 3px 6px); }
+.ed-map-fr[data-crashed] { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.ed-map-view { border: 1.5px solid var(--ink); }
+.ed-map > .ed-map-you { pointer-events: auto; cursor: grab; }
+.ed-map[data-dragging] > .ed-map-you { cursor: grabbing; }
+.ed-map-view[data-person="1"] { border-color: var(--person-1); }
+.ed-map-view[data-person="2"] { border-color: var(--person-2); }
+.ed-map-view[data-person="3"] { border-color: var(--person-3); }
+.ed-map-view[data-person="4"] { border-color: var(--person-4); }
+.ed-map-cap { display: flex; align-items: center; gap: 8px; height: 16px; font-size: var(--fs-label); color: var(--muted); }
+.ed-map-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-map-cap .ed-kbd { margin-left: 0; }
+
+/* Menus and the minimap open like the project island's popovers: 80 ms ease-out from their corner (docs/polish.md). */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-zoom-menu, .ed-minimap { animation: ed-pop-in var(--dur-1) var(--ease-out); }
+}
+@keyframes ed-pop-in { from { opacity: 0; transform: scale(0.97); } }
+
+/* The empty canvas (SH-6, .v-card): one card centred on the canvas, never a blank window. */
+.ed-empty-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: 380px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.ed-empty-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
+.ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* First open: each frame rises 8 px (on screen) and fades in, 220 ms, 40 ms after the one before; reduced motion: none. */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-canvas[data-arriving] .ed-fr { animation: ed-rise var(--dur-3) var(--ease-out) both; animation-delay: calc(var(--ed-i, 0) * 40ms); }
+}
+@keyframes ed-rise { from { opacity: 0; translate: 0 calc(8 * var(--ed-px, 1px)); } }
+
+/* The app stopped: the frames stay, at 60%, as the blocks or snapshots they last showed. */
+.ed-canvas[data-app="stopped"] .ed-fr { opacity: 0.6; }
+
+/* Sheets (SF-1, #586): the kit's .e-scrim and .e-sheet over the canvas, above the islands for Medium and Large.
+   Full stands under the islands, which stay. */
+.ed-sheet-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.ed-sheet-layer > * { pointer-events: auto; }
+.ed-sheet-layer[data-size="full"] { z-index: 2; }
+/* Full keeps the islands above it (12 px inset, 40 px tall): its header starts below them, so Close and the title stay reachable. */
+.ed-sheet-layer[data-size="full"] > .e-sheet--full { box-sizing: border-box; padding-top: 56px; }
+.ed-sheet-layer[inert] > * { pointer-events: none; }
+.ed-sheet-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
+
+/* Settings (C10): a left nav and the section beside it. */
+.e-sheet-b:has(> .ed-set) { padding: 0; display: flex; min-height: 0; }
+.ed-set { display: flex; flex: 1; min-height: 0; }
+.ed-set-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 168px; padding: 12px 8px; border-right: 1px solid var(--line); }
+.ed-set-tab { display: flex; align-items: center; justify-content: flex-start; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
+.ed-set-tab[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-set-body { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
+.ed-set-sec { display: flex; flex-direction: column; gap: 6px; }
+.ed-set-h { margin: 0 0 2px; font-size: 13px; line-height: 18px; font-weight: var(--fw-semibold); color: var(--ink); display: flex; gap: 8px; align-items: baseline; }
+.ed-set-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
+.ed-set-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: var(--r-3); background: var(--fill); text-align: left; font: inherit; color: inherit; width: 100%; box-sizing: border-box; margin: 0; }
+.ed-set-row--sub { min-height: 28px; background: transparent; font-size: var(--fs-small); }
+.ed-set-row[role="radio"][aria-checked="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-set-row[aria-disabled="true"] > * { opacity: 0.6; }
+.ed-set-n { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--ink); }
+.ed-set-n b { font-weight: var(--fw-semibold); }
+.ed-set-d { color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); margin: 0; }
+.ed-set-av { flex: none; width: 26px; height: 26px; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; font: var(--fw-semibold) 11px var(--sans); color: var(--ink-2); }
+.ed-set-tag { flex: none; font-size: 11px; font-weight: var(--fw-semibold); color: var(--muted); }
+.ed-set-tag--on { color: var(--live-text); }
+.ed-set-cap { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-size: var(--fs-small); }
+.ed-set-in { width: 64px; height: 28px; box-sizing: border-box; padding: 0 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: 12px var(--mono); text-align: right; }
+.ed-set-keys { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.ed-set-keys dd { margin: 0; }
+.ed-btn { flex: none; height: 28px; padding: 0 12px; border-radius: var(--r-pill); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 12px; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.ed-switch { flex: none; width: 16px; height: 16px; accent-color: var(--sel); }
+
+/* Home (C02, #586): a Full sheet with a left nav (search, folders, projects, drafts) and the body beside it. Minimal
+   until kit draws Home's classes (#636). */
+.e-sheet-b:has(> .ed-home) { padding: 0; display: flex; min-height: 0; }
+.ed-home { display: flex; flex: 1; min-height: 0; }
+.ed-home-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 232px; padding: 12px 8px; border-right: 1px solid var(--line); overflow: auto; }
+.ed-home-search:focus-within { box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-home-search { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; margin-bottom: 8px; border-radius: var(--r-3); background: var(--fill); }
+.ed-home-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
+.ed-home-h { flex: none; margin: 12px 10px 4px; font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--muted); display: flex; gap: 6px; align-items: baseline; }
+.ed-home-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
+.ed-home-list { display: flex; flex-direction: column; gap: 2px; }
+.ed-home-folder { display: flex; align-items: center; border-radius: var(--r-3); }
+.ed-home-folder > .ed-home-row { flex: 1; }
+.ed-home-folder[data-over] { box-shadow: inset 0 0 0 1px var(--sel); background: var(--sel-soft); }
+.ed-home-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex: none; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
+.ed-home-row[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-home-row-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-home-n { flex: none; font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-regular); }
+.ed-home-new { color: var(--muted); }
+.ed-home-ren { flex: none; height: 24px; padding: 0 6px; border-radius: var(--r-2, 6px); font-size: var(--fs-small); color: var(--muted); opacity: 0; }
+.ed-home-folder:hover .ed-home-ren, .ed-home-ren:focus-visible { opacity: 1; }
+.ed-home-name { height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--sel); color: var(--ink); font: inherit; font-size: 13px; }
+.ed-home-hint { margin: 4px 10px 0; font-size: var(--fs-small); color: var(--muted); }
+.ed-home-body { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
+.ed-home-sec { display: flex; flex-direction: column; gap: 10px; }
+.ed-home-sec h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed-home-sec-h { display: flex; align-items: center; gap: 12px; }
+.ed-home-sec-h > div:first-child { flex: 1; display: flex; gap: 8px; align-items: baseline; }
+.ed-home-ctx { font-size: var(--fs-small); color: var(--ink-2); padding: 2px 8px; border-radius: 999px; background: var(--fill); }
+.ed-home-seg { display: inline-flex; padding: 2px; border-radius: var(--r-3); background: var(--fill); }
+.ed-home-seg > button { height: 24px; padding: 0 10px; border-radius: var(--r-2, 6px); font-size: var(--fs-small); color: var(--ink-2); }
+.ed-home-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.ed-home-cards, .ed-home-start { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.ed-home-rows { display: flex; flex-direction: column; }
+.ed-home-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; border-radius: var(--r-4, 10px); background: var(--fill); text-align: left; font-size: 13px; color: var(--ink); min-height: 72px; }
+.ed-home-line { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr; gap: 12px; align-items: center; height: 36px; padding: 0 10px; border-top: 1px solid var(--line); text-align: left; font-size: 13px; color: var(--ink); }
+.ed-home-card[draggable="true"], .ed-home-line { cursor: grab; }
+.ed-home-card-t { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.ed-home-card-d { font-size: var(--fs-small); color: var(--muted); min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-home-start .ed-home-card-d { white-space: normal; }
+.ed-home-kind { font-size: var(--fs-small); color: var(--muted); font-weight: var(--fw-regular); }
+.ed-home-empty { margin: 0; font-size: 13px; color: var(--muted); }
+.ed-home-drop { padding: 16px; border-radius: var(--r-4, 10px); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-home-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-home-chip { height: 28px; padding: 0 10px; border-radius: var(--r-3); background: var(--fill); font-size: 13px; color: var(--ink); }
+.ed-home-chip[aria-pressed="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-home-form { display: flex; gap: 6px; }
+.ed-home-form--doc { flex-direction: column; align-items: flex-start; }
+.ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
+.ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }

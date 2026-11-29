@@ -44,6 +44,20 @@ Guardrails apply to every agent run: scope (element, component or screen), locke
 - HTML and CSS projects: pages and one stylesheet, no framework, where every `:root` variable is a token.
 - Your repo's own tokens and components. inspa reads what the repo already has and writes changes back in the same style.
 
+Besides its own test fixtures, the compatibility harness runs these open-source apps, at least one per framework.
+Each is pinned to a commit in [`scripts/compat/real-world.json`](scripts/compat/real-world.json), and none is copied into this repo.
+Every night the harness installs and starts each app and checks that its routes load. Opening them on the canvas is the next step and is not checked yet.
+
+| App | Framework | Licence |
+| --- | --- | --- |
+| [excalidraw](https://github.com/excalidraw/excalidraw) | Vite + React | MIT |
+| [epic-stack](https://github.com/epicweb-dev/epic-stack) | React Router 7 | MIT |
+| [tanstack-start-basic](https://github.com/TanStack/router) (`examples/react/start-basic`) | TanStack Start | MIT |
+| [astro-framework-react](https://github.com/withastro/astro) (`examples/framework-react`) | Astro with React islands | MIT |
+| [tailwind-nextjs-blog](https://github.com/timlrx/tailwind-nextjs-starter-blog) | Next.js app router | MIT |
+| [react-hook-form-docs](https://github.com/react-hook-form/documentation) | Next.js pages router | MIT |
+| [startbootstrap-agency](https://github.com/StartBootstrap/startbootstrap-agency) | HTML and CSS | MIT |
+
 ## Install
 
 Download the app for macOS or Windows from the [Releases](../../releases) page.
@@ -75,7 +89,7 @@ npx playwright test      # end-to-end tests (installs browsers on first run: npx
 Run the editor against the demo app:
 
 ```sh
-cd examples/invoices && node ../../packages/cli/bin/inspa.js
+cd examples/ledgerly && node ../../packages/cli/bin/inspa.js
 ```
 
 The desktop app (Rust and the Tauri CLI 2.12.4: `cargo install tauri-cli --version 2.12.4 --locked`):
@@ -96,7 +110,7 @@ cd apps/desktop/src-tauri && cargo run      # uses the repo's build and the node
 | `packages/vite-plugin`, `packages/next` | click-to-source for Vite and Next.js |
 | `apps/desktop` | the desktop app (Tauri) |
 | `templates/html-css` | the starter for HTML and CSS projects |
-| `examples/invoices` | the demo app and end-to-end test target |
+| `examples/ledgerly` | the demo app and end-to-end test target |
 | `e2e` | Playwright tests |
 | `brand` | the logo files and how to use them |
 | `docs` | the architecture, the motion and polish rules, and who owns what |

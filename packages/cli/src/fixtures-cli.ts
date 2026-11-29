@@ -1,0 +1,73 @@
+/**
+ * `inspa fixtures import <file.har> [--name <name>] [--origin <url>]` (#242): a HAR exported from Chrome DevTools
+ * (against staging, say) becomes `inspa/fixtures/<name>.json`, by the same rules the proxy records with
+ * (`harToFixtures` in `@inspa/core`): same-origin API responses only, `content-type` the only header, credentials
+ * redacted. The proxy answers from that file in replay or fallback mode, with no backend running.
+ */
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { importHarFile } from "./proxy/fixtures.js";
+
+export const FIXTURES_HELP = `Usage: inspa fixtures import <file.har> [--name <name>] [--origin <url>]
+
+Turns the API responses in a HAR file (Chrome DevTools › Network › Export HAR) into
+inspa/fixtures/<name>.json, so the canvas can show real data with no backend running.
+Only the app's own JSON and fetch responses are kept: no pages, scripts, styles or images,
+no cookies or authorization headers, and values that look like tokens are redacted,
+in bodies and in URLs alike.
+
+  --name <name>    The fixtures file (default: "default"). Lower case, digits, - and _.
+  --origin <url>   The app's origin in the HAR (default: the origin of its first page).
+`;
+
+interface FixturesIO {
+  out: (text: string) => void;
+  err: (text: string) => void;
+}
+
+export function runFixtures(argv: readonly string[], io: FixturesIO, cwd: string): number {
+  if (argv.length === 0 || argv.includes("-h") || argv.includes("--help")) {
+    io.out(FIXTURES_HELP);
+    return argv.length === 0 ? 1 : 0;
+  }
+  if (argv[0] !== "import") {
+    io.err(`inspa fixtures: unknown command "${argv[0]}"\n\n${FIXTURES_HELP}`);
+    return 1;
+  }
+  let file: string | undefined;
+  let name: string | undefined;
+  let origin: string | undefined;
+  for (let i = 1; i < argv.length; i++) {
+    const arg = argv[i]!;
+    const value = (): string | undefined => {
+      const eq = arg.indexOf("=");
+      if (eq > 0) return arg.slice(eq + 1);
+      i++;
+      return argv[i];
+    };
+    if (arg === "--name" || arg.startsWith("--name=")) name = value();
+    else if (arg === "--origin" || arg.startsWith("--origin=")) origin = value();
+    else if (!arg.startsWith("-") && file === undefined) file = arg;
+    else {
+      io.err(`inspa fixtures import: unexpected "${arg}"\n\n${FIXTURES_HELP}`);
+      return 1;
+    }
+  }
+  if (!file) {
+    io.err(`inspa fixtures import: name the .har file\n\n${FIXTURES_HELP}`);
+    return 1;
+  }
+  const harFile = path.resolve(cwd, file);
+  if (!existsSync(harFile)) {
+    io.err(`inspa fixtures import: ${file} does not exist\n`);
+    return 1;
+  }
+  try {
+    const result = importHarFile(harFile, cwd, { ...(name === undefined ? {} : { name }), ...(origin === undefined ? {} : { origin }) });
+    io.out(`${result.added} fixture${result.added === 1 ? "" : "s"} from ${path.basename(harFile)} in ${path.relative(cwd, result.file)} (${result.total} in all).\n`);
+    return 0;
+  } catch (err) {
+    io.err(`inspa fixtures import: ${(err as Error).message}\n`);
+    return 1;
+  }
+}

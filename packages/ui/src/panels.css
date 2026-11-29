@@ -12,7 +12,9 @@
 .ip-panel-head { display: flex; align-items: center; gap: var(--space-4); flex: none; padding: 0 var(--space-8); height: var(--bar); }
 .ip-tabs { display: flex; align-items: center; gap: var(--ip-space-2); min-width: 0; overflow: hidden; }
 /* The panel's tab track hugs its tabs; the hide button keeps the far end. */
-.ip-panel-head > .ip-tabs { flex: 0 1 auto; margin-right: auto; padding: var(--ip-space-2); background: var(--fill); border-radius: var(--r-2); }
+/* 4 px of track around the tabs (#360): the track clips (overflow: hidden), so it needs room for the whole ring
+   (1 px paper + 2 px blue = 3 px) on a focused tab; 24 px tabs make a 32 px track (--ip-control-lg) on the 4 px grid. */
+.ip-panel-head > .ip-tabs { flex: 0 1 auto; margin-right: auto; padding: var(--space-4); background: var(--fill); border-radius: var(--r-2); }
 .ip-tab {
   height: var(--control-sm); padding: 0 var(--space-8); white-space: nowrap; cursor: pointer;
   font: inherit; font-size: var(--ip-fs-sm); line-height: var(--ip-lh-sm); font-weight: var(--fw-medium); color: var(--muted);

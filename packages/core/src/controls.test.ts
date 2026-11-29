@@ -1,13 +1,15 @@
 /** Designer controls (Ink v8): scope, locks and ask-first in `.inspa/controls.json`, and the House rules writer. */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { cpSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CONTROLS_FILE,
+  DEFAULT_ASK_FIRST,
   DEFAULT_CONTROLS,
+  DEFAULT_GUEST_SETTINGS,
   describeControls,
   HOUSE_RULES_FILE,
   lockedAmong,
@@ -49,7 +51,17 @@ describe("readAgentControls / writeAgentControls", () => {
   });
 
   it("merges a patch, locks and unlocks one location, and keeps the file", () => {
-    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({ scope: "element", locks: [], askFirst: true });
+    expect(writeAgentControls(dir, { scope: "element", askFirst: true })).toEqual({
+      scope: "element",
+      locks: [],
+      askFirst: true,
+      visualOnly: true,
+      approval: DEFAULT_ASK_FIRST,
+      guests: DEFAULT_GUEST_SETTINGS,
+    });
+    expect(writeAgentControls(dir, { visualOnly: false }).visualOnly).toBe(false);
+    expect(readAgentControls(dir).visualOnly).toBe(false);
+    expect(writeAgentControls(dir, { visualOnly: true }).visualOnly).toBe(true);
     writeAgentControls(dir, { lock: "src/App.tsx:7:7" });
     writeAgentControls(dir, { lock: "src/App.tsx:7:9" });
     expect(readAgentControls(dir).locks).toEqual(["src/App.tsx:7"]);
@@ -60,16 +72,62 @@ describe("readAgentControls / writeAgentControls", () => {
   it("refuses a bad field and changes nothing", () => {
     expect(() => writeAgentControls(dir, { scope: "everything" })).toThrow(/scope must be one of/);
     expect(() => writeAgentControls(dir, { askFirst: "yes" })).toThrow(/askFirst/);
+    expect(() => writeAgentControls(dir, { visualOnly: 0 })).toThrow(/visualOnly/);
     expect(() => writeAgentControls(dir, { lock: "nowhere" })).toThrow(/source location/);
     expect(() => writeAgentControls(dir, [])).toThrow(/JSON object/);
+    expect(() => writeAgentControls(dir, { approval: { maxFiles: -1 } })).toThrow(/maxFiles/);
+    expect(() => writeAgentControls(dir, { approval: { maxFiles: 2.5 } })).toThrow(/maxFiles/);
+    expect(() => writeAgentControls(dir, { approval: { newDependencies: "yes" } })).toThrow(/newDependencies/);
+    expect(() => writeAgentControls(dir, { approval: true })).toThrow(/approval must be an object/);
     expect(readAgentControls(dir)).toEqual(DEFAULT_CONTROLS);
+  });
+
+  it("replaces the file in one step, so a reader never sees it half-written (#239)", () => {
+    writeAgentControls(dir, { visualOnly: false });
+    // A hard link still names the old file after a rename over it; an in-place write would change both.
+    const old = path.join(dir, "old-controls.json");
+    linkSync(path.join(dir, CONTROLS_FILE), old);
+    writeAgentControls(dir, { scope: "screen" });
+    expect(JSON.parse(readFileSync(old, "utf8"))).toMatchObject({ visualOnly: false, scope: "component" });
+    expect(readAgentControls(dir)).toMatchObject({ visualOnly: false, scope: "screen" });
+    expect(readdirSync(path.join(dir, ".inspa"))).toEqual(["controls.json"]);
+  });
+});
+
+describe("ask first rules (#142)", () => {
+  it("default to 5 files, new dependencies and locked elements", () => {
+    expect(DEFAULT_ASK_FIRST).toEqual({ maxFiles: 5, newDependencies: true, lockedElements: true });
+    expect(readAgentControls(dir).approval).toEqual(DEFAULT_ASK_FIRST);
+  });
+
+  it("still loads an old controls.json with the boolean askFirst: true holds everything, as before", () => {
+    mkdirSync(path.join(dir, ".inspa"));
+    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "screen", locks: ["src/A.tsx:3"], askFirst: true }));
+    expect(readAgentControls(dir)).toEqual({
+      scope: "screen",
+      locks: ["src/A.tsx:3"],
+      askFirst: true,
+      visualOnly: true,
+      approval: DEFAULT_ASK_FIRST,
+      guests: DEFAULT_GUEST_SETTINGS,
+    });
+    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ scope: "component", locks: [], askFirst: false }));
+    expect(readAgentControls(dir)).toMatchObject({ askFirst: false, approval: DEFAULT_ASK_FIRST });
+  });
+
+  it("merges one rule at a time and keeps the others; a broken saved rule reads as its default", () => {
+    expect(writeAgentControls(dir, { approval: { maxFiles: 2 } }).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: true });
+    expect(writeAgentControls(dir, { approval: { lockedElements: false } }).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
+    expect(JSON.parse(readFileSync(path.join(dir, CONTROLS_FILE), "utf8")).approval).toEqual({ maxFiles: 2, newDependencies: true, lockedElements: false });
+    writeFileSync(path.join(dir, CONTROLS_FILE), JSON.stringify({ approval: { maxFiles: "many", newDependencies: false } }));
+    expect(readAgentControls(dir).approval).toEqual({ maxFiles: 5, newDependencies: false, lockedElements: true });
   });
 });
 
 describe("describeControls and lockedAmong", () => {
   it("says nothing for the defaults; names the scope and every lock otherwise", () => {
     expect(describeControls(DEFAULT_CONTROLS)).toEqual([]);
-    const text = describeControls({ scope: "element", locks: ["src/A.tsx:3"], askFirst: false }).join("\n");
+    const text = describeControls({ ...DEFAULT_CONTROLS, scope: "element", locks: ["src/A.tsx:3"] }).join("\n");
     expect(text).toContain("Change only the selected element");
     expect(text).toContain("src/A.tsx:3");
     expect(lockedAmong({ locks: ["src/A.tsx:3"] }, ["src/B.tsx:1:1", "src/A.tsx:3:9"])).toBe("src/A.tsx:3");
@@ -104,6 +162,15 @@ describe("controls in an edit (runEdit)", () => {
     expect(seen[0]!.rules).toContain("- Cards never get a shadow.");
     expect(seen[0]!.rules).toContain("Change only the selected element");
     expect(seen[0]!.rules).toContain("src/Other.tsx:4");
+    // #239: Visual only is on by default; the prompt carries its rule (see rules.test.ts).
+    expect(seen[0]!.visualOnly).toBe(true);
+  });
+
+  it("passes Visual only off to the agent when the project turned it off (#239)", async () => {
+    writeAgentControls(dir, { visualOnly: false });
+    const seen: EditTask[] = [];
+    await runEdit({ root: dir, selection, prompt: "make it pop", agent: spy(seen) }).result;
+    expect(seen[0]!.visualOnly).toBe(false);
   });
 });
 
@@ -114,5 +181,15 @@ describe("writeHouseRules", () => {
     expect(writeHouseRules(dir, "  ")).toBeUndefined();
     expect(readHouseRules(dir)).toBeUndefined();
     expect(() => writeHouseRules(dir, 3)).toThrow(/text/);
+  });
+
+  it("replaces .inspa/rules.md in one step and leaves no temp file (#239)", () => {
+    writeHouseRules(dir, "- Use tokens.");
+    const old = path.join(dir, "old-rules.md");
+    linkSync(path.join(dir, HOUSE_RULES_FILE), old);
+    writeHouseRules(dir, "- Use spacing tokens.");
+    expect(readFileSync(old, "utf8")).toBe("- Use tokens.\n");
+    expect(readFileSync(path.join(dir, HOUSE_RULES_FILE), "utf8")).toBe("- Use spacing tokens.\n");
+    expect(readdirSync(path.dirname(path.join(dir, HOUSE_RULES_FILE)))).toEqual([path.basename(HOUSE_RULES_FILE)]);
   });
 });

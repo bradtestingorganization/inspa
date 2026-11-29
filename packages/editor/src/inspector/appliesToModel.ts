@@ -1,0 +1,71 @@
+/**
+ * IN-4 Applies to (#547, master doc › E09 Inspector): which instances a Design-tab edit reaches, for a component
+ * instance. This one, Like this (the same component and props, here and in total) and Component (the file, every use).
+ * Pure; unit-tested in appliesToModel.test.ts.
+ *
+ * - The default is This one when a prop or className can carry the edit (an instance write at its call site), and
+ *   Component otherwise (E09 "Every part, specified").
+ * - Today every Design write goes to the element's own source line, which for an instance is inside the component's
+ *   file: it changes every use. So until the host can write at a call site (`canCarry`), This one and Like this are
+ *   shown in place but can't be picked, and the default is Component. The control never claims a reach the write
+ *   doesn't have.
+ * - Counts come from the layers tree and the uses count (layers/matchingCount.ts); unknown, they are left out, never
+ *   guessed.
+ * - There is no "Just this" / "Everywhere" variant: Decisions 29 Nov (Files, not modes) removes Simple.
+ */
+import type { BlastTarget } from "../usedOn.js";
+import { parseSrcLocation } from "../usedOn.js";
+
+export type AppliesTo = "one" | "like" | "component";
+
+export interface AppliesOption {
+  id: AppliesTo;
+  label: string;
+  /** The count shown after the label (Like this: here; Component: every use), when known. */
+  count?: number;
+  /** Why it can't be picked now; omitted when it can. */
+  disabled?: string;
+}
+
+export interface AppliesFacts {
+  /** A prop or className can carry the edit at the instance's call site (the host can write there). */
+  canCarry: boolean;
+  /** Instances like this one (same call site and props) on this screen, when known. */
+  likeThis?: number | undefined;
+  /** The component's uses across the app, when known. */
+  uses?: number | undefined;
+}
+
+/** Why This one and Like this can't be picked when nothing at the call site can carry the edit. */
+export const NO_CALL_SITE = "Editing one instance needs a write at its call site, which this editor can't make yet: edits change the component";
+
+/** IN-4's default: This one when a prop or className can carry the edit, else Component. */
+export function defaultAppliesTo(canCarry: boolean): AppliesTo {
+  return canCarry ? "one" : "component";
+}
+
+/** The segments, in the board's order. */
+export function appliesOptions(f: AppliesFacts): AppliesOption[] {
+  const off = f.canCarry ? {} : { disabled: NO_CALL_SITE };
+  const like: AppliesOption = { id: "like", label: "Like this", ...off };
+  if (f.likeThis !== undefined) like.count = f.likeThis;
+  const component: AppliesOption = { id: "component", label: "Component" };
+  if (f.uses !== undefined) component.count = f.uses;
+  return [{ id: "one", label: "This one", ...off }, like, component];
+}
+
+/** The choice that holds: `chosen` when it can be picked, else the default. */
+export function validAppliesTo(chosen: AppliesTo | null, f: AppliesFacts): AppliesTo {
+  const opt = chosen ? appliesOptions(f).find((o) => o.id === chosen) : undefined;
+  return opt && !opt.disabled ? opt.id : defaultAppliesTo(f.canCarry);
+}
+
+/**
+ * What an edit at this reach writes to, for Used on's outlines (IN-11): Component, the component's whole file; This
+ * one and Like this, the instance's own line. Null when `src` isn't a `file:line` source.
+ */
+export function appliesTarget(choice: AppliesTo, src: string): BlastTarget | null {
+  const loc = parseSrcLocation(src);
+  if (!loc) return null;
+  return choice === "component" ? { file: loc.file } : { file: loc.file, line: loc.line };
+}

@@ -12,9 +12,7 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import {
-  AddedStepSchema,
   DesignFindingSchema,
-  DesignSessionStateSchema,
   DirectEditReplyShape,
   ElementSelectionSchema,
   FileDiffSchema,
@@ -24,6 +22,8 @@ import {
   ReadyContextSchema,
   SourceLocationSchema,
 } from "./shapes.js";
+import { AddedStepSchema, SessionSnapshotSchema } from "./session.js";
+import { NeedsApprovalSchema } from "./runs.js";
 
 /** One declared prop of a component (core `ComponentProp`). */
 export const ComponentPropSchema = z.object({
@@ -103,7 +103,7 @@ export const componentUsesCommand = defineCommand({
   group: "components",
   method: "GET",
   path: "/api/usages",
-  summary: "How many JSX uses a component has: the count on \"affects N uses\".",
+  summary: 'How many JSX uses a component has: the count on "affects N uses".',
   request: z.object({ component: z.string() }),
   response: z.object({ component: z.string(), uses: z.number() }),
 });
@@ -416,9 +416,15 @@ export const keepComponentPreviewCommand = defineCommand({
   group: "components",
   method: "POST",
   path: "/api/component-preview/keep",
-  summary: "Apply the live preview as one session step. 404 with no preview; 409 conflict (`files`), the preview stays.",
-  request: NoRequestSchema,
-  response: z.object({ ok: z.literal(true), step: AddedStepSchema, session: DesignSessionStateSchema }),
+  summary:
+    "Apply the live preview as one session step. With Visual only on and `holdForApproval`, an edit that changes behaviour is held for approval instead (`needsApproval`); without it, it is kept flagged. 404 with no preview; 409 conflict (`files`), the preview stays.",
+  /** Visual only (#239): `holdForApproval` says the client can show a held answer (`needsApproval`, no `step`). */
+  request: z.object({ holdForApproval: z.boolean().optional() }),
+  response: z.union([
+    z.object({ ok: z.literal(true), step: AddedStepSchema, session: SessionSnapshotSchema }),
+    /** Visual only (#239): held for approval (reason `behaviour`), no step yet; the preview is removed. `runs.approve` lands it. */
+    z.object({ ok: z.literal(true), needsApproval: NeedsApprovalSchema, session: SessionSnapshotSchema }),
+  ]),
 });
 
 export const discardComponentPreviewCommand = defineCommand({

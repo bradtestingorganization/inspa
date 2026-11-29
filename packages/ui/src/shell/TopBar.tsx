@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { applyChromeTheme, CHROME_THEMES, readChromeTheme, type ChromeTheme } from "../chromeTheme.js";
 import { setupNotices, type SetupInfo } from "../api.js";
 import { formatKeys, shortcutKeys } from "../commands.js";
 import { InspaHome } from "./InspaHome.js";
 import { Menu } from "./Menu.js";
 import { Icon } from "../Icon.js";
+import { getTheme, setTheme, THEMES, type Theme } from "../kit/index.js";
 import { statusOf } from "../Workspace.js";
 import { AgentFailurePop, failureLabel, type LiveFailure } from "../AgentFailure.js";
 import { DepthGate, DepthSwitch, MakeItReal } from "../modes/index.js";
@@ -42,6 +42,11 @@ export interface TopBarProps {
   };
   /** The last part of the breadcrumb: the selected element or component. */
   selectionLabel?: string | undefined;
+  /**
+   * The selection already has a step in this session (#149, `selectionEdited`): an "Edited" badge after the
+   * breadcrumb. It goes when Undo steps back past those steps.
+   */
+  edited?: boolean | undefined;
   /** How many changes Hand off will send (the session's steps). */
   changeCount?: number | undefined;
   /** Hand off: a picked option (board ready) or the session's steps. */
@@ -154,14 +159,14 @@ export function LiveMark({
   );
 }
 
-/** The chrome theme (Ink v8): System, Light or Dark for Inspa's own UI, in the main menu. */
+/** The editor theme (Ink v8, #218): System, Light or Dark for Inspa's own UI, in the main menu. Same store as Settings > Appearance. */
 export function ThemeChoice() {
-  const [theme, setTheme] = useState<ChromeTheme>(readChromeTheme);
+  const [theme, setChoice] = useState<Theme>(getTheme);
   return (
     <div className="ip-live-pop-theme" role="group" aria-label="Inspa theme">
       <span>Inspa theme</span>
       <span className="ip-seg ip-seg--sm">
-        {CHROME_THEMES.map((t) => (
+        {THEMES.map((t) => (
           <button
             key={t}
             type="button"
@@ -169,8 +174,8 @@ export function ThemeChoice() {
             aria-pressed={theme === t}
             data-testid={`chrome-theme-${t}`}
             onClick={() => {
-              applyChromeTheme(t);
               setTheme(t);
+              setChoice(getTheme());
             }}
           >
             {t === "system" ? "System" : t === "light" ? "Light" : "Dark"}
@@ -254,6 +259,16 @@ export function TopBar(p: TopBarProps) {
           {crumb.screen}
           <Icon name="chevron-down" />
         </button>
+        {/* Master doc › C04 Inspect: the selection's source already has a change in this session (#149). */}
+        {p.edited && (
+          <span
+            className="ip-crumb-badge ip-edited-badge"
+            data-testid="edited-badge"
+            title={`${p.selectionLabel ?? "The selection"} has changes in this session. Undo takes them back.`}
+          >
+            Edited
+          </span>
+        )}
       </nav>
       <span className="ip-topbar-spacer" />
       <DepthSwitch />

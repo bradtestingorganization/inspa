@@ -1,6 +1,7 @@
 /**
- * MCP tool `pick_variant` (#1082): "take B" from inside the agent, closing the loop the
- * `variants` tool opens. Applies one option branch `inspa/<slug>-<letter>` to the working
+ * MCP tool `pick_option` (#1082; was `pick_variant`, renamed to the master doc's set in #143 with no alias kept,
+ * its input schema from `@inspa/protocol`): "take B" from inside the agent, closing the loop the
+ * `make_options` tool opens. Applies one option branch `inspa/<slug>-<letter>` to the working
  * tree exactly like the board's "Continue with this option" (`continueWithVariant`: a 3-way
  * apply as a `variant` step of the design session, refusing cleanly on clashing edits), then
  * removes the set's option worktrees and branches (all of them, or only the picked one with
@@ -8,28 +9,32 @@
  *
  * The options are rebuilt from git (`variantSetFromBranch`), since this process never held
  * them. The step goes into the newest design session that starts from HEAD (what `npx inspa`
- * resumes), else a new one. A board running at the same time still shows its own copy of the
+ * resumes), else a new one. With Visual only on (#239), an option that changes behaviour is held for the
+ * designer's approval instead (`holdOption`): the answer carries `needsApproval` and no step. A board running at the same time still shows its own copy of the
  * options until it is reloaded.
  */
 import {
   continueWithVariant,
   createSession,
+  holdOption,
+  holdsForBehaviour,
   listSessions,
+  readAgentControls,
   SessionConflictError,
   variantSetFromBranch,
+  type NeedsApproval,
   type Session,
   type VariantSet,
 } from "@inspa/core";
 import { execFile } from "node:child_process";
+import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
 const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
 function head(root: string): Promise<string | undefined> {
-  return new Promise((ok) =>
-    execFile("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root }, (err, out) => ok(err ? undefined : out.trim())),
-  );
+  return new Promise((ok) => execFile("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root }, (err, out) => ok(err ? undefined : out.trim())));
 }
 
 /** The session `npx inspa` would resume (newest one starting from HEAD), else a new one. */
@@ -43,32 +48,21 @@ async function sessionFor(root: string): Promise<Session> {
   return found ?? createSession(root, { name: "Design session" });
 }
 
-export const tool: McpTool = {
-  name: "pick_variant",
+export const tool: McpTool = protocolTool({
+  name: "pick_option",
   description:
-    "Keep one of the options the `variants` tool made: apply its branch (inspa/<slug>-<letter>) to the working tree " +
+    "Keep one of the options the make_options tool made: apply its branch (inspa/<slug>-<letter>) to the working tree " +
     "as a step of the Inspa design session, then delete the set's option branches and worktrees. " +
     "Refuses (and changes nothing) when the working tree has edits that clash with the option.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      branch: { type: "string", description: "The option's branch as the variants tool reported it, e.g. `inspa/make-it-pop-b`." },
-      keepOthers: { type: "boolean", default: false, description: "Keep the other options' branches and worktrees (default: remove them)." },
-    },
-    required: ["branch"],
-    additionalProperties: false,
-  },
   async run(args, ctx) {
-    const branch = args?.branch;
-    const keepOthers = args?.keepOthers ?? false;
-    if (typeof branch !== "string" || !branch.trim()) return error("`branch` must be an option branch `inspa/<slug>-<letter>`.");
-    if (typeof keepOthers !== "boolean") return error("`keepOthers` must be true or false.");
+    const { branch, keepOthers } = args;
+    if (!branch.trim()) return error("`branch` must be an option branch `inspa/<slug>-<letter>`.");
 
     let set: VariantSet;
     try {
       set = await variantSetFromBranch(ctx.root, branch.trim());
     } catch (e) {
-      return error(`${clip((e as Error).message)} Pass one of the branches the variants tool reported.`);
+      return error(`${clip((e as Error).message)} Pass one of the branches make_options reported.`);
     }
     const { variant, variants } = set;
     if (!variant.changedFiles.length) return error(`Option ${variant.letter.toUpperCase()} (${variant.branch}) didn't change any files: nothing to apply.`);
@@ -81,8 +75,16 @@ export const tool: McpTool = {
     }
 
     const cleaned = keepOthers ? [variant] : variants;
+    const prompt = variant.summary || `option ${variant.letter.toUpperCase()}`;
+    // Visual only (#239): an option that changes behaviour is held for the designer's approval, as on the board.
+    const controls = readAgentControls(ctx.root);
+    let held: NeedsApproval | undefined;
     try {
-      await continueWithVariant({ session, variant, variants: cleaned, prompt: variant.summary || `option ${variant.letter.toUpperCase()}` });
+      if (holdsForBehaviour(controls.visualOnly, variant.behaviourChange)) {
+        held = await holdOption({ session, variant, variants: cleaned, prompt, rules: controls.approval });
+      } else {
+        await continueWithVariant({ session, variant, variants: cleaned, prompt });
+      }
     } catch (e) {
       if (e instanceof SessionConflictError) {
         return {
@@ -98,6 +100,24 @@ export const tool: McpTool = {
 
     const removed = cleaned.map((v) => v.branch);
     const kept = variants.filter((v) => !removed.includes(v.branch)).map((v) => v.branch);
+    if (held) {
+      const why = variant.behaviourChange!.reasons;
+      const lines = [
+        `Held option ${variant.letter.toUpperCase()} (${variant.branch}) for the designer's approval: it changes how the app behaves, and Visual only is on (${why.join("; ")}).`,
+        `The working tree is unchanged. Once approved in Inspa (run ${held.id}), it lands as a step of the session.`,
+        `Removed ${removed.join(", ")}.`,
+        ...(kept.length ? [`Kept ${kept.join(", ")}.`] : []),
+      ];
+      return {
+        content: [
+          { type: "text", text: lines.join("\n") },
+          {
+            type: "text",
+            text: JSON.stringify({ ok: true, branch: variant.branch, files: variant.changedFiles, needsApproval: held, removed, kept }, null, 2),
+          },
+        ],
+      };
+    }
     const lines = [
       `Applied option ${variant.letter.toUpperCase()} (${variant.branch}) to the working tree as step ${session.cur} of the Inspa session: ${variant.changedFiles.join(", ")}.`,
       `Removed ${removed.join(", ")}.`,
@@ -110,4 +130,4 @@ export const tool: McpTool = {
       ],
     };
   },
-};
+});

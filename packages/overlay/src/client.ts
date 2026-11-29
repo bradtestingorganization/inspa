@@ -129,7 +129,22 @@ import { createDesignMode } from "./design-mode.js";
 import { createForceTheme } from "./force-theme.js";
 import { installStyleSync } from "./style-sync.js";
 import { createTextEdit } from "./text-edit.js";
-import { MAX_SELECTION, type OverlayMode, type OverlayToUiMessage, PRESENT_QUERY, PROTOCOL_VERSION, type PinMessage, type SelectMessage, forwardsKey, isPeekKey, isWheelKey, isInspaMessage, modeOf, parseDataStates, presentForwardsKey } from "./protocol.js";
+import {
+  MAX_SELECTION,
+  type OverlayMode,
+  type OverlayToUiMessage,
+  PRESENT_QUERY,
+  PROTOCOL_VERSION,
+  type PinMessage,
+  type SelectMessage,
+  forwardsKey,
+  isPeekKey,
+  isWheelKey,
+  isInspaMessage,
+  modeOf,
+  parseDataStates,
+  presentForwardsKey,
+} from "./protocol.js";
 import { type RequestStates, installRequestStates } from "./requests.js";
 import { type SelectionKey, currentPeers, refindSelection, sameFingerprint, sameStamp, selectionKey } from "./selection-key.js";
 import { createPresence } from "./presence.js";
@@ -219,8 +234,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       win.parent.postMessage(msg, targetOrigin ?? "*");
     });
 
-  const toMode = (m: boolean | OverlayMode | undefined): OverlayMode =>
-    m === true ? "edit" : m === false || m === undefined ? "off" : m;
+  const toMode = (m: boolean | OverlayMode | undefined): OverlayMode => (m === true ? "edit" : m === false || m === undefined ? "off" : m);
   let current: OverlayMode = toMode(options.mode);
   const modeFromParent = () => current !== "off";
   let parentOrigin: string | null = null;
@@ -293,8 +307,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   const layer = doc.createElement("div");
   layer.setAttribute(OVERLAY_ATTRIBUTE, "");
   layer.setAttribute("aria-hidden", "true");
-  layer.style.cssText =
-    "position:fixed;inset:0;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:none;overflow:visible;";
+  layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;margin:0;padding:0;border:0;background:none;overflow:visible;";
   /** What the feature modules share with this closure (./context.ts); the state stays here. */
   const ctx: OverlayContext = {
     win,
@@ -579,15 +592,20 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     highlight.refresh();
     const treeHover = tree.hover;
     const fromTree = treeHover && treeHover.isConnected && treeHover !== selected ? treeHover : null;
-    const hoverEl = fromTree ?? (active() && hovered !== selected ? hovered : null);
+    // "Blue is you, the spark is the agent" (#63): an element a feature holds (the agent comet, ./features/glint.ts)
+    // wears no blue, neither the selection's box and chip nor the hover's, until the feature lets go.
+    const blue = (el: Element | null | undefined): Element | null => (el && !installed.some((f) => f.holds?.(el)) ? el : null);
+    const hoverEl = blue(fromTree ?? (active() && hovered !== selected ? hovered : null));
+    const selectEl = blue(selected);
+    const extraEls = extras.map((x) => blue(x.el));
     // Reads first, then writes (perf): every outline's box is read before any outline moves.
     const rectOf = (el: Element | null | undefined) => (el && el.isConnected ? el.getBoundingClientRect() : null);
     const hoverRect = rectOf(hoverEl);
-    const selectRect = rectOf(selected);
-    const extraRects = extras.map((x) => rectOf(x.el));
-    place(selectBox, selectLabel, selected, selectRect, false);
-    placeChip(selected && selected.isConnected ? selected : null, selectRect);
-    extraBoxes.forEach((b, i) => place(b.box, b.label, extras[i]?.el ?? null, extraRects[i], false));
+    const selectRect = rectOf(selectEl);
+    const extraRects = extraEls.map(rectOf);
+    place(selectBox, selectLabel, selectEl, selectRect, false);
+    placeChip(selectEl && selectEl.isConnected ? selectEl : null, selectRect);
+    extraBoxes.forEach((b, i) => place(b.box, b.label, extraEls[i] ?? null, extraRects[i], false));
     place(hoverBox, hoverLabel, hoverEl, hoverRect);
     if (hoverSince !== null) {
       // Speed budget (#742): pointer event → hover outline placed in this frame.
@@ -607,7 +625,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       layer.append(box, label);
       const i = extraBoxes.length;
       extraBoxes.push({ box, label });
-      place(box, label, extras[i]?.el ?? null, extraRects[i], false);
+      place(box, label, extraEls[i] ?? null, extraRects[i], false);
     }
     highlight.render();
     tokens.render();
@@ -787,7 +805,8 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       te.forget();
     }
     if (el === selected) {
-      if (el) postSelect(el); // re-send so the UI can re-focus
+      if (el)
+        postSelect(el); // re-send so the UI can re-focus
       else remember(null); // e.g. cleared while a reload restore was pending
       return;
     }
@@ -819,10 +838,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     const matchingNote = finds.matchingNote;
     if (matchingNote) msg.matching = { ...matchingNote };
     if (extras.length) {
-      msg.multi = [
-        ...extras.map((x) => ({ ...describeElement(x.el), nodeId: tree.idOf(x.el) })),
-        { ...describeElement(el), nodeId: msg.nodeId! },
-      ];
+      msg.multi = [...extras.map((x) => ({ ...describeElement(x.el), nodeId: tree.idOf(x.el) })), { ...describeElement(el), nodeId: msg.nodeId! }];
     }
     post(how ? { ...msg, restored: how } : msg);
   }
@@ -843,7 +859,9 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
         src: el.getAttribute(SRC_ATTRIBUTE) ?? "",
         ...(el.getAttribute(USAGE_ATTRIBUTE) ? { usage: el.getAttribute(USAGE_ATTRIBUTE)! } : {}),
         style,
-        ...(forced && ft.forcedEls.includes(el) ? { state: forced, rules: matchingRules(el, ft.forceSheet?.rules ?? [], forced), base: baseRule(el, ft.appSheets(), ft.appRoot()) } : {}),
+        ...(forced && ft.forcedEls.includes(el)
+          ? { state: forced, rules: matchingRules(el, ft.forceSheet?.rules ?? [], forced), base: baseRule(el, ft.appSheets(), ft.appRoot()) }
+          : {}),
         ...(el === selected ? { states: offeredStates(el, ft.ariaRules()) } : {}),
       });
     } catch {
@@ -976,7 +994,8 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     }
     const found = refindSelection(doc, key);
     if (found) restored(found.el, found.how);
-    else if (restoring) return; // after a reload, keep waiting for the app to render until the timeout
+    else if (restoring)
+      return; // after a reload, keep waiting for the app to render until the timeout
     else if (final) lost();
     else lostSoon(); // HMR may still be settling (#1058)
   }
@@ -1003,6 +1022,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
             if (highlight.active || routes.watchingView || a11y.focusOrderOn) schedule();
             edits.schedule();
             notes.schedule();
+            presence.domChanged(); // a teammate's selection waiting for its element to render (#528)
           }
         })
       : null;
@@ -1163,7 +1183,8 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     if (e.type === "mousedown" || e.type === "pointerdown") focusSelf();
     if (e.type === "click" && el) {
       if (current === "comment") pin(el, me);
-      else if (me.shiftKey && (current === "edit" || current === "design")) toggle(el); // multi-select (#257)
+      else if (me.shiftKey && (current === "edit" || current === "design"))
+        toggle(el); // multi-select (#257)
       else select(el);
     }
     if (e.type === "dblclick" && el && el === selected && (current === "edit" || current === "design")) te.requestText(el);
@@ -1193,7 +1214,15 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     const el = findStamped(hit && pointedElement(hit, pointer.x, pointer.y));
     if (!el) return { at: { x: pointer.x, y: pointer.y } };
     const info = describeElement(el);
-    return { at: { x: pointer.x, y: pointer.y, nodeId: tree.idOf(el), label: info.component ? `<${info.component}>` : `<${info.tag}>`, ...(info.usage ? { instance: true } : {}) } };
+    return {
+      at: {
+        x: pointer.x,
+        y: pointer.y,
+        nodeId: tree.idOf(el),
+        label: info.component ? `<${info.component}>` : `<${info.tag}>`,
+        ...(info.usage ? { instance: true } : {}),
+      },
+    };
   };
 
   const onKey = (e: Event) => {
@@ -1316,7 +1345,29 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   };
 
   /** The features installed above, for the message dispatch table (built below, with the self-contained ones). */
-  const builtIn = [core, finds, routes, highlight, tree, a11y, insert, measure, audit, tokens, stylePreviews, colours, edits, notes, te, dm, stress, dropper, designCheck, presence, ft];
+  const builtIn = [
+    core,
+    finds,
+    routes,
+    highlight,
+    tree,
+    a11y,
+    insert,
+    measure,
+    audit,
+    tokens,
+    stylePreviews,
+    colours,
+    edits,
+    notes,
+    te,
+    dm,
+    stress,
+    dropper,
+    designCheck,
+    presence,
+    ft,
+  ];
 
   const onMessage = (e: MessageEvent) => {
     if (e.source !== win.parent || !isInspaMessage(e.data)) return;

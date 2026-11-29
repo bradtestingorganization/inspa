@@ -1,7 +1,8 @@
 /**
  * Prototype screens (#332): new pages the designer asks for, written by the agent as
- * React modules under `.inspa/prototypes/<slug>.tsx` that import the app's own
- * components and tokens. They stay out of the app's source tree until handoff.
+ * React modules that import the app's own components and tokens. Each is a one-take draft
+ * (#28) in the committed design workspace, `inspa/drafts/<slug>/A.tsx`; the app never
+ * imports it, and a handoff leaves it out unless it is promoted to a page.
  *
  * The plugin serves each one at the hidden dev-only page `/__inspa/proto/<slug>`,
  * rendered by the app's own Vite dev server: the module goes through the same
@@ -12,20 +13,23 @@
  * Never part of a build: the page is wired up in `configureServer` and the module
  * only resolves on the dev server (see index.ts).
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, type Dirent } from "node:fs";
 import path from "node:path";
 import { IMPORT_REACT, importBare, importModOrEmpty, importWrapperOrNone, moduleCode } from "./codegen.js";
 
-/** Folder (root-relative) the prototype modules live in. */
-export const PROTOTYPES_DIR = ".inspa/prototypes";
+/** The drafts folder (root-relative, #28): one folder per draft, `inspa/drafts/<name>/`. Same as @inspa/core's `DRAFTS_PATH`. */
+export const DRAFTS_DIR = "inspa/drafts";
+/** A prototype screen is a one-take draft: its code is the first take. Same as @inspa/core's `DRAFT_FIRST_TAKE`. */
+export const PROTOTYPE_TAKE = "A.tsx";
 /** The prototype page: `/__inspa/proto/<slug>`. */
 export const PROTO_PATH = "/__inspa/proto";
 /** Module the prototype page loads (`?slug=…`). */
 export const PROTO_MODULE = "/@inspa/proto";
 
+/** Draft folder names; @inspa/core's `isDraftName` (test/drafts-rules.test.ts pins the two together). */
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
-/** A slug is lowercase letters, digits and inner dashes (at most 64 chars), so it is a safe file name and URL segment. */
+/** A slug is lowercase letters, digits and inner dashes (at most 64 chars), so it is a safe folder name and URL segment. */
 export function isPrototypeSlug(slug: string | null | undefined): slug is string {
   return typeof slug === "string" && SLUG.test(slug);
 }
@@ -41,23 +45,45 @@ export function prototypeSlug(name: string): string {
     .replace(/-+$/g, "");
 }
 
-/** Root-relative file of a prototype (whether or not it exists yet). */
-export function prototypeFile(slug: string): string {
-  return `${PROTOTYPES_DIR}/${slug}.tsx`;
+/** The first take's letter: take A is served at the plain `/__inspa/proto/<slug>`. */
+export const FIRST_TAKE = "A";
+
+/** A take letter (#138): one capital letter, A to Z. Same rule as @inspa/core's `isTakeLetter`. */
+export function isPrototypeTake(take: string | null | undefined): take is string {
+  return typeof take === "string" && /^[A-Z]$/.test(take);
 }
 
-/** Slugs of the prototypes in the project, sorted. */
+/**
+ * Root-relative file of a prototype's take, `inspa/drafts/<slug>/A.tsx` for take A (the default),
+ * `B.tsx` for take B (#138, `?take=B`), whether or not it exists yet.
+ */
+export function prototypeFile(slug: string, take: string = FIRST_TAKE): string {
+  return `${DRAFTS_DIR}/${slug}/${take}.tsx`;
+}
+
+/** A component proposal's sidecar, `<Name>.json` (./proposal.ts): a draft folder that has one is a proposal, not a screen. */
+const SIDECAR = /^[A-Z][A-Za-z0-9]*\.json$/;
+
+/** Slugs of the prototype screens in the project (draft folders with an `A.tsx` and no proposal sidecar), sorted. */
 export function listPrototypes(root: string): string[] {
-  let names: string[];
+  let dirs: Dirent[];
   try {
-    names = readdirSync(path.join(root, PROTOTYPES_DIR));
+    dirs = readdirSync(path.join(root, DRAFTS_DIR), { withFileTypes: true });
   } catch {
     return [];
   }
-  return names
-    .filter((n) => n.endsWith(".tsx"))
-    .map((n) => n.slice(0, -4))
-    .filter(isPrototypeSlug)
+  return dirs
+    .filter((d) => d.isDirectory() && isPrototypeSlug(d.name))
+    .map((d) => d.name)
+    .filter((slug) => {
+      let names: string[];
+      try {
+        names = readdirSync(path.join(root, DRAFTS_DIR, slug));
+      } catch {
+        return false;
+      }
+      return names.includes(PROTOTYPE_TAKE) && !names.some((n) => SIDECAR.test(n));
+    })
     .sort();
 }
 
@@ -68,25 +94,26 @@ export function prototypeSlugFromPath(pathname: string): string | null {
   return rest;
 }
 
-export function prototypeExists(root: string, slug: string): boolean {
-  return isPrototypeSlug(slug) && existsSync(path.join(root, prototypeFile(slug)));
+export function prototypeExists(root: string, slug: string, take: string = FIRST_TAKE): boolean {
+  return isPrototypeSlug(slug) && isPrototypeTake(take) && existsSync(path.join(root, prototypeFile(slug, take)));
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-/** The prototype page's HTML (the overlay client is injected by `transformIndexHtml`). */
-export function prototypeHtml(slug: string): string {
+/** The prototype page's HTML (the overlay client is injected by `transformIndexHtml`); `take` B on loads `B.tsx` (#138). */
+export function prototypeHtml(slug: string, take: string = FIRST_TAKE): string {
+  const query = `slug=${encodeURIComponent(slug)}${take === FIRST_TAKE ? "" : `&take=${encodeURIComponent(take)}`}`;
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="inspa-prototype" content="${escapeHtml(slug)}" />
-    <title>${escapeHtml(slug)} · Inspa prototype</title>
+    <title>${escapeHtml(slug)}${take === FIRST_TAKE ? "" : ` take ${escapeHtml(take)}`} · Inspa prototype</title>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="${escapeHtml(`${PROTO_MODULE}?slug=${encodeURIComponent(slug)}`)}"></script>
+    <script type="module" src="${escapeHtml(`${PROTO_MODULE}?${query}`)}"></script>
   </body>
 </html>
 `;
@@ -112,7 +139,7 @@ export function prototypeModuleSource(info: PrototypeModuleInfo): string {
   ];
   const missing = info.file
     ? `${info.file} has no default export. Export the page component as default.`
-    : `No prototype named "${info.slug}" in ${PROTOTYPES_DIR}.`;
+    : `No prototype named "${info.slug}" in ${DRAFTS_DIR} (expected ${prototypeFile(info.slug)}).`;
   // `React`, `createRoot`, `Mod` and `Wrapper` come from the lines above (see codegen.ts).
   const body = moduleCode`
     const h = React.createElement;

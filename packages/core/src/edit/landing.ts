@@ -33,7 +33,9 @@
  *        and the message names the copies (`restore`, `refusedMessage`);
  *      - an adapter that cannot (it reports a write only after it happened, `wrote`): of the
  *        texts the file got since the last report, the last is the agent's and the ones before
- *        it are someone else's;
+ *        it are someone else's. A read after a change notification that finds the file empty in
+ *        the same inode is a write caught half-way here too (#365): it is not kept, and only the
+ *        final look of the run (or a report) keeps a file that stays empty;
  *   3. **end** (`verify`): THEIRS is the text right before the agent's first write (`P`), the
  *      agent's contribution is `P` to the text after its last write. Nothing of someone else's
  *      before that: the result stands as it always did. Otherwise the strict path: every selected
@@ -91,7 +93,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import ts from "typescript";
 import type { EditContext, WriteExpectation } from "../agent/types.js";
-import { resolveInside } from "../agent/paths.js";
+import { resolveInside } from "@inspa/agents";
 import { SCRATCH_DIR, SCRATCH_GITIGNORE } from "../scratch.js";
 import type { SourceLocation } from "../source.js";
 
@@ -782,6 +784,7 @@ export class LandingGuard {
   private look(w: Watched, final = true): void {
     clearTimeout(w.settling);
     delete w.settling;
+    const was = w.seen.split(":")[2] ?? "";
     w.seen = stamp(w.abs);
     const ino = w.seen.split(":")[2] ?? "";
     const text = read(w.abs);
@@ -835,6 +838,12 @@ export class LandingGuard {
       w.halfwayAt ??= w.texts.length;
       return;
     }
+    // #365: the same for a write nobody announced (a silent agent's, someone else's save): a plain
+    // `writeFile` empties the file in place and then fills it, and under load the gap outlasts
+    // `SETTLE_MS`. The file found empty in the same inode is not a text of its own; the fill is read on
+    // its own change (or the poll), and a file that stays empty is kept by the final look. An empty
+    // file in another inode was written whole (a save by rename), and is a text like any other.
+    if (!final && text === "" && ino === was) return;
     w.texts.push(text);
     w.exact.push(false);
     // ... unless that text is in a file that replaced the one being filled (a save by rename): not the write.

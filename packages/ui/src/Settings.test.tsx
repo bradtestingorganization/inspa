@@ -1,12 +1,29 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentSettingsInfo, AgentSettingsPatch } from "./api.js";
+import { setCanvasTone, setTheme } from "./kit/index.js";
 import { formatElapsed, runLabel, SettingsSheet } from "./Settings.js";
 
 afterEach(cleanup);
+// jsdom is shared between suites: never leave a neutral canvas behind.
+afterEach(() => {
+  setCanvasTone("warm");
+  localStorage.removeItem("inspa:canvas-tone");
+  setTheme("system");
+  localStorage.removeItem("inspa:chrome-theme");
+});
 
 const providers: AgentSettingsInfo["providers"] = [
-  { id: "claude", label: "Claude Code (your login)", available: true, models: [{ id: "default", hint: "Your default" }, { id: "opus", hint: "Most capable" }, { id: "sonnet", hint: "Fast" }] },
+  {
+    id: "claude",
+    label: "Claude Code (your login)",
+    available: true,
+    models: [
+      { id: "default", hint: "Your default" },
+      { id: "opus", hint: "Most capable" },
+      { id: "sonnet", hint: "Fast" },
+    ],
+  },
   { id: "openai", label: "OpenAI Codex", available: false, note: "Coming soon (#530)", models: [] },
   { id: "fake", label: "Fake agent (tests)", available: true, models: [{ id: "default", hint: "Ignored" }] },
 ];
@@ -19,7 +36,13 @@ function fakeApi(initial: AgentSettingsInfo["settings"] = {}, env: AgentSettings
     const edit = env.model ?? settings.model ?? "default";
     return {
       settings,
-      resolved: { provider: env.provider ?? settings.provider ?? "claude", edit, options: env.optionsModel ?? settings.optionsModel ?? edit, plan: settings.planModel ?? edit, env },
+      resolved: {
+        provider: env.provider ?? settings.provider ?? "claude",
+        edit,
+        options: env.optionsModel ?? settings.optionsModel ?? edit,
+        plan: settings.planModel ?? edit,
+        env,
+      },
       providers,
     };
   };
@@ -84,5 +107,89 @@ describe("<SettingsSheet> (#524)", () => {
     expect(options.disabled).toBe(true);
     expect(screen.getByText(/INSPA_OPTIONS_MODEL=haiku is set/)).toBeTruthy();
     expect(screen.getByTestId("settings-env-provider").textContent).toContain("INSPA_AGENT=fake");
+  });
+});
+
+describe("<SettingsSheet> Appearance > Canvas (#249)", () => {
+  const html = document.documentElement;
+
+  // #596 (two themes): the kit's canvas tone is an alias that does nothing new until the editor lane removes this
+  // control (#312). It shows Neutral, and neither button changes <html> or the stored theme.
+  it("shows Neutral, and neither button touches <html> or the stored theme any more (#596)", async () => {
+    const { api } = fakeApi();
+    render(<SettingsSheet api={api} onClose={() => {}} />);
+    const canvas = within(screen.getByTestId("settings-appearance")).getByRole("group", { name: "Canvas" });
+    const warm = within(canvas).getByRole("button", { name: "Warm" });
+    const neutral = within(canvas).getByRole("button", { name: "Neutral" });
+    expect(neutral.getAttribute("aria-pressed")).toBe("true");
+    expect(html.hasAttribute("data-canvas")).toBe(false);
+
+    fireEvent.click(warm);
+    fireEvent.click(neutral);
+    expect(html.hasAttribute("data-canvas")).toBe(false);
+    expect(html.hasAttribute("data-theme")).toBe(false);
+    await waitFor(() => expect(neutral.getAttribute("aria-pressed")).toBe("true"));
+    vi.resetModules();
+    const fresh = await import("./kit/appearance.js");
+    expect(fresh.applyStoredAppearance()).toBe("system");
+    expect(html.hasAttribute("data-canvas")).toBe(false);
+  });
+
+  it("shows the Canvas control before the agent settings load", () => {
+    const pending = { getSettings: () => new Promise<never>(() => {}), saveSettings: () => new Promise<never>(() => {}) };
+    render(<SettingsSheet api={pending} onClose={() => {}} />);
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(within(screen.getByTestId("settings-appearance")).getByRole("button", { name: "Neutral" })).toBeTruthy();
+  });
+});
+
+describe("<SettingsSheet> Appearance > Theme (#249, master doc > DS-Dark > 'System by default')", () => {
+  const html = document.documentElement;
+
+  it("Dark and Light pin data-theme on <html>, System clears it, and the choice survives a reload", async () => {
+    const { api } = fakeApi();
+    render(<SettingsSheet api={api} onClose={() => {}} />);
+    const theme = within(screen.getByTestId("settings-appearance")).getByRole("group", { name: "Theme" });
+    const system = within(theme).getByRole("button", { name: "System" });
+    const light = within(theme).getByRole("button", { name: "Light" });
+    const dark = within(theme).getByRole("button", { name: "Dark" });
+    expect(system.getAttribute("aria-pressed")).toBe("true"); // System is the default
+    expect(html.hasAttribute("data-theme")).toBe(false);
+
+    fireEvent.click(dark);
+    expect(html.getAttribute("data-theme")).toBe("dark");
+    await waitFor(() => expect(dark.getAttribute("aria-pressed")).toBe("true"));
+    fireEvent.click(light);
+    expect(html.getAttribute("data-theme")).toBe("light");
+    await waitFor(() => expect(light.getAttribute("aria-pressed")).toBe("true"));
+
+    // Reload: a fresh page has no attribute and a fresh module; boot's applyStoredAppearance() brings Light back.
+    html.removeAttribute("data-theme");
+    vi.resetModules();
+    const fresh = await import("./kit/appearance.js");
+    expect(fresh.getTheme()).toBe("light");
+    fresh.applyStoredAppearance();
+    expect(html.getAttribute("data-theme")).toBe("light");
+
+    fireEvent.click(system);
+    expect(html.hasAttribute("data-theme")).toBe(false);
+    await waitFor(() => expect(system.getAttribute("aria-pressed")).toBe("true"));
+    vi.resetModules();
+    const again = await import("./kit/appearance.js");
+    expect(again.getTheme()).toBe("system");
+    again.applyStoredAppearance();
+    expect(html.hasAttribute("data-theme")).toBe(false);
+  });
+
+  it("opens on the stored theme, above Canvas, before the agent settings load", () => {
+    setTheme("dark");
+    const pending = { getSettings: () => new Promise<never>(() => {}), saveSettings: () => new Promise<never>(() => {}) };
+    render(<SettingsSheet api={pending} onClose={() => {}} />);
+    const appearance = screen.getByTestId("settings-appearance");
+    expect(within(appearance).getByRole("button", { name: "Dark" }).getAttribute("aria-pressed")).toBe("true");
+    const groups = within(appearance)
+      .getAllByRole("group")
+      .map((g) => g.getAttribute("aria-label"));
+    expect(groups).toEqual(["Theme", "Canvas"]);
   });
 });

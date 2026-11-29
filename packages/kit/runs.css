@@ -1,0 +1,512 @@
+/*
+ * inspa run cards (#313): the E00 editor overhaul's runs, from the master doc's project/editor.css (Canvas screens ›
+ * E00 Editor overhaul; C05 Ask the agent draws three). "Each prompt is a card above the bar with its step, agent and
+ * cost. The spark outline marks what it holds on the canvas."
+ *
+ *   .e-runs         the row of cards, bottom centre, 72 px above the window's bottom (just over the command bar)
+ *   .e-run          one run: a 250 px card on paper, sh-2, 10 px radius; a <div>, or a <button> / <a> that opens it
+ *   .e-run .h       its head row: a leading 14 px mark (.e-ring, or a status dot), the title <b>, then a trailing
+ *                   .e-cost or badge; a long title ends in an ellipsis
+ *   .e-run .s       the muted line under it: agent, file, "step 2 of 3"
+ *   .e-ring         the spark ring: an agent is working on this run. It turns 1.6 s a lap, with the canvas comet
+ *   .e-cost         a cost in mono: "$0.04"
+ *
+ * States: a card that is a button or link changes its outline on hover and press in the same frame (never animated)
+ * and takes the master doc's field ring on keyboard focus (a 1 px paper band, then 2 px of --sel).
+ * [data-hidden] (Tab hid the islands) on .e-runs, and [data-starting-style] / [data-ending-style] (mount and unmount)
+ * on .e-runs or one .e-run, put it in the hidden pose: 8 px down toward the bottom edge and faded; hidden, it takes
+ * no input.
+ *
+ * The row is centred with `translate`, not `transform`, so the hidden pose's transform composes with the centring.
+ * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
+ * Motion (docs/polish.md): cards slide in 140 ms (--dur-2) ease-out and leave 80 ms (--dur-1) ease-exit, as the
+ * islands and the bar do. "Agent working": the ring turns linearly, 1.6 s a lap, only while it is drawn (a run holds
+ * something); reduced motion keeps a still ring. Only transform and opacity move, inside no-preference.
+
+ *
+ * ---- v2 (#460, a slice of #313): runs fold into a pill and a tray. From the master doc's project/editor2.css ("runs"
+ * and the composer's .v-runpill) on Canvas screens › E11 Runs (RN-1 to RN-10) and E15 Trust (RN-11 to RN-13), with
+ * E02's IDs. The .e- rules above stay until the old shell goes. Engine computes every number (#443 card events, #444
+ * the check pass, #456 option metrics); these rules are only how it looks.
+ *
+ *   .v-runpill      RN-1 the runs pill: 30 px on paper, sh-2, 12 px ink, counts by state ("2 running"), each led by a
+ *                   .v-ring or .v-ic. .nd the "needs you" count in --note, with a .v-dot: always last (order), whatever
+ *                   the markup order. --fail when a run failed: the text goes --danger. A <button> opens the tray (⌘J);
+ *                   [aria-expanded="true"] or [data-popup-open] on the button draws E11's open ring (2 px of --ink).
+ *                   Simple writes "Working…" and "Needs you": words, the same classes.
+ *   .v-tray         RN-2 the runs tray: a 380 px popover above the pill, 10 px padding, 8 px gaps, 12 px radius, sh-3
+ *                   on the floating ground; up to 60% of the window tall (50% under 760 px, E14 SY-5), and it scrolls.
+ *     .hd             its head row: b "Runs", then the Everyone / Mine filter, a .v-seg (@inspa/kit/shell.css) drawn
+ *                     150 px wide with 24 px items here
+ *     .ctl            the queue controls row (Pause queue, Stop mine ⌘.), .v-act buttons
+ *     .v-gh           a group header (@inspa/kit/menu.css) at 6/2/0: Needs you · 1, Running · 2, Queued · 1, Landed
+ *                     today. A <button class="v-gh"> folds its group (aria-expanded; the editor hides the cards), 24 px
+ *                     tall, .r the count and caret on the right
+ *   .v-run          RN-3 a run card: 10/12 padding, 10 px radius, paper, sh-1 with a 1 px --line edge, 12/16 type.
+ *     .h              head row: the mark (.v-ring, .v-ring--q or .v-ic), b the prompt on one line with an ellipsis,
+ *                     then a .v-cost, a .tag or a .v-score
+ *     .s              the muted meta line: who, agent, file, step; tabular numbers
+ *     .a              the actions: .v-act buttons, 6 px apart, wrapping
+ *     --need          needs you: a 1.5 px --note edge (an approval or a question waits on it)
+ *     --dim           queued and stopped: no lift, ink-2 title, a faded mark (see the deviation below)
+ *                   A card with no actions may be a <button> or <a> that opens the run (inspector); one with .a
+ *                   actions is a <div> (buttons do not nest).
+ *   .v-ring         the spark ring, 14 px: turns 1.6 s a lap while the run works; still under reduced motion.
+ *     --q             queued or waiting: a still --line-strong ring
+ *   .v-ic           a 14 px state disc with a 9 px glyph in --paper (the glyph and the card's word carry the state,
+ *                   never the colour alone): --need (!), --ok (✓ landed), --warn (≠ conflict), --danger (! failed),
+ *                   --stop (■ stopped)
+ *   .v-cost         a cost in mono 11, ink-2, tabular numbers: "$0.04"
+ *   .tag            a 20 px badge in a card's head: "#2", "lease", "Waiting"
+ *   .v-act          a 24 px action button (Allow, See the change, Fix it): fill, ink; --primary ink on ink, the one
+ *                   per card; --ghost no fill until hovered
+ *   .v-card         RN-5 approval, RN-6 question, RN-7 merge, RN-10 failure: 12/14 padding, 12 px radius, paper, sh-2,
+ *                   12.5/18 ink-2. .t the title row (13 px semibold ink, a leading mark), .a the actions.
+ *     --need          the approval and question waiting on you: a 1.5 px --note edge
+ *     --merge         two runs changed one thing: a 1.5 px --warn edge; .ba the two versions side by side, 60 px
+ *                     each on app white (the user's app, so --white in both themes)
+ *     --fail          the step broke the build: a 1.5 px --danger edge, the title in --danger; .e the error in mono
+ *     .f              the question's answer field: 28 px on the fill; a placeholder in muted; the kit focus ring
+ *   .v-steps        RN-11 check-pass rows, inside a run card or a .v-card: each child a row of number, text and a
+ *                   step ref (22 px | text | auto), 8 px apart on --line hairlines. b the verb ("Edited", "Check"),
+ *                   .r mono muted (the number and the step ref), .ok a pass in --ok and .no a miss in --danger, both
+ *                   semibold and both words ("On-system 100%", "Retry"); .retry the row the findings went back in
+ *   .v-score        RN-12 the on-system score: a 20 px chip, --ok-text on --ok-soft, the number in mono tabular
+ *                   (.n). --miss under 100% (--warn-text on --warn-soft). --simple hides .n: Simple writes "Checked" or
+ *                   "Needs a look" and shows no score; a modifier, not a second component
+ *   .v-metrics      RN-13 option metrics: three columns that line up (.v-metric each, on --raised, 8 px radius,
+ *                   12/17 ink-2): b the option ("A · tinted row", one line), .m mono metrics (on-system %, contrast
+ *                   issues, bundle delta), then the votes and a vote reason. .m.no a metric that misses, in --danger
+ *                   (the word "1 issue" stays). A lone .v-metric sits under an option's frame header the same way.
+ *
+ * v2 states: hover and press change the edge or the fill in the same frame (never animated); keyboard focus is the kit
+ * focus ring (--focus-ring, #359); disabled dims to 0.45 and takes no input.
+ * v2 motion (docs/polish.md): the tray scales .97 to 1 and fades from its trigger's corner (Base UI's
+ * --transform-origin, else bottom left: it opens upward from the pill) in 80 ms (--dur-1) ease-out, and leaves on the
+ * exit curve in the same 80 ms, on Base UI's [data-starting-style] / [data-ending-style], as menus do (menu.css).
+ * Reduced motion keeps the meaning: the tray crossfades (opacity only, 80 ms linear: the tokens are 0 under reduce, so
+ * the one literal) and the ring stands still in the spark colours. Only transform and opacity move.
+ *
+ * v2 needs @inspa/kit/tokens.css (and tokens-dark.css for .e-dark), plus shell.css (.v-seg, .v-dot) and menu.css
+ * (.v-gh) for the tray's filter, the pill's dot and the group headers.
+ *
+ * Deviations from editor2.css, deliberate (#460):
+ *   1. .v-run--dim is not opacity .7: that puts the muted meta line at about 3:1 on paper. It drops the lift, the
+ *      title goes --ink-2 and the mark fades, so every word stays AA.
+ *   2. The tray is on --float, not v-pop's paper: the same in light, one step up in dark ("lighter is closer", #297),
+ *      as the kit's menus. The run cards and v-cards inside it take --float too, so they never draw darker than it.
+ *   3. The boards draw cards with inline 10/12 padding to fit their stages; the classes keep editor2.css's 12/14.
+ *   4. editor2.css draws actions and badges with inspa.css's i-btn--sm and i-badge, which the kit does not have yet:
+ *      .v-act and .tag are those sizes, scoped to the runs, until a kit button lands.
+ *   5. The question card's answer field (RN-6 "a field") is .f; E11 draws a ghost "Type an answer" button in its place. */
+
+/* The row */
+.e-runs {
+  position: absolute;
+  left: 50%;
+  bottom: 72px;
+  translate: -50% 0;
+  box-sizing: border-box;
+  display: flex;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+}
+
+/* A run */
+.e-run {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  width: 250px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  text-align: left;
+  text-decoration: none;
+}
+.e-run .h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The doc's ellipsis needs nowrap and min-width: 0 to truncate inside the flex row. */
+.e-run .h b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fw-semibold);
+}
+/* The step line wraps (as in the doc) rather than cut "step 2 of 3", the one number a run card is for. */
+.e-run .s {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A card that opens its run */
+:is(button, a).e-run { cursor: default; }
+:is(button, a).e-run:hover { box-shadow: 0 0 0 1px var(--line-strong), var(--sh-2); }
+:is(button, a).e-run:active { box-shadow: 0 0 0 1px var(--ink-2), var(--sh-2); }
+:is(button, a).e-run:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel), var(--sh-2); }
+
+/* The spark ring. The mask only reads alpha, so its opaque stop is the keyword black, not a colour that shows. */
+.e-ring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1));
+  -webkit-mask: radial-gradient(circle, transparent 4px, black 5px);
+  mask: radial-gradient(circle, transparent 4px, black 5px);
+}
+
+/* Cost */
+.e-cost {
+  flex: none;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-label) / 16px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hidden (Tab), mounting and unmounting: 8 px toward the bottom edge and faded. Hidden, the row takes no input. */
+:is(.e-runs, .e-run):is([data-hidden], [data-starting-style], [data-ending-style]) { opacity: 0; transform: translateY(8px); }
+.e-runs[data-hidden] { pointer-events: none; visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.e-runs, .e-run) {
+    transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s;
+  }
+  /* Leaving is quicker than arriving, on the exit curve; visibility waits for the fade. */
+  :is(.e-runs, .e-run):is([data-hidden], [data-ending-style]) {
+    transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit), visibility 0s var(--dur-1);
+  }
+  /* Agent working: one lap in 1.6 s, the canvas comet's lap (canvas.css k-comet). */
+  .e-ring { animation: e-ring 1.6s linear infinite; }
+
+  /* v2 (#460). The tray opens like a menu: 80 ms scale and fade from the pill, out on the exit curve. */
+  .v-tray { transition: transform var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out); }
+  .v-tray[data-ending-style] { transition: transform var(--dur-1) var(--ease-exit), opacity var(--dur-1) var(--ease-exit); }
+  /* Agent working: one lap in 1.6 s; a queued ring is still. */
+  .v-ring:not(.v-ring--q) { animation: v-ring 1.6s linear infinite; }
+}
+@keyframes e-ring { to { transform: rotate(1turn); } }
+@keyframes v-ring { to { transform: rotate(1turn); } }
+
+/* ---------------------------------------------------------------- v2 (#460) */
+
+/* Buttons: no chrome of their own until a rule below gives it. Zero specificity, so every rule below wins. */
+:where(button, a):where(.v-runpill, .v-run, .v-act, .v-gh) {
+  appearance: none;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* RN-1 Runs pill */
+.v-runpill {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* "Needs you" is always last and always in --note, whatever order the counts come in. */
+.v-runpill .nd { order: 1; display: inline-flex; align-items: center; gap: 5px; color: var(--note); font-weight: var(--fw-semibold); }
+.v-runpill--fail { color: var(--danger); }
+:is(button, a).v-runpill:hover { box-shadow: var(--sh-2), 0 0 0 1px var(--line-strong); }
+:is(button, a).v-runpill:active { box-shadow: var(--sh-2), 0 0 0 1px var(--ink-2); }
+/* Open (its tray is up): E11's 2 px ink ring. After hover and press, at their specificity, so it wins while open. */
+:is(button, a).v-runpill:is([aria-expanded="true"], [data-popup-open]) { box-shadow: var(--sh-2), 0 0 0 2px var(--ink); }
+:is(button, a).v-runpill:focus-visible { outline: none; box-shadow: var(--focus-ring), var(--sh-2); }
+
+/* RN-2 Runs tray */
+.v-tray {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  max-height: min(60vh, var(--available-height, 60vh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border-radius: var(--r-4);
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  transform-origin: var(--transform-origin, bottom left);
+}
+/* E14 SY-5: under 760 px of height the tray caps at half the window. */
+@media (max-height: 759px) {
+  .v-tray { max-height: min(50vh, var(--available-height, 50vh)); }
+}
+.v-tray .hd { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.v-tray .hd b { flex: 1; min-width: 0; color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.v-tray .hd .v-seg { width: 150px; border-radius: 6px; }
+.v-tray .hd .v-seg > * { flex: 1; justify-content: center; height: 24px; padding: 0 8px; border-radius: 4px; font-size: 11.5px; }
+.v-tray .ctl { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-tray .v-gh { padding: 6px 2px 0; }
+/* A group that folds (Landed today): a 24 px target, its caret and count on the right. */
+.v-tray button.v-gh { width: 100%; min-height: 24px; padding: 6px 2px 2px; border-radius: var(--r-1); background: none; color: var(--muted); }
+.v-tray button.v-gh:hover { color: var(--ink); }
+.v-tray button.v-gh:active { color: var(--ink); background: var(--fill); }
+.v-tray button.v-gh:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+.v-tray:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
+/* Cards in the tray sit on the tray's own ground, so in dark they are not --paper wells sunk below the --float tray
+   ("lighter is closer", #297); the hairline edge and sh-1 still separate them. Light is unchanged (--float is paper). */
+.v-tray :is(.v-run, .v-card),
+.v-tray .v-card .f:focus-visible { background: var(--float); }
+
+/* RN-3 Run card */
+.v-run {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--sh-1), inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  text-align: left;
+}
+.v-run .h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.v-run .h b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--fw-semibold);
+}
+.v-run .s { overflow-wrap: anywhere; color: var(--muted); font-variant-numeric: tabular-nums; }
+:is(.v-run, .v-card) .a { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-run--need { box-shadow: var(--sh-1), inset 0 0 0 1.5px var(--note); }
+.v-run--dim { box-shadow: inset 0 0 0 1px var(--line); }
+.v-run--dim .h b { color: var(--ink-2); }
+.v-run--dim .h > :is(.v-ring, .v-ic) { opacity: 0.6; }
+:is(button, a).v-run { width: 100%; }
+:is(button, a).v-run:hover { box-shadow: var(--sh-1), inset 0 0 0 1px var(--line-strong); }
+:is(button, a).v-run:active { box-shadow: var(--sh-1), inset 0 0 0 1px var(--ink-2); }
+:is(button, a).v-run:focus-visible { outline: none; box-shadow: var(--focus-ring), var(--sh-1), inset 0 0 0 1px var(--line); }
+
+/* The spark ring. The mask only reads alpha, so its opaque stop is the keyword black, not a colour that shows. */
+.v-ring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1));
+  -webkit-mask: radial-gradient(circle, transparent 4px, black 5px);
+  mask: radial-gradient(circle, transparent 4px, black 5px);
+}
+.v-ring--q { background: var(--line-strong); }
+
+/* State discs: the glyph and the card's word carry the state; the colour only repeats it. */
+.v-ic {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: var(--muted);
+  color: var(--paper);
+  font: var(--fw-bold) 9px / 1 var(--sans);
+}
+.v-ic--need { background: var(--note); }
+.v-ic--ok { background: var(--ok); }
+.v-ic--warn { background: var(--warn); }
+.v-ic--danger { background: var(--danger); }
+.v-ic--stop { background: var(--muted); }
+
+/* Cost */
+.v-cost { flex: none; color: var(--ink-2); font: var(--fw-regular) var(--fs-label) / 16px var(--mono); font-variant-numeric: tabular-nums; }
+
+/* A badge in a card's head */
+:is(.v-run, .v-card) .tag {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Actions */
+.v-act {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
+  white-space: nowrap;
+}
+.v-act:hover { background: var(--fill-hover); }
+.v-act:active { background: var(--fill-on); }
+.v-act--primary { background: var(--ink); color: var(--on-ink); font-weight: var(--fw-semibold); }
+.v-act--primary:is(:hover, :active) { background: var(--ink-2); }
+.v-act--ghost { background: transparent; }
+.v-act:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-act:is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
+
+/* RN-5, RN-6, RN-7, RN-10 Cards that wait on you */
+.v-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-4);
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink-2);
+  font: var(--fw-regular) 12.5px / 18px var(--sans);
+  white-space: normal;
+}
+.v-card .t { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.v-card--need { box-shadow: var(--sh-2), inset 0 0 0 1.5px var(--note); }
+.v-card--merge { box-shadow: var(--sh-2), inset 0 0 0 1.5px var(--warn); }
+.v-card--fail { box-shadow: var(--sh-2), inset 0 0 0 1.5px var(--danger); }
+.v-card--fail .t { color: var(--danger); }
+.v-card .e { overflow-wrap: anywhere; color: var(--ink-2); font: var(--fw-regular) var(--fs-label) / 16px var(--mono); }
+/* The merge card's two versions are the user's app, so app white and the app's ink in both themes (E11 sets #111827:
+   the card's --ink-2 turns light in dark and would be 1.65:1 on white). */
+.v-card .ba { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.v-card .ba > * {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 60px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--app-ink);
+}
+/* The question's answer field */
+.v-card .f {
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+}
+.v-card .f::placeholder { color: var(--muted); opacity: 1; }
+.v-card .f:focus-visible { outline: none; background: var(--paper); box-shadow: var(--focus-ring); }
+
+/* RN-11 Check-pass rows */
+.v-steps { display: flex; flex-direction: column; font: var(--fw-regular) 12.5px / 18px var(--sans); }
+.v-steps > * {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.v-steps > :first-child { border-top: 0; }
+.v-steps b { color: var(--ink); font-weight: var(--fw-semibold); }
+.v-steps .r { color: var(--muted); font: var(--fw-regular) var(--fs-label) / 18px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v-steps .ok { color: var(--ok); font-weight: var(--fw-semibold); white-space: nowrap; }
+.v-steps .no { color: var(--danger); font-weight: var(--fw-semibold); white-space: nowrap; }
+.v-steps > .retry b { color: var(--warn-text); }
+
+/* RN-12 On-system score */
+.v-score {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-1);
+  background: var(--ok-soft);
+  color: var(--ok-text);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+}
+.v-score .n { font-family: var(--mono); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.v-score--miss { background: var(--warn-soft); color: var(--warn-text); }
+.v-score--simple .n { display: none; }
+
+/* RN-13 Option metrics */
+.v-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.v-metric {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--r-3);
+  background: var(--raised);
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / 17px var(--sans);
+}
+.v-metric b { overflow: hidden; color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+/* One line each, so the three options' metrics line up even when each sits under its own frame. */
+.v-metric .m {
+  overflow: hidden;
+  font: var(--fw-regular) var(--fs-label) / 17px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-metric .no { color: var(--danger); }
+
+/* Reduced motion keeps the meaning: the tray crossfades in place (no scale; the tokens are 0 here, so 80 ms is
+   written out), and the ring stands still in the spark colours (it only turns inside no-preference, above). */
+@media (prefers-reduced-motion: reduce) {
+  .v-tray { transition: opacity 80ms linear; }
+  .v-tray:is([data-starting-style], [data-ending-style]) { transform: none; }
+}

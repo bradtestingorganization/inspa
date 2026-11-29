@@ -33,11 +33,6 @@ describe("previewDecision: explicit settings", () => {
     for (const v of ["0", "false", "no", "off", "maybe", ""]) expect(on({ INSPA_PREVIEW: v })).toBe(false);
   });
 
-  it("reads the pre-rename variable name", () => {
-    expect(on({ INPLACE_PREVIEW: "1" })).toBe(true); // respa-rename: keep
-    expect(on({ INPLACE_PREVIEW: "0" })).toBe(false); // respa-rename: keep
-  });
-
   it("the plugin option wins over the environment", () => {
     expect(on({ INSPA_PREVIEW: "1" }, false)).toBe(false);
     expect(on({ INSPA_PREVIEW: "0" }, true)).toBe(true);

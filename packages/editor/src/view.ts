@@ -1,0 +1,111 @@
+/**
+ * The view store (docs/architecture.md, "The editor's three stores"): what this window shows, local and never
+ * synced, holding nothing about the project: which island popover is open, the camera, the selected frame, whether
+ * the chrome is hidden (⌘\) and the depth (Simple or Pro). Panels and hover join it with the slices that need them
+ * (#312). The camera changes on every wheel event, so nothing in React reads it whole: the canvas writes it to the DOM
+ * from a subscription (docs/polish.md, "camera ... write transforms outside React"), and the zoom readout reads it
+ * rounded.
+ */
+import { createStore, type StoreApi } from "zustand/vanilla";
+import type { Camera } from "./doc.js";
+import type { Depth } from "./session.js";
+
+/** A popover hung off an island (master doc › E07 Islands), or the navigator's zoom menu (E03 SH-4). One at a time. */
+export type Popover = "menu" | "project" | "status" | "session" | "history" | "share" | "zoom";
+
+/** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
+export type SheetId = "settings" | "home";
+
+/** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
+export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
+
+export interface ViewData {
+  popover: Popover | null;
+  /** The open sheet, or null. Opening one closes any popover. */
+  sheet: SheetId | null;
+  /** The section the Settings sheet shows. */
+  settingsSection: SettingsSection;
+  /** "I ship code" (Terms): git words show only when it is on. Per person, remembered (shipCode.ts). */
+  shipCode: boolean;
+  /** The canvas camera. */
+  camera: Camera;
+  /** True once the camera was set by a person or by fitting the frames: the canvas fits itself only before that. */
+  placed: boolean;
+  /**
+   * Every selected frame (a marquee selects several, SH-1), in canvas order; `selected` is the first of them, the one
+   * F flies to. Empty when nothing is selected.
+   */
+  selection: readonly string[];
+  /** The selected frame's id, or null. */
+  selected: string | null;
+  /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
+  reducedMotion: boolean;
+  /** The minimap above the navigator (SH-5): M or the map button opens it, and it stays open until closed. */
+  minimap: boolean;
+  /** ⌘\ hid all chrome (master doc › E14 System, SY-1): the islands, the navigator and the minimap read it. */
+  chromeHidden: boolean;
+  /** Simple or Pro (SY-3, SH-15): per person, remembered per project (depth.ts). Switching never moves the canvas. */
+  depth: Depth;
+}
+
+export interface ViewState extends ViewData {
+  /** Opens `p` (closing any other), or closes everything with null. */
+  open: (p: Popover | null) => void;
+  /** Opens `p`, or closes it when it is the one open. */
+  toggle: (p: Popover) => void;
+  /** Moves the camera (and marks it placed). */
+  setCamera: (c: Camera) => void;
+  /** Selects these frames (a marquee), or nothing with an empty list. */
+  selectMany: (ids: readonly string[]) => void;
+  /** Selects a frame, or nothing with null. */
+  select: (id: string | null) => void;
+  /** Opens or closes the minimap. */
+  toggleMinimap: () => void;
+  /** ⌘\: hides all chrome, or brings it back. Hiding closes any open popover. */
+  toggleChrome: () => void;
+  setDepth: (d: Depth) => void;
+  /** Opens a sheet (on a section, for Settings), closing any popover; null closes it. */
+  openSheet: (id: SheetId | null, section?: SettingsSection) => void;
+  setSettingsSection: (s: SettingsSection) => void;
+  setShipCode: (on: boolean) => void;
+}
+
+export type ViewStore = StoreApi<ViewState>;
+
+export function readReducedMotion(): boolean {
+  try {
+    return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
+export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
+  return createStore<ViewState>((set) => ({
+    popover: null,
+    sheet: null,
+    settingsSection: "general",
+    shipCode: false,
+    camera: { x: 0, y: 0, zoom: 1 },
+    placed: false,
+    selection: [],
+    selected: null,
+    reducedMotion: readReducedMotion(),
+    minimap: false,
+    chromeHidden: false,
+    depth: "pro",
+    ...init,
+    open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
+    toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
+    setCamera: (c) => set((s) => (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom ? s : { camera: c, placed: true })),
+    selectMany: (ids) =>
+      set((s) => (s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) ? s : { selection: [...ids], selected: ids[0] ?? null })),
+    select: (id) => set((s) => (s.selected === id && s.selection.length === (id ? 1 : 0) ? s : { selected: id, selection: id ? [id] : [] })),
+    toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
+    toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
+    setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
+    openSheet: (id, section) => set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection } : { sheet: null })),
+    setSettingsSection: (section) => set((s) => (s.settingsSection === section ? s : { settingsSection: section })),
+    setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
+  }));
+}

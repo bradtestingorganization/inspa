@@ -42,15 +42,58 @@ describe("variants commands", () => {
     expect(regen.response.safeParse({ variants: [option], replaced: { "bolder-a": "bolder-retry-a" }, failures: [] }).success).toBe(true);
 
     const combine = findCommand("POST", "/api/variants/combine")!;
-    expect(combine.request.safeParse({ picks: [{ id: "bolder-a", hunks: ["src/a.css#0"] }, { id: "bolder-b", hunks: [] }], note: "both" }).success).toBe(true);
+    expect(
+      combine.request.safeParse({
+        picks: [
+          { id: "bolder-a", hunks: ["src/a.css#0"] },
+          { id: "bolder-b", hunks: [] },
+        ],
+        note: "both",
+      }).success,
+    ).toBe(true);
     expect(combine.request.safeParse({ picks: [{ id: "bolder-a" }] }).success).toBe(false);
     expect(combine.response.safeParse({ variants: [option], combined: "bolder-combined-c", plan: { planned: false, note: "fallback" } }).success).toBe(true);
 
     const pick = findCommand("POST", "/api/variants/continue")!;
     expect(pick.request.safeParse({ id: "bolder-a", notes: "this one", route: "/", view: { width: 1280, height: 800 } }).success).toBe(true);
     expect(pick.request.safeParse({ id: "bolder-a", route: "//elsewhere" }).success).toBe(false);
-    const session = { id: "s1", name: "Session", cur: 1, steps: [{ n: 0, kind: "base", at: "2026-11-28T10:00:00Z" }, { n: 1, kind: "variant", at: "2026-11-28T10:01:00Z", prompt: "bolder" }] };
+    const session = {
+      id: "s1",
+      name: "Session",
+      cur: 1,
+      steps: [
+        { n: 0, kind: "manual", summary: "Session start", at: "2026-11-28T10:00:00Z" },
+        { n: 1, kind: "variant", at: "2026-11-28T10:01:00Z", prompt: "bolder", src: selection.src, author: { agent: "fake" } },
+      ],
+    };
+    const note = { id: "note-1", n: 1, src: selection.src, text: "Picked option A (Bold): this one", at: "2026-11-28T10:01:00Z" };
     expect(pick.response.safeParse({ ok: true, step: { n: 1, kind: "variant", prompt: "bolder" }, session }).success).toBe(true);
+    expect(pick.response.safeParse({ ok: true, step: { n: 1, kind: "variant" }, session, note }).success).toBe(true);
     expect(pick.response.safeParse({ ok: true, step: 1, session }).success).toBe(false);
+    // Visual only (#239): a client that can show the held answer asks for it; a pick that changes behaviour is then held.
+    expect(pick.request.safeParse({ id: "bolder-a", holdForApproval: true }).success).toBe(true);
+    expect(pick.request.safeParse({ id: "bolder-a", holdForApproval: "yes" }).success).toBe(false);
+    const needsApproval = { id: "pick-1", ref: "refs/inspa/runs/pick-1", reasons: ["behaviour"], maxFiles: 5 };
+    expect(pick.response.safeParse({ ok: true, needsApproval, session, note }).success).toBe(true);
+    expect(pick.response.safeParse({ ok: true, needsApproval: { ...needsApproval, reasons: [] }, session }).success).toBe(false);
+    expect(pick.response.safeParse({ ok: true, session }).success).toBe(false);
+  });
+
+  it("describe a pick's session as the session area does (SessionSnapshotSchema), not loosely", () => {
+    const pick = findCommand("POST", "/api/variants/continue")!;
+    const step0 = { n: 0, kind: "manual", at: "2026-11-28T10:00:00Z" };
+    const reply = (steps: unknown[], extra: object = {}) => ({
+      ok: true,
+      step: { n: 1, kind: "variant" },
+      session: { id: "s1", name: "S", cur: 1, steps },
+      ...extra,
+    });
+    expect(pick.response.safeParse(reply([step0, { n: 1, kind: "variant", at: "2026-11-28T10:01:00Z" }])).success).toBe(true);
+    // A kind core has no checkpoint for, a negative step and a mistyped field are refused now.
+    expect(pick.response.safeParse(reply([{ ...step0, kind: "base" }])).success).toBe(false);
+    expect(pick.response.safeParse(reply([{ ...step0, n: -1 }])).success).toBe(false);
+    expect(pick.response.safeParse(reply([{ ...step0, files: "src/a.css" }])).success).toBe(false);
+    expect(pick.response.safeParse({ ...reply([step0]), step: { n: 1, kind: "base" } }).success).toBe(false);
+    expect(pick.response.safeParse(reply([step0], { note: { text: "no id" } })).success).toBe(false);
   });
 });

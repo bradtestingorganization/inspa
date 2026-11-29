@@ -32,9 +32,25 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-core-tsconfig.build.tsbuildinfo"]
     },
+    "@inspa/agents#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-agents-tsconfig.build.tsbuildinfo"]
+    },
     "@inspa/protocol#build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-protocol-tsconfig.build.tsbuildinfo"]
+    },
+    // @inspa/editor's build is a typecheck (tsc --noEmit, #416): no dist/, the bundle is @inspa/ui's. Its one output
+    // is the check build info, so a cache hit restores it and the next tsc run stays incremental.
+    "@inspa/editor#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["$TURBO_ROOT$/node_modules/.cache/tsc/packages-editor-tsconfig.check.tsbuildinfo"]
+    },
+    // @inspa/overlay's build runs tsc on @inspa/protocol first (a no-op after protocol's own build, whose task caches
+    // that build info) and then on its own tsconfig.json.
+    "@inspa/overlay#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-overlay-tsconfig.build.tsbuildinfo"]
     },
     "@inspa/vite-plugin#build": {
       "dependsOn": ["^build"],
@@ -44,20 +60,24 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-next-tsconfig.build.tsbuildinfo"]
     },
-    // The CLI copies @inspa/vite-plugin's built overlay into its dist/ (packages/cli/scripts/copy-overlay.mjs).
+    // The CLI copies @inspa/overlay's built dist/ into its own (packages/cli/scripts/copy-overlay.mjs, #140). The
+    // overlay is a devDependency of the CLI, so `^build` covers it too; named here so the copy's source is explicit.
     "inspa#build": {
-      "dependsOn": ["^build", "@inspa/vite-plugin#build"],
+      "dependsOn": ["^build", "@inspa/overlay#build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-cli-tsconfig.build.tsbuildinfo"]
     },
-    // The UI compiles parts of @inspa/core and @inspa/vite-plugin from their source (tsconfig paths and
-    // protocolAlias.ts) and imports @inspa/kit's CSS, which has no build task to carry its files into the key.
+    // The UI compiles parts of @inspa/core, @inspa/vite-plugin and @inspa/overlay (the overlay protocol, #140) from
+    // their source (tsconfig paths and protocolAlias.ts) and imports @inspa/kit's CSS, which has no build task to
+    // carry its files into the key.
     "@inspa/ui#build": {
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/core/src/**",
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
-        "$TURBO_ROOT$/packages/kit/**"
+        "$TURBO_ROOT$/packages/overlay/src/**",
+        "$TURBO_ROOT$/packages/kit/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": ["dist/**"]
     },
@@ -73,16 +93,137 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/core/src/**",
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
-        "$TURBO_ROOT$/packages/kit/**"
+        "$TURBO_ROOT$/packages/overlay/src/**",
+        "$TURBO_ROOT$/packages/kit/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": []
     },
-    // Each package's own tests (`turbo run test --filter=<package>`). Not cached: tests read fixtures, templates
-    // and the root vitest.config.ts from outside their package, and a stale "pass" is worse than a rerun. The full
-    // suite is still `npx vitest run` at the root (it also has scripts/, e2e/ and apps/ tests no package owns).
+    // @inspa/kit's hand-written .d.ts checked against its .js (#514, scripts/kit-types/check.ts): a root task, so kit's
+    // package.json needs no script. Its key is the kit's .js and .d.ts and the check's own files (a root task's default
+    // inputs leave out packages/). Its outputs are the declarations it emits from the .js (a plain tsc run: an
+    // incremental one kept stale declarations when an option that only changes inferred types changed) and the
+    // check's tsc build info, so a cache hit restores them.
+    "//#typecheck:kit": {
+      "inputs": ["scripts/kit-types/**", "$TURBO_ROOT$/packages/kit/*.js", "$TURBO_ROOT$/packages/kit/*.d.ts", "$TURBO_ROOT$/packages/kit/package.json"],
+      "outputs": ["$TURBO_ROOT$/node_modules/.cache/kit-types/**", "$TURBO_ROOT$/node_modules/.cache/tsc/scripts-kit-types-tsconfig.check.tsbuildinfo"]
+    },
+    // Each package's own tests, cached (#183): `npm run test:cached` = `turbo run test test:root`. A test task's key is
+    // its package's files, the root vitest.config.ts and the builds it depends on (`^build`), so touching a package
+    // re-runs its tests and its dependents' tests only. The overrides below add what a package's tests read from
+    // outside it without a dependency. `npx vitest run` at the root stays the full suite CI and CLAUDE.md call.
+    // An explicit glob, unlike $TURBO_DEFAULT$, does not skip ignored files, so each one that reaches into another
+    // folder also drops `.turbo/` (turbo's own run logs, rewritten every run: a key with them never hits) and any
+    // node_modules/ or dist/ under it.
     "test": {
       "dependsOn": ["^build"],
-      "cache": false
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest.config.ts"],
+      "outputs": []
+    },
+    // core's tests import @inspa/vite-plugin (built: the doctor and init tests) and read examples/ledgerly.
+    "@inspa/core#test": {
+      "dependsOn": ["^build", "@inspa/vite-plugin#build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/examples/ledgerly/**",
+        "!$TURBO_ROOT$/examples/ledgerly/node_modules/**",
+        "!$TURBO_ROOT$/examples/ledgerly/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
+      ],
+      "outputs": []
+    },
+    // vite-plugin's tests import @inspa/core (the root vitest.config.ts aliases it to core's source) and core's
+    // token-themes.ts, and read examples/ledgerly's tokens.css.
+    "@inspa/vite-plugin#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/examples/ledgerly/**",
+        "!$TURBO_ROOT$/examples/ledgerly/node_modules/**",
+        "!$TURBO_ROOT$/examples/ledgerly/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
+      ],
+      "outputs": []
+    },
+    // The overlay's tests (split from vite-plugin's, #140) import the CLI's proxy/react19/runtime-uses.ts and
+    // @inspa/vite-plugin/transform (the root vitest.config.ts aliases it to vite-plugin's source; vite-plugin depends on
+    // the overlay, not the other way), and check that src/kit-css.ts matches @inspa/kit's canvas.css and tokens.css.
+    "@inspa/overlay#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/packages/cli/src/proxy/**",
+        "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/packages/kit/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
+      ],
+      "outputs": []
+    },
+    // next's Server Components audit test imports test/rsc-audit.mjs, which imports scripts/compat/lib/.
+    "@inspa/next#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest.config.ts", "$TURBO_ROOT$/scripts/compat/lib/**"],
+      "outputs": []
+    },
+    // The CLI's tests run against examples/ledgerly and core's test fixtures (core#build already keys core's files),
+    // import vite-plugin's source, install @inspa/next from its folder, and read the root templates/ (the HTML/CSS
+    // starter), scripts/compat's fixtures and e2e's perf budgets. (Its launcher test of the desktop runtime bundle reads
+    // apps/desktop/src-tauri/resources/, which is generated and ignored: not a key, the test skips without it.)
+    "inspa#test": {
+      "dependsOn": ["^build", "@inspa/vite-plugin#build", "@inspa/next#build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/templates/**",
+        "$TURBO_ROOT$/scripts/compat/test/fixtures/**",
+        "$TURBO_ROOT$/e2e/perf-budgets.json",
+        "$TURBO_ROOT$/e2e/perf.spec.ts",
+        "$TURBO_ROOT$/examples/ledgerly/**",
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/examples/ledgerly/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
+      ],
+      "outputs": []
+    },
+    // protocol's command-table test reads the CLI's source for its /api/ routes.
+    "@inspa/protocol#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest.config.ts", "$TURBO_ROOT$/packages/cli/src/**"],
+      "outputs": []
+    },
+    // Same sources as @inspa/ui#build (the UI's tests compile parts of core, vite-plugin and the overlay from source),
+    // plus the root brand/ marks live-mark.test.ts reads.
+    "@inspa/ui#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/vite-plugin/src/**",
+        "$TURBO_ROOT$/packages/overlay/src/**",
+        "$TURBO_ROOT$/packages/kit/**",
+        "$TURBO_ROOT$/brand/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
+      ],
+      "outputs": []
+    },
+    // The tests no package owns: e2e/*.test.mjs, scripts/*.test.mjs and apps/desktop/test (root script `test:root`).
+    // Several read the real workspace (package.json files, the lockfiles, ESLint boundaries over packages/), so any
+    // package change re-runs them; they are about 20 quick files.
+    "//#test:root": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/**",
+        "$TURBO_ROOT$/examples/**",
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/**/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
+      ],
+      "outputs": []
     }
   }
 }

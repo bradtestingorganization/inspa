@@ -14,7 +14,6 @@ import { resolveSource } from "./source-resolve.js";
 import { FileCache, fileStamp } from "./file-cache.js";
 import { isTailwindV4Css, parseTailwindTheme, stripTailwindTheme } from "./tailwind-tokens.js";
 import { parseCssTokenPlaces, resolveTokenPlaces, type ThemedToken, type TokenPlaces } from "./token-themes.js";
-import { resolveConfigFile } from "./legacy-names.js";
 
 /** Optional `inspa.config.json` at the project root. */
 export interface InspaConfig {
@@ -30,6 +29,11 @@ export interface InspaConfig {
   recipes?: Recipe[];
   /** Designer scope (#737): which files designer edits may touch (see designer-scope.ts). */
   designerScope?: DesignerScope;
+  /**
+   * Wireframe kit (#649, master doc › Decisions › Wireframe kit): a project with its own component library opts in to
+   * the kit's WF-* parts in blank drafts too. A draft with no library of its own always has them. Default false.
+   */
+  wireframeKit?: boolean;
 }
 
 /** `designerScope` in `inspa.config.json` (#737): root-relative globs. */
@@ -187,8 +191,8 @@ export function resolveInsideRoot(root: string, rel: string): string {
 
 /** Read `inspa.config.json` from root, or `{}` if absent. Throws on invalid JSON. */
 export function loadConfig(root: string): InspaConfig {
-  const file = resolveConfigFile(root); // or the pre-rename name (#1641)
-  if (!file) return {};
+  const file = path.join(root, "inspa.config.json");
+  if (!existsSync(file)) return {};
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
@@ -226,6 +230,10 @@ export function loadConfig(root: string): InspaConfig {
   }
   if (cfg.recipes !== undefined) out.recipes = parseRecipes(cfg.recipes);
   if (cfg.designerScope !== undefined) out.designerScope = parseDesignerScope(cfg.designerScope);
+  if (cfg.wireframeKit !== undefined) {
+    if (typeof cfg.wireframeKit !== "boolean") throw new Error(`Invalid inspa.config.json: "wireframeKit" must be true or false`);
+    out.wireframeKit = cfg.wireframeKit;
+  }
   return out;
 }
 
@@ -251,7 +259,10 @@ function parseRecipes(v: unknown): Recipe[] {
       throw new Error(`Invalid inspa.config.json: "recipes[${i}]" must be an object with "name" and "prompt" strings`);
     }
     const { name, prompt, scope, checks } = r as Record<string, unknown>;
-    for (const [k, val] of [["name", name], ["prompt", prompt]] as const) {
+    for (const [k, val] of [
+      ["name", name],
+      ["prompt", prompt],
+    ] as const) {
       if (typeof val !== "string" || !val.trim()) {
         throw new Error(`Invalid inspa.config.json: "recipes[${i}].${k}" must be a non-empty string`);
       }
@@ -303,7 +314,7 @@ export function saveRecipe(root: string, recipe: Recipe): Recipe[] {
     throw new Error(`A recipe's "${(e as Error).message}`, { cause: e });
   }
   loadConfig(root); // refuse to rewrite a config that is already broken
-  const file = resolveConfigFile(root) ?? path.join(root, "inspa.config.json"); // keep a team's settings in the file they have
+  const file = path.join(root, "inspa.config.json");
   const raw = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : {};
   const list = Array.isArray(raw.recipes) ? [...(raw.recipes as Recipe[])] : [];
   const at = list.findIndex((r) => r.name.trim().toLowerCase() === name.toLowerCase());
@@ -342,8 +353,7 @@ function walk(dir: string, maxDepth = 8): string[] {
 /** Files under `dir` (sorted, depth-limited), skipping node_modules, dist, build, coverage and dot-directories. */
 export const walkProjectFiles = walk;
 
-const isCssTokenFile = (name: string) =>
-  name === "tokens.css" || name === "theme.css" || name.endsWith(".tokens.css");
+const isCssTokenFile = (name: string) => name === "tokens.css" || name === "theme.css" || name.endsWith(".tokens.css");
 
 /** Where Next.js keeps its global stylesheet (#1217): App Router and Pages Router, with or without `src/`. */
 const GLOBALS_CSS = new Set(["app/globals.css", "src/app/globals.css", "styles/globals.css", "src/styles/globals.css"]);
@@ -574,8 +584,7 @@ export function clearTokenCache(root?: string): void {
 }
 
 const COMPONENT_FILE = /\.(tsx|jsx)$/;
-const EXPORT_DECL =
-  /^export\s+(?:default\s+)?(?:function\s+([A-Z][A-Za-z0-9_]*)|(?:const|let)\s+([A-Z][A-Za-z0-9_]*)\s*[=:])/;
+const EXPORT_DECL = /^export\s+(?:default\s+)?(?:function\s+([A-Z][A-Za-z0-9_]*)|(?:const|let)\s+([A-Z][A-Za-z0-9_]*)\s*[=:])/;
 
 /**
  * List the shared components (capitalised exports of `.tsx`/`.jsx` files)
@@ -669,11 +678,7 @@ function blockEnd(lines: string[], start: number): number {
  * Find the component declaration enclosing `line` (1-based). Prefers a
  * declaration named `component` when given.
  */
-export function findEnclosingComponent(
-  lines: string[],
-  line: number,
-  component?: string,
-): { name: string; startLine: number; endLine: number } | undefined {
+export function findEnclosingComponent(lines: string[], line: number, component?: string): { name: string; startLine: number; endLine: number } | undefined {
   let fallback: { name: string; startLine: number; endLine: number } | undefined;
   for (let i = Math.min(line, lines.length) - 1; i >= 0; i--) {
     const m = DECL.exec(lines[i]!);
@@ -786,22 +791,14 @@ export function renderPrompt(context: ElementContext, userPrompt: string): strin
   parts.push("", `### Source around ${where} (selected line marked with >)`, "```tsx", context.surroundingSource, "```");
   if (context.componentSource) {
     const c = context.componentSource;
-    parts.push(
-      "",
-      `### Enclosing component <${c.name}> (${context.file}:${c.startLine}-${c.endLine})`,
-      "```tsx",
-      c.source,
-      "```",
-    );
+    parts.push("", `### Enclosing component <${c.name}> (${context.file}:${c.startLine}-${c.endLine})`, "```tsx", c.source, "```");
   }
   parts.push(...describeMentions(context.mentions, "##"));
   parts.push("", "## Design tokens");
   if (context.tokens.tokens.length === 0) {
     parts.push("No token files found.");
   } else {
-    parts.push(
-      `From ${context.tokens.files.join(", ")}. Use these via var(--name); do not hard-code colors, spacing, radii or fonts.`,
-    );
+    parts.push(`From ${context.tokens.files.join(", ")}. Use these via var(--name); do not hard-code colors, spacing, radii or fonts.`);
     for (const t of context.tokens.tokens) parts.push(`- ${t.name}: ${t.value}`);
   }
   parts.push("", "## Shared components");

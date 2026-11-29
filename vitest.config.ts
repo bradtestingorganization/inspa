@@ -18,12 +18,23 @@ const packagesTest = {
   // Test packages against each other's source, so `npm test` works on a clean clone (no build).
   alias: {
     "@inspa/core": fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url)),
+    "@inspa/agents": fileURLToPath(new URL("./packages/agents/src/index.ts", import.meta.url)),
     "@inspa/vite-plugin/transform": fileURLToPath(new URL("./packages/vite-plugin/src/transform.ts", import.meta.url)),
     "@inspa/vite-plugin/preview-env": fileURLToPath(new URL("./packages/vite-plugin/src/preview-env.ts", import.meta.url)),
-    "@inspa/vite-plugin/overlay": fileURLToPath(new URL("./packages/vite-plugin/src/overlay/client.ts", import.meta.url)),
+    // @inspa/next still imports the overlay by this name (packages/next/src/overlay-client.ts); it is @inspa/overlay's
+    // client since #140, so the alias skips the plugin's forwarding re-export.
+    "@inspa/vite-plugin/overlay": fileURLToPath(new URL("./packages/overlay/src/client.ts", import.meta.url)),
   },
 };
-const packagesInclude = ["e2e/*.test.mjs", "scripts/*.test.mjs", "packages/*/src/**/*.test.ts", "packages/*/test/**/*.test.ts", "apps/*/src/**/*.test.ts", "apps/*/test/**/*.test.ts"];
+const packagesInclude = [
+  "e2e/*.test.mjs",
+  "scripts/*.test.mjs",
+  "scripts/gate11/*.test.mjs",
+  "packages/*/src/**/*.test.ts",
+  "packages/*/test/**/*.test.ts",
+  "apps/*/src/**/*.test.ts",
+  "apps/*/test/**/*.test.ts",
+];
 const packagesExclude = ["**/node_modules/**", "**/dist/**", "packages/ui/**"];
 
 // The files of the `packages` set that need a module registry of their own (see `packages-isolated` below).
@@ -49,6 +60,8 @@ export default defineConfig({
           // that needs vi.mock, or that depends on a module being freshly loaded, goes in ISOLATED above, not here.
           // The suite must also pass with `--sequence.shuffle.files` (see the testing docs).
           isolate: false,
+          // Each file starts on a clean page: no overlay left installed, no markup (#322, the setup file says why).
+          setupFiles: ["./scripts/vitest-reset-window.mjs"],
           include: packagesInclude,
           exclude: [...packagesExclude, ...ISOLATED],
         },
@@ -59,7 +72,7 @@ export default defineConfig({
       "packages/ui/vitest.config.ts",
       // Each example app owns its test config (e.g. jsdom for React rendering). `[!.]*` skips dot-dirs:
       // e2e copies the demo app to examples/.e2e-*, and vitest globs projects with `dot: true`, so a
-      // unit run started while e2e is running would otherwise fail on a duplicate "invoices" project (#370).
+      // unit run started while e2e is running would otherwise fail on a duplicate "ledgerly" project (#370).
       "examples/[!.]*/vitest.config.ts",
     ],
   },

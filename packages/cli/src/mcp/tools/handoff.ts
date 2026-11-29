@@ -4,6 +4,7 @@
  *
  * Steps: preflight `gh` → new branch `inspa/<slug>` from HEAD → commit every change on it →
  * screenshots of `routes` on `url` (after = the branch, before = the commit it started from) →
+ * design check and Visual only check (a logic change leads the PR body with "**Behaviour change**", #239) →
  * core {@link deliver} (store screenshots, push, `gh pr create --draft`). It never merges and
  * never pushes the default branch: only the new branch (and its screenshots ref) is pushed.
  * The working tree is left on the new branch with the changes in it, so the dev server keeps
@@ -12,22 +13,27 @@
  * `git`/`gh` go through an injectable `CommandRunner` and the screenshots through an
  * injectable `Screenshotter` ({@link createHandoffTool}), as in the core handoff tests.
  * No MCP SDK import, so it is unit-testable by calling `tool.run()` directly.
+ *
+ * In the master doc's set (#143): its input schema comes from `@inspa/protocol`.
  */
 import path from "node:path";
 import {
   checkBranch,
+  classifyBranch,
   defaultRunner,
   deliver,
   handoffSlug,
   playwrightScreenshotter,
   prBody,
   ScreenshotsUnavailableError,
+  type BehaviourChange,
   type CommandRunner,
   type HandoffResult,
   type PrBodyParts,
   type Screenshotter,
   type ScreenshotRequest,
 } from "@inspa/core";
+import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
 import { readServerInfo } from "../../selection-api.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -83,8 +89,10 @@ function withRouteRows(body: string, routes: string[], parts: PrBodyParts, branc
   return lines.join("\n");
 }
 
-function resultText(res: HandoffResult, branch: string, base: string): string {
+function resultText(res: HandoffResult, branch: string, base: string, behaviourChange: BehaviourChange | undefined): string {
   const lines = [`Draft PR opened: ${res.prUrl}`, `Branch: ${branch} (base ${base}). Inspa never merges; an engineer reviews and merges.`];
+  // Visual only (#239): the PR says it first, and so does the answer, so the calling agent knows.
+  if (behaviourChange) lines.push(`Behaviour change (flagged in the PR): ${behaviourChange.reasons.join("; ") || "changes logic, not only how it looks"}`);
   if (res.screenshotsSkipped) lines.push(`Screenshots skipped: ${res.screenshotsSkipped}.`);
   else lines.push(`Screenshots: ${res.screenshots.join(", ")}`);
   const check = res.designCheck;
@@ -96,38 +104,25 @@ function resultText(res: HandoffResult, branch: string, base: string): string {
 export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
   const run = deps.run ?? defaultRunner;
   const shoot = deps.screenshot ?? playwrightScreenshotter;
-  return {
+  return protocolTool({
     name: "handoff",
     description:
       "Hand off the uncommitted working-tree changes as a draft GitHub PR: commits them on a new branch inspa/<slug>, " +
       "takes before/after screenshots of `routes` on the dev server `url`, runs the design check, pushes and opens a draft PR " +
       "with `gh`. Never merges and never pushes the default branch. Returns the PR URL and branch.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "PR title, e.g. \"Make the pricing header blue\"." },
-        notes: { type: "string", description: "Notes for the reviewing engineer (goes in the PR body)." },
-        url: { type: "string", description: "Dev server URL serving this working tree, e.g. http://localhost:5173. Without it, screenshots are skipped." },
-        routes: { type: "array", items: { type: "string" }, description: "Routes to screenshot on `url`. Default [\"/\"]." },
-        draft: { type: "boolean", description: "Open the PR as a draft. Default true; Inspa only opens drafts." },
-      },
-      required: ["title"],
-      additionalProperties: false,
-    },
     async run(args, ctx) {
-      const a = args ?? {};
-      if (typeof a.title !== "string" || !a.title.trim()) return error("`title` is required: a short PR title, e.g. \"Make the header blue\".");
-      if (a.notes !== undefined && typeof a.notes !== "string") return error("`notes` must be a string.");
+      const a = args;
+      if (!a.title.trim()) return error('`title` is required: a short PR title, e.g. "Make the header blue".');
       if (a.url !== undefined) {
-        if (typeof a.url !== "string" || !/^https?:\/\//.test(a.url)) return error("`url` must be an http(s) URL, e.g. http://localhost:5173.");
+        if (!/^https?:\/\//.test(a.url)) return error("`url` must be an http(s) URL, e.g. http://localhost:5173.");
         // Only the local dev server (or the URL Inspa itself recorded in .inspa/server.json).
         const served = readServerInfo(ctx.root)?.url;
         const sameAsServed = served !== undefined && originOf(a.url) !== undefined && originOf(a.url) === originOf(served);
         const local = localUrl(a.url);
         if (!sameAsServed && typeof local === "string") return error(local);
       }
-      if (a.routes !== undefined && (!Array.isArray(a.routes) || a.routes.some((r) => typeof r !== "string" || !r.trim()))) {
-        return error("`routes` must be an array of paths, e.g. [\"/\", \"/pricing\"].");
+      if (a.routes !== undefined && a.routes.some((r) => !r.trim())) {
+        return error('`routes` must be an array of paths, e.g. ["/", "/pricing"].');
       }
       if (typeof a.url === "string" && Array.isArray(a.routes)) {
         const origin = originOf(a.url);
@@ -140,7 +135,6 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
         });
         if (off !== undefined) return error(`Refusing route ${JSON.stringify(off.slice(0, 200))}: routes must be paths on \`url\`, e.g. "/pricing".`);
       }
-      if (a.draft !== undefined && typeof a.draft !== "boolean") return error("`draft` must be a boolean.");
       if (a.draft === false) return error("Inspa only opens draft PRs (an engineer reviews and merges); call handoff without `draft: false`.");
       const title = a.title.trim().replace(/\s+/g, " ");
       const notes = a.notes as string | undefined;
@@ -189,7 +183,18 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
         await must("add", "-A");
         const name = (await git("config", "user.name")).stdout.trim() || "Inspa";
         const email = (await git("config", "user.email")).stdout.trim() || "inspa@localhost";
-        await must("-c", `user.name=${name}`, "-c", `user.email=${email}`, "commit", "--quiet", "--no-verify", "-m", title, ...(notes?.trim() ? ["-m", notes.trim()] : []));
+        await must(
+          "-c",
+          `user.name=${name}`,
+          "-c",
+          `user.email=${email}`,
+          "commit",
+          "--quiet",
+          "--no-verify",
+          "-m",
+          title,
+          ...(notes?.trim() ? ["-m", notes.trim()] : []),
+        );
 
         // 4. Screenshots: "after" on the branch, "before" with the base commit checked out (the tree
         //    is clean now, so switching is safe), then back to the branch whatever happens.
@@ -208,6 +213,8 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
         };
 
         const designCheck = await checkBranch({ root: repo, branch, baseRef: baseSha, base, remote: "origin", run });
+        // Visual only (#239, gate test 3): an outside agent's logic change gets the "Behaviour change" flag too.
+        const behaviourChange = await classifyBranch({ root: repo, branch, baseRef: baseSha, run });
         const res = await deliver({
           root: repo,
           branch,
@@ -223,7 +230,8 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
               { url: routeUrl(url!, route), pageFile: shot(stem("before", i)) },
               { url: routeUrl(url!, route), pageFile: shot(stem("after", i)) },
             ]),
-          body: (parts) => withRouteRows(prBody({ prompt: title, notes, branch, ...parts }), routes, parts, branch),
+          body: (parts) =>
+            withRouteRows(prBody({ prompt: title, notes, branch, ...(behaviourChange ? { behaviourChange } : {}), ...parts }), routes, parts, branch),
         });
         if (!res.prUrl) {
           const lines = [
@@ -239,14 +247,14 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
         return {
           content: [
             { type: "text", text: JSON.stringify({ prUrl: res.prUrl, branch, base }) },
-            { type: "text", text: resultText(res, branch, base) },
+            { type: "text", text: resultText(res, branch, base, behaviourChange) },
           ],
         };
       } catch (e) {
         return error(`Handoff failed: ${clip((e as Error).message)}`);
       }
     },
-  };
+  });
 }
 
 export const tool: McpTool = createHandoffTool();

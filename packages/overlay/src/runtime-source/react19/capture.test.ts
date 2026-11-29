@@ -11,7 +11,14 @@ import { installCapture, type Capture } from "./capture.js";
 import { frameOfStack } from "./stack.js";
 
 type Props = Record<string, unknown>;
-type JsxDEV = (type: unknown, props: Props, key?: string, isStatic?: boolean, source?: unknown, self?: unknown) => { props: Props; _debugStack?: { stack: string } };
+type JsxDEV = (
+  type: unknown,
+  props: Props,
+  key?: string,
+  isStatic?: boolean,
+  source?: unknown,
+  self?: unknown,
+) => { props: Props; _debugStack?: { stack: string } };
 interface FakeWindow {
   __INSPA_R19__?: Capture;
   __REACT_DEVTOOLS_GLOBAL_HOOK__?: { renderers: Map<number, unknown>; inject(renderer: unknown): number };
@@ -58,6 +65,7 @@ describe("installCapture", () => {
     expect(win.__INSPA_R19__).toBe(api);
     expect(api.via).toBeNull();
     expect(typeof win[HOOK]?.inject).toBe("function");
+    expect((win[HOOK] as unknown as { getFiberRoots(id: number): Set<unknown> }).getFiberRoots(1).size).toBe(0);
 
     // It works there too: wrap a runtime, make an element, look it up by its props.
     const runtime = { jsxDEV: (type: unknown, config: Props) => ({ type, props: config }) };
@@ -74,7 +82,12 @@ describe("installCapture", () => {
 
   it("installs once per window, wraps a runtime once, and leaves an existing hook in place", () => {
     const seen: unknown[] = [];
-    const theirs = { renderers: new Map<number, unknown>(), supportsFiber: true, inject: (renderer: unknown) => (seen.push(renderer), 7), onCommitFiberRoot() {} };
+    const theirs = {
+      renderers: new Map<number, unknown>(),
+      supportsFiber: true,
+      inject: (renderer: unknown) => (seen.push(renderer), 7),
+      onCommitFiberRoot() {},
+    };
     const win = { [HOOK]: theirs } as unknown as FakeWindow;
     const api = installCapture(win as unknown as Window);
     expect(installCapture(win as unknown as Window)).toBe(api);
@@ -101,6 +114,32 @@ describe("installCapture", () => {
     api.wrap(runtime, "again");
     expect(runtime.jsxDEV).toBe(wrapped);
     expect(api.via).toBe("vite");
+  });
+
+  it("its hook answers getFiberRoots with each renderer's mounted roots, as the DevTools hook does (#622)", () => {
+    const { win, lib, container, render } = page();
+    const hook = win[HOOK] as unknown as { renderers: Map<number, unknown>; getFiberRoots(id: number): Set<{ containerInfo?: unknown }> };
+    render(lib.React.createElement("p", null, "hi"));
+    // What react-router-devtools does on every navigation (epic-stack): walk the renderers, ask each for its roots.
+    const ids = [...hook.renderers.keys()];
+    expect(ids).toHaveLength(1);
+    const roots = hook.getFiberRoots(ids[0]!);
+    expect([...roots].map((root) => root.containerInfo)).toEqual([container]);
+    expect(hook.getFiberRoots(ids[0]!)).toBe(roots);
+    // A second root of the same renderer is listed beside the first, and leaves when it unmounts.
+    const other = document.createElement("div");
+    document.body.append(other);
+    containers.push(other);
+    const second = lib.client.createRoot(other);
+    lib.ReactDOM.flushSync(() => second.render(lib.React.createElement("p", null, "there")));
+    expect([...roots].map((root) => root.containerInfo)).toEqual([container, other]);
+    lib.ReactDOM.flushSync(() => second.unmount());
+    expect([...roots].map((root) => root.containerInfo)).toEqual([container]);
+    expect(hook.getFiberRoots(99).size).toBe(0);
+    // Roots of another shape are never listed, and never throw.
+    const onCommit = (win[HOOK] as unknown as { onCommitFiberRoot(id: number, root: unknown): void }).onCommitFiberRoot;
+    for (const odd of [null, undefined, 3, {}, { current: null }]) expect(() => onCommit(ids[0]!, odd)).not.toThrow();
+    expect(roots.size).toBe(1);
   });
 
   it("never throws on a runtime, a renderer or a window of another shape", () => {
@@ -184,8 +223,14 @@ describe("with the real React 19 development build", () => {
   };
   const stacksOf = (capture: Capture, container: Element) => {
     const rows = Array.from(container.querySelectorAll("[data-row]"));
-    const frames = rows.map((row) => frameOfStack((capture.lookup(propsOf(row))?.element as { _debugStack?: { stack: string } } | undefined)?._debugStack?.stack));
-    return { rows: rows.length, real: frames.filter((f) => f !== null && typeof f === "object").length, placeholder: frames.filter((f) => f === "placeholder").length };
+    const frames = rows.map((row) =>
+      frameOfStack((capture.lookup(propsOf(row))?.element as { _debugStack?: { stack: string } } | undefined)?._debugStack?.stack),
+    );
+    return {
+      rows: rows.length,
+      real: frames.filter((f) => f !== null && typeof f === "object").length,
+      placeholder: frames.filter((f) => f === "placeholder").length,
+    };
   };
 
   it("12,000 elements under StrictMode in one render all have real stacks", () => {

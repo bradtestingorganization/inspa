@@ -14,8 +14,9 @@
  * Reading never writes and never uses the network. A missing or unreadable file means "no house
  * rules", never an error.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeFileAtomicSync } from "./atomic-write.js";
 import { DESIGN_DIR, DESIGN_RULES_FILE } from "./design-workspace.js";
 
 /**
@@ -92,13 +93,29 @@ export function readHouseRules(root: string): HouseRules | undefined {
 }
 
 /**
- * The house rules block of an edit prompt. Empty when there are no rules. Takes the rules text
- * (`HouseRules.text`), so prompt building stays pure.
+ * Visual only (#239, master doc › PANEL-Actions › P0-3, Decisions › Visual only): inspa's built-in house rule,
+ * in every edit prompt unless the project turns it off (`.inspa/controls.json` `visualOnly: false`, see
+ * `controls.ts`). What it allows is what `guardrails/visual-only.ts` reads as visual; anything else is flagged
+ * "Behaviour change" on the step and in the hand-off.
  */
-export function describeHouseRules(rules: string | undefined): string[] {
+export const VISUAL_ONLY_RULE: readonly string[] = [
+  "Visual only (inspa's built-in house rule for this project): change how things look, not how they work.",
+  "- You may change classNames and the class strings in cn() / clsx(), inline styles, CSS and CSS Module files, design tokens, text, and the JSX structure (add, remove, wrap or reorder elements).",
+  "- Do not change behaviour: no new or changed hooks, state, event handlers, conditions, data fetching, sorting or filtering, props other than className and style, imports of anything but stylesheets and images, or dependencies in package.json.",
+  '- If the request needs a behaviour change, make the visual part only and say in your summary what logic it would also need. Inspa flags any logic change as a "Behaviour change" for the reviewing engineer.',
+];
+
+/**
+ * The house rules block of an edit prompt: the Visual only rule (unless `visualOnly` is false), then
+ * the team's own rules. Empty when there are neither. Takes the rules text (`HouseRules.text`), so
+ * prompt building stays pure.
+ */
+export function describeHouseRules(rules: string | undefined, visualOnly = true): string[] {
   const text = rules?.trim();
-  if (!text) return [];
+  const out: string[] = visualOnly ? ["", ...VISUAL_ONLY_RULE] : [];
+  if (!text) return out;
   return [
+    ...out,
     "",
     `House rules for this project (from ${HOUSE_RULES_FILE}, written by the team). Follow them in this change; where they disagree with the request, say so in your summary:`,
     text,
@@ -132,6 +149,6 @@ export function writeHouseRules(root: string, text: unknown): HouseRules | undef
   const file = path.join(root, rel);
   mkdirSync(path.dirname(file), { recursive: true });
   const body = text.replace(/\r\n/g, "\n").trim();
-  writeFileSync(file, body ? `${body}\n` : "", "utf8");
+  writeFileAtomicSync(file, body ? `${body}\n` : "", "utf8");
   return parseHouseRules(body, rel);
 }

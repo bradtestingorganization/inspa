@@ -10,15 +10,10 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
-import {
-  AddedStepSchema,
-  DesignFindingSchema,
-  DesignSessionStateSchema,
-  ElementSelectionSchema,
-  FileDiffSchema,
-  PageRouteSchema,
-  ReadyContextSchema,
-} from "./shapes.js";
+import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema } from "./shapes.js";
+import { AddedStepSchema, SessionNoteSchema, SessionSnapshotSchema } from "./session.js";
+import { BehaviourChangeSchema } from "../history.js";
+import { NeedsApprovalSchema } from "./runs.js";
 
 /** One planned option: a short name and the concrete changes it makes (core `VariantDirection`). */
 export const OptionDirectionSchema = z.object({
@@ -52,6 +47,8 @@ export const OptionSchema = z.object({
   diffs: z.array(FileDiffSchema),
   /** Off-system values it added; absent when the check couldn't run. */
   findings: z.array(DesignFindingSchema).optional(),
+  /** Visual only: the option changes logic, not only how it looks; a pick or hand-off flags it "Behaviour change". */
+  behaviourChange: BehaviourChangeSchema.optional(),
   /** The model the agent was asked to use. */
   model: z.string().optional(),
   /** How long its agent run took. */
@@ -105,8 +102,7 @@ export const createOptionsCommand = defineCommand({
   group: "variants",
   method: "POST",
   path: "/api/variants",
-  summary:
-    "Make a set of options, replacing the live one. With `directions`, runs those as given; with an approved `plan`, runs it N ways; else plans first.",
+  summary: "Make a set of options, replacing the live one. With `directions`, runs those as given; with an approved `plan`, runs it N ways; else plans first.",
   request: z
     .object({
       ...TargetShape,
@@ -162,7 +158,7 @@ export const continueWithOptionCommand = defineCommand({
   method: "POST",
   path: "/api/variants/continue",
   summary:
-    "Continue with this option: apply its diff as a `variant` session step and remove every option. Nothing is pushed. 404 no such option, 501 no sessions.",
+    "Continue with this option: apply its diff as a `variant` session step and remove every option. Nothing is pushed. With Visual only on and `holdForApproval`, an option that changes behaviour is held for approval instead (`needsApproval`); without it, it lands flagged. 404 no such option, 501 no sessions.",
   request: z.object({
     id: z.string().min(1),
     /** Typed on the picked tile: kept as a session note on the selected element. */
@@ -170,14 +166,31 @@ export const continueWithOptionCommand = defineCommand({
     /** Where the designer is, for the step's before/after shots. */
     route: PageRouteSchema.optional(),
     view: z.object({ width: z.number(), height: z.number(), theme: z.string().optional() }).optional(),
+    /**
+     * Visual only (#239): the client can show a held answer (`needsApproval`, no `step`). Without it, an option that
+     * changes behaviour lands as a flagged step, so a client that reads only `step` keeps working.
+     */
+    holdForApproval: z.boolean().optional(),
   }),
-  response: z.object({
-    ok: z.literal(true),
-    step: AddedStepSchema,
-    session: DesignSessionStateSchema,
-    /** The session note made from `notes`; its shape is the session area's. */
-    note: z.looseObject({}).optional(),
-  }),
+  response: z.union([
+    z.object({
+      ok: z.literal(true),
+      step: AddedStepSchema,
+      session: SessionSnapshotSchema,
+      /** The session note made from `notes`, pinned to the selected element (else the option's first changed file). */
+      note: SessionNoteSchema.optional(),
+    }),
+    /**
+     * Visual only (#239): with it on, an option that changes behaviour is held for approval (reason `behaviour`),
+     * not applied: no step yet, the files are untouched and the options are removed. `runs.approve` lands it.
+     */
+    z.object({
+      ok: z.literal(true),
+      needsApproval: NeedsApprovalSchema,
+      session: SessionSnapshotSchema,
+      note: SessionNoteSchema.optional(),
+    }),
+  ]),
 });
 
 export const variantsCommands = [
