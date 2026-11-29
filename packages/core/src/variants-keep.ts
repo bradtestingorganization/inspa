@@ -16,6 +16,7 @@ import {
   type KeepRejectedOptionsInput,
   type KeepRejectedOptionsResult,
 } from "./draft-options.js";
+import type { IntentVote } from "./draft-intent.js";
 import type { VariantDirection } from "./plan.js";
 
 /** What of a live option keeping needs: its letter, branch and base commit, and how it was made. */
@@ -36,6 +37,16 @@ export interface KeepInput {
   name: string;
   prompt: string;
   why?: string;
+  /** What the pick was judged on (E15 › RN-13: set in the composer before ×3, or added later), each one line (#686). */
+  criteria?: string[];
+  /** The votes cast (the Cloud vote, #141), by option letter, each with an optional reason (#686). */
+  votes?: IntentVote[];
+  /** Why each losing option lost, by option letter (`{ A: "too busy" }`). */
+  rejected?: Record<string, string>;
+  /** When the pick was made (an ISO time). */
+  at?: string;
+  /** The session's History step the pick made (`continueWithVariant`'s checkpoint). */
+  step?: number;
 }
 
 /** One `combineInstruction` change line: `B: src/flow/Header.tsx: lines 3–5`. */
@@ -68,8 +79,11 @@ export function mixParts(combined: Pick<KeepableVariant, "direction" | "combined
   return parts;
 }
 
-function flowOption(v: KeepableVariant): FlowOption | undefined {
+function flowOption(v: KeepableVariant, input?: Pick<KeepInput, "votes" | "rejected">): FlowOption | undefined {
   if (!v.letter || !v.baseCommit || !v.branch) return undefined;
+  const up = v.letter.toUpperCase();
+  const votes = input?.votes?.filter((x) => x.letter.toUpperCase() === up).length ?? 0;
+  const lost = Object.entries(input?.rejected ?? {}).find(([k]) => k.toUpperCase() === up)?.[1]?.trim();
   const summary = (v.headline || v.summary || "").split("\n")[0]!.trim();
   const direction = v.direction?.name
     ? {
@@ -77,7 +91,14 @@ function flowOption(v: KeepableVariant): FlowOption | undefined {
         ...(v.direction.changes?.length ? { changes: v.direction.changes.map((c) => c.replace(/[\r\n]+/g, " ")) } : {}),
       }
     : summary || undefined;
-  return { letter: v.letter, baseCommit: v.baseCommit, branch: v.branch, ...(direction ? { direction } : {}) };
+  return {
+    letter: v.letter,
+    baseCommit: v.baseCommit,
+    branch: v.branch,
+    ...(direction ? { direction } : {}),
+    ...(lost ? { why: lost } : {}),
+    ...(votes ? { votes } : {}),
+  };
 }
 
 /**
@@ -89,7 +110,7 @@ function flowOption(v: KeepableVariant): FlowOption | undefined {
 export function rejectedOptionsInput(picked: KeepableVariant, variants: KeepableVariant[], input: KeepInput): KeepRejectedOptionsInput | undefined {
   const mixed = picked.combinedFrom?.length ? mixParts(picked) : [];
   const listed = mixed.length ? variants.filter((v) => v.id !== picked.id) : variants;
-  const options = listed.map(flowOption).filter((o): o is FlowOption => !!o);
+  const options = listed.map((v) => flowOption(v, input)).filter((o): o is FlowOption => !!o);
   const letters = new Set(options.map((o) => o.letter.toLowerCase()));
   const parts = mixed.filter((p) => letters.has(p.letter));
   let pick: FlowPick;
@@ -97,7 +118,7 @@ export function rejectedOptionsInput(picked: KeepableVariant, variants: Keepable
   else {
     // A mix whose sources are gone is kept as a plain pick of the combined option.
     if (mixed.length) {
-      const own = flowOption(picked);
+      const own = flowOption(picked, input);
       if (own && !letters.has(own.letter.toLowerCase())) options.push(own);
     }
     if (!picked.letter || !options.some((o) => o.letter.toLowerCase() === picked.letter!.toLowerCase())) return undefined;
@@ -114,6 +135,11 @@ export function rejectedOptionsInput(picked: KeepableVariant, variants: Keepable
     options,
     picked: pick,
     ...(input.why?.trim() ? { why: input.why.trim() } : {}),
+    // Decision memory (#686): what the pick was judged on, the votes, when, and the History step it made.
+    ...(input.criteria?.length ? { criteria: input.criteria } : {}),
+    ...(input.votes?.length ? { votes: input.votes } : {}),
+    ...(input.at ? { at: input.at } : {}),
+    ...(input.step !== undefined ? { step: input.step } : {}),
   };
 }
 

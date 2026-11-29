@@ -47,6 +47,9 @@ import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
 import { designerScope, designerScopeSection } from "../designer-scope.js";
 import { changedFiles, checkpointTree, stepAuthor, withoutSteps, type Checkpoint, type CheckpointInput, type CheckpointKind, type Session } from "./session.js";
+import type { Decision } from "@inspa/protocol";
+import { listDecisions } from "../decisions.js";
+import { decisionsSection, handoffDecisions } from "./handoff-decisions.js";
 
 /** One before/after screenshot pair in the PR. */
 export interface SessionShot {
@@ -102,6 +105,11 @@ export interface SessionHandoffOptions {
   run?: CommandRunner;
   screenshot?: Screenshotter;
   tokens?: TokenInput;
+  /**
+   * The picks for the Decisions section (#686). Default: read from decision memory (`listDecisions`), the picks of
+   * this design on the ticked steps and of the drafts promoted here ({@link handoffDecisions}).
+   */
+  decisions?: Decision[];
 }
 
 /** A step as listed in the PR body. */
@@ -169,6 +177,8 @@ export interface SessionHandoffResult extends HandoffResult {
   commits: string[];
   /** Prototype screens promoted to real pages (#437). */
   promoted: PromotedPrototype[];
+  /** The picks the hand-off contains, as its Decisions section lists them (#686). */
+  decisions: Decision[];
 }
 
 /** `InvoiceTable · src/InvoiceTable.tsx:42` (or just the location / component). */
@@ -312,6 +322,8 @@ export interface SessionPrBodyInput extends PrBodyParts {
   designerScope?: DesignerScope;
   /** The issue the session was started from (#1359, ui-revamp §11.5): adds `Closes #n`, so merging the PR closes it. */
   closes?: number;
+  /** The picks the hand-off contains (#686, PN-10): adds a "## Decisions" section. */
+  decisions?: Decision[];
 }
 
 /** File-name stem of screenshot pair `i` (0-based): `shot-1-before`, `shot-1-before-element`, … */
@@ -390,6 +402,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
     lines.push("");
   }
   lines.push("**Designer's notes**", "", input.notes?.trim() ? safeText(clipText(input.notes.trim(), MAX_NOTES_CHARS)) : "_None._", "");
+  lines.push(...decisionsSection(input.decisions));
   lines.push(...designCheckSection(input.designCheck), "");
   lines.push(...flowReportSection(input.flowReports));
   lines.push("## Before / after", "");
@@ -574,6 +587,19 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
   await git("update-ref", `refs/heads/${branch}`, parent);
 
   const designCheck = await checkBranch({ root, branch, baseRef: opts.baseRef, base, remote, run, tokens: opts.tokens });
+  // Decision memory (#686): the picks this hand-off contains. The index only reads; it never fails a hand-off.
+  let decisions: Decision[] = opts.decisions ?? [];
+  if (!opts.decisions) {
+    try {
+      decisions = handoffDecisions(await listDecisions(root, { session: session.id }), {
+        session: session.id,
+        steps: kept,
+        drafts: promoteList.map((p) => p.slug),
+      });
+    } catch {
+      decisions = [];
+    }
+  }
   const shots =
     opts.shots ??
     (opts.beforeUrl && opts.afterUrl ? sessionShots(copy.checkpoints.slice(1), opts.beforeUrl, opts.afterUrl) : []);
@@ -609,7 +635,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       });
       return reqs;
     },
-    body: (parts) => sessionPrBody({ ...parts, name: session.name, steps, excluded, notes: opts.notes, pinnedNotes: opts.pinnedNotes, shots, branch, promoted, ...(scope ? { designerScope: scope } : {}), ...(opts.flowReports?.length ? { flowReports: opts.flowReports } : {}), ...(opts.closes !== undefined ? { closes: opts.closes } : {}) }),
+    body: (parts) => sessionPrBody({ ...parts, name: session.name, steps, excluded, notes: opts.notes, pinnedNotes: opts.pinnedNotes, shots, branch, promoted, ...(scope ? { designerScope: scope } : {}), ...(opts.flowReports?.length ? { flowReports: opts.flowReports } : {}), ...(opts.closes !== undefined ? { closes: opts.closes } : {}), ...(decisions.length ? { decisions } : {}) }),
   });
-  return { ...result, steps, excluded, commits, promoted };
+  return { ...result, steps, excluded, commits, promoted, decisions };
 }

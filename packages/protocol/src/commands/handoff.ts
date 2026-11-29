@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { DecisionSchema } from "../decisions.js";
 
 /** What a handoff made (core `HandoffResult`): the branch, the PR when `gh` opened one, else manual steps. */
 export const HandoffResultSchema = z.looseObject({
@@ -33,6 +34,8 @@ export const SessionHandoffResultSchema = HandoffResultSchema.extend({
   commits: z.array(z.string()),
   /** Prototype screens promoted to real pages. */
   promoted: z.array(z.looseObject({})),
+  /** The picks the hand-off contains (#686, PN-10), as its Decisions section lists them. */
+  decisions: z.array(DecisionSchema).optional(),
 });
 
 /** A flow run's report for the PR body (core `FlowReportInput`). */
